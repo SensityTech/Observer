@@ -1,9 +1,10 @@
-//! The lines of FXServer's console that point at a fault, read in either shape FXServer prints:
+//! The lines of FXServer's console that point at a fault, read in each shape FXServer prints:
 //! `[channel] text` as FXServer for FiveM Legacy and RedM does, its channel right-aligned in
-//! brackets; and `[date] [level] [channel] text` as cfx-server for FiveM Enhanced writes its log,
-//! level and channel right-aligned, the channel empty for the engine's own lines (measured on the
-//! user's cfx-server, 2026-12-04). Whether cfx-server's standard output carries the date is not
-//! measured: a line is read with or without it.
+//! brackets and cut at twenty characters; `[hh:mm:ss] [level] [channel] text` as cfx-server for
+//! FiveM Enhanced prints on its output, the channel cut at sixteen, a resource's lines on its bare
+//! name and the server's own on `citizen-server-i` (measured on build 180, 2026-12-06); and
+//! `[date] [level] [channel] text` as cfx-server writes its log, the server's channel left empty
+//! (measured on the user's cfx-server, 2026-12-04).
 //!
 //! Each rule names its source: a line seen on a real server, or the format string in FiveM's
 //! sources. Lines a rule cannot place on a resource carry none.
@@ -31,7 +32,8 @@ impl Level {
             "trace" => Self::Trace,
             "debug" => Self::Debug,
             "info" => Self::Info,
-            "warning" => Self::Warning,
+            // `warn` on cfx-server's output, `warning` in its log (both measured).
+            "warn" | "warning" => Self::Warning,
             "error" => Self::Error,
             "critical" => Self::Critical,
             _ => return None,
@@ -54,35 +56,36 @@ fn bracket(line: &str) -> Option<(&str, &str)> {
     Some((inside.trim(), rest))
 }
 
-/// `dd-mm-yyyy hh:mm:ss`, as cfx-server dates its log.
-fn is_date(text: &str) -> bool {
-    let bytes = text.as_bytes();
-    bytes.len() == 19
-        && bytes.iter().enumerate().all(|(at, byte)| match at {
-            2 | 5 => *byte == b'-',
-            10 => *byte == b' ',
-            13 | 16 => *byte == b':',
-            _ => byte.is_ascii_digit(),
-        })
+/// cfx-server's own channel on its output, `citizen-server-impl` cut at sixteen characters.
+const SERVER_CHANNEL: &str = "citizen-server-i";
+
+/// `dd-mm-yyyy hh:mm:ss` as cfx-server dates its log, `hh:mm:ss` as it stamps its output.
+fn is_stamp(text: &str) -> bool {
+    ["00-00-0000 00:00:00", "00:00:00"].iter().any(|shape| {
+        text.len() == shape.len()
+            && text.bytes().zip(shape.bytes()).all(|(byte, want)| match want {
+                b'0' => byte.is_ascii_digit(),
+                _ => byte == want,
+            })
+    })
 }
 
 /// Reads a line with its colours already removed.
 pub fn parse(line: &str) -> Parsed<'_> {
-    let mut rest = line;
-    if let Some((date, after)) = bracket(rest)
-        && is_date(date)
-    {
-        rest = after;
-    }
-    // A level is only one when a channel follows it: a Legacy channel could be named `error`.
+    let stamped = bracket(line)
+        .filter(|(stamp, _)| is_stamp(stamp))
+        .map(|(_, rest)| rest);
+    let rest = stamped.unwrap_or(line);
+    // Unstamped, a level is one only when it is known and a channel follows it: a Legacy channel
+    // could be named `error`.
     if let Some((word, after)) = bracket(rest)
-        && let Some(level) = Level::of(word)
         && after.starts_with('[')
         && let Some((channel, text)) = bracket(after)
+        && (stamped.is_some() || Level::of(word).is_some())
     {
         return Parsed {
-            level: Some(level),
-            channel: (!channel.is_empty()).then_some(channel),
+            level: Level::of(word),
+            channel: (!channel.is_empty() && channel != SERVER_CHANNEL).then_some(channel),
             text,
         };
     }
@@ -160,6 +163,26 @@ fn script_channel(channel: Option<&str>) -> Option<&str> {
     channel.and_then(|channel| channel.strip_prefix("script:"))
 }
 
+/// The resource a script error belongs to: the one its channel names, unless the channel was cut at
+/// its width (twenty characters on FXServer, sixteen on cfx-server's output) and the chunk names
+/// that resource in full.
+fn owner<'a>(parsed: &Parsed<'a>, resource: &'a str) -> &'a str {
+    let Some(channel) = parsed.channel else {
+        return resource;
+    };
+    let (name, width) = match (parsed.level, script_channel(Some(channel))) {
+        (Some(_), _) => (channel, 16),
+        (None, Some(name)) => (name, 20),
+        (None, None) => return resource,
+    };
+    let cut = channel.len() == width
+        && resource.len() > name.len()
+        && resource
+            .get(..name.len())
+            .is_some_and(|start| start.eq_ignore_ascii_case(name));
+    if cut { resource } else { name }
+}
+
 /// `'name'` at the start of `text`, and what follows it.
 fn quoted(text: &str, quote: char) -> Option<(&str, &str)> {
     let rest = text.strip_prefix(quote)?;
@@ -175,17 +198,12 @@ fn script_error(parsed: &Parsed<'_>) -> Option<Hit> {
         None => return None,
     };
     match chunk(error) {
-        Some((resource, place, message)) => {
-            let owner = script_channel(parsed.channel)
-                .or(parsed.channel.filter(|_| parsed.level.is_some()))
-                .unwrap_or(resource);
-            Some(hit(
-                ConsoleRule::ScriptError,
-                Some(owner),
-                Some(place),
-                Some(message),
-            ))
-        }
+        Some((resource, place, message)) => Some(hit(
+            ConsoleRule::ScriptError,
+            Some(owner(parsed, resource)),
+            Some(place),
+            Some(message),
+        )),
         None if parsed.text.starts_with("SCRIPT ERROR: ") => Some(hit(
             ConsoleRule::ScriptError,
             script_channel(parsed.channel),
@@ -388,6 +406,95 @@ mod tests {
     }
 
     #[test]
+    fn cfx_servers_output_gives_its_level_and_channel_and_its_own_channel_counts_as_none() {
+        // As cfx-server build 180 printed them on stdout on 2026-12-06, colours included.
+        let scanning = "\u{1b}[32m[18:50:09] [ info]\u{1b}[0m \u{1b}[38;5;133m[citizen-server-i]\u{1b}[0m \u{1b}[0mScanning resources\u{1b}[0m";
+        let refused = "\u{1b}[91m[18:50:09] [error]\u{1b}[0m \u{1b}[38;5;133m[citizen-server-i]\u{1b}[0m \u{1b}[0mA valid license check is required to run this server. No sv_licenseKey specified.\u{1b}[0m";
+        let output = |raw: &str| crate::console::plain(&crate::console::sanitize(raw));
+        let scanning = output(scanning);
+        let refused = output(refused);
+
+        assert_eq!(
+            parse(&scanning),
+            Parsed {
+                level: Some(Level::Info),
+                channel: None,
+                text: "Scanning resources"
+            }
+        );
+        assert_eq!(parse(&refused).level, Some(Level::Error));
+        assert_eq!(
+            found(&refused),
+            Some((ConsoleRule::LicenseMissing, None, None, None))
+        );
+        assert_eq!(
+            parse("[19:15:02] [ info] [        labprint] labprint says hello"),
+            Parsed {
+                level: Some(Level::Info),
+                channel: Some("labprint"),
+                text: "labprint says hello"
+            },
+            "a resource prints on its bare name"
+        );
+        assert_eq!(
+            parse("[19:15:02] [ warn] [citizen-server-i] x").level,
+            Some(Level::Warning)
+        );
+        assert_eq!(
+            parse("[19:15:02] [ crit] [         Sensity] x"),
+            Parsed {
+                level: None,
+                channel: Some("Sensity"),
+                text: "x"
+            },
+            "after a stamp, an unknown level still stands before the channel"
+        );
+    }
+
+    /// A line of cfx-server's log in the shape of its output: the time alone, `warn`, and the
+    /// server's channel named. The output's word for `critical` is not measured: kept as the log
+    /// has it.
+    fn as_output(line: &str) -> String {
+        let (stamp, rest) = bracket(line).unwrap();
+        let (level, rest) = bracket(rest).unwrap();
+        let (channel, text) = bracket(rest).unwrap();
+        let level = if level == "warning" { "warn" } else { level };
+        let channel = if channel.is_empty() {
+            SERVER_CHANNEL
+        } else {
+            channel
+        };
+        format!("[{}] [{level:>5}] [{channel:>16}] {text}", &stamp[11..])
+    }
+
+    #[test]
+    fn every_line_of_cfx_servers_log_reads_the_same_in_the_shape_of_its_output() {
+        for line in ENHANCED.lines() {
+            let output = as_output(line);
+            assert_eq!(found(&output), found(line), "{output}");
+        }
+    }
+
+    #[test]
+    fn a_channel_cut_at_its_width_gives_way_to_the_resource_the_chunk_names_in_full() {
+        let owner = |line: &str| found(line).and_then(|hit| hit.1);
+
+        assert_eq!(
+            owner("[script:http-handler-] SCRIPT ERROR: @http-handler-remover/server.lua:3: boom"),
+            Some("http-handler-remover".to_owned())
+        );
+        assert_eq!(
+            owner("[12:00:00] [critical] [long-resource-na] @long-resource-name/a.lua:1: boom"),
+            Some("long-resource-name".to_owned())
+        );
+        assert_eq!(
+            owner("[12:00:00] [critical] [            bank] @bank-utils/init.lua:1: boom"),
+            Some("bank".to_owned()),
+            "a resource running another's file keeps its error"
+        );
+    }
+
+    #[test]
     fn every_line_measured_on_fivem_enhanced_finds_its_rule() {
         let rules: Vec<ConsoleRule> = ENHANCED
             .lines()
@@ -571,6 +678,10 @@ mod tests {
             "[ citizen-server-impl] server thread hitch warning: timer interval of 212 milliseconds",
             "[    script:shop] Resource 'x' is fine",
             "[    script:shop] The car is deprecated and has no effect on anything",
+            "[18:50:09] [ info] [citizen-server-i] Scanning resources",
+            "[18:50:09] [ info] [citizen-server-i] Found 3 resources",
+            "[19:15:02] [ info] [citizen-server-i] Started resource labprint",
+            "[19:15:02] [ info] [        labprint] labprint says hello",
             "",
         ] {
             assert_eq!(read(line), None, "{line}");
