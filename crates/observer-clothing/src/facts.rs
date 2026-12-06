@@ -1,9 +1,13 @@
 //! What a file of a project is, read once by `or-io` when it comes in: a model's drawables, a
 //! texture dictionary's textures, and whether it reads at all.
 
-use observer_domain::clothing::{AssetFacts, TextureFacts};
+use std::collections::BTreeSet;
+
+use observer_domain::clothing::{AssetFacts, DrawableFacts, TextureFacts};
 use or_io::Asset;
+use or_io::gta5::gen8::EntryData;
 use or_io::gta5::texture_listing::Listing;
+use or_io::gta5::{GtaDrawable, TextureSlot};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FileKind {
@@ -40,11 +44,19 @@ pub fn read(kind: FileKind, bytes: &[u8]) -> AssetFacts {
                 size,
                 drawables: count(dict.entries.len()),
                 enhanced: false,
+                details: Some(
+                    dict.entries
+                        .iter()
+                        .flatten()
+                        .map(|drawable| drawable_facts(drawable))
+                        .collect(),
+                ),
             },
             Ok(Asset::DrawableDictGen9(dict)) => AssetFacts::Model {
                 size,
                 drawables: count(dict.entries.len()),
                 enhanced: true,
+                details: None,
             },
             Ok(_) => AssetFacts::Unreadable {
                 size,
@@ -82,4 +94,139 @@ pub fn read(kind: FileKind, bytes: &[u8]) -> AssetFacts {
 
 fn count(length: usize) -> u16 {
     u16::try_from(length).unwrap_or(u16::MAX)
+}
+
+/// The ped shaders, as CodeWalker lists GTA V's: no other draws on a ped.
+const PED_SHADERS: [&str; 25] = [
+    "ped",
+    "ped_alpha",
+    "ped_cloth",
+    "ped_cloth_enveff",
+    "ped_decal",
+    "ped_decal_decoration",
+    "ped_decal_exp",
+    "ped_decal_nodiff",
+    "ped_default",
+    "ped_default_cloth",
+    "ped_default_enveff",
+    "ped_default_mp",
+    "ped_default_palette",
+    "ped_emissive",
+    "ped_enveff",
+    "ped_fur",
+    "ped_hair_cutout_alpha",
+    "ped_hair_spiked",
+    "ped_nopeddamagedecals",
+    "ped_palette",
+    "ped_wrinkle",
+    "ped_wrinkle_cloth",
+    "ped_wrinkle_cloth_enveff",
+    "ped_wrinkle_cs",
+    "ped_wrinkle_enveff",
+];
+
+fn shader_name(hash: u32) -> String {
+    PED_SHADERS
+        .iter()
+        .find(|name| or_io::hash::string_hash_str(name) == hash)
+        .map_or_else(|| format!("{hash:#010x}"), |name| (*name).to_owned())
+}
+
+/// What Vestium's checks of a model read of a drawable, as its engine reads it with CodeWalker.
+fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
+    let mut skinned = false;
+    let lods = drawable
+        .lod_group
+        .lods
+        .iter()
+        .map(|level| {
+            let geometries: Vec<_> = level
+                .models
+                .iter()
+                .flat_map(|model| model.geometries.iter())
+                .collect();
+            skinned |= geometries
+                .iter()
+                .any(|geometry| !geometry.matrix_palette.is_empty());
+            (!geometries.is_empty()).then(|| {
+                let triangles: usize = geometries
+                    .iter()
+                    .map(|geometry| geometry.index_buffer.indices.len() / 3)
+                    .sum();
+                u32::try_from(triangles).unwrap_or(u32::MAX)
+            })
+        })
+        .collect();
+
+    let diffuse = or_io::hash::string_hash_str("DiffuseSampler");
+    let bump = or_io::hash::string_hash_str("BumpSampler");
+    let spec = or_io::hash::string_hash_str("SpecSampler");
+    let mut facts = DrawableFacts {
+        lods,
+        skinned,
+        shaders: Vec::new(),
+        any_sampler: false,
+        diffuse_sampler: false,
+        normal_sampler: false,
+        spec_sampler: false,
+        embedded: Vec::new(),
+        used: Vec::new(),
+    };
+    let Some(group) = drawable.shader_group.as_deref() else {
+        return facts;
+    };
+    let mut used = BTreeSet::new();
+    for shader in &group.shaders {
+        facts.shaders.push(shader_name(shader.basis_hash.get()));
+        for entry in &shader.entries {
+            let EntryData::Texture(slot) = &entry.data else {
+                continue;
+            };
+            facts.any_sampler = true;
+            let name = entry.name_hash.get();
+            facts.diffuse_sampler |= name == diffuse;
+            facts.normal_sampler |= name == bump;
+            facts.spec_sampler |= name == spec;
+            if !matches!(slot, TextureSlot::Unbound)
+                && let Some(texture) = group.slot_name(slot).filter(|texture| !texture.is_empty())
+            {
+                used.insert(texture.to_owned());
+            }
+        }
+    }
+    facts.used = used.into_iter().collect();
+    facts.embedded = group
+        .texture_dictionary
+        .as_deref()
+        .map(|dictionary| {
+            dictionary
+                .entries
+                .iter()
+                .flatten()
+                .map(|texture| texture.name.clone())
+                .collect()
+        })
+        .unwrap_or_default();
+    facts
+}
+
+/// A file's facts, a Legacy model read again when they were kept before its drawables were read.
+pub fn current(store: &crate::store::Store, digest: &str) -> Option<AssetFacts> {
+    let found = store.facts(digest)?;
+    if !matches!(
+        found,
+        AssetFacts::Model {
+            enhanced: false,
+            details: None,
+            ..
+        }
+    ) {
+        return Some(found);
+    }
+    let Ok(bytes) = store.read_blob(digest) else {
+        return Some(found);
+    };
+    let fresh = read(FileKind::Model, &bytes);
+    let _ = store.put_facts(digest, &fresh);
+    Some(fresh)
 }

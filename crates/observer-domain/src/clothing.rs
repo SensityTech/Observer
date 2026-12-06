@@ -745,6 +745,60 @@ pub enum Issue {
     },
     #[serde(rename_all = "camelCase")]
     ModelNoDrawables { item_id: String, asset: String },
+    /// The drawable has its high level of detail alone.
+    #[serde(rename_all = "camelCase")]
+    ModelNoLod { item_id: String, asset: String },
+    /// A level of detail past Vestium's count of triangles: `high`, `med` or `low`.
+    #[serde(rename_all = "camelCase")]
+    ModelPolys {
+        item_id: String,
+        asset: String,
+        level: String,
+        polys: u32,
+        max: u32,
+    },
+    /// No geometry binds a bone: the garment will not follow the ped.
+    #[serde(rename_all = "camelCase")]
+    ModelNotSkinned { item_id: String, asset: String },
+    /// Lower levels of detail with as many triangles as the high one, which lighten nothing.
+    #[serde(rename_all = "camelCase")]
+    ModelLodSamePoly {
+        item_id: String,
+        asset: String,
+        levels: Vec<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ModelNoSamplers { item_id: String, asset: String },
+    /// A shader of the model binds no `DiffuseSampler`, `BumpSampler` or `SpecSampler`:
+    /// `diffuse`, `normal` or `spec`.
+    #[serde(rename_all = "camelCase")]
+    ModelMissingSampler {
+        item_id: String,
+        asset: String,
+        sampler: String,
+    },
+    /// A shader that is not one of the ped's, which does not draw on a ped.
+    #[serde(rename_all = "camelCase")]
+    ModelInvalidShader {
+        item_id: String,
+        asset: String,
+        shader: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    EmbeddedInvalidName { item_id: String, asset: String },
+    #[serde(rename_all = "camelCase")]
+    EmbeddedIllegalSymbols {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
+    /// A texture the model carries and no shader binds.
+    #[serde(rename_all = "camelCase")]
+    EmbeddedUnused {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
     #[serde(rename_all = "camelCase")]
     TextureNotPow2 {
         item_id: String,
@@ -874,6 +928,29 @@ pub struct TextureFacts {
     pub format: String,
 }
 
+/// A drawable of a `.ydd`: what Vestium's checks of a model read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+#[expect(clippy::struct_excessive_bools, reason = "one fact per check of Vestium's")]
+pub struct DrawableFacts {
+    /// The triangles of each level of detail, high, medium, low and very low; none for a level
+    /// the drawable does not have.
+    pub lods: Vec<Option<u32>>,
+    /// A geometry binds bones, so the garment follows the ped.
+    pub skinned: bool,
+    /// The shaders' names, or their hashes, `0x…`, for a name outside the ped shaders.
+    pub shaders: Vec<String>,
+    pub any_sampler: bool,
+    pub diffuse_sampler: bool,
+    pub normal_sampler: bool,
+    pub spec_sampler: bool,
+    /// The textures the drawable carries.
+    pub embedded: Vec<String>,
+    /// The textures the shaders bind, by name.
+    pub used: Vec<String>,
+}
+
 /// What a file of a project is, read once when it comes in and kept beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -884,6 +961,10 @@ pub enum AssetFacts {
         size: u64,
         drawables: u16,
         enhanced: bool,
+        /// Each drawable's levels of detail, shaders and embedded textures; none when the file
+        /// was read before they were, or is laid out for Enhanced.
+        #[serde(default)]
+        details: Option<Vec<DrawableFacts>>,
     },
     #[serde(rename_all = "camelCase")]
     Textures {
@@ -1045,7 +1126,10 @@ pub enum Edit {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "clothing/")]
-#[expect(clippy::struct_excessive_bools, reason = "one switch per option of Vestium's dialog")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per option of Vestium's dialog"
+)]
 pub struct CompactionOptions {
     /// The dummies between garments.
     pub remove_dummies: bool,
