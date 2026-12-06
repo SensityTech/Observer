@@ -251,10 +251,10 @@ ends the session, which leaves a few seconds only.
 
 ## FiveM for GTAV Enhanced
 
-Cfx.re opened FiveM for GTAV Enhanced in early access in July 2026. It runs on a server of its own,
-`cfx-server`, with builds of its own and a numbering of its own: build 182 in December 2026, when the
-FXServer build Cfx.re recommended was 38435. Observer runs one edition per server, which the owner picks
-in the setup: FiveM Legacy, FiveM Enhanced or RedM. Only the setup changes it, and only while the
+FiveM for GTAV Enhanced is in early access at Cfx.re. It runs on a server of its own, `cfx-server`,
+with builds of its own and a numbering of its own: build 182 in December 2026, when the FXServer
+build Cfx.re recommended was 38435. Observer runs one edition per server, which the owner picks in
+the setup: FiveM Legacy, FiveM Enhanced or RedM. Only the setup changes it, and only while the
 server is stopped when the new edition runs another program.
 
 What Observer does differently for Enhanced, from Cfx.re's
@@ -266,10 +266,21 @@ What Observer does differently for Enhanced, from Cfx.re's
   not install cfx-server builds yet: what their archive holds was never checked.
 - An import of a cfx-server folder copies what Cfx.re's archive holds and nothing else, so that a
   folder that also holds the server's resources and cfg brings none of them.
-- The setup says when the cfg's `gamename` is not the edition's game.
+- The setup says when the cfg's `gamename` is not the edition's game, and, for Enhanced, what
+  cfx-server reads otherwise: convars that do nothing or are gone (`sv_protectServerEntities`,
+  `sv_useAccurateSends`, `sv_requestParanoia`…), a second endpoint of one protocol, a game build other
+  than 1, and `increase_pool_size` of a pool cfx-server does not grow. The convar catalog lists
+  `sv_syncTickRate`, `sv_resourceFileDownloadTimeout` and `sv_devMode`.
+- A server id passes to the next player as soon as one leaves. Kicks, the drop of a banned player and
+  direct messages name the player's licence too, and the bridge acts only while the player under that
+  id holds it ([contract 9](resource/CONTRACT.md#version)). The statistics close a session whose id
+  FXServer's list gives to another licence.
+- Debug counts nothing: a cfx-server build keeps no Lua scheduler Observer could hook.
 
-Not verified on a running cfx-server yet: its console as Observer reads it, its HTTP endpoints, how it
-stops, and a start from a server folder apart from its build.
+What was checked on a real cfx-server, read from its files on 2026-12-06: the layout of its Windows
+archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg. Not
+verified on a running cfx-server yet: its console as Observer reads it, its HTTP endpoints, how it
+stops and with what exit code, and a start from a server folder apart from its build.
 
 ## systemd
 
