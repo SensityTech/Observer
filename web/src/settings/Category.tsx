@@ -22,6 +22,7 @@ import { LaunchSettings } from './Launch';
 import { PanelSettings } from './Panel';
 import { RestartSettings } from './Restarts';
 import { CategoryHead } from './Row';
+import { LogsSettings } from './Logs';
 import { ToolSettings } from './Tools';
 import { UsersSettings } from './Users';
 
@@ -35,6 +36,7 @@ const CONTENT = {
     maintenance: MaintenanceSettings,
     map: LiveMapSettings,
     entities: EntitiesSettings,
+    logs: LogsSettings,
     features: FeatureSettings,
     data: DataSettings,
     tools: ToolSettings,

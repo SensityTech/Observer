@@ -19,6 +19,19 @@
         top: 12px;
     }
 
+    /* A line of the Logs page that just came: its tint fades out. */
+    .log-fresh {
+        animation: log-fresh 4s var(--ease) both;
+    }
+    @keyframes log-fresh {
+        from {
+            background-color: var(--accent-soft);
+        }
+        to {
+            background-color: transparent;
+        }
+    }
+
     /* Cards */
     .card {
         min-width: 0;
