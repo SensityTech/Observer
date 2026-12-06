@@ -7,6 +7,7 @@ import type { DebugBags } from '../api/generated/DebugBags';
 import type { DebugEvents } from '../api/generated/DebugEvents';
 import type { DebugHttp } from '../api/generated/DebugHttp';
 import type { DebugStatus } from '../api/generated/DebugStatus';
+import type { DebugThreads } from '../api/generated/DebugThreads';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
@@ -14,6 +15,7 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { DebugBagsPage } from './DebugBagsPage';
 import { DebugEventsPage } from './DebugEventsPage';
 import { DebugHttpPage } from './DebugHttpPage';
+import { DebugThreadsPage } from './DebugThreadsPage';
 
 vi.mock('@tanstack/react-router', () => ({
     Link: ({
@@ -126,6 +128,127 @@ const EVENTS: DebugEvents = {
     ],
     players: [{ player: 41, count: 5703, bytes: 216_780, top: 'pma-voice:setTalkingOnRadio' }],
     refused: [{ name: 'garage:giveVehicle', player: 41, resource: 'garage', count: 3 }],
+    truncated: false,
+};
+
+const THREADS: DebugThreads = {
+    status: COUNTING,
+    seconds: 300,
+    floorMs: 8,
+    totals: {
+        runs: 373_200,
+        busyUs: 12_400_000,
+        ownUs: 11_580_000,
+        longestUs: 239_500,
+        awaitsUs: 40_000,
+        resources: 3,
+        paused: 1,
+    },
+    series: [
+        {
+            at: '2026-11-10T20:49:00Z',
+            seconds: 5,
+            busyUs: 200_000,
+            ownUs: 180_000,
+            longestUs: 9000,
+            hitches: 0,
+        },
+        {
+            at: '2026-11-10T20:49:05Z',
+            seconds: 5,
+            busyUs: 480_000,
+            ownUs: 460_000,
+            longestUs: 239_500,
+            hitches: 1,
+        },
+    ],
+    resources: [
+        {
+            resource: 'garage',
+            runs: 6300,
+            busyUs: 2_100_000,
+            ownUs: 1_920_000,
+            longestUs: 239_500,
+            longestOwnUs: 239_000,
+            longestAt: '2026-11-10T20:49:06Z',
+            overFloor: 15,
+            awaits: 2,
+            awaitsUs: 700,
+            paused: false,
+            reliable: true,
+        },
+        {
+            resource: 'busy-radar',
+            runs: 360_000,
+            busyUs: 570_000,
+            ownUs: 570_000,
+            longestUs: 3200,
+            longestOwnUs: 3200,
+            longestAt: '2026-11-10T20:48:10Z',
+            overFloor: 0,
+            awaits: 0,
+            awaitsUs: 0,
+            paused: true,
+            reliable: true,
+        },
+    ],
+    sites: [
+        {
+            resource: 'garage',
+            site: 'garage/server/main.lua:88',
+            lines: '60-140',
+            count: 3,
+            busyUs: 712_000,
+            ownUs: 700_000,
+            longestUs: 239_500,
+            longestOwnUs: 239_000,
+            longestAt: '2026-11-10T20:49:06Z',
+            hitch: { at: '2026-11-10T20:49:06Z', ms: 262, verdict: 'explained' },
+        },
+        {
+            resource: 'qb-core',
+            site: '?call',
+            lines: '',
+            count: 1,
+            busyUs: 48_000,
+            ownUs: 48_000,
+            longestUs: 48_000,
+            longestOwnUs: 48_000,
+            longestAt: '2026-11-10T20:47:00Z',
+            hitch: null,
+        },
+    ],
+    hitches: [
+        {
+            at: '2026-11-10T20:49:06Z',
+            thread: 'svMain',
+            ms: 262,
+            verdict: 'explained',
+            runs: [
+                {
+                    resource: 'garage',
+                    site: 'garage/server/main.lua:88',
+                    lines: '60-140',
+                    busyUs: 239_500,
+                    ownUs: 239_000,
+                },
+            ],
+            stalled: 1,
+        },
+        { at: '2026-11-10T20:48:30Z', thread: 'svNetwork', ms: 170, verdict: 'notLua', runs: [], stalled: 0 },
+        {
+            at: '2026-11-10T20:47:12Z',
+            thread: 'svMain',
+            ms: 205,
+            verdict: 'unexplained',
+            runs: [],
+            stalled: 0,
+        },
+    ],
+    hitchTotals: [
+        { thread: 'svMain', count: 2, longestMs: 262, truncated: false },
+        { thread: 'svNetwork', count: 1, longestMs: 170, truncated: true },
+    ],
     truncated: false,
 };
 
@@ -249,6 +372,18 @@ describe('Debug pages', () => {
         expect(await findByText(words.refused.title)).not.toBeNull();
         expect(await findByText(words.refused.said(reason))).not.toBeNull();
         expect(getByRole('button', { name: words.waiting.turnOff })).not.toBeNull();
+    });
+
+    it('should say FiveM Enhanced counts nothing yet, on every Debug page', async () => {
+        const enhanced = { ...COUNTING, state: 'notInEdition' as const, since: null, reporting: 0 };
+        serve({
+            'GET /debug/threads': () => answer({ ...THREADS, status: enhanced } satisfies DebugThreads),
+        });
+        const { findByText, getByRole, queryByRole } = open(<DebugThreadsPage />);
+
+        expect(await findByText(words.notInEdition.title)).not.toBeNull();
+        expect(getByRole('button', { name: words.waiting.turnOff })).not.toBeNull();
+        expect(queryByRole('table')).toBeNull();
     });
 
     it('should total the events a second, and say under an event who sends it most', async () => {
@@ -494,5 +629,93 @@ describe('Debug pages', () => {
 
         expect(await findByText(words.http.fresh.title(1))).not.toBeNull();
         expect(queryByRole('button', { name: words.http.fresh.knowNamed('paste.example') })).toBeNull();
+    });
+
+    it('should set each hitch beside the runs measured then, and total the threads by resource', async () => {
+        const asked = serve({ 'GET /debug/threads': () => answer(THREADS) });
+        const { findByRole, getByRole, getByText, getAllByText } = open(<DebugThreadsPage />);
+        const threads = words.threads;
+
+        const table = await findByRole('table', { name: threads.views.resources });
+        expect(asked[0]?.search).toBe('window=5m');
+        expect(getByText(threads.totals.luaAbout).previousElementSibling?.textContent).toBe(
+            `39 ${threads.totals.luaUnit}`,
+        );
+        expect(getByText(threads.totals.runsAbout('3', 8))).not.toBeNull();
+        expect(getByText(threads.totals.hitchesLongest('262'))).not.toBeNull();
+        expect(getByText(threads.verdicts.explained)).not.toBeNull();
+        expect(getByText(threads.why.explained)).not.toBeNull();
+        expect(getByText(threads.verdicts.notLua)).not.toBeNull();
+        expect(getByRole('link', { name: threads.why.events }).getAttribute('href')).toBe('/debug/events');
+        expect(getByText(threads.why.unexplained)).not.toBeNull();
+        expect(getByText(threads.hitchTotal('svNetwork', 1, true), { exact: false })).not.toBeNull();
+        expect(getAllByText('garage/server/main.lua:88').length).toBe(1);
+        expect(getByText(threads.lines('60', '140'))).not.toBeNull();
+
+        const rows = within(table).getAllByRole('row').slice(1);
+        expect(cells(rows[0])[0]).toBe('garage');
+        expect(cells(rows[0])[1]).toBe(threads.msPerSecond('6.4'));
+        expect(cells(rows[0])[4]).toBe(threads.aMinute('3'));
+        expect(within(rows[1] as HTMLElement).getByText(threads.paused)).not.toBeNull();
+        expect(getByText(threads.floor(8))).not.toBeNull();
+
+        fireEvent.click(getByRole('button', { name: new RegExp(threads.views.places) }));
+        const places = getByRole('list', { name: threads.views.places });
+        expect(within(places).getByText('garage/server/main.lua:88')).not.toBeNull();
+        expect(within(places).getByText(threads.hitchThen('262'))).not.toBeNull();
+        expect(within(places).getByText(threads.sites['?call'] ?? '')).not.toBeNull();
+        expect(within(places).getByText(threads.pastAndAll(3, 8, '700'))).not.toBeNull();
+    });
+
+    it('should say when no thread ran and no hitch came, and draw the resources as cards on a phone', async () => {
+        const quiet: DebugThreads = {
+            ...THREADS,
+            floorMs: 0,
+            totals: { runs: 0, busyUs: 0, ownUs: 0, longestUs: 0, awaitsUs: 0, resources: 0, paused: 0 },
+            series: [],
+            resources: [],
+            sites: [],
+            hitches: [],
+            hitchTotals: [],
+        };
+        serve({ 'GET /debug/threads': () => answer(quiet) });
+        const empty = open(<DebugThreadsPage />);
+        const threads = words.threads;
+        expect(await empty.findByText(threads.none)).not.toBeNull();
+        expect(empty.getByText(threads.hitchesNone(words.windows['5m']))).not.toBeNull();
+        expect(empty.getByText(threads.totals.longestNone)).not.toBeNull();
+        expect(empty.getByText(threads.chartEmpty)).not.toBeNull();
+        expect(empty.getByText(threads.notTimed)).not.toBeNull();
+        cleanup();
+
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query.includes('max-width'),
+            addEventListener: vi.fn(),
+            removeEventListener: vi.fn(),
+        }));
+        serve({ 'GET /debug/threads': () => answer(THREADS) });
+        const phone = open(<DebugThreadsPage />);
+        expect(await phone.findByText(threads.msPerSecond('6.4'))).not.toBeNull();
+        expect(phone.queryByRole('table')).toBeNull();
+    });
+
+    it('should list the five latest hitches, and the older ones on request', async () => {
+        const hitches = Array.from({ length: 7 }, (_, index) => ({
+            at: `2026-11-10T20:4${index}:00Z`,
+            thread: 'svMain',
+            ms: 200 + index,
+            verdict: 'unexplained' as const,
+            runs: [],
+            stalled: 0,
+        })).toReversed();
+        serve({ 'GET /debug/threads': () => answer({ ...THREADS, hitches } satisfies DebugThreads) });
+        const { findByRole, getAllByText, getByText, queryByRole } = open(<DebugThreadsPage />);
+        const threads = words.threads;
+
+        fireEvent.click(await findByRole('button', { name: threads.hitchesMore(2) }));
+
+        expect(getByText(threads.ms('200'))).not.toBeNull();
+        expect(getAllByText(threads.verdicts.unexplained)).toHaveLength(7);
+        expect(queryByRole('button', { name: threads.hitchesMore(2) })).toBeNull();
     });
 });

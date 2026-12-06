@@ -710,6 +710,10 @@ impl Supervision {
     }
 
     /// The supervisor itself, whose status, events and readings the statistics follow.
+    pub(crate) fn console_hub(&self) -> Arc<ConsoleHub> {
+        Arc::clone(&self.inner.console)
+    }
+
     pub(crate) fn supervisor(&self) -> &Supervisor {
         &self.inner.supervisor
     }

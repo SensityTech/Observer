@@ -155,6 +155,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::PasswordTooLong
         | ErrorCode::PasswordUnchanged
         | ErrorCode::UnknownPermissions
+        | ErrorCode::InvalidRoleName
+        | ErrorCode::UnknownRoles
         | ErrorCode::InvalidLaunchSettings
         | ErrorCode::CommandRefused
         | ErrorCode::InvalidRequest
@@ -179,6 +181,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidMapSettings
         | ErrorCode::TooManyEntities
         | ErrorCode::InvalidEntitiesSettings
+        | ErrorCode::InvalidLogQuery
+        | ErrorCode::InvalidLogsSettings
         | ErrorCode::InvalidBackupSettings
         | ErrorCode::InvalidBackupDestination => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts

@@ -45,6 +45,10 @@ pub enum ErrorCode {
     PasswordUnchanged,
     /// Params: `permissions`, the bits the catalog does not know.
     UnknownPermissions,
+    /// A role's name is 1 to 32 characters, with no control character and no space at either end.
+    InvalidRoleName,
+    /// Params: `roles`, the ids that name no role.
+    UnknownRoles,
     /// Params: `issues`, the `LaunchIssue`s found, one per field at most.
     InvalidLaunchSettings,
     /// FXServer cannot start before the owner saves its launch settings.
@@ -298,6 +302,10 @@ pub enum ErrorCode {
     ResourceChanged,
     /// The edition changes only through the setup, which reads the folder and its cfg for it.
     EditionInSetupOnly,
+    /// A channel of the query is no channel, its player no licence, or its search too long.
+    InvalidLogQuery,
+    /// The retention is not one the panel offers, or a private channel is no resource's channel.
+    InvalidLogsSettings,
 }
 
 /// The body of every error response.

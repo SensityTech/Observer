@@ -143,7 +143,7 @@ export function CreateUserDialog({
 export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User; onSaved: () => void }) {
     const { t } = useI18n();
     const refreshWhenStale = useRefreshWhenStale();
-    const [permissions, setPermissions] = useState(() => parsePermissions(user.permissions));
+    const [permissions, setPermissions] = useState(() => parsePermissions(user.ownPermissions));
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
@@ -156,6 +156,7 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
         try {
             await send<User>('PATCH', `/users/${user.id}`, {
                 permissions: formatPermissions(permissions),
+                roles: user.roles,
                 version: user.version,
             });
             onSaved();
@@ -171,7 +172,7 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
             title={t.users.editDialog.title(user.username)}
             onClose={onClose}
             onSubmit={submit}
-            closeOnBackdrop={permissions === parsePermissions(user.permissions)}
+            closeOnBackdrop={permissions === parsePermissions(user.ownPermissions)}
             footer={
                 <>
                     <Button tone="ghost" onClick={onClose}>

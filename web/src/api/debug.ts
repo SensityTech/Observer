@@ -4,6 +4,7 @@ import { getJson, send } from './client';
 import type { DebugBags } from './generated/DebugBags';
 import type { DebugEvents } from './generated/DebugEvents';
 import type { DebugHttp } from './generated/DebugHttp';
+import type { DebugThreads } from './generated/DebugThreads';
 import type { DebugWindow } from './generated/DebugWindow';
 import type { KnownHost } from './generated/KnownHost';
 
@@ -34,6 +35,13 @@ export const debugHttpQuery = (window: DebugWindow, live: boolean) =>
     queryOptions({
         queryKey: ['debug', 'http', window],
         queryFn: ({ signal }) => getJson<DebugHttp>(`/debug/http?window=${window}`, signal),
+        refetchInterval: every(live),
+    });
+
+export const debugThreadsQuery = (window: DebugWindow, live: boolean) =>
+    queryOptions({
+        queryKey: ['debug', 'threads', window],
+        queryFn: ({ signal }) => getJson<DebugThreads>(`/debug/threads?window=${window}`, signal),
         refetchInterval: every(live),
     });
 

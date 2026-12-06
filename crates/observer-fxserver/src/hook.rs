@@ -7,7 +7,6 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-use observer_domain::edition::ServerProgram;
 use serde_json::Value;
 
 use crate::layout::Layout;
@@ -57,12 +56,6 @@ pub enum Refusal {
     Unknown(PathBuf),
     #[error("{} holds lines of Observer that were changed by hand", .0.display())]
     Damaged(PathBuf),
-    /// A cfx-server build keeps no `scheduler.lua` on disk, as one measured on 2026-12-06 did not:
-    /// its Lua runtime runs from inside its executable.
-    #[error(
-        "cfx-server keeps no scheduler.lua that Observer could hook: Debug counts nothing on FiveM Enhanced"
-    )]
-    NoScheduler,
 }
 
 /// Where the build keeps the scheduler every server Lua runtime runs first.
@@ -177,13 +170,6 @@ fn original_beside(scheduler: &Path) -> PathBuf {
 /// start that counts; takes the lines out for one that does not. The bridge is installed first.
 /// A refusal leaves the scheduler as it was.
 pub fn install(layout: &Layout, bridge: &str, counting: bool) -> Result<(), Refusal> {
-    if layout.server_program() == ServerProgram::CfxServer {
-        return if counting {
-            Err(Refusal::NoScheduler)
-        } else {
-            Ok(())
-        };
-    }
     let path = scheduler(layout);
     let at = |path: &Path| {
         let path = path.to_path_buf();
@@ -611,19 +597,6 @@ mod tests {
         fs::create_dir_all(scheduler(&layout).parent().unwrap()).unwrap();
         fs::create_dir_all(layout.system_resources().join(BRIDGE)).unwrap();
         (dir, layout)
-    }
-
-    #[test]
-    fn a_cfx_server_build_is_left_as_it_is_and_says_why_debug_counts_nothing() {
-        let dir = tempfile::tempdir().unwrap();
-        let layout = Layout::of(dir.path(), Flavour::Windows, ServerProgram::CfxServer).unwrap();
-        fs::create_dir_all(layout.system_resources().join(BRIDGE)).unwrap();
-
-        let counting = install(&layout, BRIDGE, true).unwrap_err();
-        install(&layout, BRIDGE, false).unwrap();
-
-        assert!(matches!(counting, Refusal::NoScheduler), "{counting}");
-        assert!(!layout.system_resources().join(BRIDGE).join(FILE).exists());
     }
 
     #[test]

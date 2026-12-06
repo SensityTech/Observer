@@ -1,12 +1,14 @@
-//! What the resources of a server that counts send and receive, and how long their threads run.
-//! Reading it takes the diagnostics permission; saying a host is known is the owner's.
+//! What the resources of a server that counts send and receive, how long their threads run, and
+//! the captures of FXServer's profiler. Reading it takes the diagnostics permission; a capture,
+//! the console's; saying a host is known is the owner's.
 
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::debug::{
-    DebugBags, DebugEvents, DebugHttp, DebugQuery, DebugStatus, DebugThreads, KnownHost,
+    DebugBags, DebugEvents, DebugHttp, DebugProfiler, DebugQuery, DebugStatus, DebugThreads, KnownHost,
+    ProfileDetail, ProfileRequest,
 };
 
 use crate::AppState;
@@ -43,6 +45,25 @@ pub(crate) async fn threads(
     QueryParams(query): QueryParams<DebugQuery>,
 ) -> Json<DebugThreads> {
     Json(state.debug.threads(query.window))
+}
+
+pub(crate) async fn profiler(State(state): State<AppState>) -> Json<DebugProfiler> {
+    Json(state.debug.profiler())
+}
+
+pub(crate) async fn record(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<ProfileRequest>,
+) -> Result<Json<DebugProfiler>, Failure> {
+    Ok(Json(state.debug.record(&caller, request.ticks).await?))
+}
+
+pub(crate) async fn profile(
+    State(state): State<AppState>,
+    Path(id): Path<u32>,
+) -> Result<Json<ProfileDetail>, Failure> {
+    Ok(Json(ProfileDetail::clone(&*state.debug.profile(id)?)))
 }
 
 pub(crate) async fn know_host(

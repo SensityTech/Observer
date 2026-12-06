@@ -54,6 +54,7 @@ import type { FindingParams } from '../api/generated/FindingParams';
 import type { FolderProblem } from '../api/generated/FolderProblem';
 import type { Game } from '../api/generated/Game';
 import type { HealthProblem } from '../api/generated/HealthProblem';
+import type { HitchVerdict } from '../api/generated/HitchVerdict';
 import type { IdentifierKind } from '../api/generated/IdentifierKind';
 import type { InstallFailure } from '../api/generated/InstallFailure';
 import type { JobKind } from '../api/generated/JobKind';
@@ -272,6 +273,16 @@ const permissions = {
         description:
             'Approve or deny the players who ask to get in, approve a licence ahead of a first visit, and take an approval back.',
     },
+    logsView: {
+        name: 'Read the log channels',
+        description:
+            "What the server's resources write to their channels, and Observer's own: connections, bans, kicks, messages and the server's starts and crashes.",
+    },
+    logsPrivate: {
+        name: 'Read the private channels',
+        description:
+            "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -290,6 +301,7 @@ const features = {
     updates: 'Updates',
     debug: 'Debug',
     entities: 'Entities',
+    logs: 'Log channels',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -540,6 +552,7 @@ export const en = {
         debugEvents: 'Events',
         debugBags: 'State bags',
         debugHttp: 'HTTP requests',
+        debugThreads: 'Threads',
         maintenance: 'Maintenance',
         docs: 'Documentation',
         settings: 'Settings',
@@ -688,7 +701,7 @@ export const en = {
         noMatch: 'Nothing matches.',
         off: {
             title: 'Debug is off',
-            about: 'Events, state bags and HTTP requests are counted inside each resource. Nothing counts until you turn this on.',
+            about: 'Events, state bags, HTTP requests and how long Lua threads run are counted inside each resource. Nothing counts until you turn this on.',
             turnOn: 'Turn on at the next start',
             ownerOnly: 'The owner turns it on, here or in Settings, under Features.',
             locked: 'observer.toml turns Debug off on this host: only a change there turns it on.',
@@ -700,11 +713,11 @@ export const en = {
                 },
                 {
                     title: 'Each resource counts for itself',
-                    text: "Names, counts and sizes, sent once a second on the channel the bridge already reports on. Nothing is added to your resources' folders.",
+                    text: "Names, counts, sizes and times, sent once a second on the channel the bridge already reports on. Nothing is added to your resources' folders.",
                 },
                 {
                     title: 'Never the content',
-                    text: 'No event payload, no state bag value, no path, query or body of a request. Observer keeps names and numbers.',
+                    text: 'No event payload, no state bag value, no path, query or body of a request. Observer keeps names and numbers, and for a thread that ran long, the file and line it waited at, as an error would show them.',
                 },
                 {
                     title: 'Fifteen minutes, in memory',
@@ -712,7 +725,7 @@ export const en = {
                 },
                 {
                     title: 'A cost to watch',
-                    text: 'Each resource does a little more on every event it sends or receives. See what that makes on your server, and turn Debug off once you have your answer: the resources stop counting at the next start of FXServer.',
+                    text: 'Each resource does a little more on every event it sends or receives, and each time one of its threads waits. See what that makes on your server, and turn Debug off once you have your answer: the resources stop counting at the next start of FXServer.',
                 },
                 {
                     title: 'Lua first',
@@ -726,6 +739,10 @@ export const en = {
                 'FXServer started before Debug was on, so its resources do not count yet. They will from its next start: restart it from the bar above when it suits you.',
             stopped: 'FXServer is not running. Its resources count from its next start.',
             turnOff: 'Turn off',
+        },
+        notInEdition: {
+            title: 'Not on FiveM Enhanced yet',
+            about: 'FiveM Enhanced builds have no Lua scheduler for Observer to hook, so the resources of this server count nothing: no events, state bags, HTTP requests or thread times. The server starts as usual, and Observer leaves its build alone.',
         },
         refused: {
             title: 'On, but the build refused it',
@@ -898,6 +915,103 @@ export const en = {
                 'The list of hosts each resource has called, with the day of its first call, so that a new one stands out. No path, no query, no body, no answer.',
             learning: (until: string) =>
                 `Observer is learning the hosts your resources call until ${until}: every host seen before then is taken as known.`,
+        },
+        threads: {
+            title: 'Threads',
+            lead: "How long each resource's Lua threads run before they wait, and the moments FXServer's threads came late to their tick. While a Lua thread runs, the whole server waits for it.",
+            totals: {
+                lua: 'Lua time',
+                luaUnit: 'ms a second',
+                luaAbout: 'own time, every resource together',
+                longest: 'Longest run',
+                longestUnit: 'ms',
+                longestAbout: (resource: string, at: string) => `${resource}, at ${at}`,
+                longestNone: 'no run measured yet',
+                runs: 'Runs',
+                runsAbout: (past: string, floor: number) =>
+                    `${past} past ${formatNumber('en', floor)} ms a minute`,
+                hitches: 'Main thread hitches',
+                hitchesIn: (span: string) => `in ${span}`,
+                hitchesLongest: (ms: string) => `the longest ${ms} ms`,
+                hitchesNone: 'its tick kept time',
+            },
+            chart: (span: string) => `Lua time a second, last ${span}`,
+            chartOwn: 'Own time',
+            chartHitch: 'Main thread hitch',
+            chartTop: (ms: string) => `${ms} ms`,
+            chartLabel: (ms: string, hitches: number) =>
+                `Lua time a second, ${ms} ms in the latest slice; ${count(hitches, { one: 'main thread hitch', other: 'main thread hitches' })} in the window`,
+            chartEmpty: 'The first five seconds are not over yet.',
+            hitches: 'Hitches',
+            hitchesLead:
+                'FXServer reports each of its threads that came more than 150 ms late to its tick. Each hitch is set beside the runs Observer measured at that moment, to the second or so: a run that went on then is not proof that it caused it.',
+            hitchTotal: (thread: string, hitches: number, floor: boolean) =>
+                `${thread} ${floor ? 'at least ' : ''}${formatNumber('en', hitches)}`,
+            hitchesNone: (span: string) => `No thread of FXServer came late to its tick in the last ${span}.`,
+            hitchesMore: (hitches: number) =>
+                `Show ${count(hitches, { one: 'older hitch', other: 'older hitches' })}`,
+            hitchesListed: (shown: number) =>
+                `The ${formatNumber('en', shown)} latest are listed, the main thread's first.`,
+            verdicts: {
+                explained: 'One run accounts for it',
+                concurrent: 'Several runs, none alone',
+                hostStall: 'The whole process froze',
+                unexplained: 'No Lua run measured',
+                notLua: 'Runs no Lua',
+            } satisfies Record<HitchVerdict, string>,
+            why: {
+                explained: 'Running then, without waiting:',
+                concurrent: 'Running then, none of them as long as the hitch:',
+                hostStall: (resources: number) =>
+                    `${count(resources, { one: 'resource', other: 'resources' })} ran long at the same moment. The server process itself was held up, by the host's CPU, an antivirus or swap, rather than by one script:`,
+                unexplained:
+                    'No Lua run was measured then: a resource in JavaScript or C#, a thread that never waits, or the engine itself.',
+                notLua: (thread: string) =>
+                    `${thread} runs no Lua: it sends and receives for the clients and keeps the game state. What went to clients that minute is in`,
+                events: 'Events',
+            },
+            ranAt: 'at',
+            sites: {
+                '?call': 'An event handler or an export call, up to its first wait',
+                '?thread': "A thread's last run, up to its end",
+                '?': 'A protected file: its lines are not known',
+                '': "A place the thread's stack did not show",
+            } as Record<string, string>,
+            lines: (first: string, last: string) => `lines ${first}–${last}`,
+            view: 'Show',
+            views: { resources: 'Resources', places: 'Where they waited' },
+            find: 'Resource or file',
+            none: 'No resource ran a Lua thread in this window.',
+            nonePlaces: (floor: number) =>
+                `No thread ran past ${formatNumber('en', floor)} ms in this window.`,
+            columns: {
+                resource: 'Resource',
+                own: 'Own time',
+                longest: 'Longest run',
+                runs: 'Runs',
+                past: (floor: number) => `Past ${formatNumber('en', floor)} ms`,
+            },
+            ownTip: 'What the threads ran themselves: the handlers and exports of other resources they called are left out, and counted where they ran.',
+            pastTip: (floor: number) =>
+                `Runs longer than ${formatNumber('en', floor)} ms. Only those say where the thread waited; shorter ones are in the totals.`,
+            paused: 'Timing paused',
+            pausedTip:
+                'This resource waited more than 150,000 times in a second. Observer stops timing it for ten seconds, so that timing costs it nothing more, then starts again.',
+            doubt: 'Times in doubt',
+            doubtTip:
+                'A report of this resource held more time than its second could. Its runs are listed, but none is set beside a hitch.',
+            perSecond: (value: string) => `${value}/s`,
+            msPerSecond: (ms: string) => `${ms} ms/s`,
+            aMinute: (value: string) => `${value} a minute`,
+            ms: (ms: string) => `${ms} ms`,
+            pastAndAll: (past: number, floor: number, all: string) =>
+                `${formatNumber('en', past)} past ${formatNumber('en', floor)} ms · ${all} ms in all`,
+            hitchThen: (ms: string) => `Hitch of ${ms} ms then`,
+            inHitch: (ms: string) => `In a hitch of ${ms} ms`,
+            longestAt: (at: string) => `longest · ${at}`,
+            floor: (floor: number) =>
+                `Runs under ${formatNumber('en', floor)} ms count in the totals only. Threads in JavaScript or C# are not timed yet.`,
+            notTimed: 'Threads in JavaScript or C# are not timed yet.',
         },
     },
     cfg: {
@@ -5745,6 +5859,10 @@ export const en = {
                 label: 'Entities',
                 about: "The server's vehicles, peds and objects, listed while someone looks at them, found on the Live map and deleted on request. Nothing of them is kept. Off, the server is never asked for them.",
             },
+            switchLogs: {
+                label: 'Log channels',
+                about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -6296,6 +6414,8 @@ export const en = {
                 hookLines: "the two lines in the build's Lua scheduler",
                 hookCounts: 'reading what the resources count',
                 entityList: 'listing the entities while someone looks at them',
+                logWriter: 'writing the lines of the log channels',
+                logsUpkeep: 'the retention of the log channels',
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -6510,6 +6630,11 @@ export const en = {
             maintenance_pass_added: 'Player added to the maintenance list',
             maintenance_pass_removed: 'Player removed from the maintenance list',
             maintenance_settings_changed: 'Maintenance settings changed',
+            role_created: 'Role created',
+            role_changed: 'Role changed',
+            role_deleted: 'Role deleted',
+            logs_settings_changed: 'Log channel settings changed',
+            profiler_recorded: 'Profiler capture started',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -7063,6 +7188,8 @@ export const en = {
             `This password is too long: ${formatNumber('en', numberParam(params, 'max'))} bytes at most.`,
         password_unchanged: 'Choose a password different from the current one.',
         unknown_permissions: 'This Observer does not know some of these permissions. Reload the page.',
+        invalid_role_name: 'Use 1 to 32 characters, with no space at either end.',
+        unknown_roles: 'Some of these roles no longer exist. Reload the page.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
         launch_not_configured:
             'FXServer has no launch settings yet. The owner saves them in the server setup.',
@@ -7224,6 +7351,10 @@ export const en = {
                 ? `One deletion takes ${formatNumber('en', params.max)} entities at most.`
                 : 'One deletion cannot take that many entities.',
         invalid_entities_settings: 'The server lists its entities every 5, 10, 15, 30 or 60 seconds.',
+        invalid_log_query:
+            'A channel is lowercase letters, digits, - and _, a player is a licence, and a search 200 characters at most.',
+        invalid_logs_settings:
+            "Lines are kept 7, 14, 30, 90, 180 or 365 days, and only the resources' channels can be made private.",
         invalid_bans_settings: (params) =>
             typeof params.maxMessage === 'number' &&
             typeof params.maxTokens === 'number' &&

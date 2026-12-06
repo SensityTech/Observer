@@ -91,6 +91,7 @@ impl Caller {
             id: self.user_id,
             is_owner: self.is_owner,
             permissions: self.permissions,
+            roles: Permissions::NONE,
         }
     }
 }

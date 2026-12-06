@@ -89,6 +89,10 @@ impl Players {
         self.by_id.remove(&id)
     }
 
+    pub fn get(&self, id: u32) -> Option<&Player> {
+        self.by_id.get(&id)
+    }
+
     pub fn ids(&self) -> Vec<u32> {
         self.by_id.keys().copied().collect()
     }

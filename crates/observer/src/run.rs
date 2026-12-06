@@ -10,10 +10,10 @@ use observer_app::{
     Accounts, Admission, AdmissionSetup, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Backups,
     BackupsHook, BackupsSetup, Bans, BansSetup, BeforeSpawn, Changes, ChangesSetup, Clock, DatabaseFiles,
     DebugCounts, DebugSetup, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup,
-    Features, FeaturesSetup, LiveMap, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
-    PRE_LAUNCH_LIMIT, PasswordCost, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask,
-    Servers, Setup, Sources, Statistics, Supervision, Switched, Takeover, Tools, ToolsHook, ToolsSetup,
-    Updates, UpdatesSetup,
+    Features, FeaturesSetup, LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation,
+    ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, PasswordCost, Players, PlayersSetup, Running, Schedule,
+    ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Statistics, Supervision, Switched, Takeover, Tools,
+    ToolsHook, ToolsSetup, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -22,7 +22,7 @@ use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_fxserver::console::{ConsoleLog, LogLimits};
 use observer_fxserver::supervisor::Counting;
-use observer_store::{BackupKind, ChangesDatabase, Database};
+use observer_store::{BackupKind, ChangesDatabase, Database, LogsDatabase};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -311,6 +311,25 @@ async fn run_until_stopped(
     } else {
         (None, None)
     };
+    // Before FXServer boots, so that its first start and its players are in the channels.
+    let (logs, logs_db, logging) = if features.runs(Feature::Logs) {
+        let logs_db = LogsDatabase::open(&paths.log_lines)
+            .await
+            .with_context(|| format!("cannot open {}", paths.log_lines.display()))?;
+        let (logs, task) = Logs::start(LogsSetup {
+            db: db.clone(),
+            logs: logs_db.clone(),
+            clock: clock.clone(),
+            supervision: supervision.clone(),
+            audit: audit.clone(),
+            features: features.clone(),
+        })
+        .await?;
+        let switched = features.switched(Feature::Logs, move || task.close());
+        (Some(logs), Some(logs_db), Some(switched))
+    } else {
+        (None, None, None)
+    };
     // After the players, whose start closes what an earlier Observer left open.
     let (drops, dropping) = match (&metrics, &players) {
         (Some(metrics), Some(players)) if features.runs(Feature::Drops) => {
@@ -429,6 +448,7 @@ async fn run_until_stopped(
         players,
         map,
         entities,
+        logs,
         drops,
         changes,
         updates: updates.clone(),
@@ -562,12 +582,20 @@ async fn run_until_stopped(
     live.shutdown().await;
 
     join(server, [backups, upkeep, audit_feed]).await?;
+    // Once the audit's last entries went out, Observer's own stop among them.
+    close(logging).await;
     console_log.close().await;
     if let Some(metrics) = metrics {
         metrics
             .close()
             .await
             .context("cannot close the metrics database")?;
+    }
+    if let Some(logs_db) = logs_db {
+        logs_db
+            .close()
+            .await
+            .context("cannot close the log channels' database")?;
     }
     if let Some(changes_db) = changes_db {
         changes_db

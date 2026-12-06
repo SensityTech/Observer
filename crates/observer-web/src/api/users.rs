@@ -2,7 +2,10 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
-use observer_domain::accounts::{CreateUserRequest, CreatedUser, TemporaryPassword, UpdateUserRequest, User};
+use observer_domain::accounts::{
+    CreateRoleRequest, CreateUserRequest, CreatedUser, Role, TemporaryPassword, UpdateRoleRequest,
+    UpdateUserRequest, User,
+};
 use observer_domain::permissions::{CATALOG, PermissionInfo};
 
 use crate::AppState;
@@ -24,7 +27,7 @@ pub(crate) async fn create(
 ) -> Result<(StatusCode, Json<CreatedUser>), Failure> {
     let created = state
         .accounts
-        .create_user(&caller, &request.username, request.permissions)
+        .create_user(&caller, &request.username, request.permissions, &request.roles)
         .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -37,7 +40,7 @@ pub(crate) async fn update(
 ) -> Result<Json<User>, Failure> {
     let user = state
         .accounts
-        .update_user(&caller, id, request.permissions, request.version)
+        .update_user(&caller, id, request.permissions, &request.roles, request.version)
         .await?;
     Ok(Json(user))
 }
@@ -66,5 +69,43 @@ pub(crate) async fn revoke_sessions(
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
     state.accounts.revoke_sessions(&caller, id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn roles(State(state): State<AppState>) -> Result<Json<Vec<Role>>, Failure> {
+    Ok(Json(state.accounts.roles().await?))
+}
+
+pub(crate) async fn create_role(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<CreateRoleRequest>,
+) -> Result<(StatusCode, Json<Role>), Failure> {
+    let role = state
+        .accounts
+        .create_role(&caller, &request.name, request.permissions)
+        .await?;
+    Ok((StatusCode::CREATED, Json(role)))
+}
+
+pub(crate) async fn update_role(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Id(id): Id,
+    JsonBody(request): JsonBody<UpdateRoleRequest>,
+) -> Result<Json<Role>, Failure> {
+    let role = state
+        .accounts
+        .update_role(&caller, id, &request.name, request.permissions, request.version)
+        .await?;
+    Ok(Json(role))
+}
+
+pub(crate) async fn delete_role(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Id(id): Id,
+) -> Result<StatusCode, Failure> {
+    state.accounts.delete_role(&caller, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
