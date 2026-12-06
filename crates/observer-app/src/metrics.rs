@@ -14,7 +14,7 @@ use jiff::tz::TimeZone;
 use observer_domain::drops::DropsRange;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::metrics::{
-    LiveSample, MetricsSeries, Range, RunGrowth, Series, StartComparison, StartList, ThreadShares,
+    LiveSample, MetricsSeries, Range, RunGrowth, Series, StartComparison, StartHistory, ThreadShares,
 };
 use observer_domain::settings::StatisticsKept;
 use observer_domain::statistics::{FrameDistribution, PlayerHours, RunMemory, Timeline, TimelineEvent};
@@ -187,9 +187,9 @@ impl Metrics {
     }
 
     /// The starts whose times are kept, newest first.
-    pub async fn starts(&self) -> Result<StartList, Error> {
+    pub async fn starts(&self) -> Result<StartHistory, Error> {
         let starts = self.inner.db.read(stored_starts::list).await?;
-        Ok(StartList {
+        Ok(StartHistory {
             starts: starts.into_iter().map(starts::summary).collect(),
         })
     }

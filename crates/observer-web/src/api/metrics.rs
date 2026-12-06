@@ -6,7 +6,7 @@ use observer_app::{Caller, Error};
 use observer_domain::drops::DropsRange;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::metrics::{
-    MetricsSeries, Range, RunGrowth, Series, StartComparison, StartList, StartQuery, ThreadShares,
+    MetricsSeries, Range, RunGrowth, Series, StartComparison, StartHistory, StartQuery, ThreadShares,
 };
 use observer_domain::statistics::{
     FrameDistribution, LinkDismissal, MAX_TIMELINE_SERIES, MOST_POINTS, PlayerHours, RunMemory, Timeline,
@@ -152,7 +152,7 @@ pub(crate) async fn runs(
     Ok(Json(state.metrics()?.runs(query.range).await?))
 }
 
-pub(crate) async fn starts(State(state): State<AppState>) -> Result<Json<StartList>, Failure> {
+pub(crate) async fn starts(State(state): State<AppState>) -> Result<Json<StartHistory>, Failure> {
     Ok(Json(state.metrics()?.starts().await?))
 }
 
