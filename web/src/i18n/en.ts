@@ -1068,6 +1068,24 @@ export const en = {
         profiler: {
             title: 'Profiler',
             lead: "A capture of FXServer's own profiler: what each tick of the server spent, resource by resource, over a few seconds. It needs no restart and times resources in every language.",
+            off: {
+                about: "FXServer's own profiler, run from here. Turned on, Debug makes it available at once, on the server that runs: it needs no restart.",
+                turnOn: 'Turn on',
+                points: [
+                    {
+                        title: 'Nothing added to the build',
+                        text: 'The profiler is a command of FXServer. Observer gives each start of FXServer a token of its own to read what it recorded, whether Debug is on or off.',
+                    },
+                    {
+                        title: 'One capture at a time',
+                        text: 'Asked by whoever may type console commands, and kept in the audit log. The last five captures stay in memory until Observer stops.',
+                    },
+                    {
+                        title: 'The other Debug pages, from the next start',
+                        text: "Turned on, Debug also has the resources count their events, state bags, HTTP requests and threads from the next start of FXServer: Observer then adds two lines to the build's scheduler.lua. Their pages say what that changes.",
+                    },
+                ],
+            },
             capture: {
                 title: 'New capture',
                 about: 'FXServer records each tick for as long as you choose, then Observer reads what it recorded. The server keeps running; each resource does a little more while it records.',

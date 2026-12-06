@@ -192,10 +192,13 @@ const useSwitch = () => {
     });
 };
 
-/** Debug is off: what it is, the owner's button, and what turning it on changes in the build. */
-export function Off({ locked }: { locked: boolean }) {
+/**
+ * Debug is off: what it is, the owner's button, and what turning it on changes. The profiler,
+ * FXServer's own, needs neither the hook nor a restart: its page says so.
+ */
+export function Off({ locked, profiler = false }: { locked: boolean; profiler?: boolean }) {
     const { t } = useI18n();
-    const words = t.debug.off;
+    const words = profiler ? { ...t.debug.off, ...t.debug.profiler.off } : t.debug.off;
     const me = useMe();
     const turn = useSwitch();
     return (

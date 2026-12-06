@@ -53,7 +53,7 @@ export function DebugProfilerPage() {
                     <span className="sr-only">{t.common.loading}</span>
                 </div>
             )}
-            {off !== null && <Off locked={off === 'host'} />}
+            {off !== null && <Off locked={off === 'host'} profiler />}
             {profiler.isError && off === null && (
                 <Notice tone="danger">
                     {t.debug.loadFailed} {errorMessage(t, profiler.error)}

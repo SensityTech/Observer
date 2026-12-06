@@ -433,6 +433,22 @@ describe('Debug pages', () => {
         expect(asked.map((call) => call.route)).toEqual(['GET /debug/status']);
     });
 
+    it('should say the profiler needs no restart while Debug is off, and the counting pages that they do', async () => {
+        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const profiler = open(<DebugProfilerPage />);
+
+        expect(await profiler.findByText(words.profiler.off.about)).not.toBeNull();
+        expect(profiler.getByRole('button', { name: words.profiler.off.turnOn })).not.toBeNull();
+        expect(profiler.queryByText(words.off.points[0]?.title ?? '')).toBeNull();
+        cleanup();
+
+        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const threads = open(<DebugThreadsPage />);
+
+        expect(await threads.findByRole('button', { name: words.off.turnOn })).not.toBeNull();
+        expect(threads.getByText(words.off.points[0]?.title ?? '')).not.toBeNull();
+    });
+
     it('should say from its status when observer.toml holds Debug off', async () => {
         serve({ 'GET /debug/status': () => answer({ ...SAID_OFF, held: 'host' } satisfies DebugStatus) });
         const { findByText } = open(<DebugThreadsPage />);
