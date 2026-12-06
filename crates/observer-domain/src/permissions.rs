@@ -49,6 +49,8 @@ impl Permissions {
     pub const PLAYERS_MESSAGE: Self = Self(1 << 31);
     pub const BANS_EDIT: Self = Self(1 << 32);
     pub const ALLOWLIST_MANAGE: Self = Self(1 << 33);
+    pub const LOGS_VIEW: Self = Self(1 << 34);
+    pub const LOGS_PRIVATE: Self = Self(1 << 35);
 
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
@@ -545,6 +547,24 @@ pub const CATALOG: &[PermissionInfo] = &[
         danger: Danger::Sensitive,
         implies: Permissions::PLAYERS_VIEW,
     },
+    PermissionInfo {
+        bit: 34,
+        constant: "LOGS_VIEW",
+        key: "logsView",
+        area: PermissionArea::Logs,
+        // What the server's resources write to their channels, which names players.
+        danger: Danger::Normal,
+        implies: Permissions::NONE,
+    },
+    PermissionInfo {
+        bit: 35,
+        constant: "LOGS_PRIVATE",
+        key: "logsPrivate",
+        area: PermissionArea::Logs,
+        // The channels the owner keeps private, the console's commands and the staff's actions.
+        danger: Danger::Sensitive,
+        implies: Permissions::LOGS_VIEW,
+    },
 ];
 
 #[cfg(test)]
@@ -593,6 +613,8 @@ mod tests {
             (31, "PLAYERS_MESSAGE", Permissions::PLAYERS_MESSAGE),
             (32, "BANS_EDIT", Permissions::BANS_EDIT),
             (33, "ALLOWLIST_MANAGE", Permissions::ALLOWLIST_MANAGE),
+            (34, "LOGS_VIEW", Permissions::LOGS_VIEW),
+            (35, "LOGS_PRIVATE", Permissions::LOGS_PRIVATE),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());

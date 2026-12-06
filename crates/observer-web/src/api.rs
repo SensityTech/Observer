@@ -20,6 +20,7 @@ mod drops;
 mod entities;
 mod features;
 mod files;
+mod logs;
 mod maintenance;
 mod map;
 mod metrics;
@@ -146,6 +147,12 @@ pub(crate) fn routes() -> Vec<Route> {
     let delete_entities = Permission(P::ENTITIES_DELETE);
     let read_entities_settings = Permission(P::SETTINGS_VIEW);
     let change_entities = Reauthenticated(P::SETTINGS_MANAGE);
+    // The log channels under their permission; which lines of the private channels a caller
+    // sees, the service decides from the same permissions. The retention and which channels are
+    // private are settings.
+    let log_lines = Permission(P::LOGS_VIEW);
+    let read_logs_settings = Permission(P::SETTINGS_VIEW);
+    let change_logs = Reauthenticated(P::SETTINGS_MANAGE);
     // Statistics name nobody; the log, its export and reason groups are `PLAYERS_VIEW`'s.
     let drops = Permission(P::DROPS_VIEW);
     // What changed between starts: the history for its permission, the contents behind the critical
@@ -164,6 +171,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let read_features = Permission(P::SETTINGS_VIEW);
     let read_debug = Permission(P::DIAGNOSTICS_VIEW);
     let judge_hosts = Owner;
+    // A capture types the profiler's commands into the console, which whoever may type commands
+    // could do by hand.
+    let profile = Permission(P::CONSOLE_WRITE);
     let switch_features = ReauthenticatedOwner;
     // A backup is the whole game database. Seeing the backups and starting one are permissions;
     // taking one out takes the critical one and the password again. The settings and destinations
@@ -307,6 +317,10 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/entities/delete",   delete_entities,        entities::delete),
         route(M::GET,    "/servers/default/entities/settings", read_entities_settings, entities::settings),
         route(M::PUT,    "/servers/default/entities/settings", change_entities,        entities::change_settings),
+        route(M::GET,    "/servers/default/logs",          log_lines,          logs::page),
+        route(M::GET,    "/servers/default/logs/channels", log_lines,          logs::channels),
+        route(M::GET,    "/servers/default/logs/settings", read_logs_settings, logs::settings),
+        route(M::PUT,    "/servers/default/logs/settings", change_logs,        logs::change_settings),
         route(M::GET,    "/servers/default/players/{id}",      players, players::profile),
         route(M::GET,    "/servers/default/players/{id}/bans", bans,    bans::of_player),
         route(M::GET,    "/servers/default/bans",              bans,    bans::page),
@@ -381,6 +395,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/debug/bags",         read_debug,      debug::bags),
         route(M::GET,    "/debug/http",         read_debug,      debug::http),
         route(M::GET,    "/debug/threads",      read_debug,      debug::threads),
+        route(M::GET,    "/debug/profiler",     read_debug,      debug::profiler),
+        route(M::POST,   "/debug/profiler",     profile,         debug::record),
+        route(M::GET,    "/debug/profiler/{id}", read_debug,     debug::profile),
         route(M::POST,   "/debug/http/known",   judge_hosts,     debug::know_host),
         route(M::GET,    "/servers/default/backups",                      read_backups,     backups::view),
         route(M::PUT,    "/servers/default/backups/settings",             change_backups,   backups::change_settings),

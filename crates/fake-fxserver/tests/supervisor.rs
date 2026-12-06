@@ -29,8 +29,9 @@ use observer_fxserver::hook::{self, Way};
 use observer_fxserver::launch::ServerLaunch;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::perf::Thread;
+use observer_fxserver::profile;
 use observer_fxserver::recovery::RecoveryPolicy;
-use observer_fxserver::stdin::{StdinError, UserCommand};
+use observer_fxserver::stdin::{ProfilerLine, StdinError, UserCommand};
 use observer_fxserver::supervisor::{
     Cause, ControlError, Counting, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION,
     Settings, StartStatus, State, StopStatus, StopTimings, Supervisor, TreeEvent,
@@ -2041,6 +2042,49 @@ async fn a_detached_child_with_an_environment_of_its_own_is_not_ended_while_it_r
     );
 }
 
+/// A capture of FXServer's profiler: the ticks asked are recorded, FXServer says when it stopped,
+/// and the trace it views is read with the token the start was given, which the console never
+/// shows.
+#[tokio::test]
+async fn a_recording_of_the_profiler_is_viewed_and_read_with_the_starts_token() {
+    let mut lab = Lab::online(&[]).await;
+    let access = lab.supervisor.profile_access().await.unwrap();
+    assert_eq!(access.trace(WAIT).await.unwrap(), None, "nothing viewed yet");
+    let mut lines = lab.console.follow();
+
+    lab.supervisor
+        .profiler(ProfilerLine::Record(profile::MIN_TICKS), "ada")
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        while !profile::stopped(&lines.recv().await.unwrap(), access.generation) {}
+    })
+    .await
+    .expect("FXServer never said the recording stopped");
+    lab.supervisor.profiler(ProfilerLine::View, "ada").await.unwrap();
+    let trace = timeout(WAIT, async {
+        loop {
+            if let Some(trace) = access.trace(WAIT).await.unwrap() {
+                return trace;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("FXServer never served the trace");
+
+    let read = profile::read(&trace).unwrap();
+    assert_eq!(read.ticks_us.len(), profile::MIN_TICKS as usize);
+    assert!(lab.console_index("profiler record 20").is_some());
+    assert!(lab.console_index("profiler view").is_some());
+    assert_eq!(
+        lab.console_index("sv_profileDataToken"),
+        None,
+        "the token is a secret"
+    );
+    lab.shut_down(false).await;
+}
+
 /// A start that counts puts the hook and its two lines into the build and reads what each
 /// resource reports under the name FXServer gives it; the next start that does not count takes
 /// the lines out again.
@@ -2073,7 +2117,8 @@ Citizen.SetEventRoutine(function() end)
         lab.supervisor.hooked(),
         Some(Hooked {
             generation: lab.generation(),
-            refused: None
+            refused: None,
+            not_in_edition: false,
         })
     );
     // What the bridge itself counts is Observer's, not the server's: it is left out.
@@ -2153,6 +2198,47 @@ async fn a_build_whose_scheduler_cannot_be_hooked_starts_all_the_same() {
     let reason = hooked.refused.unwrap();
     assert!(reason.contains("scheduler.lua"), "{reason}");
     lab.console_until("Debug counts nothing in this start").await;
+    lab.shut_down(false).await;
+}
+
+/// FiveM Enhanced builds have no Lua scheduler: a start that was to count leaves the build alone,
+/// starts all the same, and says why nothing counts.
+#[tokio::test]
+async fn a_start_of_fivem_enhanced_counts_nothing_and_leaves_the_build_alone() {
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.counting = Some(Counting::new(|| true));
+        if let Some(launch) = settings.launch.as_mut() {
+            launch.settings.edition = Edition::FivemEnhanced;
+            launch.settings.onesync = OneSync::On;
+        }
+    })
+    .await;
+    let scheduler = hook::scheduler(&Layout::new(&lab.launch.build, Flavour::HOST));
+    fs::create_dir_all(scheduler.parent().unwrap()).unwrap();
+    fs::write(
+        &scheduler,
+        "Citizen.SetEventRoutine(function() end)
+",
+    )
+    .unwrap();
+
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
+
+    let hooked = lab.supervisor.hooked().unwrap();
+    assert_eq!(
+        (hooked.generation, hooked.not_in_edition),
+        (lab.generation(), true)
+    );
+    assert_eq!(hooked.refused, None);
+    assert_eq!(
+        fs::read_to_string(&scheduler).unwrap(),
+        "Citizen.SetEventRoutine(function() end)
+",
+        "no line goes in"
+    );
+    lab.console_until("FiveM Enhanced builds have no Lua scheduler")
+        .await;
     lab.shut_down(false).await;
 }
 

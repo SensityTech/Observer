@@ -115,7 +115,7 @@ enum Request {
     Forget {
         player: i64,
         caller: Caller,
-        reply: oneshot::Sender<Result<Option<[u8; 16]>, Error>>,
+        reply: oneshot::Sender<Result<Option<String>, Error>>,
     },
     Import {
         parsed: import::Parsed,
@@ -610,7 +610,8 @@ impl Players {
     /// Forgets a player for an erasure request: their profile, play time, identifiers others do
     /// not hold, names, and the texts and pseudonym of their sessions. The audit entry names the
     /// licence's keyed fingerprint, never the licence.
-    pub async fn forget(&self, caller: &Caller, player: i64) -> Result<(), Error> {
+    /// Forgets a player; returns their licence, for what other services keep under it.
+    pub async fn forget(&self, caller: &Caller, player: i64) -> Result<String, Error> {
         let (reply, answer) = oneshot::channel();
         self.inner
             .requests
@@ -624,8 +625,7 @@ impl Players {
         answer
             .await
             .map_err(|_| Error::from(ErrorCode::ShuttingDown))??
-            .ok_or(ErrorCode::PlayerNotFound)?;
-        Ok(())
+            .ok_or_else(|| ErrorCode::PlayerNotFound.into())
     }
 
     /// Takes txAdmin's players database in: read and checked whole first, then written in the
@@ -1260,7 +1260,7 @@ impl Worker {
     /// Forgets a player. The metrics database goes first: blanking a pseudonym can be done again,
     /// while the player's row, once deleted, is the key to it. The deletion and its audit entry
     /// share one transaction.
-    async fn forget(&mut self, player: i64, caller: &Caller) -> Result<Option<[u8; 16]>, Error> {
+    async fn forget(&mut self, player: i64, caller: &Caller) -> Result<Option<String>, Error> {
         self.flush().await;
         if !self.identities.is_empty() || !self.credits.is_empty() {
             return Err(ErrorCode::Internal.into());
@@ -1319,7 +1319,7 @@ impl Worker {
         )
         .await?;
         info!(fingerprint = %hex(&fingerprint), "a player was forgotten");
-        Ok(Some(fingerprint))
+        Ok(Some(license))
     }
 
     async fn upkeep(&mut self) {

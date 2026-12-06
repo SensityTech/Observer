@@ -163,3 +163,60 @@ async fn only_the_owner_says_a_host_is_known_and_only_of_a_host_a_resource_calle
     assert_eq!(never_called.status, StatusCode::NOT_FOUND);
     assert_eq!(off.code(), "feature_disabled");
 }
+
+#[tokio::test]
+async fn a_capture_of_the_profiler_is_read_with_diagnostics_and_asked_with_the_console() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.turn_debug(&owner, true).await;
+    let reader = server.member(&owner, "grace", "1000").await;
+    let console = server.member(&owner, "linus", "1004").await;
+
+    let read = server
+        .call(Method::GET, "/api/debug/profiler", Some(&reader), None)
+        .await;
+    let refused = server
+        .call(
+            Method::POST,
+            "/api/debug/profiler",
+            Some(&reader),
+            Some(json!({ "ticks": 200 })),
+        )
+        .await;
+    let stopped = server
+        .call(
+            Method::POST,
+            "/api/debug/profiler",
+            Some(&console),
+            Some(json!({ "ticks": 200 })),
+        )
+        .await;
+    let odd = server
+        .call(
+            Method::POST,
+            "/api/debug/profiler",
+            Some(&console),
+            Some(json!({ "ticks": 200, "resource": "chat" })),
+        )
+        .await;
+    let unknown = server
+        .call(Method::GET, "/api/debug/profiler/1", Some(&reader), None)
+        .await;
+
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    assert_eq!(
+        read.json(),
+        json!({
+            "running": false,
+            "ticks": { "min": 20, "max": 600, "default": 200 },
+            "capture": null,
+            "failed": null,
+            "captures": [],
+        })
+    );
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(stopped.status, StatusCode::CONFLICT, "{}", stopped.text);
+    assert_eq!(stopped.code(), "server_not_running");
+    assert_eq!(odd.status, StatusCode::BAD_REQUEST, "only the ticks are asked");
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+}

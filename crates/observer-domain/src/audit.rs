@@ -329,10 +329,14 @@ pub enum AuditAction {
     /// account; `details` hold the roles added and removed and, when none is left, how many
     /// sessions ended.
     DiscordRolesSynced,
+    /// `details` hold the log channels' settings before and after.
+    LogsSettingsChanged,
+    /// A capture of FXServer's profiler started. `details` hold the `ticks` asked.
+    ProfilerRecorded,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 144] = [
+    pub const ALL: [Self; 146] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -477,6 +481,8 @@ impl AuditAction {
         Self::DiscordLinksChanged,
         Self::DiscordLoginRefused,
         Self::DiscordRolesSynced,
+        Self::LogsSettingsChanged,
+        Self::ProfilerRecorded,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -626,6 +632,8 @@ impl AuditAction {
             Self::DiscordLinksChanged => "discord_links_changed",
             Self::DiscordLoginRefused => "discord_login_refused",
             Self::DiscordRolesSynced => "discord_roles_synced",
+            Self::LogsSettingsChanged => "logs_settings_changed",
+            Self::ProfilerRecorded => "profiler_recorded",
         }
     }
 

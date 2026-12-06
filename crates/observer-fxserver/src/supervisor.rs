@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use observer_domain::diagnostics::ProcessKind;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{DEFAULT_STOP_HOLD_SECONDS, LaunchSettings};
 use observer_domain::server::SpawnFailure;
 use observer_domain::server_data::CfgFinding;
@@ -38,15 +39,17 @@ use crate::health::{self, HangCause, Health, HealthLimits, PlayerList, Players, 
 use crate::hook;
 use crate::launch::{self, ServerLaunch};
 use crate::layout::{Flavour, Layout};
+use crate::logs::LogReport;
 use crate::perf::TickReport;
 use crate::players::{PlayerReport, PlayerReportKind};
 use crate::pre_launch::{self, PreLaunch, PreLaunchRequest, PreLaunchResult, TOOLS};
+use crate::profile::ProfileAccess;
 use crate::recovery::{Next, Recovery, RecoveryPolicy};
 use crate::resources::Book;
 use crate::start::{self, Progress};
 use crate::stdin::{
-    CommandRefusal, Credentials, ResourceName, ResourceVerb, StdinError, StdinWriter, SystemLine,
-    UserCommand, Write,
+    CommandRefusal, Credentials, ProfilerLine, ResourceName, ResourceVerb, StdinError, StdinWriter,
+    SystemLine, UserCommand, Write,
 };
 use crate::trace::{self, Trace, TraceDecoder, TraceKind};
 use crate::tree::{self, TreeContext};
@@ -73,6 +76,8 @@ const PLAYER_REPORTS: usize = 8192;
 const HOOK_REPORTS: usize = 8192;
 /// A sweep of the entities comes in a few dozen parts.
 const ENTITY_REPORTS: usize = 256;
+/// The bridge reports the lines of the log channels four times a second at most.
+const LOG_REPORTS: usize = 1024;
 /// How often the tree's members are compared with what its notifications said.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
 /// A member younger than this is the notifications' to report: a fork may not have run its program
@@ -135,6 +140,8 @@ pub struct Hooked {
     pub generation: u32,
     /// Why the build's scheduler was left as it was, and that start counts nothing.
     pub refused: Option<String>,
+    /// The start's edition has nothing the hook can go in: nothing was tried.
+    pub not_in_edition: bool,
 }
 
 type LatestHook = Arc<Mutex<Option<Hooked>>>;
@@ -146,6 +153,9 @@ enum Hook {
     In,
     /// The start was to count, and the scheduler was left as it was.
     Refused(String),
+    /// The start was to count, on an edition whose builds have no Lua scheduler: measured on a
+    /// cfx-server build of FiveM Enhanced, which has no `citizen/` folder.
+    NotInEdition,
 }
 
 /// What one resource counted, with the start it is of.
@@ -597,6 +607,14 @@ enum Request {
         by: String,
         reply: Reply<Written>,
     },
+    Profiler {
+        line: ProfilerLine,
+        by: String,
+        reply: Reply<Written>,
+    },
+    ProfileAccess {
+        reply: Reply<ProfileAccess>,
+    },
     Shutdown {
         shortened: bool,
         /// What resources hear: `shutdown`, or `scheduled` when the stop takes the place of a
@@ -669,6 +687,7 @@ pub struct Supervisor {
     processes: broadcast::Sender<TreeEvent>,
     players: broadcast::Sender<PlayerReport>,
     entities: broadcast::Sender<EntityReport>,
+    logs: broadcast::Sender<LogReport>,
     counts: broadcast::Sender<HookReport>,
     status: watch::Receiver<Status>,
     readings: watch::Receiver<Readings>,
@@ -683,6 +702,7 @@ impl Supervisor {
         let processes = broadcast::channel(PROCESS_EVENTS).0;
         let players = broadcast::channel(PLAYER_REPORTS).0;
         let entities = broadcast::channel(ENTITY_REPORTS).0;
+        let logs = broadcast::channel(LOG_REPORTS).0;
         let counts = broadcast::channel(HOOK_REPORTS).0;
         let initial = Status {
             state: State::Stopped,
@@ -722,6 +742,7 @@ impl Supervisor {
             processes: processes.clone(),
             players: players.clone(),
             entities: entities.clone(),
+            logs: logs.clone(),
             status: status_tx,
             readings: readings_tx,
             requests: requests_rx,
@@ -757,6 +778,7 @@ impl Supervisor {
                 processes,
                 players,
                 entities,
+                logs,
                 counts,
                 status,
                 readings,
@@ -844,6 +866,23 @@ impl Supervisor {
 
     /// Writes FXServer's `refresh`, which reads its resource folders again, under the conditions
     /// of [`Supervisor::resource`].
+    /// Has FXServer's profiler record, stop or view, as `by`.
+    pub async fn profiler(&self, line: ProfilerLine, by: &str) -> Result<(), ControlError> {
+        let written = self
+            .ask(|reply| Request::Profiler {
+                line,
+                by: by.to_owned(),
+                reply,
+            })
+            .await?;
+        Ok(written.await.map_err(|_| StdinError::Closed)??)
+    }
+
+    /// Where the trace of the server that runs is read, with the start it belongs to.
+    pub async fn profile_access(&self) -> Result<ProfileAccess, ControlError> {
+        self.ask(|reply| Request::ProfileAccess { reply }).await
+    }
+
     pub async fn refresh_resources(&self, by: &str) -> Result<(), ControlError> {
         let written = self
             .ask(|reply| Request::RefreshResources {
@@ -964,6 +1003,11 @@ impl Supervisor {
     /// parts of each sweep, and the answers to deletions.
     pub fn entity_reports(&self) -> broadcast::Receiver<EntityReport> {
         self.entities.subscribe()
+    }
+
+    /// The lines the server's resources write to their log channels, as the bridge reports them.
+    pub fn log_reports(&self) -> broadcast::Receiver<LogReport> {
+        self.logs.subscribe()
     }
 
     /// What the resources of a start that counts report, each second. Off the event bus too:
@@ -1134,6 +1178,7 @@ struct Run {
     holders: BTreeSet<String>,
     /// The wait of the stop under way, from `observer:shuttingDown` until `quit`.
     hold: Option<Hold>,
+    profile: ProfileAccess,
 }
 
 /// The wait of one stop for the resources that hold it.
@@ -1265,6 +1310,7 @@ struct Actor {
     processes: broadcast::Sender<TreeEvent>,
     players: broadcast::Sender<PlayerReport>,
     entities: broadcast::Sender<EntityReport>,
+    logs: broadcast::Sender<LogReport>,
     counts: broadcast::Sender<HookReport>,
     status: watch::Sender<Status>,
     readings: watch::Sender<Readings>,
@@ -1402,6 +1448,16 @@ impl Actor {
             }
             Request::RefreshResources { by, reply } => {
                 let _ = reply.send(self.asked(SystemLine::Refresh, by));
+            }
+            Request::Profiler { line, by, reply } => {
+                let _ = reply.send(self.asked(SystemLine::Profiler(line), by));
+            }
+            Request::ProfileAccess { reply } => {
+                let access = match (&self.run, self.phase) {
+                    (Some(run), Phase::Running) if run.bridge_ready => Ok(run.profile.clone()),
+                    _ => Err(ControlError::NotRunning),
+                };
+                let _ = reply.send(access);
             }
             Request::Shutdown { shortened, reason } => self.shutdown(shortened, reason),
             Request::Configure(launch) => self.configure(*launch),
@@ -2257,36 +2313,61 @@ impl Actor {
         }
     }
 
-    fn trace(&mut self, trace: Trace) {
-        let Some(run) = self.run.as_mut().filter(|run| run.generation == trace.generation) else {
-            return;
-        };
+    /// Sends a report of the bridge or of the hook to the bus of its own, if the trace is one.
+    fn forwarded(&self, trace: &Trace, bridge: &str) -> bool {
         if let Some(report) = hook::Report::from_trace(&trace.kind) {
             // The bridge is Observer's own: what it counts is not the server's.
-            if report.resource != run.bridge {
+            if report.resource != bridge {
                 let _ = self.counts.send(HookReport {
                     generation: trace.generation,
                     report,
                 });
             }
-            return;
+            return true;
         }
-        if let Some(kind) = PlayerReportKind::from_trace(&trace.kind, &run.bridge) {
+        if let Some(kind) = PlayerReportKind::from_trace(&trace.kind, bridge) {
             let _ = self.players.send(PlayerReport {
                 generation: trace.generation,
                 at_ms: now_ms(),
                 received: Instant::now(),
                 kind,
             });
-            return;
+            return true;
         }
-        if let Some(kind) = EntityReportKind::from_trace(&trace.kind, &run.bridge) {
+        if let Some((lines, dropped)) = crate::logs::from_trace(&trace.kind, bridge) {
+            let _ = self.logs.send(LogReport {
+                generation: trace.generation,
+                at_ms: now_ms(),
+                lines,
+                dropped,
+            });
+            return true;
+        }
+        if let Some(kind) = EntityReportKind::from_trace(&trace.kind, bridge) {
             let _ = self.entities.send(EntityReport {
                 generation: trace.generation,
                 kind,
             });
+            return true;
+        }
+        false
+    }
+
+    fn trace(&mut self, trace: Trace) {
+        let Some(bridge) = self
+            .run
+            .as_ref()
+            .filter(|run| run.generation == trace.generation)
+            .map(|run| run.bridge.as_str())
+        else {
+            return;
+        };
+        if self.forwarded(&trace, bridge) {
             return;
         }
+        let Some(run) = self.run.as_mut() else {
+            return;
+        };
         let event = match Report::from_trace(&trace.kind, &run.bridge) {
             Some(Report::Ready { .. } | Report::Heartbeat) => {
                 run.health.heartbeat(Instant::now());
@@ -2613,7 +2694,9 @@ impl Actor {
         taken: bool,
     ) -> Result<(Run, SocketAddr, Vec<CfgFinding>, LaunchSettings), SpawnError> {
         let layout = prepared.layout.clone();
-        let hook = self.install(&layout, &prepared.bridge).await?;
+        let hook = self
+            .install(&layout, &prepared.bridge, prepared.settings.edition)
+            .await?;
         let credentials = Credentials::generate().map_err(|error| {
             let message = format!("cannot generate the launch credentials: {error}");
             SpawnError::new(SpawnFailure::Spawn, message)
@@ -2708,6 +2791,7 @@ impl Actor {
             killed: false,
             holders: BTreeSet::new(),
             hold: None,
+            profile: ProfileAccess::new(generation, probe, credentials.profile_token.clone()),
         };
         Ok((run, probe, prepared.warnings, prepared.settings))
     }
@@ -2741,16 +2825,25 @@ impl Actor {
         };
         let hooked = match hook {
             Hook::Out => None,
-            Hook::In => Some(None),
+            Hook::In => Some((None, false)),
             Hook::Refused(reason) => {
                 warn!(%reason, "this start counts nothing: the build's scheduler was left as it was");
                 let note = format!("Debug counts nothing in this start: {reason}");
                 self.note_as(SUPERVISOR, generation, &note);
-                Some(Some(reason))
+                Some((Some(reason), false))
+            }
+            Hook::NotInEdition => {
+                let note = "Debug counts nothing in this start: FiveM Enhanced builds have no Lua scheduler to hook yet";
+                self.note_as(SUPERVISOR, generation, note);
+                Some((None, true))
             }
         };
         *self.latest_hook.lock().unwrap_or_else(PoisonError::into_inner) =
-            hooked.map(|refused| Hooked { generation, refused });
+            hooked.map(|(refused, not_in_edition)| Hooked {
+                generation,
+                refused,
+                not_in_edition,
+            });
         generation
     }
 
@@ -2759,8 +2852,11 @@ impl Actor {
     /// dumps of a run Observer did not see end, such as before Observer itself crashed. Answers,
     /// for a start that counts, why the scheduler was left as it was: the server starts all the
     /// same.
-    async fn install(&mut self, layout: &Layout, bridge: &str) -> Result<Hook, SpawnError> {
-        let counting = self.settings.counting.as_ref().is_some_and(Counting::asked);
+    async fn install(&mut self, layout: &Layout, bridge: &str, edition: Edition) -> Result<Hook, SpawnError> {
+        let asked = self.settings.counting.as_ref().is_some_and(Counting::asked);
+        // The lines are taken out all the same, from a build that somehow has them.
+        let hookable = edition != Edition::FivemEnhanced;
+        let counting = asked && hookable;
         let installing = layout.clone();
         let bridge = bridge.to_owned();
         let dumps = (
@@ -2781,6 +2877,7 @@ impl Actor {
         })?;
         self.report_dumps(moved);
         Ok(match refused {
+            _ if asked && !hookable => Hook::NotInEdition,
             _ if !counting => Hook::Out,
             None => Hook::In,
             Some(refusal) => Hook::Refused(refusal.to_string()),
