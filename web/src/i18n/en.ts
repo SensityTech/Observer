@@ -45,11 +45,14 @@ import type { EnvironmentFact } from '../api/generated/EnvironmentFact';
 import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
+import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
+import type { PackMode } from '../api/generated/clothing/PackMode';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
@@ -8261,6 +8264,27 @@ export const en = {
             textures: (value: number) => `${formatNumber('en', value)} tex`,
             reservedBadge: 'reserved',
             findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
+            sort: 'Order of the list',
+            sorts: {
+                place: 'By place',
+                name: 'By name',
+                weight: 'Heaviest first',
+                textures: 'Most textures first',
+            } satisfies Record<GarmentSort, string>,
+        },
+        menu: {
+            copyToOther: (value: number) =>
+                value === 1
+                    ? 'Copy to the other gender'
+                    : `Copy ${formatNumber('en', value)} to the other gender`,
+            duplicate: (value: number) =>
+                value === 1 ? 'Duplicate' : `Duplicate ${formatNumber('en', value)}`,
+            reserve: (value: number) =>
+                value === 1
+                    ? 'Replace with a reserved place'
+                    : `Replace ${formatNumber('en', value)} with reserved places`,
+            delete: (value: number) =>
+                value === 1 ? 'Delete, to the trash' : `Delete ${formatNumber('en', value)}, to the trash`,
         },
         garments: {
             packs: 'Pack',
@@ -8399,6 +8423,7 @@ export const en = {
                 changes: 'Changes',
                 history: 'History',
                 formats: 'Output formats',
+                settings: 'Settings',
             },
         },
         gauges: {
@@ -8534,12 +8559,14 @@ export const en = {
             deployed: (version: number, at: string) =>
                 `Version ${formatNumber('en', version)} has been in place since ${at}.`,
             inError: (version: number, since: string) =>
-                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}.`,
+                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error, or someone put the previous version back. The previous version comes back at the next start.`,
             rollback: 'Put the previous version back',
+            rollbackAbout:
+                'At the next start of FXServer, the resource as it was before this version comes back.',
             discard: 'Discard the changes',
             steps: [
                 'Before FXServer starts, Observer swaps the resource in the server folder for the version ready, and keeps the one it replaces.',
-                'If FXServer does not start it, or reports it in error, this page offers to put the previous version back.',
+                'If FXServer does not start it, or reports it in error, the previous version comes back at the next start. While a version is in place, this page can put the previous one back too.',
             ],
             changedTitle: 'Changed garments',
             neverDeployed: 'Since the start: nothing was deployed yet',
@@ -8661,6 +8688,7 @@ export const en = {
                         [['Space'], 'Select'],
                         [['Shift', 'Click'], 'Select a range'],
                         [['Ctrl', 'A'], 'Select the slot'],
+                        [['Shift', 'F10'], 'What can be done, as a right click'],
                         [['J'], 'Next garment'],
                         [['K'], 'Previous garment'],
                         [['R'], 'Replace with reserved places'],
@@ -8673,11 +8701,115 @@ export const en = {
             title: string;
             groups: { title: string; keys: [string[], string][] }[];
         },
+        settings: {
+            detailsTitle: 'Resource',
+            description: 'Description',
+            save: 'Save',
+            freezeTitle: 'Freeze the numbers',
+            frozen: 'Frozen',
+            freezeAbout:
+                'Not frozen: deleting or moving a garment changes the numbers of those after it, and so what shops and saved outfits point at.',
+            frozenAbout:
+                'Frozen: a garment keeps its number for good. Deleting one leaves a reserved place, and nothing is reordered or moved to another slot or pack.',
+            freeze: 'Freeze',
+            unfreeze: 'Unfreeze',
+            freezeConfirmTitle: (resource: string) => `Freeze ${resource}?`,
+            freezeConfirmLead:
+                'Once frozen, a garment keeps its number for good, so that shops, the outfits players saved and your scripts keep pointing at the same garment.',
+            freezePoints: [
+                {
+                    title: 'Deleting a garment leaves a reserved place.',
+                    text: 'The garments after it keep their numbers.',
+                },
+                {
+                    title: 'New garments take reserved places first,',
+                    text: 'then go after the last one, or into another pack once a slot is full.',
+                },
+                {
+                    title: 'Moving and reordering are off.',
+                    text: 'You can unfreeze at any time.',
+                },
+            ],
+            buildTitle: 'How the build treats places',
+            switches: {
+                replaceDeletedWithDummy: {
+                    title: 'A deleted garment leaves a reserved place',
+                    about: 'The garments after it keep their numbers.',
+                },
+                replaceDummiesOnAdd: {
+                    title: 'New garments take reserved places first',
+                    about: 'Before they go after the last garment of their slot.',
+                },
+                extendedSlots: {
+                    title: '255 garments a slot',
+                    about: 'Recent FiveM servers read 255; older ones and other platforms stop at 128.',
+                },
+                skipCreatureMeta: {
+                    title: 'No creature metadata',
+                    about: 'One YMT file less a gender, but no high heels and no hat hair squash.',
+                },
+                skipAlternateVariations: {
+                    title: 'No pedalternatevariations.meta',
+                    about: 'Hair under masks and hoods stays as the game draws it.',
+                },
+            } satisfies Record<string, { title: string; about: string }>,
+            gamebuild: 'Game build of the server',
+            gamebuildNone: 'Not set: the YMT budget is not counted',
+            gamebuildOption: (build: number, free: number, approximate: boolean) =>
+                `${build} · ${approximate ? 'about ' : ''}${formatNumber('en', free)} YMT files free a gender`,
+            gamebuildAbout: 'The room for addon packs, as Vestium measured it for each build.',
+            packsTitle: 'Packs',
+            packsAbout:
+                'Each pack is a collection of the game. An addon adds its own; a replacement takes the place of a Rockstar collection and costs no YMT file.',
+            autoSplit: 'Split past the slot limit',
+            locks: (value: string) => `${value} places locked by the game`,
+            removePack: (pack: string) => `Remove the pack ${pack}`,
+            removeFirst: 'Move or delete its garments first',
+            newPack: 'New pack',
+            packMode: 'Kind of pack',
+            modes: { addon: 'Addon', replace: 'Replaces a Rockstar collection' } satisfies Record<
+                PackMode,
+                string
+            >,
+            packName: 'Name',
+            packNameHint: 'The collection’s name: lower-case letters, digits and _.',
+            packNameReplace: 'A name to tell it apart in the panel.',
+            replaceTarget: 'Collection replaced',
+            pickCollection: 'Pick a collection',
+            replaceAbout:
+                'Only one pack can replace a collection. On a recent game build, places Rockstar keeps for consoles are locked.',
+            addPack: 'Add the pack',
+            deleteTitle: 'Stop managing this resource',
+            deleteAbout:
+                'Its project leaves Observer, into a trash; the resource in the server folder stays as it is, and nothing builds it any more.',
+            delete: 'Stop managing it',
+            deleteConfirmTitle: (resource: string) => `Stop managing ${resource}?`,
+            deleteConfirm:
+                'The panel has no way to bring the project back. The server keeps the resource as it was last deployed.',
+            typeName: (resource: string) => `Type ${resource} to confirm`,
+        },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {
             eyebrow: (slot: string, code: string, position: string, gender: string) =>
                 `${slot} · ${code} · ${position} · ${gender}`,
             rename: 'Name of the garment',
+            place: 'Place',
+            slot: 'Slot',
+            components: 'Components',
+            props: 'Props',
+            gender: 'Gender',
+            frozenPlace:
+                'The numbers are frozen: unfreeze them in Settings to change the slot or the gender.',
+            sound: 'Sound',
+            soundNone: 'Game default',
+            soundFamilies: { upper: 'Tops', lower: 'Bottoms', shoe: 'Shoes' } satisfies Record<
+                AudioFamily,
+                string
+            >,
+            creator: 'Creator',
+            creatorName: 'Name',
+            creatorNameHint: 'Who made it',
+            creatorUrl: 'Link',
             wear: 'Texture worn by the preview',
             wearLetter: (letter: string) => `Wear texture ${letter}`,
             previous: 'Previous garment · K',
@@ -8719,6 +8851,28 @@ export const en = {
             drop: 'Drop PNG, DDS or YTD files here, or',
             browse: 'browse',
             hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
+            more: (letter: string) => `More for texture ${letter}`,
+            download: 'Download as PNG',
+            copyTo: 'Copy to a garment…',
+            moveTo: 'Move to a garment…',
+            hold: 'Hold a letter',
+            holdAbout: 'An empty texture at the end, kept for a letter to come.',
+            sort: 'Order by original letters',
+            sortAbout: 'Back to the letters the files came with.',
+            sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        picker: {
+            search: 'Name, number or file',
+            list: 'Garments to pick from',
+            none: 'No garment matches.',
+            more: (value: number) => `${formatNumber('en', value)} more: type to narrow the list.`,
+            detail: (slot: string, position: string, gender: string, textures: number) =>
+                `${slot} · ${position} · ${gender} · ${count(textures, { one: 'texture', other: 'textures' })}`,
+            copyTitle: (letter: string) => `Copy texture ${letter} to a garment`,
+            copyAbout: 'The copy goes after the last texture of the garment picked.',
+            moveTitle: (letter: string) => `Move texture ${letter} to a garment`,
+            moveAbout:
+                'It goes after the last texture of the garment picked; its letter stays held here, so the letters after it keep their place.',
         },
     },
     permissionAreas: {

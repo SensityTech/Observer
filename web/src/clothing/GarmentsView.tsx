@@ -1,6 +1,7 @@
 import { ChevronDown, Lock, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
+import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
@@ -9,9 +10,11 @@ import type { SlotUse } from '../api/generated/clothing/SlotUse';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
+import { useContextMenu } from '../components/Menu';
 import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { garmentActions } from './actions';
 import { GarmentGrid, type GridGarment } from './GarmentGrid';
 import { GarmentPanel, type FlagChoice } from './GarmentPanel';
 import { Gauges, type Gauge } from './Gauges';
@@ -39,6 +42,7 @@ export function GarmentsView({
     findings,
     look,
     flags,
+    sounds,
     readOnly,
     onEdit,
     onFiles,
@@ -53,6 +57,7 @@ export function GarmentsView({
     findings: ReadonlyMap<string, 'error' | 'warning'>;
     look: (item: Item) => GarmentLook;
     flags: readonly FlagChoice[];
+    sounds: readonly AudioPreset[];
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
     onFiles?: (item: Item, files: File[]) => void;
@@ -70,6 +75,7 @@ export function GarmentsView({
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [open, setOpen] = useState<string | null>(focused?.id ?? null);
     const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+    const context = useContextMenu();
     const [places, setPlaces] = useState<{ slot: SlotGroup['slot'] | null; selection: Selection }>({
         slot: null,
         selection: NOTHING,
@@ -160,6 +166,11 @@ export function GarmentsView({
                         selection={selection}
                         onSelect={setSelection}
                         onOpen={showOpen}
+                        onMenu={
+                            readOnly
+                                ? undefined
+                                : (ids, at) => context.open(at, garmentActions(t, project, ids, onEdit))
+                        }
                     />
                 </div>
                 {group.items.length > SHOWN &&
@@ -290,7 +301,10 @@ export function GarmentsView({
                             facts={look(opened).facts}
                             textures={look(opened).textures}
                             flags={flags}
+                            sounds={sounds}
                             packs={project.packs}
+                            garments={project.items}
+                            positions={positions}
                             frozen={project.options.frozen}
                             readOnly={readOnly}
                             onEdit={onEdit}
@@ -301,6 +315,7 @@ export function GarmentsView({
                     </div>
                 </div>
             )}
+            {context.menu}
         </div>
     );
 }

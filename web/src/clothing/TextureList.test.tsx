@@ -63,6 +63,44 @@ describe('TextureList', () => {
         expect(onRemove).toHaveBeenCalledWith('c');
     });
 
+    it('should offer to give a file away, not a held letter, and hold or reorder the letters', () => {
+        const onHold = vi.fn();
+        const onSort = vi.fn();
+        const { getByRole, queryByRole, rerender } = list({
+            onTransfer: () => {},
+            onDownload: () => {},
+            onHold,
+            onSort,
+        });
+
+        expect(getByRole('button', { name: 'More for texture a' })).toBeTruthy();
+        expect(queryByRole('button', { name: 'More for texture b' })).toBeNull();
+        expect(
+            [...document.querySelectorAll('[role="menuitem"]')].map((entry) => entry.textContent).slice(0, 2),
+        ).toEqual(['Copy to a garment…', 'Move to a garment…']);
+        fireEvent.click(getByRole('button', { name: 'Hold a letter' }));
+        fireEvent.click(getByRole('button', { name: 'Order by original letters' }));
+        expect(onHold).toHaveBeenCalledTimes(1);
+        expect(onSort).toHaveBeenCalledTimes(1);
+
+        rerender(
+            <I18nProvider>
+                <TextureList
+                    textures={TEXTURES}
+                    shown="a"
+                    onShow={() => {}}
+                    onMove={() => {}}
+                    onRemove={() => {}}
+                    onSort={onSort}
+                    sortLocked
+                />
+            </I18nProvider>,
+        );
+        expect(getByRole('button', { name: 'Order by original letters' }).hasAttribute('disabled')).toBe(
+            true,
+        );
+    });
+
     it('should land a dragged texture where the line shows', () => {
         expect(moveTo(4, 2)).toBe(2);
         expect(moveTo(0, 3)).toBe(2);

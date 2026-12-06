@@ -1,5 +1,6 @@
 import { ChevronDown, ChevronRight, Lock, Shirt } from 'lucide-react';
 
+import type { MenuPoint } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
@@ -35,19 +36,27 @@ export function GarmentRows({
     onSelect,
     onOpen,
     onFold,
+    onMenu,
 }: {
     groups: readonly RowGroup[];
     selection: Selection;
     onSelect: (selection: Selection) => void;
     onOpen: (id: string) => void;
     onFold: (key: string, folded: boolean) => void;
+    onMenu?: (ids: string[], at: MenuPoint) => void;
 }) {
     const { t } = useI18n();
     const words = t.clothing.rows;
     const shown = groups.flatMap((group) =>
         group.folded ? [] : group.garments.map((garment) => garment.id),
     );
-    const { grid, card } = useCardGrid<HTMLDivElement>({ order: shown, selection, onSelect, onOpen });
+    const { grid, card } = useCardGrid<HTMLDivElement>({
+        order: shown,
+        selection,
+        onSelect,
+        onOpen,
+        onMenu,
+    });
 
     return (
         <div ref={grid} className="flex flex-col">

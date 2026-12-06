@@ -1,7 +1,19 @@
-import { GripVertical, Trash2, TriangleAlert, Upload } from 'lucide-react';
+import {
+    ArrowDownAZ,
+    Copy,
+    Download,
+    Ellipsis,
+    GripVertical,
+    MoveRight,
+    Plus,
+    Trash2,
+    TriangleAlert,
+    Upload,
+} from 'lucide-react';
 import { useId, useRef, useState, type DragEvent } from 'react';
 
 import { Button } from '../components/Button';
+import { Menu, type MenuItem } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
@@ -30,7 +42,8 @@ export const moveTo = (from: number, before: number) => (before > from ? before 
 
 /**
  * A garment's textures in their order, which gives their letters: dragged to reorder (or Alt with
- * the arrows), removed, and new files dropped below them. The one shown in the preview is marked.
+ * the arrows), removed, downloaded, given to another garment, and new files dropped below them. The
+ * one shown in the preview is marked.
  */
 export function TextureList({
     textures,
@@ -39,6 +52,11 @@ export function TextureList({
     onMove,
     onRemove,
     onFiles,
+    onDownload,
+    onTransfer,
+    onHold,
+    onSort,
+    sortLocked = false,
     readOnly = false,
 }: {
     textures: readonly ListedTexture[];
@@ -48,6 +66,15 @@ export function TextureList({
     onRemove: (id: string) => void;
     /** Files dropped to add textures; without it, the list takes none. */
     onFiles?: (files: File[]) => void;
+    onDownload?: (id: string) => void;
+    /** Gives a texture to another garment, a copy or the texture itself. */
+    onTransfer?: (id: string, copy: boolean) => void;
+    /** Adds a held letter at the end. */
+    onHold?: () => void;
+    /** Orders the textures back by the letters their files came with. */
+    onSort?: () => void;
+    /** The numbers are frozen: the letters cannot be reordered. */
+    sortLocked?: boolean;
     readOnly?: boolean;
 }) {
     const { t } = useI18n();
@@ -175,19 +202,77 @@ export function TextureList({
                                 {texture.detail}
                             </span>
                         </button>
-                        {!readOnly && (
-                            <Button
-                                size="icon-sm"
-                                tone="ghost"
-                                icon={Trash2}
-                                aria-label={words.remove(letterOf(index))}
-                                title={words.remove(letterOf(index))}
-                                onClick={() => onRemove(texture.id)}
+                        <span className="flex items-center">
+                            <TextureMenu
+                                letter={letterOf(index)}
+                                items={[
+                                    ...(onDownload === undefined || texture.dummy || texture.thumb === null
+                                        ? []
+                                        : [
+                                              {
+                                                  label: words.download,
+                                                  icon: Download,
+                                                  onSelect: () => onDownload(texture.id),
+                                              },
+                                          ]),
+                                    ...(readOnly || onTransfer === undefined || texture.dummy
+                                        ? []
+                                        : [
+                                              {
+                                                  label: words.copyTo,
+                                                  icon: Copy,
+                                                  onSelect: () => onTransfer(texture.id, true),
+                                              },
+                                              {
+                                                  label: words.moveTo,
+                                                  icon: MoveRight,
+                                                  onSelect: () => onTransfer(texture.id, false),
+                                              },
+                                          ]),
+                                ]}
                             />
-                        )}
+                            {!readOnly && (
+                                <Button
+                                    size="icon-sm"
+                                    tone="ghost"
+                                    icon={Trash2}
+                                    aria-label={words.remove(letterOf(index))}
+                                    title={words.remove(letterOf(index))}
+                                    onClick={() => onRemove(texture.id)}
+                                />
+                            )}
+                        </span>
                     </li>
                 ))}
             </ol>
+            {!readOnly && (onHold !== undefined || onSort !== undefined) && (
+                <div className="flex flex-wrap gap-1.5">
+                    {onHold !== undefined && (
+                        <Button
+                            size="sm"
+                            tone="ghost"
+                            icon={Plus}
+                            title={words.holdAbout}
+                            disabled={textures.length >= LETTERS.length}
+                            onClick={onHold}
+                        >
+                            {words.hold}
+                        </Button>
+                    )}
+                    {onSort !== undefined && textures.length > 1 && (
+                        <Button
+                            size="sm"
+                            tone="ghost"
+                            icon={ArrowDownAZ}
+                            title={sortLocked ? words.sortFrozen : words.sortAbout}
+                            disabled={sortLocked}
+                            onClick={onSort}
+                        >
+                            {words.sort}
+                        </Button>
+                    )}
+                </div>
+            )}
             {!readOnly && onFiles !== undefined && (
                 <>
                     {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- files dropped here; the keyboard opens the file input inside */}
@@ -233,6 +318,23 @@ export function TextureList({
                 </>
             )}
         </div>
+    );
+}
+
+function TextureMenu({ letter, items }: { letter: string; items: MenuItem[] }) {
+    const { t } = useI18n();
+    if (items.length === 0) {
+        return null;
+    }
+    return (
+        <Menu
+            label={t.clothing.textureList.more(letter)}
+            buttonClassName="grid size-7 place-items-center rounded-sm text-ink-3 hover:bg-hover hover:text-ink"
+            placement="below-end"
+            items={items}
+        >
+            <Ellipsis size={16} aria-hidden="true" />
+        </Menu>
     );
 }
 

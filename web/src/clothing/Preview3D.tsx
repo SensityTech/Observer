@@ -126,6 +126,13 @@ export function Preview3D({
                     return;
                 }
                 const root = gltf.scene;
+                // GTA keeps ambient occlusion and wind in the vertex colours, not a tint.
+                for (const mesh of meshes(root)) {
+                    for (const material of materialsOf(mesh)) {
+                        material.vertexColors = false;
+                        material.needsUpdate = true;
+                    }
+                }
                 const box = new Box3().setFromObject(root);
                 const size = box.getSize(new Vector3());
                 const center = box.getCenter(new Vector3());
