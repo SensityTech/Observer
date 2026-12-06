@@ -46,7 +46,6 @@ export function GarmentsView({
     sounds,
     readOnly,
     onEdit,
-    onFiles,
     focus = null,
 }: {
     project: Project;
@@ -61,7 +60,6 @@ export function GarmentsView({
     sounds: readonly AudioPreset[];
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles?: (item: Item, files: File[]) => void;
     /** A garment to open first, as a finding links to it. */
     focus?: string | null;
 }) {
@@ -312,7 +310,6 @@ export function GarmentsView({
                             frozen={project.options.frozen}
                             readOnly={readOnly}
                             onEdit={onEdit}
-                            onFiles={onFiles === undefined ? undefined : (files) => onFiles(opened, files)}
                             onStep={step}
                             onClose={() => setOpen(null)}
                         />

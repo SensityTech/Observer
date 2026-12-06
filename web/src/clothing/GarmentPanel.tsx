@@ -1,7 +1,8 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { ChevronLeft, ChevronRight, Copy, Lock, MoveRight, Plus, Shirt, Trash2, X } from 'lucide-react';
 import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
 
-import { assetUrl } from '../api/clothing';
+import { assetUrl, attachTextures, clothingProjectQuery, saveAssetFile } from '../api/clothing';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
@@ -16,8 +17,10 @@ import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { inputClass } from '../components/Field';
 import { Menu } from '../components/Menu';
+import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { Switch } from '../components/Switch';
+import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage, AssetsProject } from './AssetImage';
@@ -25,6 +28,7 @@ import { EnhancedFilesSection } from './EnhancedFilesSection';
 import { GarmentPicker } from './GarmentPicker';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
+import { send } from './upload';
 
 const Preview3D = lazy(() => import('./Preview3D').then((module) => ({ default: module.Preview3D })));
 
@@ -50,7 +54,6 @@ export function GarmentPanel({
     frozen,
     readOnly,
     onEdit,
-    onFiles,
     onStep,
     onClose,
     stage = true,
@@ -72,7 +75,6 @@ export function GarmentPanel({
     frozen: boolean;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles?: (files: File[]) => void;
     onStep: (delta: -1 | 1) => void;
     onClose: () => void;
     /** Whether the panel draws the garment itself; the editor draws it in a column of its own. */
@@ -84,6 +86,24 @@ export function GarmentPanel({
     const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const project = useContext(AssetsProject);
+    const client = useQueryClient();
+    const ytd = useMutation({
+        mutationFn: async ({ files, replace }: { files: File[]; replace: string | null }) => {
+            const upload = await send(
+                files.map((file) => ({ file, path: file.name })),
+                () => {},
+            );
+            return attachTextures(project ?? '', item.id, upload, replace);
+        },
+        onSuccess: (view) => client.setQueryData(clothingProjectQuery(view.project.id).queryKey, view),
+    });
+    const saveFile = (textureId: string) => {
+        const digest = item.textures.find((texture) => texture.id === textureId)?.asset ?? null;
+        const name = textures.find((texture) => texture.id === textureId)?.name ?? item.label;
+        if (project !== null && digest !== null) {
+            void saveAssetFile(project, digest, `${name}.ytd`);
+        }
+    };
     const download = (textureId: string) => {
         const digest = item.textures.find((texture) => texture.id === textureId)?.asset ?? null;
         const name = textures.find((texture) => texture.id === textureId)?.name ?? item.label;
@@ -273,7 +293,9 @@ export function GarmentPanel({
                         onRemove={(textureId) =>
                             onEdit([{ kind: 'removeTexture', itemId: item.id, textureId }])
                         }
-                        onFiles={onFiles}
+                        onFiles={(files) => ytd.mutate({ files, replace: null })}
+                        onReplace={(textureId, files) => ytd.mutate({ files, replace: textureId })}
+                        onSaveFile={saveFile}
                         onDownload={download}
                         onTransfer={(textureId, copy) => setGiving({ textureId, copy })}
                         onHold={() => onEdit([{ kind: 'addDummyTexture', itemId: item.id }])}
@@ -281,6 +303,10 @@ export function GarmentPanel({
                         sortLocked={frozen}
                         readOnly={readOnly}
                     />
+                    {ytd.isPending && (
+                        <p className="text-meta text-ink-3">{t.clothing.textureList.sending}</p>
+                    )}
+                    {ytd.isError && <Notice tone="danger">{errorMessage(t, ytd.error)}</Notice>}
                 </Section>
             )}
             {giving !== null && (

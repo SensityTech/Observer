@@ -60,6 +60,18 @@ export function Menu({ label, buttonClassName, children, items, placement }: Men
                 return;
             }
             if (event.newState === 'open') {
+                const anchor = button.current;
+                const shown = popover.getBoundingClientRect();
+                if (
+                    placement === 'below-end' &&
+                    anchor !== null &&
+                    shown.bottom > viewport.clientHeight - GAP
+                ) {
+                    const box = anchor.getBoundingClientRect();
+                    if (box.top - GAP - shown.height >= GAP) {
+                        popover.style.top = `${box.top - GAP - shown.height}px`;
+                    }
+                }
                 popover.querySelector<HTMLElement>('[role="menuitem"]')?.focus();
                 // A fixed menu would drift away from its button: it closes instead.
                 window.addEventListener('scroll', close, true);

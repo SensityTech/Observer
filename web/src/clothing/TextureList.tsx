@@ -3,6 +3,8 @@ import {
     Copy,
     Download,
     Ellipsis,
+    FileDown,
+    FileUp,
     GripVertical,
     MoveRight,
     Plus,
@@ -53,6 +55,8 @@ export function TextureList({
     onRemove,
     onFiles,
     onDownload,
+    onSaveFile,
+    onReplace,
     onTransfer,
     onHold,
     onSort,
@@ -67,6 +71,10 @@ export function TextureList({
     /** Files dropped to add textures; without it, the list takes none. */
     onFiles?: (files: File[]) => void;
     onDownload?: (id: string) => void;
+    /** Hands over the texture's file as it was imported. */
+    onSaveFile?: (id: string) => void;
+    /** Puts a `.ytd` in place of a texture's file, a held letter's included. */
+    onReplace?: (id: string, files: File[]) => void;
     /** Gives a texture to another garment, a copy or the texture itself. */
     onTransfer?: (id: string, copy: boolean) => void;
     /** Adds a held letter at the end. */
@@ -84,6 +92,8 @@ export function TextureList({
     const [dragged, setDragged] = useState<number | null>(null);
     const [before, setBefore] = useState<number | null>(null);
     const [filesOver, setFilesOver] = useState(false);
+    const replacing = useRef<string | null>(null);
+    const replaceInput = useRef<HTMLInputElement>(null);
 
     const end = () => {
         setDragged(null);
@@ -215,6 +225,27 @@ export function TextureList({
                                                   onSelect: () => onDownload(texture.id),
                                               },
                                           ]),
+                                    ...(onSaveFile === undefined || texture.dummy || texture.thumb === null
+                                        ? []
+                                        : [
+                                              {
+                                                  label: words.saveFile,
+                                                  icon: FileDown,
+                                                  onSelect: () => onSaveFile(texture.id),
+                                              },
+                                          ]),
+                                    ...(readOnly || onReplace === undefined
+                                        ? []
+                                        : [
+                                              {
+                                                  label: words.replace,
+                                                  icon: FileUp,
+                                                  onSelect: () => {
+                                                      replacing.current = texture.id;
+                                                      replaceInput.current?.click();
+                                                  },
+                                              },
+                                          ]),
                                     ...(readOnly || onTransfer === undefined || texture.dummy
                                         ? []
                                         : [
@@ -245,6 +276,23 @@ export function TextureList({
                     </li>
                 ))}
             </ol>
+            {!readOnly && onReplace !== undefined && (
+                <input
+                    ref={replaceInput}
+                    type="file"
+                    accept=".ytd"
+                    aria-label={words.replace}
+                    className="sr-only"
+                    tabIndex={-1}
+                    onChange={(event) => {
+                        const picked = [...(event.currentTarget.files ?? [])];
+                        event.currentTarget.value = '';
+                        if (replacing.current !== null && picked.length > 0) {
+                            onReplace(replacing.current, picked);
+                        }
+                    }}
+                />
+            )}
             {!readOnly && (onHold !== undefined || onSort !== undefined) && (
                 <div className="flex flex-wrap gap-1.5">
                     {onHold !== undefined && (
@@ -304,7 +352,7 @@ export function TextureList({
                         <input
                             type="file"
                             multiple
-                            accept=".png,.jpg,.jpeg,.tga,.psd,.dds,.ytd"
+                            accept=".ytd"
                             className="sr-only"
                             onChange={(event) => {
                                 onFiles([...(event.currentTarget.files ?? [])]);

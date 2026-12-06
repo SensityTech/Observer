@@ -101,6 +101,24 @@ describe('TextureList', () => {
         );
     });
 
+    it('should put a .ytd chosen in place of the texture asked for, a held letter included', () => {
+        const onReplace = vi.fn();
+        // jsdom has no popover API: the menu closes itself before it acts.
+        Object.defineProperty(HTMLElement.prototype, 'hidePopover', { value: () => {}, configurable: true });
+        const { getByRole, container } = list({ onReplace });
+        const input = container.querySelector<HTMLInputElement>('input[aria-label="Replace with a .ytd…"]');
+        const file = new File(['RSC7'], 'feet_diff_000_b_uni.ytd');
+
+        expect(getByRole('button', { name: 'More for texture b' })).toBeTruthy();
+        const entries = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
+            (entry) => entry.textContent === 'Replace with a .ytd…',
+        );
+        fireEvent.click(entries[1] as HTMLElement);
+        fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
+
+        expect(onReplace).toHaveBeenCalledWith('b', [file]);
+    });
+
     it('should land a dragged texture where the line shows', () => {
         expect(moveTo(4, 2)).toBe(2);
         expect(moveTo(0, 3)).toBe(2);
