@@ -1,11 +1,13 @@
-use axum::extract::State;
+use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use jiff::tz::TimeZone;
 use observer_app::{Caller, Error};
 use observer_domain::drops::DropsRange;
 use observer_domain::error::{ApiError, ErrorCode};
-use observer_domain::metrics::{MetricsSeries, Range, RunGrowth, Series, ThreadShares};
+use observer_domain::metrics::{
+    MetricsSeries, Range, RunGrowth, Series, StartComparison, StartList, StartQuery, ThreadShares,
+};
 use observer_domain::statistics::{
     FrameDistribution, LinkDismissal, MAX_TIMELINE_SERIES, MOST_POINTS, PlayerHours, RunMemory, Timeline,
     TimelineEvents,
@@ -148,4 +150,16 @@ pub(crate) async fn runs(
     QueryParams(query): QueryParams<PeriodQuery>,
 ) -> Result<Json<RunMemory>, Failure> {
     Ok(Json(state.metrics()?.runs(query.range).await?))
+}
+
+pub(crate) async fn starts(State(state): State<AppState>) -> Result<Json<StartList>, Failure> {
+    Ok(Json(state.metrics()?.starts().await?))
+}
+
+pub(crate) async fn start(
+    State(state): State<AppState>,
+    Path(id): Path<i64>,
+    QueryParams(query): QueryParams<StartQuery>,
+) -> Result<Json<StartComparison>, Failure> {
+    Ok(Json(state.metrics()?.start_times(id, query.against).await?))
 }

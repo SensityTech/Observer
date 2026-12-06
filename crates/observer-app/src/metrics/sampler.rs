@@ -81,7 +81,8 @@ impl Sampler {
         let status = supervisor.status();
         let readings = supervisor.readings();
         let clock = metrics.inner.clock.clone();
-        let mut runs = Runs::new(metrics.inner.db.clone(), metrics.inner.started_ms);
+        let mut runs =
+            Runs::new(metrics.inner.db.clone(), metrics.inner.started_ms).with_times(supervisor.clone());
         let mut assembler = Assembler::new(Instant::now());
         let mut busy = Busy::default();
         let mut events_open = true;
