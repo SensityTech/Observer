@@ -365,7 +365,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/clothing/{id}/items/{item}/textures/{upload}", change_clothing, clothing::attach_textures),
         route(M::GET,    "/servers/default/clothing/{id}/assets/{digest}/file",        read_clothing,   clothing::asset_file),
         route(M::GET,    "/servers/default/clothing/{id}/items/{item}/vestfile",       read_clothing,   clothing::export_vestfile),
-        route(M::POST,   "/servers/default/clothing/{id}/vestfiles/{upload}",          change_clothing, clothing::import_vestfiles),
+        route(M::POST,   "/servers/default/clothing/{id}/packages/{upload}",           change_clothing, clothing::import_packages),
         route(M::GET,    "/servers/default/players/{id}",      players, players::profile),
         route(M::GET,    "/servers/default/players/{id}/bans", bans,    bans::of_player),
         route(M::GET,    "/servers/default/bans",              bans,    bans::page),

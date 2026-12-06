@@ -1649,14 +1649,42 @@ pub struct TexturesAttach {
     pub replace: Option<String>,
 }
 
-/// Vestium garments of an upload added to a project: to the pack asked for first, else to the
-/// first addon pack, each to the next pack with room when its slot is full.
+/// The garments of an upload's Vestium `.vestfile` and DurtyClothTool `.dctpackage` files added
+/// to a project: to the pack asked for first, else to the first addon pack, each to the next pack
+/// with room when its slot is full.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "clothing/")]
-pub struct VestfileImport {
+pub struct PackagesImport {
     #[serde(default)]
     pub pack_id: Option<String>,
+}
+
+/// What the packages held that did not come in.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackageSkipped {
+    /// DurtyClothTool's reserved places, which mean nothing once appended.
+    pub dummies: u32,
+    /// Garments whose slot, gender or model could not be read.
+    pub invalid: u32,
+    /// Tattoos, which projects do not hold.
+    pub decorations: u32,
+    pub facial_overlays: u32,
+    /// Files a garment names that the package does not carry.
+    pub unresolved_files: u32,
+    /// Textures past the 26 letters, dropped.
+    pub excess_textures: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackagesImported {
+    pub garments: u32,
+    pub skipped: PackageSkipped,
+    pub view: ClothingProjectView,
 }
 
 /// What the owner decided for a file the names did not resolve.

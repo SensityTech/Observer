@@ -653,14 +653,15 @@ async fn a_garment_exported_as_a_vestfile_comes_into_another_project() {
     lab.clothing.upload_file(&upload, &name, bytes).await.unwrap();
     let view = lab
         .clothing
-        .import_vestfiles(
+        .import_packages(
             &caller,
             &other,
             &upload,
-            observer_domain::clothing::VestfileImport::default(),
+            observer_domain::clothing::PackagesImport::default(),
         )
         .await
-        .unwrap();
+        .unwrap()
+        .view;
     let came = &view.project.items[0];
     assert_eq!(view.project.items.len(), 1);
     assert_eq!(came.asset, top.asset);
@@ -684,11 +685,11 @@ async fn a_garment_exported_as_a_vestfile_comes_into_another_project() {
         .unwrap();
     let refused = lab
         .clothing
-        .import_vestfiles(
+        .import_packages(
             &caller,
             &other,
             &junk,
-            observer_domain::clothing::VestfileImport::default(),
+            observer_domain::clothing::PackagesImport::default(),
         )
         .await
         .unwrap_err();

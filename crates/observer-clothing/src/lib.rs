@@ -6,6 +6,7 @@ pub mod alternates;
 pub mod build;
 pub mod catalog;
 pub mod compaction;
+pub mod dct;
 pub mod deploy;
 pub mod dump;
 pub mod edit;

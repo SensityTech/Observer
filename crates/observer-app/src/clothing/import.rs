@@ -539,41 +539,25 @@ impl Clothing {
         .await
     }
 
-    /// Adds the Vestium garments an upload carries, as one version.
-    pub async fn import_vestfiles(
+    /// Adds the garments of an upload's Vestium `.vestfile` and DurtyClothTool `.dctpackage`
+    /// files, as one version.
+    pub async fn import_packages(
         &self,
         caller: &Caller,
         id: &str,
         upload_id: &str,
-        request: observer_domain::clothing::VestfileImport,
-    ) -> Result<ClothingProjectView, Error> {
-        use observer_clothing::facts::{self, FileKind};
-        use observer_clothing::vestfile;
+        request: observer_domain::clothing::PackagesImport,
+    ) -> Result<observer_domain::clothing::PackagesImported, Error> {
         let _writer = self.inner.writer.lock().await;
         let (record, mut project) = self.head(id).await?;
         let upload_id = upload_id.to_owned();
-        let (garments, project) = self
+        let (garments, skipped, project) = self
             .blocking(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
-                let refused = || {
-                    uploads::to_error(uploads::UploadError::Refused(
-                        uploads::UploadRefusal::NotAVestfile,
-                    ))
-                };
+                let refused =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotAPackage));
                 let mut next_id = ids();
-                let mut items = Vec::new();
-                for digest in upload.files.values() {
-                    let data = store.read_blob(digest).map_err(|_| refused())?;
-                    let (header, blobs) = vestfile::decode(&data).map_err(|_| refused())?;
-                    let mut keep = |name: &str, bytes: &[u8]| {
-                        let digest = store.add_bytes(bytes).ok()?;
-                        if store.facts(&digest).is_none() {
-                            let _ = store.put_facts(&digest, &facts::read(FileKind::of_name(name), bytes));
-                        }
-                        Some(digest)
-                    };
-                    items.push(vestfile::item(&header, &blobs, next_id(), &mut keep).map_err(|_| refused())?);
-                }
+                let (mut items, skipped) = package_items(store, &upload, &mut next_id)?;
                 if items.is_empty() {
                     return Err(refused());
                 }
@@ -613,7 +597,7 @@ impl Clothing {
                 uploads::Uploads::of(store)
                     .remove(&upload_id)
                     .map_err(uploads::to_error)?;
-                Ok((garments, project))
+                Ok((garments, skipped, project))
             })
             .await?;
         let resource = project.resource.clone();
@@ -629,9 +613,60 @@ impl Clothing {
         self.audit(
             Record::by(caller, AuditAction::ClothingImported)
                 .target(resource)
-                .details(json!({ "project": id, "version": record.head, "garments": garments, "from": "vestfile" })),
+                .details(json!({ "project": id, "version": record.head, "garments": garments, "from": "packages" })),
         )
         .await?;
-        self.view(id).await
+        Ok(observer_domain::clothing::PackagesImported {
+            garments,
+            skipped,
+            view: self.view(id).await?,
+        })
     }
+}
+
+/// The garments of an upload's `.vestfile` and `.dctpackage` files, their files kept in the store,
+/// and what the packages held that did not come in.
+fn package_items(
+    store: &Store,
+    upload: &Upload,
+    next_id: &mut dyn FnMut() -> String,
+) -> Result<(Vec<Item>, observer_domain::clothing::PackageSkipped), Error> {
+    use observer_clothing::facts::{self, FileKind};
+    use observer_clothing::{dct, vestfile};
+    let refused = || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotAPackage));
+    let mut items = Vec::new();
+    let mut skipped = observer_domain::clothing::PackageSkipped::default();
+    let mut keep = |name: &str, bytes: &[u8]| {
+        let digest = store.add_bytes(bytes).ok()?;
+        if store.facts(&digest).is_none() {
+            let _ = store.put_facts(&digest, &facts::read(FileKind::of_name(name), bytes));
+        }
+        Some(digest)
+    };
+    for (path, digest) in &upload.files {
+        let data = store.read_blob(digest).map_err(|_| refused())?;
+        if !path
+            .to_ascii_lowercase()
+            .ends_with(&format!(".{}", dct::EXTENSION))
+        {
+            let (header, blobs) = vestfile::decode(&data).map_err(|_| refused())?;
+            items.push(vestfile::item(&header, &blobs, next_id(), &mut keep).map_err(|_| refused())?);
+            continue;
+        }
+        let package = dct::decode(&data).map_err(|_| refused())?;
+        for garment in &package.garments {
+            match dct::item(garment, &package.blobs, next_id(), &mut keep) {
+                Some(item) => items.push(item),
+                None => skipped.invalid += 1,
+            }
+        }
+        let found = package.skipped;
+        skipped.dummies += found.dummies;
+        skipped.invalid += found.invalid;
+        skipped.decorations += found.decorations;
+        skipped.facial_overlays += found.facial_overlays;
+        skipped.unresolved_files += found.unresolved_files;
+        skipped.excess_textures += found.excess_textures;
+    }
+    Ok((items, skipped))
 }

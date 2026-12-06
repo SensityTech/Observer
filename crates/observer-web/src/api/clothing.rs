@@ -406,18 +406,18 @@ pub(crate) async fn export_vestfile(
         .into_response())
 }
 
-/// Adds the Vestium garments an upload carries.
-pub(crate) async fn import_vestfiles(
+/// Adds the garments of an upload's `.vestfile` and `.dctpackage` files.
+pub(crate) async fn import_packages(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
-    JsonBody(request): JsonBody<observer_domain::clothing::VestfileImport>,
-) -> Result<Json<ClothingProjectView>, Failure> {
+    JsonBody(request): JsonBody<observer_domain::clothing::PackagesImport>,
+) -> Result<Json<observer_domain::clothing::PackagesImported>, Failure> {
     let (id, upload) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?
-            .import_vestfiles(&caller, &id, &upload, request)
+            .import_packages(&caller, &id, &upload, request)
             .await?,
     ))
 }
