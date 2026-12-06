@@ -27,5 +27,6 @@ pub mod reopen;
 pub mod roundtrip;
 pub mod rules;
 pub mod store;
+pub mod textures;
 pub mod vestfile;
 pub mod ymt;

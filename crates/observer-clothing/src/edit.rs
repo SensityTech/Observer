@@ -264,6 +264,17 @@ fn textures(
         } => {
             transfer(after, item_id, texture_id, target_id, *copy, next_id)?;
         }
+        Edit::DuplicateTexture { item_id, texture_id } => {
+            let id = next_id();
+            let item = item_mut(after, item_id)?;
+            let texture = item
+                .textures
+                .iter()
+                .find(|texture| texture.id == *texture_id)
+                .ok_or(EditRefusal::NotFound)?
+                .clone();
+            item.textures.push(TextureRef { id, ..texture });
+        }
         Edit::SortTextures { item_id } => {
             refuse_frozen(true)?;
             let item = item_mut(after, item_id)?;
@@ -441,6 +452,7 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::AddDummyTexture { .. } => "addDummyTexture",
         Edit::TransferTexture { .. } => "transferTexture",
         Edit::SortTextures { .. } => "sortTextures",
+        Edit::DuplicateTexture { .. } => "duplicateTexture",
         Edit::CompactPacks { .. } => "compactPacks",
         Edit::RebalanceProps => "rebalanceProps",
         Edit::SetDisabledRules { .. } => "setDisabledRules",
@@ -478,7 +490,8 @@ pub fn apply(
         | Edit::MoveTexture { .. }
         | Edit::AddDummyTexture { .. }
         | Edit::TransferTexture { .. }
-        | Edit::SortTextures { .. } => textures(&mut after, edit, next_id)?,
+        | Edit::SortTextures { .. }
+        | Edit::DuplicateTexture { .. } => textures(&mut after, edit, next_id)?,
         Edit::AddPack { .. }
         | Edit::UpdatePack { .. }
         | Edit::RemovePack { .. }

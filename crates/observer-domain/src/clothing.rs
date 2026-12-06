@@ -1153,6 +1153,9 @@ pub enum Edit {
         ids: Vec<String>,
         waived: bool,
     },
+    /// A copy of a texture at the end of the same garment.
+    #[serde(rename_all = "camelCase")]
+    DuplicateTexture { item_id: String, texture_id: String },
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },
@@ -1745,6 +1748,84 @@ pub struct PackageSkipped {
 pub struct PackagesImported {
     pub garments: u32,
     pub skipped: PackageSkipped,
+    pub view: ClothingProjectView,
+}
+
+/// What a texture is compressed into when it is optimised.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum TextureCompression {
+    /// BC1 when every pixel is opaque, BC3 otherwise.
+    #[default]
+    Automatic,
+    /// The texture's own format, when `or-io` encodes it; automatic otherwise.
+    Keep,
+    Bc1,
+    Bc3,
+}
+
+/// Vestium's texture optimiser: sides halved, capped and rounded to a power of two, then the
+/// texture compressed and given its mips.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TextureOptimise {
+    #[serde(default)]
+    pub compression: TextureCompression,
+    pub mipmaps: bool,
+    pub power_of_two: bool,
+    /// The longest a side may be.
+    #[serde(default)]
+    pub max_size: Option<u32>,
+    #[serde(default)]
+    pub halve: bool,
+}
+
+impl Default for TextureOptimise {
+    fn default() -> Self {
+        Self {
+            compression: TextureCompression::Automatic,
+            mipmaps: true,
+            power_of_two: true,
+            max_size: None,
+            halve: false,
+        }
+    }
+}
+
+/// The textures of some garments optimised: every texture of each, or the ones named.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TexturesOptimise {
+    pub item_ids: Vec<String>,
+    /// Only these textures of the garments, by their ids; every one when empty.
+    #[serde(default)]
+    pub texture_ids: Vec<String>,
+    #[serde(default)]
+    pub options: TextureOptimise,
+}
+
+/// A texture the optimiser could not remake, and why.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TextureNotOptimised {
+    pub item_id: String,
+    pub texture_id: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TexturesOptimised {
+    pub optimised: u32,
+    /// Bytes of the textures before and after.
+    pub before: u64,
+    pub after: u64,
+    pub failed: Vec<TextureNotOptimised>,
     pub view: ClothingProjectView,
 }
 

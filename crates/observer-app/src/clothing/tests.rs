@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use observer_domain::clothing::{
-    ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
+    AssetFacts, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
 };
 use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
@@ -753,5 +753,85 @@ async fn the_live_topic_follows_a_projects_head_and_its_build() {
         matches!(project.state, ClothingState::Ready { .. }),
         "{:?}",
         project.state
+    );
+}
+
+#[tokio::test]
+async fn an_image_comes_in_as_a_texture_and_the_optimiser_remakes_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let item = lab.clothing.view(&id).await.unwrap().project.items[0].id.clone();
+    let image = or_io::codec::texture::encode_png(&or_io::codec::texture::RgbaImage {
+        width: 64,
+        height: 64,
+        data: vec![200; 64 * 64 * 4],
+        is_srgb: true,
+    })
+    .unwrap();
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "jbib_diff_000_c_uni.png", image)
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .attach_textures(&caller, &id, &item, &upload, None)
+        .await
+        .unwrap();
+    let added = view.project.items[0].textures.last().unwrap().clone();
+    assert_eq!(added.source_letter.as_deref(), Some("c"));
+    let digest = added.asset.clone().unwrap();
+    assert!(
+        matches!(&view.facts[&digest], AssetFacts::Textures { textures, .. } if textures[0].width == 64),
+        "{:?}",
+        view.facts.get(&digest)
+    );
+
+    let optimised = lab
+        .clothing
+        .optimise_textures(
+            &caller,
+            &id,
+            observer_domain::clothing::TexturesOptimise {
+                item_ids: vec![item.clone()],
+                texture_ids: vec![added.id.clone()],
+                options: observer_domain::clothing::TextureOptimise {
+                    halve: true,
+                    ..observer_domain::clothing::TextureOptimise::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((optimised.optimised, optimised.failed.len()), (1, 0));
+    let remade = optimised.view.project.items[0]
+        .textures
+        .last()
+        .unwrap()
+        .asset
+        .clone()
+        .unwrap();
+    assert!(
+        matches!(&optimised.view.facts[&remade], AssetFacts::Textures { textures, .. } if textures[0].width == 32)
+    );
+
+    let broken = lab
+        .clothing
+        .optimise_textures(
+            &caller,
+            &id,
+            observer_domain::clothing::TexturesOptimise {
+                item_ids: vec![item],
+                texture_ids: Vec::new(),
+                options: observer_domain::clothing::TextureOptimise::default(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        broken.failed.len(),
+        2,
+        "the two textures of the fixture are no .ytd"
     );
 }
