@@ -356,3 +356,100 @@ async fn a_format_that_does_not_render_is_refused_and_one_that_does_is_built() {
     );
     assert!(lab.resource().join("clothes_hidden_indexes.lua").is_file());
 }
+
+#[tokio::test]
+async fn an_enhanced_project_streams_its_gen9_models_and_its_textures_converted() {
+    let lab = Lab::new().await;
+    let caller = owner();
+    let view = lab
+        .clothing
+        .create(
+            &caller,
+            NewProject {
+                resource: "clothes".to_owned(),
+                category: "[clothes]".to_owned(),
+                target: observer_domain::clothing::ClothingTarget::Both,
+            },
+        )
+        .await
+        .unwrap();
+    let id = view.project.id;
+    let legacy_model = b"model".to_vec();
+    let legacy_texture = build::empty_texture_dictionary().unwrap();
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "male/jbib_000_u.ydd", legacy_model)
+        .await
+        .unwrap();
+    lab.clothing
+        .upload_file(&upload, "male/jbib_diff_000_a_uni.ytd", legacy_texture.clone())
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .apply_import(&caller, &id, &upload, ImportApply::default())
+        .await
+        .unwrap();
+    let item = view.project.items[0].id.clone();
+    let missing = view.findings.iter().any(|finding| {
+        matches!(&finding.issue, observer_domain::clothing::Issue::EnhancedModelMissing { item_id } if *item_id == item)
+    });
+    assert!(missing, "a Legacy model alone does not stream to Enhanced");
+
+    let refused_upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&refused_upload, "jbib_000_u.ydd", build::stub_ydd().unwrap())
+        .await
+        .unwrap();
+    let refused = lab
+        .clothing
+        .attach_enhanced(&caller, &id, &item, &refused_upload)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingUploadRefused),
+        "a Legacy file is no Gen9 one"
+    );
+
+    let gen9 = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&gen9, "jbib_000_u.ydd", build::stub_ydd_gen9().unwrap())
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .attach_enhanced(&caller, &id, &item, &gen9)
+        .await
+        .unwrap();
+    assert!(
+        view.project.items[0]
+            .enhanced
+            .as_ref()
+            .is_some_and(|files| files.asset.is_some())
+    );
+    assert!(!view.findings.iter().any(|finding| matches!(
+        finding.issue,
+        observer_domain::clothing::Issue::EnhancedModelMissing { .. }
+    )));
+
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let folder = "mp_m_freemode_01_mp_m_clothes/jbib";
+    let legacy = lab.resource().join(format!(
+        "stream/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd"
+    ));
+    let enhanced = lab.resource().join(format!(
+        "stream_enhanced/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd"
+    ));
+    assert_eq!(fs::read(&legacy).unwrap(), legacy_texture);
+    assert_ne!(
+        fs::read(&enhanced).unwrap(),
+        legacy_texture,
+        "the texture is laid out for Enhanced"
+    );
+    let model = lab.resource().join(format!(
+        "stream_enhanced/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd"
+    ));
+    assert_eq!(fs::read(model).unwrap(), build::stub_ydd_gen9().unwrap());
+}

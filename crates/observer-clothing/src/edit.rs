@@ -66,6 +66,7 @@ pub fn dummy_from(item: &Item, id: String) -> Item {
         creator_url: None,
         pack_id: item.pack_id.clone(),
         set_aside: None,
+        enhanced: None,
     }
 }
 
@@ -457,6 +458,7 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::SetDuplicateExclusions { .. } => "setDuplicateExclusions",
         Edit::SetFormat { .. } => "setFormat",
         Edit::RemoveFormat { .. } => "removeFormat",
+        Edit::ClearEnhanced { .. } => "clearEnhanced",
     }
 }
 
@@ -489,6 +491,7 @@ pub fn apply(
         | Edit::SetDetails { .. }
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
         Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
+        Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
         _ => properties(&mut after, edit)?,
     }
     if after == *project {
@@ -524,6 +527,7 @@ fn placeholder() -> Item {
         creator_url: None,
         pack_id: None,
         set_aside: None,
+        enhanced: None,
     }
 }
 
@@ -742,6 +746,7 @@ fn move_to_pack(project: &mut Project, ids: &[String], pack_id: &str) -> Result<
             Item {
                 pack_id: Some(pack_id.to_owned()),
                 set_aside: None,
+                enhanced: None,
                 ..item
             },
         );

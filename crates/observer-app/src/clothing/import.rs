@@ -139,6 +139,7 @@ fn item(group: &Resolved, upload: &Upload, id: String, pack: Option<String>) -> 
         creator: None,
         creator_url: None,
         set_aside: pack.is_none().then_some(SetAsideReason::SlotOverflow),
+        enhanced: None,
         pack_id: pack,
         id,
     }
@@ -313,4 +314,97 @@ impl Clothing {
         .await?;
         self.view(id).await
     }
+}
+
+impl Clothing {
+    /// Gives a garment its Gen9 files from an upload: its model, first-person model, alternates and
+    /// textures, by their names. Every file must be laid out for Enhanced.
+    pub async fn attach_enhanced(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_id: &str,
+        upload_id: &str,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let index = project
+            .items
+            .iter()
+            .position(|item| item.id == item_id && !item.is_dummy());
+        let Some(index) = index else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        let upload_id = upload_id.to_owned();
+        let files = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let gen9 = |digest: &String| {
+                    matches!(
+                        store.facts(digest),
+                        Some(
+                            observer_domain::clothing::AssetFacts::Model { enhanced: true, .. }
+                                | observer_domain::clothing::AssetFacts::Textures { enhanced: true, .. }
+                        )
+                    )
+                };
+                if !upload
+                    .files
+                    .values()
+                    .filter(|digest| !is_other_digest(&upload, digest))
+                    .all(gen9)
+                {
+                    return Err(uploads::to_error(uploads::UploadError::Refused(
+                        uploads::UploadRefusal::NotEnhanced,
+                    )));
+                }
+                let grouped = grouped(&upload, Some(Gender::Male), &BTreeSet::new());
+                let Some(group) = grouped.resolved.first() else {
+                    return Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange));
+                };
+                let digest = |path: &str| upload.files.get(path).cloned();
+                let mut textures: Vec<Option<String>> = Vec::new();
+                for (path, letter) in group.textures.iter().zip(&group.letters) {
+                    let at = usize::from((*letter as u8).saturating_sub(b'a'));
+                    if textures.len() <= at {
+                        textures.resize(at + 1, None);
+                    }
+                    textures[at] = digest(path);
+                }
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok(observer_domain::clothing::EnhancedFiles {
+                    asset: digest(&group.file),
+                    first_person: group.first_person.as_deref().and_then(digest),
+                    alternates: group.alternates.iter().filter_map(|path| digest(path)).collect(),
+                    textures,
+                })
+            })
+            .await?;
+        project.items[index].enhanced = Some(files);
+        let resource = project.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: "attachEnhanced".to_owned(),
+            count: 1,
+        };
+        let record = self
+            .commit(caller, project, cause, Vec::new(), record.head)
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, "attachEnhanced": item_id })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}
+
+/// A file of the upload that is neither a model nor a texture nor physics.
+fn is_other_digest(upload: &Upload, digest: &str) -> bool {
+    upload
+        .files
+        .iter()
+        .any(|(path, held)| held == digest && is_other(path))
 }

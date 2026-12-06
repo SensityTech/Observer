@@ -310,3 +310,20 @@ pub(crate) async fn thumbnail(
         "image/png",
     ))
 }
+
+/// Gives a garment its Gen9 files, sent as an upload of their own.
+pub(crate) async fn attach_enhanced(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, item, upload) = path
+        .map(|Path(triple)| triple)
+        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
+    Ok(Json(
+        state
+            .clothing()?
+            .attach_enhanced(&caller, &id, &item, &upload)
+            .await?,
+    ))
+}

@@ -324,6 +324,7 @@ fn dummy(id: String, gender: Gender, slot: Slot, pack: &str, reservation: Option
         creator_url: None,
         pack_id: Some(pack.to_owned()),
         set_aside: None,
+        enhanced: None,
     };
     let Some(reservation) = reservation else {
         return item;
@@ -628,6 +629,7 @@ fn resolved_item(
         creator_url: None,
         pack_id: Some(pack.to_owned()),
         set_aside: None,
+        enhanced: None,
     })
 }
 

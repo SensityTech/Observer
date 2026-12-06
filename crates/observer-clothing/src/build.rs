@@ -13,7 +13,8 @@ use or_io::decl::File as _;
 use or_io::gta5::{GtaDrawable, PgDictionary};
 use serde::{Deserialize, Serialize};
 
-use observer_domain::clothing::{BuildWarning, Project};
+use observer_domain::clothing::{AssetFacts, BuildWarning, ClothingTarget, Item, Project};
+use or_io::gta5::shaders::shader_defs::ParamRemap;
 
 use crate::output::{self, Options};
 use crate::plan::{self, BuildPlan};
@@ -45,6 +46,8 @@ pub enum BuildError {
     Io { path: PathBuf, source: io::Error },
     #[error("the build was cancelled")]
     Cancelled,
+    #[error("{asset} cannot be laid out for Enhanced: {source}")]
+    Convert { asset: String, source: or_io::Error },
     #[error("format {name}: {error}")]
     Format {
         name: String,
@@ -185,19 +188,102 @@ fn write_plan(
     for (name, bytes) in &extras.files {
         writer.put(name, bytes)?;
     }
-    for (name, bytes) in output::ymt_files(plan)? {
-        writer.put(&format!("stream/{name}"), &bytes)?;
+    let ymts = output::ymt_files(plan)?;
+    if project.target != ClothingTarget::Enhanced {
+        let stub = stub_ydd().map_err(YmtError::Write)?;
+        for (name, bytes) in &ymts {
+            writer.put(&format!("stream/{name}"), bytes)?;
+        }
+        for gender in &plan.genders {
+            for stub_path in &gender.stubs {
+                writer.put(&format!("stream/{stub_path}"), &stub)?;
+            }
+            for copy in &gender.stream {
+                writer.link(&format!("stream/{}", copy.target), store, &copy.asset)?;
+            }
+        }
     }
-    let stub = stub_ydd().map_err(YmtError::Write)?;
+    if project.target != ClothingTarget::Legacy {
+        write_enhanced(plan, project, store, &ymts, writer)?;
+    }
+    Ok(())
+}
+
+/// The Gen9 file the garment carries for one of its Legacy files.
+fn carried(item: &Item, asset: &str) -> Option<String> {
+    let files = item.enhanced.as_ref()?;
+    if item.asset.as_deref() == Some(asset) {
+        return files.asset.clone();
+    }
+    if item.first_person.as_deref() == Some(asset) {
+        return files.first_person.clone();
+    }
+    if let Some(index) = item.alternates.iter().position(|alternate| alternate == asset) {
+        return files.alternates.get(index).cloned();
+    }
+    let index = item
+        .textures
+        .iter()
+        .position(|texture| texture.asset.as_deref() == Some(asset))?;
+    files.textures.get(index).cloned().flatten()
+}
+
+/// A Legacy `.ytd` as Enhanced lays it out, made once and kept by the digest of its source.
+fn converted_texture(store: &Store, digest: &str) -> Result<String, BuildError> {
+    if let Some(known) = store.converted(digest) {
+        return Ok(known);
+    }
+    let bytes = store.read_blob(digest)?;
+    let retargeted = or_io::gta5::retarget::retarget_file("texture.ytd", &bytes, &ParamRemap::default())
+        .map_err(|source| BuildError::Convert {
+            asset: digest.to_owned(),
+            source,
+        })?;
+    let converted = store.add_bytes(&retargeted.bytes)?;
+    store.remember_converted(digest, &converted)?;
+    Ok(converted)
+}
+
+/// `stream_enhanced/`, which FiveM for GTAV Enhanced streams in place of `stream/`: each garment's
+/// Gen9 files, its own or carried beside, its Legacy textures converted, and the same YMTs.
+fn write_enhanced(
+    plan: &BuildPlan,
+    project: &Project,
+    store: &Store,
+    ymts: &[(String, Vec<u8>)],
+    writer: &mut Writer<'_>,
+) -> Result<(), BuildError> {
+    for (name, bytes) in ymts {
+        writer.put(&format!("stream_enhanced/{name}"), bytes)?;
+    }
+    let stub = stub_ydd_gen9().map_err(YmtError::Write)?;
     for gender in &plan.genders {
         for stub_path in &gender.stubs {
-            writer.put(&format!("stream/{stub_path}"), &stub)?;
+            writer.put(&format!("stream_enhanced/{stub_path}"), &stub)?;
         }
         for copy in &gender.stream {
-            writer.link(&format!("stream/{}", copy.target), store, &copy.asset)?;
+            let item = project.items.iter().find(|item| item.id == copy.item_id);
+            let gen9 = matches!(
+                store.facts(&copy.asset),
+                Some(AssetFacts::Model { enhanced: true, .. } | AssetFacts::Textures { enhanced: true, .. })
+            );
+            let source = match item.and_then(|item| carried(item, &copy.asset)) {
+                Some(carried) => carried,
+                None if gen9 => copy.asset.clone(),
+                None if copy.target.to_ascii_lowercase().ends_with(".ytd") => {
+                    converted_texture(store, &copy.asset)?
+                }
+                None => copy.asset.clone(),
+            };
+            writer.link(&format!("stream_enhanced/{}", copy.target), store, &source)?;
         }
     }
     Ok(())
+}
+
+/// The empty drawable dictionary at a place Rockstar keeps, as Enhanced lays it out.
+pub fn stub_ydd_gen9() -> Result<Vec<u8>, or_io::Error> {
+    PgDictionary::<GtaDrawable<or_io::decl::Gen9>>::default().to_bytes()
 }
 
 /// The manifest of a build lies beside its folder, never in the resource the server loads.
@@ -207,6 +293,11 @@ pub fn manifest_of(folder: &Path) -> PathBuf {
 
 pub fn read_manifest(folder: &Path) -> Option<Manifest> {
     serde_json::from_slice(&fs::read(manifest_of(folder)).ok()?).ok()
+}
+
+/// An empty texture dictionary, as Legacy lays it out: what tests stream where a texture goes.
+pub fn empty_texture_dictionary() -> Result<Vec<u8>, or_io::Error> {
+    PgDictionary::<or_io::gta5::gen8::GrcTexture>::default().to_bytes()
 }
 
 #[cfg(test)]

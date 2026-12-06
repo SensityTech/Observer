@@ -244,6 +244,26 @@ impl Store {
         fs::rename(incoming, &target).map_err(io_error(&target))
     }
 
+    /// The digest of a file converted from the one `digest` names, once it was.
+    pub fn converted(&self, digest: &str) -> Option<String> {
+        if !is_digest(digest) {
+            return None;
+        }
+        let text = fs::read_to_string(sharded(&self.root.join("converted"), digest, ".txt")).ok()?;
+        let converted = text.trim();
+        (is_digest(converted) && self.has_blob(converted)).then(|| converted.to_owned())
+    }
+
+    pub fn remember_converted(&self, from: &str, to: &str) -> Result<()> {
+        if !is_digest(from) || !is_digest(to) {
+            return Err(StoreError::BadDigest(from.to_owned()));
+        }
+        write_atomic(
+            &sharded(&self.root.join("converted"), from, ".txt"),
+            to.as_bytes(),
+        )
+    }
+
     pub fn read_blob(&self, digest: &str) -> Result<Vec<u8>> {
         let path = self.blob_path(digest)?;
         fs::read(&path).map_err(io_error(&path))
@@ -601,6 +621,7 @@ mod tests {
                     creator_url: None,
                     pack_id: None,
                     set_aside: None,
+                    enhanced: None,
                 })
                 .collect(),
             duplicate_exclusions: Vec::new(),

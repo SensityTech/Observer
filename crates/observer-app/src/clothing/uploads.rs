@@ -36,6 +36,8 @@ pub enum UploadRefusal {
     Ratio,
     NotAZip,
     NoUpload,
+    /// A file sent as a garment's Gen9 one is laid out for Legacy.
+    NotEnhanced,
 }
 
 impl UploadRefusal {
@@ -47,6 +49,7 @@ impl UploadRefusal {
             Self::Ratio => "ratio",
             Self::NotAZip => "notAZip",
             Self::NoUpload => "noUpload",
+            Self::NotEnhanced => "notEnhanced",
         }
     }
 }

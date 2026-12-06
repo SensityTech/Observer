@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use observer_domain::clothing::{
-    AssetFacts, Gender, Issue, Item, ItemKind, Pack, PackMode, PackYmtCost, Project, Severity, Slot, SlotUse,
-    TextureKind, YmtBudget,
+    AssetFacts, ClothingTarget, Gender, Issue, Item, ItemKind, Pack, PackMode, PackYmtCost, Project,
+    Severity, Slot, SlotUse, TextureKind, YmtBudget,
 };
 
 use crate::places::{self, MAX_PROPS_PER_YMT, MAX_TEXTURES_PER_ITEM};
@@ -475,6 +475,31 @@ fn check_duplicates(project: &Project, issues: &mut Vec<Issue>) {
     }
 }
 
+/// A project for FiveM for GTAV Enhanced needs a Gen9 model for each garment: its own, or the one
+/// it carries beside the Legacy one.
+fn check_enhanced(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>, issues: &mut Vec<Issue>) {
+    if project.target == ClothingTarget::Legacy {
+        return;
+    }
+    for item in project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+    {
+        let carried = item.enhanced.as_ref().is_some_and(|files| files.asset.is_some());
+        let own = item
+            .asset
+            .as_deref()
+            .and_then(facts)
+            .is_some_and(|found| matches!(found, AssetFacts::Model { enhanced: true, .. }));
+        if !carried && !own {
+            issues.push(Issue::EnhancedModelMissing {
+                item_id: item.id.clone(),
+            });
+        }
+    }
+}
+
 /// Every check of a project; `facts` gives what was read of a file, by its digest.
 pub fn check(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> Vec<Issue> {
     let mut issues = Vec::new();
@@ -506,6 +531,7 @@ pub fn check(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> V
     }
     check_duplicates(project, &mut issues);
     check_assets(project, facts, &mut issues);
+    check_enhanced(project, facts, &mut issues);
     issues
 }
 

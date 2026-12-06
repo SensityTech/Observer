@@ -361,6 +361,26 @@ pub struct Item {
     pub pack_id: Option<String>,
     #[serde(default)]
     pub set_aside: Option<SetAsideReason>,
+    /// The garment's files for FiveM for GTAV Enhanced, which streams Gen9 files from
+    /// `stream_enhanced/`. A texture missing here is converted from the Legacy one; a model is
+    /// not, since `or-io` drops its shader parameters without the game's shader database.
+    #[serde(default)]
+    pub enhanced: Option<EnhancedFiles>,
+}
+
+/// A garment's Gen9 files, each by its digest.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct EnhancedFiles {
+    pub asset: Option<String>,
+    #[serde(default)]
+    pub first_person: Option<String>,
+    #[serde(default)]
+    pub alternates: Vec<String>,
+    /// By letter, as the garment's textures: none where the Legacy one is converted.
+    #[serde(default)]
+    pub textures: Vec<Option<String>>,
 }
 
 impl Item {
@@ -797,6 +817,9 @@ pub enum Issue {
         size_mb: f32,
         max_mb: u16,
     },
+    /// The project streams to FiveM for GTAV Enhanced and the garment has no Gen9 model.
+    #[serde(rename_all = "camelCase")]
+    EnhancedModelMissing { item_id: String },
 }
 
 /// The YMT files a pack takes per gender: an addon pack one, and one more for its creature
@@ -1007,6 +1030,9 @@ pub enum Edit {
     SetFormat { format: OutputFormat },
     #[serde(rename_all = "camelCase")]
     RemoveFormat { name: String },
+    /// Takes a garment's Gen9 files away; they come in through an import of their own.
+    #[serde(rename_all = "camelCase")]
+    ClearEnhanced { item_id: String },
 }
 
 /// Why an edit was refused; the project is left as it was.

@@ -360,6 +360,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/clothing/{id}/assets/{digest}/model.glb",   read_clothing,   clothing::model),
         route(M::GET,    "/servers/default/clothing/{id}/assets/{digest}/texture.png", read_clothing,   clothing::texture),
         route(M::GET,    "/servers/default/clothing/{id}/assets/{digest}/thumb.png",   read_clothing,   clothing::thumbnail),
+        route(M::POST,   "/servers/default/clothing/{id}/items/{item}/enhanced/{upload}", change_clothing, clothing::attach_enhanced),
         route(M::GET,    "/servers/default/players/{id}",      players, players::profile),
         route(M::GET,    "/servers/default/players/{id}/bans", bans,    bans::of_player),
         route(M::GET,    "/servers/default/bans",              bans,    bans::page),

@@ -342,7 +342,8 @@ pub enum ErrorCode {
     ClothingResourceUnreadable,
     /// Files sent for an import were refused. Params: `reason`, one of `tooLarge`,
     /// `tooManyFiles`, `badPath` (a name that climbs out of the upload), `ratio` (a zip entry that
-    /// inflates too far), `notAZip`, `noUpload`.
+    /// inflates too far), `notAZip`, `noUpload`, `notEnhanced` (a garment's Gen9 file laid out for
+    /// Legacy).
     ClothingUploadRefused,
     /// Nothing to put back: no resource is kept from before the latest deployment.
     ClothingNothingToRollBack,
