@@ -9,7 +9,7 @@ use observer_domain::launch::{LaunchChange, StoredLaunch};
 use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
 use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
-    FolderListing, FolderQuery, FolderReport,
+    FolderListing, FolderQuery, FolderReport, Prerequisites,
 };
 use tokio_util::io::ReaderStream;
 
@@ -84,6 +84,10 @@ pub(crate) async fn cfg_text(
     JsonBody(query): JsonBody<CfgTextQuery>,
 ) -> Result<Json<CfgText>, Failure> {
     Ok(Json(state.supervision.cfg_text(query).await?))
+}
+
+pub(crate) async fn prerequisites(State(state): State<AppState>) -> Result<Json<Prerequisites>, Failure> {
+    Ok(Json(state.supervision.prerequisites().await?))
 }
 
 /// The search takes a few seconds: the panel asks for it once and when the owner asks again.

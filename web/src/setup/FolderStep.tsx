@@ -1,12 +1,23 @@
 import { useQuery } from '@tanstack/react-query';
-import { ArrowLeft, Check, FolderOpen, LoaderCircle, RotateCw, Server, TriangleAlert } from 'lucide-react';
+import {
+    ArrowLeft,
+    Check,
+    FolderOpen,
+    LoaderCircle,
+    Package,
+    RotateCw,
+    Server,
+    TriangleAlert,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
+import type { Edition } from '../api/generated/Edition';
 import type { FolderCheck } from '../api/generated/FolderCheck';
 import type { FolderReport } from '../api/generated/FolderReport';
 import type { FoundServer } from '../api/generated/FoundServer';
 import type { LaunchSettings } from '../api/generated/LaunchSettings';
 import { discoveryQuery } from '../api/serverSetup';
+import { programOf } from '../artifacts/program';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Notice } from '../components/Notice';
@@ -35,6 +46,7 @@ export function FolderStep({
     checking,
     onPath,
     onCheck,
+    onEdition,
     onBack,
     onContinue,
 }: {
@@ -46,6 +58,8 @@ export function FolderStep({
     onPath: (dataPath: string) => void;
     /** Checks a folder, and with `goOn` goes to the next step once it passes. */
     onCheck: (dataPath: string, goOn: boolean) => void;
+    /** Moves the setup to the edition the folder runs. */
+    onEdition: (edition: Edition) => void;
     onBack: () => void;
     onContinue: () => void;
 }) {
@@ -179,6 +193,25 @@ export function FolderStep({
                             </ul>
                         </section>
                     )}
+                    {picked !== null && picked.edition !== draft.edition && (
+                        <Notice tone="warning" live={false}>
+                            <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
+                                <span className="min-w-0 flex-1">
+                                    {words.otherEdition(
+                                        words.clues[picked.clue],
+                                        t.server.editions[picked.edition],
+                                        t.server.editions[draft.edition],
+                                    )}
+                                </span>
+                                <Button size="sm" onClick={() => onEdition(picked.edition)}>
+                                    {words.switchTo(t.server.editions[picked.edition])}
+                                </Button>
+                            </div>
+                        </Notice>
+                    )}
+                    {(picked?.build ?? report?.build ?? null) === programOf(draft.edition) && (
+                        <Notice live={false}>{words.buildHere}</Notice>
+                    )}
                     {picked?.portHolder != null && picked.port !== null && (
                         <Notice tone="warning" live={false}>
                             {words.portTaken(picked.port, picked.portHolder, picked.txAdmin)}
@@ -276,6 +309,10 @@ function ServerCard({
                 )}
             </span>
             <span className="flex flex-wrap gap-1.5">
+                <Chip tone={server.edition === 'fivemEnhanced' ? 'accent' : 'neutral'}>
+                    {t.server.editions[server.edition]}
+                </Chip>
+                {server.build !== null && <Chip icon={Package}>{words.holdsBuild[server.build]}</Chip>}
                 <Chip>{words.resourceCount(server.resources, server.resourcesTruncated)}</Chip>
                 {server.cfg !== null && <Chip className="font-mono">{server.cfg}</Chip>}
                 {server.port !== null &&
@@ -289,6 +326,7 @@ function ServerCard({
                 {server.onesync !== null && <Chip>{words.onesync[server.onesync]}</Chip>}
                 {server.txAdmin && <Chip tone="accent">{words.usedByTxAdmin}</Chip>}
             </span>
+            <span className="text-small text-ink-3">{words.clues[server.clue]}</span>
         </button>
     );
 }

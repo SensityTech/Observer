@@ -14,13 +14,13 @@ use std::time::{Duration, Instant};
 use observer_domain::edition::Edition;
 use observer_domain::launch::{self, OneSync, Platform};
 use observer_domain::server_data::{
-    FolderEntry, FolderKind, FolderListing, FolderProblem, FolderQuery, FoundServer, PortHolder,
+    FolderEntry, FolderKind, FolderListing, FolderProblem, FolderQuery, FoundServer, Game, PortHolder,
     ResourceSummary,
 };
 use serde::Deserialize;
 
 use crate::cfg::{self, Context};
-use crate::server_data::{self, SKIPPED};
+use crate::server_data::{self, Resources, SKIPPED};
 
 /// Folders listed from one folder.
 const MAX_LISTED: usize = 200;
@@ -234,7 +234,7 @@ fn hidden(entry: &fs::DirEntry, name: &str) -> bool {
 
 /// The resources of a server folder: one FXServer can run from, outside Observer's data folder,
 /// with a resource that has its manifest and a cfg.
-fn server(path: &Path, observer: Option<&Path>) -> Option<server_data::Resources> {
+fn server(path: &Path, observer: Option<&Path>) -> Option<Resources> {
     if !path.join("resources").is_dir() {
         return None;
     }
@@ -305,8 +305,10 @@ pub fn discover(search: &Search) -> Found {
                 return None;
             }
             let (_, cfg) = server_data::cfg_files(&path);
-            let scan = cfg.as_deref().and_then(|cfg| facts(&path, cfg));
-            let port = scan.and_then(|(_, port)| port);
+            let walked = server_data::walk(&path);
+            let scan = cfg.as_deref().and_then(|cfg| facts(&path, cfg, &walked));
+            let port = scan.and_then(|facts| facts.port);
+            let (edition, clue) = server_data::edition_of(&path, scan.and_then(|facts| facts.game), &walked);
             let tx_admin = canonical(&path).is_some_and(|path| used.contains(&path));
             let port_holder = port.and_then(|port| {
                 holders
@@ -319,10 +321,13 @@ pub fn discover(search: &Search) -> Found {
                 resources: resources.resources,
                 resources_truncated: resources.truncated,
                 cfg,
-                onesync: scan.and_then(|(onesync, _)| onesync),
+                onesync: scan.and_then(|facts| facts.onesync),
                 tx_admin,
                 port,
                 port_holder,
+                edition,
+                clue,
+                build: server_data::build_inside(&path),
             })
         })
         .collect();
@@ -411,7 +416,15 @@ fn sweep(roots: &[(PathBuf, usize)], observer: Option<&Path>, deadline: Instant)
 }
 
 /// The OneSync the cfg sets and the port of its first TCP endpoint, as the cfg check reads them.
-fn facts(data: &Path, cfg_file: &str) -> Option<(Option<OneSync>, Option<u16>)> {
+/// What the discovery shows of a found server's cfg.
+#[derive(Debug, Clone, Copy)]
+struct Facts {
+    onesync: Option<OneSync>,
+    port: Option<u16>,
+    game: Option<Game>,
+}
+
+fn facts(data: &Path, cfg_file: &str, resources: &Resources) -> Option<Facts> {
     if launch::cfg_problem(cfg_file, Platform::host()).is_some() {
         return None;
     }
@@ -425,8 +438,12 @@ fn facts(data: &Path, cfg_file: &str) -> Option<(Option<OneSync>, Option<u16>)> 
         follow_outside: false,
         convars: None,
     };
-    let scan = cfg::scan(data, cfg_file, &text, &server_data::walk(data), &context);
-    Some((scan.facts.onesync, scan.endpoint.map(|endpoint| endpoint.port())))
+    let scan = cfg::scan(data, cfg_file, &text, resources, &context);
+    Some(Facts {
+        onesync: scan.facts.onesync,
+        port: scan.endpoint.map(|endpoint| endpoint.port()),
+        game: scan.facts.game,
+    })
 }
 
 /// Who listens on `port`, Observer's own FXServer aside. Reading the system's tables binds nothing.

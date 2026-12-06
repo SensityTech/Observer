@@ -173,6 +173,19 @@ pub fn local_roots() -> Vec<PathBuf> {
     }
 }
 
+/// The major and minor version of Microsoft's Visual C++ 2015-2022 runtime for x64, as its
+/// installer records it in the registry; `None` when it records none, and off Windows.
+pub fn vc_runtime_x64() -> Option<(u32, u32)> {
+    #[cfg(windows)]
+    {
+        windows::registry::vc_runtime_x64()
+    }
+    #[cfg(unix)]
+    {
+        None
+    }
+}
+
 /// The bytes this user may still write on the volume that holds `dir`.
 pub fn available_space(dir: &Path) -> io::Result<u64> {
     Ok(volume_space(dir)?.available)

@@ -1548,27 +1548,33 @@ export function CleanupDialog({
 }
 
 export function ImportDialog({
+    initial,
     onClose,
     onDone,
 }: {
+    /** A folder and a build number to start from, as the setup finds a build in the server folder. */
+    initial?: { folder: string; build: string };
     onClose: () => void;
     onDone: (message: string, until?: Outcome['until']) => void;
 }) {
     const { t } = useI18n();
     const words = t.artifacts.import;
     const me = useMe();
+    const { status } = useArtifacts();
+    // cfx-server's builds count from its own start, and its files say no number.
+    const cfxServer = status?.program === 'cfxServer';
     // The folder FXServer ran from before is the owner's to read, in the launch settings.
     const launch = useQuery({ ...launchQuery, enabled: me.isOwner });
     const legacy = launch.data?.legacyBuildPath ?? null;
-    const [folder, setFolder] = useState(legacy ?? '');
-    const [prefilled, setPrefilled] = useState(legacy !== null);
+    const [folder, setFolder] = useState(initial?.folder ?? legacy ?? '');
+    const [prefilled, setPrefilled] = useState(initial !== undefined || legacy !== null);
     if (!prefilled && legacy !== null) {
         setPrefilled(true);
         setFolder((current) => (current === '' ? legacy : current));
     }
-    const [build, setBuild] = useState('');
+    const [build, setBuild] = useState(initial?.build ?? '');
     const [touched, setTouched] = useState(false);
-    const valid = /^\d{4,7}$/.test(build.trim());
+    const valid = (cfxServer ? /^\d{1,7}$/ : /^\d{4,7}$/).test(build.trim());
     const start = useMutation({
         mutationFn: () => importBuild(folder.trim(), Number(build.trim())),
         onSuccess: (answer) => onDone(words.started(build.trim()), jobOver(answer)),
@@ -1602,7 +1608,7 @@ export function ImportDialog({
             <p>{words.about}</p>
             <TextField
                 label={words.folder}
-                hint={words.folderHint}
+                hint={cfxServer ? words.cfxServerFolderHint : words.folderHint}
                 value={folder}
                 spellCheck={false}
                 autoCapitalize="none"
@@ -1622,12 +1628,18 @@ export function ImportDialog({
             />
             <TextField
                 label={words.build}
-                hint={words.buildHint}
+                hint={cfxServer ? words.cfxServerBuildHint : words.buildHint}
                 value={build}
                 inputMode="numeric"
                 autoComplete="off"
                 inputClassName="font-mono"
-                error={touched && !valid ? words.invalidBuild : undefined}
+                error={
+                    touched && !valid
+                        ? cfxServer
+                            ? words.cfxServerInvalidBuild
+                            : words.invalidBuild
+                        : undefined
+                }
                 onChange={(event) => setBuild(event.target.value)}
             />
             {start.isError && refused === null && (

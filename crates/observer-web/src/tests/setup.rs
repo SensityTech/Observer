@@ -110,6 +110,7 @@ async fn a_folder_is_reported_on_whether_or_not_fxserver_can_run_from_it() {
             "resources": { "resources": 1, "categories": 0, "withoutManifest": [], "truncated": false },
             "cfgFiles": ["server.cfg"],
             "detectedCfg": "server.cfg",
+            "build": null,
         })
     );
     assert_eq!(relative.status, StatusCode::OK, "the report is the answer");
@@ -365,6 +366,31 @@ async fn the_setup_saves_only_what_lets_fxserver_start_and_audits_it() {
 }
 
 #[tokio::test]
+async fn the_prerequisites_say_whether_the_builds_folder_takes_files_and_which_runtime_is_there() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+
+    let answer = server
+        .call(
+            Method::GET,
+            "/api/servers/default/setup/prerequisites",
+            Some(&owner),
+            None,
+        )
+        .await;
+
+    assert_eq!(answer.status, StatusCode::OK, "{}", answer.text);
+    let body = answer.json();
+    assert_eq!(body["buildsWritable"], json!(true));
+    // The runtime is the host's: recorded or not, it is named the same way.
+    let runtime = &body["vcRuntime"];
+    assert!(runtime.is_null() || runtime["enough"].is_boolean(), "{runtime}");
+    if cfg!(not(windows)) {
+        assert!(runtime.is_null());
+    }
+}
+
+#[tokio::test]
 async fn the_edition_changes_through_the_setup_only() {
     let server = Server::new().await;
     let owner = server.owner().await;
@@ -550,6 +576,7 @@ fn the_route_table_declares_the_setup_routes_owner_only() {
             (Method::POST, "/servers/default/setup/files", Gate::Owner),
             (Method::POST, "/servers/default/setup/cfg/text", Gate::Owner),
             (Method::POST, "/servers/default/setup/discover", Gate::Owner),
+            (Method::GET, "/servers/default/setup/prerequisites", Gate::Owner),
             (Method::PUT, "/servers/default/setup", Gate::ReauthenticatedOwner),
         ]
     );
