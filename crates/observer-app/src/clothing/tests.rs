@@ -296,3 +296,63 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
         "the resource FXServer started is back"
     );
 }
+
+#[tokio::test]
+async fn a_format_that_does_not_render_is_refused_and_one_that_does_is_built() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let broken = observer_domain::clothing::OutputFormat {
+        name: "shop".to_owned(),
+        file: "shop.json".to_owned(),
+        language: observer_domain::clothing::FormatLanguage::Json,
+        template: "{\n  \"resource\": {{ resource \n}".to_owned(),
+        enabled: true,
+    };
+    let refused = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetFormat {
+                    format: broken.clone(),
+                }],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingEditRefused));
+
+    let preview = lab.clothing.preview_format(&id, broken.clone()).await.unwrap();
+    assert!(!preview.valid);
+    let shop = observer_domain::clothing::OutputFormat {
+        template: "{\"resource\": \"{{ resource }}\", \"garments\": {{ genders | length }}}\n".to_owned(),
+        ..broken
+    };
+    let preview = lab.clothing.preview_format(&id, shop.clone()).await.unwrap();
+    assert_eq!(preview.output, "{\"resource\": \"clothes\", \"garments\": 1}\n");
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetFormat { format: shop }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(lab.clothing.formats(&id).await.unwrap().len(), 3);
+    lab.clothing.build(&id).await.unwrap();
+    let state = lab.clothing.view(&id).await.unwrap().state;
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(lines.len(), 1, "{state:?} {lines:?}");
+    assert_eq!(
+        fs::read_to_string(lab.resource().join("shop.json")).unwrap(),
+        "{\"resource\": \"clothes\", \"garments\": 1}\n"
+    );
+    assert!(lab.resource().join("clothes_hidden_indexes.lua").is_file());
+}

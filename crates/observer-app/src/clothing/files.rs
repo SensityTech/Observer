@@ -278,3 +278,48 @@ fn candidate(folder: &Path, relative: &str, managed: &BTreeSet<String>) -> Optio
         managed: managed.contains(relative),
     })
 }
+
+fn thumbnail_path(store: &Store, digest: &str) -> Option<PathBuf> {
+    observer_clothing::store::is_digest(digest).then(|| {
+        store
+            .root()
+            .join("thumbnails")
+            .join(&digest[..2])
+            .join(format!("{digest}.png"))
+    })
+}
+
+/// A texture's thumbnail, made once and kept.
+pub fn thumbnail(store: &Store, digest: &str) -> Option<Vec<u8>> {
+    std::fs::read(thumbnail_path(store, digest)?).ok()
+}
+
+pub fn keep_thumbnail(store: &Store, digest: &str, png: &[u8]) {
+    let Some(path) = thumbnail_path(store, digest) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, png);
+}
+
+/// The thumbnail of each garment's first texture, made at the build when it is missing.
+pub fn make_thumbnails(store: &Store, project: &Project) {
+    for item in project.items.iter().filter(|item| !item.is_dummy()) {
+        let Some(digest) = item.textures.iter().find_map(|texture| texture.asset.as_deref()) else {
+            continue;
+        };
+        if thumbnail(store, digest).is_some() {
+            continue;
+        }
+        let Ok(bytes) = store.read_blob(digest) else {
+            continue;
+        };
+        if let Ok(png) =
+            observer_clothing::preview::texture_png(&bytes, observer_clothing::preview::THUMBNAIL)
+        {
+            keep_thumbnail(store, digest, &png);
+        }
+    }
+}

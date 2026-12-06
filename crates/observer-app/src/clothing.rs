@@ -249,6 +249,7 @@ impl Clothing {
             packs: Vec::new(),
             items: Vec::new(),
             duplicate_exclusions: Vec::new(),
+            formats: None,
         };
         let now = self.inner.clock.now();
         let by = caller.username.clone();
@@ -770,6 +771,7 @@ impl Clothing {
                 let (built, manifest) = build::write(&project, version, store, &extras, &folder, &cancel)
                     .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
                 files::sweep_builds(store, &project_id, version, deployed);
+                files::make_thumbnails(store, &project);
                 let prepared = server.as_ref().is_some_and(|server| {
                     files::prepare(store, server, &project, version, &folder, &manifest)
                         .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
@@ -1127,5 +1129,86 @@ fn view(
         changed,
         facts,
         project,
+    }
+}
+
+impl Clothing {
+    /// The project's output formats: its own, or the two every project starts with.
+    pub async fn formats(&self, id: &str) -> Result<Vec<observer_domain::clothing::OutputFormat>, Error> {
+        let (_, project) = self.head(id).await?;
+        Ok(observer_clothing::formats::of(project.formats.as_ref()))
+    }
+
+    /// A format rendered against the head, without saving it.
+    pub async fn preview_format(
+        &self,
+        id: &str,
+        format: observer_domain::clothing::OutputFormat,
+    ) -> Result<observer_domain::clothing::FormatPreview, Error> {
+        let (_, project) = self.head(id).await?;
+        self.blocking(move |_| {
+            let context = observer_clothing::formats::context(&plan::plan(&project));
+            Ok(match observer_clothing::formats::render(&format, &context) {
+                Ok(output) => observer_domain::clothing::FormatPreview {
+                    output,
+                    valid: true,
+                    error: None,
+                },
+                Err(error) => observer_domain::clothing::FormatPreview {
+                    output: String::new(),
+                    valid: false,
+                    error: Some(observer_domain::clothing::FormatProblem {
+                        line: error.line().unwrap_or(0),
+                        message: error.to_string(),
+                    }),
+                },
+            })
+        })
+        .await
+    }
+
+    /// A file of the project, by its digest: only one the head names.
+    async fn asset_bytes(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        let (_, project) = self.head(id).await?;
+        if !assets_of(&project).contains(digest) {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let digest = digest.to_owned();
+        self.blocking(move |store| store.read_blob(&digest).map_err(store_error))
+            .await
+    }
+
+    /// A model of the project as a binary glTF.
+    pub async fn model_glb(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        let bytes = self.asset_bytes(id, digest).await?;
+        self.blocking(move |_| {
+            observer_clothing::preview::model_glb(&bytes).map_err(|_| {
+                ApiError::new(ErrorCode::ClothingResourceUnreadable)
+                    .with("reason", "unreadable")
+                    .into()
+            })
+        })
+        .await
+    }
+
+    /// A texture of the project as PNG, no side past `most` pixels when the file stores such a
+    /// level.
+    pub async fn texture_png(&self, id: &str, digest: &str, most: u32) -> Result<Vec<u8>, Error> {
+        let bytes = self.asset_bytes(id, digest).await?;
+        let digest = digest.to_owned();
+        self.blocking(move |store| {
+            let thumbnail = most <= observer_clothing::preview::THUMBNAIL;
+            if thumbnail && let Some(png) = files::thumbnail(store, &digest) {
+                return Ok(png);
+            }
+            let png = observer_clothing::preview::texture_png(&bytes, most).map_err(|_| {
+                Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "unreadable"))
+            })?;
+            if thumbnail {
+                files::keep_thumbnail(store, &digest, &png);
+            }
+            Ok(png)
+        })
+        .await
     }
 }

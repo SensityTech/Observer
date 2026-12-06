@@ -848,6 +848,7 @@ pub fn reopen(
         packs,
         items,
         duplicate_exclusions: Vec::new(),
+        formats: None,
     };
     Ok(Reopened { project, unresolved })
 }

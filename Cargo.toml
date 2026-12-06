@@ -39,11 +39,15 @@ hmac = "0.13.0"
 jiff = { version = "0.2.38", features = ["serde"] }
 lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "xz", "optimization"] }
 memchr = "2.8.3"
+# The clothing projects' output formats: templates with no loader, so none reaches a file.
+minijinja = { version = "2", default-features = false, features = ["builtins", "fuel", "json", "loop_controls", "serde"] }
 minidump = "0.27.0"
 minidump-synth = "0.27.0"
 # OpenRage's format library (MIT), pinned by the submodule's commit. Without its default features: no
 # key, no archive, no retail crypto. `gta6` only because `meta` does not build without it on that commit.
-or-io = { path = "external/openrage/crates/io/or-io", default-features = false, features = ["authoring", "dds", "gen9", "gta5", "gta6", "meta", "texture-decode"] }
+# No `authoring` until a texture is encoded: it turns on `image`'s EXR, whose crates bring the Zlib
+# licence.
+or-io = { path = "external/openrage/crates/io/or-io", default-features = false, features = ["dds", "gen9", "gta5", "gta6", "meta", "texture-decode"] }
 or-interchange = { path = "external/openrage/crates/domain/or-interchange" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }

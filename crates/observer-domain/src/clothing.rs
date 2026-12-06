@@ -508,6 +508,55 @@ pub struct Project {
     /// Model digests whose duplicates were judged legitimate.
     #[serde(default)]
     pub duplicate_exclusions: Vec<String>,
+    /// The output formats; none until someone changes them, which means the two every project
+    /// starts with.
+    #[serde(default)]
+    pub formats: Option<Vec<OutputFormat>>,
+}
+
+/// What a format's output must be valid as.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum FormatLanguage {
+    Lua,
+    Json,
+    Text,
+}
+
+/// A template the build renders into the resource, from its plan.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct OutputFormat {
+    /// The name the panel lists it by.
+    pub name: String,
+    /// Its path in the resource, `clothes_dump.json`.
+    pub file: String,
+    pub language: FormatLanguage,
+    /// A Jinja template: `minijinja`, with no file, no network and no other template.
+    pub template: String,
+    pub enabled: bool,
+}
+
+/// A format rendered against the project's head, without saving it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct FormatPreview {
+    pub output: String,
+    pub valid: bool,
+    pub error: Option<FormatProblem>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct FormatProblem {
+    /// 0 when the engine gave none.
+    pub line: u32,
+    /// As the template engine or the check of the language words it, in English.
+    pub message: String,
 }
 
 /// What a build noticed in a project that it built all the same.
@@ -953,6 +1002,11 @@ pub enum Edit {
     },
     #[serde(rename_all = "camelCase")]
     SetDuplicateExclusions { assets: Vec<String> },
+    /// Adds a format, or replaces the one of the same name; its template must render.
+    #[serde(rename_all = "camelCase")]
+    SetFormat { format: OutputFormat },
+    #[serde(rename_all = "camelCase")]
+    RemoveFormat { name: String },
 }
 
 /// Why an edit was refused; the project is left as it was.
@@ -986,6 +1040,12 @@ pub enum EditRefusal {
     #[serde(rename_all = "camelCase")]
     PackTaken {
         value: String,
+    },
+    /// A format whose template does not render, or whose output is not valid for its language.
+    #[serde(rename_all = "camelCase")]
+    FormatInvalid {
+        line: u32,
+        message: String,
     },
 }
 

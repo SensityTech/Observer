@@ -45,6 +45,11 @@ pub enum BuildError {
     Io { path: PathBuf, source: io::Error },
     #[error("the build was cancelled")]
     Cancelled,
+    #[error("format {name}: {error}")]
+    Format {
+        name: String,
+        error: crate::formats::FormatError,
+    },
 }
 
 fn io_error(path: &Path) -> impl FnOnce(io::Error) -> BuildError + '_ {
@@ -159,8 +164,23 @@ fn write_plan(
         skip_alternate_variations: project.options.skip_alternate_variations,
     };
     let lines: Vec<&str> = extras.manifest_lines.iter().map(String::as_str).collect();
+    // The formats render the dump and the hidden places, as Vestium's or as the owner changed them.
+    let formatted = [crate::formats::DUMP, crate::formats::HIDDEN_INDEXES];
     for (name, content) in output::text_files(plan, options, &lines) {
-        writer.put(&name, content.as_bytes())?;
+        if !formatted.contains(&name.as_str()) {
+            writer.put(&name, content.as_bytes())?;
+        }
+    }
+    let context = crate::formats::context(plan);
+    for format in crate::formats::of(project.formats.as_ref())
+        .iter()
+        .filter(|format| format.enabled)
+    {
+        let output = crate::formats::render(format, &context).map_err(|error| BuildError::Format {
+            name: format.name.clone(),
+            error,
+        })?;
+        writer.put(&format.file, output.as_bytes())?;
     }
     for (name, bytes) in &extras.files {
         writer.put(name, bytes)?;

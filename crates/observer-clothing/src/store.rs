@@ -87,6 +87,8 @@ struct Header {
     options: ProjectOptions,
     packs: Vec<Pack>,
     duplicate_exclusions: Vec<String>,
+    #[serde(default)]
+    formats: Option<Vec<observer_domain::clothing::OutputFormat>>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -343,6 +345,7 @@ impl Store {
                 options: project.options.clone(),
                 packs: project.packs.clone(),
                 duplicate_exclusions: project.duplicate_exclusions.clone(),
+                formats: project.formats.clone(),
             },
             items,
         };
@@ -442,6 +445,7 @@ impl Store {
             packs: header.packs,
             items,
             duplicate_exclusions: header.duplicate_exclusions,
+            formats: header.formats,
         })
     }
 
@@ -600,6 +604,7 @@ mod tests {
                 })
                 .collect(),
             duplicate_exclusions: Vec::new(),
+            formats: None,
         }
     }
 

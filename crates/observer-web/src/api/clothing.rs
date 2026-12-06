@@ -245,3 +245,68 @@ pub(crate) async fn apply_import(
             .await?,
     ))
 }
+
+pub(crate) async fn formats(
+    State(state): State<AppState>,
+    Name(id): Name,
+) -> Result<Json<Vec<observer_domain::clothing::OutputFormat>>, Failure> {
+    Ok(Json(state.clothing()?.formats(&id).await?))
+}
+
+/// Renders a format against the project as it stands, without saving it.
+pub(crate) async fn preview_format(
+    State(state): State<AppState>,
+    Name(id): Name,
+    JsonBody(format): JsonBody<observer_domain::clothing::OutputFormat>,
+) -> Result<Json<observer_domain::clothing::FormatPreview>, Failure> {
+    Ok(Json(state.clothing()?.preview_format(&id, format).await?))
+}
+
+fn file(bytes: Vec<u8>, kind: &'static str) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response()
+}
+
+pub(crate) async fn model(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    let (id, digest) = path_pair(path)?;
+    Ok(file(
+        state.clothing()?.model_glb(&id, &digest).await?,
+        "model/gltf-binary",
+    ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SizeQuery {
+    #[serde(default)]
+    size: Option<u32>,
+}
+
+/// A texture as PNG; `size` caps its sides, 2048 when not given.
+pub(crate) async fn texture(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    QueryParams(query): QueryParams<SizeQuery>,
+) -> Result<axum::response::Response, Failure> {
+    let (id, digest) = path_pair(path)?;
+    let most = query.size.unwrap_or(2048).clamp(16, 4096);
+    Ok(file(
+        state.clothing()?.texture_png(&id, &digest, most).await?,
+        "image/png",
+    ))
+}
+
+/// A texture's thumbnail, made once and kept.
+pub(crate) async fn thumbnail(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    let (id, digest) = path_pair(path)?;
+    let most = observer_clothing::preview::THUMBNAIL;
+    Ok(file(
+        state.clothing()?.texture_png(&id, &digest, most).await?,
+        "image/png",
+    ))
+}

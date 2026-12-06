@@ -379,6 +379,49 @@ fn project_edits(
     Ok(())
 }
 
+/// A format is kept only when its template renders against the project and its output is valid
+/// for its language.
+fn format_edits(after: &mut Project, edit: &Edit) -> Result<(), EditRefusal> {
+    let mut formats = crate::formats::of(after.formats.as_ref());
+    match edit {
+        Edit::SetFormat { format } => {
+            if format.name.trim().is_empty() {
+                return Err(EditRefusal::InvalidName {
+                    value: format.name.clone(),
+                });
+            }
+            if !crate::formats::valid_file(&format.file)
+                || formats
+                    .iter()
+                    .any(|other| other.name != format.name && other.file.eq_ignore_ascii_case(&format.file))
+            {
+                return Err(EditRefusal::InvalidName {
+                    value: format.file.clone(),
+                });
+            }
+            let context = crate::formats::context(&crate::plan::plan(after));
+            crate::formats::render(format, &context).map_err(|error| EditRefusal::FormatInvalid {
+                line: error.line().unwrap_or(0),
+                message: error.to_string(),
+            })?;
+            match formats.iter_mut().find(|other| other.name == format.name) {
+                Some(other) => *other = format.clone(),
+                None => formats.push(format.clone()),
+            }
+        }
+        Edit::RemoveFormat { name } => {
+            let before = formats.len();
+            formats.retain(|format| format.name != *name);
+            if formats.len() == before {
+                return Err(EditRefusal::NotFound);
+            }
+        }
+        _ => return Ok(()),
+    }
+    after.formats = Some(formats);
+    Ok(())
+}
+
 /// The name of an edit's kind, as the versions and the audit log name it.
 pub fn kind(edit: &Edit) -> &'static str {
     match edit {
@@ -412,6 +455,8 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::SetOptions { .. } => "setOptions",
         Edit::SetDetails { .. } => "setDetails",
         Edit::SetDuplicateExclusions { .. } => "setDuplicateExclusions",
+        Edit::SetFormat { .. } => "setFormat",
+        Edit::RemoveFormat { .. } => "removeFormat",
     }
 }
 
@@ -443,6 +488,7 @@ pub fn apply(
         | Edit::SetOptions { .. }
         | Edit::SetDetails { .. }
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
+        Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
         _ => properties(&mut after, edit)?,
     }
     if after == *project {
@@ -793,6 +839,7 @@ mod tests {
             }],
             items,
             duplicate_exclusions: Vec::new(),
+            formats: None,
         }
     }
 
