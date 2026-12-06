@@ -5199,6 +5199,7 @@ export const en = {
     },
     controls: {
         label: 'Server actions',
+        actions: 'Actions',
         start: 'Start',
         stop: 'Stop',
         restart: 'Restart',

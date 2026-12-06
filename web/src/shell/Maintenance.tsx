@@ -23,11 +23,17 @@ import { useSchedule } from '../schedule/context';
  * Closes the server to players, from the status card, for an account that controls the server.
  * Gone while maintenance is on: the banner under the card ends it.
  */
+/** How many passes maintenance would let in, while it can be turned on; null while it is on or unknown. */
+export const useMaintenanceOffer = () => {
+    const maintenance = useAdmission()?.maintenance;
+    return maintenance === undefined || maintenance.on ? null : maintenance.passes;
+};
+
 export function MaintenanceButton() {
     const { t } = useI18n();
-    const maintenance = useAdmission()?.maintenance;
+    const passes = useMaintenanceOffer();
     const [asking, setAsking] = useState(false);
-    if (maintenance === undefined || maintenance.on) {
+    if (passes === null) {
         return null;
     }
     return (
@@ -41,13 +47,13 @@ export function MaintenanceButton() {
             >
                 {t.maintenance.button}
             </Button>
-            {asking && <MaintenanceDialog passes={maintenance.passes} onClose={() => setAsking(false)} />}
+            {asking && <MaintenanceDialog passes={passes} onClose={() => setAsking(false)} />}
         </>
     );
 }
 
 /** Says what turning maintenance on does and what players will read, then asks. */
-function MaintenanceDialog({ passes, onClose }: { passes: number; onClose: () => void }) {
+export function MaintenanceDialog({ passes, onClose }: { passes: number; onClose: () => void }) {
     const { t } = useI18n();
     const words = t.maintenance.dialog;
     const me = useMe();
