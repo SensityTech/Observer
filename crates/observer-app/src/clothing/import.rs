@@ -513,3 +513,125 @@ impl Clothing {
         self.view(id).await
     }
 }
+
+impl Clothing {
+    /// A garment as Vestium's `.vestfile`, and the name Vestium would give it.
+    pub async fn export_vestfile(&self, id: &str, item_id: &str) -> Result<(String, Vec<u8>), Error> {
+        use observer_clothing::vestfile;
+        let (_, project) = self.head(id).await?;
+        let Some(item) = project
+            .items
+            .into_iter()
+            .find(|item| item.id == item_id && !item.is_dummy())
+        else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        self.blocking(move |store| {
+            let bytes = vestfile::encode(&item, &mut |digest| {
+                store
+                    .read_blob(digest)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            })
+            .map_err(|_| Error::from(observer_domain::error::ErrorCode::NotFound))?;
+            let token: String = ids()().chars().take(6).collect();
+            Ok((vestfile::file_name(&item.label, item.gender, &token), bytes))
+        })
+        .await
+    }
+
+    /// Adds the Vestium garments an upload carries, as one version.
+    pub async fn import_vestfiles(
+        &self,
+        caller: &Caller,
+        id: &str,
+        upload_id: &str,
+        request: observer_domain::clothing::VestfileImport,
+    ) -> Result<ClothingProjectView, Error> {
+        use observer_clothing::facts::{self, FileKind};
+        use observer_clothing::vestfile;
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let upload_id = upload_id.to_owned();
+        let (garments, project) = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let refused = || {
+                    uploads::to_error(uploads::UploadError::Refused(
+                        uploads::UploadRefusal::NotAVestfile,
+                    ))
+                };
+                let mut next_id = ids();
+                let mut items = Vec::new();
+                for digest in upload.files.values() {
+                    let data = store.read_blob(digest).map_err(|_| refused())?;
+                    let (header, blobs) = vestfile::decode(&data).map_err(|_| refused())?;
+                    let mut keep = |name: &str, bytes: &[u8]| {
+                        let digest = store.add_bytes(bytes).ok()?;
+                        if store.facts(&digest).is_none() {
+                            let _ = store.put_facts(&digest, &facts::read(FileKind::of_name(name), bytes));
+                        }
+                        Some(digest)
+                    };
+                    items.push(vestfile::item(&header, &blobs, next_id(), &mut keep).map_err(|_| refused())?);
+                }
+                if items.is_empty() {
+                    return Err(refused());
+                }
+                if project.packs.is_empty() {
+                    project.packs.push(Pack {
+                        id: next_id(),
+                        name: project.resource.clone(),
+                        mode: PackMode::Addon,
+                        replace_target: None,
+                        gen9_locks: Vec::new(),
+                        auto_split: false,
+                    });
+                }
+                let preferred = preferred(&project, request.pack_id.as_deref());
+                let cap = places::slot_cap(project.options.extended_slots);
+                let wanted: Vec<Incoming> = items
+                    .iter()
+                    .map(|item| Incoming {
+                        gender: item.gender,
+                        slot: item.slot,
+                    })
+                    .collect();
+                let assignment = places::assign(
+                    &project.items,
+                    &project.packs,
+                    &wanted,
+                    preferred.as_deref().unwrap_or_default(),
+                    project.options.replace_dummies_on_add,
+                    cap,
+                );
+                for (item, pack) in items.iter_mut().zip(assignment.packs) {
+                    item.set_aside = pack.is_none().then_some(SetAsideReason::SlotOverflow);
+                    item.pack_id = pack;
+                }
+                let garments = count(items.len());
+                edit::add_items(&mut project, items);
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok((garments, project))
+            })
+            .await?;
+        let resource = project.resource.clone();
+        let record = self
+            .commit(
+                caller,
+                project,
+                VersionCause::Imported { garments },
+                Vec::new(),
+                record.head,
+            )
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingImported)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, "garments": garments, "from": "vestfile" })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}

@@ -622,3 +622,75 @@ async fn a_compaction_previewed_then_made_drops_the_dummies_after_the_last_garme
         .unwrap();
     assert_eq!(compacted.project.items.len(), 1);
 }
+
+#[tokio::test]
+async fn a_garment_exported_as_a_vestfile_comes_into_another_project() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let top = lab.clothing.view(&id).await.unwrap().project.items[0].clone();
+    let (name, bytes) = lab.clothing.export_vestfile(&id, &top.id).await.unwrap();
+    assert!(
+        name.starts_with("jbib_000_m_") && name.ends_with(".vestfile"),
+        "{name}"
+    );
+
+    let other = lab
+        .clothing
+        .create(
+            &caller,
+            NewProject {
+                resource: "others".to_owned(),
+                category: "[clothes]".to_owned(),
+                target: observer_domain::clothing::ClothingTarget::default(),
+            },
+        )
+        .await
+        .unwrap()
+        .project
+        .id;
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing.upload_file(&upload, &name, bytes).await.unwrap();
+    let view = lab
+        .clothing
+        .import_vestfiles(
+            &caller,
+            &other,
+            &upload,
+            observer_domain::clothing::VestfileImport::default(),
+        )
+        .await
+        .unwrap();
+    let came = &view.project.items[0];
+    assert_eq!(view.project.items.len(), 1);
+    assert_eq!(came.asset, top.asset);
+    assert_eq!(came.first_person, top.first_person);
+    assert_eq!(
+        came.textures
+            .iter()
+            .map(|texture| &texture.asset)
+            .collect::<Vec<_>>(),
+        top.textures
+            .iter()
+            .map(|texture| &texture.asset)
+            .collect::<Vec<_>>()
+    );
+    assert_eq!(view.positions, [Some(0)]);
+
+    let junk = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&junk, "nope.vestfile", b"not one".to_vec())
+        .await
+        .unwrap();
+    let refused = lab
+        .clothing
+        .import_vestfiles(
+            &caller,
+            &other,
+            &junk,
+            observer_domain::clothing::VestfileImport::default(),
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingUploadRefused));
+}

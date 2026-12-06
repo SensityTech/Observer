@@ -381,3 +381,43 @@ pub(crate) async fn plan_packs(
 ) -> Result<Json<observer_domain::clothing::PacksPlan>, Failure> {
     Ok(Json(state.clothing()?.plan_packs(&id, request).await?))
 }
+
+/// A garment as Vestium's `.vestfile`.
+pub(crate) async fn export_vestfile(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (id, item) = path_pair(path)?;
+    let (name, bytes) = state.clothing()?.export_vestfile(&id, &item).await?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".to_owned(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Adds the Vestium garments an upload carries.
+pub(crate) async fn import_vestfiles(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(request): JsonBody<observer_domain::clothing::VestfileImport>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, upload) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .import_vestfiles(&caller, &id, &upload, request)
+            .await?,
+    ))
+}

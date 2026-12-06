@@ -41,6 +41,8 @@ pub enum UploadRefusal {
     /// Files sent as a garment's textures that are not all texture dictionaries, or more than one
     /// to replace a single texture.
     NotTextures,
+    /// A file sent as a Vestium garment that is not one, or is broken.
+    NotAVestfile,
 }
 
 impl UploadRefusal {
@@ -54,6 +56,7 @@ impl UploadRefusal {
             Self::NoUpload => "noUpload",
             Self::NotEnhanced => "notEnhanced",
             Self::NotTextures => "notTextures",
+            Self::NotAVestfile => "notAVestfile",
         }
     }
 }

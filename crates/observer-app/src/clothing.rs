@@ -725,7 +725,9 @@ impl Clothing {
             return Ok(());
         }
         let store = Arc::clone(&self.inner.store);
-        let issues = rules::check(&project, &|digest| observer_clothing::facts::current(&store, digest));
+        let issues = rules::check(&project, &|digest| {
+            observer_clothing::facts::current(&store, digest)
+        });
         if !rules::buildable(&issues) {
             let errors = issues
                 .iter()
@@ -918,13 +920,15 @@ fn assets_of(project: &Project) -> BTreeSet<&str> {
 }
 
 fn findings(store: &Store, project: &Project) -> Vec<Finding> {
-    rules::check(project, &|digest| observer_clothing::facts::current(store, digest))
-        .into_iter()
-        .map(|issue| Finding {
-            severity: rules::severity(&issue),
-            issue,
-        })
-        .collect()
+    rules::check(project, &|digest| {
+        observer_clothing::facts::current(store, digest)
+    })
+    .into_iter()
+    .map(|issue| Finding {
+        severity: rules::severity(&issue),
+        issue,
+    })
+    .collect()
 }
 
 fn finding_counts(findings: &[Finding]) -> FindingCounts {

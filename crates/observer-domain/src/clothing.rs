@@ -1649,6 +1649,16 @@ pub struct TexturesAttach {
     pub replace: Option<String>,
 }
 
+/// Vestium garments of an upload added to a project: to the pack asked for first, else to the
+/// first addon pack, each to the next pack with room when its slot is full.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct VestfileImport {
+    #[serde(default)]
+    pub pack_id: Option<String>,
+}
+
 /// What the owner decided for a file the names did not resolve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
