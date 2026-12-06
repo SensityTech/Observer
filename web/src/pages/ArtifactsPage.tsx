@@ -170,7 +170,17 @@ export function ArtifactsPage() {
                 <h1 ref={title} tabIndex={-1} className="page-title">
                     {t.artifacts.title} <span className="gloss">{t.artifacts.gloss}</span>
                 </h1>
-                <ZoneNote />
+                {status?.program === 'cfxServer' ? (
+                    <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
+                        <ZoneNote />
+                        <span className="flex flex-wrap items-center gap-1.5">
+                            <Chip>{t.server.editions.fivemEnhanced}</Chip>
+                            <Chip tone="warning">{t.serverSetup.edition.earlyAccess}</Chip>
+                        </span>
+                    </div>
+                ) : (
+                    <ZoneNote />
+                )}
             </div>
             {status !== null && live === null && <Notice tone="warning">{t.artifacts.outOfDate}</Notice>}
             {outcome !== null && (
@@ -983,7 +993,9 @@ function AvailableCard({
         </label>
     );
     const view = catalog.data;
-    const entries = view?.builds.filter((entry) => visible(entry, filters)) ?? [];
+    // Cfx.re lists one cfx-server build per platform, with no support policy to filter by.
+    const single = (view?.program ?? status.program) === 'cfxServer';
+    const entries = view?.builds.filter((entry) => single || visible(entry, filters)) ?? [];
     return (
         <Card
             id={id}
@@ -1009,32 +1021,38 @@ function AvailableCard({
                 </>
             }
         >
-            <div className="flex flex-col gap-3 border-b border-line px-5 py-3.5 max-md:px-4">
-                <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
-                    <legend className="sr-only">{words.filters}</legend>
-                    {toggle('recommended', words.recommended)}
-                    {toggle('latest', words.latest)}
-                    {toggle('supportedOnly', words.supportedOnly)}
-                    {toggle('endOfLife', words.showEndOfLife)}
-                    {toggle('notListed', words.notListed)}
-                </fieldset>
-                <label className="relative block max-w-sm">
-                    <span className="sr-only">{words.search}</span>
-                    <Search
-                        size={14}
-                        strokeWidth={1.5}
-                        className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
-                        aria-hidden="true"
-                    />
-                    <input
-                        type="search"
-                        className={cn(inputClass, 'pl-8.5')}
-                        placeholder={words.search}
-                        value={filters.search}
-                        onChange={(event) => setFilters({ ...filters, search: event.target.value })}
-                    />
-                </label>
-            </div>
+            {single ? (
+                <p className="border-b border-line px-5 py-3.5 text-small text-pretty text-ink-3 max-md:px-4">
+                    {words.nothingToFilter}
+                </p>
+            ) : (
+                <div className="flex flex-col gap-3 border-b border-line px-5 py-3.5 max-md:px-4">
+                    <fieldset className="flex flex-wrap gap-x-5 gap-y-2">
+                        <legend className="sr-only">{words.filters}</legend>
+                        {toggle('recommended', words.recommended)}
+                        {toggle('latest', words.latest)}
+                        {toggle('supportedOnly', words.supportedOnly)}
+                        {toggle('endOfLife', words.showEndOfLife)}
+                        {toggle('notListed', words.notListed)}
+                    </fieldset>
+                    <label className="relative block max-w-sm">
+                        <span className="sr-only">{words.search}</span>
+                        <Search
+                            size={14}
+                            strokeWidth={1.5}
+                            className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-ink-3"
+                            aria-hidden="true"
+                        />
+                        <input
+                            type="search"
+                            className={cn(inputClass, 'pl-8.5')}
+                            placeholder={words.search}
+                            value={filters.search}
+                            onChange={(event) => setFilters({ ...filters, search: event.target.value })}
+                        />
+                    </label>
+                </div>
+            )}
             {catalog.isPending ? (
                 <div className="flex flex-col gap-3 p-5" aria-busy="true">
                     <span className="sr-only">{words.loading}</span>
@@ -1055,7 +1073,7 @@ function AvailableCard({
                                 <th className={table.th}>{words.build}</th>
                                 <th className={table.th}>{words.channel}</th>
                                 <th className={table.th}>{words.published}</th>
-                                <th className={table.th}>{words.support}</th>
+                                {!single && <th className={table.th}>{words.support}</th>}
                                 <th className={table.th}>{words.size}</th>
                                 <th className={cn(table.th, 'text-right')}>{words.action}</th>
                             </tr>
@@ -1109,17 +1127,21 @@ function AvailableCard({
                                                 ? words.unknownDate
                                                 : day(entry.publishedAt)}
                                         </td>
-                                        <td className={table.td}>
-                                            <Chip tone={supportTone(entry.support)}>
-                                                {words.supports[entry.support]}
-                                            </Chip>
-                                            <div className={table.sub}>
-                                                {supportEnds !== null && (
-                                                    <span>{words.supportEnds(supportEnds)}</span>
-                                                )}
-                                                {lifeEnds !== null && <span>{words.lifeEnds(lifeEnds)}</span>}
-                                            </div>
-                                        </td>
+                                        {!single && (
+                                            <td className={table.td}>
+                                                <Chip tone={supportTone(entry.support)}>
+                                                    {words.supports[entry.support]}
+                                                </Chip>
+                                                <div className={table.sub}>
+                                                    {supportEnds !== null && (
+                                                        <span>{words.supportEnds(supportEnds)}</span>
+                                                    )}
+                                                    {lifeEnds !== null && (
+                                                        <span>{words.lifeEnds(lifeEnds)}</span>
+                                                    )}
+                                                </div>
+                                            </td>
+                                        )}
                                         <td className={cn(table.td, 'whitespace-nowrap tabular-nums')}>
                                             {entry.availability.kind === 'downloadable' &&
                                             entry.availability.size !== null

@@ -12,6 +12,7 @@ export type SettingId =
     | 'dataPath'
     | 'cfgFile'
     | 'build'
+    | 'edition'
     | 'onesync'
     | 'autoStart'
     | 'txadminEvents'
@@ -135,6 +136,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'dataPath', applies: 'nextStart' },
             { id: 'cfgFile', applies: 'nextStart' },
             { id: 'build' },
+            { id: 'edition' },
             { id: 'onesync', applies: 'nextStart' },
             { id: 'autoStart', applies: 'observerStart' },
             { id: 'txadminEvents', applies: 'nextStart' },

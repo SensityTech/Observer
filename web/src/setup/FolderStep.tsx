@@ -35,6 +35,7 @@ export function FolderStep({
     checking,
     onPath,
     onCheck,
+    onBack,
     onContinue,
 }: {
     titleRef: Ref<HTMLHeadingElement>;
@@ -45,6 +46,7 @@ export function FolderStep({
     onPath: (dataPath: string) => void;
     /** Checks a folder, and with `goOn` goes to the next step once it passes. */
     onCheck: (dataPath: string, goOn: boolean) => void;
+    onBack: () => void;
     onContinue: () => void;
 }) {
     const { t } = useI18n();
@@ -114,7 +116,7 @@ export function FolderStep({
                         </Button>
                     </StepActions>
                 ) : (
-                    <StepActions>
+                    <StepActions onBack={onBack}>
                         <Button
                             tone="ghost"
                             icon={RotateCw}

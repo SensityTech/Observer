@@ -93,7 +93,11 @@ export function StartStep({
         >
             <div className="grid max-w-250 grid-cols-1 gap-4 xl:grid-cols-2">
                 <section aria-label={words.how} className="card flex flex-col gap-5 p-5 max-md:p-4">
-                    <OneSyncChoice value={draft.onesync} onChange={(onesync) => onChange({ onesync })} />
+                    <OneSyncChoice
+                        value={draft.onesync}
+                        edition={draft.edition}
+                        onChange={(onesync) => onChange({ onesync })}
+                    />
                     <div className="-mx-2 flex flex-col gap-1">
                         <CheckRow
                             label={t.server.autoStart}

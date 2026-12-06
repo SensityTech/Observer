@@ -20,8 +20,9 @@ export const LINK_LED = {
 } satisfies Record<LinkState, string>;
 
 /**
- * FXServer's state and for how long, its build and its next restart, updated in place. The live
- * link shows only while it is not live: the figures above every page then stop moving.
+ * FXServer's state and for how long, its build and its next restart, updated in place, with the
+ * edition when it is FiveM Enhanced. The live link shows only while it is not live: the figures
+ * above every page then stop moving.
  */
 export function StatusBar() {
     const { t, format } = useI18n();
@@ -80,6 +81,14 @@ export function StatusBar() {
                     )}
                 </dd>
             </div>
+            {builds?.program === 'cfxServer' && (
+                <div className="status-cell">
+                    <dt>{t.status.edition}</dt>
+                    <dd>
+                        <span className="font-medium text-ink-2">{t.status.enhanced}</span>
+                    </dd>
+                </div>
+            )}
             <div className="status-cell">
                 <dt>{t.status.build}</dt>
                 <dd>

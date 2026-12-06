@@ -11,7 +11,7 @@ import type { Severity } from '../api/generated/Severity';
 import { DEFAULT_LAUNCH } from '../api/launch';
 import { isRunning } from '../server/state';
 
-export const SETUP_STEPS = ['folder', 'cfg', 'build', 'start'] as const;
+export const SETUP_STEPS = ['edition', 'folder', 'cfg', 'build', 'start'] as const;
 export type SetupStep = (typeof SETUP_STEPS)[number];
 
 /** A report with the request it answers: it says nothing of a path typed since. */

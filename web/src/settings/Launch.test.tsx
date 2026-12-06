@@ -95,6 +95,21 @@ describe('Launch settings', () => {
         expect(hang?.textContent).toContain(en.settings.applies.now);
     });
 
+    it('should show the edition the setup chose, and the one OneSync mode FiveM Enhanced runs', async () => {
+        const enhanced = stored('server.cfg', 1);
+        const { getByText, queryByRole } = await page({
+            ...enhanced,
+            settings: { ...enhanced.settings, edition: 'fivemEnhanced', onesync: 'on' },
+        });
+
+        const edition = getByText(items.edition.label).closest('[id^="setting-"]');
+        expect(edition?.textContent).toContain(en.server.editions.fivemEnhanced);
+        expect(edition?.textContent).toContain('cfx-server');
+        expect(queryByRole('radio', { name: en.settings.launch.onesync.legacy.name })).toBeNull();
+        expect(queryByRole('radio', { name: en.settings.launch.onesync.on.name })).toBeNull();
+        getByText(en.settings.launch.onlyOn);
+    });
+
     it('should show what another session stored while nothing was typed', async () => {
         const { storedElsewhere, queryByText } = await page(stored('server.cfg', 1));
 
