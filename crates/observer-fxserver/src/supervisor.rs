@@ -18,7 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use observer_domain::diagnostics::ProcessKind;
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::launch::{DEFAULT_STOP_HOLD_SECONDS, LaunchSettings};
 use observer_domain::server::SpawnFailure;
 use observer_domain::server_data::CfgFinding;
@@ -31,7 +31,7 @@ use tracing::{error, info, warn};
 
 use crate::bridge::{self, BridgeAction, BridgeEvent, Report, StopReason};
 use crate::cfg;
-use crate::console::{ConsoleHub, LineAssembler, LineFlags, LineKind, on_channel, plain, sanitize};
+use crate::console::{self, ConsoleHub, LineAssembler, LineFlags, LineKind, on_channel, plain, sanitize};
 use crate::crashes::{self, Collected, DumpLimits, HangSnapshotLimits, SnapshotFailure};
 use crate::entities::{EntityReport, EntityReportKind};
 use crate::exit;
@@ -92,6 +92,9 @@ const SNAPSHOT: &str = if cfg!(windows) {
 } else {
     "a report of the threads"
 };
+
+/// cfx-server's own channel, `citizen-server-impl` cut at sixteen characters, as build 180 prints it.
+pub(crate) const CFX_SERVER_CHANNEL: &str = "citizen-server-i";
 
 const LICENCE_REJECTIONS: [&str; 3] = [
     "Could not authenticate server license key",
@@ -270,6 +273,8 @@ pub enum EventKind {
     /// A finding of the cfg of the run that just started, of severity warning or blocking.
     CfgWarning {
         finding: CfgFinding,
+        /// The program of the run, which the console's note of it names.
+        program: ServerProgram,
     },
     Exited {
         code: Option<u32>,
@@ -1133,7 +1138,12 @@ impl Signal {
                 }
             }
             LineKind::Stdout => {
-                let message = on_channel(text, "svadhesive")?;
+                // cfx-server says it on its own channel, at its error level.
+                let message = on_channel(text, "svadhesive").or_else(|| {
+                    (console::level(text) == Some("error"))
+                        .then(|| on_channel(text, CFX_SERVER_CHANNEL))
+                        .flatten()
+                })?;
                 let message = message.strip_prefix("Error: ").unwrap_or(message);
                 is_licence_rejection(message).then(|| Self::LicenceRejected(text.trim().to_owned()))
             }
@@ -2173,7 +2183,10 @@ impl Actor {
             Phase::Notice { .. } => self.settle_notice(now),
             Phase::Quitting { kill_at } | Phase::Ending { kill_at } if now >= kill_at => {
                 if self.run.is_some() {
-                    self.note("FXServer did not end in time; killing its process tree");
+                    self.note(&format!(
+                        "{} did not end in time; killing its process tree",
+                        self.program_name()
+                    ));
                 }
                 self.kill();
             }
@@ -2306,13 +2319,15 @@ impl Actor {
                 match self.settings.hang_snapshot {
                     Some(limits) => {
                         self.note(&format!(
-                            "FXServer is not responding ({why}); writing {SNAPSHOT} of the hung server before killing it"
+                            "{} is not responding ({why}); writing {SNAPSHOT} of the hung server before killing it",
+                            self.program_name()
                         ));
                         self.snapshot(limits).await;
-                        self.note("killing FXServer's process tree");
+                        self.note(&format!("killing {}'s process tree", self.program_name()));
                     }
                     None => self.note(&format!(
-                        "FXServer is not responding ({why}); killing its process tree"
+                        "{} is not responding ({why}); killing its process tree",
+                        self.program_name()
                     )),
                 }
                 self.kill();
@@ -2530,7 +2545,7 @@ impl Actor {
                 } else {
                     self.set_state(State::Starting, cause);
                 }
-                self.note(&format!("FXServer started (pid {pid})"));
+                self.note(&format!("{} started (pid {pid})", self.program_name()));
                 self.emit(EventKind::Spawned {
                     pid,
                     probe,
@@ -2544,7 +2559,8 @@ impl Actor {
                         line = finding.line,
                         "the server cfg works against Observer"
                     );
-                    self.emit(EventKind::CfgWarning { finding });
+                    let program = self.program_name_of();
+                    self.emit(EventKind::CfgWarning { finding, program });
                 }
                 Ok(())
             }
@@ -2909,7 +2925,7 @@ impl Actor {
             Exit::Unknown => (None, None),
         };
         info!(generation, %description, expected, "FXServer exited");
-        self.note(&format!("FXServer exited: {description}"));
+        self.note(&format!("{} exited: {description}", self.program_name()));
         self.emit(EventKind::Exited {
             code,
             signal,
@@ -3135,6 +3151,17 @@ impl Actor {
         self.note_as(SUPERVISOR, self.generation, text);
     }
 
+    /// The name of the program the run is of, which Observer's own lines say.
+    fn program_name(&self) -> &'static str {
+        self.program_name_of().name()
+    }
+
+    fn program_name_of(&self) -> ServerProgram {
+        self.run
+            .as_ref()
+            .map_or(ServerProgram::FxServer, |run| run.layout.server_program())
+    }
+
     /// A line of Observer's own, by `actor`, for `generation`: the pre-launch work's lines are the
     /// coming spawn's.
     fn note_as(&self, actor: &str, generation: u32, text: &str) {
@@ -3190,7 +3217,7 @@ async fn read_console(
     progress: Arc<Progress>,
 ) {
     let mut lines = LineAssembler::default();
-    let publish = |assembled: crate::console::Assembled| {
+    let publish = |assembled: console::Assembled| {
         let flags = LineFlags {
             truncated: assembled.truncated,
             no_eol: assembled.no_eol,
@@ -3435,6 +3462,10 @@ mod tests {
     fn licence_rejections_are_recognised_on_either_stream() {
         let lines = [
             (
+                LineKind::Stdout,
+                "[18:50:09] [error] [citizen-server-i] A valid license check is required to run this server. No sv_licenseKey specified.",
+            ),
+            (
                 LineKind::Stderr,
                 "Fatal Error: This server does not have a license key specified. Please set the sv_licenseKey console variable to a key from https://portal.cfx.re/servers/registration-keys.",
             ),
@@ -3463,6 +3494,14 @@ mod tests {
     #[test]
     fn licence_texts_quoted_by_a_resource_or_an_operator_are_not_rejections() {
         let lines = [
+            (
+                LineKind::Stdout,
+                "[18:50:09] [ info] [citizen-server-i] A valid license check is required to run this server.",
+            ),
+            (
+                LineKind::Stdout,
+                "[18:50:09] [ info] [            chat] [18:50:09] [error] [citizen-server-i] A valid license check is required to run this server.",
+            ),
             (
                 LineKind::Stdout,
                 "[           script:chat] Bob: lol A valid license check is required to run this server",

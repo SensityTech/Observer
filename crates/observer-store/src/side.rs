@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::config::DbConfig;
-use rusqlite::{Connection, ErrorCode, OpenFlags, Transaction, TransactionBehavior};
+use rusqlite::{Connection, ErrorCode, OpenFlags, OptionalExtension, Transaction, TransactionBehavior};
 use rusqlite_migration::{M, Migrations, SchemaVersion};
 use tracing::{info, warn};
 
@@ -120,7 +120,9 @@ fn open_blocking(path: &Path, shape: Shape) -> Result<Connection, StoreError> {
     conn.pragma_update(None, "synchronous", "NORMAL")?;
     conn.pragma_update(None, "trusted_schema", false)?;
     conn.pragma_update(None, "journal_size_limit", 64 * 1024 * 1024)?;
-    conn.pragma_update(None, "foreign_keys", shape.foreign_keys)?;
+    // Off while the migrations run, as SQLite's way to make a table again asks: a dropped table
+    // would take the rows that point at it along. Checked, then on, once they ran.
+    conn.pragma_update(None, "foreign_keys", false)?;
     // What is deleted is overwritten, not only unlinked, where that costs no I/O: a forgotten
     // player's texts, a purged file's contents.
     conn.pragma_update(None, "secure_delete", "FAST")?;
@@ -130,6 +132,7 @@ fn open_blocking(path: &Path, shape: Shape) -> Result<Connection, StoreError> {
         return Err(StoreError::Corrupt(verdict));
     }
     let migrations = Migrations::from_slice(shape.migrations);
+    let mut migrating = true;
     match migrations.current_version(&conn)? {
         SchemaVersion::Outside(found) => {
             return Err(StoreError::TooNew {
@@ -146,9 +149,21 @@ fn open_blocking(path: &Path, shape: Shape) -> Result<Connection, StoreError> {
                 "migrating a database"
             );
         }
-        SchemaVersion::NoneSet | SchemaVersion::Inside(_) => {}
+        SchemaVersion::Inside(_) => migrating = false,
+        SchemaVersion::NoneSet => {}
     }
     migrations.to_latest(&mut conn)?;
+    if migrating {
+        let broken: Option<String> = conn
+            .query_row("PRAGMA foreign_key_check", [], |row| row.get(0))
+            .optional()?;
+        if let Some(table) = broken {
+            return Err(StoreError::Corrupt(format!(
+                "a row of {table} points at a row that is gone"
+            )));
+        }
+    }
+    conn.pragma_update(None, "foreign_keys", shape.foreign_keys)?;
     Ok(conn)
 }
 

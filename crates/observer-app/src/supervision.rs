@@ -4,6 +4,7 @@
 //! folder and its cfg.
 
 mod cfg;
+mod findings;
 mod resources;
 mod setup;
 
@@ -18,6 +19,7 @@ use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::edition::ServerProgram;
 use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{Platform, StoredLaunch};
 use observer_domain::permissions::Permissions;
 use observer_domain::resources::ResourcesView;
@@ -122,6 +124,8 @@ struct Inner {
     /// An install of a release that waits for the next scheduled restart: told when it comes, in
     /// the place of the restart.
     takeover: Mutex<Option<oneshot::Sender<()>>>,
+    /// What the console of the latest start showed that points at a fault.
+    findings: Arc<Mutex<findings::Findings>>,
 }
 
 /// The supervisor's task and those that follow it for the panel. Once the supervisor has stopped
@@ -130,6 +134,7 @@ pub struct Running {
     supervisor: Option<JoinHandle<()>>,
     follower: JoinHandle<()>,
     resources: JoinHandle<()>,
+    findings: JoinHandle<()>,
     stop: CancellationToken,
 }
 
@@ -150,6 +155,7 @@ impl Running {
         self.stop.cancel();
         let _ = self.follower.await;
         let _ = self.resources.await;
+        let _ = self.findings.await;
     }
 }
 
@@ -297,6 +303,12 @@ impl Supervision {
             resources_tx,
             stop.clone(),
         ));
+        let found = Arc::new(Mutex::new(findings::Findings::default()));
+        let following_findings = tokio::spawn(findings::follow(
+            Arc::clone(&console),
+            Arc::clone(&found),
+            stop.clone(),
+        ));
 
         let supervision = Self {
             inner: Arc::new(Inner {
@@ -318,12 +330,14 @@ impl Supervision {
                 commands: Mutex::default(),
                 folder_reads: Semaphore::new(FOLDER_READS),
                 takeover: Mutex::default(),
+                findings: found,
             }),
         };
         let running = Running {
             supervisor: Some(supervisor_task),
             follower,
             resources: following_resources,
+            findings: following_findings,
             stop,
         };
         Ok((supervision, running))
@@ -710,6 +724,15 @@ impl Supervision {
     }
 
     /// The supervisor itself, whose status, events and readings the statistics follow.
+    /// What the console of the latest start showed that points at a fault.
+    pub fn console_findings(&self) -> ConsoleFindings {
+        self.inner
+            .findings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .snapshot()
+    }
+
     pub(crate) fn console_hub(&self) -> Arc<ConsoleHub> {
         Arc::clone(&self.inner.console)
     }
@@ -913,12 +936,12 @@ async fn follow(
                             restart_at = None;
                         }
                     }
-                    EventKind::CfgWarning { finding } => {
+                    EventKind::CfgWarning { finding, program } => {
                         console.push(
                             event.generation,
                             fx_console::LineKind::Observer,
                             Some(OBSERVER.to_owned()),
-                            setup::console_note(&finding),
+                            setup::console_note(&finding, program),
                             LineFlags::default(),
                         );
                         continue;

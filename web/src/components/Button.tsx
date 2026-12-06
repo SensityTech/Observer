@@ -19,6 +19,8 @@ export const buttonVariants = cva(
                 secondary: 'border-line-strong bg-surface text-ink shadow-sm hover:bg-surface-2',
                 ghost: 'border-transparent text-ink-2 hover:bg-hover hover:text-ink',
                 danger: 'border-transparent bg-danger text-on-danger shadow-sm hover:bg-[color-mix(in_srgb,var(--danger)_88%,var(--ink))]',
+                discord:
+                    'border-transparent bg-discord text-on-discord shadow-btn hover:bg-[color-mix(in_srgb,var(--discord)_88%,#000)]',
             },
         },
         defaultVariants: { size: 'md', tone: 'secondary' },

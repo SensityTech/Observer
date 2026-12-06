@@ -10,6 +10,7 @@ pub mod contract;
 pub mod crashes;
 pub mod entities;
 pub mod exit;
+pub mod findings;
 pub mod folders;
 pub mod health;
 pub mod hook;

@@ -7,18 +7,24 @@ import { useCopy } from '../lib/useCopy';
 import { Button } from './Button';
 import { inputClass } from './Field';
 
-/** A secret shown once: readable, selectable, and copied in one click where the browser allows it. */
-export function CopyField({ label, value }: { label: string; value: string }) {
+/**
+ * A value to copy, such as a secret shown once: readable, selectable, and copied in one click where
+ * the browser allows it. Without its own `label`, the field takes the `id` a row's label points at.
+ */
+export function CopyField({ label, value, id: given }: { label?: string; value: string; id?: string }) {
     const { t } = useI18n();
-    const id = useId();
+    const own = useId();
+    const id = given ?? own;
     const input = useRef<HTMLInputElement>(null);
     const { state, copy } = useCopy({ kept: true });
 
     return (
         <div className="flex flex-col gap-1.5">
-            <label htmlFor={id} className="text-ui font-medium text-ink">
-                {label}
-            </label>
+            {label !== undefined && (
+                <label htmlFor={id} className="text-ui font-medium text-ink">
+                    {label}
+                </label>
+            )}
             <div className="flex gap-2">
                 <input
                     ref={input}

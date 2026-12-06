@@ -83,6 +83,14 @@ impl ServerProgram {
         Self::ALL.into_iter().find(|program| program.as_str() == name)
     }
 
+    /// The program's own name, as people say it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::FxServer => "FXServer",
+            Self::CfxServer => "cfx-server",
+        }
+    }
+
     /// The executable a build of this program starts, on Windows. cfx-server's name is Cfx.re's
     /// ("File Name Changes" on the same page).
     pub const fn windows_executable(self) -> &'static str {

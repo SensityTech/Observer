@@ -29,10 +29,35 @@ const LIVE_CAPACITY: usize = 1024;
 const SEQS_PER_MS: u64 = 1000;
 
 /// The channel FXServer printed a line on, whose name it right-aligns in brackets and cuts at
-/// twenty characters, and the line's text.
+/// twenty characters, and the line's text. cfx-server puts the time and the level first, and cuts
+/// the channel at sixteen: `[18:50:09] [error] [citizen-server-i] A valid license check…`.
 pub(crate) fn channel(line: &str) -> Option<(&str, &str)> {
+    let line = stamped(line).map_or(line, |(_, rest)| rest);
     let (name, text) = line.strip_prefix('[')?.split_once("] ")?;
     Some((name.trim_start(), text))
+}
+
+/// The level cfx-server gives a line, `info`, `warn` or `error` as measured on build 180; `None`
+/// for FXServer's lines, which carry none.
+pub(crate) fn level(line: &str) -> Option<&str> {
+    stamped(line).map(|(level, _)| level)
+}
+
+/// cfx-server's `[HH:MM:SS] [level] ` before a line's channel, split from the rest.
+fn stamped(line: &str) -> Option<(&str, &str)> {
+    let (time, rest) = line.strip_prefix('[')?.split_once("] [")?;
+    let clock = time.len() == 8
+        && time.bytes().enumerate().all(|(at, byte)| {
+            if at == 2 || at == 5 {
+                byte == b':'
+            } else {
+                byte.is_ascii_digit()
+            }
+        });
+    let (level, rest) = rest.split_once("] ")?;
+    let level = level.trim_start();
+    (clock && !level.is_empty() && level.bytes().all(|byte| byte.is_ascii_alphabetic()))
+        .then_some((level, rest))
 }
 
 /// The text of a line FXServer printed on `channel`.
@@ -238,6 +263,45 @@ mod tests {
 
     fn seqs(lines: &[Arc<ConsoleLine>]) -> Vec<u64> {
         lines.iter().map(|line| line.seq).collect()
+    }
+
+    #[test]
+    fn cfx_servers_time_and_level_come_before_the_channel_and_fxservers_lines_have_neither() {
+        // As cfx-server build 180 printed them on stdout on 2026-12-06, colours included.
+        let scanning = "\u{1b}[32m[18:50:09] [ info]\u{1b}[0m \u{1b}[38;5;133m[citizen-server-i]\u{1b}[0m \u{1b}[0mScanning resources\u{1b}[0m";
+        let refused = "\u{1b}[91m[18:50:09] [error]\u{1b}[0m \u{1b}[38;5;133m[citizen-server-i]\u{1b}[0m \u{1b}[0mA valid license check is required to run this server. No sv_licenseKey specified.\u{1b}[0m";
+        let legacy = "[    c-scripting-core] Creating script environments for chat";
+        let read = |raw: &str| plain(&sanitize(raw));
+
+        let scanning = read(scanning);
+        let refused = read(refused);
+
+        assert_eq!(
+            channel(&scanning),
+            Some(("citizen-server-i", "Scanning resources"))
+        );
+        assert_eq!(level(&scanning), Some("info"));
+        assert_eq!(level(&refused), Some("error"));
+        assert_eq!(
+            channel(&refused),
+            Some((
+                "citizen-server-i",
+                "A valid license check is required to run this server. No sv_licenseKey specified."
+            ))
+        );
+        assert_eq!(
+            channel(legacy),
+            Some(("c-scripting-core", "Creating script environments for chat"))
+        );
+        assert_eq!(level(legacy), None);
+        // A resource printing a stamp of its own stays under its channel.
+        assert_eq!(
+            channel("[ script:chat] [18:50:09] [error] [citizen-server-i] A valid license"),
+            Some((
+                "script:chat",
+                "[18:50:09] [error] [citizen-server-i] A valid license"
+            ))
+        );
     }
 
     #[test]
