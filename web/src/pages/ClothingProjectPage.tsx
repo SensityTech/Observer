@@ -228,6 +228,7 @@ export function ClothingProjectPage() {
                         findings={worstFindings(view)}
                         look={lookOf(view, t)}
                         flags={catalog.data?.behaviourFlags ?? []}
+                        sounds={catalog.data?.audioPresets ?? []}
                         readOnly={!manage}
                         onEdit={(edits) => edit.mutate(edits)}
                         focus={search.item ?? null}

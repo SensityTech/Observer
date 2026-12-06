@@ -1,6 +1,7 @@
 import { ChevronDown, Lock, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
+import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
@@ -39,6 +40,7 @@ export function GarmentsView({
     findings,
     look,
     flags,
+    sounds,
     readOnly,
     onEdit,
     onFiles,
@@ -53,6 +55,7 @@ export function GarmentsView({
     findings: ReadonlyMap<string, 'error' | 'warning'>;
     look: (item: Item) => GarmentLook;
     flags: readonly FlagChoice[];
+    sounds: readonly AudioPreset[];
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
     onFiles?: (item: Item, files: File[]) => void;
@@ -290,6 +293,7 @@ export function GarmentsView({
                             facts={look(opened).facts}
                             textures={look(opened).textures}
                             flags={flags}
+                            sounds={sounds}
                             packs={project.packs}
                             frozen={project.options.frozen}
                             readOnly={readOnly}

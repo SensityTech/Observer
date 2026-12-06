@@ -45,6 +45,7 @@ import type { EnvironmentFact } from '../api/generated/EnvironmentFact';
 import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
+import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
@@ -8727,6 +8728,23 @@ export const en = {
             eyebrow: (slot: string, code: string, position: string, gender: string) =>
                 `${slot} · ${code} · ${position} · ${gender}`,
             rename: 'Name of the garment',
+            place: 'Place',
+            slot: 'Slot',
+            components: 'Components',
+            props: 'Props',
+            gender: 'Gender',
+            frozenPlace:
+                'The numbers are frozen: unfreeze them in Settings to change the slot or the gender.',
+            sound: 'Sound',
+            soundNone: 'Game default',
+            soundFamilies: { upper: 'Tops', lower: 'Bottoms', shoe: 'Shoes' } satisfies Record<
+                AudioFamily,
+                string
+            >,
+            creator: 'Creator',
+            creatorName: 'Name',
+            creatorNameHint: 'Who made it',
+            creatorUrl: 'Link',
             wear: 'Texture worn by the preview',
             wearLetter: (letter: string) => `Wear texture ${letter}`,
             previous: 'Previous garment · K',

@@ -20,6 +20,7 @@ import {
 import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
 
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
+import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
@@ -82,6 +83,7 @@ export function ClothingEditorPage() {
             <Editor
                 view={query.data}
                 flags={catalog.data?.behaviourFlags ?? []}
+                sounds={catalog.data?.audioPresets ?? []}
                 manage={manage}
                 onEdit={(edits) => edit.mutate(edits)}
                 undo={{ can: canUndo, run: () => undo.mutate(), label: query.data.history.undo }}
@@ -98,6 +100,7 @@ type Step = { can: boolean; run: () => void; label: ClothingProjectView['history
 function Editor({
     view,
     flags,
+    sounds,
     manage,
     onEdit,
     undo,
@@ -107,6 +110,7 @@ function Editor({
 }: {
     view: ClothingProjectView;
     flags: { key: string; bit: number }[];
+    sounds: readonly AudioPreset[];
     manage: boolean;
     onEdit: (edits: Edit[]) => void;
     undo: Step;
@@ -424,6 +428,7 @@ function Editor({
                                 facts={look(shown).facts}
                                 textures={look(shown).textures}
                                 flags={flags}
+                                sounds={sounds}
                                 packs={project.packs}
                                 frozen={project.options.frozen}
                                 readOnly={!manage}

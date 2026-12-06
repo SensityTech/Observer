@@ -1,11 +1,15 @@
 import { ChevronLeft, ChevronRight, Copy, Lock, MoveRight, Plus, Shirt, Trash2, X } from 'lucide-react';
 import { lazy, Suspense, useState, type ReactNode } from 'react';
 
+import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { Edit } from '../api/generated/clothing/Edit';
+import type { Gender } from '../api/generated/clothing/Gender';
 import type { HairSwitch } from '../api/generated/clothing/HairSwitch';
 import type { Item } from '../api/generated/clothing/Item';
 import type { Pack } from '../api/generated/clothing/Pack';
 import type { Skin } from '../api/generated/clothing/Skin';
+import type { Slot } from '../api/generated/clothing/Slot';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { inputClass } from '../components/Field';
@@ -15,7 +19,7 @@ import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
-import { isProp } from './model';
+import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 
 const Preview3D = lazy(() => import('./Preview3D').then((module) => ({ default: module.Preview3D })));
@@ -34,6 +38,7 @@ export function GarmentPanel({
     facts,
     textures,
     flags,
+    sounds,
     packs,
     frozen,
     readOnly,
@@ -51,6 +56,7 @@ export function GarmentPanel({
     facts: readonly string[];
     textures: readonly ListedTexture[];
     flags: readonly FlagChoice[];
+    sounds: readonly AudioPreset[];
     packs: readonly Pack[];
     frozen: boolean;
     readOnly: boolean;
@@ -180,6 +186,51 @@ export function GarmentPanel({
                 </p>
             )}
 
+            <Section title={words.place}>
+                <dl className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-ui max-md:grid-cols-1">
+                    <Setting label={words.slot}>
+                        <select
+                            aria-label={words.slot}
+                            value={item.slot}
+                            disabled={readOnly || frozen}
+                            title={frozen ? words.frozenPlace : undefined}
+                            onChange={(event) => {
+                                const slot = SLOTS.find((other) => other === event.currentTarget.value);
+                                if (slot !== undefined) {
+                                    onEdit([{ kind: 'changeSlot', ids, slot }]);
+                                }
+                            }}
+                            className={cn(inputClass, 'h-8 w-auto max-w-full text-ui')}
+                        >
+                            {([false, true] as const).map((props) => (
+                                <optgroup key={String(props)} label={props ? words.props : words.components}>
+                                    {SLOTS.filter((slot) => isProp(slot) === props).map((slot: Slot) => (
+                                        <option key={slot} value={slot}>
+                                            {`${t.clothing.slots[slot]} · ${slot}`}
+                                        </option>
+                                    ))}
+                                </optgroup>
+                            ))}
+                        </select>
+                    </Setting>
+                    <Setting label={words.gender}>
+                        <Segmented
+                            label={words.gender}
+                            choices={['male', 'female'] as const satisfies readonly Gender[]}
+                            value={item.gender}
+                            words={t.clothing.genders}
+                            onChange={(gender) =>
+                                !readOnly &&
+                                !frozen &&
+                                gender !== item.gender &&
+                                onEdit([{ kind: 'changeGender', ids, gender }])
+                            }
+                        />
+                    </Setting>
+                </dl>
+                {frozen && !readOnly && <p className="text-meta text-ink-3">{words.frozenPlace}</p>}
+            </Section>
+
             {!dummy && (
                 <Section title={words.textures} count={words.textureCount(textures.length)}>
                     <TextureList
@@ -284,6 +335,43 @@ export function GarmentPanel({
                                 />
                             </Setting>
                         )}
+                        <Setting label={words.sound}>
+                            <select
+                                aria-label={words.sound}
+                                value={item.audioPreset ?? ''}
+                                disabled={readOnly}
+                                onChange={(event) =>
+                                    onEdit([
+                                        {
+                                            kind: 'setAudioPreset',
+                                            ids,
+                                            value:
+                                                event.currentTarget.value === ''
+                                                    ? null
+                                                    : event.currentTarget.value,
+                                        },
+                                    ])
+                                }
+                                className={cn(inputClass, 'h-8 w-auto max-w-full font-mono text-small')}
+                            >
+                                <option value="">{words.soundNone}</option>
+                                {item.audioPreset !== null &&
+                                    !sounds.some((sound) => sound.name === item.audioPreset) && (
+                                        <option value={item.audioPreset}>{item.audioPreset}</option>
+                                    )}
+                                {familiesFor(item.slot).map((family) => (
+                                    <optgroup key={family} label={words.soundFamilies[family]}>
+                                        {sounds
+                                            .filter((sound) => sound.family === family)
+                                            .map((sound) => (
+                                                <option key={sound.name} value={sound.name}>
+                                                    {sound.name}
+                                                </option>
+                                            ))}
+                                    </optgroup>
+                                ))}
+                            </select>
+                        </Setting>
                         {prop && (
                             <Setting label={words.alpha}>
                                 <Switch
@@ -367,6 +455,36 @@ export function GarmentPanel({
                         readOnly={readOnly}
                         onChange={(tags) => onEdit([{ kind: 'setTags', ids, tags }])}
                     />
+                </Section>
+            )}
+
+            {!dummy && (
+                <Section title={words.creator}>
+                    <dl className="grid grid-cols-[110px_minmax(0,1fr)] items-center gap-x-3 gap-y-2 text-ui max-md:grid-cols-1">
+                        <Setting label={words.creatorName}>
+                            <TextInput
+                                label={words.creatorName}
+                                placeholder={words.creatorNameHint}
+                                value={item.creator}
+                                readOnly={readOnly}
+                                onChange={(creator) =>
+                                    onEdit([{ kind: 'setCreator', ids, creator, url: item.creatorUrl }])
+                                }
+                            />
+                        </Setting>
+                        <Setting label={words.creatorUrl}>
+                            <TextInput
+                                label={words.creatorUrl}
+                                placeholder="https://"
+                                type="url"
+                                value={item.creatorUrl}
+                                readOnly={readOnly}
+                                onChange={(url) =>
+                                    onEdit([{ kind: 'setCreator', ids, creator: item.creator, url }])
+                                }
+                            />
+                        </Setting>
+                    </dl>
                 </Section>
             )}
 
@@ -510,6 +628,59 @@ function Label({
                 className="-mx-1 w-full rounded-xs bg-transparent px-1 outline-none hover:bg-hover focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
             />
         </h2>
+    );
+}
+
+/** The sound families a slot's garment walks with, its own first. */
+function familiesFor(slot: Slot): AudioFamily[] {
+    const own: AudioFamily = slot === 'feet' ? 'shoe' : slot === 'lowr' ? 'lower' : 'upper';
+    return [own, ...(['upper', 'lower', 'shoe'] as const).filter((family) => family !== own)];
+}
+
+function TextInput({
+    label,
+    placeholder,
+    type = 'text',
+    value,
+    readOnly,
+    onChange,
+}: {
+    label: string;
+    placeholder: string;
+    type?: 'text' | 'url';
+    value: string | null;
+    readOnly: boolean;
+    onChange: (value: string | null) => void;
+}) {
+    const [draft, setDraft] = useState(value ?? '');
+    const [was, setWas] = useState(value);
+    if (was !== value) {
+        setWas(value);
+        setDraft(value ?? '');
+    }
+    return (
+        <input
+            type={type}
+            aria-label={label}
+            placeholder={placeholder}
+            value={draft}
+            readOnly={readOnly}
+            onChange={(event) => setDraft(event.currentTarget.value)}
+            onBlur={() => {
+                const next = draft.trim() === '' ? null : draft.trim();
+                if (next !== value) {
+                    onChange(next);
+                }
+            }}
+            onKeyDown={(event) => {
+                if (event.key === 'Enter') {
+                    event.currentTarget.blur();
+                } else if (event.key === 'Escape') {
+                    setDraft(value ?? '');
+                }
+            }}
+            className={cn(inputClass, 'h-8 w-full text-ui')}
+        />
     );
 }
 
