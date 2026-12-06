@@ -4,6 +4,7 @@ import type { Item } from "./Item";
 import type { OutputFormat } from "./OutputFormat";
 import type { Pack } from "./Pack";
 import type { ProjectOptions } from "./ProjectOptions";
+import type { RuleSettings } from "./RuleSettings";
 
 /**
  * A clothing project: its packs, built into one resource of the server.
@@ -29,4 +30,8 @@ duplicateExclusions: Array<string>,
  * The output formats; none until someone changes them, which means the two every project
  * starts with.
  */
-formats: Array<OutputFormat> | null, };
+formats: Array<OutputFormat> | null, 
+/**
+ * The checks turned off, and the findings let pass for one garment.
+ */
+rules: RuleSettings, };

@@ -311,6 +311,7 @@ impl Clothing {
             items: Vec::new(),
             duplicate_exclusions: Vec::new(),
             formats: None,
+            rules: observer_domain::clothing::RuleSettings::default(),
         };
         let now = self.inner.clock.now();
         let by = caller.username.clone();

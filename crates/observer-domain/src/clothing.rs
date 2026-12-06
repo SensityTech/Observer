@@ -532,6 +532,30 @@ pub struct Project {
     /// starts with.
     #[serde(default)]
     pub formats: Option<Vec<OutputFormat>>,
+    /// The checks turned off, and the findings let pass for one garment.
+    #[serde(default)]
+    pub rules: RuleSettings,
+}
+
+/// Which checks a project leaves out: a code turned off everywhere, or let pass for one garment.
+/// An error is never left out, since the game breaks on it.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct RuleSettings {
+    /// Finding codes, `model-no-lod`, `texture-bc2`…
+    #[serde(default)]
+    pub disabled: Vec<String>,
+    #[serde(default)]
+    pub waivers: Vec<RuleWaiver>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct RuleWaiver {
+    pub code: String,
+    pub item_id: String,
 }
 
 /// What a format's output must be valid as.
@@ -1119,6 +1143,16 @@ pub enum Edit {
     CompactPacks { options: CompactionOptions },
     /// The highest props of each YMT past 255 sent to packs with room.
     RebalanceProps,
+    /// Turns checks off for the whole project, by their codes.
+    #[serde(rename_all = "camelCase")]
+    SetDisabledRules { codes: Vec<String> },
+    /// Lets a finding pass for some garments, or checks them again.
+    #[serde(rename_all = "camelCase")]
+    SetWaiver {
+        code: String,
+        ids: Vec<String>,
+        waived: bool,
+    },
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },

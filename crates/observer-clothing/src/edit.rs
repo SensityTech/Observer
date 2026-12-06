@@ -443,6 +443,8 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::SortTextures { .. } => "sortTextures",
         Edit::CompactPacks { .. } => "compactPacks",
         Edit::RebalanceProps => "rebalanceProps",
+        Edit::SetDisabledRules { .. } => "setDisabledRules",
+        Edit::SetWaiver { .. } => "setWaiver",
         Edit::AddPack { .. } => "addPack",
         Edit::UpdatePack { .. } => "updatePack",
         Edit::RemovePack { .. } => "removePack",
@@ -486,6 +488,29 @@ pub fn apply(
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
         Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
         Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
+        Edit::SetDisabledRules { codes } => {
+            let mut codes: Vec<String> = codes.iter().filter(|code| !code.is_empty()).cloned().collect();
+            codes.sort();
+            codes.dedup();
+            after.rules.disabled = codes;
+        }
+        Edit::SetWaiver { code, ids, waived } => {
+            for id in ids {
+                if !after.items.iter().any(|item| item.id == *id) {
+                    return Err(EditRefusal::NotFound);
+                }
+                after
+                    .rules
+                    .waivers
+                    .retain(|waiver| !(waiver.code == *code && waiver.item_id == *id));
+                if *waived && !code.is_empty() {
+                    after.rules.waivers.push(observer_domain::clothing::RuleWaiver {
+                        code: code.clone(),
+                        item_id: id.clone(),
+                    });
+                }
+            }
+        }
         Edit::CompactPacks { options } => {
             if after.options.frozen {
                 return Err(EditRefusal::Frozen);
@@ -850,6 +875,7 @@ mod tests {
             items,
             duplicate_exclusions: Vec::new(),
             formats: None,
+            rules: observer_domain::clothing::RuleSettings::default(),
         }
     }
 

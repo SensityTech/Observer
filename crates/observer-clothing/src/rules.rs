@@ -658,7 +658,29 @@ pub fn check(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> V
     check_duplicates(project, &mut issues);
     check_assets(project, facts, &mut issues);
     check_enhanced(project, facts, &mut issues);
+    issues.retain(|issue| !left_out(project, issue));
     issues
+}
+
+/// A finding the project turned off, or let pass for its garment; never an error.
+fn left_out(project: &Project, issue: &Issue) -> bool {
+    let settings = &project.rules;
+    if severity(issue) == Severity::Error || (settings.disabled.is_empty() && settings.waivers.is_empty()) {
+        return false;
+    }
+    let Ok(value) = serde_json::to_value(issue) else {
+        return false;
+    };
+    let Some(code) = value["code"].as_str() else {
+        return false;
+    };
+    settings.disabled.iter().any(|disabled| disabled == code)
+        || value["itemId"].as_str().is_some_and(|item| {
+            settings
+                .waivers
+                .iter()
+                .any(|waiver| waiver.code == code && waiver.item_id == item)
+        })
 }
 
 /// True when nothing stops the build.
@@ -697,6 +719,46 @@ mod tests {
                     .to_owned()
             })
             .collect()
+    }
+
+    #[test]
+    fn a_check_turned_off_or_waived_leaves_its_findings_out_but_never_an_error() {
+        let mut project = Project {
+            id: "p".to_owned(),
+            resource: "clothes".to_owned(),
+            category: String::new(),
+            target: ClothingTarget::Legacy,
+            description: String::new(),
+            options: observer_domain::clothing::ProjectOptions::default(),
+            packs: Vec::new(),
+            items: Vec::new(),
+            duplicate_exclusions: Vec::new(),
+            formats: None,
+            rules: observer_domain::clothing::RuleSettings {
+                disabled: vec!["model-no-lod".to_owned(), "invalid-resource-name".to_owned()],
+                waivers: vec![observer_domain::clothing::RuleWaiver {
+                    code: "model-not-skinned".to_owned(),
+                    item_id: "a".to_owned(),
+                }],
+            },
+        };
+        let no_lod = Issue::ModelNoLod {
+            item_id: "a".to_owned(),
+            asset: "x".to_owned(),
+        };
+        let not_skinned = |item: &str| Issue::ModelNotSkinned {
+            item_id: item.to_owned(),
+            asset: "x".to_owned(),
+        };
+        let error = Issue::InvalidResourceName {
+            value: "Bad Name".to_owned(),
+        };
+        assert!(left_out(&project, &no_lod));
+        assert!(left_out(&project, &not_skinned("a")));
+        assert!(!left_out(&project, &not_skinned("b")));
+        assert!(!left_out(&project, &error), "an error is never left out");
+        project.rules = observer_domain::clothing::RuleSettings::default();
+        assert!(!left_out(&project, &no_lod));
     }
 
     #[test]
