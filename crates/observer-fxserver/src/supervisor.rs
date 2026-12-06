@@ -2716,7 +2716,6 @@ impl Actor {
         }
 
         let probe = self.probe_of(prepared.endpoint);
-        let profile = ProfileAccess::new(generation, probe, credentials.profile_token.clone());
         let cancel = CancellationToken::new();
         let (stdin, stdin_task) = StdinWriter::start(spawned.stdin, generation, Arc::clone(&self.console));
         let progress = self.progress_of(prepared.plan);
@@ -2792,7 +2791,7 @@ impl Actor {
             killed: false,
             holders: BTreeSet::new(),
             hold: None,
-            profile,
+            profile: ProfileAccess::new(generation, probe, credentials.profile_token.clone()),
         };
         Ok((run, probe, prepared.warnings, prepared.settings))
     }
