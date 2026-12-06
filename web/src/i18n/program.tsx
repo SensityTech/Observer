@@ -13,6 +13,37 @@ const renamed = (text: string) =>
         .replaceAll('An FXServer', 'A cfx-server')
         .replaceAll('FXServer', 'cfx-server');
 
+/** The texts inside what a function is given: names, paths and reasons, which stay as they are. */
+function given(value: unknown): string[] {
+    if (typeof value === 'string') {
+        return [value];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(given);
+    }
+    if (value !== null && typeof value === 'object') {
+        return Object.values(value).flatMap(given);
+    }
+    return [];
+}
+
+/** What a function says, renamed in its own words and never in what it was given. */
+function renamedSaying(said: string, args: unknown[]) {
+    const kept = [...new Set(given(args).filter((text) => text.includes('FXServer')))].sort(
+        (one, other) => other.length - one.length,
+    );
+    const token = (index: number) => `\u0000${index}\u0000`;
+    let text = said;
+    kept.forEach((each, index) => {
+        text = text.replaceAll(each, token(index));
+    });
+    text = renamed(text);
+    kept.forEach((each, index) => {
+        text = text.replaceAll(token(index), each);
+    });
+    return text;
+}
+
 function rename(value: unknown, path: string): unknown {
     if (KEPT.has(path)) {
         return value;
@@ -23,7 +54,7 @@ function rename(value: unknown, path: string): unknown {
     if (typeof value === 'function') {
         return (...args: unknown[]) => {
             const said: unknown = value(...args);
-            return typeof said === 'string' ? renamed(said) : said;
+            return typeof said === 'string' ? renamedSaying(said, args) : said;
         };
     }
     if (Array.isArray(value)) {
