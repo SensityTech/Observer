@@ -7,7 +7,9 @@ import type { DebugBags } from '../api/generated/DebugBags';
 import type { DebugEvents } from '../api/generated/DebugEvents';
 import type { DebugHttp } from '../api/generated/DebugHttp';
 import type { DebugStatus } from '../api/generated/DebugStatus';
+import type { DebugProfiler } from '../api/generated/DebugProfiler';
 import type { DebugThreads } from '../api/generated/DebugThreads';
+import type { ProfileDetail } from '../api/generated/ProfileDetail';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
@@ -15,6 +17,7 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { DebugBagsPage } from './DebugBagsPage';
 import { DebugEventsPage } from './DebugEventsPage';
 import { DebugHttpPage } from './DebugHttpPage';
+import { DebugProfilerPage } from './DebugProfilerPage';
 import { DebugThreadsPage } from './DebugThreadsPage';
 
 vi.mock('@tanstack/react-router', () => ({
@@ -252,6 +255,65 @@ const THREADS: DebugThreads = {
         { thread: 'svNetwork', count: 1, longestMs: 170, truncated: true },
     ],
     truncated: false,
+};
+
+const SUMMARY = {
+    id: 3,
+    at: '2026-11-10T20:49:00Z',
+    by: 'ada',
+    asked: 200,
+    ticks: 200,
+    spanUs: 10_600_000,
+    medianTickUs: 4100,
+    longestTickUs: 262_000,
+    slowTicks: 2,
+    busiest: 'garage',
+};
+
+const PROFILER: DebugProfiler = {
+    running: true,
+    ticks: { min: 20, max: 600, default: 200 },
+    capture: null,
+    failed: null,
+    captures: [
+        SUMMARY,
+        {
+            ...SUMMARY,
+            id: 2,
+            at: '2026-11-10T20:40:00Z',
+            by: 'grace',
+            asked: 600,
+            ticks: 412,
+            slowTicks: 0,
+            longestTickUs: 96_000,
+            busiest: 'qb-core',
+        },
+    ],
+};
+
+const DETAIL: ProfileDetail = {
+    summary: SUMMARY,
+    ticksUs: [4000, 262_000, 3800, 188_000],
+    resources: [{ resource: 'garage', ownUs: 486_000, ticksUs: 485_000, eventsUs: 1000, longestUs: 240_000 }],
+    events: [{ resource: 'chat', event: 'playerJoining', count: 1, totalUs: 900, longestUs: 900 }],
+    threads: [
+        {
+            resource: 'garage',
+            thread: 'garage/server/main.lua[60..140]',
+            runs: 2,
+            totalUs: 470_000,
+            longestUs: 240_000,
+        },
+    ],
+    slowest: [
+        {
+            index: 112,
+            startUs: 5_600_000,
+            durationUs: 262_000,
+            resources: [{ resource: 'garage', ownUs: 240_000 }],
+        },
+    ],
+    unmatched: 0,
 };
 
 const ONLINE = {
@@ -719,5 +781,91 @@ describe('Debug pages', () => {
         expect(getByText(threads.ms('200'))).not.toBeNull();
         expect(getAllByText(threads.verdicts.unexplained)).toHaveLength(7);
         expect(queryByRole('button', { name: threads.hitchesMore(2) })).toBeNull();
+    });
+
+    it('should list the captures, show the newest, and say when a recording was stopped short', async () => {
+        const asked = serve({
+            'GET /debug/profiler': () => answer(PROFILER),
+            'GET /debug/profiler/3': () => answer(DETAIL),
+            'GET /debug/profiler/2': () =>
+                answer({ ...DETAIL, summary: PROFILER.captures[1] ?? SUMMARY } satisfies ProfileDetail),
+        });
+        const { findByText, getByRole, getByText, getAllByRole } = open(<DebugProfilerPage />);
+        const profiler = words.profiler;
+
+        expect(await findByText(profiler.asked('ada', 200, 200))).not.toBeNull();
+        expect(getByText(profiler.tiles.longestAbout(112, '5.6'))).not.toBeNull();
+        expect(getByText(profiler.tiles.ticksAbout('10.6'))).not.toBeNull();
+        expect(getByText(profiler.tick(112, '5.6'))).not.toBeNull();
+        expect(getByRole('img', { name: profiler.chartLabel(4, '262') })).not.toBeNull();
+        expect(
+            cells(within(getByRole('table', { name: profiler.views.resources })).getAllByRole('row')[1])[0],
+        ).toBe('garage');
+        fireEvent.click(getByRole('button', { name: new RegExp(profiler.views.threads) }));
+        expect(getByText('garage/server/main.lua[60..140]')).not.toBeNull();
+        expect(getByText(profiler.runs('2'), { exact: false })).not.toBeNull();
+
+        const picks = getAllByRole('button', { name: /^Show the capture of/ });
+        expect(picks[0]?.getAttribute('aria-pressed')).toBe('true');
+        fireEvent.click(picks[1] as HTMLElement);
+        expect(await findByText(profiler.asked('grace', 600, 412))).not.toBeNull();
+        expect(asked.some((call) => call.route === 'GET /debug/profiler/2')).toBe(true);
+    });
+
+    it('should start a capture of the length chosen, and follow it until it is read', async () => {
+        let started = false;
+        const running: DebugProfiler = {
+            ...PROFILER,
+            capture: { step: 'recording', ticks: 400, startedAt: new Date().toISOString(), by: 'ada' },
+        };
+        const asked = serve({
+            'GET /debug/profiler': () => answer(started ? running : PROFILER),
+            'GET /debug/profiler/3': () => answer(DETAIL),
+            'POST /debug/profiler': () => {
+                started = true;
+                return answer(running);
+            },
+        });
+        const { findByRole, findByText, getByRole, queryByRole } = open(<DebugProfilerPage />);
+        const capture = words.profiler.capture;
+
+        fireEvent.click(await findByRole('button', { name: new RegExp(`^${capture.lengths['400']}`) }));
+        fireEvent.click(getByRole('button', { name: capture.start }));
+
+        expect(await findByText(capture.recording(400))).not.toBeNull();
+        expect(asked.find((call) => call.route === 'POST /debug/profiler')?.body).toEqual({ ticks: 400 });
+        expect(queryByRole('button', { name: capture.start })).toBeNull();
+        expect(getByRole('region', { name: capture.title }).textContent).toContain(
+            `2 · ${capture.steps.reading}`,
+        );
+    });
+
+    it('should leave the button to who may type commands, wait for a running server, and say why a capture failed', async () => {
+        serve({ 'GET /debug/profiler': () => answer({ ...PROFILER, captures: [] }) });
+        const reader = open(<DebugProfilerPage />, READER);
+        const capture = words.profiler.capture;
+        expect(await reader.findByText(capture.noRight)).not.toBeNull();
+        expect(reader.queryByRole('button', { name: capture.start })).toBeNull();
+        expect(reader.getByText(words.profiler.none)).not.toBeNull();
+        cleanup();
+
+        serve({
+            'GET /debug/profiler': () =>
+                answer({
+                    ...PROFILER,
+                    running: false,
+                    captures: [],
+                    failed: { at: '2026-11-10T20:49:00Z', by: 'ada', failure: 'serverRestarted' },
+                } satisfies DebugProfiler),
+        });
+        const owner = open(<DebugProfilerPage />);
+        expect(await owner.findByText(capture.stopped)).not.toBeNull();
+        expect(owner.getByRole('button', { name: capture.start }).hasAttribute('disabled')).toBe(true);
+        expect(owner.getByText(capture.failures.serverRestarted, { exact: false })).not.toBeNull();
+        cleanup();
+
+        serve({ 'GET /debug/profiler': OFF });
+        const off = open(<DebugProfilerPage />);
+        expect(await off.findByText(words.off.title)).not.toBeNull();
     });
 });

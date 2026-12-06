@@ -1,7 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
 import { ChevronRight, Menu as MenuIcon, Search, Server, TriangleAlert, X } from 'lucide-react';
-import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type Ref } from 'react';
 
 import { useAdmission } from '../admission/context';
 import { meQuery } from '../api/auth';
@@ -71,8 +71,6 @@ export function AppShell() {
     }
     const players = allows(me, Permission.PlayersView);
 
-    const sections = navSections(t);
-
     return (
         <SignedIn>
             <div className="app">
@@ -112,42 +110,10 @@ export function AppShell() {
                             </button>
                         </div>
                         <ServerTile />
-                        <nav ref={nav} className="nav" aria-label={t.nav.sections}>
-                            <NavEntries me={me} entries={sections.main} onNavigate={closeMenu} />
-                            <NavEntries
-                                me={me}
-                                entries={sections.people}
-                                group={t.nav.groupPlayers}
-                                onNavigate={closeMenu}
-                            />
-                            <NavEntries
-                                me={me}
-                                entries={sections.server}
-                                group={t.nav.groupServer}
-                                onNavigate={closeMenu}
-                            />
-                            <NavEntries
-                                me={me}
-                                entries={sections.insights}
-                                group={t.nav.groupInsights}
-                                onNavigate={closeMenu}
-                            />
-                            <NavFold
-                                me={me}
-                                entries={sections.debug}
-                                group={t.nav.groupDebug}
-                                onNavigate={closeMenu}
-                            />
-                            <NavEntries
-                                me={me}
-                                entries={sections.maintenance}
-                                group={t.nav.maintenance}
-                                onNavigate={closeMenu}
-                            />
-                        </nav>
+                        <ShellNav me={me} navRef={nav} onNavigate={closeMenu} />
                         <div className="rail-foot">
                             {me.isOwner && <UpdateSignal onNavigate={closeMenu} />}
-                            <NavEntries me={me} entries={sections.settings} onNavigate={closeMenu} />
+                            <SettingsEntries me={me} onNavigate={closeMenu} />
                             <UserMenu me={me} onNavigate={closeMenu} />
                         </div>
                     </div>
@@ -191,6 +157,45 @@ export function AppShell() {
             </div>
         </SignedIn>
     );
+}
+
+/**
+ * The rail's sections, read under the shell's providers: their words name the server program the
+ * builds topic says.
+ */
+function ShellNav({ me, navRef, onNavigate }: { me: Me; navRef: Ref<HTMLElement>; onNavigate: () => void }) {
+    const { t } = useI18n();
+    const sections = navSections(t);
+    return (
+        <nav ref={navRef} className="nav" aria-label={t.nav.sections}>
+            <NavEntries me={me} entries={sections.main} onNavigate={onNavigate} />
+            <NavEntries
+                me={me}
+                entries={sections.people}
+                group={t.nav.groupPlayers}
+                onNavigate={onNavigate}
+            />
+            <NavEntries me={me} entries={sections.server} group={t.nav.groupServer} onNavigate={onNavigate} />
+            <NavEntries
+                me={me}
+                entries={sections.insights}
+                group={t.nav.groupInsights}
+                onNavigate={onNavigate}
+            />
+            <NavFold me={me} entries={sections.debug} group={t.nav.groupDebug} onNavigate={onNavigate} />
+            <NavEntries
+                me={me}
+                entries={sections.maintenance}
+                group={t.nav.maintenance}
+                onNavigate={onNavigate}
+            />
+        </nav>
+    );
+}
+
+function SettingsEntries({ me, onNavigate }: { me: Me; onNavigate: () => void }) {
+    const { t } = useI18n();
+    return <NavEntries me={me} entries={navSections(t).settings} onNavigate={onNavigate} />;
 }
 
 /** What is left between the rail's edge and an entry scrolled back into sight. */

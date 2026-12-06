@@ -106,7 +106,11 @@ const CATALOG: CatalogView = {
 };
 
 /** The page and the status bar, for the owner, with the builds as the topic says. */
-const page = async (status: ArtifactsStatus = STATUS, permissions = 'fff') => {
+const page = async (
+    status: ArtifactsStatus = STATUS,
+    permissions = 'fff',
+    catalog: CatalogView = CATALOG,
+) => {
     let socket: SocketEvents | undefined;
     const live = new Realtime({
         ticket: async () => 'ticket',
@@ -119,7 +123,7 @@ const page = async (status: ArtifactsStatus = STATUS, permissions = 'fff') => {
     const client = new QueryClient({
         defaultOptions: { queries: { staleTime: Infinity, retry: false }, mutations: { retry: false } },
     });
-    client.setQueryData(catalogQuery.queryKey, CATALOG);
+    client.setQueryData(catalogQuery.queryKey, catalog);
     const view = render(
         <QueryClientProvider client={client}>
             <I18nProvider>
@@ -409,6 +413,33 @@ describe('ArtifactsPage', () => {
         expect(escaping.getByText(/the archive holds an entry that links outside the build\./)).toBeTruthy();
     });
 
+    it('should tell a source Cfx.re changed apart from one that could not be reached', async () => {
+        const view = await page(STATUS, 'fff', {
+            ...CATALOG,
+            warnings: [
+                { kind: 'missing', source: { kind: 'docsPage' }, failure: { kind: 'unreadable' } },
+                {
+                    kind: 'stale',
+                    source: { kind: 'changelog' },
+                    failure: { kind: 'unreachable' },
+                    since: '2025-01-06T08:00:00Z',
+                },
+                {
+                    kind: 'missing',
+                    source: { kind: 'branch', name: 'feature' },
+                    failure: { kind: 'status', code: 503 },
+                },
+            ],
+        });
+
+        await view.findByText(
+            /Cfx\.re changed the shape of the docs page, and this version of Observer cannot read it/,
+        );
+        view.getByText(/the changelogs could not be reached\. It shows what that source listed at/);
+        view.getByText(/branch feature answered HTTP 503/);
+        expect(view.queryByText(/did not answer/)).toBeNull();
+    });
+
     it('should say whether a commit was copied', async () => {
         const writeText = vi.fn(async () => {});
         vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -525,6 +556,36 @@ describe('ArtifactsPage', () => {
             .find((each) => (each as HTMLInputElement).checked) as HTMLInputElement;
         expect(checked.value).toBe('scheduledRestart');
         expect(document.activeElement).toBe(checked);
+    });
+
+    it('should name cfx-server and its edition, with neither filters nor support for its one build', async () => {
+        const { container, getByRole, getByText, queryByRole } = await page(
+            {
+                ...STATUS,
+                program: 'cfxServer',
+                installed: [],
+                selected: null,
+                running: null,
+                probation: null,
+            },
+            'fff',
+            {
+                ...CATALOG,
+                program: 'cfxServer',
+                builds: [entry(182, { latest: true, support: 'unknown', commit: null })],
+            },
+        );
+
+        expect(getByRole('heading', { level: 1 }).textContent).toContain('The cfx-server builds');
+        getByText(en.server.editions.fivemEnhanced);
+        getByText(en.artifacts.available.nothingToFilter);
+        expect(queryByRole('checkbox', { name: en.artifacts.available.supportedOnly })).toBeNull();
+        expect(queryByRole('columnheader', { name: en.artifacts.available.support })).toBeNull();
+        within(row(182)).getByText(en.artifacts.available.latest);
+        const edition = [...container.querySelectorAll('.status-cell')].find(
+            (cell) => cell.querySelector('dt')?.textContent === en.status.edition,
+        );
+        expect(edition?.querySelector('dd')?.textContent).toBe(en.status.enhanced);
     });
 
     it('should add the probation to the build in the status bar', async () => {

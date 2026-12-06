@@ -202,6 +202,7 @@ fn status(code: ErrorCode) -> StatusCode {
         ErrorCode::Busy
         | ErrorCode::ShuttingDown
         | ErrorCode::CatalogUnavailable
+        | ErrorCode::CatalogUnreadable
         | ErrorCode::ChangesUnavailable => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
     }

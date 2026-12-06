@@ -74,6 +74,7 @@ import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
+import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
@@ -555,6 +556,7 @@ export const en = {
         debugBags: 'State bags',
         debugHttp: 'HTTP requests',
         debugThreads: 'Threads',
+        debugProfiler: 'Profiler',
         logs: 'Logs',
         maintenance: 'Maintenance',
         docs: 'Documentation',
@@ -595,6 +597,8 @@ export const en = {
     status: {
         label: 'Server status',
         state: 'State',
+        edition: 'Edition',
+        enhanced: 'Enhanced',
         build: 'Build',
         playerCount: (online: string, max: string | null) => (max === null ? online : `${online} / ${max}`),
         unknown: 'n/a',
@@ -704,7 +708,7 @@ export const en = {
         noMatch: 'Nothing matches.',
         off: {
             title: 'Debug is off',
-            about: 'Events, state bags, HTTP requests and how long Lua threads run are counted inside each resource. Nothing counts until you turn this on.',
+            about: "Events, state bags, HTTP requests and how long Lua threads run are counted inside each resource, and FXServer's own profiler can be run from the panel. Nothing counts until you turn this on.",
             turnOn: 'Turn on at the next start',
             ownerOnly: 'The owner turns it on, here or in Settings, under Features.',
             locked: 'observer.toml turns Debug off on this host: only a change there turns it on.',
@@ -1016,6 +1020,107 @@ export const en = {
                 `Runs under ${formatNumber('en', floor)} ms count in the totals only. Threads in JavaScript or C# are not timed yet.`,
             notTimed: 'Threads in JavaScript or C# are not timed yet.',
         },
+        profiler: {
+            title: 'Profiler',
+            lead: "A capture of FXServer's own profiler: what each tick of the server spent, resource by resource, over a few seconds. It needs no restart and times resources in every language.",
+            capture: {
+                title: 'New capture',
+                about: 'FXServer records each tick for as long as you choose, then Observer reads what it recorded. The server keeps running; each resource does a little more while it records.',
+                length: 'Length',
+                lengths: { '100': '5 s', '200': '10 s', '400': '20 s', '600': '30 s' },
+                ticks: (ticks: number) => count(ticks, { one: 'tick', other: 'ticks' }),
+                start: 'Start capture',
+                typed: (ticks: number) => [
+                    'Observer types ',
+                    `profiler record ${formatNumber('en', ticks)}`,
+                    ', then ',
+                    'profiler view',
+                    ', into the console as you.',
+                ],
+                recording: (ticks: number) => `Recording ${count(ticks, { one: 'tick', other: 'ticks' })}`,
+                reading: 'Reading the trace',
+                startedBy: (at: string, by: string) => `started at ${at} by ${by}`,
+                steps: { recording: 'Recording', reading: 'Reading the trace' },
+                noRight: 'Starting a capture takes Send console commands.',
+                stopped: 'FXServer is not running: a capture needs it running.',
+                failed: (at: string, by: string) => `The capture ${by} started at ${at} gave nothing.`,
+                failures: {
+                    serverRestarted: 'FXServer stopped or started again during the capture.',
+                    noTrace: 'FXServer served no new trace in time.',
+                    unreachable:
+                        "FXServer's HTTP endpoint could not be reached, or refused Observer's token.",
+                    unreadable: 'What FXServer served is not a trace of its profiler, or holds no tick.',
+                    tooLarge: 'The trace was larger than Observer reads.',
+                } satisfies Record<ProfilerFailure, string>,
+            },
+            captures: 'Captures',
+            capturesAbout: 'The last five, kept until Observer stops.',
+            none: 'No capture yet. Start one above while the server shows what you want to look at.',
+            columns: {
+                when: 'Taken',
+                ticks: 'Ticks',
+                median: 'Median tick',
+                longest: 'Longest tick',
+                slow: 'Past 150 ms',
+                busiest: 'Busiest',
+            },
+            by: (name: string) => `by ${name}`,
+            show: (at: string) => `Show the capture of ${at}`,
+            heading: (at: string) => `Capture of ${at}`,
+            asked: (by: string, asked: number, ticks: number) =>
+                asked === ticks
+                    ? `by ${by} · ${count(asked, { one: 'tick', other: 'ticks' })}`
+                    : `by ${by} · ${formatNumber('en', ticks)} of ${count(asked, { one: 'tick', other: 'ticks' })} asked: the recording was stopped`,
+            phoneTicks: (by: string, ticks: number) =>
+                `${by} · ${count(ticks, { one: 'tick', other: 'ticks' })}`,
+            phoneMedian: (ms: string) => `median ${ms} ms`,
+            phoneLongest: (ms: string) => `longest ${ms} ms`,
+            phoneSlow: (ticks: number) => `${formatNumber('en', ticks)} past 150 ms`,
+            tiles: {
+                ticks: 'Ticks',
+                ticksUnit: 'ticks',
+                ticksAbout: (seconds: string) => `over ${seconds} s`,
+                median: 'Median tick',
+                medianAbout: 'half the ticks were shorter',
+                longest: 'Longest tick',
+                longestAbout: (tick: number, seconds: string) =>
+                    `tick ${formatNumber('en', tick)}, at ${seconds} s`,
+                slow: 'Past 150 ms',
+                slowAbout: "FXServer's hitch threshold",
+            },
+            chart: 'Each tick, in order',
+            budget: '50 ms: one tick',
+            hitch: '150 ms: a hitch',
+            chartLabel: (ticks: number, longest: string) =>
+                `${count(ticks, { one: 'tick', other: 'ticks' })}, the longest ${longest} ms`,
+            first: 'tick 0',
+            last: (tick: number, seconds: string) => `tick ${formatNumber('en', tick)} · ${seconds} s`,
+            slowest: 'Slowest ticks',
+            slowestAbout: 'The resources that ran longest in each, by own time.',
+            tick: (tick: number, seconds: string) => `tick ${formatNumber('en', tick)} · ${seconds} s`,
+            view: 'Show',
+            views: { resources: 'Resources', events: 'Events', threads: 'Threads' },
+            resourceColumns: {
+                resource: 'Resource',
+                own: 'Own time',
+                ticks: 'Its ticks',
+                events: 'Its events',
+                longest: 'Longest at once',
+                longestShort: 'Longest',
+            },
+            ownTip: 'What the resource ran itself: an event it triggered that another resource handles is counted where it ran.',
+            times: (times: string) => `${times} times`,
+            runs: (runs: string) => `${runs} runs`,
+            inAll: 'in all',
+            longest: 'longest',
+            noneOf: {
+                resources: 'No resource ran in this capture.',
+                events: 'No resource handled an event in this capture.',
+                threads: 'No Lua thread ran in this capture.',
+            },
+            ms: (ms: string) => `${ms} ms`,
+            footnote: 'Threads are timed in Lua only. A capture of FiveM Enhanced has not been tried.',
+        },
     },
     cfg: {
         title: 'server.cfg',
@@ -1294,9 +1399,15 @@ export const en = {
                 `Build ${build} was not applied at the scheduled restart: ${reason === 'notInstalled' ? 'it was deleted.' : 'it is broken.'}`,
             legacy: 'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it to keep using it.',
             importLegacy: 'Import…',
-            stale: (source: string, since: string) =>
-                `The catalog is not complete: ${source} did not answer since ${since}.`,
-            missing: (source: string) => `The catalog is not complete: ${source} did not answer.`,
+            stale: (reason: string, since: string) =>
+                `The catalog is not complete: ${reason}. It shows what that source listed at ${since}.`,
+            missing: (reason: string) => `The catalog is not complete: ${reason}.`,
+            failure: {
+                unreachable: (source: string) => `${source} could not be reached`,
+                status: (source: string, code: string) => `${source} answered HTTP ${code}`,
+                unreadable: (source: string) =>
+                    `Cfx.re changed the shape of ${source}, and this version of Observer cannot read it`,
+            },
             commitMismatch: (build: string) =>
                 `The docs page and the changelogs name different commits for build ${build}.`,
             docsPage: 'the docs page',
@@ -1475,6 +1586,8 @@ export const en = {
             latest: 'Latest',
             supportedOnly: 'Supported only',
             showEndOfLife: 'Show end of life',
+            nothingToFilter:
+                'Cfx.re lists one cfx-server build per platform, the latest, and publishes no support status for it yet: there is nothing to filter.',
             notListed: 'Not listed any more',
             search: 'Search by number or commit',
             build: 'Build',
@@ -5132,12 +5245,14 @@ export const en = {
         title: 'Server setup',
         steps: 'Setup steps',
         stepNames: {
+            edition: 'Edition',
             folder: 'Server folder',
             cfg: 'Config file',
             build: 'FXServer build',
             start: 'Review and start',
         } satisfies Record<SetupStep, string>,
         stepHints: {
+            edition: 'FiveM Legacy, Enhanced or RedM',
             folder: 'Pick one Observer found, or another',
             cfg: 'Read from the folder',
             build: 'Install one, or import yours',
@@ -5147,6 +5262,7 @@ export const en = {
             `Step ${formatNumber('en', step)} of ${formatNumber('en', total)} · ${name}`,
         stepCount: (step: string, total: string) => `Step ${step} of ${total}`,
         headings: {
+            edition: 'Which game does your server run?',
             folder: 'Which server should Observer run?',
             cfg: 'Choose the config file',
             build: 'Pick the FXServer build',
@@ -5162,6 +5278,46 @@ export const en = {
         changedElsewhere:
             'The launch settings were changed in another session since the setup opened. Start again from them, then make your changes again.',
         startAgain: 'Start again from the saved settings',
+        edition: {
+            lead: 'Each edition has its own server program and its own builds. Observer keeps the one you pick: only this setup changes it.',
+            legend: 'Edition',
+            selected: 'Selected',
+            earlyAccess: 'Early access',
+            games: {
+                fivemLegacy: 'GTA V',
+                fivemEnhanced: 'GTA V Enhanced',
+                redm: 'Red Dead Redemption 2',
+            } satisfies Record<Edition, string>,
+            about: {
+                fivemLegacy: 'What most FiveM servers run today.',
+                fivemEnhanced: 'FiveM for GTAV Enhanced, on a server of its own.',
+                redm: 'FXServer, with gamename rdr3 in the cfg.',
+            } satisfies Record<Edition, string>,
+            onesync: {
+                fivemLegacy: 'OneSync off, on or legacy',
+                fivemEnhanced: 'OneSync on',
+                redm: 'OneSync off, on or legacy',
+            } satisfies Record<Edition, string>,
+            changes: 'What changes with FiveM Enhanced',
+            rows: [
+                {
+                    name: 'Server program',
+                    text: "cfx-server, with builds numbered apart from FXServer's, which stay where they are.",
+                },
+                { name: 'OneSync', text: 'On, its only mode.' },
+                {
+                    name: 'Server ids',
+                    text: 'An id passes to the next player as soon as one leaves. Kicks and messages check the licence before they act.',
+                },
+                {
+                    name: 'Your cfg',
+                    text: 'The config file step names what Enhanced reads otherwise: dead convars, a second endpoint, a game build.',
+                },
+            ],
+            access: "Cfx.re has FiveM Enhanced in early access. On Windows, Observer installs cfx-server builds signed by Rockstar Games, as it does FXServer's. On Linux it lists them but installs none yet: what their archive holds was never checked.",
+            running: (from: string, to: string) =>
+                `FXServer runs ${from} now. Stop it before you move this server to ${to}: the two never share a build.`,
+        },
         folder: {
             searching:
                 'Observer is looking in the usual places on this machine: your home folder and the root of each drive.',
@@ -5365,6 +5521,8 @@ export const en = {
         },
         build: {
             lead: 'The FXServer build Observer starts. Install the one Cfx.re recommends, or import a folder of FXServer you already have.',
+            leadLatest:
+                'The cfx-server build Observer starts. Install the one Cfx.re lists, or import a folder of cfx-server you already have.',
             selectedBuild: 'Selected build',
             selected: 'Selected',
             startsFromIt: 'FXServer starts from this build.',
@@ -5376,9 +5534,17 @@ export const en = {
             catalogLoading: 'Reading the builds Cfx.re lists.',
             catalogFailed:
                 'The builds Cfx.re lists could not be read: import a folder instead, or try again later.',
+            catalogUnreadable:
+                'Cfx.re changed the pages Observer reads its builds from, and this version of Observer cannot read them: import a folder instead.',
             noRecommended: 'Cfx.re recommends no build for this system right now: import a folder instead.',
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
+            latestBuild: 'Latest build',
+            latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
+            noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
+            latestInstalled: (build: string) =>
+                `The build Cfx.re lists, ${build}, is installed already: use it below.`,
+            moving: 'Observer is moving to the builds of cfx-server.',
             installed: 'Installed builds',
             use: (build: string) => `Use build ${build}`,
             otherWays: 'Other ways',
@@ -5745,6 +5911,10 @@ export const en = {
             build: {
                 label: 'FXServer build',
                 about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the Artifacts page.',
+            },
+            edition: {
+                label: 'Edition',
+                about: 'The game and the server program Observer runs. Only the setup changes it, while the server is stopped.',
             },
             onesync: {
                 label: 'OneSync',
@@ -6130,6 +6300,7 @@ export const en = {
                     about: "No OneSync: at most 32 slots, and the players' games sync entities among themselves.",
                 },
             } satisfies Record<OneSync, { name: string; about: string }>,
+            onlyOn: 'Up to 2,048 slots, as many as your key allows. The server keeps the world and sends each player what is around them. FiveM Enhanced runs no other mode.',
             advanced: 'Convars',
             argumentsSet: (value: number) =>
                 value === 0 ? 'None set' : count(value, { one: 'convar', other: 'convars' }),
@@ -7394,7 +7565,9 @@ export const en = {
         no_job: 'No install or import is running.',
         job_committing: 'The build is being installed: it can no longer be cancelled.',
         catalog_unavailable:
-            'Cfx.re did not answer, and Observer has no list of builds from the last day. Try again later.',
+            'Cfx.re could not be reached or answered with an error, and Observer has no list of builds from the last day. Try again later.',
+        catalog_unreadable:
+            'Cfx.re changed the pages Observer reads its builds from, and this version of Observer cannot read them. Import a folder of yours meanwhile.',
         build_not_listed: 'Cfx.re does not list this build, even after a refresh.',
         not_downloadable: (params) =>
             stringParam(params, 'reason') === 'noArchive'

@@ -9,6 +9,7 @@ import {
     DatabaseBackup,
     DatabaseZap,
     FileCog,
+    Gauge,
     GitCompare,
     Globe,
     LayoutDashboard,
@@ -46,6 +47,7 @@ export type NavEntry = {
         | '/debug/state-bags'
         | '/debug/http'
         | '/debug/threads'
+        | '/debug/profiler'
         | '/players'
         | '/map'
         | '/bans'
@@ -160,6 +162,12 @@ export const navSections = (t: Messages) => ({
         },
         { to: '/debug/http', label: t.nav.debugHttp, icon: Globe, access: Permission.DiagnosticsView },
         { to: '/debug/threads', label: t.nav.debugThreads, icon: Timer, access: Permission.DiagnosticsView },
+        {
+            to: '/debug/profiler',
+            label: t.nav.debugProfiler,
+            icon: Gauge,
+            access: Permission.DiagnosticsView,
+        },
     ] satisfies NavEntry[],
     maintenance: [
         { to: '/tools', label: t.nav.tools, icon: Wrench, access: 'owner', nested: true },

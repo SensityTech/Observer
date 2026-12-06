@@ -7,6 +7,7 @@ import { ApiError } from '../api/client';
 import { cfgConvarsQuery, cfgSetting, findConvar, suggestedValues } from '../api/convars';
 import type { CfgConvar } from '../api/generated/CfgConvar';
 import type { Convar } from '../api/generated/Convar';
+import type { Edition } from '../api/generated/Edition';
 import type { LaunchField } from '../api/generated/LaunchField';
 import type { LaunchIssue } from '../api/generated/LaunchIssue';
 import type { LaunchSettings as Settings } from '../api/generated/LaunchSettings';
@@ -23,7 +24,9 @@ import {
     STOP_HOLD_RANGE,
 } from '../api/launch';
 import { useArtifacts } from '../artifacts/context';
+import { onesyncModes, programOf } from '../artifacts/program';
 import { Button, buttonVariants } from '../components/Button';
+import { Chip } from '../components/Chip';
 import { FieldError, inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Switch } from '../components/Switch';
@@ -393,14 +396,19 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
             </SettingsGroup>
 
             <SettingsGroup title={words.groups.game}>
+                <SettingRow id="edition">{() => <EditionValue edition={fields.edition} />}</SettingRow>
                 <SettingRow id="onesync" changed={is('onesync')}>
                     {(ids) => (
                         <div className="flex flex-col gap-3">
-                            <OneSyncChoice
-                                ids={ids}
-                                value={fields.onesync}
-                                onChange={(mode) => edit('onesync', mode)}
-                            />
+                            {onesyncModes(fields.edition).length === 1 ? (
+                                <OnlyOneSync />
+                            ) : (
+                                <OneSyncChoice
+                                    ids={ids}
+                                    value={fields.onesync}
+                                    onChange={(mode) => edit('onesync', mode)}
+                                />
+                            )}
                             <CfgConflict set={cfgSetting(cfg, 'onesync')} value={fields.onesync} />
                         </div>
                     )}
@@ -653,6 +661,32 @@ function OneSyncChoice({
                 </label>
             ))}
         </div>
+    );
+}
+
+/** The edition the setup chose, which only the setup changes. */
+function EditionValue({ edition }: { edition: Edition }) {
+    const { t } = useI18n();
+    return (
+        <p className="flex flex-wrap items-center gap-x-2 gap-y-1.5 text-body font-medium text-ink">
+            {t.server.editions[edition]}
+            <Chip className="font-mono">
+                {programOf(edition) === 'cfxServer' ? 'cfx-server' : 'FXServer'}
+            </Chip>
+            {edition === 'fivemEnhanced' && <Chip tone="warning">{t.serverSetup.edition.earlyAccess}</Chip>}
+        </p>
+    );
+}
+
+/** OneSync on, the one mode FiveM Enhanced runs, said rather than offered. */
+function OnlyOneSync() {
+    const { t } = useI18n();
+    const words = t.settings.launch;
+    return (
+        <p className="flex flex-col gap-0.5 rounded-box border border-line px-3 py-2.5">
+            <span className="text-body font-medium text-ink">{words.onesync.on.name}</span>
+            <span className="text-small text-ink-2">{words.onlyOn}</span>
+        </p>
     );
 }
 

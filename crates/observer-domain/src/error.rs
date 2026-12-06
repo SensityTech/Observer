@@ -133,6 +133,9 @@ pub enum ErrorCode {
     JobCommitting,
     /// No source of the catalog answered, and none answered in the last day.
     CatalogUnavailable,
+    /// A source of the catalog answered in a shape this Observer does not read, none other could
+    /// stand in, and none answered in the last day.
+    CatalogUnreadable,
     /// The catalog does not list the build, even after a refresh.
     BuildNotListed,
     /// Params: `reason`, `noCommit` when only the support policy names the build, `noArchive` when

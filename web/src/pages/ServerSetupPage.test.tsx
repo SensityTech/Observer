@@ -5,6 +5,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { catalogQuery } from '../api/artifacts';
 import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
+import type { CatalogView } from '../api/generated/CatalogView';
 import type { CfgReport } from '../api/generated/CfgReport';
 import type { Discovery } from '../api/generated/Discovery';
 import type { FolderListing } from '../api/generated/FolderListing';
@@ -116,6 +117,29 @@ const serve = (routes: Record<string, Answer | Answer[]>) => {
 };
 
 const json = (value: unknown) => () => Response.json(value);
+
+const CFX_CATALOG: CatalogView = {
+    program: 'cfxServer',
+    platform: 'windows',
+    fetchedAt: '2026-12-06T14:00:00Z',
+    builds: [
+        {
+            build: 182,
+            commit: null,
+            branch: null,
+            recommended: false,
+            latest: true,
+            publishedAt: '2026-12-04T00:00:00Z',
+            endOfSupport: null,
+            endOfLife: null,
+            support: 'unknown',
+            availability: { kind: 'downloadable', size: 83_766_130 },
+            listed: true,
+            installed: false,
+        },
+    ],
+    warnings: [],
+};
 const FOLDER_ROUTE = 'POST /servers/default/setup/folder';
 const CFG_ROUTE = 'POST /servers/default/setup/cfg';
 const SAVE_ROUTE = 'PUT /servers/default/setup';
@@ -186,7 +210,14 @@ const page = async ({
     saved = null,
     builds = BUILDS,
     status = STOPPED,
-}: { saved?: StoredLaunch | null; builds?: ArtifactsStatus; status?: ServerStatus } = {}) => {
+    atEdition = false,
+}: {
+    saved?: StoredLaunch | null;
+    builds?: ArtifactsStatus;
+    status?: ServerStatus;
+    /** Stays on the edition step instead of going on with the edition saved or the default. */
+    atEdition?: boolean;
+} = {}) => {
     let socket: SocketEvents | undefined;
     const live = new Realtime({
         ticket: async () => 'ticket',
@@ -256,6 +287,9 @@ const page = async ({
         fireEvent.change(field(), { target: { value: DATA_PATH } });
         await press(words.continue);
     };
+    if (!atEdition) {
+        await press(words.continue);
+    }
     return { ...view, client, say, button, press, field, typeFolder, toCfg };
 };
 
@@ -303,8 +337,8 @@ describe('ServerSetupPage', () => {
         ]);
         expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.cfg }));
         const steps = within(getByRole('list', { name: words.steps })).getAllByRole('listitem');
-        expect(steps[1]?.getAttribute('aria-current')).toBe('step');
-        expect(steps[0]?.textContent).toContain(words.said.passed);
+        expect(steps[2]?.getAttribute('aria-current')).toBe('step');
+        expect(steps[1]?.textContent).toContain(words.said.passed);
     });
 
     it('should take the cfg detected in the folder checked last, not one detected before', async () => {
@@ -565,6 +599,83 @@ describe('ServerSetupPage', () => {
         expect(client.getQueryData(launchQuery.queryKey)).toEqual(stored(1));
     });
 
+    it('should keep the edition picked, say what FiveM Enhanced changes, and name it once passed', async () => {
+        const { getByRole, getByText, queryByText, press } = await page({ atEdition: true });
+
+        expect(queryByText(words.edition.changes)).toBeNull();
+        fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
+        await settle();
+        getByText(words.edition.changes);
+        getByText(words.edition.access);
+        await press(words.continue);
+
+        getByRole('heading', { name: words.headings.folder });
+        const rail = getByRole('list', { name: words.steps });
+        within(rail).getByText(en.server.editions.fivemEnhanced);
+    });
+
+    it('should keep a running server on its program until it stops', async () => {
+        const { getByRole, getByText } = await page({
+            atEdition: true,
+            saved: stored(1),
+            status: { ...STOPPED, state: 'online' },
+        });
+
+        fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
+        await settle();
+
+        getByText(words.edition.running(en.server.editions.fivemLegacy, en.server.editions.fivemEnhanced));
+        expect(getByRole('button', { name: words.continue }).hasAttribute('disabled')).toBe(true);
+        fireEvent.click(getByRole('radio', { name: /RedM/ }));
+        await settle();
+        expect(getByRole('button', { name: words.continue }).hasAttribute('disabled')).toBe(false);
+    });
+
+    it('should save before the build step when the edition runs another program, and offer its latest build', async () => {
+        const api = serve({
+            [FOLDER_ROUTE]: json(FOLDER),
+            [CFG_ROUTE]: json(CFG),
+            [SAVE_ROUTE]: json({
+                ...stored(1),
+                settings: { ...stored(1).settings, edition: 'fivemEnhanced' },
+            }),
+            'GET /servers/default/artifacts/catalog': json(CFX_CATALOG),
+        });
+        const { getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
+        fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
+        await settle();
+        await press(words.continue);
+
+        await toCfg();
+        await press(words.continue);
+
+        expect(api.of(SAVE_ROUTE)).toEqual([
+            {
+                settings: {
+                    ...DEFAULT_LAUNCH,
+                    edition: 'fivemEnhanced',
+                    onesync: 'on',
+                    dataPath: DATA_PATH,
+                    cfgFile: 'server.cfg',
+                },
+                version: null,
+            },
+        ]);
+        getByRole('heading', { name: 'Pick the cfx-server build' });
+        getByText(words.build.moving);
+
+        say({
+            type: 'event',
+            topic: 'server.artifacts',
+            data: { ...BUILDS, program: 'cfxServer', installed: [], selected: null },
+        });
+        await settle();
+
+        await waitFor(() => getByRole('region', { name: words.build.latestBuild }));
+        getByText(words.build.latestFor(en.artifacts.available.platforms.windows));
+        within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
+    });
+
     it('should save, start FXServer and follow its first launch until it is ready', async () => {
         const api = serve({
             [FOLDER_ROUTE]: json(FOLDER),
@@ -775,7 +886,7 @@ describe('ServerSetupPage', () => {
 
         await waitFor(() => getByText(words.changedElsewhere));
         await press(words.startAgain);
-        expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.folder }));
+        expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.edition }));
     });
 
     it('should offer the servers found, the first one picked, check each one picked, and go on with the last', async () => {

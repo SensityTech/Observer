@@ -14,6 +14,7 @@ import { meQuery } from '../api/auth';
 import { onlineQuery } from '../api/players';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
+import { ARTIFACTS } from '../artifacts/fixtures';
 import { formatPermissions } from '../auth/permissions';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -106,6 +107,18 @@ describe('AppShell', () => {
 
         expect(hidden).toBeNull();
         expect(moderator.getByRole('button', { name: en.online.show('0') })).not.toBeNull();
+    });
+
+    it('should name the builds after the server program the builds topic says', async () => {
+        const { findByRole, getByRole, say } = shell();
+        await findByRole('heading', { name: 'Overview' });
+        const nav = getByRole('navigation', { name: en.nav.sections });
+        within(nav).getByRole('link', { name: en.nav.artifacts });
+
+        say({ type: 'hello', connectionId: 1, contract: 1 });
+        say({ type: 'snapshot', topic: 'server.artifacts', data: { ...ARTIFACTS, program: 'cfxServer' } });
+
+        within(nav).getByRole('link', { name: 'cfx-server builds' });
     });
 
     it('should list the sections by what one comes for: a player, the server, what it did, its upkeep', async () => {

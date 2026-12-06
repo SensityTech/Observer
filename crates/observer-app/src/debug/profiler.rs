@@ -79,12 +79,13 @@ fn median(ticks: &[u64]) -> u64 {
 }
 
 /// What the panel reads of a capture, from what [`profile::read`] worked out.
-fn detail(id: u32, at: Timestamp, by: String, profile: Profile) -> ProfileDetail {
+fn detail(id: u32, at: Timestamp, by: String, asked: u32, profile: Profile) -> ProfileDetail {
     let ticks = u32::try_from(profile.ticks_us.len()).unwrap_or(u32::MAX);
     let summary = ProfileSummary {
         id,
         at,
         by,
+        asked,
         ticks,
         span_us: profile.span_us,
         median_tick_us: median(&profile.ticks_us),
@@ -271,7 +272,7 @@ impl DebugCounts {
             Ok(profile) => {
                 captures.last_id += 1;
                 let id = captures.last_id;
-                captures.keep(detail(id, started_at, by, profile));
+                captures.keep(detail(id, started_at, by, ticks, profile));
             }
             Err(failure) => {
                 warn!(?failure, "a capture of FXServer's profiler gave nothing");
@@ -412,10 +413,15 @@ mod tests {
         };
         let at: Timestamp = "2026-12-06T14:00:00Z".parse().unwrap();
 
-        let detail = detail(3, at, "ada".to_owned(), profile);
+        let detail = detail(3, at, "ada".to_owned(), 200, profile);
 
         let summary = &detail.summary;
-        assert_eq!((summary.id, summary.ticks, summary.span_us), (3, 5, 400_000));
+        assert_eq!(
+            (summary.id, summary.asked, summary.ticks),
+            (3, 200, 5),
+            "stopped before all"
+        );
+        assert_eq!(summary.span_us, 400_000);
         assert_eq!((summary.median_tick_us, summary.longest_tick_us), (3000, 242_000));
         assert_eq!(summary.slow_ticks, 2, "past 150 ms");
         assert_eq!(summary.busiest.as_deref(), Some("garage"));
@@ -433,7 +439,7 @@ mod tests {
             ..Profile::default()
         };
         for id in 1..=7 {
-            captures.keep(detail(id, at, "ada".to_owned(), profile.clone()));
+            captures.keep(detail(id, at, "ada".to_owned(), 200, profile.clone()));
         }
 
         let ids: Vec<u32> = captures.kept.iter().map(|kept| kept.summary.id).collect();
