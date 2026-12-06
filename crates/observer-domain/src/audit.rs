@@ -317,10 +317,12 @@ pub enum AuditAction {
     RoleDeleted,
     /// `details` hold the log channels' settings before and after.
     LogsSettingsChanged,
+    /// A capture of FXServer's profiler started. `details` hold the `ticks` asked.
+    ProfilerRecorded,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 140] = [
+    pub const ALL: [Self; 141] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -461,6 +463,7 @@ impl AuditAction {
         Self::RoleChanged,
         Self::RoleDeleted,
         Self::LogsSettingsChanged,
+        Self::ProfilerRecorded,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -606,6 +609,7 @@ impl AuditAction {
             Self::RoleChanged => "role_changed",
             Self::RoleDeleted => "role_deleted",
             Self::LogsSettingsChanged => "logs_settings_changed",
+            Self::ProfilerRecorded => "profiler_recorded",
         }
     }
 

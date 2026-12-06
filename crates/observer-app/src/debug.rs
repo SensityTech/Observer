@@ -4,6 +4,7 @@
 //! down, so that a host called for the first time stands out. How long the resources' threads ran,
 //! and FXServer's hitches beside them, are in [`threads`].
 
+mod profiler;
 mod threads;
 
 use std::cmp::Reverse;
@@ -19,6 +20,7 @@ use observer_domain::debug::{
 };
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
+use observer_fxserver::console::ConsoleHub;
 use observer_fxserver::hook::{self, Report, Way};
 use observer_fxserver::supervisor::{Event, EventKind, HookReport, Supervisor};
 use observer_store::Database;
@@ -69,9 +71,11 @@ struct Inner {
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
+    console: Arc<ConsoleHub>,
     features: Features,
     counts: Mutex<Counts>,
     hosts: Mutex<Hosts>,
+    profiler: Mutex<profiler::Captures>,
 }
 
 /// The task that reads the reports, until [`DebugTask::close`].
@@ -716,6 +720,7 @@ impl DebugCounts {
     /// feature is off: the reports of a server started when it was on are dropped.
     pub async fn start(setup: DebugSetup) -> Result<(Self, DebugTask), Error> {
         let supervisor = setup.supervision.supervisor().clone();
+        let console = setup.supervision.console_hub();
         let (stored, learning_until) = setup
             .db
             .read(|conn| Ok::<_, Error>((store::hosts(conn)?, store::learning_until(conn)?)))
@@ -740,9 +745,11 @@ impl DebugCounts {
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,
+                console,
                 features: setup.features,
                 counts: Mutex::new(Counts::default()),
                 hosts: Mutex::new(hosts),
+                profiler: Mutex::new(profiler::Captures::default()),
             }),
         };
         let stop = CancellationToken::new();

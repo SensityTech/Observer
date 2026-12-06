@@ -318,6 +318,7 @@ const AUDIT_ACTIONS = {
     role_changed: true,
     role_deleted: true,
     logs_settings_changed: true,
+    profiler_recorded: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

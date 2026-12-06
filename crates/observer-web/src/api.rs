@@ -166,6 +166,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let read_features = Permission(P::SETTINGS_VIEW);
     let read_debug = Permission(P::DIAGNOSTICS_VIEW);
     let judge_hosts = Owner;
+    // A capture types the profiler's commands into the console, which whoever may type commands
+    // could do by hand.
+    let profile = Permission(P::CONSOLE_WRITE);
     let switch_features = ReauthenticatedOwner;
     // A backup is the whole game database. Seeing the backups and starting one are permissions;
     // taking one out takes the critical one and the password again. The settings and destinations
@@ -374,6 +377,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/debug/bags",         read_debug,      debug::bags),
         route(M::GET,    "/debug/http",         read_debug,      debug::http),
         route(M::GET,    "/debug/threads",      read_debug,      debug::threads),
+        route(M::GET,    "/debug/profiler",     read_debug,      debug::profiler),
+        route(M::POST,   "/debug/profiler",     profile,         debug::record),
+        route(M::GET,    "/debug/profiler/{id}", read_debug,     debug::profile),
         route(M::POST,   "/debug/http/known",   judge_hosts,     debug::know_host),
         route(M::GET,    "/servers/default/backups",                      read_backups,     backups::view),
         route(M::PUT,    "/servers/default/backups/settings",             change_backups,   backups::change_settings),

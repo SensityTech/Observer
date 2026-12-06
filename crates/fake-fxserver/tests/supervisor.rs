@@ -29,8 +29,9 @@ use observer_fxserver::hook::{self, Way};
 use observer_fxserver::launch::ServerLaunch;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::perf::Thread;
+use observer_fxserver::profile;
 use observer_fxserver::recovery::RecoveryPolicy;
-use observer_fxserver::stdin::{StdinError, UserCommand};
+use observer_fxserver::stdin::{ProfilerLine, StdinError, UserCommand};
 use observer_fxserver::supervisor::{
     Cause, ControlError, Counting, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION,
     Settings, StartStatus, State, StopStatus, StopTimings, Supervisor, TreeEvent,
@@ -2039,6 +2040,49 @@ async fn a_detached_child_with_an_environment_of_its_own_is_not_ended_while_it_r
         ended.is_err() || !alive,
         "{process:?} was reported ended while it ran"
     );
+}
+
+/// A capture of FXServer's profiler: the ticks asked are recorded, FXServer says when it stopped,
+/// and the trace it views is read with the token the start was given, which the console never
+/// shows.
+#[tokio::test]
+async fn a_recording_of_the_profiler_is_viewed_and_read_with_the_starts_token() {
+    let mut lab = Lab::online(&[]).await;
+    let access = lab.supervisor.profile_access().await.unwrap();
+    assert_eq!(access.trace(WAIT).await.unwrap(), None, "nothing viewed yet");
+    let mut lines = lab.console.follow();
+
+    lab.supervisor
+        .profiler(ProfilerLine::Record(profile::MIN_TICKS), "ada")
+        .await
+        .unwrap();
+    timeout(WAIT, async {
+        while !profile::stopped(&lines.recv().await.unwrap(), access.generation) {}
+    })
+    .await
+    .expect("FXServer never said the recording stopped");
+    lab.supervisor.profiler(ProfilerLine::View, "ada").await.unwrap();
+    let trace = timeout(WAIT, async {
+        loop {
+            if let Some(trace) = access.trace(WAIT).await.unwrap() {
+                return trace;
+            }
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    })
+    .await
+    .expect("FXServer never served the trace");
+
+    let read = profile::read(&trace).unwrap();
+    assert_eq!(read.ticks_us.len(), profile::MIN_TICKS as usize);
+    assert!(lab.console_index("profiler record 20").is_some());
+    assert!(lab.console_index("profiler view").is_some());
+    assert_eq!(
+        lab.console_index("sv_profileDataToken"),
+        None,
+        "the token is a secret"
+    );
+    lab.shut_down(false).await;
 }
 
 /// A start that counts puts the hook and its two lines into the build and reads what each

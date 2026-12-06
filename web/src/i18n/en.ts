@@ -6747,6 +6747,7 @@ export const en = {
             role_changed: 'Role changed',
             role_deleted: 'Role deleted',
             logs_settings_changed: 'Log channel settings changed',
+            profiler_recorded: 'Profiler capture started',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
