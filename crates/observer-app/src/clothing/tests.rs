@@ -332,6 +332,46 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
 }
 
 #[tokio::test]
+async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, false).await;
+
+    let asked = lab.clothing.roll_back(&caller, &id).await.unwrap();
+    assert!(
+        matches!(asked.state, ClothingState::RollingBack { .. }),
+        "{:?}",
+        asked.state
+    );
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
+}
+
+#[tokio::test]
 async fn a_format_that_does_not_render_is_refused_and_one_that_does_is_built() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

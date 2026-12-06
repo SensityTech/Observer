@@ -8317,6 +8317,7 @@ export const en = {
             failed: 'Build failed',
             deployed: 'Deployed',
             inError: (since: string) => `In error since ${since}`,
+            rollingBack: 'Going back at the next restart',
         },
         list: {
             title: 'Clothing',
@@ -8546,6 +8547,7 @@ export const en = {
                 failed: 'The build failed',
                 deployed: 'In place',
                 inError: 'In error since the restart',
+                rollingBack: 'Going back to the previous version',
             },
             new: 'Nothing was built yet: the first change starts a build.',
             building: (version: number, done: number, total: number) =>
@@ -8559,7 +8561,9 @@ export const en = {
             deployed: (version: number, at: string) =>
                 `Version ${formatNumber('en', version)} has been in place since ${at}.`,
             inError: (version: number, since: string) =>
-                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error, or someone put the previous version back. The previous version comes back at the next start.`,
+                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error. The previous version comes back at the next start.`,
+            rollingBack: (version: number, since: string) =>
+                `Someone asked at ${since} for the version before ${formatNumber('en', version)}: it comes back at the next start.`,
             rollback: 'Put the previous version back',
             rollbackAbout:
                 'At the next start of FXServer, the resource as it was before this version comes back.',
@@ -8580,6 +8584,7 @@ export const en = {
                 started: 'Started',
                 failed: 'Failed',
                 rolledBack: 'Put back',
+                rollBackAsked: 'Put back asked',
                 notStarted: 'Not started',
             } satisfies Record<DeployOutcome, string>,
             discardTitle: 'Discard the changes?',

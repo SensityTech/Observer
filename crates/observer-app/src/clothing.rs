@@ -669,7 +669,7 @@ impl Clothing {
             ) {
                 return Err(ErrorCode::ClothingNothingToRollBack.into());
             }
-            latest.outcome = DeployOutcome::Failed;
+            latest.outcome = DeployOutcome::RollBackAsked;
             latest.at = now;
             files::save_deployments(store, &project_id, &history)
         })
@@ -944,13 +944,22 @@ fn finding_counts(findings: &[Finding]) -> FindingCounts {
 }
 
 fn state(record: &StoredRecord, build: Option<&Build>, deployments: &[Deployment]) -> ClothingState {
-    if let Some(latest) = deployments.first()
-        && latest.outcome == DeployOutcome::Failed
-    {
-        return ClothingState::InError {
-            version: latest.version,
-            since: latest.at,
-        };
+    if let Some(latest) = deployments.first() {
+        match latest.outcome {
+            DeployOutcome::Failed => {
+                return ClothingState::InError {
+                    version: latest.version,
+                    since: latest.at,
+                };
+            }
+            DeployOutcome::RollBackAsked => {
+                return ClothingState::RollingBack {
+                    version: latest.version,
+                    since: latest.at,
+                };
+            }
+            _ => {}
+        }
     }
     let ready = match build {
         Some(Build::Built {

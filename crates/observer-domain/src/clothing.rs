@@ -1334,6 +1334,8 @@ pub enum DeployOutcome {
     Started,
     /// FXServer did not start the resource: the previous one goes back at the next start.
     Failed,
+    /// Someone asked for the previous resource: it goes back at the next start.
+    RollBackAsked,
     /// The previous resource came back.
     RolledBack,
     /// FXServer started without starting the resource: its cfg does not ensure it.
@@ -1379,6 +1381,9 @@ pub enum ClothingState {
     /// start.
     #[serde(rename_all = "camelCase")]
     InError { version: u32, since: Timestamp },
+    /// Someone asked for the resource before: it goes back at the next start.
+    #[serde(rename_all = "camelCase")]
+    RollingBack { version: u32, since: Timestamp },
 }
 
 /// A finding with the severity the server gives it.

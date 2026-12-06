@@ -96,10 +96,12 @@ fn deploy_project(
         return Ok(None);
     };
     let mut history = files::deployments(store, id);
-    if history
-        .first()
-        .is_some_and(|latest| latest.outcome == DeployOutcome::Failed)
-    {
+    if history.first().is_some_and(|latest| {
+        matches!(
+            latest.outcome,
+            DeployOutcome::Failed | DeployOutcome::RollBackAsked
+        )
+    }) {
         if deploy::roll_back(places).is_err() {
             return Ok(None);
         }
