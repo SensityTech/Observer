@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, request, send } from './client';
 import type { CommandAck } from './generated/CommandAck';
+import type { ConsoleFindings } from './generated/ConsoleFindings';
 import type { LogFile } from './generated/LogFile';
 import type { StartWarnings } from './generated/StartWarnings';
 
@@ -21,6 +22,16 @@ export const startWarningsQuery = queryOptions({
     queryKey: ['start-warnings'],
     queryFn: ({ signal }) => getJson<StartWarnings>(`${SERVER}/start/warnings`, signal),
     staleTime: 10_000,
+});
+
+/** Every so often, as the console of the start that runs brings more. */
+const FINDINGS_EVERY_MS = 5_000;
+
+/** What the console of the latest start showed that points at a fault, counted by rule and resource. */
+export const consoleFindingsQuery = queryOptions({
+    queryKey: ['console-findings'],
+    queryFn: ({ signal }) => getJson<ConsoleFindings>(`${SERVER}/console/findings`, signal),
+    refetchInterval: (query) => (query.state.status === 'error' ? false : FINDINGS_EVERY_MS),
 });
 
 /** Audited before FXServer gets it; the answer says whether FXServer read it yet. */

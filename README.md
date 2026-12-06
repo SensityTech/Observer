@@ -206,6 +206,21 @@ before it takes the start for stuck (see hang detection below). Whoever may star
 server can give that start 15 minutes more, as often as needed; the audit log keeps who did. The
 hang delay itself is not changed.
 
+### Console findings
+
+The **Console findings** page, under Insights, lists what the console showed since FXServer last
+started that points at a fault: script errors with the file and line they came from, scripts not
+loaded, resources that did not start or were not found, commands registered twice, files no runtime
+reads, state bags past the size FXServer advises, deprecated natives and wrong arguments, cfg lines
+FXServer refused, a server list that cannot reach the server, a missing licence key. Each finding
+counts its lines, names the resource when the line does, and keeps the last line as the console
+showed it. The count starts again at each start, and Observer keeps at most 2,000 findings of one
+start.
+
+Observer reads these lines in the shapes FXServer prints them for FiveM Legacy and RedM, and
+cfx-server for FiveM Enhanced; a line no rule knows is left alone. The page takes **View the
+console**.
+
 ### Hang detection
 
 Observer watches two signals while FXServer runs: the heartbeat of its bridge resource, which only

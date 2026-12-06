@@ -19,6 +19,7 @@ import {
     Package,
     Radar,
     Rocket,
+    ScanSearch,
     ScrollText,
     Settings,
     SquareTerminal,
@@ -39,6 +40,7 @@ export type NavEntry = {
         | '/'
         | '/statistics'
         | '/starts'
+        | '/findings'
         | '/console'
         | '/logs'
         | '/resources'
@@ -138,6 +140,7 @@ export const navSections = (t: Messages) => ({
     insights: [
         { to: '/statistics', label: t.nav.statistics, icon: ChartLine, access: Permission.DashboardView },
         { to: '/starts', label: t.nav.starts, icon: Rocket, access: Permission.DashboardView },
+        { to: '/findings', label: t.nav.findings, icon: ScanSearch, access: Permission.ConsoleView },
         { to: '/drops', label: t.nav.drops, icon: Unplug, access: Permission.DropsView, nested: true },
         {
             to: '/entities',
