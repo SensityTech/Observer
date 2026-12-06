@@ -7,6 +7,7 @@ import {
     Maximize2,
     Redo2,
     Shirt,
+    SlidersHorizontal,
     Undo2,
     Upload,
 } from 'lucide-react';
@@ -17,6 +18,7 @@ import { AssetsProject } from '../clothing/AssetImage';
 import { ChangesView, HistoryView } from '../clothing/DeployViews';
 import { FindingsView } from '../clothing/FindingsView';
 import { FormatsView } from '../clothing/FormatsView';
+import { SettingsView } from '../clothing/SettingsView';
 import { GarmentsView } from '../clothing/GarmentsView';
 import { gaugesOf, lookOf, positionsOf, worstFindings } from '../clothing/project';
 import type { ClothingSearch, ClothingTab } from '../clothing/search';
@@ -37,6 +39,7 @@ const TAB_ICONS = {
     changes: GitCompare,
     history: History,
     formats: FileCode2,
+    settings: SlidersHorizontal,
 };
 
 /** A clothing resource: its garments, what the checks found, its versions and its output formats. */
@@ -147,52 +150,61 @@ export function ClothingProjectPage() {
                 </div>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
-                    {(['garments', 'findings', 'changes', 'history', 'formats'] as const).map((part) => {
-                        const Icon = TAB_ICONS[part];
-                        const count =
-                            part === 'garments'
-                                ? project.items.length
-                                : part === 'findings'
-                                  ? view.findings.length
-                                  : part === 'changes'
-                                    ? view.changed.length
-                                    : null;
-                        return (
-                            <Link
-                                key={part}
-                                to="/clothing/$id"
-                                params={{ id }}
-                                search={{ tab: part }}
-                                aria-current={tab === part ? 'page' : undefined}
-                                className={cn(
-                                    '-mb-px inline-flex h-9.5 items-center gap-1.5 rounded-t-sm border border-b-0 border-transparent px-3 text-nav font-medium text-ink-3 hover:text-ink',
-                                    tab === part && 'border-line bg-surface text-ink',
-                                )}
-                            >
-                                <Icon size={15} aria-hidden="true" />
-                                {words.tabs[part]}
-                                {count !== null && count > 0 && (
-                                    <span
-                                        className={cn(
-                                            'font-mono text-meta',
-                                            part === 'findings'
-                                                ? 'text-warning'
-                                                : part === 'changes'
-                                                  ? 'text-accent-ink'
-                                                  : 'text-ink-3',
-                                        )}
-                                    >
-                                        {t.clothing.count(count)}
-                                    </span>
-                                )}
-                            </Link>
-                        );
-                    })}
+                    {(['garments', 'findings', 'changes', 'history', 'formats', 'settings'] as const).map(
+                        (part) => {
+                            const Icon = TAB_ICONS[part];
+                            const count =
+                                part === 'garments'
+                                    ? project.items.length
+                                    : part === 'findings'
+                                      ? view.findings.length
+                                      : part === 'changes'
+                                        ? view.changed.length
+                                        : null;
+                            return (
+                                <Link
+                                    key={part}
+                                    to="/clothing/$id"
+                                    params={{ id }}
+                                    search={{ tab: part }}
+                                    aria-current={tab === part ? 'page' : undefined}
+                                    className={cn(
+                                        '-mb-px inline-flex h-9.5 items-center gap-1.5 rounded-t-sm border border-b-0 border-transparent px-3 text-nav font-medium text-ink-3 hover:text-ink',
+                                        tab === part && 'border-line bg-surface text-ink',
+                                    )}
+                                >
+                                    <Icon size={15} aria-hidden="true" />
+                                    {words.tabs[part]}
+                                    {count !== null && count > 0 && (
+                                        <span
+                                            className={cn(
+                                                'font-mono text-meta',
+                                                part === 'findings'
+                                                    ? 'text-warning'
+                                                    : part === 'changes'
+                                                      ? 'text-accent-ink'
+                                                      : 'text-ink-3',
+                                            )}
+                                        >
+                                            {t.clothing.count(count)}
+                                        </span>
+                                    )}
+                                </Link>
+                            );
+                        },
+                    )}
                 </nav>
 
                 {failure !== null && <Notice tone="danger">{errorMessage(t, failure)}</Notice>}
 
-                {tab === 'formats' ? (
+                {tab === 'settings' ? (
+                    <SettingsView
+                        view={view}
+                        catalog={catalog.data}
+                        manage={manage}
+                        onEdit={(edits) => edit.mutate(edits)}
+                    />
+                ) : tab === 'formats' ? (
                     <FormatsView view={view} manage={manage} />
                 ) : tab === 'changes' ? (
                     <ChangesView view={view} manage={manage} deploy={deploy} />
