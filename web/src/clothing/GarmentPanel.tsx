@@ -1,5 +1,5 @@
 import { ChevronLeft, ChevronRight, Copy, Lock, MoveRight, Plus, Shirt, Trash2, X } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import { lazy, Suspense, useState, type ReactNode } from 'react';
 
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { HairSwitch } from '../api/generated/clothing/HairSwitch';
@@ -16,7 +16,9 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
 import { isProp } from './model';
-import { TextureList, type ListedTexture } from './TextureList';
+import { letterOf, TextureList, type ListedTexture } from './TextureList';
+
+const Preview3D = lazy(() => import('./Preview3D').then((module) => ({ default: module.Preview3D })));
 
 /** A behaviour flag as the catalog gives it: its key and its bit in the mask. */
 export type FlagChoice = { key: string; bit: number };
@@ -63,6 +65,20 @@ export function GarmentPanel({
     const dummy = item.kind === 'dummy';
     const prop = isProp(item.slot);
     const otherGender = item.gender === 'male' ? 'female' : 'male';
+    const flat =
+        picture === null ? (
+            <span className="flex flex-col items-center gap-2 text-small text-ink-3">
+                <Shirt size={40} strokeWidth={1.25} />
+                {t.clothing.noPreview}
+            </span>
+        ) : (
+            <AssetImage
+                digest={picture}
+                file="texture.png"
+                size={512}
+                className="size-[80%] object-contain"
+            />
+        );
 
     return (
         <aside aria-label={item.label} className="card flex min-w-0 flex-col">
@@ -111,7 +127,7 @@ export function GarmentPanel({
             </header>
 
             <div className="relative mx-3.5 grid h-72 place-items-center overflow-hidden rounded-box border border-line bg-[radial-gradient(110%_90%_at_50%_25%,var(--surface-3),var(--bg-subtle))]">
-                {picture === null || dummy ? (
+                {dummy || item.asset === null ? (
                     <span className="flex flex-col items-center gap-2 text-small text-ink-3">
                         {dummy ? (
                             <Lock size={28} strokeWidth={1.5} />
@@ -121,12 +137,34 @@ export function GarmentPanel({
                         {dummy ? t.clothing.reserved : t.clothing.noPreview}
                     </span>
                 ) : (
-                    <AssetImage
-                        digest={picture}
-                        file="texture.png"
-                        size={512}
-                        className="size-[80%] object-contain"
-                    />
+                    <Suspense fallback={flat}>
+                        <Preview3D
+                            key={item.asset}
+                            model={item.asset}
+                            texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
+                            fallback={flat}
+                        />
+                    </Suspense>
+                )}
+                {!dummy && textures.length > 1 && (
+                    <fieldset className="absolute bottom-2.5 left-2.5 flex flex-wrap gap-1.5">
+                        <legend className="sr-only">{words.wear}</legend>
+                        {textures.slice(0, 26).map((texture, index) => (
+                            <button
+                                key={texture.id}
+                                type="button"
+                                aria-pressed={texture.id === shown}
+                                aria-label={words.wearLetter(letterOf(index))}
+                                onClick={() => setShown(texture.id)}
+                                className={cn(
+                                    'grid size-6.5 place-items-center rounded-sm border border-line-strong bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-mono text-caption font-semibold text-ink-2 backdrop-blur-sm',
+                                    texture.id === shown && 'border-transparent bg-accent text-on-accent',
+                                )}
+                            >
+                                {letterOf(index)}
+                            </button>
+                        ))}
+                    </fieldset>
                 )}
             </div>
             {facts.length > 0 && (

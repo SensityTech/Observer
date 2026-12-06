@@ -8534,11 +8534,22 @@ export const en = {
                 `${slot} · deleted ${at}${who === null ? '' : ` by ${who}`}`,
             putBack: 'Put back',
         },
+        preview: {
+            label: 'The garment in 3D: drag to turn it, use the wheel to zoom',
+            loading: 'Loading the model…',
+            stop: 'Stop turning',
+            turn: 'Turn',
+            wireframe: 'Wireframe',
+            reset: 'Back to the first view',
+            hint: 'Drag to turn · wheel to zoom',
+        },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {
             eyebrow: (slot: string, code: string, position: string, gender: string) =>
                 `${slot} · ${code} · ${position} · ${gender}`,
             rename: 'Name of the garment',
+            wear: 'Texture worn by the preview',
+            wearLetter: (letter: string) => `Wear texture ${letter}`,
             previous: 'Previous garment · K',
             next: 'Next garment · J',
             close: 'Close · Esc',
