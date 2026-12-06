@@ -116,6 +116,9 @@ const EntitiesPage = lazyCode(() =>
 const StatisticsPage = lazyCode(() =>
     import('./pages/StatisticsPage').then((page) => ({ default: page.StatisticsPage })),
 );
+const StartsPage = lazyCode(() =>
+    import('./pages/StartsPage').then((page) => ({ default: page.StartsPage })),
+);
 const SettingsPage = lazyCode(() =>
     import('./pages/SettingsPage').then((page) => ({ default: page.SettingsPage })),
 );
@@ -226,6 +229,16 @@ const overviewRoute = createRoute({
 });
 
 // The tab, the ranges, the zoom and the lanes are in the address, so that a view is shared by its link.
+const startsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/starts',
+    component: () => (
+        <RequirePermission name="DashboardView">
+            <StartsPage />
+        </RequirePermission>
+    ),
+});
+
 const statisticsRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/statistics',
@@ -610,6 +623,7 @@ const routeTree = rootRoute.addChildren([
     panelRoute.addChildren([
         overviewRoute,
         statisticsRoute,
+        startsRoute,
         consoleRoute,
         resourcesRoute,
         scheduleRoute,

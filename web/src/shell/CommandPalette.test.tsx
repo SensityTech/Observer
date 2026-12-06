@@ -90,6 +90,7 @@ describe('CommandPalette', () => {
             en.nav.resources,
             en.nav.schedule,
             en.nav.statistics,
+            en.nav.starts,
             en.nav.docs,
             en.nav.settings,
         ]);
