@@ -52,6 +52,17 @@ fn real_models_name_ped_shaders_and_bind_their_samplers() {
             skinned += usize::from(drawable.skinned);
             diffuse += usize::from(drawable.diffuse_sampler);
             with_lods += usize::from(drawable.lods.iter().skip(1).any(Option::is_some));
+            assert_eq!(
+                drawable.vertices.iter().map(Option::is_some).collect::<Vec<_>>(),
+                drawable.lods.iter().map(Option::is_some).collect::<Vec<_>>(),
+                "a level has vertices where it has triangles"
+            );
+            if drawables == 1 {
+                eprintln!(
+                    "first drawable: triangles {:?}, vertices {:?}",
+                    drawable.lods, drawable.vertices
+                );
+            }
             no_normal += usize::from(!drawable.normal_sampler);
             no_spec += usize::from(!drawable.spec_sampler);
             same_poly += usize::from(

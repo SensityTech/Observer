@@ -673,6 +673,7 @@ mod tests {
     fn sound() -> DrawableFacts {
         DrawableFacts {
             lods: vec![Some(3_000), Some(1_500), Some(400), None],
+            vertices: vec![Some(2_000), Some(1_000), Some(300), None],
             skinned: true,
             shaders: vec!["ped".to_owned()],
             any_sampler: true,

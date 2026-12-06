@@ -937,6 +937,9 @@ pub struct DrawableFacts {
     /// The triangles of each level of detail, high, medium, low and very low; none for a level
     /// the drawable does not have.
     pub lods: Vec<Option<u32>>,
+    /// The vertices of each level of detail, in the same order.
+    #[serde(default)]
+    pub vertices: Vec<Option<u32>>,
     /// A geometry binds bones, so the garment follows the ped.
     pub skinned: bool,
     /// The shaders' names, or their hashes, `0x…`, for a name outside the ped shaders.
