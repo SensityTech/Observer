@@ -46,6 +46,7 @@ import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
@@ -8223,6 +8224,27 @@ export const en = {
             textures: (value: number) => `${formatNumber('en', value)} tex`,
             reservedBadge: 'reserved',
             findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
+            sort: 'Order of the list',
+            sorts: {
+                place: 'By place',
+                name: 'By name',
+                weight: 'Heaviest first',
+                textures: 'Most textures first',
+            } satisfies Record<GarmentSort, string>,
+        },
+        menu: {
+            copyToOther: (value: number) =>
+                value === 1
+                    ? 'Copy to the other gender'
+                    : `Copy ${formatNumber('en', value)} to the other gender`,
+            duplicate: (value: number) =>
+                value === 1 ? 'Duplicate' : `Duplicate ${formatNumber('en', value)}`,
+            reserve: (value: number) =>
+                value === 1
+                    ? 'Replace with a reserved place'
+                    : `Replace ${formatNumber('en', value)} with reserved places`,
+            delete: (value: number) =>
+                value === 1 ? 'Delete, to the trash' : `Delete ${formatNumber('en', value)}, to the trash`,
         },
         garments: {
             packs: 'Pack',
@@ -8624,6 +8646,7 @@ export const en = {
                         [['Space'], 'Select'],
                         [['Shift', 'Click'], 'Select a range'],
                         [['Ctrl', 'A'], 'Select the slot'],
+                        [['Shift', 'F10'], 'What can be done, as a right click'],
                         [['J'], 'Next garment'],
                         [['K'], 'Previous garment'],
                         [['R'], 'Replace with reserved places'],

@@ -1,6 +1,7 @@
 import { Layers, Lock, Shirt, TriangleAlert } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import type { MenuPoint } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
@@ -31,6 +32,7 @@ export function GarmentGrid({
     selection,
     onSelect,
     onOpen,
+    onMenu,
 }: {
     /** The slot's name, said to assistive technology. */
     label: string;
@@ -38,6 +40,7 @@ export function GarmentGrid({
     selection: Selection;
     onSelect: (selection: Selection) => void;
     onOpen: (id: string) => void;
+    onMenu?: (ids: string[], at: MenuPoint) => void;
 }) {
     const { t } = useI18n();
     const { grid, card } = useCardGrid<HTMLUListElement>({
@@ -45,6 +48,7 @@ export function GarmentGrid({
         selection,
         onSelect,
         onOpen,
+        onMenu,
     });
 
     return (

@@ -10,9 +10,11 @@ import type { SlotUse } from '../api/generated/clothing/SlotUse';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
+import { useContextMenu } from '../components/Menu';
 import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { garmentActions } from './actions';
 import { GarmentGrid, type GridGarment } from './GarmentGrid';
 import { GarmentPanel, type FlagChoice } from './GarmentPanel';
 import { Gauges, type Gauge } from './Gauges';
@@ -73,6 +75,7 @@ export function GarmentsView({
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [open, setOpen] = useState<string | null>(focused?.id ?? null);
     const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
+    const context = useContextMenu();
     const [places, setPlaces] = useState<{ slot: SlotGroup['slot'] | null; selection: Selection }>({
         slot: null,
         selection: NOTHING,
@@ -163,6 +166,11 @@ export function GarmentsView({
                         selection={selection}
                         onSelect={setSelection}
                         onOpen={showOpen}
+                        onMenu={
+                            readOnly
+                                ? undefined
+                                : (ids, at) => context.open(at, garmentActions(t, project, ids, onEdit))
+                        }
                     />
                 </div>
                 {group.items.length > SHOWN &&
@@ -305,6 +313,7 @@ export function GarmentsView({
                     </div>
                 </div>
             )}
+            {context.menu}
         </div>
     );
 }

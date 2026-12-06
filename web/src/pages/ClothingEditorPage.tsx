@@ -25,10 +25,11 @@ import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
 import { AssetImage, AssetsProject } from '../clothing/AssetImage';
+import { garmentActions } from '../clothing/actions';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
-import { groupBySlot } from '../clothing/model';
+import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
 import { countBySeverity, lookOf, positionsOf, worstFindings } from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
 import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
@@ -37,7 +38,7 @@ import { useProject } from '../clothing/useProject';
 import { Button } from '../components/Button';
 import { inputClass } from '../components/Field';
 import { Mark } from '../components/Mark';
-import { Menu } from '../components/Menu';
+import { Menu, useContextMenu } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
@@ -127,11 +128,17 @@ function Editor({
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
     const [keys, setKeys] = useState(false);
+    const [sortBy, setSortBy] = useState<GarmentSort>('place');
+    const context = useContextMenu();
 
     const positions = positionsOf(view);
     const look = lookOf(view, t);
     const findings = worstFindings(view);
     const changed = new Set(view.changed);
+    const bytesOf = (item: Item) =>
+        [item.asset, ...item.textures.map((texture) => texture.asset)]
+            .map((digest) => (digest === null ? 0 : (view.facts[digest]?.size ?? 0)))
+            .reduce((sum, size) => sum + size, 0);
     const groups = groupBySlot(project, {
         packId,
         gender,
@@ -140,7 +147,7 @@ function Editor({
         uses: view.budgets.slots,
         changed,
         flagged: new Set(findings.keys()),
-    });
+    }).map((group) => ({ ...group, items: sortGarments(group.items, sortBy, bytesOf) }));
     const order = groups.flatMap((group) =>
         folded.has(group.slot) ? [] : group.items.map((item) => item.id),
     );
@@ -148,10 +155,7 @@ function Editor({
     const active = project.items.find((item) => item.id === selection.active) ?? null;
     const counts = countBySeverity(view);
     const weight = (item: Item) => {
-        const sizes = [item.asset, ...item.textures.map((texture) => texture.asset)].map((digest) =>
-            digest === null ? 0 : (view.facts[digest]?.size ?? 0),
-        );
-        const total = sizes.reduce((sum, size) => sum + size, 0);
+        const total = bytesOf(item);
         return total === 0 ? null : format.bytes(total);
     };
     const rows: RowGroup[] = groups.map((group) => ({
@@ -327,7 +331,7 @@ function Editor({
                                 setPackId(event.currentTarget.value);
                                 setSelection(NOTHING);
                             }}
-                            className={cn(inputClass, 'h-8 flex-1 font-mono text-small')}
+                            className={cn(inputClass, 'h-8 min-w-0 flex-1 font-mono text-small')}
                         >
                             {project.packs.map((pack) => (
                                 <option key={pack.id} value={pack.id}>
@@ -335,6 +339,24 @@ function Editor({
                                     {pack.mode === 'replace'
                                         ? t.clothing.list.replaces(pack.replaceTarget ?? '')
                                         : t.clothing.list.addon}
+                                </option>
+                            ))}
+                        </select>
+                        <select
+                            aria-label={t.clothing.rows.sort}
+                            title={t.clothing.rows.sort}
+                            value={sortBy}
+                            onChange={(event) => {
+                                const next = GARMENT_SORTS.find((sort) => sort === event.currentTarget.value);
+                                if (next !== undefined) {
+                                    setSortBy(next);
+                                }
+                            }}
+                            className={cn(inputClass, 'h-8 w-auto flex-none text-small')}
+                        >
+                            {GARMENT_SORTS.map((sort) => (
+                                <option key={sort} value={sort}>
+                                    {t.clothing.rows.sorts[sort]}
                                 </option>
                             ))}
                         </select>
@@ -377,6 +399,12 @@ function Editor({
                                 selection={selection}
                                 onSelect={setSelection}
                                 onOpen={(itemId) => setSelection(select(selection, order, itemId, 'only'))}
+                                onMenu={
+                                    manage
+                                        ? (ids, at) =>
+                                              context.open(at, garmentActions(t, project, ids, onEdit))
+                                        : undefined
+                                }
                                 onFold={(slot, fold) =>
                                     setFolded((was) => {
                                         const next = new Set(was);
@@ -468,6 +496,7 @@ function Editor({
                     {words.findingCount(view.findings.length)}
                 </Pill>
             </footer>
+            {context.menu}
             {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
         </div>
     );
