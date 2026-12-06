@@ -57,6 +57,7 @@ pub use backups::{
 pub use bans::{Bans, BansSetup, BansTask};
 pub use changes::{Changes, ChangesSetup, ChangesTask, ComparedTo, DiffOptions};
 pub use clock::Clock;
+pub use clothing::{Clothing, ClothingHook, ClothingSetup};
 pub use debug::{DebugCounts, DebugSetup, DebugTask};
 pub use diagnostics::{Diagnostics, DiagnosticsSetup, DiagnosticsTask, MAX_DOWNLOAD};
 pub use docs::integration_docs;

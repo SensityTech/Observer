@@ -12,6 +12,7 @@ mod backups;
 mod bans;
 mod cfg;
 mod changes;
+mod clothing;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -99,6 +100,12 @@ pub(crate) fn routes() -> Vec<Route> {
     let plan = Permission(P::SCHEDULE_MANAGE);
     let edit_schedule = Reauthenticated(P::SCHEDULE_MANAGE);
     let dashboard = Permission(P::DASHBOARD_VIEW);
+    // The clothing projects: reading them, changing them (every change goes in place at the next
+    // start), and putting back the resource before the latest deployment. Listing the server's
+    // resources a project could take over reads the server folder: it takes the manage permission.
+    let read_clothing = Permission(P::CLOTHING_VIEW);
+    let change_clothing = Permission(P::CLOTHING_MANAGE);
+    let deploy_clothing = Permission(P::CLOTHING_DEPLOY);
     // Builds are chosen among those Cfx.re signed or the owner imported; installing, choosing,
     // deleting and the settings take the password again, cancelling only goes back. Bringing a
     // folder of the host in is the owner's alone. `now` also takes SERVER_CONTROL, which the
@@ -326,6 +333,28 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/logs/channels", log_lines,          logs::channels),
         route(M::GET,    "/servers/default/logs/settings", read_logs_settings, logs::settings),
         route(M::PUT,    "/servers/default/logs/settings", change_logs,        logs::change_settings),
+        route(M::GET,    "/servers/default/clothing",                                  read_clothing,   clothing::overview),
+        route(M::POST,   "/servers/default/clothing",                                  change_clothing, clothing::create),
+        route(M::GET,    "/servers/default/clothing/catalog",                          read_clothing,   clothing::catalog),
+        route(M::GET,    "/servers/default/clothing/candidates",                       change_clothing, clothing::candidates),
+        route(M::POST,   "/servers/default/clothing/take-over",                        change_clothing, clothing::take_over),
+        route(M::POST,   "/servers/default/clothing/uploads",                          change_clothing, clothing::new_upload),
+        route(M::PUT,    "/servers/default/clothing/uploads/{upload}/files",           change_clothing, clothing::upload_file),
+        route(M::PUT,    "/servers/default/clothing/uploads/{upload}/archive",         change_clothing, clothing::upload_part),
+        route(M::POST,   "/servers/default/clothing/uploads/{upload}/archive/open",    change_clothing, clothing::open_archive),
+        route(M::GET,    "/servers/default/clothing/{id}",                             read_clothing,   clothing::project),
+        route(M::DELETE, "/servers/default/clothing/{id}",                             change_clothing, clothing::delete),
+        route(M::POST,   "/servers/default/clothing/{id}/edits",                       change_clothing, clothing::edits),
+        route(M::POST,   "/servers/default/clothing/{id}/undo",                        change_clothing, clothing::undo),
+        route(M::POST,   "/servers/default/clothing/{id}/redo",                        change_clothing, clothing::redo),
+        route(M::GET,    "/servers/default/clothing/{id}/versions",                    read_clothing,   clothing::versions),
+        route(M::POST,   "/servers/default/clothing/{id}/versions/{version}/restore",  change_clothing, clothing::restore_version),
+        route(M::GET,    "/servers/default/clothing/{id}/trash",                       read_clothing,   clothing::trash),
+        route(M::POST,   "/servers/default/clothing/{id}/trash/{entry}/restore",       change_clothing, clothing::restore_from_trash),
+        route(M::GET,    "/servers/default/clothing/{id}/deployments",                 read_clothing,   clothing::deployments),
+        route(M::POST,   "/servers/default/clothing/{id}/rollback",                    deploy_clothing, clothing::rollback),
+        route(M::GET,    "/servers/default/clothing/{id}/imports/{upload}",            change_clothing, clothing::analyse_import),
+        route(M::POST,   "/servers/default/clothing/{id}/imports/{upload}/apply",      change_clothing, clothing::apply_import),
         route(M::GET,    "/servers/default/players/{id}",      players, players::profile),
         route(M::GET,    "/servers/default/players/{id}/bans", bans,    bans::of_player),
         route(M::GET,    "/servers/default/bans",              bans,    bans::page),

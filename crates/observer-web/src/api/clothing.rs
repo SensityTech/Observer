@@ -1,0 +1,247 @@
+//! The Clothing page: the projects, their edits, versions and trash, the resources of the server a
+//! project can take over, and the files sent for an import. Reading takes Clothing view; anything
+//! that changes a project takes Clothing manage; going back to the previous resource takes Clothing
+//! deploy.
+
+use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
+use axum::extract::{Path, State};
+use axum::{Extension, Json};
+use observer_app::Caller;
+use observer_domain::clothing::{
+    ClothingCatalog, ClothingOverview, ClothingProjectView, Deployment, EditBatch, ImportAnalysis,
+    ImportApply, NewProject, ResourceCandidate, TakeOver, TakenOver, TrashEntry, UploadView, VersionInfo,
+};
+use observer_domain::error::ErrorCode;
+use serde::Deserialize;
+
+use crate::AppState;
+use crate::error::Failure;
+use crate::extract::{JsonBody, Name, QueryParams};
+
+fn path_and_number(
+    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
+) -> Result<(String, u32), Failure> {
+    path.map(|Path(pair)| pair)
+        .map_err(|_| ErrorCode::NotFound.into())
+}
+
+fn path_pair(
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<(String, String), Failure> {
+    path.map(|Path(pair)| pair)
+        .map_err(|_| ErrorCode::NotFound.into())
+}
+
+/// A body past the uploads' cap is refused as too large, like a file the service refuses.
+fn received(body: Result<Bytes, BytesRejection>) -> Result<Vec<u8>, Failure> {
+    body.map(|bytes| bytes.to_vec()).map_err(|_| {
+        Failure::from(observer_app::Error::from(
+            observer_domain::error::ApiError::new(ErrorCode::ClothingUploadRefused)
+                .with("reason", "tooLarge"),
+        ))
+    })
+}
+
+pub(crate) async fn overview(State(state): State<AppState>) -> Result<Json<ClothingOverview>, Failure> {
+    Ok(Json(state.clothing()?.overview().await?))
+}
+
+pub(crate) async fn catalog(State(state): State<AppState>) -> Result<Json<ClothingCatalog>, Failure> {
+    state.clothing()?;
+    Ok(Json(observer_clothing::catalog::catalog()))
+}
+
+pub(crate) async fn create(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<NewProject>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.create(&caller, request).await?))
+}
+
+/// The resources of the server folder that stream clothing of the freemode peds.
+pub(crate) async fn candidates(
+    State(state): State<AppState>,
+) -> Result<Json<Vec<ResourceCandidate>>, Failure> {
+    Ok(Json(state.clothing()?.candidates().await?))
+}
+
+pub(crate) async fn take_over(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<TakeOver>,
+) -> Result<Json<TakenOver>, Failure> {
+    Ok(Json(state.clothing()?.take_over(&caller, request).await?))
+}
+
+pub(crate) async fn project(
+    State(state): State<AppState>,
+    Name(id): Name,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.view(&id).await?))
+}
+
+pub(crate) async fn delete(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<Json<()>, Failure> {
+    state.clothing()?.delete(&caller, &id).await?;
+    Ok(Json(()))
+}
+
+pub(crate) async fn edits(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+    JsonBody(batch): JsonBody<EditBatch>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.edit(&caller, &id, batch).await?))
+}
+
+pub(crate) async fn undo(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.undo(&caller, &id).await?))
+}
+
+pub(crate) async fn redo(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.redo(&caller, &id).await?))
+}
+
+pub(crate) async fn versions(
+    State(state): State<AppState>,
+    Name(id): Name,
+) -> Result<Json<Vec<VersionInfo>>, Failure> {
+    Ok(Json(state.clothing()?.versions(&id).await?))
+}
+
+pub(crate) async fn restore_version(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, version) = path_and_number(path)?;
+    Ok(Json(
+        state.clothing()?.restore_version(&caller, &id, version).await?,
+    ))
+}
+
+pub(crate) async fn trash(
+    State(state): State<AppState>,
+    Name(id): Name,
+) -> Result<Json<Vec<TrashEntry>>, Failure> {
+    Ok(Json(state.clothing()?.trash(&id).await?))
+}
+
+pub(crate) async fn restore_from_trash(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, entry) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .restore_from_trash(&caller, &id, vec![entry])
+            .await?,
+    ))
+}
+
+pub(crate) async fn deployments(
+    State(state): State<AppState>,
+    Name(id): Name,
+) -> Result<Json<Vec<Deployment>>, Failure> {
+    Ok(Json(state.clothing()?.deployments(&id).await?))
+}
+
+/// Puts the resource before the latest deployment back, at the next start of FXServer.
+pub(crate) async fn rollback(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(state.clothing()?.roll_back(&caller, &id).await?))
+}
+
+pub(crate) async fn new_upload(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<UploadView>, Failure> {
+    Ok(Json(state.clothing()?.new_upload(&caller).await?))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct FileQuery {
+    path: String,
+}
+
+/// One file of an upload, its bytes the body, its path in the query.
+pub(crate) async fn upload_file(
+    State(state): State<AppState>,
+    Name(upload): Name,
+    QueryParams(query): QueryParams<FileQuery>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<UploadView>, Failure> {
+    let body = received(body)?;
+    Ok(Json(
+        state.clothing()?.upload_file(&upload, &query.path, body).await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct PartQuery {
+    offset: u64,
+}
+
+/// A part of a zip, appended where the parts so far end.
+pub(crate) async fn upload_part(
+    State(state): State<AppState>,
+    Name(upload): Name,
+    QueryParams(query): QueryParams<PartQuery>,
+    body: Result<Bytes, BytesRejection>,
+) -> Result<Json<UploadView>, Failure> {
+    let body = received(body)?;
+    Ok(Json(
+        state.clothing()?.upload_part(&upload, query.offset, body).await?,
+    ))
+}
+
+pub(crate) async fn open_archive(
+    State(state): State<AppState>,
+    Name(upload): Name,
+) -> Result<Json<UploadView>, Failure> {
+    Ok(Json(state.clothing()?.open_archive(&upload).await?))
+}
+
+/// What an upload would add to a project: the garments the names resolve, where they would go,
+/// and the files that need a decision.
+pub(crate) async fn analyse_import(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<ImportAnalysis>, Failure> {
+    let (id, upload) = path_pair(path)?;
+    Ok(Json(state.clothing()?.analyse_import(&id, &upload).await?))
+}
+
+pub(crate) async fn apply_import(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(apply): JsonBody<ImportApply>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, upload) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .apply_import(&caller, &id, &upload, apply)
+            .await?,
+    ))
+}

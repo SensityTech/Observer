@@ -1208,7 +1208,6 @@ pub struct ClothingProjectView {
     /// Each item's place, in the order of `project.items`; none for an item set aside.
     pub positions: Vec<Option<u16>>,
     /// What was read of each file, by digest.
-    #[ts(type = "Record<string, AssetFacts>")]
     pub facts: std::collections::BTreeMap<String, AssetFacts>,
     pub budgets: Budgets,
     pub findings: Vec<Finding>,

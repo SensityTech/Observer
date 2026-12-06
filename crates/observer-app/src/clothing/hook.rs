@@ -14,8 +14,9 @@ use tokio::sync::watch;
 use tracing::warn;
 
 use super::{Clothing, files, store_error};
-use crate::Error;
 use crate::audit::Record;
+use crate::{Error, Features};
+use observer_domain::features::Feature;
 
 /// The build prepared beside the server's resource, as the build left it.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -30,17 +31,44 @@ pub(super) fn prepared_path(places: &deploy::Places) -> PathBuf {
 
 /// The clothing service, once it exists, for the work before each spawn.
 #[derive(Clone, Default)]
-pub struct ClothingHook(Arc<OnceLock<Clothing>>);
+pub struct ClothingHook {
+    clothing: Arc<OnceLock<Clothing>>,
+    features: Option<Features>,
+}
+
+impl std::fmt::Debug for ClothingHook {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ClothingHook")
+            .field("bound", &self.clothing.get().is_some())
+            .field("switched", &self.features.is_some())
+            .finish()
+    }
+}
 
 impl ClothingHook {
+    /// A hook that deploys only while the clothing feature runs.
+    pub fn switched(features: Features) -> Self {
+        Self {
+            clothing: Arc::default(),
+            features: Some(features),
+        }
+    }
+
     pub fn bind(&self, clothing: Clothing) {
-        let _ = self.0.set(clothing);
+        let _ = self.clothing.set(clothing);
     }
 
     /// Puts each project's prepared build in place, or the previous resource back where FXServer
     /// did not start the latest one. The lines go to the console.
     pub async fn before_spawn(&self, server: &Path, generation: u32) -> Vec<String> {
-        let Some(clothing) = self.0.get() else {
+        if self
+            .features
+            .as_ref()
+            .is_some_and(|features| !features.runs(Feature::Clothing))
+        {
+            return Vec::new();
+        }
+        let Some(clothing) = self.clothing.get() else {
             return Vec::new();
         };
         match clothing.deploy_all(server, generation).await {

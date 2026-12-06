@@ -65,8 +65,10 @@ pub(crate) async fn api(
         return Failure::from(ErrorCode::UnknownHost).into_response();
     }
     let mutation = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
+    let upload = crate::is_upload(request.uri().path());
     if mutation
-        && let Err(failure) = same_origin(request.headers(), remote).and_then(|()| json(request.headers()))
+        && let Err(failure) =
+            same_origin(request.headers(), remote).and_then(|()| json(request.headers(), upload))
     {
         return failure.into_response();
     }
@@ -141,12 +143,18 @@ fn is_own_origin(origin: &HeaderValue, headers: &HeaderMap, remote: Remote) -> b
         .is_some_and(|host| origin.as_bytes() == format!("{}://{host}", remote.scheme()).as_bytes())
 }
 
-fn json(headers: &HeaderMap) -> Result<(), Failure> {
+/// JSON, or raw bytes for the clothing uploads' files: neither is a type a page may send to another
+/// origin without a preflight.
+fn json(headers: &HeaderMap, upload: bool) -> Result<(), Failure> {
     let json = headers
         .get(header::CONTENT_TYPE)
         .and_then(|value| value.to_str().ok())
         .and_then(|value| value.split(';').next())
-        .is_some_and(|essence| essence.trim().eq_ignore_ascii_case("application/json"));
+        .map(str::trim)
+        .is_some_and(|essence| {
+            essence.eq_ignore_ascii_case("application/json")
+                || (upload && essence.eq_ignore_ascii_case("application/octet-stream"))
+        });
     if json {
         Ok(())
     } else {

@@ -3934,6 +3934,7 @@ dependencies = [
  "jiff",
  "observer-app",
  "observer-artifacts",
+ "observer-clothing",
  "observer-domain",
  "observer-gamefiles",
  "observer-store",

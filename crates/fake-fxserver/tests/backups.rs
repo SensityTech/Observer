@@ -468,6 +468,7 @@ async fn the_work_before_a_spawn_backs_up_from_the_cfg_that_spawn_read() {
     let hook = BackupsHook::default();
     hook.bind(lab.backups.clone());
     let work = BeforeSpawn {
+        clothing: observer_app::ClothingHook::default(),
         tools: ToolsHook::default(),
         backups: hook,
     };

@@ -294,7 +294,8 @@ const permissions = {
     },
     clothingView: {
         name: 'See the clothing',
-        description: 'The clothing projects, their garments, versions and findings, and where each deployment stands.',
+        description:
+            'The clothing projects, their garments, versions and findings, and where each deployment stands.',
     },
     clothingManage: {
         name: 'Manage the clothing',
@@ -6422,6 +6423,10 @@ export const en = {
                 label: 'Log channels',
                 about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
             },
+            switchClothing: {
+                label: 'Clothing',
+                about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -8297,9 +8302,12 @@ export const en = {
         edition_in_setup_only:
             'The edition changes only in the server setup, which reads the server folder and its cfg for it.',
         clothing_edit_refused: 'This change was refused: the project is left as it was.',
-        clothing_revision_moved: 'Someone changed this project meanwhile. It was read again: check it and try again.',
-        clothing_resource_unreadable: 'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
-        clothing_upload_refused: 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
+        clothing_revision_moved:
+            'Someone changed this project meanwhile. It was read again: check it and try again.',
+        clothing_resource_unreadable:
+            'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
+        clothing_upload_refused:
+            'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {

@@ -18,17 +18,17 @@ use std::path::PathBuf;
 use std::sync::Arc;
 
 use axum::extract::Request;
+use axum::response::IntoResponse;
 use axum::{Router, middleware};
 use observer_app::discord::Discord;
 use observer_app::{
-    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, DebugCounts, Diagnostics, Drops,
-    Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
+    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, DebugCounts, Diagnostics,
+    Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
     Statistics, Supervision, Tools, Updates,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
 use tower_http::catch_panic::CatchPanicLayer;
-use tower_http::limit::RequestBodyLimitLayer;
 use tower_http::trace::TraceLayer;
 use tracing::Span;
 
@@ -39,6 +39,15 @@ pub use proxy::{InvalidProxy, TrustedProxy};
 /// The largest request body the API accepts. Nothing it takes comes close; artifacts are
 /// downloaded by Observer itself, never uploaded.
 const MAX_BODY_BYTES: usize = 1024 * 1024;
+/// The files a clothing import sends, one at a time or a zip in parts: the only bodies past the
+/// limit above, and only on their own routes.
+const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
+const UPLOADS: &str = "/servers/default/clothing/uploads/";
+
+/// Whether a path, under `/api` or relative to it, is one of the clothing uploads' routes.
+pub(crate) fn is_upload(path: &str) -> bool {
+    path.strip_prefix("/api").unwrap_or(path).starts_with(UPLOADS)
+}
 
 #[derive(Clone)]
 pub struct AppState {
@@ -65,6 +74,7 @@ pub struct AppState {
     drops: Option<Drops>,
     changes: Option<Changes>,
     updates: Option<Updates>,
+    clothing: Option<Clothing>,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -110,6 +120,7 @@ pub struct Services {
     pub drops: Option<Drops>,
     pub changes: Option<Changes>,
     pub updates: Option<Updates>,
+    pub clothing: Option<Clothing>,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -146,6 +157,7 @@ impl AppState {
             drops,
             changes,
             updates,
+            clothing,
             backups,
             bans,
             moderation,
@@ -174,6 +186,7 @@ impl AppState {
             drops,
             changes,
             updates,
+            clothing,
             backups,
             bans,
             moderation,
@@ -249,17 +262,44 @@ impl AppState {
             .as_ref()
             .ok_or_else(|| self.features.refusal(Feature::Updates))
     }
+
+    pub(crate) fn clothing(&self) -> Result<&Clothing, Error> {
+        self.clothing
+            .as_ref()
+            .ok_or_else(|| self.features.refusal(Feature::Clothing))
+    }
 }
 
 pub fn router(state: AppState) -> Router {
     mount_api(Router::new(), &state)
         .fallback(panel::serve)
-        .layer(RequestBodyLimitLayer::new(MAX_BODY_BYTES))
+        .layer(middleware::from_fn(limit_body))
         .layer(CatchPanicLayer::new())
         .layer(middleware::from_fn(security::headers))
         .layer(middleware::from_fn_with_state(state.clone(), proxy::hear))
         .layer(TraceLayer::new_for_http().make_span_with(span))
         .with_state(state)
+}
+
+/// Caps every request's body, with a larger cap for the clothing uploads' own routes. A body that
+/// says it is larger is refused before it is read; one that only grows past the cap fails as its
+/// handler reads it.
+async fn limit_body(request: Request, next: middleware::Next) -> axum::response::Response {
+    let limit = if is_upload(request.uri().path()) {
+        MAX_UPLOAD_BYTES
+    } else {
+        MAX_BODY_BYTES
+    };
+    let declared = request
+        .headers()
+        .get(axum::http::header::CONTENT_LENGTH)
+        .and_then(|value| value.to_str().ok())
+        .and_then(|value| value.parse::<usize>().ok());
+    if declared.is_some_and(|length| length > limit) {
+        return axum::http::StatusCode::PAYLOAD_TOO_LARGE.into_response();
+    }
+    next.run(request.map(|body| axum::body::Body::new(http_body_util::Limited::new(body, limit))))
+        .await
 }
 
 /// A request's span names its path without the query, which can hold a websocket ticket.
