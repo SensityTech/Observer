@@ -8350,6 +8350,8 @@ export const en = {
             undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
             redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
             parts: 'Parts of the resource',
+            editor: 'Editor',
+            editorAbout: 'Open the editor, laid out as Vestium is',
             import: 'Import garments',
             tabs: {
                 garments: 'Garments',
@@ -8571,6 +8573,65 @@ export const en = {
             revert: 'Undo my edits',
             remove: 'Remove the format',
             about: 'Saving makes a version, built like any change: until the format is valid, builds keep its last valid render.',
+        },
+        undo: 'Undo',
+        redo: 'Redo',
+        editor: {
+            where: 'Where you are',
+            back: 'Back to the panel',
+            tools: 'Tools',
+            import: 'Add',
+            findings: 'Findings',
+            changes: 'Changes',
+            formats: 'Formats',
+            keys: 'Keys',
+            pages: 'Pages',
+            list: 'Garments',
+            preview: 'Preview',
+            pick: 'Pick a garment in the list: its details show here, and it turns on the right.',
+            backToList: 'Back to the list',
+            selected: (value: number) => `${formatNumber('en', value)} garments selected`,
+            mixed: 'Mixed',
+            copyToOther: 'Copy to the other gender',
+            reserveAll: 'Replace with reserved places',
+            deleteAll: (value: number) => `Delete the ${formatNumber('en', value)}`,
+            ready: 'Ready',
+            last: (what: string) => `Last change: ${what}`,
+            count: (value: number, pack: string) =>
+                `${count(value, { one: 'garment', other: 'garments' })} in ${pack}`,
+            findingCount: (value: number) => `Findings (${formatNumber('en', value)})`,
+        },
+        shortcuts: {
+            title: 'Keyboard shortcuts',
+            groups: [
+                {
+                    title: 'Anywhere in a resource',
+                    keys: [
+                        [['Ctrl', 'Z'], 'Undo'],
+                        [['Ctrl', 'Y'], 'Redo'],
+                        [['Ctrl', 'F'], 'Find a garment'],
+                        [['?'], 'These shortcuts'],
+                    ],
+                },
+                {
+                    title: 'The garments',
+                    keys: [
+                        [['←', '→', '↑', '↓'], 'Move'],
+                        [['Enter'], 'Open the garment'],
+                        [['Space'], 'Select'],
+                        [['Shift', 'Click'], 'Select a range'],
+                        [['Ctrl', 'A'], 'Select the slot'],
+                        [['J'], 'Next garment'],
+                        [['K'], 'Previous garment'],
+                        [['R'], 'Replace with reserved places'],
+                        [['Del'], 'Delete, to the trash'],
+                        [['Alt', '↑', '↓'], 'Move a texture'],
+                    ],
+                },
+            ],
+        } as {
+            title: string;
+            groups: { title: string; keys: [string[], string][] }[];
         },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {

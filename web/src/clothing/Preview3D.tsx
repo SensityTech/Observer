@@ -131,8 +131,10 @@ export function Preview3D({
                 const center = box.getCenter(new Vector3());
                 root.position.sub(center);
                 scene.add(root);
+                const aspect = Math.max(0.2, camera.aspect);
+                const vertical = Math.tan((camera.fov * Math.PI) / 360);
                 const distance =
-                    (Math.max(size.x, size.y, size.z) / (2 * Math.tan((camera.fov * Math.PI) / 360))) * 1.35;
+                    Math.max(size.y / 2 / vertical, Math.max(size.x, size.z) / 2 / (vertical * aspect)) * 1.5;
                 camera.position.set(0, size.y * 0.08, Math.max(distance, 0.1));
                 controls.target.set(0, 0, 0);
                 camera.near = distance / 100;
