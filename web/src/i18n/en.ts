@@ -56,6 +56,7 @@ import type { PackMode } from '../api/generated/clothing/PackMode';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
+import type { SetAsideReason } from '../api/generated/clothing/SetAsideReason';
 import type { Slot } from '../api/generated/clothing/Slot';
 import type { FeatureTask } from '../api/generated/FeatureTask';
 import type { FileChangeKind } from '../api/generated/FileChangeKind';
@@ -8380,6 +8381,7 @@ export const en = {
             tabs: {
                 garments: 'Garments',
                 findings: 'Findings',
+                duplicates: 'Duplicates',
                 changes: 'Changes',
                 history: 'History',
                 formats: 'Output formats',
@@ -8820,6 +8822,53 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        duplicates: {
+            about: 'Garments that wear the same model. A copy for the other gender, or the same model under other textures, is often on purpose: keep those, and their finding goes. Otherwise keep the first and delete the others, or reserve their places.',
+            none: 'No two garments wear the same model.',
+            noneLeft: 'Every model worn more than once is kept on purpose.',
+            group: (value: number) =>
+                `The same model, ${count(value, { one: 'garment', other: 'garments' })}`,
+            keepAll: 'Keep them all',
+            keepAllAbout:
+                'They are meant to share it: the finding goes, until someone checks the group again.',
+            keepFirst: (others: number) =>
+                others === 1
+                    ? 'Keep the first, delete the other'
+                    : `Keep the first, delete the ${formatNumber('en', others)} others`,
+            keptTitle: 'Kept on purpose',
+            checkAgain: 'Check again',
+            first: 'first',
+            noPack: 'Set aside',
+            where: (pack: string, slot: string, position: string | null, gender: string, textures: number) =>
+                [
+                    pack,
+                    position === null ? slot : `${slot} ${position}`,
+                    gender,
+                    count(textures, { one: 'texture', other: 'textures' }),
+                ].join(' · '),
+            reserve: (label: string) => `Replace ${label} with a reserved place`,
+            delete: (label: string) => `Delete ${label}, to the trash`,
+        },
+        setAside: {
+            title: 'Set aside',
+            count: (value: number) => count(value, { one: 'garment', other: 'garments' }),
+            about: 'These garments wait outside every pack: the build leaves them out until you move them into one.',
+            frozen: 'These garments wait outside every pack. The numbers are frozen: unfreeze them in Settings to move them into one.',
+            moveAll: 'Move them all',
+            moveOne: (label: string) => `Move ${label} to a pack`,
+            delete: (label: string) => `Delete ${label}, to the trash`,
+            detail: (slot: string, code: string, gender: string, textures: number) =>
+                `${slot} (${code}) · ${gender} · ${count(textures, { one: 'texture', other: 'textures' })}`,
+            reasons: {
+                'slot-overflow':
+                    'Past the limit of their slot, or put back after their pack was full or gone',
+                'gen9-locked':
+                    'On a place Rockstar keeps for the consoles in the collection the pack replaces',
+                'duplicate-position': 'On a place another garment already holds',
+                'collection-conflict': "From a collection that is already another pack's",
+                packGone: 'In a pack that no longer exists',
+            } satisfies Record<SetAsideReason | 'packGone', string>,
         },
         picker: {
             search: 'Name, number or file',

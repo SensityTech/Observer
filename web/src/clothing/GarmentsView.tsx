@@ -22,6 +22,7 @@ import { useShortcuts } from './keys';
 import { fullness, groupBySlot, type Filter, type SlotGroup } from './model';
 import { PlacesGrid, placeId, type Place } from './PlacesGrid';
 import { keepListed, NOTHING, select, type Selection } from './selection';
+import { SetAsideZone } from './SetAsideZone';
 import type { ListedTexture } from './TextureList';
 
 /** What the page knows of a garment beyond the project: its picture, textures and measures. */
@@ -239,6 +240,8 @@ export function GarmentsView({
                     }}
                 />
             </div>
+
+            <SetAsideZone project={project} readOnly={readOnly} onEdit={onEdit} />
 
             {gauges.length > 0 && <Gauges gauges={gauges} />}
 
