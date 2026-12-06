@@ -583,7 +583,8 @@ fn parse_dynamic(body: &[u8]) -> Result<Players, ProbeError> {
     Ok(Players { clients, max_clients })
 }
 
-/// `"server": "FXServer-master SERVER v1.0.0.35245 win32"`: the last part of the version; and
+/// `"server": "FXServer-master SERVER v1.0.0.35245 win32"`: the last part of the version, or
+/// cfx-server's `"FXServer-early-access b180 win32"` as build 180 said it; and
 /// `vars.sv_enforceGameBuild`, which FXServer lists among the convars it shows.
 fn parse_info(body: &[u8]) -> Result<Info, ProbeError> {
     let invalid = || ProbeError::Invalid("/info.json names no build".to_owned());
@@ -592,8 +593,11 @@ fn parse_info(body: &[u8]) -> Result<Info, ProbeError> {
     let build = server
         .split_whitespace()
         .find_map(|word| {
-            let version = word.strip_prefix('v')?;
-            version.contains('.').then(|| version.rsplit('.').next())?
+            if let Some(version) = word.strip_prefix('v') {
+                return version.contains('.').then(|| version.rsplit('.').next())?;
+            }
+            word.strip_prefix('b')
+                .filter(|number| !number.is_empty() && number.bytes().all(|byte| byte.is_ascii_digit()))
         })
         .and_then(|build| build.parse().ok())
         .ok_or_else(invalid)?;
@@ -1219,8 +1223,13 @@ mod tests {
         let info = br#"{"enhancedHostSupport":true,"resources":["hardcap","observer"],"server":"FXServer-master SERVER v1.0.0.35245 win32","vars":{"sv_maxClients":"8"},"version":311736622}"#;
         let linux = br#"{"server":"FXServer-master SERVER v1.0.0.37872 linux"}"#;
 
+        // As cfx-server build 180 answered on 2026-12-06.
+        let cfx_server = br#"{"vars":{"gamename":"gta5enhanced","onesync_enabled":"true","sv_maxClients":"8"},"resources":["chat"],"server":"FXServer-early-access b180 win32"}"#;
+
         assert_eq!(parse_info(info).map(|info| info.build), Ok(35245));
         assert_eq!(parse_info(linux).map(|info| info.build), Ok(37872));
+        assert_eq!(parse_info(cfx_server).map(|info| info.build), Ok(180));
+        assert!(parse_info(br#"{"server":"FXServer-early-access beta win32"}"#).is_err());
         for invalid in [&br#"{"server":"FXServer"}"#[..], br#"{"version":1}"#, b"<html>"] {
             assert!(parse_info(invalid).is_err());
         }
