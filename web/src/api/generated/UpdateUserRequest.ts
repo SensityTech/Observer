@@ -4,4 +4,12 @@ import type { Permissions } from "./Permissions";
 /**
  * `PATCH /api/users/{id}`.
  */
-export type UpdateUserRequest = { permissions: Permissions, version: number, };
+export type UpdateUserRequest = { 
+/**
+ * The account's own permissions.
+ */
+permissions: Permissions, 
+/**
+ * Every role it holds by hand, by id: those left out are taken away.
+ */
+roles: Array<number>, version: number, };

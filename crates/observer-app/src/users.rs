@@ -4,12 +4,14 @@ use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::delegation;
 use observer_domain::error::ErrorCode;
 use observer_domain::permissions::Permissions;
+use observer_store::roles::{self, Source};
 use observer_store::users::{self, NewUser, UserRow};
 use observer_store::{Connection, login_failures, sessions};
 use serde_json::{Value, json};
 
 use crate::accounts::{
-    Accounts, TEMPORARY_PASSWORD_LIFETIME, account, check_known, check_username, existing, user_view,
+    Accounts, TEMPORARY_PASSWORD_LIFETIME, account, check_known, check_roles, check_username, existing,
+    user_view,
 };
 use crate::audit::Record;
 use crate::sessions::Caller;
@@ -28,10 +30,22 @@ impl Accounts {
         caller: &Caller,
         username: &str,
         permissions: Permissions,
+        role_ids: &[i64],
     ) -> Result<CreatedUser, Error> {
         check_username(username)?;
         check_known(permissions)?;
-        let granted = delegation::grant(&caller.account(), permissions).map_err(Error::from);
+        let role_ids = role_ids.to_vec();
+        let (role_ids, given) = self
+            .db
+            .read(move |conn| -> Result<_, Error> {
+                let ids = check_roles(conn, &role_ids)?;
+                let given = roles::permissions_of(conn, &ids)?;
+                Ok((ids, given))
+            })
+            .await?;
+        let granted = delegation::grant(&caller.account(), permissions | given)
+            .map(|_| permissions.closed())
+            .map_err(Error::from);
         let granted = self
             .audit_refusal(caller, AuditAction::UserCreated, Target::Name(username), granted)
             .await?;
@@ -39,6 +53,7 @@ impl Accounts {
         let hash = self.passwords.hash(temporary_password.clone()).await?;
 
         let record = Record::by(caller, AuditAction::UserCreated).target(username);
+        let editor = caller.account();
         let username = username.to_owned();
         let now = self.clock.now();
         let user = self
@@ -57,8 +72,12 @@ impl Accounts {
                     },
                 )?
                 .ok_or(ErrorCode::NameTaken)?;
+                // Checked again in the transaction: a role may have gone or changed meanwhile.
+                check_roles(tx, &role_ids)?;
+                delegation::grant(&editor, granted | roles::permissions_of(tx, &role_ids)?)?;
+                roles::set_held(tx, id, Source::Manual, &role_ids)?;
                 record
-                    .details(json!({ "userId": id, "permissions": granted.to_hex() }))
+                    .details(json!({ "userId": id, "permissions": granted.to_hex(), "roles": role_ids }))
                     .write(tx, now)?;
                 existing(tx, id)
             })
@@ -69,35 +88,44 @@ impl Accounts {
         })
     }
 
-    /// Sets an account's permissions. `version` must be the one the editor read. Every session of
-    /// the account ends, so the new permissions apply from its next login.
+    /// Sets an account's own permissions and the roles it holds by hand. `version` must be the one
+    /// the editor read. Every session of the account ends, so the new permissions apply from its
+    /// next login.
     pub async fn update_user(
         &self,
         caller: &Caller,
         id: i64,
         permissions: Permissions,
+        role_ids: &[i64],
         version: i64,
     ) -> Result<User, Error> {
         check_known(permissions)?;
         let editor = caller.account();
         let record = Record::by(caller, AuditAction::UserPermissionsChanged);
+        let role_ids = role_ids.to_vec();
         let now = self.clock.now();
         let user = self
             .db
             .write(move |tx| -> Result<_, Error> {
-                let mut user = existing(tx, id)?;
-                let next = delegation::change(&editor, &account(&user), permissions)?;
+                let user = existing(tx, id)?;
+                let role_ids = check_roles(tx, &role_ids)?;
+                let mut held = user.discord_roles.clone();
+                held.extend(&role_ids);
+                let given = roles::permissions_of(tx, &held)?;
+                let next = delegation::change(&editor, &account(&user), permissions, given)?;
                 if user.version != version {
                     return Err(ErrorCode::Conflict.into());
                 }
                 let previous = user.permissions;
-                if next == previous {
+                if next == previous && role_ids == user.manual_roles {
                     return Ok(user);
                 }
-                user.permissions = next;
-                user.version += 1;
-                user.auth_epoch += 1;
-                users::update(tx, &user)?;
+                let mut changed = user.clone();
+                changed.permissions = next;
+                changed.version += 1;
+                changed.auth_epoch += 1;
+                users::update(tx, &changed)?;
+                roles::set_held(tx, id, Source::Manual, &role_ids)?;
                 sessions::delete_for_user(tx, id, None)?;
                 record
                     .target(&user.username)
@@ -106,9 +134,11 @@ impl Accounts {
                         "added": (next & !previous).to_hex(),
                         "removed": (previous & !next).to_hex(),
                         "permissions": next.to_hex(),
+                        "rolesAdded": difference(&role_ids, &user.manual_roles),
+                        "rolesRemoved": difference(&user.manual_roles, &role_ids),
                     }))
                     .write(tx, now)?;
-                Ok(user)
+                existing(tx, id)
             })
             .await;
         let user = self
@@ -305,6 +335,11 @@ fn lift_locks(conn: &Connection, username: &str, now: Timestamp) -> Result<usize
     }
     login_failures::delete_for_username(conn, username)?;
     Ok(locked)
+}
+
+/// The ids of `ids` that `others` lacks.
+pub(crate) fn difference(ids: &[i64], others: &[i64]) -> Vec<i64> {
+    ids.iter().filter(|id| !others.contains(id)).copied().collect()
 }
 
 /// The account a refused change was aimed at.

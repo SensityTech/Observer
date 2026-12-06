@@ -8,7 +8,19 @@ export type User = { id: number, username: string, isOwner: boolean,
 /**
  * What the user holds, implications included: every permission for the owner.
  */
-permissions: Permissions, mustChangePassword: boolean, 
+permissions: Permissions, 
+/**
+ * The account's own permissions, without its roles'. What an edit sends back.
+ */
+ownPermissions: Permissions, 
+/**
+ * The roles given by hand, by id.
+ */
+roles: Array<number>, 
+/**
+ * The roles the account holds through its roles on Discord, by id. Only Discord changes them.
+ */
+discordRoles: Array<number>, mustChangePassword: boolean, 
 /**
  * Sent back with an edit, which fails with `conflict` if the account changed in between.
  */

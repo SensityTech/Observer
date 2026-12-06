@@ -445,11 +445,13 @@ fn only_the_owner_gives_to_a_pipeline_or_edits_their_own_access() {
         id: 1,
         is_owner: true,
         permissions: P::NONE,
+        roles: P::NONE,
     };
     let manager = Account {
         id: 2,
         is_owner: false,
         permissions: P::FILES_MANAGE | P::CONSOLE_VIEW,
+        roles: P::NONE,
     };
     let owner_access = AccessHolder {
         user_id: 1,

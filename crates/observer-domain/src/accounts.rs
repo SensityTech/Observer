@@ -110,6 +110,12 @@ pub struct User {
     pub is_owner: bool,
     /// What the user holds, implications included: every permission for the owner.
     pub permissions: Permissions,
+    /// The account's own permissions, without its roles'. What an edit sends back.
+    pub own_permissions: Permissions,
+    /// The roles given by hand, by id.
+    pub roles: Vec<i64>,
+    /// The roles the account holds through its roles on Discord, by id. Only Discord changes them.
+    pub discord_roles: Vec<i64>,
     pub must_change_password: bool,
     /// Sent back with an edit, which fails with `conflict` if the account changed in between.
     pub version: i64,
@@ -124,6 +130,9 @@ pub struct User {
 pub struct CreateUserRequest {
     pub username: String,
     pub permissions: Permissions,
+    /// Roles to give by hand, by id.
+    #[serde(default)]
+    pub roles: Vec<i64>,
 }
 
 /// `PATCH /api/users/{id}`.
@@ -131,6 +140,44 @@ pub struct CreateUserRequest {
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct UpdateUserRequest {
+    /// The account's own permissions.
+    pub permissions: Permissions,
+    /// Every role it holds by hand, by id: those left out are taken away.
+    pub roles: Vec<i64>,
+    pub version: i64,
+}
+
+/// A named set of permissions, as `GET /api/roles` lists it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Role {
+    pub id: i64,
+    pub name: String,
+    /// Implications included.
+    pub permissions: Permissions,
+    /// How many accounts hold it, by hand or through Discord.
+    pub holders: i64,
+    /// Sent back with an edit, which fails with `conflict` if the role changed in between.
+    pub version: i64,
+    pub created_at: Timestamp,
+}
+
+/// `POST /api/roles`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct CreateRoleRequest {
+    pub name: String,
+    pub permissions: Permissions,
+}
+
+/// `PATCH /api/roles/{id}`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateRoleRequest {
+    pub name: String,
     pub permissions: Permissions,
     pub version: i64,
 }
