@@ -29,7 +29,7 @@ function given(value: unknown): string[] {
 
 /** What a function says, renamed in its own words and never in what it was given. */
 function renamedSaying(said: string, args: unknown[]) {
-    const kept = [...new Set(given(args).filter((text) => text.includes('FXServer')))].sort(
+    const kept = [...new Set(given(args).filter((text) => text.includes('FXServer')))].toSorted(
         (one, other) => other.length - one.length,
     );
     const token = (index: number) => `\u0000${index}\u0000`;
