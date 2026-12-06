@@ -2,6 +2,7 @@ import { Lock } from 'lucide-react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { AssetImage } from './AssetImage';
 import type { Selection } from './selection';
 import { useCardGrid } from './useCardGrid';
 
@@ -77,12 +78,10 @@ export function PlacesGrid({
                             )}
                         >
                             {place.kind === 'garment' && place.thumb !== null && (
-                                <img
-                                    src={place.thumb}
-                                    alt=""
-                                    loading="lazy"
-                                    draggable={false}
-                                    className="absolute inset-[10%] size-[80%] object-contain"
+                                <AssetImage
+                                    digest={place.thumb}
+                                    size={96}
+                                    className="absolute inset-[10%] size-[80%] rounded-xs object-contain"
                                 />
                             )}
                             {(place.kind === 'reserved' || place.kind === 'locked') && (

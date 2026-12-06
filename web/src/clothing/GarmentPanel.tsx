@@ -14,6 +14,7 @@ import { Segmented } from '../components/Segmented';
 import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { AssetImage } from './AssetImage';
 import { isProp } from './model';
 import { TextureList, type ListedTexture } from './TextureList';
 
@@ -120,7 +121,7 @@ export function GarmentPanel({
                         {dummy ? t.clothing.reserved : t.clothing.noPreview}
                     </span>
                 ) : (
-                    <img src={picture} alt="" className="size-[80%] object-contain" />
+                    <AssetImage digest={picture} size={512} className="size-[80%] object-contain" />
                 )}
             </div>
             {facts.length > 0 && (

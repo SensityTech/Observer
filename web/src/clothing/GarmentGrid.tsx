@@ -1,8 +1,9 @@
 import { Layers, Lock, Shirt, TriangleAlert } from 'lucide-react';
-import { useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { AssetImage } from './AssetImage';
 import type { Selection } from './selection';
 import { useCardGrid } from './useCardGrid';
 
@@ -105,7 +106,6 @@ export function GarmentGrid({
 
 function Thumb({ garment, selected }: { garment: GridGarment; selected: boolean }) {
     const { t } = useI18n();
-    const [broken, setBroken] = useState(false);
     const frame = cn(
         'relative aspect-square overflow-hidden rounded-box border border-line',
         selected && 'border-transparent shadow-[0_0_0_2px_var(--accent)]',
@@ -128,23 +128,18 @@ function Thumb({ garment, selected }: { garment: GridGarment; selected: boolean 
     }
     return (
         <div aria-hidden="true" className={cn(frame, 'bg-surface-2')}>
-            {garment.thumb === null || broken ? (
-                <span
-                    className="absolute inset-0 grid place-items-center text-ink-3"
-                    title={t.clothing.noPreview}
-                >
-                    <Shirt size={28} strokeWidth={1.5} />
-                </span>
-            ) : (
-                <img
-                    src={garment.thumb}
-                    alt=""
-                    loading="lazy"
-                    draggable={false}
-                    onError={() => setBroken(true)}
-                    className="absolute inset-[6%] size-[88%] object-contain"
-                />
-            )}
+            <AssetImage
+                digest={garment.thumb}
+                className="absolute inset-[6%] size-[88%] rounded-box object-contain"
+                fallback={
+                    <span
+                        className="absolute inset-0 grid place-items-center text-ink-3"
+                        title={t.clothing.noPreview}
+                    >
+                        <Shirt size={28} strokeWidth={1.5} />
+                    </span>
+                }
+            />
             <span className="absolute top-1.5 left-1.5 flex">
                 <Pip>
                     <Layers size={11} />

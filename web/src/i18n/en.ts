@@ -8177,6 +8177,10 @@ export const en = {
                 about: 'The game reads one texture a dictionary here.',
             },
             'asset-memory-high': { title: 'Heavy garment', about: 'It takes much memory in game.' },
+            'enhanced-model-missing': {
+                title: 'No Enhanced model',
+                about: 'The resource streams to FiveM Enhanced, and this garment has only its Legacy model. Attach its Gen9 files.',
+            },
             'asset-memory-excessive': {
                 title: 'Very heavy garment',
                 about: 'It takes far too much memory in game.',

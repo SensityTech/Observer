@@ -2,6 +2,7 @@ import { ChevronDown, ChevronRight, Lock, Shirt } from 'lucide-react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { AssetImage } from './AssetImage';
 import type { GridGarment } from './GarmentGrid';
 import type { Selection } from './selection';
 import { useCardGrid } from './useCardGrid';
@@ -148,13 +149,7 @@ function Row({
                 ) : garment.thumb === null ? (
                     <Shirt size={14} strokeWidth={1.5} />
                 ) : (
-                    <img
-                        src={garment.thumb}
-                        alt=""
-                        loading="lazy"
-                        draggable={false}
-                        className="size-full object-contain"
-                    />
+                    <AssetImage digest={garment.thumb} size={64} className="size-full object-contain" />
                 )}
             </span>
             <span

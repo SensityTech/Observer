@@ -4,6 +4,7 @@ import { useId, useRef, useState, type DragEvent } from 'react';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { AssetImage } from './AssetImage';
 
 /** A texture of a garment as its list shows it: its letter comes from its place in the list. */
 export type ListedTexture = {
@@ -128,11 +129,11 @@ export function TextureList({
                             aria-hidden="true"
                         >
                             {texture.thumb !== null && (
-                                <img
-                                    src={texture.thumb}
-                                    alt=""
-                                    draggable={false}
-                                    className="size-full object-cover"
+                                <AssetImage
+                                    digest={texture.thumb}
+                                    file="texture.png"
+                                    size={64}
+                                    className="block size-full object-cover"
                                 />
                             )}
                         </span>
