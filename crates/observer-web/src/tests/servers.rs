@@ -574,10 +574,20 @@ async fn the_consoles_findings_are_read_with_the_console_permission() {
     let stranger = server.member(&owner, "kenji", "1000").await;
 
     let read = server
-        .call(Method::GET, "/api/servers/default/console/findings", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/console/findings",
+            Some(&reader),
+            None,
+        )
         .await;
     let refused = server
-        .call(Method::GET, "/api/servers/default/console/findings", Some(&stranger), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/console/findings",
+            Some(&stranger),
+            None,
+        )
         .await;
 
     assert_eq!(read.status, StatusCode::OK, "{}", read.text);
