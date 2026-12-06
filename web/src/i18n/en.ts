@@ -7733,6 +7733,29 @@ export const en = {
         },
     },
     permissions,
+    clothing: {
+        position: (position: number) => String(position).padStart(3, '0'),
+        textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
+        reserved: 'Reserved place',
+        marks: { new: 'New', changed: 'Changed' } satisfies Record<'new' | 'changed', string>,
+        findings: { error: 'Has an error', warning: 'Has a warning' } satisfies Record<
+            'error' | 'warning',
+            string
+        >,
+        noPreview: 'No preview yet',
+        grid: (slot: string) => `${slot}: garments`,
+        places: {
+            label: (slot: string) => `${slot}: places`,
+            kinds: {
+                garment: 'Garment',
+                reserved: 'Reserved',
+                free: 'Free',
+                locked: 'Locked by the game',
+            } satisfies Record<'garment' | 'reserved' | 'free' | 'locked', string>,
+            place: (position: string, what: string) => `Place ${position}, ${what}`,
+            picked: 'selected',
+        },
+    },
     permissionAreas: {
         dashboard: 'Dashboard',
         console: 'Console',
