@@ -117,6 +117,8 @@ pub struct DataPaths {
     pub metrics: PathBuf,
     /// What each start of FXServer ran from, apart from the state: never backed up either.
     pub changes: PathBuf,
+    /// The log channels' lines, apart from the state: never backed up.
+    pub log_lines: PathBuf,
     pub backups: PathBuf,
     pub logs: PathBuf,
     pub artifacts: PathBuf,
@@ -128,6 +130,7 @@ impl DataPaths {
             database: root.join("observer.sqlite3"),
             metrics: root.join("metrics.sqlite3"),
             changes: root.join("changes.sqlite3"),
+            log_lines: root.join("logs.sqlite3"),
             backups: root.join("backups"),
             logs: root.join("logs"),
             artifacts: root.join("artifacts"),

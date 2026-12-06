@@ -271,6 +271,16 @@ const permissions = {
         description:
             'Approve or deny the players who ask to get in, approve a licence ahead of a first visit, and take an approval back.',
     },
+    logsView: {
+        name: 'Read the log channels',
+        description:
+            "What the server's resources write to their channels, and Observer's own: connections, bans, kicks, messages and the server's starts and crashes.",
+    },
+    logsPrivate: {
+        name: 'Read the private channels',
+        description:
+            "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -289,6 +299,7 @@ const features = {
     updates: 'Updates',
     debug: 'Debug',
     entities: 'Entities',
+    logs: 'Log channels',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -5722,6 +5733,10 @@ export const en = {
                 label: 'Entities',
                 about: "The server's vehicles, peds and objects, listed while someone looks at them, found on the Live map and deleted on request. Nothing of them is kept. Off, the server is never asked for them.",
             },
+            switchLogs: {
+                label: 'Log channels',
+                about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -6273,6 +6288,8 @@ export const en = {
                 hookLines: "the two lines in the build's Lua scheduler",
                 hookCounts: 'reading what the resources count',
                 entityList: 'listing the entities while someone looks at them',
+                logWriter: 'writing the lines of the log channels',
+                logsUpkeep: 'the retention of the log channels',
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -6487,6 +6504,7 @@ export const en = {
             maintenance_pass_added: 'Player added to the maintenance list',
             maintenance_pass_removed: 'Player removed from the maintenance list',
             maintenance_settings_changed: 'Maintenance settings changed',
+            logs_settings_changed: 'Log channel settings changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -7200,6 +7218,10 @@ export const en = {
                 ? `One deletion takes ${formatNumber('en', params.max)} entities at most.`
                 : 'One deletion cannot take that many entities.',
         invalid_entities_settings: 'The server lists its entities every 5, 10, 15, 30 or 60 seconds.',
+        invalid_log_query:
+            'A channel is lowercase letters, digits, - and _, a player is a licence, and a search 200 characters at most.',
+        invalid_logs_settings:
+            "Lines are kept 7, 14, 30, 90, 180 or 365 days, and only the resources' channels can be made private.",
         invalid_bans_settings: (params) =>
             typeof params.maxMessage === 'number' &&
             typeof params.maxTokens === 'number' &&

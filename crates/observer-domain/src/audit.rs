@@ -307,10 +307,12 @@ pub enum AuditAction {
     MaintenancePassRemoved,
     /// `details` hold each changed setting with its value before and after.
     MaintenanceSettingsChanged,
+    /// `details` hold the log channels' settings before and after.
+    LogsSettingsChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 136] = [
+    pub const ALL: [Self; 137] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -447,6 +449,7 @@ impl AuditAction {
         Self::MaintenancePassAdded,
         Self::MaintenancePassRemoved,
         Self::MaintenanceSettingsChanged,
+        Self::LogsSettingsChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -588,6 +591,7 @@ impl AuditAction {
             Self::MaintenancePassAdded => "maintenance_pass_added",
             Self::MaintenancePassRemoved => "maintenance_pass_removed",
             Self::MaintenanceSettingsChanged => "maintenance_settings_changed",
+            Self::LogsSettingsChanged => "logs_settings_changed",
         }
     }
 

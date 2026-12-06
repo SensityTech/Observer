@@ -15,6 +15,7 @@ mod entities;
 mod features;
 mod files;
 mod live;
+mod logs;
 mod maintenance;
 mod map;
 mod metrics;
@@ -42,16 +43,17 @@ use observer_app::{
     Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Backups, BackupsSetup, BackupsTask, Bans,
     BansSetup, BansTask, Changes, ChangesSetup, ChangesTask, Clock, Diagnostics, DiagnosticsSetup,
     DiagnosticsTask, Drops, DropsSetup, DropsTask, Entities, EntitiesSetup, EntitiesTask, Features,
-    FeaturesSetup, LiveMap, MapSetup, MapTask, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
-    PasswordCost, Players, PlayersSetup, PlayersTask, Running, Schedule, ScheduleSetup, ScheduleTask,
-    Servers, Setup, Statistics, Supervision, Tools, ToolsSetup, Updates, UpdatesSetup, UpdatesTask,
+    FeaturesSetup, LiveMap, Logs, LogsSetup, LogsTask, MapSetup, MapTask, Metrics, MetricsSetup, Moderation,
+    ModerationSetup, OwnPaths, PasswordCost, Players, PlayersSetup, PlayersTask, Running, Schedule,
+    ScheduleSetup, ScheduleTask, Servers, Setup, Statistics, Supervision, Tools, ToolsSetup, Updates,
+    UpdatesSetup, UpdatesTask,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::{Catalog, Listing};
 use observer_artifacts::releases::Releases;
 use observer_domain::about::Build;
 use observer_domain::audit::ActorKind;
-use observer_store::{ChangesDatabase, Database};
+use observer_store::{ChangesDatabase, Database, LogsDatabase};
 use serde_json::{Value, json};
 use tempfile::TempDir;
 use tower::ServiceExt;
@@ -91,6 +93,7 @@ struct Server {
     _debugging: observer_app::DebugTask,
     _mapping: MapTask,
     _listing: EntitiesTask,
+    _logging: LogsTask,
     _following: ChangesTask,
     _backing_up: BackupsTask,
     _updating: UpdatesTask,
@@ -307,6 +310,16 @@ impl Server {
         })
         .await
         .unwrap();
+        let (logs, logging) = Logs::start(LogsSetup {
+            db: db.clone(),
+            logs: LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap(),
+            clock: clock.clone(),
+            supervision: supervision.clone(),
+            audit: audit.clone(),
+            features: features.clone(),
+        })
+        .await
+        .unwrap();
         let (debug, debugging) = observer_app::DebugCounts::start(observer_app::DebugSetup {
             db: db.clone(),
             clock: clock.clone(),
@@ -371,6 +384,7 @@ impl Server {
             players: Some(players.clone()),
             map: Some(map),
             entities: Some(entities),
+            logs: Some(logs),
             drops: Some(drops),
             changes: Some(changes),
             updates: Some(updates),
@@ -415,6 +429,7 @@ impl Server {
             _debugging: debugging,
             _mapping: mapping,
             _listing: listing,
+            _logging: logging,
             _following: following,
             _backing_up: backing_up,
             _updating: updating,
@@ -742,7 +757,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "3ffffffff");
+    assert_eq!(session["me"]["permissions"], "fffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);

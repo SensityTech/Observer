@@ -13,6 +13,7 @@ use crate::changes::ChangesLive;
 use crate::diagnostics::{AlertList, DiagnosticsEvent, DiagnosticsSnapshot};
 use crate::entities::EntitiesLive;
 use crate::error::ErrorCode;
+use crate::logs::{LogBatch, LogsLive};
 use crate::map::MapLive;
 use crate::metrics::{LiveSample, MetricsSnapshot};
 use crate::resources::ResourcesView;
@@ -88,10 +89,18 @@ pub enum Topic {
     /// licences are approved. Needs the dashboard, players or server control permission.
     #[serde(rename = "server.admission")]
     ServerAdmission,
+    /// The lines of the log channels as they are written, but the private ones. Needs the logs
+    /// permission.
+    #[serde(rename = "server.logs")]
+    ServerLogs,
+    /// The lines of the private channels as they are written. Needs the private channels'
+    /// permission.
+    #[serde(rename = "server.logs.private")]
+    ServerLogsPrivate,
 }
 
 impl Topic {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 16] = [
         Self::Status,
         Self::Audit,
         Self::ServerStatus,
@@ -106,6 +115,8 @@ impl Topic {
         Self::ServerResources,
         Self::ServerEntities,
         Self::ServerAdmission,
+        Self::ServerLogs,
+        Self::ServerLogsPrivate,
     ];
 }
 
@@ -189,6 +200,10 @@ pub enum TopicSnapshot {
     ServerEntities(EntitiesLive),
     #[serde(rename = "server.admission")]
     ServerAdmission(AdmissionStatus),
+    #[serde(rename = "server.logs")]
+    ServerLogs(LogsLive),
+    #[serde(rename = "server.logs.private")]
+    ServerLogsPrivate(LogsLive),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -229,6 +244,11 @@ pub enum TopicEvent {
     /// The whole status again, whenever any of it changes.
     #[serde(rename = "server.admission")]
     ServerAdmission(AdmissionStatus),
+    /// The lines written in the last moment, oldest first.
+    #[serde(rename = "server.logs")]
+    ServerLogs(LogBatch),
+    #[serde(rename = "server.logs.private")]
+    ServerLogsPrivate(LogBatch),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

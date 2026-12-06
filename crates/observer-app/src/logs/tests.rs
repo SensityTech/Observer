@@ -1,0 +1,482 @@
+use std::collections::BTreeSet;
+use std::net::{IpAddr, SocketAddr};
+use std::time::Instant;
+
+use observer_domain::audit::{ActorKind, AuditFilter, Outcome};
+use observer_domain::logs::{LogEvent, LogLine, MAX_TEXT_CHARS};
+use observer_fxserver::logs::{ReportedLine, ReportedPlayer};
+use observer_fxserver::players::{Dropped, Joined, PlayerReportKind, Shown};
+use observer_fxserver::supervisor::EventKind;
+use serde_json::{Value, json};
+use tempfile::TempDir;
+
+use super::*;
+use crate::{Accounts, Client, FeaturesSetup, PasswordCost, Running, Servers, Setup};
+
+const LICENSE: &str = "license:0123456789abcdef0123456789abcdef01234567";
+
+/// The state and the logs in a temporary folder, with a supervision that runs no server.
+struct Lab {
+    _dir: TempDir,
+    db: Database,
+    clock: Clock,
+    logs: Logs,
+    audit: AuditLog,
+    _task: LogsTask,
+    _running: Running,
+}
+
+impl Lab {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
+            .await
+            .unwrap();
+        let clock = Clock::manual("2026-12-06T20:00:00Z".parse().unwrap());
+        let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
+            .await
+            .unwrap();
+        let data_dir = dir.path().join("data");
+        let (supervision, running) = Supervision::start(
+            Setup {
+                servers: Servers::new(db.clone(), clock.clone()),
+                db: db.clone(),
+                clock: clock.clone(),
+                accounts,
+                data_dir: data_dir.clone(),
+                panel: SocketAddr::from(([127, 0, 0, 1], 41977)),
+                artifacts: data_dir.join("artifacts"),
+                console_logs: data_dir.join("logs/console"),
+                log: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap();
+        let features = Features::load(FeaturesSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            host_off: BTreeSet::new(),
+            sftp: None,
+            data_dir,
+        })
+        .await
+        .unwrap();
+        let audit = AuditLog::new(db.clone(), clock.clone());
+        let logs_db = LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap();
+        let (logs, task) = Logs::start(LogsSetup {
+            db: db.clone(),
+            logs: logs_db,
+            clock: clock.clone(),
+            supervision,
+            audit: audit.clone(),
+            features,
+        })
+        .await
+        .unwrap();
+        Self {
+            _dir: dir,
+            db,
+            clock,
+            logs,
+            audit,
+            _task: task,
+            _running: running,
+        }
+    }
+
+    fn writer(&self) -> Writer {
+        Writer::new(self.logs.clone())
+    }
+
+    async fn all(&self) -> Vec<LogLine> {
+        self.logs
+            .page(LogQuery::default(), Permissions::all())
+            .await
+            .unwrap()
+            .lines
+    }
+}
+
+fn caller(permissions: Permissions) -> Caller {
+    Caller {
+        session_id: 1,
+        user_id: 1,
+        username: "ada".to_owned(),
+        is_owner: false,
+        permissions,
+        must_change_password: false,
+        reauthenticated_at: None,
+        client: Client {
+            ip: IpAddr::from([127, 0, 0, 1]),
+            user_agent: None,
+        },
+    }
+}
+
+fn reported(channel: &str, text: &str) -> ReportedLine {
+    ReportedLine {
+        channel: channel.to_owned(),
+        text: text.to_owned(),
+        resource: Some("sensity".to_owned()),
+        ..ReportedLine::default()
+    }
+}
+
+fn report(lines: Vec<ReportedLine>) -> LogReport {
+    LogReport {
+        generation: 1,
+        at_ms: 1_796_587_200_000,
+        lines,
+        dropped: Vec::new(),
+    }
+}
+
+fn player_report(generation: u32, kind: PlayerReportKind) -> PlayerReport {
+    PlayerReport {
+        generation,
+        at_ms: 0,
+        received: Instant::now(),
+        kind,
+    }
+}
+
+fn joined(net_id: u32, name: &str) -> PlayerReportKind {
+    PlayerReportKind::Join(Joined {
+        net_id,
+        timer_ms: None,
+        shown: Shown {
+            identifiers: vec!["steam:110000100000000".to_owned(), LICENSE.to_owned()],
+            name: Some(name.to_owned()),
+            ..Shown::default()
+        },
+    })
+}
+
+fn left(net_id: u32) -> PlayerReportKind {
+    PlayerReportKind::Drop(Dropped {
+        net_id,
+        timer_ms: None,
+        reason: "Exiting".to_owned(),
+        resource: None,
+        category: None,
+        ped: None,
+    })
+}
+
+fn entry(action: AuditAction, actor_kind: ActorKind, target: Option<&str>, details: Value) -> AuditEntry {
+    AuditEntry {
+        id: 1,
+        at: "2026-12-06T20:00:00Z".parse().unwrap(),
+        actor_kind,
+        actor_id: Some(1),
+        actor_name: Some("ada".to_owned()),
+        ip: Some("127.0.0.1".to_owned()),
+        user_agent: None,
+        action,
+        target: target.map(str::to_owned),
+        outcome: Outcome::Success,
+        details,
+    }
+}
+
+fn value<'a>(line: &'a NewLine, key: &str) -> Option<&'a str> {
+    line.fields
+        .iter()
+        .find(|field| field.key == key)
+        .map(|field| field.value.as_str())
+}
+
+#[tokio::test]
+async fn a_resources_lines_are_written_within_the_limits_and_odd_ones_dropped() {
+    let lab = Lab::new().await;
+    let mut writer = lab.writer();
+    let mut deposit = reported("bank", &format!("  Deposit\u{7}\n{}", "x".repeat(MAX_TEXT_CHARS)));
+    deposit.fields = vec![
+        ("amount".to_owned(), "500".to_owned()),
+        ("\u{1}".to_owned(), "no key".to_owned()),
+    ];
+    deposit.player = Some(ReportedPlayer {
+        server_id: Some(12),
+        license: Some(LICENSE.to_owned()),
+        name: Some("Ada".to_owned()),
+    });
+    deposit.private = true;
+
+    writer.reported(report(vec![
+        deposit,
+        reported("observer.bans", "posing as Observer"),
+        reported("Bank", "capitals"),
+        reported("garage", "   "),
+    ]));
+    writer.flush().await;
+
+    let lines = lab.all().await;
+    assert_eq!(lines.len(), 1);
+    let line = &lines[0];
+    assert_eq!(line.channel, "bank");
+    assert!(line.text.starts_with("Deposit\nxxx"));
+    assert_eq!(line.text.chars().count(), MAX_TEXT_CHARS);
+    assert_eq!(line.fields.len(), 1);
+    assert_eq!(line.resource.as_deref(), Some("sensity"));
+    assert!(line.private);
+    let player = line.player.as_ref().unwrap();
+    assert_eq!(
+        (player.server_id, player.license.as_deref()),
+        (Some(12), Some(LICENSE))
+    );
+}
+
+#[tokio::test]
+async fn a_resource_writing_past_the_budget_loses_the_lines_beyond_it() {
+    let lab = Lab::new().await;
+    let mut writer = lab.writer();
+    writer.rate = Rate::new(0.0, 3.0);
+
+    writer.reported(report((0..5).map(|n| reported("bank", &n.to_string())).collect()));
+    writer.flush().await;
+
+    assert_eq!(lab.all().await.len(), 3);
+}
+
+#[test]
+fn a_player_who_leaves_is_named_as_they_joined_within_their_run() {
+    let mut observed = Observed::default();
+    let at = Timestamp::UNIX_EPOCH;
+
+    let join = observed.player(&player_report(1, joined(4, "Ada")), at).unwrap();
+    let leave = observed.player(&player_report(1, left(4)), at).unwrap();
+    observed.player(&player_report(1, joined(5, "Bob")), at);
+    let other_run = observed.player(&player_report(2, left(5)), at).unwrap();
+
+    assert_eq!(join.channel, "observer.connections");
+    assert_eq!(join.event, Some(LogEvent::Joined));
+    assert_eq!(leave.event, Some(LogEvent::Left));
+    assert_eq!(value(&leave, "reason"), Some("Exiting"));
+    let player = leave.player.unwrap();
+    assert_eq!(player.name.as_deref(), Some("Ada"));
+    assert_eq!(player.license.as_deref(), Some(LICENSE));
+    let unknown = other_run.player.unwrap();
+    assert_eq!((unknown.name, unknown.server_id), (None, Some(5)));
+}
+
+#[test]
+fn audit_entries_go_to_the_channel_of_what_they_record() {
+    let ban = observed::audit(&entry(
+        AuditAction::PlayerBanned,
+        ActorKind::User,
+        Some("ABCD-1234"),
+        json!({ "license": LICENSE, "reason": "cheating", "minutes": 60 }),
+    ))
+    .unwrap();
+    assert_eq!(ban.channel, "observer.bans");
+    assert_eq!(ban.actor.as_deref(), Some("ada"));
+    assert_eq!(ban.player.as_ref().unwrap().license.as_deref(), Some(LICENSE));
+    assert_eq!(value(&ban, "target"), Some("ABCD-1234"));
+    assert_eq!(value(&ban, "minutes"), Some("60"));
+    assert_eq!(value(&ban, "license"), None);
+
+    let kick = observed::audit(&entry(
+        AuditAction::PlayerKicked,
+        ActorKind::User,
+        Some("Ada"),
+        json!({ "serverId": 7, "license": LICENSE, "reason": "afk" }),
+    ))
+    .unwrap();
+    assert_eq!(kick.channel, "observer.kicks");
+    let player = kick.player.as_ref().unwrap();
+    assert_eq!((player.name.as_deref(), player.server_id), (Some("Ada"), Some(7)));
+    assert_eq!(value(&kick, "target"), None);
+
+    let command = |kind| observed::audit(&entry(AuditAction::ConsoleCommandSent, kind, None, json!({})));
+    assert_eq!(command(ActorKind::User).unwrap().channel, "observer.console");
+    let settings = |kind| observed::audit(&entry(AuditAction::BansSettingsChanged, kind, None, json!({})));
+    assert_eq!(settings(ActorKind::User).unwrap().channel, "observer.staff");
+    assert!(settings(ActorKind::System).is_none());
+    assert!(
+        observed::audit(&entry(
+            AuditAction::LoginFailed,
+            ActorKind::Anonymous,
+            None,
+            json!({})
+        ))
+        .is_none()
+    );
+}
+
+#[test]
+fn a_crash_a_hang_and_a_start_that_answers_reach_the_server_channel() {
+    let at = Timestamp::UNIX_EPOCH;
+    let event = |kind| Event {
+        at_ms: 0,
+        generation: 1,
+        kind,
+    };
+    let crashed = observed::server(
+        &event(EventKind::Exited {
+            code: Some(1),
+            signal: None,
+            description: "exit code 1".to_owned(),
+            expected: false,
+        }),
+        at,
+    )
+    .unwrap();
+    assert_eq!(
+        (crashed.channel.as_str(), crashed.event.clone()),
+        ("observer.server", Some(LogEvent::Crashed))
+    );
+    assert_eq!(value(&crashed, "description"), Some("exit code 1"));
+
+    let stopped = event(EventKind::Exited {
+        code: Some(0),
+        signal: None,
+        description: String::new(),
+        expected: true,
+    });
+    assert!(observed::server(&stopped, at).is_none());
+}
+
+#[tokio::test]
+async fn private_lines_reach_only_who_sees_the_private_channels() {
+    let lab = Lab::new().await;
+    lab.logs
+        .change_settings(
+            &caller(Permissions::all()),
+            LogsSettings {
+                retention_days: 30,
+                private_channels: vec!["admin".to_owned()],
+            },
+        )
+        .await
+        .unwrap();
+    let (_, mut public) = lab.logs.follow(false).await.unwrap();
+    let (_, mut private) = lab.logs.follow(true).await.unwrap();
+    let mut writer = lab.writer();
+
+    let mut secret = reported("bank", "secret");
+    secret.private = true;
+    writer.reported(report(vec![
+        reported("bank", "public"),
+        reported("admin", "admin"),
+        secret,
+    ]));
+    writer.flush().await;
+
+    let texts = |batch: &LogBatch| {
+        batch
+            .lines
+            .iter()
+            .map(|line| line.text.clone())
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(texts(&public.recv().await.unwrap()), ["public"]);
+    assert_eq!(texts(&private.recv().await.unwrap()), ["admin", "secret"]);
+
+    let viewer = Permissions::LOGS_VIEW;
+    let seen = lab.logs.page(LogQuery::default(), viewer).await.unwrap();
+    assert_eq!(seen.lines.len(), 1);
+    let channels = lab.logs.channels(viewer).await.unwrap().channels;
+    assert!(channels.iter().any(|channel| channel.name == "bank"));
+    assert!(!channels.iter().any(|channel| channel.private));
+    let all = lab.logs.channels(Permissions::all()).await.unwrap().channels;
+    assert_eq!(all[0].name, "observer.connections");
+    assert!(
+        all.iter()
+            .any(|channel| channel.name == "admin" && channel.private)
+    );
+}
+
+#[tokio::test]
+async fn settings_are_checked_audited_and_applied_at_once() {
+    let lab = Lab::new().await;
+    let owner = caller(Permissions::all());
+
+    let refused = lab
+        .logs
+        .change_settings(
+            &owner,
+            LogsSettings {
+                retention_days: 31,
+                private_channels: Vec::new(),
+            },
+        )
+        .await;
+    assert!(matches!(refused, Err(error) if error.code() == Some(ErrorCode::InvalidLogsSettings)));
+
+    let saved = lab
+        .logs
+        .change_settings(
+            &owner,
+            LogsSettings {
+                retention_days: 7,
+                private_channels: vec!["money".to_owned(), "admin".to_owned()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(saved.private_channels, ["admin", "money"]);
+    assert_eq!(lab.logs.settings(), saved);
+    assert_eq!(lab.db.read(stored::settings).await.unwrap(), saved);
+    lab.audit.publish_new().await.unwrap();
+    let entries = lab
+        .audit
+        .page(AuditFilter {
+            action: Some(AuditAction::LogsSettingsChanged),
+            ..AuditFilter::default()
+        })
+        .await
+        .unwrap()
+        .entries;
+    assert_eq!(entries.len(), 1);
+}
+
+#[tokio::test]
+async fn lines_past_the_retention_go_at_the_upkeep_and_a_forgotten_players_at_once() {
+    let lab = Lab::new().await;
+    let mut writer = lab.writer();
+    let mut ada = reported("garage", "Ada's car");
+    ada.player = Some(ReportedPlayer {
+        license: Some(LICENSE.to_owned()),
+        ..ReportedPlayer::default()
+    });
+    let now = lab.clock.now().as_millisecond();
+    writer.reported(LogReport {
+        at_ms: now - 31 * 24 * 3_600_000,
+        ..report(vec![reported("bank", "old")])
+    });
+    writer.reported(LogReport {
+        at_ms: now,
+        ..report(vec![reported("bank", "new"), ada])
+    });
+    writer.flush().await;
+
+    lab.logs.upkeep().await.unwrap();
+    assert_eq!(lab.all().await.len(), 2);
+    lab.logs.forget(LICENSE.to_owned()).await.unwrap();
+
+    let texts: Vec<String> = lab.all().await.into_iter().map(|line| line.text).collect();
+    assert_eq!(texts, ["new"]);
+}
+
+#[tokio::test]
+async fn a_query_with_an_odd_channel_or_player_is_refused() {
+    let lab = Lab::new().await;
+    for query in [
+        LogQuery {
+            channels: Some("bank,Bank".to_owned()),
+            ..LogQuery::default()
+        },
+        LogQuery {
+            player: Some("steam:1".to_owned()),
+            ..LogQuery::default()
+        },
+        LogQuery {
+            search: Some("x".repeat(MAX_SEARCH_CHARS + 1)),
+            ..LogQuery::default()
+        },
+    ] {
+        let refused = lab.logs.page(query, Permissions::all()).await;
+        assert!(matches!(refused, Err(error) if error.code() == Some(ErrorCode::InvalidLogQuery)));
+    }
+}

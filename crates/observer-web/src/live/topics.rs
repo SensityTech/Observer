@@ -11,6 +11,7 @@ use observer_domain::audit::AuditEntry;
 use observer_domain::diagnostics::DiagnosticsEvent;
 use observer_domain::features::Feature;
 use observer_domain::live::{AuditSnapshot, ObserverStatus, Topic, TopicEvent, TopicSnapshot};
+use observer_domain::logs::LogBatch;
 use observer_domain::metrics::{LiveSample, MetricsSnapshot};
 use observer_domain::permissions::Permissions;
 use observer_domain::server::ConsoleBatch;
@@ -61,6 +62,8 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
         // Names, versions and states: what the dashboard's start already shows one by one.
         Topic::ServerResources => any(&[Permissions::DASHBOARD_VIEW, Permissions::RESOURCES_CONTROL]),
         Topic::ServerEntities => any(&[Permissions::ENTITIES_VIEW]),
+        Topic::ServerLogs => any(&[Permissions::LOGS_VIEW]),
+        Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
         // Counts and a switch, no player: the rail and the status card show them everywhere.
         Topic::ServerAdmission => any(&[
             Permissions::DASHBOARD_VIEW,
@@ -147,6 +150,8 @@ pub(super) async fn open(topic: Topic, since: Option<u64>, state: &AppState) -> 
             TopicSnapshot::ServerAdmission,
             TopicEvent::ServerAdmission,
         )),
+        Topic::ServerLogs => log_feed(state, false).await,
+        Topic::ServerLogsPrivate => log_feed(state, true).await,
         Topic::ServerEntities => {
             let (snapshot, live, watching) = state.entities()?.watch();
             Ok(Feed {
@@ -177,6 +182,39 @@ fn diagnostics_events(events: broadcast::Receiver<DiagnosticsEvent>) -> Events {
             Err(RecvError::Closed) => return None,
         };
         Some((delivery, events))
+    }))
+}
+
+/// The newest line, then the lines of the private channels when `private`, of the others
+/// otherwise.
+async fn log_feed(state: &AppState, private: bool) -> Result<Feed, Error> {
+    let (snapshot, batches) = state.logs()?.follow(private).await?;
+    Ok(Feed {
+        snapshot: if private {
+            TopicSnapshot::ServerLogsPrivate(snapshot)
+        } else {
+            TopicSnapshot::ServerLogs(snapshot)
+        },
+        events: Some(log_events(batches, private)),
+    })
+}
+
+/// Each batch of lines as it is written. A socket that falls behind starts over from a page.
+fn log_events(batches: broadcast::Receiver<Arc<LogBatch>>, private: bool) -> Events {
+    Box::pin(stream::unfold(batches, move |mut batches| async move {
+        let delivery = match batches.recv().await {
+            Ok(batch) => {
+                let batch = Arc::unwrap_or_clone(batch);
+                Delivery::Event(Box::new(if private {
+                    TopicEvent::ServerLogsPrivate(batch)
+                } else {
+                    TopicEvent::ServerLogs(batch)
+                }))
+            }
+            Err(RecvError::Lagged(_)) => Delivery::Missed,
+            Err(RecvError::Closed) => return None,
+        };
+        Some((delivery, batches))
     }))
 }
 

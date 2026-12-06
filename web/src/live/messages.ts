@@ -30,6 +30,11 @@ import type { Listener } from '../api/generated/Listener';
 import type { ListenerRole } from '../api/generated/ListenerRole';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
 import type { LiveSample } from '../api/generated/LiveSample';
+import type { LogBatch } from '../api/generated/LogBatch';
+import type { LogField } from '../api/generated/LogField';
+import type { LogLine } from '../api/generated/LogLine';
+import type { LogPlayer } from '../api/generated/LogPlayer';
+import type { LogsLive } from '../api/generated/LogsLive';
 import type { MapLive } from '../api/generated/MapLive';
 import type { NoticeKind } from '../api/generated/NoticeKind';
 import type { NoticeReason } from '../api/generated/NoticeReason';
@@ -86,6 +91,8 @@ const TOPICS = {
 
     'server.entities': true,
     'server.admission': true,
+    'server.logs': true,
+    'server.logs.private': true,
 } satisfies Record<Topic, true>;
 
 const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true } satisfies Record<UnsubscribeReason, true>;
@@ -307,6 +314,7 @@ const AUDIT_ACTIONS = {
     maintenance_pass_added: true,
     maintenance_pass_removed: true,
     maintenance_settings_changed: true,
+    logs_settings_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;
@@ -1119,6 +1127,33 @@ export const isAdmissionStatus = (value: unknown): value is AdmissionStatus =>
     orNull(isText)(value.maintenance.by) &&
     isCount(value.maintenance.passes);
 
+const isLogsLive = (value: unknown): value is LogsLive => isRecord(value) && orNull(isId)(value.latestId);
+
+const isLogField = (value: unknown): value is LogField =>
+    isRecord(value) && isText(value.key) && isText(value.value);
+
+const isLogPlayer = (value: unknown): value is LogPlayer =>
+    isRecord(value) &&
+    orNull(isText)(value.license) &&
+    orNull(isText)(value.name) &&
+    orNull(isCount)(value.serverId) &&
+    orNull(isId)(value.profile);
+
+export const isLogLine = (value: unknown): value is LogLine =>
+    isRecord(value) &&
+    isId(value.id) &&
+    isTimestamp(value.at) &&
+    isText(value.channel) &&
+    (value.event === null || (isRecord(value.event) && isText(value.event.kind))) &&
+    isText(value.text) &&
+    isListOf(isLogField)(value.fields) &&
+    orNull(isLogPlayer)(value.player) &&
+    orNull(isText)(value.actor) &&
+    orNull(isText)(value.resource) &&
+    isFlag(value.private);
+
+const isLogBatch = (value: unknown): value is LogBatch => isRecord(value) && isListOf(isLogLine)(value.lines);
+
 const isSnapshotData = (topic: Topic, data: unknown) => {
     if (!isRecord(data)) {
         return false;
@@ -1158,6 +1193,9 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
             return isEntitiesLive(data);
         case 'server.admission':
             return isAdmissionStatus(data);
+        case 'server.logs':
+        case 'server.logs.private':
+            return isLogsLive(data);
     }
 };
 
@@ -1192,6 +1230,9 @@ const isEventData = (topic: Topic, data: unknown) => {
             return isEntitiesLive(data);
         case 'server.admission':
             return isAdmissionStatus(data);
+        case 'server.logs':
+        case 'server.logs.private':
+            return isLogBatch(data);
     }
 };
 
