@@ -8,7 +8,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use observer_domain::convars::CfgConvars;
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{LaunchChange, OneSync, StoredLaunch};
 use observer_domain::server_data::{
@@ -240,7 +240,8 @@ pub(super) async fn blocking<T: Send + 'static>(
 
 /// What the console says of a finding of the cfg as FXServer starts: `server.cfg:2 starts
 /// txAdmin's monitor resource`. Its words come from the finding, which holds no secret.
-pub(super) fn console_note(finding: &CfgFinding) -> String {
+pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> String {
+    let program = program.name();
     let at = match finding.line {
         Some(line) => format!("{}:{line}", finding.file),
         None => finding.file.clone(),
@@ -266,11 +267,11 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
         FindingKind::EndpointDuplicate => format!("adds {endpoint} again"),
         FindingKind::EndpointReserved => format!("adds {endpoint} among txAdmin's ports, 40120 to 40150"),
         FindingKind::PortInUse => format!(
-            "adds {endpoint} on a port FXServer cannot listen on: another program holds it, or the system reserves it"
+            "adds {endpoint} on a port {program} cannot listen on: another program holds it, or the system reserves it"
         ),
         FindingKind::StartsMonitor => format!("starts txAdmin's {} resource", text(&params.name)),
         FindingKind::SetsServerMode => {
-            "sets txAdminServerMode: FXServer starts txAdmin's monitor resource by itself".to_owned()
+            format!("sets txAdminServerMode: {program} starts txAdmin's monitor resource by itself")
         }
         FindingKind::SetsMonitorMode => "sets monitorMode, which only txAdmin reads".to_owned(),
         FindingKind::SetsObserverConvar => {
@@ -281,11 +282,11 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
         }
         FindingKind::PlusCommand => {
             format!(
-                "writes {}, which FXServer only reads on its command line",
+                "writes {}, which {program} only reads on its command line",
                 text(&params.name)
             )
         }
-        FindingKind::LicenceMissing => "sets no licence key: FXServer stops at start".to_owned(),
+        FindingKind::LicenceMissing => format!("sets no licence key: {program} stops at start"),
         FindingKind::LicenceUnusable => match params.licence {
             Some(LicenceState::Placeholder) => "sets a placeholder for the licence key".to_owned(),
             _ => "sets a licence key that is not one Cfx.re gives".to_owned(),
@@ -300,7 +301,7 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
         FindingKind::GameTwice => format!("sets gamename again, to {}", text(&params.value)),
         FindingKind::GameMismatch => match &params.value {
             Some(value) => format!("sets gamename to {value}, another game than the edition's"),
-            None => "sets no gamename, so FXServer runs GTA V, not RedM".to_owned(),
+            None => format!("sets no gamename, so {program} runs GTA V, not RedM"),
         },
         FindingKind::NoEffectOnEnhanced => {
             format!(
@@ -688,13 +689,16 @@ mod tests {
     #[test]
     fn a_finding_reads_as_a_console_note_where_it_is_written() {
         let note = |kind, line, params| {
-            console_note(&CfgFinding {
-                kind,
-                severity: kind.severity(),
-                file: "server.cfg".to_owned(),
-                line,
-                params,
-            })
+            console_note(
+                &CfgFinding {
+                    kind,
+                    severity: kind.severity(),
+                    file: "server.cfg".to_owned(),
+                    line,
+                    params,
+                },
+                ServerProgram::FxServer,
+            )
         };
 
         assert_eq!(
@@ -711,6 +715,17 @@ mod tests {
         assert_eq!(
             note(FindingKind::LicenceMissing, None, FindingParams::default()),
             "server.cfg sets no licence key: FXServer stops at start"
+        );
+        let missing = CfgFinding {
+            kind: FindingKind::LicenceMissing,
+            severity: FindingKind::LicenceMissing.severity(),
+            file: "server.cfg".to_owned(),
+            line: None,
+            params: FindingParams::default(),
+        };
+        assert_eq!(
+            console_note(&missing, ServerProgram::CfxServer),
+            "server.cfg sets no licence key: cfx-server stops at start"
         );
         assert_eq!(
             note(
