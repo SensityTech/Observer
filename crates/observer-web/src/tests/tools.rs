@@ -21,6 +21,7 @@ const STAGE: &str = "/api/tools/duplicate-archetypes/stage";
 const WARNINGS: &str = "/api/servers/default/start/warnings";
 const SETTINGS: &str = "/api/tools/duplicate-archetypes/settings";
 const READINESS: &str = "/api/tools/enhanced-readiness";
+const READ_READINESS: &str = "/api/tools/enhanced-readiness/read";
 
 impl Server {
     /// A server folder whose `props` resource holds a marshmallow twice in one `.ytyp`, with the
@@ -314,22 +315,37 @@ async fn without_launch_settings_or_on_redm_the_tools_say_why_they_cannot_run() 
 }
 
 #[tokio::test]
-async fn the_enhanced_report_is_the_owner_s_and_reads_the_launch_settings_folder() {
+async fn the_enhanced_report_is_the_owner_s_reads_the_launch_settings_folder_and_is_kept() {
     let server = Server::new().await;
     let owner = server.owner().await;
     let manager = server.member(&owner, "grace", "ffff").await;
 
-    let unconfigured = server.call(Method::GET, READINESS, Some(&owner), None).await;
-    server.props_folder("ensure props\nsv_requestParanoia 2\n").await;
-    let refused = server.call(Method::GET, READINESS, Some(&manager), None).await;
-    let report = server.call(Method::GET, READINESS, Some(&owner), None).await;
+    let unconfigured = server
+        .call(Method::POST, READ_READINESS, Some(&owner), None)
+        .await;
+    let before = server.call(Method::GET, READINESS, Some(&owner), None).await;
+    server
+        .props_folder(
+            "ensure props
+sv_requestParanoia 2
+",
+        )
+        .await;
+    for (method, path) in [(Method::GET, READINESS), (Method::POST, READ_READINESS)] {
+        let refused = server.call(method, path, Some(&manager), None).await;
+        assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
+        assert_eq!(refused.code(), "owner_only", "{path}");
+    }
+    let read = server
+        .call(Method::POST, READ_READINESS, Some(&owner), None)
+        .await;
+    let kept = server.call(Method::GET, READINESS, Some(&owner), None).await;
 
     assert_eq!(unconfigured.status, StatusCode::CONFLICT);
     assert_eq!(unconfigured.code(), "launch_not_configured");
-    assert_eq!(refused.status, StatusCode::FORBIDDEN);
-    assert_eq!(refused.code(), "owner_only");
-    assert_eq!(report.status, StatusCode::OK, "{}", report.text);
-    let report = report.json();
+    assert_eq!(before.json(), Value::Null, "nothing was read yet");
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    let report = read.json();
     assert_eq!(report["edition"], "fivemLegacy");
     let rules: Vec<(&str, &str)> = report["findings"]
         .as_array()
@@ -347,4 +363,5 @@ async fn the_enhanced_report_is_the_owner_s_and_reads_the_launch_settings_folder
         report["resources"],
         json!([{ "name": "props", "path": "resources/props", "started": true }])
     );
+    assert_eq!(kept.json(), report);
 }

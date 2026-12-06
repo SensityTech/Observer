@@ -1,6 +1,6 @@
 //! The report on moving the server to FiveM for GTAV Enhanced, over the launch settings' folder and
 //! cfg. It reads and writes nothing, FXServer may run, and two asks never read the folder at once:
-//! the second waits and reads afresh.
+//! the second waits and reads afresh. The latest report is kept in memory until Observer stops.
 
 use std::io;
 use std::sync::Arc;
@@ -17,10 +17,20 @@ use super::{Target, Tools, blocking, detached, not_available};
 use crate::{Error, Servers};
 
 impl Tools {
+    /// The latest report since Observer started, if one was read.
+    pub fn last_readiness(&self) -> Option<ReadinessReport> {
+        self.inner
+            .readiness
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .clone()
+    }
+
+    /// Reads the server folder afresh, and keeps the report.
     pub async fn readiness(&self) -> Result<ReadinessReport, Error> {
         let tools = self.clone();
         detached(async move {
-            let _one = tools.inner.readiness.lock().await;
+            let _one = tools.inner.reading.lock().await;
             let settings = tools
                 .inner
                 .db
@@ -41,7 +51,7 @@ impl Tools {
                 return Err(ErrorCode::LaunchNotConfigured.into());
             };
             let stopping = Arc::clone(&tools.inner.stopping);
-            blocking(move || {
+            let report = blocking(move || {
                 let scan = resources::scan_cfg(&folder, &cfg_file, edition, system_resources.clone()).ok();
                 let extra: Vec<(String, String)> = settings
                     .extra_arguments
@@ -63,7 +73,13 @@ impl Tools {
                     error => Error::Io(io::Error::other(error.to_string())),
                 })
             })
-            .await?
+            .await??;
+            *tools
+                .inner
+                .readiness
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(report.clone());
+            Ok(report)
         })
         .await
     }

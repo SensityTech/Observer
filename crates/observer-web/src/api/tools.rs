@@ -16,9 +16,14 @@ pub(crate) async fn view(State(state): State<AppState>) -> Result<Json<ToolsView
     Ok(Json(state.tools.view().await?))
 }
 
-/// What will not pass as is on FiveM for GTAV Enhanced, read afresh from the server folder: nothing
-/// is written or kept.
-pub(crate) async fn readiness(State(state): State<AppState>) -> Result<Json<ReadinessReport>, Failure> {
+/// The latest report on FiveM for GTAV Enhanced since Observer started, null before the first.
+pub(crate) async fn readiness(State(state): State<AppState>) -> Json<Option<ReadinessReport>> {
+    Json(state.tools.last_readiness())
+}
+
+/// Reads the server folder afresh for what will not pass as is on FiveM for GTAV Enhanced. Nothing
+/// is written.
+pub(crate) async fn read_readiness(State(state): State<AppState>) -> Result<Json<ReadinessReport>, Failure> {
     Ok(Json(state.tools.readiness().await?))
 }
 
