@@ -110,6 +110,7 @@ async fn a_folder_is_reported_on_whether_or_not_fxserver_can_run_from_it() {
             "resources": { "resources": 1, "categories": 0, "withoutManifest": [], "truncated": false },
             "cfgFiles": ["server.cfg"],
             "detectedCfg": "server.cfg",
+            "build": null,
         })
     );
     assert_eq!(relative.status, StatusCode::OK, "the report is the answer");
@@ -575,6 +576,7 @@ fn the_route_table_declares_the_setup_routes_owner_only() {
             (Method::POST, "/servers/default/setup/files", Gate::Owner),
             (Method::POST, "/servers/default/setup/cfg/text", Gate::Owner),
             (Method::POST, "/servers/default/setup/discover", Gate::Owner),
+            (Method::GET, "/servers/default/setup/prerequisites", Gate::Owner),
             (Method::PUT, "/servers/default/setup", Gate::ReauthenticatedOwner),
         ]
     );
