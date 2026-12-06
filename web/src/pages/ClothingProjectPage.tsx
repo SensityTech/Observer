@@ -18,6 +18,7 @@ import { allows, useMe } from '../auth/me';
 import { AssetsProject } from '../clothing/AssetImage';
 import { ChangesView, HistoryView } from '../clothing/DeployViews';
 import { FindingsView } from '../clothing/FindingsView';
+import { FormatsView } from '../clothing/FormatsView';
 import { GarmentsView } from '../clothing/GarmentsView';
 import { useShortcuts } from '../clothing/keys';
 import { gaugesOf, lookOf, positionsOf, worstFindings } from '../clothing/project';
@@ -164,7 +165,7 @@ export function ClothingProjectPage() {
                 </div>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
-                    {(['garments', 'findings', 'changes', 'history'] as const).map((part) => {
+                    {(['garments', 'findings', 'changes', 'history', 'formats'] as const).map((part) => {
                         const Icon = TAB_ICONS[part];
                         const count =
                             part === 'garments'
@@ -211,7 +212,9 @@ export function ClothingProjectPage() {
                     <Notice tone="danger">{errorMessage(t, failure)}</Notice>
                 )}
 
-                {tab === 'changes' ? (
+                {tab === 'formats' ? (
+                    <FormatsView view={view} manage={manage} />
+                ) : tab === 'changes' ? (
                     <ChangesView view={view} manage={manage} deploy={allows(me, Permission.ClothingDeploy)} />
                 ) : tab === 'history' ? (
                     <HistoryView view={view} manage={manage} />

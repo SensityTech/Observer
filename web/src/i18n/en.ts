@@ -48,6 +48,7 @@ import type { Feature } from '../api/generated/Feature';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
+import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
@@ -8542,6 +8543,34 @@ export const en = {
             wireframe: 'Wireframe',
             reset: 'Back to the first view',
             hint: 'Drag to turn · wheel to zoom',
+        },
+        formats: {
+            which: 'Output format',
+            create: 'New format',
+            newName: (index: number) => `format_${formatNumber('en', index)}`,
+            none: 'No output format: the build writes only the resource itself. Add one for your scripts.',
+            reads: 'What a format can read',
+            readsAbout:
+                'A format reads only this: no file, no network, no other template. dump_json is Vestium’s clothes_dump.json as text.',
+            name: 'Name',
+            file: 'File in the resource',
+            checkedAs: 'Checked as',
+            languages: { lua: 'Lua', json: 'JSON', text: 'Text' } satisfies Record<FormatLanguage, string>,
+            written: 'Written at each build',
+            template: 'Template',
+            preview: 'Preview',
+            from: (revision: number) => `from version ${formatNumber('en', revision)}`,
+            valid: (language: string) => `Valid ${language}`,
+            invalid: (language: string, line: number) =>
+                line > 0
+                    ? `Not valid ${language}, line ${formatNumber('en', line)}`
+                    : `Not valid ${language}`,
+            problem: (line: number, message: string) =>
+                line > 0 ? `Line ${formatNumber('en', line)}: ${message}` : message,
+            save: 'Save',
+            revert: 'Undo my edits',
+            remove: 'Remove the format',
+            about: 'Saving makes a version, built like any change: until the format is valid, builds keep its last valid render.',
         },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {
