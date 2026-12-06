@@ -88,6 +88,7 @@ fn staff() -> Caller {
         is_owner: false,
         permissions: Permissions::PLAYERS_KICK | Permissions::SETTINGS_MANAGE,
         must_change_password: false,
+        discord: false,
         reauthenticated_at: None,
         client: Client {
             ip: IpAddr::from([127, 0, 0, 1]),

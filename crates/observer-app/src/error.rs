@@ -15,6 +15,8 @@ pub enum Error {
     Random(getrandom::Error),
     #[error(transparent)]
     Io(#[from] std::io::Error),
+    #[error("the HTTP client could not start: {0}")]
+    Client(String),
 }
 
 impl From<ErrorCode> for Error {

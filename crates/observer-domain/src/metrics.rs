@@ -1099,7 +1099,7 @@ pub struct StartSummary {
 /// `GET /api/metrics/starts`: the latest sixty starts, newest first.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
-pub struct StartList {
+pub struct StartHistory {
     pub starts: Vec<StartSummary>,
 }
 

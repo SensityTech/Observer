@@ -9,10 +9,14 @@ use std::io;
 use std::path::{Component, Path, PathBuf};
 
 use observer_domain::convars::CfgConvars;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::launch::{self, LaunchSettings, Platform};
-use observer_domain::server_data::{CfgFileProblem, CfgReport, FolderProblem, FolderReport, ResourceSummary};
+use observer_domain::server_data::{
+    CfgFileProblem, CfgReport, EditionClue, FolderProblem, FolderReport, Game, ResourceSummary,
+};
 
 use crate::cfg::{self, Context, ReadError};
+use crate::layout::{Flavour, Layout};
 
 const MAX_CATEGORIES: u32 = 250;
 /// Entries the walk reads, files included: telling a folder from a file costs a look at each.
@@ -22,6 +26,7 @@ const MAX_UNMANIFESTED: usize = 20;
 /// Folders FXServer's walk passes over, as txAdmin's does.
 pub(crate) const SKIPPED: [&str; 6] = ["cache", "db", "node_modules", ".git", ".idea", ".vscode"];
 const MANIFESTS: [&str; 2] = ["fxmanifest.lua", "__resource.lua"];
+const ENHANCED_STREAM: &str = "stream_enhanced";
 /// Entries read from one folder when looking around a refused folder or for cfg files.
 const MAX_ENTRIES: usize = 200;
 const MAX_CFG_FILES: usize = 50;
@@ -42,6 +47,8 @@ pub struct Resources {
     categories: HashSet<String>,
     /// Resources with their manifest.
     manifested: u32,
+    /// Resources with their manifest and a `stream_enhanced` folder.
+    stream_enhanced: u32,
     /// The categories each resource with a manifest lies under, outermost first: FXServer starts
     /// those and no other folder. Of two folders of one name, the first found.
     under: HashMap<String, Vec<String>>,
@@ -125,6 +132,9 @@ pub fn walk(data: &Path) -> Resources {
             let manifest = MANIFESTS.iter().any(|manifest| path.join(manifest).is_file());
             if manifest {
                 resources.manifested += 1;
+                if path.join(ENHANCED_STREAM).is_dir() {
+                    resources.stream_enhanced += 1;
+                }
                 resources
                     .under
                     .entry(lower.clone())
@@ -150,6 +160,7 @@ pub fn check_folder(path: &str, observer: &Path) -> FolderReport {
         resources: None,
         cfg_files: Vec::new(),
         detected_cfg: None,
+        build: None,
     };
     if report.path_problem.is_some() {
         report.problem = Some(FolderProblem::InvalidPath);
@@ -163,6 +174,7 @@ pub fn check_folder(path: &str, observer: &Path) -> FolderReport {
             report.resources = Some(resources.summary);
             report.cfg_files = cfg_files;
             report.detected_cfg = detected;
+            report.build = build_inside(folder);
         }
         Err(problem) => {
             report.problem = Some(problem);
@@ -170,6 +182,37 @@ pub fn check_folder(path: &str, observer: &Path) -> FolderReport {
         }
     }
     report
+}
+
+/// The program of a build that lies in `folder` itself: its executable and its system resources,
+/// as Cfx.re's archive holds them.
+pub fn build_inside(folder: &Path) -> Option<ServerProgram> {
+    [ServerProgram::CfxServer, ServerProgram::FxServer]
+        .into_iter()
+        .find(|&program| {
+            Layout::of(folder, Flavour::HOST, program)
+                .is_some_and(|layout| layout.executable().is_file() && layout.system_resources().is_dir())
+        })
+}
+
+/// The edition a server folder runs, by the strongest clue its files give: a cfx-server
+/// executable, then the cfg's game, then an FXServer executable, then a resource that streams
+/// for FiveM Enhanced. `game` is what the cfg sets, `None` for GTA V.
+pub fn edition_of(folder: &Path, game: Option<Game>, resources: &Resources) -> (Edition, EditionClue) {
+    let lies_here = |program| {
+        Layout::of(folder, Flavour::HOST, program).is_some_and(|layout| layout.executable().is_file())
+    };
+    if lies_here(ServerProgram::CfxServer) {
+        (Edition::FivemEnhanced, EditionClue::CfxServer)
+    } else if game == Some(Game::Rdr3) {
+        (Edition::Redm, EditionClue::Gamename)
+    } else if lies_here(ServerProgram::FxServer) {
+        (Edition::FivemLegacy, EditionClue::FxServer)
+    } else if resources.stream_enhanced > 0 {
+        (Edition::FivemEnhanced, EditionClue::StreamEnhanced)
+    } else {
+        (Edition::FivemLegacy, EditionClue::Nothing)
+    }
 }
 
 /// Checks the cfg of a server folder, after the folder itself, and every file it runs.
@@ -713,6 +756,69 @@ mod tests {
             ["server.cfg", "extra.cfg", "server.txt", "configs/permissions.cfg"]
         );
         assert_eq!(report.detected_cfg.as_deref(), Some("server.cfg"));
+    }
+
+    #[test]
+    fn a_folders_edition_follows_its_strongest_clue() {
+        let plain = data(&["chat"]);
+        let streams = data(&["cars/stream_enhanced", "chat"]);
+        fs::remove_file(
+            streams
+                .path()
+                .join("resources/cars/stream_enhanced/fxmanifest.lua"),
+        )
+        .unwrap();
+        fs::write(streams.path().join("resources/cars/fxmanifest.lua"), "").unwrap();
+        let edition = |dir: &TempDir, game| edition_of(dir.path(), game, &walk(dir.path()));
+
+        assert_eq!(
+            edition(&plain, None),
+            (Edition::FivemLegacy, EditionClue::Nothing)
+        );
+        assert_eq!(
+            edition(&plain, Some(Game::Rdr3)),
+            (Edition::Redm, EditionClue::Gamename)
+        );
+        assert_eq!(
+            edition(&streams, None),
+            (Edition::FivemEnhanced, EditionClue::StreamEnhanced)
+        );
+        assert_eq!(build_inside(plain.path()), None);
+        let report = check_folder(&text(plain.path()), &plain.path().join("observer-data"));
+        assert_eq!(report.build, None);
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_build_unpacked_in_the_server_folder_tells_its_program_and_edition() {
+        let enhanced = data(&["chat"]);
+        fs::write(enhanced.path().join("cfx-server.exe"), b"MZ").unwrap();
+        let legacy = data(&["chat"]);
+        fs::write(legacy.path().join("FXServer.exe"), b"MZ").unwrap();
+        let edition = |dir: &TempDir, game| edition_of(dir.path(), game, &walk(dir.path()));
+
+        assert_eq!(
+            edition(&enhanced, Some(Game::Rdr3)),
+            (Edition::FivemEnhanced, EditionClue::CfxServer)
+        );
+        assert_eq!(
+            edition(&legacy, None),
+            (Edition::FivemLegacy, EditionClue::FxServer)
+        );
+        assert_eq!(
+            edition(&legacy, Some(Game::Rdr3)),
+            (Edition::Redm, EditionClue::Gamename)
+        );
+        // An executable alone is no build to import: its system resources come with it.
+        assert_eq!(build_inside(enhanced.path()), None);
+
+        fs::create_dir_all(enhanced.path().join("system_resources/chat")).unwrap();
+        fs::create_dir_all(legacy.path().join("citizen/system_resources")).unwrap();
+
+        assert_eq!(build_inside(enhanced.path()), Some(ServerProgram::CfxServer));
+        assert_eq!(build_inside(legacy.path()), Some(ServerProgram::FxServer));
+        let report = check_folder(&text(enhanced.path()), &enhanced.path().join("observer-data"));
+        assert_eq!(report.build, Some(ServerProgram::CfxServer));
     }
 
     #[test]

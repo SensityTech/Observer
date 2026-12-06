@@ -61,11 +61,32 @@ vi.mock('./settings/Category', async () => {
     };
 });
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fff',
+    mustChangePassword: false,
+    discord: false,
+};
 /** A moderator who views the dashboard and nothing else. */
-const VIEWER: Me = { id: 2, username: 'kenji', isOwner: false, permissions: '1', mustChangePassword: false };
+const VIEWER: Me = {
+    id: 2,
+    username: 'kenji',
+    isOwner: false,
+    permissions: '1',
+    mustChangePassword: false,
+    discord: false,
+};
 /** An account that holds no permission: its own settings are all it opens. */
-const NOBODY: Me = { id: 3, username: 'lin', isOwner: false, permissions: '0', mustChangePassword: false };
+const NOBODY: Me = {
+    id: 3,
+    username: 'lin',
+    isOwner: false,
+    permissions: '0',
+    mustChangePassword: false,
+    discord: false,
+};
 
 const SAVED: StoredLaunch = {
     settings: { ...DEFAULT_LAUNCH, dataPath: 'D:\\FXServer\\server-data' },

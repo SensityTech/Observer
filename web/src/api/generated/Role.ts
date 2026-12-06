@@ -14,6 +14,10 @@ permissions: Permissions,
  */
 holders: number, 
 /**
+ * The roles of the community's Discord server that give it, by id.
+ */
+discordLinks: Array<string>, 
+/**
  * Sent back with an edit, which fails with `conflict` if the role changed in between.
  */
 version: number, createdAt: string, };

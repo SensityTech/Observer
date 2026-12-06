@@ -13,7 +13,14 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { AboutPage } from './AboutPage';
 
 /** Whoever is not the owner sees no updates. */
-const VIEWER: Me = { id: 2, username: 'kenji', isOwner: false, permissions: '1', mustChangePassword: false };
+const VIEWER: Me = {
+    id: 2,
+    username: 'kenji',
+    isOwner: false,
+    permissions: '1',
+    mustChangePassword: false,
+    discord: false,
+};
 
 const release: About = {
     version: '0.1.0',

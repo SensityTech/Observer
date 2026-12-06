@@ -26,6 +26,8 @@ pub struct UserRow {
     pub discord_roles: Vec<i64>,
     /// What all its roles give, masked and closed. Read only.
     pub role_permissions: Permissions,
+    /// The Discord user an account made by a Discord sign-in belongs to. Set at creation only.
+    pub discord_id: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -37,6 +39,8 @@ pub struct NewUser<'a> {
     pub must_change_password: bool,
     pub password_expires_at: Option<Timestamp>,
     pub created_at: Timestamp,
+    /// For an account made by a Discord sign-in, which has an empty `password_hash`.
+    pub discord_id: Option<&'a str>,
 }
 
 const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_change_password, \
@@ -46,7 +50,8 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
     (SELECT group_concat(role_id) FROM (SELECT role_id FROM user_roles \
         WHERE user_id = users.id AND source = 'discord' ORDER BY role_id)), \
     (SELECT group_concat(hex(permissions)) FROM roles \
-        WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id))";
+        WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
+    discord_id";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -64,6 +69,19 @@ pub fn find(conn: &Connection, username: &str) -> Result<Option<UserRow>, StoreE
     Ok(conn.query_row(&sql, [username], read).optional()?)
 }
 
+pub fn find_by_discord(conn: &Connection, discord_id: &str) -> Result<Option<UserRow>, StoreError> {
+    let sql = format!("SELECT {COLUMNS} FROM users WHERE discord_id = ?1");
+    Ok(conn.query_row(&sql, [discord_id], read).optional()?)
+}
+
+/// Every account made by a Discord sign-in, by id.
+pub fn discord_accounts(conn: &Connection) -> Result<Vec<UserRow>, StoreError> {
+    let sql = format!("SELECT {COLUMNS} FROM users WHERE discord_id IS NOT NULL ORDER BY id");
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map([], read)?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// The owner first, then everyone else by name.
 pub fn list(conn: &Connection) -> Result<Vec<UserRow>, StoreError> {
     let sql = format!("SELECT {COLUMNS} FROM users ORDER BY is_owner DESC, username");
@@ -76,8 +94,8 @@ pub fn list(conn: &Connection) -> Result<Vec<UserRow>, StoreError> {
 pub fn insert(conn: &Connection, user: &NewUser<'_>) -> Result<Option<i64>, StoreError> {
     let inserted = conn.execute(
         "INSERT INTO users (username, password_hash, is_owner, permissions, must_change_password, \
-             password_expires_at, created_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
+             password_expires_at, created_at, discord_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
          ON CONFLICT (username) DO NOTHING",
         params![
             user.username,
@@ -87,6 +105,7 @@ pub fn insert(conn: &Connection, user: &NewUser<'_>) -> Result<Option<i64>, Stor
             user.must_change_password,
             user.password_expires_at.map(Utc),
             Utc(user.created_at),
+            user.discord_id,
         ],
     )?;
     Ok((inserted == 1).then(|| conn.last_insert_rowid()))
@@ -134,6 +153,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
         manual_roles: ids(row.get::<_, Option<String>>(11)?.as_deref()),
         discord_roles: ids(row.get::<_, Option<String>>(12)?.as_deref()),
         role_permissions: union(row.get::<_, Option<String>>(13)?.as_deref()),
+        discord_id: row.get(14)?,
     })
 }
 
@@ -173,6 +193,7 @@ mod tests {
             must_change_password: true,
             password_expires_at: Some("2026-01-13T08:00:00Z".parse().unwrap()),
             created_at: "2026-01-10T08:00:00Z".parse().unwrap(),
+            discord_id: None,
         }
     }
 

@@ -84,6 +84,7 @@ const consoleWith = async (
                         isOwner: false,
                         permissions,
                         mustChangePassword: false,
+                        discord: false,
                     }}
                 >
                     <LiveContext value={live}>

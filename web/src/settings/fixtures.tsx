@@ -22,6 +22,7 @@ export const OWNER: Me = {
     isOwner: true,
     permissions: 'fffff',
     mustChangePassword: false,
+    discord: false,
 };
 
 export const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));

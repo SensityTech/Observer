@@ -4,6 +4,7 @@
 //! on, and the cfg the owner saves from its page.
 
 use std::io;
+use std::path::Path;
 use std::time::Duration;
 
 use observer_domain::convars::CfgConvars;
@@ -13,7 +14,7 @@ use observer_domain::launch::{LaunchChange, OneSync, StoredLaunch};
 use observer_domain::server_data::{
     CfgCheck, CfgFinding, CfgReport, CfgText, CfgTextQuery, Discovery, EndpointProtocol, FileListing,
     FilesQuery, FindingKind, FolderCheck, FolderListing, FolderQuery, FolderReport, LicenceState, Place,
-    PlaceKind, Severity,
+    PlaceKind, Prerequisites, Severity, VcRuntime,
 };
 use observer_fxserver::cfg::Context;
 use observer_fxserver::folders::{self, Search};
@@ -130,6 +131,19 @@ impl Supervision {
         blocking(move || Some(server_data::cfg_convars(&stored.settings))).await
     }
 
+    /// What a first start needs from the host that Observer can check: the Visual C++ runtime the
+    /// registry records, and whether Observer can write in the folder of the saved edition's builds.
+    pub async fn prerequisites(&self) -> Result<Prerequisites, Error> {
+        let (stored, _) = read_launch(&self.inner.db).await?;
+        let root = builds_root(&self.inner.artifacts, program_of(stored.as_ref()));
+        blocking(move || Prerequisites {
+            vc_runtime: observer_platform::vc_runtime_x64()
+                .map(|(major, minor)| VcRuntime::new(major, minor)),
+            builds_writable: writable(&root),
+        })
+        .await
+    }
+
     /// Saves launch settings from the setup: the rules first, then the folder and its cfg read
     /// again, whatever the panel was told before, and only then the save, as the Server page's.
     /// An edition of another program waits for FXServer to stop: the build it runs is of the
@@ -196,6 +210,24 @@ impl Supervision {
             convars: None,
         })
     }
+}
+
+/// Whether a file can be made in `folder`, made first when missing: Observer's own folder only.
+/// The file is removed at once.
+fn writable(folder: &Path) -> bool {
+    if std::fs::create_dir_all(folder).is_err() {
+        return false;
+    }
+    let probe = folder.join(format!(".observer-write-check-{}", std::process::id()));
+    let made = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&probe)
+        .is_ok();
+    if made {
+        let _ = std::fs::remove_file(&probe);
+    }
+    made
 }
 
 pub(super) async fn blocking<T: Send + 'static>(

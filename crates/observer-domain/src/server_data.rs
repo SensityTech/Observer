@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::edition::Edition;
+use crate::edition::{Edition, ServerProgram};
 use crate::launch::{LaunchProblem, OneSync};
 
 /// `POST /api/servers/default/setup/folder`.
@@ -32,6 +32,9 @@ pub struct FolderReport {
     /// Relative to the folder with `/`, the detected one first, at most 50.
     pub cfg_files: Vec<String>,
     pub detected_cfg: Option<String>,
+    /// The program of a build that lies in the folder itself, as FiveM Enhanced's archive is often
+    /// unpacked beside the server's files.
+    pub build: Option<ServerProgram>,
 }
 
 /// Why FXServer cannot run from a folder. The checks run in this order and the first problem wins.
@@ -179,6 +182,62 @@ pub struct FoundServer {
     pub port: Option<u16>,
     /// A program other than Observer's FXServer listens on that port now.
     pub port_holder: Option<PortHolder>,
+    /// The edition the folder runs, as far as its files tell.
+    pub edition: Edition,
+    pub clue: EditionClue,
+    /// The program of a build that lies in the folder itself.
+    pub build: Option<ServerProgram>,
+}
+
+/// `GET /api/servers/default/setup/prerequisites`: what a first start needs from the host that
+/// Observer can check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Prerequisites {
+    /// Microsoft's Visual C++ 2015-2022 runtime for x64 as its installer records it; null when
+    /// none is recorded, and off Windows.
+    pub vc_runtime: Option<VcRuntime>,
+    /// Observer could write in the folder of the builds of the saved edition.
+    pub builds_writable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct VcRuntime {
+    pub major: u32,
+    pub minor: u32,
+    /// Visual C++ 2017, 14.10, or later: Cfx.re's server setup page asks for the 2017
+    /// Redistributable before a FiveM Enhanced server runs.
+    pub enough: bool,
+}
+
+impl VcRuntime {
+    pub fn new(major: u32, minor: u32) -> Self {
+        Self {
+            major,
+            minor,
+            enough: (major, minor) >= (14, 10),
+        }
+    }
+}
+
+/// What tells the edition of a server folder, the strongest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditionClue {
+    /// `cfx-server.exe` lies in the folder.
+    CfxServer,
+    /// The cfg sets `gamename rdr3`.
+    Gamename,
+    /// `FXServer.exe` lies in the folder.
+    FxServer,
+    /// A resource has a `stream_enhanced` folder, which FiveM Enhanced alone reads.
+    StreamEnhanced,
+    /// Nothing of the above: FiveM Legacy, as most servers run.
+    Nothing,
 }
 
 /// Who listens on a server's port, as the system's tables say.
@@ -615,6 +674,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn visual_cpp_2017_or_later_is_enough() {
+        assert!(VcRuntime::new(14, 52).enough);
+        assert!(VcRuntime::new(14, 10).enough);
+        assert!(!VcRuntime::new(14, 0).enough);
+        assert!(VcRuntime::new(15, 0).enough);
+        assert_eq!(
+            serde_json::to_value(Prerequisites {
+                vc_runtime: Some(VcRuntime::new(14, 52)),
+                builds_writable: true,
+            })
+            .unwrap(),
+            json!({ "vcRuntime": { "major": 14, "minor": 52, "enough": true }, "buildsWritable": true })
+        );
+    }
+
+    #[test]
     fn the_severity_of_each_kind_is_frozen() {
         let table: Vec<_> = FindingKind::ALL
             .into_iter()
@@ -703,6 +778,7 @@ mod tests {
             resources: None,
             cfg_files: Vec::new(),
             detected_cfg: None,
+            build: Some(ServerProgram::CfxServer),
         };
         let finding = CfgFinding {
             kind: FindingKind::EndpointOnPanel,
@@ -737,6 +813,7 @@ mod tests {
                 "resources": null,
                 "cfgFiles": [],
                 "detectedCfg": null,
+                "build": "cfxServer",
             })
         );
         assert_eq!(

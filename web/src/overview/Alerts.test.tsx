@@ -37,7 +37,14 @@ const card = async (alerts: Alert[], permissions = '1001') => {
     const view = render(
         <I18nProvider>
             <MeContext
-                value={{ id: 2, username: 'kenji', isOwner: false, permissions, mustChangePassword: false }}
+                value={{
+                    id: 2,
+                    username: 'kenji',
+                    isOwner: false,
+                    permissions,
+                    mustChangePassword: false,
+                    discord: false,
+                }}
             >
                 <LiveContext value={live}>
                     <AlertsProvider>

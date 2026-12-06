@@ -58,6 +58,8 @@ pub struct Caller {
     /// What the user holds, implications included: every permission for the owner.
     pub permissions: Permissions,
     pub must_change_password: bool,
+    /// The account signs in with Discord and has no password.
+    pub discord: bool,
     pub reauthenticated_at: Option<Timestamp>,
     pub client: Client,
 }
@@ -71,6 +73,7 @@ impl Caller {
             is_owner: user.is_owner,
             permissions: accounts::account(user).effective(),
             must_change_password: user.must_change_password,
+            discord: user.discord_id.is_some(),
             reauthenticated_at: session.reauthenticated_at,
             client,
         }
@@ -83,6 +86,7 @@ impl Caller {
             is_owner: self.is_owner,
             permissions: self.permissions,
             must_change_password: self.must_change_password,
+            discord: self.discord,
         }
     }
 
@@ -157,9 +161,13 @@ impl Accounts {
         self.refuse_if_locked(&username, &network, true).await?;
         self.slow_down_if_targeted(&username).await?;
 
+        // An account made by a Discord sign-in has no password: it is checked as if it did not exist.
         let user = {
             let username = username.clone();
-            self.db.read(move |conn| users::find(conn, &username)).await?
+            self.db
+                .read(move |conn| users::find(conn, &username))
+                .await?
+                .filter(|user| user.discord_id.is_none())
         };
         let verdict = self
             .passwords
@@ -479,6 +487,9 @@ impl Accounts {
         password: String,
         attempted: AuditAction,
     ) -> Result<(), Error> {
+        if caller.discord {
+            return Err(ErrorCode::DiscordAccount.into());
+        }
         let network = throttle::network(caller.client.ip);
         let attempt = self.attempts.reserve(caller.client.ip, true)?;
         // Their failures are in the audit log already, each in their name.

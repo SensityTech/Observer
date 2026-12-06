@@ -17,6 +17,7 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '80000',
     mustChangePassword: false,
+    discord: false,
 };
 
 const destination = (id: number, name: string, enabled: boolean): BackupDestination => ({

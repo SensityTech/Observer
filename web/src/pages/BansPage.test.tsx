@@ -28,6 +28,7 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    discord: false,
 });
 /** Each with what it implies, as the API sends a set. */
 const VIEWER = me('404000');
@@ -243,7 +244,7 @@ describe('BansPage', () => {
         fireEvent.click(screen.getByRole('button', { name: en.bans.banIdentifiers }));
         await settle();
         const dialog = within(screen.getByRole('dialog'));
-        const template = dialog.getByLabelText<HTMLSelectElement>(words.template);
+        const template = await dialog.findByLabelText<HTMLSelectElement>(words.template);
         const reason = dialog.getByLabelText<HTMLTextAreaElement>(words.reason);
         expect(
             within(template).getByText(words.templateOption('Cheating', en.bans.permanent)),

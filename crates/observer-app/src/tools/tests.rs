@@ -278,6 +278,7 @@ fn owner() -> Caller {
         is_owner: true,
         permissions: Permissions::NONE,
         must_change_password: false,
+        discord: false,
         reauthenticated_at: None,
         client: Client {
             ip: IpAddr::from([127, 0, 0, 1]),

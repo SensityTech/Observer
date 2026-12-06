@@ -30,6 +30,7 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    discord: false,
 });
 const VIEWER = me('1');
 const OPERATOR = me('9');

@@ -10,6 +10,7 @@ const me = (permissions: string, isOwner = false): Me => ({
     isOwner,
     permissions,
     mustChangePassword: false,
+    discord: false,
 });
 
 describe('allows', () => {

@@ -166,16 +166,17 @@ impl Accounts {
     }
 }
 
-fn existing(conn: &Connection, id: i64) -> Result<RoleRow, Error> {
+pub(crate) fn existing(conn: &Connection, id: i64) -> Result<RoleRow, Error> {
     roles::get(conn, id)?.ok_or_else(|| ErrorCode::NotFound.into())
 }
 
-fn role_view(role: &RoleRow) -> Role {
+pub(crate) fn role_view(role: &RoleRow) -> Role {
     Role {
         id: role.id,
         name: role.name.clone(),
         permissions: role.permissions,
         holders: role.holders,
+        discord_links: role.discord_links.clone(),
         version: role.version,
         created_at: role.created_at,
     }

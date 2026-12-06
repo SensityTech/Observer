@@ -14,7 +14,14 @@ import { BackupsPage } from './BackupsPage';
 const words = en.backups;
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: '3fffff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: '3fffff',
+    mustChangePassword: false,
+    discord: false,
+};
 /** BACKUPS_VIEW alone. */
 const VIEWER: Me = {
     id: 2,
@@ -22,6 +29,7 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '80000',
     mustChangePassword: false,
+    discord: false,
 };
 
 const destination = (id: number, name: string, change: Partial<BackupDestination>): BackupDestination => ({

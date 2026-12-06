@@ -3717,6 +3717,7 @@ name = "observer-app"
 version = "0.1.0"
 dependencies = [
  "argon2",
+ "axum",
  "getrandom 0.4.3",
  "hmac",
  "jiff",
@@ -3728,6 +3729,7 @@ dependencies = [
  "observer-platform",
  "observer-store",
  "observer-tools",
+ "reqwest",
  "semver",
  "serde",
  "serde_json",

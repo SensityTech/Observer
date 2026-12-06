@@ -18,6 +18,7 @@ import type { BagKind } from '../api/generated/BagKind';
 import type { CfgRefusal } from '../api/generated/CfgRefusal';
 import type { DebugWindow } from '../api/generated/DebugWindow';
 import type { Edition } from '../api/generated/Edition';
+import type { EditionClue } from '../api/generated/EditionClue';
 import type { EventWay } from '../api/generated/EventWay';
 import type { BeforeRestarts } from '../api/generated/BeforeRestarts';
 import type { BuildPlatform } from '../api/generated/BuildPlatform';
@@ -85,6 +86,7 @@ import type { ResourceState } from '../api/generated/ResourceState';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
+import type { ServerProgram } from '../api/generated/ServerProgram';
 import type { ServerState } from '../api/generated/ServerState';
 import type { Severity } from '../api/generated/Severity';
 import type { SftpAuth } from '../api/generated/SftpAuth';
@@ -92,6 +94,7 @@ import type { SnapshotState } from '../api/generated/SnapshotState';
 import type { SourceKind } from '../api/generated/SourceKind';
 import type { SpawnFailure } from '../api/generated/SpawnFailure';
 import type { StartCause } from '../api/generated/StartCause';
+import type { StartKind } from '../api/generated/StartKind';
 import type { StopSource } from '../api/generated/StopSource';
 import type { SupportLevel } from '../api/generated/SupportLevel';
 import type { TileKind } from '../api/generated/TileKind';
@@ -549,6 +552,7 @@ export const en = {
         close: 'Close the menu',
         overview: 'Overview',
         statistics: 'Statistics',
+        starts: 'Starts',
         console: 'Console',
         resources: 'Resources',
         groupPlayers: 'Players',
@@ -1705,6 +1709,10 @@ export const en = {
             buildHint: 'The build this folder holds, 4 to 7 digits: a folder does not say it reliably.',
             about: "Observer copies the folder into its data folder and never changes the original. Crash dumps and Observer's bridge are left out.",
             invalidBuild: 'Use 4 to 7 digits.',
+            cfxServerFolderHint: 'The folder of cfx-server.exe, with its system_resources beside it.',
+            cfxServerBuildHint:
+                'The build this folder holds: cfx-server writes its number in none of its files, so check the one you downloaded.',
+            cfxServerInvalidBuild: 'Use 1 to 7 digits.',
             confirm: 'Import',
             started: (build: string) => `The import of build ${build} started.`,
         },
@@ -1886,6 +1894,80 @@ export const en = {
         },
         attribution: 'Charts by',
         library: 'TradingView Lightweight Charts™',
+    },
+    starts: {
+        title: 'Starts',
+        lead: 'How long FXServer took to start, start by start, and what each resource took of it. The latest sixty starts are kept, each set beside the one before.',
+        none: 'No start is recorded yet. Observer keeps the times of each start of FXServer from the next one.',
+        tiles: {
+            last: 'Last start',
+            lastNone: 'not ready yet',
+            lastAbout: (change: string) => `${change} on the one before`,
+            lastFirst: 'the first one kept',
+            median: 'Median start',
+            medianAbout: (starts: number) => `over the last ${formatNumber('en', starts)}`,
+            slowest: 'Slowest resource',
+            slowestAbout: (resource: string) => `${resource}, in the last start`,
+            slowestNone: 'none timed',
+            failed: 'Did not start',
+            failedUnit: (resources: number) => (resources === 1 ? 'resource' : 'resources'),
+            failedAbout: 'in the last start',
+        },
+        seconds: 's',
+        chart: 'Each start, oldest to newest',
+        chartRestarted: 'Started or restarted',
+        chartRecovery: 'After a crash',
+        chartShown: 'Shown below',
+        chartLabel: (starts: number, last: string) =>
+            `${count(starts, { one: 'start', other: 'starts' })}, the last one ${last}`,
+        kinds: { requested: 'Started', restart: 'Restart', recovery: 'After a crash' } satisfies Record<
+            StartKind,
+            string
+        >,
+        list: 'Starts',
+        kept: (starts: number) => `${formatNumber('en', starts)} kept`,
+        showAll: (starts: number) => `Show all ${formatNumber('en', starts)}`,
+        show: (when: string) => `Show the start of ${when}`,
+        columns: {
+            when: 'When',
+            kind: 'How',
+            build: 'Build',
+            took: 'Took',
+            resources: 'Resources',
+            slowest: 'Slowest',
+        },
+        failedChip: (resources: number) => `${formatNumber('en', resources)} failed`,
+        didNotStartChip: (resources: number) => `${formatNumber('en', resources)} did not start`,
+        resources: (resources: number) => count(resources, { one: 'resource', other: 'resources' }),
+        today: 'Today',
+        yesterday: 'Yesterday',
+        todayInline: 'today',
+        yesterdayInline: 'yesterday',
+        heading: (when: string) => `Start of ${when}`,
+        meta: {
+            build: (build: number) => `build ${build}`,
+            started: (resources: number, failed: number) =>
+                failed === 0
+                    ? count(resources, { one: 'resource', other: 'resources' })
+                    : `${count(resources, { one: 'resource', other: 'resources' })}, ${formatNumber('en', failed)} did not start`,
+            cut: 'more resources started than are kept',
+        },
+        compare: 'Compared with',
+        before: (when: string) => `${when} (before it)`,
+        nothingBefore: 'No start before it is kept.',
+        sort: 'Sort',
+        sorts: { change: 'By change', time: 'By time', order: 'In start order' },
+        cols: { resource: 'Resource', time: 'Time', before: 'Before', change: 'Change' },
+        didNotStart: 'Did not start',
+        new: 'New',
+        failedBefore: 'Failed before',
+        same: '±0',
+        slower: (change: string) => `${change} slower`,
+        faster: (change: string) => `${change} faster`,
+        beforeAt: (time: string) => `before ${time}`,
+        gone: 'Gone since that start:',
+        footnote:
+            "A resource's time is what FXServer's console showed: from what it said before to the line that says the resource started. Resources start one after the other; one with no server script starts almost at once.",
     },
     statistics: {
         title: 'Statistics',
@@ -5519,6 +5601,22 @@ export const en = {
                 legacy: 'OneSync legacy',
             } satisfies Record<OneSync, string>,
             usedByTxAdmin: 'In a txAdmin profile',
+            clues: {
+                cfxServer: 'cfx-server.exe lies in the folder.',
+                gamename: 'The cfg sets gamename rdr3.',
+                fxServer: 'FXServer.exe lies in the folder.',
+                streamEnhanced: 'A resource has a stream_enhanced folder, which FiveM Enhanced alone reads.',
+                nothing: 'No cfx-server.exe, no stream_enhanced folder, and no gamename rdr3.',
+            } satisfies Record<EditionClue, string>,
+            holdsBuild: {
+                cfxServer: 'Holds a cfx-server build',
+                fxServer: 'Holds an FXServer build',
+            } satisfies Record<ServerProgram, string>,
+            otherEdition: (clue: string, found: string, picked: string) =>
+                `${clue} This folder runs ${found}, and the edition you picked is ${picked}.`,
+            switchTo: (edition: string) => `Switch to ${edition}`,
+            buildHere:
+                "This folder holds an FXServer build beside your resources. The build step offers to import it: Observer copies the build's own files, the ones Cfx.re's archive holds, and nothing of your resources or cfg.",
             port: (port: number) => `Port ${formatNumber('en', port, { useGrouping: false })}`,
             portInUse: (port: number, program: string | null) =>
                 `Port ${formatNumber('en', port, { useGrouping: false })} ${program === null ? 'in use' : `taken by ${program}`}`,
@@ -5720,6 +5818,30 @@ export const en = {
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
             latestBuild: 'Latest build',
+            inFolder: 'In your server folder',
+            inFolderBadge: 'Recommended here',
+            inFolderDetail: (path: string) =>
+                `An FXServer build lies in ${path}. Observer copies its own files into its builds: your resources and cfg stay where they are.`,
+            importThis: 'Import this build…',
+            before: 'Before the first start',
+            checkAgain: 'Check again',
+            vcInstalled: (version: string) => `Visual C++ Redistributable ${version} installed`,
+            vcEnough: 'The x64 runtime cfx-server needs, from Visual C++ 2017 on.',
+            vcMissing: 'Visual C++ Redistributable missing',
+            vcTooOld: (version: string) => `Visual C++ Redistributable ${version} too old`,
+            vcNeeded:
+                "cfx-server needs Microsoft's Visual C++ 2017 Redistributable for x64, or a later one: install it from Microsoft, then check again.",
+            pathsShort: 'Paths short enough',
+            pathsShortDetail:
+                "The builds folder leaves a build's deepest files under Windows' 260 characters.",
+            pathsLong: 'Paths too long',
+            pathsLongDetail: (length: string) =>
+                `The builds folder's path is ${length} characters long: a build's deepest files would pass Windows' 260. Move Observer's data folder to a shorter path.`,
+            writable: 'Builds folder writable',
+            writableDetail: 'Observer can write in the folder of the cfx-server builds.',
+            notWritable: 'Builds folder not writable',
+            notWritableDetail:
+                'Observer cannot write in the folder of the cfx-server builds: give its account that right, then check again.',
             latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
             noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
             latestInstalled: (build: string) =>
@@ -7113,6 +7235,11 @@ export const en = {
             role_created: 'Role created',
             role_changed: 'Role changed',
             role_deleted: 'Role deleted',
+            discord_settings_changed: 'Discord settings changed',
+            discord_settings_removed: 'Discord sign-in turned off',
+            discord_links_changed: 'Discord roles linked',
+            discord_login_refused: 'Discord sign-in refused',
+            discord_roles_synced: 'Discord roles read again',
             logs_settings_changed: 'Log channel settings changed',
             profiler_recorded: 'Profiler capture started',
         } satisfies Record<AuditAction, string>,
@@ -7670,6 +7797,16 @@ export const en = {
         unknown_permissions: 'This Observer does not know some of these permissions. Reload the page.',
         invalid_role_name: 'Use 1 to 32 characters, with no space at either end.',
         unknown_roles: 'Some of these roles no longer exist. Reload the page.',
+        discord_not_configured: 'Signing in with Discord is not set up.',
+        invalid_discord_settings: 'Check this field.',
+        discord_unavailable: 'Discord did not answer as expected. Try again in a moment.',
+        discord_flow_expired: 'This Discord sign-in expired or was started in another browser. Start again.',
+        discord_cancelled: 'The sign-in was cancelled on Discord.',
+        discord_no_role: 'Your Discord roles do not give access to this panel.',
+        discord_wrong_address: 'Sign in with Discord from the panel’s address.',
+        discord_account: 'This account signs in with Discord and has no password here.',
+        discord_other_account: 'That Discord account is not the one this account belongs to.',
+        invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
         launch_not_configured:
             'FXServer has no launch settings yet. The owner saves them in the server setup.',

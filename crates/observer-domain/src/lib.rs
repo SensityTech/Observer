@@ -20,6 +20,7 @@ pub mod convars;
 pub mod debug;
 pub mod delegation;
 pub mod diagnostics;
+pub mod discord;
 pub mod docs;
 pub mod drops;
 pub mod edition;

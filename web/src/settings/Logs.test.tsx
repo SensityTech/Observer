@@ -16,6 +16,7 @@ const READER: Me = {
     isOwner: false,
     permissions: Permission.SettingsView.toString(16),
     mustChangePassword: false,
+    discord: false,
 };
 
 /** The Log channels category over a server that keeps `now`, each save kept in the list returned. */

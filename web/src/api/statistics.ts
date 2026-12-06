@@ -8,6 +8,8 @@ import type { PlayerHours } from './generated/PlayerHours';
 import type { RunMemory } from './generated/RunMemory';
 import type { Series } from './generated/Series';
 import type { SessionSurvival } from './generated/SessionSurvival';
+import type { StartComparison } from './generated/StartComparison';
+import type { StartHistory } from './generated/StartHistory';
 import type { StabilityEffects } from './generated/StabilityEffects';
 import type { Timeline } from './generated/Timeline';
 import type { TimelineEvents } from './generated/TimelineEvents';
@@ -115,6 +117,25 @@ export const runsQuery = (range: DropsRange) =>
         queryKey: ['metrics', 'runs', range],
         queryFn: ({ signal }) => getJson<RunMemory>(`/metrics/runs?range=${range}`, signal),
         refetchInterval: INSIGHTS_EVERY,
+    });
+
+/** A start is written once the server is ready: the list changes a few times a day at most. */
+export const startHistoryQuery = queryOptions({
+    queryKey: ['metrics', 'starts'],
+    queryFn: ({ signal }) => getJson<StartHistory>('/metrics/starts', signal),
+    refetchInterval: 60_000,
+});
+
+/** A start set beside `against`, or beside the one before it. A kept start never changes. */
+export const startQuery = (id: number, against: number | null) =>
+    queryOptions({
+        queryKey: ['metrics', 'starts', id, against],
+        queryFn: ({ signal }) =>
+            getJson<StartComparison>(
+                against === null ? `/metrics/starts/${id}` : `/metrics/starts/${id}?against=${against}`,
+                signal,
+            ),
+        staleTime: Infinity,
     });
 
 export const sessionsQuery = (range: DropsRange) =>

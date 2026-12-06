@@ -16,6 +16,9 @@ pub struct RoleRow {
     pub created_at: Timestamp,
     /// How many accounts hold the role, whatever gave it to them.
     pub holders: i64,
+    /// The roles of the community's Discord server that give it. Read only: `discord::set_links`
+    /// writes them.
+    pub discord_links: Vec<String>,
 }
 
 /// Why an account holds a role.
@@ -37,7 +40,9 @@ impl Source {
 }
 
 const COLUMNS: &str = "id, name, permissions, version, created_at, \
-    (SELECT count(DISTINCT user_id) FROM user_roles WHERE role_id = roles.id)";
+    (SELECT count(DISTINCT user_id) FROM user_roles WHERE role_id = roles.id), \
+    (SELECT group_concat(discord_role_id) FROM (SELECT discord_role_id FROM role_discord_links \
+        WHERE role_id = roles.id ORDER BY discord_role_id))";
 
 /// Every role, by name.
 pub fn list(conn: &Connection) -> Result<Vec<RoleRow>, StoreError> {
@@ -148,6 +153,10 @@ fn read(row: &Row<'_>) -> rusqlite::Result<RoleRow> {
         version: row.get(3)?,
         created_at: row.get::<_, Utc>(4)?.0,
         holders: row.get(5)?,
+        discord_links: row
+            .get::<_, Option<String>>(6)?
+            .map(|links| links.split(',').map(str::to_owned).collect())
+            .unwrap_or_default(),
     })
 }
 
@@ -172,6 +181,7 @@ mod tests {
                 must_change_password: false,
                 password_expires_at: None,
                 created_at: at(),
+                discord_id: None,
             },
         )
         .unwrap()

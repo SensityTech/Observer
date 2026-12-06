@@ -97,6 +97,7 @@ const page = async (permissions: string, schedule: ScheduleStatus = SCHEDULE) =>
                         isOwner: false,
                         permissions,
                         mustChangePassword: false,
+                        discord: false,
                     }}
                 >
                     <LiveContext value={live}>

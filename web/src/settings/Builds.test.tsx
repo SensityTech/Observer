@@ -27,7 +27,14 @@ const page = async (permissions: string) => {
         refetch: () => {},
     });
     const view = await openSettings('/settings/builds', {
-        me: { id: 2, username: 'kenji', isOwner: false, permissions, mustChangePassword: false },
+        me: {
+            id: 2,
+            username: 'kenji',
+            isOwner: false,
+            permissions,
+            mustChangePassword: false,
+            discord: false,
+        },
         around: (content: ReactNode) => (
             <LiveContext value={live}>
                 <ArtifactsProvider>{content}</ArtifactsProvider>

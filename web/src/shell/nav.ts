@@ -18,6 +18,7 @@ import {
     Map as MapIcon,
     Package,
     Radar,
+    Rocket,
     ScrollText,
     Settings,
     SquareTerminal,
@@ -37,6 +38,7 @@ export type NavEntry = {
     to:
         | '/'
         | '/statistics'
+        | '/starts'
         | '/console'
         | '/logs'
         | '/resources'
@@ -135,6 +137,7 @@ export const navSections = (t: Messages) => ({
     ] satisfies NavEntry[],
     insights: [
         { to: '/statistics', label: t.nav.statistics, icon: ChartLine, access: Permission.DashboardView },
+        { to: '/starts', label: t.nav.starts, icon: Rocket, access: Permission.DashboardView },
         { to: '/drops', label: t.nav.drops, icon: Unplug, access: Permission.DropsView, nested: true },
         {
             to: '/entities',
