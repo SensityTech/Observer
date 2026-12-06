@@ -534,7 +534,12 @@ async fn the_starts_are_read_with_the_dashboard_permission_and_an_unknown_one_is
         .call(Method::GET, "/api/metrics/starts", Some(&diagnostics), None)
         .await;
     let unknown = server
-        .call(Method::GET, "/api/metrics/starts/7?against=6", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/metrics/starts/7?against=6",
+            Some(&viewer),
+            None,
+        )
         .await;
     let odd = server
         .call(Method::GET, "/api/metrics/starts/7?before=6", Some(&viewer), None)

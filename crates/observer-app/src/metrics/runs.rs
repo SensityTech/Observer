@@ -103,13 +103,26 @@ impl Runs {
         self
     }
 
-    /// The times of `generation`'s start, if it is still the latest.
+    /// The times of `generation`'s start, if it is still the latest, without the bridge: it is
+    /// Observer's own, and its name is drawn again at each start.
     fn times(&self, generation: u32) -> Option<Times> {
         let supervisor = self.supervisor.as_ref()?;
-        if supervisor.status().borrow().generation != generation {
-            return None;
+        let bridge = {
+            let status = supervisor.status();
+            let status = status.borrow();
+            if status.generation != generation {
+                return None;
+            }
+            status.bridge.clone()
+        };
+        let mut times = supervisor.start_times()?;
+        if let Some(bridge) = bridge {
+            times
+                .started
+                .retain(|slow| !slow.name.eq_ignore_ascii_case(&bridge));
+            times.failed.retain(|name| !name.eq_ignore_ascii_case(&bridge));
         }
-        supervisor.start_times()
+        Some(times)
     }
 
     /// Records the build of `generation` once the supervisor knows it.
