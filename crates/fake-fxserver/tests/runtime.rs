@@ -29,6 +29,7 @@ use observer_domain::diagnostics::{
     Protocol, Scope,
 };
 use observer_domain::drops::{DropCategory, DropsRange, TileKind};
+use observer_domain::edition::Edition;
 use observer_domain::entities::{
     EntitiesLive, EntitiesUnavailable, EntityDeleteRequest, EntityFilters, EntityKind, EntityOutcome,
     EntityPage, EntitySort, EntityTarget, VehicleClass,
@@ -247,6 +248,7 @@ impl Observer {
             .await
             .unwrap();
         let launch = LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: data.to_str().unwrap().to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::On,
@@ -1369,6 +1371,7 @@ async fn a_started_server_has_its_cfg_noted_and_keeps_its_port_out_of_the_setup_
     )
     .unwrap();
     let check = CfgCheck {
+        edition: Edition::FivemLegacy,
         data_path: data.to_str().unwrap().to_owned(),
         cfg_file: "server.cfg".to_owned(),
         onesync: OneSync::On,

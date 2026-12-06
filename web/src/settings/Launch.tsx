@@ -56,7 +56,7 @@ const SETTING_OF = {
     hangDetection: 'hangDetection',
     hangTimeoutSeconds: 'hangTimeout',
     stopHoldSeconds: 'stopHold',
-} satisfies Record<keyof Settings, SettingId>;
+} satisfies Record<Exclude<keyof Settings, 'edition'>, SettingId>;
 
 let lastRow = 0;
 const toRows = (settings: Settings): Row[] =>
@@ -266,7 +266,7 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
         );
 
     useSection({
-        changed: changed.map((key) => SETTING_OF[key]),
+        changed: changed.flatMap((key) => (key === 'edition' ? [] : [SETTING_OF[key]])),
         pending: save.isPending,
         unsaved: saved === null,
         save: () => {

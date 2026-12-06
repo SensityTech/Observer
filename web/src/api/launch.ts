@@ -21,6 +21,7 @@ export const saveLaunch = (change: LaunchChange) => send<StoredLaunch>('PUT', PA
 
 /** What the form starts from before anything is saved. */
 export const DEFAULT_LAUNCH: LaunchSettings = {
+    edition: 'fivemLegacy',
     dataPath: '',
     cfgFile: 'server.cfg',
     onesync: 'on',
@@ -33,6 +34,7 @@ export const DEFAULT_LAUNCH: LaunchSettings = {
 };
 
 const FIELDS = {
+    onesync: true,
     dataPath: true,
     cfgFile: true,
     extraArguments: true,
@@ -60,6 +62,7 @@ const PROBLEMS = {
     duplicate: true,
     tooMany: true,
     outOfRange: true,
+    notInEdition: true,
 } satisfies Record<LaunchProblem, true>;
 
 const isIssue = (value: unknown): value is LaunchIssue =>

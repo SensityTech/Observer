@@ -10,6 +10,7 @@ use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use observer_domain::convars::{self, CfgConvar, CfgSetCommand};
+use observer_domain::edition::Edition;
 use observer_domain::launch::{MAX_TEXT_CHARS, OneSync};
 use observer_domain::server_data::{
     CfgFacts, CfgFile, CfgFileState, CfgFinding, Endpoint, EndpointProtocol, FindingKind, FindingParams,
@@ -78,6 +79,8 @@ const TXADMIN_MARK: &str = "## [txAdmin CFG validator]";
 pub struct Context {
     /// The panel's address, whose port FXServer must leave alone.
     pub panel: Option<SocketAddr>,
+    /// The game the chain should run, and for Enhanced what cfx-server reads otherwise.
+    pub edition: Edition,
     /// What FXServer runs with: more than 32 players need OneSync.
     pub onesync: OneSync,
     /// Binds each endpoint to see whether it is free, which only says something while FXServer,
@@ -695,7 +698,7 @@ impl Scanner<'_> {
         }
         let licence = self.licence(cfg_file);
         let max_clients = self.max_clients();
-        let game = self.game();
+        let game = self.game(cfg_file);
         self.missing_more(cfg_file);
         let facts = CfgFacts {
             game,
@@ -827,20 +830,35 @@ impl Scanner<'_> {
         count
     }
 
-    fn game(&mut self) -> Option<Game> {
-        let (value, place) = self.game.take()?;
-        match value.to_ascii_lowercase().as_str() {
-            "gta5" => Some(Game::Gta5),
-            "rdr3" => Some(Game::Rdr3),
-            _ => {
-                let params = FindingParams {
-                    value: Some(value),
-                    ..FindingParams::default()
-                };
-                self.report_at(FindingKind::GameInvalid, &place, params);
-                None
+    fn game(&mut self, cfg_file: &str) -> Option<Game> {
+        let Some((value, place)) = self.game.take() else {
+            // Unset, FXServer runs GTA V; but a file that was not read may set it.
+            if self.context.edition.game() != Game::Gta5 && !self.unchecked {
+                self.report(
+                    FindingKind::GameMismatch,
+                    cfg_file,
+                    None,
+                    FindingParams::default(),
+                );
             }
+            return None;
+        };
+        let params = FindingParams {
+            value: Some(value.clone()),
+            ..FindingParams::default()
+        };
+        let game = match value.to_ascii_lowercase().as_str() {
+            "gta5" => Game::Gta5,
+            "rdr3" => Game::Rdr3,
+            _ => {
+                self.report_at(FindingKind::GameInvalid, &place, params);
+                return None;
+            }
+        };
+        if game != self.context.edition.game() {
+            self.report_at(FindingKind::GameMismatch, &place, params);
         }
+        Some(game)
     }
 
     /// The missing resources past the 20 named, counted.
@@ -1007,6 +1025,7 @@ mod tests {
     fn context() -> Context {
         Context {
             panel: None,
+            edition: Edition::FivemLegacy,
             onesync: OneSync::On,
             probe_ports: false,
             system_resources: None,
@@ -1129,6 +1148,7 @@ mod tests {
                 ),
                 "server.cfg:4",
             ),
+            FindingKind::GameMismatch => (quiet("set gamename rdr3\n"), "server.cfg:4"),
         };
         Case {
             folder,
@@ -1166,6 +1186,34 @@ mod tests {
             let finding = scan.findings.iter().find(|finding| finding.kind == kind).unwrap();
             assert_eq!(finding.severity, kind.severity(), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn the_game_the_cfg_runs_is_checked_against_the_edition() {
+        let mismatches = |edition: Edition, cfg: &str| {
+            let folder = Folder::new();
+            let scan = folder.scan_with(&format!("{QUIET}{cfg}"), &Context { edition, ..context() });
+            places(&scan, FindingKind::GameMismatch)
+        };
+
+        assert_eq!(mismatches(Edition::Redm, ""), ["server.cfg"]);
+        assert_eq!(mismatches(Edition::Redm, "set gamename gta5\n"), ["server.cfg:4"]);
+        assert_eq!(mismatches(Edition::Redm, "gamename RDR3\n"), [] as [&str; 0]);
+        assert_eq!(
+            mismatches(Edition::FivemLegacy, "set gamename rdr3\n"),
+            ["server.cfg:4"]
+        );
+        assert_eq!(
+            mismatches(Edition::FivemEnhanced, "set gamename rdr3\n"),
+            ["server.cfg:4"]
+        );
+        assert_eq!(mismatches(Edition::FivemEnhanced, ""), [] as [&str; 0]);
+        assert_eq!(
+            mismatches(Edition::FivemLegacy, "gamename gta6\n"),
+            [] as [&str; 0]
+        );
+        // `exec @…` is never read: it may set the game.
+        assert_eq!(mismatches(Edition::Redm, "exec @cfg/game.cfg\n"), [] as [&str; 0]);
     }
 
     #[test]
@@ -1238,8 +1286,12 @@ restart spawnmanager
                 _ => line.to_owned(),
             })
             .join("\n");
+            let redm = Context {
+                edition: Edition::Redm,
+                ..context()
+            };
 
-            let scan = folder.scan(&cfg);
+            let scan = folder.scan_with(&cfg, &redm);
 
             assert_eq!(
                 scan.facts,

@@ -152,6 +152,9 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { stopHoldSeconds: { before: 60, after: 120 } })).toBe(
             'Wait for resources at a stop: 60 s → 120 s',
         );
+        expect(auditDetails(en, format, { edition: { before: 'fivemLegacy', after: 'fivemEnhanced' } })).toBe(
+            'Edition: FiveM Legacy → FiveM Enhanced',
+        );
     });
 
     it('should name the resources a stop went on without, why, and after how long', () => {

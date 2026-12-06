@@ -17,6 +17,7 @@ import type { BanState } from '../api/generated/BanState';
 import type { BagKind } from '../api/generated/BagKind';
 import type { CfgRefusal } from '../api/generated/CfgRefusal';
 import type { DebugWindow } from '../api/generated/DebugWindow';
+import type { Edition } from '../api/generated/Edition';
 import type { EventWay } from '../api/generated/EventWay';
 import type { BeforeRestarts } from '../api/generated/BeforeRestarts';
 import type { BuildPlatform } from '../api/generated/BuildPlatform';
@@ -394,6 +395,10 @@ const cfgFindings = {
         `Allows ${count(params.count ?? 0, { one: 'player', other: 'players' })}: more than 32 needs OneSync on.`,
     gameInvalid: (params) => `Sets gamename to ${params.value ?? ''}, neither gta5 nor rdr3.`,
     gameTwice: (params) => `Sets gamename again, to ${params.value ?? ''}.`,
+    gameMismatch: (params) =>
+        params.value === undefined
+            ? 'Sets no gamename, so FXServer runs GTA V, not RedM.'
+            : `Sets gamename to ${params.value}, another game than this server's edition runs.`,
     resourceMissing: (params) =>
         `Starts ${params.name ?? ''}, which is no resource of the server folder or of the build.`,
     resourceMissingMore: (params) =>
@@ -5037,6 +5042,11 @@ export const en = {
             'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it on the Artifacts page to keep using it.',
         onesync: 'OneSync',
         onesyncModes: { off: 'Off', on: 'On', legacy: 'Legacy' } satisfies Record<OneSync, string>,
+        editions: {
+            fivemLegacy: 'FiveM Legacy',
+            fivemEnhanced: 'FiveM Enhanced',
+            redm: 'RedM',
+        } satisfies Record<Edition, string>,
         onesyncHint: 'Set on the command line, before your cfg runs: a cfg that sets onesync wins over it.',
         autoStart: 'Start FXServer with Observer',
         autoStartHint: 'When Observer starts, FXServer starts too.',
@@ -5085,6 +5095,7 @@ export const en = {
             duplicate: 'An argument above already sets this name.',
             tooMany: 'At most 64 extra arguments.',
             outOfRange: 'A whole number of minutes, from 1 to 60.',
+            notInEdition: 'FiveM Enhanced runs OneSync on, its only mode.',
         } satisfies Record<LaunchProblem, string>,
     },
     serverSetup: {
@@ -6713,6 +6724,7 @@ export const en = {
             branches: 'Test branches',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
+            edition: 'Edition',
             onesync: 'OneSync',
             autoStart: 'Start with Observer',
             txadminEvents: 'txAdmin events',
@@ -7416,6 +7428,8 @@ export const en = {
         resource_busy: 'FXServer has not answered the last order on this resource yet.',
         resource_changed:
             'The resource was started or stopped since: it is no longer as this order needs it.',
+        edition_in_setup_only:
+            'The edition changes only in the server setup, which reads the server folder and its cfg for it.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

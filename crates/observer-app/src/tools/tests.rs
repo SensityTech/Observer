@@ -9,6 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::AtomicBool;
 
+use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions;
 use observer_domain::server::{LaunchReadiness, ServerState, ServerStatus};
@@ -62,6 +63,7 @@ impl Lab {
         props(&folder, cfg);
         let stored = StoredLaunch {
             settings: LaunchSettings {
+                edition: Edition::FivemLegacy,
                 data_path: folder.to_string_lossy().into_owned(),
                 cfg_file: "server.cfg".to_owned(),
                 onesync: OneSync::On,
@@ -185,6 +187,7 @@ impl Lab {
             launch: ServerLaunch {
                 build: build.clone(),
                 settings: LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: folder.to_string_lossy().into_owned(),
                     cfg_file: "server.cfg".to_owned(),
                     onesync: OneSync::On,

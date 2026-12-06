@@ -2,6 +2,7 @@
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome, StopSource};
+use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions as P;
@@ -1192,6 +1193,7 @@ fn folder(name: &str) -> String {
 
 fn launch_settings() -> LaunchSettings {
     LaunchSettings {
+        edition: Edition::FivemLegacy,
         data_path: folder("server-data"),
         cfg_file: "server.cfg".to_owned(),
         onesync: OneSync::On,
@@ -1264,6 +1266,7 @@ async fn launch_settings_are_stored_once_checked_with_what_changed_in_the_audit_
         json!({
             "dataPath": true,
             "cfgFile": true,
+            "edition": { "before": null, "after": "fivemLegacy" },
             "onesync": { "before": null, "after": "on" },
             "autoStart": { "before": null, "after": false },
             "txadminEvents": { "before": null, "after": false },
