@@ -16,6 +16,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
+import { useWhen } from '../lib/useWhen';
 
 const SORTS = ['change', 'time', 'order'] as const;
 type Sort = (typeof SORTS)[number];
@@ -79,28 +80,6 @@ const useTime = () => {
         ms < 1000
             ? `${format.number(ms)} ms`
             : `${format.number(ms / 1000, { maximumFractionDigits: ms >= 10_000 ? 1 : 2, minimumFractionDigits: ms >= 10_000 ? 1 : 2 })} ${t.starts.seconds}`;
-};
-
-/** When a start was, as the day and the time. */
-const useWhen = () => {
-    const { t, format } = useI18n();
-    return (at: string) => {
-        const date = new Date(at);
-        const time = format.dateTime(date, { dateStyle: undefined, timeStyle: 'medium' });
-        const day = new Date(date);
-        day.setHours(0, 0, 0, 0);
-        const today = new Date();
-        today.setHours(0, 0, 0, 0);
-        const days = Math.round((today.getTime() - day.getTime()) / 86_400_000);
-        const named =
-            days === 0
-                ? t.starts.today
-                : days === 1
-                  ? t.starts.yesterday
-                  : format.dateTime(date, { dateStyle: 'medium', timeStyle: undefined });
-        const inline = days === 0 ? t.starts.todayInline : days === 1 ? t.starts.yesterdayInline : named;
-        return { day: named, time, both: `${named}, ${time}`, inline: `${inline}, ${time}` };
-    };
 };
 
 function Starts({ starts }: { starts: StartSummary[] }) {

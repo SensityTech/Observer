@@ -147,6 +147,7 @@ describe('AppShell', () => {
             en.nav.changes,
             en.nav.statistics,
             en.nav.starts,
+            en.nav.findings,
             en.nav.drops,
             en.nav.entities,
             en.nav.diagnostics,
