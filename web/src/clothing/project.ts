@@ -24,19 +24,21 @@ export const positionsOf = (view: ClothingProjectView) =>
         }),
     ) as Record<string, number>;
 
-/** The item an issue is about, when it is about one. */
-export const itemOf = (issue: Issue) => ('itemId' in issue ? issue.itemId : null);
+/** The items an issue is about: one, several (the same model twice), or none (a pack, the budget). */
+export const itemsOf = (issue: Issue): string[] =>
+    'itemId' in issue ? [issue.itemId] : 'itemIds' in issue ? issue.itemIds : [];
 
 /** Each garment's worst finding: an error, else a warning; notes leave no mark on the card. */
 export function worstFindings(view: ClothingProjectView) {
     const worst = new Map<string, 'error' | 'warning'>();
     for (const finding of view.findings) {
-        const id = itemOf(finding.issue);
-        if (id === null || finding.severity === 'message') {
+        if (finding.severity === 'message') {
             continue;
         }
-        if (finding.severity === 'error' || worst.get(id) === undefined) {
-            worst.set(id, finding.severity);
+        for (const id of itemsOf(finding.issue)) {
+            if (finding.severity === 'error' || worst.get(id) === undefined) {
+                worst.set(id, finding.severity);
+            }
         }
     }
     return worst;

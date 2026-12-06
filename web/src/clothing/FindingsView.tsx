@@ -12,20 +12,43 @@ import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
 import { AssetImage } from './AssetImage';
-import { countBySeverity, itemOf, lookOf, positionsOf } from './project';
+import { countBySeverity, itemsOf, lookOf, positionsOf } from './project';
 
-/** The edits that settle a finding by themselves, when one does. */
-export function fixOf(issue: Issue): Edit[] | null {
+/**
+ * The edit that settles a finding by itself, when one does: sorting the letters, or keeping two
+ * garments that share a model. Nothing that deletes or replaces a garment is a one-click fix.
+ */
+export function fixOf(issue: Issue, view: ClothingProjectView): Edit | null {
     switch (issue.code) {
         case 'texture-order-mismatch':
-            return [{ kind: 'sortTextures', itemId: issue.itemId }];
-        case 'no-textures':
-        case 'missing-asset':
-            return [{ kind: 'replaceWithDummies', ids: [issue.itemId] }];
+            return { kind: 'sortTextures', itemId: issue.itemId };
+        case 'duplicate-model':
+            return {
+                kind: 'setDuplicateExclusions',
+                assets: [...new Set([...view.project.duplicateExclusions, issue.asset])],
+            };
         default:
             return null;
     }
 }
+
+/** Every fix of these findings as one batch: one version, one step of Undo. */
+const fixesOf = (findings: readonly Finding[], view: ClothingProjectView): Edit[] => {
+    const edits = findings.flatMap((finding) => fixOf(finding.issue, view) ?? []);
+    const sorts = edits.filter((edit) => edit.kind !== 'setDuplicateExclusions');
+    const keep = findings.flatMap((finding) =>
+        finding.issue.code === 'duplicate-model' ? [finding.issue.asset] : [],
+    );
+    return keep.length === 0
+        ? sorts
+        : [
+              ...sorts,
+              {
+                  kind: 'setDuplicateExclusions',
+                  assets: [...new Set([...view.project.duplicateExclusions, ...keep])],
+              },
+          ];
+};
 
 type Group = { code: Issue['code']; severity: Severity; findings: Finding[] };
 
@@ -67,7 +90,7 @@ export function FindingsView({
         }
     }
     groups.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
-    const fixable = view.findings.flatMap((finding) => fixOf(finding.issue) ?? []);
+    const fixable = fixesOf(view.findings, view);
 
     return (
         <div className="flex flex-col gap-4">
@@ -92,7 +115,9 @@ export function FindingsView({
                 />
                 {!readOnly && fixable.length > 0 && (
                     <Button size="sm" tone="ink" icon={Wrench} onClick={() => onEdit(fixable)}>
-                        {words.fixAll(fixable.length)}
+                        {words.fixAll(
+                            view.findings.filter((finding) => fixOf(finding.issue, view) !== null).length,
+                        )}
                     </Button>
                 )}
             </div>
@@ -101,14 +126,10 @@ export function FindingsView({
             ) : (
                 <section className="card">
                     {groups.map((group) => {
-                        const fixes = group.findings.flatMap((finding) => fixOf(finding.issue) ?? []);
+                        const fixes = fixesOf(group.findings, view);
                         const about = t.clothing.issues[group.code];
                         const targets = [
-                            ...new Set(
-                                group.findings
-                                    .map((finding) => itemOf(finding.issue))
-                                    .filter((id) => id !== null),
-                            ),
+                            ...new Set(group.findings.flatMap((finding) => itemsOf(finding.issue))),
                         ];
                         return (
                             <article
@@ -166,7 +187,7 @@ export function FindingsView({
                                 </div>
                                 {!readOnly && fixes.length > 0 && (
                                     <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
-                                        {words.fix(group.code, fixes.length)}
+                                        {words.fix(group.code, group.findings.length)}
                                     </Button>
                                 )}
                             </article>

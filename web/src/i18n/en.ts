@@ -8393,7 +8393,7 @@ export const en = {
             garment: (slot: string, position: string) => `${slot} ${position}`,
             more: (value: number) => `and ${formatNumber('en', value)} more`,
             fix: (code: string, edits: number) => {
-                const what = code === 'texture-order-mismatch' ? 'Sort by file name' : 'Reserve instead';
+                const what = code === 'duplicate-model' ? 'Keep both' : 'Sort by file name';
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
