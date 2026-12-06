@@ -1709,7 +1709,7 @@ export const en = {
             invalidBuild: 'Use 4 to 7 digits.',
             cfxServerFolderHint: 'The folder of cfx-server.exe, with its system_resources beside it.',
             cfxServerBuildHint:
-                'The build this folder holds: cfx-server writes its number in none of its files, so check the one you downloaded.',
+                'The build this folder holds: cfx-server writes its number in none of its files. Its console says it, as current: b180, when Cfx.re lists a newer one.',
             cfxServerInvalidBuild: 'Use 1 to 7 digits.',
             confirm: 'Import',
             started: (build: string) => `The import of build ${build} started.`,

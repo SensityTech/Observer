@@ -31,7 +31,7 @@ use tracing::{error, info, warn};
 
 use crate::bridge::{self, BridgeAction, BridgeEvent, Report, StopReason};
 use crate::cfg;
-use crate::console::{ConsoleHub, LineAssembler, LineFlags, LineKind, on_channel, plain, sanitize};
+use crate::console::{self, ConsoleHub, LineAssembler, LineFlags, LineKind, on_channel, plain, sanitize};
 use crate::crashes::{self, Collected, DumpLimits, HangSnapshotLimits, SnapshotFailure};
 use crate::entities::{EntityReport, EntityReportKind};
 use crate::exit;
@@ -92,6 +92,9 @@ const SNAPSHOT: &str = if cfg!(windows) {
 } else {
     "a report of the threads"
 };
+
+/// cfx-server's own channel, `citizen-server-impl` cut at sixteen characters, as build 180 prints it.
+pub(crate) const CFX_SERVER_CHANNEL: &str = "citizen-server-i";
 
 const LICENCE_REJECTIONS: [&str; 3] = [
     "Could not authenticate server license key",
@@ -1133,7 +1136,12 @@ impl Signal {
                 }
             }
             LineKind::Stdout => {
-                let message = on_channel(text, "svadhesive")?;
+                // cfx-server says it on its own channel, at its error level.
+                let message = on_channel(text, "svadhesive").or_else(|| {
+                    (console::level(text) == Some("error"))
+                        .then(|| on_channel(text, CFX_SERVER_CHANNEL))
+                        .flatten()
+                })?;
                 let message = message.strip_prefix("Error: ").unwrap_or(message);
                 is_licence_rejection(message).then(|| Self::LicenceRejected(text.trim().to_owned()))
             }
@@ -3190,7 +3198,7 @@ async fn read_console(
     progress: Arc<Progress>,
 ) {
     let mut lines = LineAssembler::default();
-    let publish = |assembled: crate::console::Assembled| {
+    let publish = |assembled: console::Assembled| {
         let flags = LineFlags {
             truncated: assembled.truncated,
             no_eol: assembled.no_eol,
@@ -3435,6 +3443,10 @@ mod tests {
     fn licence_rejections_are_recognised_on_either_stream() {
         let lines = [
             (
+                LineKind::Stdout,
+                "[18:50:09] [error] [citizen-server-i] A valid license check is required to run this server. No sv_licenseKey specified.",
+            ),
+            (
                 LineKind::Stderr,
                 "Fatal Error: This server does not have a license key specified. Please set the sv_licenseKey console variable to a key from https://portal.cfx.re/servers/registration-keys.",
             ),
@@ -3463,6 +3475,14 @@ mod tests {
     #[test]
     fn licence_texts_quoted_by_a_resource_or_an_operator_are_not_rejections() {
         let lines = [
+            (
+                LineKind::Stdout,
+                "[18:50:09] [ info] [citizen-server-i] A valid license check is required to run this server.",
+            ),
+            (
+                LineKind::Stdout,
+                "[18:50:09] [ info] [            chat] [18:50:09] [error] [citizen-server-i] A valid license check is required to run this server.",
+            ),
             (
                 LineKind::Stdout,
                 "[           script:chat] Bob: lol A valid license check is required to run this server",

@@ -692,7 +692,7 @@ describe('ServerSetupPage', () => {
         fireEvent.click(within(here).getByRole('button', { name: words.build.importThis }));
         await settle();
         expect((getByLabelText(en.artifacts.import.folder) as HTMLInputElement).value).toBe(DATA_PATH);
-        expect((getByLabelText(en.artifacts.import.build) as HTMLInputElement).value).toBe('182');
+        expect((getByLabelText(en.artifacts.import.build) as HTMLInputElement).value).toBe('');
         getByText(en.artifacts.import.cfxServerBuildHint);
         fireEvent.click(getByRole('button', { name: en.artifacts.cancel }));
         await settle();
