@@ -10,7 +10,9 @@ describe('cfxServerWords', () => {
         expect(words.nav.artifacts).toBe('cfx-server builds');
         expect(words.server.autoStart).toBe('Start cfx-server with Observer');
         expect(words.audit.launchFailures.notABuild).toBe('Not a cfx-server build');
-        expect(words.overview.start.nowScripts('chat')).toBe('cfx-server is loading the server scripts of chat.');
+        expect(words.overview.start.nowScripts('chat')).toBe(
+            'cfx-server is loading the server scripts of chat.',
+        );
         const kept = { ...words, serverSetup: { ...words.serverSetup, edition: null } };
         expect(JSON.stringify(kept)).not.toContain('FXServer');
     });
