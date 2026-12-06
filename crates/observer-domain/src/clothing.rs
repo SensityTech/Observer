@@ -1242,7 +1242,7 @@ pub struct ClothingProjectSummary {
     pub bytes: u64,
     pub findings: FindingCounts,
     pub packs: Vec<PackSummary>,
-    /// Up to eight garments to draw on the project's card.
+    /// The first texture's digest of up to eight garments, for `assets/{digest}/thumb.png`.
     pub thumbnails: Vec<String>,
 }
 
@@ -1443,7 +1443,7 @@ pub struct ImportAnalysis {
     pub textures: u32,
     /// Files that are neither models nor textures, left out.
     pub others: u32,
-    /// Models the project already holds, by content.
+    /// Models the project already holds, or the upload carries twice, by content: left out.
     pub duplicates: u32,
     pub placed: Vec<Placement>,
     /// Garments no pack has room for.

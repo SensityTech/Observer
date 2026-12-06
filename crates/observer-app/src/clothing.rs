@@ -1048,7 +1048,11 @@ fn summary(
         bytes,
         findings: finding_counts(&findings(store, project)),
         packs,
-        thumbnails: garments.iter().take(8).map(|item| item.id.clone()).collect(),
+        thumbnails: garments
+            .iter()
+            .filter_map(|item| item.textures.iter().find_map(|texture| texture.asset.clone()))
+            .take(8)
+            .collect(),
     }
 }
 

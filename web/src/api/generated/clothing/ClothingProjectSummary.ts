@@ -10,6 +10,6 @@ export type ClothingProjectSummary = { id: string, resource: string, category: s
  */
 bytes: number, findings: FindingCounts, packs: Array<PackSummary>, 
 /**
- * Up to eight garments to draw on the project's card.
+ * The first texture's digest of up to eight garments, for `assets/{digest}/thumb.png`.
  */
 thumbnails: Array<string>, };
