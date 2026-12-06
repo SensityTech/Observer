@@ -37,10 +37,10 @@ local bridge = GetConvar('observer_bridge', '') -- empty when Observer did not s
 
 ## Version
 
-This is contract version **8**.
+This is contract version **9**.
 
 ```lua
-local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 8
+local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 9
 ```
 
 Within a version, fields and `reason` values are only ever added. Ignore fields you do not know, and
@@ -49,6 +49,10 @@ a `cause` you do not know as a refusal you have no details for. A field renamed 
 change of meaning, is a new version. So is a new export of the
 bridge, so that a resource can check for it before calling it.
 
+Version 9 changed whom a kick, the drop of a banned player and a direct message reach: the player
+under the server id the staff saw, while they still hold the licence the staff saw. FiveM for GTAV
+Enhanced gives a server id to the next player as soon as one leaves. `observer:directMessage`
+carries that licence in `license`.
 Version 8 added the log channels: `log`. A resource that never calls it sees nothing new.
 Version 7 added holding a stop: `holdShutdown` and `releaseShutdown`, and `maxDelayMs` in
 `observer:shuttingDown`. A resource that never calls them sees a stop as it was before.
@@ -330,7 +334,8 @@ identifiers and their hardware tokens, for a time or for good. The bridge enforc
   the reason, when the ban ends and its code.
 - Without an answer within 5 seconds, the player gets in. Observer checks every player again once
   they joined, and drops a banned one with the same message.
-- When the staff bans a connected player, the bridge drops them at once with that message.
+- When the staff bans a connected player, the bridge drops them at once with that message, unless
+  they left and another player holds their server id by then.
 
 The bridge raises one event for each, for your logs or your staff's channel. Players have already
 been refused, or are about to be dropped: nothing a resource does changes it.
@@ -370,6 +375,10 @@ bridge drops them with the kick message the owner wrote in the panel, which can 
 who kicked. A kick keeps no one out: the player can connect again at once. A kick of everyone drops
 the players `GetPlayers()` lists: one who is still connecting is not among them.
 
+The bridge kicks only the player the staff saw: one who left, and whose server id another player
+holds since, is not kicked, and no event is raised for them. FiveM for GTAV Enhanced gives a server
+id to the next player as soon as one leaves.
+
 The bridge raises `observer:playerKicked` once for each player of a kick, then drops them. Every
 player of the kick is still connected while the handlers run: read what you need of a player, their
 name, their identifiers, your own data, before your handler returns. Nothing a resource does stops
@@ -403,6 +412,7 @@ its players. Without a resource that handles the event, nobody reads the text.
 | Field | Type | Meaning |
 |---|---|---|
 | `player` | integer | The server id of the player the message is for. They were connected when the staff sent it and may have left since. |
+| `license` | string, or nil | The licence the staff saw under `player`. The bridge raises the event only while the player under `player` holds it. |
 | `message` | string | The text, up to 400 characters, on one line or several. |
 | `by` | string | Who wrote it. |
 
@@ -505,7 +515,7 @@ written for txAdmin's events shows them, the events alone show nothing.
 
 txAdmin has no way to hold a stop: a resource written for it gets `delay`, and saves within it.
 
-## Not in version 8
+## Not in version 9
 
 Exports to read the next restart, the server's state or whether maintenance is on come later.
 

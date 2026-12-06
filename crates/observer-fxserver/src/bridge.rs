@@ -32,7 +32,7 @@ pub(crate) const REPORT_TYPE: &str = "observer";
 
 /// The version of the server events the bridge raises; it must match `CONTRACT_VERSION` in
 /// `server.lua`.
-pub const CONTRACT_VERSION: u32 = 8;
+pub const CONTRACT_VERSION: u32 = 9;
 
 /// The most resources that can hold a stop at once; it must match `HOLDS_MAX` in `server.lua`.
 pub const MAX_HOLDERS: usize = 64;
@@ -183,9 +183,12 @@ pub enum BridgeEvent {
     },
     /// The staff's announcement to the whole server, which the server's resources show.
     Announcement { message: String, by: String },
-    /// The staff's message to one connected player, which the server's resources show.
+    /// The staff's message to one connected player, which the server's resources show. The bridge
+    /// raises it only while the player under `player` holds `license`.
     DirectMessage {
         player: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        license: Option<String>,
         message: String,
         by: String,
     },
@@ -363,9 +366,13 @@ pub enum BridgeAction {
         #[serde(skip_serializing_if = "Option::is_none")]
         refusal: Option<Refusal>,
     },
-    /// Drops a connected player with the owner's message, after `observer:playerBanned`.
+    /// Drops a connected player with the owner's message, after `observer:playerBanned`, while
+    /// the player under `player` holds `license`: FiveM for GTAV Enhanced gives a server id to the
+    /// next player as soon as one leaves.
     Drop {
         player: u32,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        license: Option<String>,
         message: String,
         event: BanEvent,
     },
@@ -384,10 +391,13 @@ pub enum BridgeAction {
         targets: Vec<u32>,
     },
     /// Drops `players`, or everyone connected with `all`, with the message they read, after
-    /// `observer:playerKicked` for each.
+    /// `observer:playerKicked` for each. `licenses` holds each player's licence, or an empty one
+    /// when Observer does not know it: the bridge kicks a player only while they hold it.
     Kick {
         #[serde(skip_serializing_if = "Vec::is_empty")]
         players: Vec<u32>,
+        #[serde(skip_serializing_if = "Vec::is_empty")]
+        licenses: Vec<String>,
         #[serde(skip_serializing_if = "std::ops::Not::not")]
         all: bool,
         message: String,
@@ -612,6 +622,7 @@ impl BridgeAction {
     pub fn kick_all(message: String, event: KickEvent) -> Self {
         Self::Kick {
             players: Vec::new(),
+            licenses: Vec::new(),
             all: true,
             message,
             event,
@@ -619,12 +630,15 @@ impl BridgeAction {
         .fitted()
     }
 
-    /// The kicks that drop `players`, each within the console's line: one action while the list
-    /// fits beside the message, several past that. None for an empty list.
-    pub fn kicks(players: &[u32], message: String, event: KickEvent) -> Vec<Self> {
-        // Fitted around the longest id, so that every list of one fits.
+    /// The kicks that drop `players`, each with their licence when Observer knows it, within the
+    /// console's line: one action while the list fits beside the message, several past that. None
+    /// for an empty list.
+    pub fn kicks(players: &[(u32, Option<String>)], message: String, event: KickEvent) -> Vec<Self> {
+        // Fitted around the longest id and licence, so that every list of one fits.
+        let longest = "license:".to_owned() + &"f".repeat(40);
         let fitted = Self::Kick {
             players: vec![u32::MAX],
+            licenses: vec![longest.clone()],
             all: false,
             message,
             event,
@@ -633,30 +647,42 @@ impl BridgeAction {
         let Self::Kick { message, event, .. } = &fitted else {
             return Vec::new();
         };
-        // What the ids and the commas between them may take of the line.
-        let room = (MAX_BRIDGE_JSON + u32::MAX.to_string().len()).saturating_sub(fitted.encode().len() / 2);
-        let mut lists = Vec::new();
+        // What the ids, the licences, their quotes and the commas between them may take of the line.
+        let one = u32::MAX.to_string().len() + longest.len() + 2;
+        let room = (MAX_BRIDGE_JSON + one).saturating_sub(fitted.encode().len() / 2);
+        let mut lists: Vec<Vec<(u32, String)>> = Vec::new();
         let mut listed = Vec::new();
         let mut used = 0;
-        for &player in players {
-            let digits = player.to_string().len();
-            if !listed.is_empty() && used + 1 + digits > room {
+        for (player, license) in players {
+            let license = license.clone().unwrap_or_default();
+            let size = player.to_string().len() + license.len() + 2;
+            if !listed.is_empty() && used + 2 + size > room {
                 lists.push(std::mem::take(&mut listed));
                 used = 0;
             }
-            used += digits + usize::from(!listed.is_empty());
-            listed.push(player);
+            used += size + 2 * usize::from(!listed.is_empty());
+            listed.push((*player, license));
         }
         if !listed.is_empty() {
             lists.push(listed);
         }
         lists
             .into_iter()
-            .map(|players| Self::Kick {
-                players,
-                all: false,
-                message: message.clone(),
-                event: event.clone(),
+            .map(|list| {
+                let (players, licenses): (Vec<u32>, Vec<String>) = list.into_iter().unzip();
+                // A list of empty licences says nothing more than the ids.
+                let licenses = if licenses.iter().all(String::is_empty) {
+                    Vec::new()
+                } else {
+                    licenses
+                };
+                Self::Kick {
+                    players,
+                    licenses,
+                    all: false,
+                    message: message.clone(),
+                    event: event.clone(),
+                }
             })
             .collect()
     }
@@ -807,6 +833,8 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    const LICENSE: &str = "license:0123456789abcdef0123456789abcdef01234567";
     use crate::layout::Flavour;
 
     /// The contract as it ships, next to the bridge, and the example resource that follows it.
@@ -860,6 +888,7 @@ mod tests {
             },
             BridgeEvent::DirectMessage {
                 player: 0,
+                license: Some(String::new()),
                 message: String::new(),
                 by: String::new(),
             },
@@ -1240,6 +1269,7 @@ mod tests {
             },
             BridgeAction::Drop {
                 player: 3,
+                license: Some(LICENSE.to_owned()),
                 message: "Banned".to_owned(),
                 event: ban_event(Some(3)),
             },
@@ -1259,6 +1289,7 @@ mod tests {
             },
             BridgeAction::Kick {
                 players: vec![3],
+                licenses: vec![LICENSE.to_owned()],
                 all: false,
                 message: "Kicked".to_owned(),
                 event: kick_event(),
@@ -1477,7 +1508,11 @@ mod tests {
 
     #[test]
     fn a_kick_names_its_players_or_everyone_and_never_both() {
-        let kicks = BridgeAction::kicks(&[3, 12], "Kicked".to_owned(), kick_event());
+        let kicks = BridgeAction::kicks(
+            &[(3, Some(LICENSE.to_owned())), (12, None)],
+            "Kicked".to_owned(),
+            kick_event(),
+        );
         let everyone = BridgeAction::kick_all(
             "Kicked".to_owned(),
             KickEvent {
@@ -1493,6 +1528,7 @@ mod tests {
                 "action": "kick",
                 "payload": {
                     "players": [3, 12],
+                    "licenses": [LICENSE, ""],
                     "message": "Kicked",
                     "event": { "reason": "RDM", "by": "maxime", "cause": "kick" }
                 }
@@ -1514,7 +1550,9 @@ mod tests {
 
     #[test]
     fn a_long_list_of_players_is_kicked_in_as_many_actions_as_the_console_line_asks() {
-        let players: Vec<u32> = (1..=2048).map(|id| id * 2_000_000).collect();
+        let players: Vec<(u32, Option<String>)> = (1..=2048)
+            .map(|id| (id * 2_000_000, Some(format!("license:{id:040x}"))))
+            .collect();
         let event = KickEvent {
             reason: "é".repeat(1500),
             ..kick_event()
@@ -1523,11 +1561,12 @@ mod tests {
         let kicks = BridgeAction::kicks(&players, "\"".repeat(900), event);
 
         assert!(kicks.len() > 1);
-        let mut listed: Vec<u32> = Vec::new();
+        let mut listed: Vec<(u32, Option<String>)> = Vec::new();
         for kick in &kicks {
             assert!(crate::stdin::allowed(&format!("observer_cmd {}", kick.encode())));
             let BridgeAction::Kick {
                 players,
+                licenses,
                 all,
                 message,
                 event,
@@ -1536,12 +1575,13 @@ mod tests {
                 panic!("not a kick");
             };
             assert!(!all && !players.is_empty());
+            assert_eq!(licenses.len(), players.len());
             assert_ne!(message, "");
             assert_ne!(event.reason, "");
-            listed.extend(players.iter().copied());
+            listed.extend(players.iter().copied().zip(licenses.iter().cloned().map(Some)));
         }
         assert_eq!(listed, players);
-        let one_line = BridgeAction::kicks(&players[..40], "Kicked".to_owned(), kick_event());
+        let one_line = BridgeAction::kicks(&players[..20], "Kicked".to_owned(), kick_event());
         assert_eq!(one_line.len(), 1);
     }
 
@@ -1557,6 +1597,7 @@ mod tests {
             },
             BridgeEvent::DirectMessage {
                 player: u32::MAX,
+                license: Some(LICENSE.to_owned()),
                 message: longest.clone(),
                 by: by.clone(),
             },
@@ -1767,6 +1808,7 @@ mod tests {
         event.reason = "r".repeat(3000);
         let long = BridgeAction::Drop {
             player: 3,
+            license: None,
             message: "é".repeat(2000),
             event,
         };

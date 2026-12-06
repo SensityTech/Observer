@@ -500,6 +500,7 @@ mod tests {
             },
             BridgeEvent::DirectMessage {
                 player: 7,
+                license: None,
                 message: text.to_owned(),
                 by: text.to_owned(),
             },
@@ -514,6 +515,7 @@ mod tests {
     fn kick_carrying(text: &str) -> BridgeAction {
         BridgeAction::Kick {
             players: vec![7],
+            licenses: Vec::new(),
             all: false,
             message: text.to_owned(),
             event: KickEvent {

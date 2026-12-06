@@ -48,8 +48,9 @@ struct Inner {
 pub(crate) enum KickTargets {
     /// Everyone connected when the server runs the kick.
     Everyone,
-    /// The players of these server ids who are still connected.
-    Players(Vec<u32>),
+    /// The players of these server ids who are still connected, and still hold the licence, when
+    /// known: FiveM for GTAV Enhanced gives a server id to the next player as soon as one leaves.
+    Players(Vec<(u32, Option<String>)>),
 }
 
 /// A kick as the bridge carries it out.
@@ -86,8 +87,11 @@ impl Moderation {
             "reason": kick.reason,
         }));
         self.audit(of_player(record, &player)).await?;
-        self.kick_players(KickTargets::Players(vec![player.net_id]), kick)
-            .await
+        self.kick_players(
+            KickTargets::Players(vec![(player.net_id, player.license.clone())]),
+            kick,
+        )
+        .await
     }
 
     /// Kicks everyone connected, with the same message.
@@ -146,6 +150,7 @@ impl Moderation {
         self.audit(of_player(record, &player)).await?;
         self.raise(BridgeEvent::DirectMessage {
             player: player.net_id,
+            license: player.license.clone(),
             message,
             by: caller.username.clone(),
         })
