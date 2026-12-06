@@ -437,6 +437,15 @@ fn demo_counts(resource: &str, second: u64) -> Option<serde_json::Value> {
     })
 }
 
+/// Whether the fake runs as `cfx-server`, the server of FiveM for GTAV Enhanced: copied under that
+/// name, as a test does for a build of it.
+pub(crate) fn cfx_server() -> bool {
+    std::env::current_exe()
+        .ok()
+        .and_then(|program| Some(program.file_stem()?.to_str()?.eq_ignore_ascii_case("cfx-server")))
+        .unwrap_or(false)
+}
+
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().map(String::as_str) == Some(HOLD_PIPES)
@@ -450,7 +459,7 @@ fn main() {
         let mut fake = Fake {
             server: Arc::new(Server {
                 convars: Mutex::new(HashMap::new()),
-                players: Mutex::default(),
+                players: Mutex::new(Players::new(cfx_server())),
                 main_ticks: AtomicU64::new(0),
                 main_observed: Mutex::default(),
                 started: Instant::now(),
@@ -1410,8 +1419,13 @@ impl Fake {
         self.traces.script(resource, &report);
     }
 
-    /// The build's own resources, where the bridge is written too.
+    /// The build's own resources, where the bridge is written too: beside `cfx-server.exe` for a
+    /// build of FiveM for GTAV Enhanced, which has no `citizen/`.
     fn system_resources(&self) -> Option<PathBuf> {
+        if cfx_server() {
+            let program = std::env::current_exe().ok()?;
+            return Some(program.parent()?.join("system_resources"));
+        }
         Some(self.citizen()?.join("system_resources"))
     }
 
@@ -1476,7 +1490,7 @@ impl Fake {
             }
             Some("drop") => {
                 let (Some(id), Some(message)) = (
-                    payload["player"].as_u64().and_then(|id| u32::try_from(id).ok()),
+                    self.named(&payload["player"], &payload["license"]),
                     payload["message"].as_str(),
                 ) else {
                     return;
@@ -1498,6 +1512,12 @@ impl Fake {
             Some("serverName") => self.server_name(payload["name"].as_str()),
             Some(_) => {}
             None => {
+                // A message for a player who left, or whose id another player holds now.
+                if command["event"].as_str() == Some("directMessage")
+                    && self.named(&payload["player"], &payload["license"]).is_none()
+                {
+                    return;
+                }
                 console::script(
                     &bridge,
                     &format!(
@@ -1513,8 +1533,25 @@ impl Fake {
         }
     }
 
+    /// The connected player Observer named by id and licence, as the bridge's `named` reads them:
+    /// while the player under that id holds the licence, or by the id alone without one.
+    fn named(&self, player: &serde_json::Value, license: &serde_json::Value) -> Option<u32> {
+        let id = player.as_u64().and_then(|id| u32::try_from(id).ok())?;
+        let players = self.server.players();
+        let held = players.get(id)?;
+        match license.as_str().filter(|license| !license.is_empty()) {
+            Some(license) => held
+                .identifiers
+                .iter()
+                .any(|identifier| identifier.eq_ignore_ascii_case(license))
+                .then_some(id),
+            None => Some(id),
+        }
+    }
+
     /// A kick of the players listed, or of everyone with `all`: `observer:playerKicked` for each
-    /// one connected, then their drops, with category 1 and the bridge as the resource.
+    /// one connected, then their drops, with category 1 and the bridge as the resource. A player
+    /// listed with a licence is kicked only while they hold it.
     fn kick(&self, bridge: &str, payload: &serde_json::Value) {
         let (Some(message), Some(event)) = (
             payload["message"].as_str().filter(|message| !message.is_empty()),
@@ -1527,11 +1564,13 @@ impl Fake {
         let kicked: Vec<u32> = if payload["all"] == json!(true) {
             connected
         } else {
+            let none = serde_json::Value::Null;
             payload["players"]
                 .as_array()
                 .into_iter()
                 .flatten()
-                .filter_map(|id| id.as_u64().and_then(|id| u32::try_from(id).ok()))
+                .enumerate()
+                .filter_map(|(index, id)| self.named(id, payload["licenses"].get(index).unwrap_or(&none)))
                 .filter(|id| connected.contains(id))
                 .collect()
         };
