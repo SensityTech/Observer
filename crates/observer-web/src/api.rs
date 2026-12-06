@@ -358,6 +358,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/debug/events",       read_debug,      debug::events),
         route(M::GET,    "/debug/bags",         read_debug,      debug::bags),
         route(M::GET,    "/debug/http",         read_debug,      debug::http),
+        route(M::GET,    "/debug/threads",      read_debug,      debug::threads),
         route(M::POST,   "/debug/http/known",   judge_hosts,     debug::know_host),
         route(M::GET,    "/servers/default/backups",                      read_backups,     backups::view),
         route(M::PUT,    "/servers/default/backups/settings",             change_backups,   backups::change_settings),
