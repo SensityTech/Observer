@@ -29,8 +29,8 @@ use observer_fxserver::hook::{self, Way};
 use observer_fxserver::launch::ServerLaunch;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::perf::Thread;
-use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::profile;
+use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::stdin::{ProfilerLine, StdinError, UserCommand};
 use observer_fxserver::supervisor::{
     Cause, ControlError, Counting, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION,
@@ -2077,7 +2077,11 @@ async fn a_recording_of_the_profiler_is_viewed_and_read_with_the_starts_token() 
     assert_eq!(read.ticks_us.len(), profile::MIN_TICKS as usize);
     assert!(lab.console_index("profiler record 20").is_some());
     assert!(lab.console_index("profiler view").is_some());
-    assert_eq!(lab.console_index("sv_profileDataToken"), None, "the token is a secret");
+    assert_eq!(
+        lab.console_index("sv_profileDataToken"),
+        None,
+        "the token is a secret"
+    );
     lab.shut_down(false).await;
 }
 

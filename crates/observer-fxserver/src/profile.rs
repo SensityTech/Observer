@@ -574,10 +574,19 @@ mod tests {
         let said = "[38;5;171m[                 cmd] [0m[0mStopped the recording";
 
         assert!(stopped(&printed(4, LineKind::Stdout, said), 4));
-        assert!(!stopped(&printed(3, LineKind::Stdout, said), 4), "an earlier start");
+        assert!(
+            !stopped(&printed(3, LineKind::Stdout, said), 4),
+            "an earlier start"
+        );
         assert!(!stopped(&printed(4, LineKind::Command, said), 4));
-        assert!(!stopped(&printed(4, LineKind::Stdout, "[  script:chat] Stopped the recording"), 4));
-        assert!(!stopped(&printed(4, LineKind::Stdout, "[ cmd] Stopping the recording"), 4));
+        assert!(!stopped(
+            &printed(4, LineKind::Stdout, "[  script:chat] Stopped the recording"),
+            4
+        ));
+        assert!(!stopped(
+            &printed(4, LineKind::Stdout, "[ cmd] Stopping the recording"),
+            4
+        ));
     }
 
     #[test]
