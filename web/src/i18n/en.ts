@@ -43,6 +43,10 @@ import type { EnvironmentFact } from '../api/generated/EnvironmentFact';
 import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
+import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
+import type { Issue } from '../api/generated/clothing/Issue';
+import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
+import type { Slot } from '../api/generated/clothing/Slot';
 import type { FeatureTask } from '../api/generated/FeatureTask';
 import type { FileChangeKind } from '../api/generated/FileChangeKind';
 import type { FileFlag } from '../api/generated/FileFlag';
@@ -7875,6 +7879,172 @@ export const en = {
     },
     permissions,
     clothing: {
+        slots: {
+            head: 'Head',
+            berd: 'Masks',
+            hair: 'Hair',
+            uppr: 'Arms',
+            lowr: 'Legs',
+            hand: 'Bags',
+            feet: 'Shoes',
+            teef: 'Necklaces',
+            accs: 'Undershirts',
+            task: 'Vests',
+            decl: 'Decals',
+            jbib: 'Tops',
+            p_head: 'Hats',
+            p_eyes: 'Glasses',
+            p_ears: 'Earrings',
+            p_mouth: 'Mouth',
+            p_lhand: 'Left hand',
+            p_rhand: 'Right hand',
+            p_lwrist: 'Watches',
+            p_rwrist: 'Bracelets',
+            p_hip: 'Hip',
+            p_lfoot: 'Left foot',
+            p_rfoot: 'Right foot',
+            p_unk1: 'Other prop 1',
+            p_unk2: 'Other prop 2',
+        } satisfies Record<Slot, string>,
+        flags: {
+            bulky: 'Bulky',
+            notInCar: 'Remove in vehicles',
+            armoured: 'Armoured',
+            lightlyArmoured: 'Lightly armoured',
+            defaultHelmet: 'Motorcycle helmet',
+            randomHelmet: 'Random helmet',
+            flightHelmet: 'Flight gear',
+            hideInFirstPerson: 'Hide in first-person view',
+            usePhysicsHat: 'Hat physics',
+            pilotHelmet: 'Pilot gear',
+        } as Record<string, string>,
+        severities: {
+            error: 'Error',
+            warning: 'Warning',
+            message: 'Note',
+        } satisfies Record<ClothingSeverity, string>,
+        issues: {
+            'invalid-resource-name': {
+                title: 'Resource name refused',
+                about: 'A resource name takes lower-case letters, digits and _ only: FiveM breaks on anything else.',
+            },
+            'duplicate-item-id': {
+                title: 'Two garments share an id',
+                about: 'The project was edited outside Observer.',
+            },
+            'missing-skin-type': {
+                title: 'No skin tone',
+                about: 'A component needs _u (universal) or _r (skin tone): the build cannot name its file.',
+            },
+            'unexpected-skin-type': { title: 'Skin tone on a prop', about: 'Props take no skin tone.' },
+            'missing-asset': { title: 'Model missing', about: 'The garment has no .ydd: import it again.' },
+            'unexpected-asset': {
+                title: 'Reserved place with a file',
+                about: 'A reserved place holds no model.',
+            },
+            'texture-missing-asset': {
+                title: 'Texture missing',
+                about: 'A texture has no .ytd: import it again.',
+            },
+            'texture-unexpected-asset': {
+                title: 'Held letter with a file',
+                about: 'A held letter holds no texture.',
+            },
+            'too-many-textures': {
+                title: 'Over 26 textures',
+                about: 'The game takes 26 textures a garment, a to z.',
+            },
+            'texture-order-mismatch': {
+                title: 'Letters out of order',
+                about: 'The file names give other letters than the list does; the build follows the list.',
+            },
+            'no-textures': { title: 'No texture', about: 'The garment shows nothing in game.' },
+            'invalid-pack-name': {
+                title: 'Pack name refused',
+                about: 'A collection name takes lower-case letters, digits and _ only.',
+            },
+            'duplicate-pack-id': {
+                title: 'Two packs share an id',
+                about: 'The project was edited outside Observer.',
+            },
+            'duplicate-pack-name': {
+                title: 'Two packs share a name',
+                about: 'Each collection needs its own name.',
+            },
+            'duplicate-replace-target': {
+                title: 'Two packs replace one collection',
+                about: 'Only one pack can take the place of a Rockstar collection.',
+            },
+            'missing-replace-target': {
+                title: 'Replacement with no target',
+                about: 'Pick the collection it replaces.',
+            },
+            'unexpected-replace-target': {
+                title: 'Addon with a target',
+                about: 'An addon pack replaces nothing.',
+            },
+            'unknown-pack': { title: 'Garment in an unknown pack', about: 'Move it to one of the packs.' },
+            'item-without-pack': {
+                title: 'Garment set aside',
+                about: 'It waits outside every pack: move it to one.',
+            },
+            'pack-slot-overflow': {
+                title: 'Over the slot limit',
+                about: 'The game loads only the first places of a slot: the last ones cannot be built.',
+            },
+            'pack-props-overflow': {
+                title: 'Too many props',
+                about: 'The pack holds more props than the game reads.',
+            },
+            'ymt-budget-exceeded': {
+                title: 'Too many YMT files',
+                about: "The server's game build leaves fewer YMT files than the packs need. Merge packs, or replace Rockstar collections.",
+            },
+            'duplicate-model': {
+                title: 'Same model twice',
+                about: 'These garments carry the very same .ydd.',
+            },
+            'asset-unreadable': {
+                title: 'File unreadable',
+                about: 'Observer could not read it as a game file.',
+            },
+            'file-too-large': {
+                title: 'File over 16 MB',
+                about: 'FiveM does not stream a file this large: the garment shows without it.',
+            },
+            'model-no-drawables': { title: 'Empty model', about: 'The .ydd holds no drawable.' },
+            'texture-not-pow2': {
+                title: 'Size not a power of two',
+                about: 'Textures must be 256, 512, 1024 or 2048 pixels wide and high.',
+            },
+            'texture-dimensions-too-big': {
+                title: 'Texture too large',
+                about: 'Above the size the game takes.',
+            },
+            'texture-ultra-hd': {
+                title: 'Very large texture',
+                about: 'It costs memory for detail nobody sees.',
+            },
+            'texture-bigger-than-needed': {
+                title: 'Larger than needed',
+                about: 'A smaller size looks the same in game.',
+            },
+            'texture-zero-mipmaps': {
+                title: 'No mipmaps',
+                about: 'Seen from afar, the garment shimmers and takes more memory.',
+            },
+            'texture-bc2': { title: 'BC2 texture', about: 'BC1, BC3 or BC7 look the same and weigh less.' },
+            'texture-uncompressed': { title: 'Uncompressed texture', about: 'It weighs several times more.' },
+            'ytd-extra-textures': {
+                title: 'Extra textures in a .ytd',
+                about: 'The game reads one texture a dictionary here.',
+            },
+            'asset-memory-high': { title: 'Heavy garment', about: 'It takes much memory in game.' },
+            'asset-memory-excessive': {
+                title: 'Very heavy garment',
+                about: 'It takes far too much memory in game.',
+            },
+        } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
         reserved: 'Reserved place',
@@ -7904,6 +8074,43 @@ export const en = {
             textures: (value: number) => `${formatNumber('en', value)} tex`,
             reservedBadge: 'reserved',
             findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
+        },
+        genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
+        panel: {
+            eyebrow: (slot: string, code: string, position: string, gender: string) =>
+                `${slot} · ${code} · ${position} · ${gender}`,
+            rename: 'Name of the garment',
+            previous: 'Previous garment · K',
+            next: 'Next garment · J',
+            close: 'Close · Esc',
+            textures: 'Textures',
+            textureCount: (value: number) => `${formatNumber('en', value)} of 26`,
+            model: 'Model',
+            skin: 'Skin tone',
+            skins: { u: 'Universal', r: 'Skin tone' },
+            firstPerson: 'First person',
+            physics: 'Physics',
+            none: 'None',
+            heels: 'Heel height',
+            hair: 'Hair under it',
+            hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
+            hairScale: 'Hair squash',
+            hairScales: { none: 'None', partly: 'Partly', fully: 'Fully' },
+            alpha: 'Drawn with transparency',
+            flags: 'Flags',
+            flagCount: (on: number) => `${formatNumber('en', on)} on`,
+            shops: 'In clothing shops',
+            shopsOn: 'Shops offer it.',
+            shopsOff: 'Shops skip it: it is listed with the reserved places.',
+            tags: 'Tags',
+            addTag: 'Add a tag',
+            removeTag: (tag: string) => `Remove the tag ${tag}`,
+            copyTo: (gender: string) => `Copy to ${gender}`,
+            move: 'Move',
+            moveTo: (pack: string) => `Move to ${pack}`,
+            reserve: 'Reserve',
+            reserveAbout: 'Replace with a reserved place: the garments after it keep their numbers.',
+            delete: 'Delete, to the trash',
         },
         textureList: {
             letter: (letter: string) => `Texture ${letter}:`,
