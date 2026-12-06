@@ -401,7 +401,7 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
                     {(ids) => (
                         <div className="flex flex-col gap-3">
                             {onesyncModes(fields.edition).length === 1 ? (
-                                <OnlyOneSync mode={fields.onesync} />
+                                <OnlyOneSync />
                             ) : (
                                 <OneSyncChoice
                                     ids={ids}
@@ -678,14 +678,14 @@ function EditionValue({ edition }: { edition: Edition }) {
     );
 }
 
-/** The one OneSync mode an edition runs, said rather than offered. */
-function OnlyOneSync({ mode }: { mode: OneSync }) {
+/** OneSync on, the one mode FiveM Enhanced runs, said rather than offered. */
+function OnlyOneSync() {
     const { t } = useI18n();
-    const words = t.settings.launch.onesync[mode];
+    const words = t.settings.launch;
     return (
         <p className="flex flex-col gap-0.5 rounded-box border border-line px-3 py-2.5">
-            <span className="text-body font-medium text-ink">{words.name}</span>
-            <span className="text-small text-ink-2">{words.about}</span>
+            <span className="text-body font-medium text-ink">{words.onesync.on.name}</span>
+            <span className="text-small text-ink-2">{words.onlyOn}</span>
         </p>
     );
 }

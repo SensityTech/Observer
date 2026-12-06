@@ -6197,6 +6197,7 @@ export const en = {
                     about: "No OneSync: at most 32 slots, and the players' games sync entities among themselves.",
                 },
             } satisfies Record<OneSync, { name: string; about: string }>,
+            onlyOn: 'Up to 2,048 slots, as many as your key allows. The server keeps the world and sends each player what is around them. FiveM Enhanced runs no other mode.',
             advanced: 'Convars',
             argumentsSet: (value: number) =>
                 value === 0 ? 'None set' : count(value, { one: 'convar', other: 'convars' }),

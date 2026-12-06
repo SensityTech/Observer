@@ -107,7 +107,7 @@ describe('Launch settings', () => {
         expect(edition?.textContent).toContain('cfx-server');
         expect(queryByRole('radio', { name: en.settings.launch.onesync.legacy.name })).toBeNull();
         expect(queryByRole('radio', { name: en.settings.launch.onesync.on.name })).toBeNull();
-        getByText(en.settings.launch.onesync.on.about);
+        getByText(en.settings.launch.onlyOn);
     });
 
     it('should show what another session stored while nothing was typed', async () => {
