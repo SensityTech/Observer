@@ -50,7 +50,7 @@ export function GarmentGrid({
         <ul
             ref={grid}
             aria-label={t.clothing.grid(label)}
-            className="grid grid-cols-[repeat(auto-fill,minmax(7.5rem,1fr))] gap-x-2.5 gap-y-3.5 max-md:grid-cols-3 max-md:gap-x-2"
+            className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2.5 gap-y-3.5 max-md:grid-cols-3 max-md:gap-x-2"
         >
             {garments.map((garment) => {
                 const selected = selection.ids.has(garment.id);

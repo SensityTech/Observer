@@ -8075,6 +8075,24 @@ export const en = {
             reservedBadge: 'reserved',
             findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
         },
+        garments: {
+            packs: 'Pack',
+            replaces: (target: string) => `Replaces ${target}`,
+            gender: 'Gender',
+            search: 'Name, number or file',
+            only: 'Show',
+            filters: { all: 'All', changed: 'Changed', findings: 'Findings', reserved: 'Reserved' },
+            view: 'View',
+            views: { grid: 'Garments', places: 'Places' },
+            showAll: (count: number) => `Show all ${formatNumber('en', count)}`,
+            empty: 'No garment in this pack for this gender yet. Import some, or drop files on the page.',
+            noMatch: (query: string) => `Nothing matches “${query}”.`,
+            reserveOne: 'Reserve a place',
+            reserveUpTo: (position: string) => `Reserve the free places up to ${position}`,
+            reserveCount: (count: number) =>
+                `Reserve ${count === 1 ? 'it' : `the ${formatNumber('en', count)}`}`,
+            clear: 'Clear',
+        },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {
             eyebrow: (slot: string, code: string, position: string, gender: string) =>
