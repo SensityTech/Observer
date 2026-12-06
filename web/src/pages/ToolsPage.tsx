@@ -6,6 +6,7 @@ import {
     FileCog,
     FileQuestion,
     Info,
+    Milestone,
     ScanSearch,
     Weight,
     type LucideIcon,
@@ -18,6 +19,8 @@ import type { ToolView } from '../api/generated/ToolView';
 import { startWarningsQuery } from '../api/server';
 import {
     applied,
+    readinessQuery,
+    readReadiness,
     saveArchetypeSettings,
     scanArchetypes,
     toolsQuery,
@@ -77,6 +80,11 @@ export function ToolsPage() {
     const cfg = useQuery(cfgQuery);
     const [filter, setFilter] = useState<Filter>('all');
     const archetypes = tools.data?.tools.find((tool) => tool.tool === 'duplicateArchetypes') ?? null;
+    const readiness = useQuery(readinessQuery);
+    const read = useMutation({
+        mutationFn: readReadiness,
+        onSuccess: (report) => client.setQueryData(readinessQuery.queryKey, report),
+    });
     const scan = useMutation({
         mutationFn: scanArchetypes,
         onSuccess: (run) => {
@@ -192,6 +200,47 @@ export function ToolsPage() {
             </Link>
         ),
     });
+    const report = readiness.data ?? null;
+    const left = report === null ? 0 : report.counts.blocking + report.counts.convert + report.counts.check;
+    list.push({
+        id: 'readiness',
+        icon: Milestone,
+        title: t.tools.readiness.title,
+        kind: words.kinds.server,
+        about: words.readiness.about,
+        standing: report === null ? 'never' : left > 0 ? 'attention' : 'clear',
+        found:
+            report === null
+                ? words.readiness.notRead
+                : left === 0
+                  ? words.readiness.none
+                  : words.readiness.found(report.counts.blocking, report.counts.convert, report.counts.check),
+        source:
+            report === null || left === 0
+                ? null
+                : words.readiness.source(
+                      report.counts.resources,
+                      format.timestamp(report.generatedAt),
+                      format.milliseconds(Number(report.elapsedMs)),
+                  ),
+        actions: (
+            <>
+                <Link to="/tools/enhanced-readiness" className={link}>
+                    {words.readiness.open}
+                    <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />
+                </Link>
+                <Button
+                    size="sm"
+                    tone="ghost"
+                    icon={ScanSearch}
+                    pending={read.isPending}
+                    onClick={() => read.mutate()}
+                >
+                    {words.readiness.readNow}
+                </Button>
+            </>
+        ),
+    });
     const missing = said?.missing ?? [];
     list.push({
         id: 'missing',
@@ -257,6 +306,7 @@ export function ToolsPage() {
                 </Notice>
             )}
             {scan.isError && <Notice tone="danger">{errorMessage(t, scan.error)}</Notice>}
+            {read.isError && <Notice tone="danger">{errorMessage(t, read.error)}</Notice>}
             <div className="grid grid-cols-1 items-start gap-3 xl:grid-cols-[minmax(0,1fr)_21rem]">
                 <section aria-label={t.tools.title} className="grid grid-cols-1 gap-3 md:grid-cols-2">
                     {shown.map((tool) => (
