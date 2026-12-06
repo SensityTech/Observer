@@ -463,6 +463,7 @@ function Editor({
                                 sounds={sounds}
                                 packs={project.packs}
                                 garments={project.items}
+                                target={project.target}
                                 positions={positions}
                                 frozen={project.options.frozen}
                                 readOnly={!manage}

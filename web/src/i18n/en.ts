@@ -8823,6 +8823,20 @@ export const en = {
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
         },
+        enhancedFiles: {
+            title: 'Gen9 files (Enhanced)',
+            none: 'None yet. FiveM for GTAV Enhanced needs this garment’s Gen9 model: its textures can be converted from the Legacy ones, its model cannot.',
+            model: 'Model',
+            noModel: 'None: the Legacy model stands in',
+            firstPerson: 'First person',
+            alternates: 'Alternates',
+            textures: 'Textures',
+            own: (letter: string) => `Texture ${letter}: its own Gen9 file`,
+            converted: (letter: string) => `Texture ${letter}: converted from the Legacy one`,
+            attach: 'Add the Gen9 files…',
+            replace: 'Replace the Gen9 files…',
+            remove: 'Take them off',
+        },
         duplicates: {
             about: 'Garments that wear the same model. A copy for the other gender, or the same model under other textures, is often on purpose: keep those, and their finding goes. Otherwise keep the first and delete the others, or reserve their places.',
             none: 'No two garments wear the same model.',
@@ -9281,8 +9295,10 @@ export const en = {
             'Someone changed this project meanwhile. It was read again: check it and try again.',
         clothing_resource_unreadable:
             'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
-        clothing_upload_refused:
-            'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
+        clothing_upload_refused: (params) =>
+            stringParam(params, 'reason') === 'notEnhanced'
+                ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
+                : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {

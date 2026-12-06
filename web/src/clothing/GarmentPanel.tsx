@@ -4,6 +4,7 @@ import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
 import { assetUrl } from '../api/clothing';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
+import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { HairSwitch } from '../api/generated/clothing/HairSwitch';
@@ -20,6 +21,7 @@ import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage, AssetsProject } from './AssetImage';
+import { EnhancedFilesSection } from './EnhancedFilesSection';
 import { GarmentPicker } from './GarmentPicker';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
@@ -44,6 +46,7 @@ export function GarmentPanel({
     packs,
     garments,
     positions,
+    target,
     frozen,
     readOnly,
     onEdit,
@@ -65,6 +68,7 @@ export function GarmentPanel({
     /** The resource's garments, where a texture can go. */
     garments: readonly Item[];
     positions: Readonly<Record<string, number>>;
+    target: ClothingTarget;
     frozen: boolean;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
@@ -448,6 +452,10 @@ export function GarmentPanel({
                         )}
                     </dl>
                 </Section>
+            )}
+
+            {!dummy && (
+                <EnhancedFilesSection item={item} target={target} readOnly={readOnly} onEdit={onEdit} />
             )}
 
             {!dummy && flags.length > 0 && (
