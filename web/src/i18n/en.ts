@@ -49,6 +49,7 @@ import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
+import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
@@ -8865,6 +8866,68 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        packTools: {
+            compact: 'Compact the packs…',
+            rebalance: 'Rebalance the props…',
+            about: 'Each previewed before anything moves, and undone with Ctrl Z.',
+            frozen: 'The numbers are frozen: unfreeze them above to compact the packs or move props.',
+            compactTitle: 'Compact the packs',
+            compactWarning:
+                'Garments may take other numbers: whatever keys on a garment’s number, saved outfits, shops or scripts, must be made again after it.',
+            options: {
+                removeDummies: {
+                    title: 'Remove the reserved places between garments',
+                    about: 'The garments after each one close up.',
+                },
+                removeTrailingDummies: {
+                    title: 'Remove the reserved places after the last garment',
+                    about: 'They only make the YMT longer.',
+                },
+                placeSetAside: {
+                    title: 'Place the garments set aside',
+                    about: 'Each goes where room is left.',
+                },
+                consolidatePacks: {
+                    title: 'Deal the garments back into the addon packs',
+                    about: 'Each pack is filled before the next.',
+                },
+                includeReplacePacks: {
+                    title: 'Sweep the replacement packs too',
+                    about: 'Their reserved places mirror Rockstar’s collection; their garments stay in them.',
+                },
+            } satisfies Record<keyof CompactionOptions, { title: string; about: string }>,
+            preview: 'What it would do',
+            nothing: 'Nothing to compact: every pack is as tight as these choices allow.',
+            removedDummies: (value: number) =>
+                `${count(value, { one: 'reserved place', other: 'reserved places' })} removed`,
+            movedGarments: (value: number) =>
+                `${count(value, { one: 'garment changes', other: 'garments change' })} pack`,
+            placedSetAside: (value: number) =>
+                `${count(value, { one: 'garment set aside', other: 'garments set aside' })} placed`,
+            stillSetAside: (value: number) =>
+                `${count(value, { one: 'garment stays', other: 'garments stay' })} set aside: no room is left`,
+            shifted: (value: number) =>
+                `${count(value, { one: 'garment takes', other: 'garments take' })} another number or pack`,
+            reclaimed: (value: number) =>
+                `${count(value, { one: 'YMT entry', other: 'YMT entries' })} the build stops writing`,
+            paddedBack: (value: number) =>
+                `${count(value, { one: 'place', other: 'places' })} Rockstar keeps, which the build writes back anyway`,
+            emptied: (packs: string[]) => `Left empty: ${list(packs)}`,
+            skippedLocked: (packs: string[]) =>
+                `Kept as they are, for the places Rockstar keeps: ${list(packs)}`,
+            consolidationSkipped:
+                'The packs are too full to deal again without passing a limit: only the reserved places and the garments set aside are handled.',
+            compactConfirm: 'Compact',
+            rebalanceTitle: 'Rebalance the props',
+            rebalanceAbout:
+                'A pack’s YMT holds 255 props of a gender at most. The highest props past that go to the packs with room.',
+            noProps: 'No YMT holds more than 255 props: nothing to move.',
+            moved: (value: number) =>
+                `${count(value, { one: 'prop goes', other: 'props go' })} to a pack with room`,
+            left: (pack: string, gender: string, value: number) =>
+                `${pack}, ${gender}: ${count(value, { one: 'prop stays', other: 'props stay' })} past 255, no pack has room`,
+            rebalanceConfirm: (value: number) => `Move ${count(value, { one: 'prop', other: 'props' })}`,
         },
         enhancedFiles: {
             title: 'Gen9 files (Enhanced)',
