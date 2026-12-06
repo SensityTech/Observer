@@ -303,6 +303,8 @@ export function GarmentsView({
                             flags={flags}
                             sounds={sounds}
                             packs={project.packs}
+                            garments={project.items}
+                            positions={positions}
                             frozen={project.options.frozen}
                             readOnly={readOnly}
                             onEdit={onEdit}

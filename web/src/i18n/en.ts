@@ -8809,6 +8809,28 @@ export const en = {
             drop: 'Drop PNG, DDS or YTD files here, or',
             browse: 'browse',
             hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
+            more: (letter: string) => `More for texture ${letter}`,
+            download: 'Download as PNG',
+            copyTo: 'Copy to a garment…',
+            moveTo: 'Move to a garment…',
+            hold: 'Hold a letter',
+            holdAbout: 'An empty texture at the end, kept for a letter to come.',
+            sort: 'Order by original letters',
+            sortAbout: 'Back to the letters the files came with.',
+            sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        picker: {
+            search: 'Name, number or file',
+            list: 'Garments to pick from',
+            none: 'No garment matches.',
+            more: (value: number) => `${formatNumber('en', value)} more: type to narrow the list.`,
+            detail: (slot: string, position: string, gender: string, textures: number) =>
+                `${slot} · ${position} · ${gender} · ${count(textures, { one: 'texture', other: 'textures' })}`,
+            copyTitle: (letter: string) => `Copy texture ${letter} to a garment`,
+            copyAbout: 'The copy goes after the last texture of the garment picked.',
+            moveTitle: (letter: string) => `Move texture ${letter} to a garment`,
+            moveAbout:
+                'It goes after the last texture of the garment picked; its letter stays held here, so the letters after it keep their place.',
         },
     },
     permissionAreas: {

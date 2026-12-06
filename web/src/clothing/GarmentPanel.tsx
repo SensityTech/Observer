@@ -1,6 +1,7 @@
 import { ChevronLeft, ChevronRight, Copy, Lock, MoveRight, Plus, Shirt, Trash2, X } from 'lucide-react';
-import { lazy, Suspense, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
 
+import { assetUrl } from '../api/clothing';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { Edit } from '../api/generated/clothing/Edit';
@@ -18,7 +19,8 @@ import { Segmented } from '../components/Segmented';
 import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { AssetImage } from './AssetImage';
+import { AssetImage, AssetsProject } from './AssetImage';
+import { GarmentPicker } from './GarmentPicker';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 
@@ -40,6 +42,8 @@ export function GarmentPanel({
     flags,
     sounds,
     packs,
+    garments,
+    positions,
     frozen,
     readOnly,
     onEdit,
@@ -58,6 +62,9 @@ export function GarmentPanel({
     flags: readonly FlagChoice[];
     sounds: readonly AudioPreset[];
     packs: readonly Pack[];
+    /** The resource's garments, where a texture can go. */
+    garments: readonly Item[];
+    positions: Readonly<Record<string, number>>;
     frozen: boolean;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
@@ -71,6 +78,22 @@ export function GarmentPanel({
     const words = t.clothing.panel;
     const ids = [item.id];
     const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
+    const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
+    const project = useContext(AssetsProject);
+    const download = (textureId: string) => {
+        const digest = item.textures.find((texture) => texture.id === textureId)?.asset ?? null;
+        const name = textures.find((texture) => texture.id === textureId)?.name ?? item.label;
+        if (project === null || digest === null) {
+            return;
+        }
+        void assetUrl(project, digest, 'texture.png', 4096).then((url) => {
+            const link = document.createElement('a');
+            link.href = url;
+            link.download = `${name}.png`;
+            link.click();
+        });
+    };
+    const givenLetter = letterOf(item.textures.findIndex((texture) => texture.id === giving?.textureId));
     const dummy = item.kind === 'dummy';
     const prop = isProp(item.slot);
     const otherGender = item.gender === 'male' ? 'female' : 'male';
@@ -247,9 +270,42 @@ export function GarmentPanel({
                             onEdit([{ kind: 'removeTexture', itemId: item.id, textureId }])
                         }
                         onFiles={onFiles}
+                        onDownload={download}
+                        onTransfer={(textureId, copy) => setGiving({ textureId, copy })}
+                        onHold={() => onEdit([{ kind: 'addDummyTexture', itemId: item.id }])}
+                        onSort={() => onEdit([{ kind: 'sortTextures', itemId: item.id }])}
+                        sortLocked={frozen}
                         readOnly={readOnly}
                     />
                 </Section>
+            )}
+            {giving !== null && (
+                <GarmentPicker
+                    title={
+                        giving.copy
+                            ? t.clothing.picker.copyTitle(givenLetter)
+                            : t.clothing.picker.moveTitle(givenLetter)
+                    }
+                    about={giving.copy ? t.clothing.picker.copyAbout : t.clothing.picker.moveAbout}
+                    garments={garments.filter(
+                        (other) =>
+                            other.id !== item.id && other.kind !== 'dummy' && other.textures.length < 26,
+                    )}
+                    positions={positions}
+                    onPick={(targetId) => {
+                        onEdit([
+                            {
+                                kind: 'transferTexture',
+                                itemId: item.id,
+                                textureId: giving.textureId,
+                                targetId,
+                                copy: giving.copy,
+                            },
+                        ]);
+                        setGiving(null);
+                    }}
+                    onClose={() => setGiving(null)}
+                />
             )}
 
             {!dummy && (

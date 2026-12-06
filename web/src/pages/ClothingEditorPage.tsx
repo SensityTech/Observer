@@ -458,6 +458,8 @@ function Editor({
                                 flags={flags}
                                 sounds={sounds}
                                 packs={project.packs}
+                                garments={project.items}
+                                positions={positions}
                                 frozen={project.options.frozen}
                                 readOnly={!manage}
                                 onEdit={onEdit}
