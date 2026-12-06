@@ -47,6 +47,7 @@ import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
+import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
@@ -8467,6 +8468,71 @@ export const en = {
             ready: 'Everything is settled.',
             again: 'Drop other files',
             import: (value: number) => `Import ${count(value, { one: 'garment', other: 'garments' })}`,
+        },
+        changes: {
+            title: {
+                new: 'Not built yet',
+                building: 'Building',
+                ready: 'Ready for the next restart',
+                heldByErrors: 'Held by errors',
+                failed: 'The build failed',
+                deployed: 'In place',
+                inError: 'In error since the restart',
+            },
+            new: 'Nothing was built yet: the first change starts a build.',
+            building: (version: number, done: number, total: number) =>
+                `Version ${formatNumber('en', version)} is being built: ${formatNumber('en', done)} of ${formatNumber('en', total)} files.`,
+            ready: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} was built at ${at}. FXServer gets it at its next start.`,
+            held: (errors: number, ready: number | null) =>
+                `${count(errors, { one: 'error stops', other: 'errors stop' })} the latest changes. ${ready === null ? 'Nothing is ready for the next start yet.' : `The next start takes version ${formatNumber('en', ready)}, built before them.`}`,
+            failed: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} could not be built at ${at}. Nothing changed in the server folder.`,
+            deployed: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} has been in place since ${at}.`,
+            inError: (version: number, since: string) =>
+                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}.`,
+            rollback: 'Put the previous version back',
+            discard: 'Discard the changes',
+            steps: [
+                'Before FXServer starts, Observer swaps the resource in the server folder for the version ready, and keeps the one it replaces.',
+                'If FXServer does not start it, or reports it in error, this page offers to put the previous version back.',
+            ],
+            changedTitle: 'Changed garments',
+            neverDeployed: 'Since the start: nothing was deployed yet',
+            since: (version: number) => `Since version ${formatNumber('en', version)}, in place`,
+            nothingChanged: 'Nothing changed since the version in place.',
+            where: (slot: string, position: string, gender: string) => `${slot} ${position} · ${gender}`,
+            deploymentsTitle: 'Deployments',
+            noDeployments: 'No deployment yet: the first comes at the next start of FXServer.',
+            outcomes: {
+                placed: 'Put in place',
+                started: 'Started',
+                failed: 'Failed',
+                rolledBack: 'Put back',
+                notStarted: 'Not started',
+            } satisfies Record<DeployOutcome, string>,
+            discardTitle: 'Discard the changes?',
+            discardAbout: (garments: number, version: number) =>
+                `${count(garments, { one: 'garment goes', other: 'garments go' })} back to how version ${formatNumber('en', version)} has them. This makes a new version: Undo takes it back.`,
+            discardConfirm: (version: number) => `Go back to version ${formatNumber('en', version)}`,
+        },
+        history: {
+            versions: 'Versions',
+            versionsAbout: 'Every change makes one, kept with its files',
+            head: 'Current',
+            inPlace: 'In place',
+            by: (who: string | null, what: string, items: number) =>
+                `${who ?? 'Observer'} · ${what} · ${count(items, { one: 'garment', other: 'garments' })}`,
+            restore: 'Restore',
+            restoreAbout:
+                'Restoring makes a new version from an old one: it waits for the next restart like any change, and Undo takes it back.',
+            trash: 'Trash',
+            trashAbout: 'The garments deleted, until someone puts them back',
+            emptyTrash: 'The trash is empty.',
+            deleted: (slot: string, at: string, who: string | null) =>
+                `${slot} · deleted ${at}${who === null ? '' : ` by ${who}`}`,
+            putBack: 'Put back',
         },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {

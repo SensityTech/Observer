@@ -16,6 +16,7 @@ import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import { AssetsProject } from '../clothing/AssetImage';
+import { ChangesView, HistoryView } from '../clothing/DeployViews';
 import { FindingsView } from '../clothing/FindingsView';
 import { GarmentsView } from '../clothing/GarmentsView';
 import { useShortcuts } from '../clothing/keys';
@@ -163,14 +164,16 @@ export function ClothingProjectPage() {
                 </div>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
-                    {(['garments', 'findings'] as const).map((part) => {
+                    {(['garments', 'findings', 'changes', 'history'] as const).map((part) => {
                         const Icon = TAB_ICONS[part];
                         const count =
                             part === 'garments'
                                 ? project.items.length
                                 : part === 'findings'
                                   ? view.findings.length
-                                  : null;
+                                  : part === 'changes'
+                                    ? view.changed.length
+                                    : null;
                         return (
                             <Link
                                 key={part}
@@ -189,7 +192,11 @@ export function ClothingProjectPage() {
                                     <span
                                         className={cn(
                                             'font-mono text-meta',
-                                            part === 'findings' ? 'text-warning' : 'text-ink-3',
+                                            part === 'findings'
+                                                ? 'text-warning'
+                                                : part === 'changes'
+                                                  ? 'text-accent-ink'
+                                                  : 'text-ink-3',
                                         )}
                                     >
                                         {t.clothing.count(count)}
@@ -204,7 +211,11 @@ export function ClothingProjectPage() {
                     <Notice tone="danger">{errorMessage(t, failure)}</Notice>
                 )}
 
-                {tab === 'findings' ? (
+                {tab === 'changes' ? (
+                    <ChangesView view={view} manage={manage} deploy={allows(me, Permission.ClothingDeploy)} />
+                ) : tab === 'history' ? (
+                    <HistoryView view={view} manage={manage} />
+                ) : tab === 'findings' ? (
                     <FindingsView
                         view={view}
                         readOnly={!manage}
