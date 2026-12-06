@@ -39,6 +39,7 @@ struct Tally {
     same_content: usize,
     stable: usize,
     failed: Vec<String>,
+    reasons: BTreeMap<String, usize>,
 }
 
 #[test]
@@ -46,11 +47,24 @@ fn every_file_of_a_real_resource_reads_back_to_what_it_held() {
     let Ok(corpus) = std::env::var("OBSERVER_CLOTHING_CORPUS") else {
         return;
     };
+    // `ydd,ymt` reads only those: the textures take half an hour.
+    let only = std::env::var("OBSERVER_CLOTHING_CORPUS_ONLY").ok();
     let mut found = Vec::new();
     files(Path::new(&corpus), &mut found);
     let mut tallies: BTreeMap<String, Tally> = BTreeMap::new();
     for path in found {
         let Some(kind) = kind_of(&path) else { continue };
+        let ext = path
+            .extension()
+            .and_then(|ext| ext.to_str())
+            .unwrap_or_default()
+            .to_ascii_lowercase();
+        if only
+            .as_deref()
+            .is_some_and(|only| !only.split(',').any(|wanted| wanted == ext))
+        {
+            continue;
+        }
         let tally = tallies.entry(format!("{kind:?}")).or_default();
         tally.files += 1;
         let bytes = std::fs::read(&path).expect("the corpus reads");
@@ -63,7 +77,16 @@ fn every_file_of_a_real_resource_reads_back_to_what_it_held() {
                     tally.failed.push(format!("{}: other content", path.display()));
                 }
             }
-            Err(error) => tally.failed.push(format!("{}: {error}", path.display())),
+            Err(error) => {
+                let reason: String = error
+                    .to_string()
+                    .split(' ')
+                    .map(|word| if word.contains("0x") { "0x…" } else { word })
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                *tally.reasons.entry(reason).or_default() += 1;
+                tally.failed.push(format!("{}: {error}", path.display()));
+            }
         }
     }
     for (kind, tally) in &tallies {
@@ -71,7 +94,16 @@ fn every_file_of_a_real_resource_reads_back_to_what_it_held() {
             "{kind}: {} files, {} identical, {} same content, {} stable",
             tally.files, tally.identical, tally.same_content, tally.stable
         );
-        for line in tally.failed.iter().take(10) {
+        println!("  {} not read back", tally.failed.len());
+        for (reason, count) in &tally.reasons {
+            println!("  {count} × {reason}");
+        }
+        for line in tally
+            .failed
+            .iter()
+            .filter(|line| !line.ends_with("other content"))
+            .take(20)
+        {
             println!("  {line}");
         }
     }
