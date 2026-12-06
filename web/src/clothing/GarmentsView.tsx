@@ -2,6 +2,7 @@ import { ChevronDown, Lock, Search } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
+import type { DrawableFacts } from '../api/generated/clothing/DrawableFacts';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
@@ -22,10 +23,17 @@ import { useShortcuts } from './keys';
 import { fullness, groupBySlot, type Filter, type SlotGroup } from './model';
 import { PlacesGrid, placeId, type Place } from './PlacesGrid';
 import { keepListed, NOTHING, select, type Selection } from './selection';
+import { SetAsideZone } from './SetAsideZone';
 import type { ListedTexture } from './TextureList';
 
 /** What the page knows of a garment beyond the project: its picture, textures and measures. */
-export type GarmentLook = { thumb: string | null; textures: ListedTexture[]; facts: string[] };
+export type GarmentLook = {
+    thumb: string | null;
+    textures: ListedTexture[];
+    facts: string[];
+    /** The model's drawables as the build read them; none until read. */
+    details: DrawableFacts[] | null;
+};
 
 const SHOWN = 12;
 
@@ -45,7 +53,6 @@ export function GarmentsView({
     sounds,
     readOnly,
     onEdit,
-    onFiles,
     focus = null,
 }: {
     project: Project;
@@ -60,7 +67,6 @@ export function GarmentsView({
     sounds: readonly AudioPreset[];
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles?: (item: Item, files: File[]) => void;
     /** A garment to open first, as a finding links to it. */
     focus?: string | null;
 }) {
@@ -240,6 +246,8 @@ export function GarmentsView({
                 />
             </div>
 
+            <SetAsideZone project={project} readOnly={readOnly} onEdit={onEdit} />
+
             {gauges.length > 0 && <Gauges gauges={gauges} />}
 
             <div className="flex flex-wrap items-center gap-2">
@@ -299,16 +307,17 @@ export function GarmentsView({
                             position={positions[opened.id] ?? 0}
                             picture={look(opened).thumb}
                             facts={look(opened).facts}
+                            details={look(opened).details}
                             textures={look(opened).textures}
                             flags={flags}
                             sounds={sounds}
                             packs={project.packs}
                             garments={project.items}
+                            target={project.target}
                             positions={positions}
                             frozen={project.options.frozen}
                             readOnly={readOnly}
                             onEdit={onEdit}
-                            onFiles={onFiles === undefined ? undefined : (files) => onFiles(opened, files)}
                             onStep={step}
                             onClose={() => setOpen(null)}
                         />

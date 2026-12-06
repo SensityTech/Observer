@@ -19,6 +19,7 @@ import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { PackTools } from './PackTools';
 
 const SWITCHES = [
     'replaceDeletedWithDummy',
@@ -422,6 +423,7 @@ function Packs({
                         </Button>
                     </div>
                 ))}
+            {manage && <PackTools view={view} onEdit={onEdit} />}
         </Section>
     );
 }

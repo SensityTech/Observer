@@ -1,6 +1,7 @@
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
     CircleAlert,
+    Copy,
     FileCode2,
     GitCompare,
     History,
@@ -16,12 +17,13 @@ import { useState } from 'react';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import { AssetsProject } from '../clothing/AssetImage';
 import { ChangesView, HistoryView } from '../clothing/DeployViews';
+import { duplicateGroups, DuplicatesView } from '../clothing/DuplicatesView';
 import { FindingsView } from '../clothing/FindingsView';
 import { FormatsView } from '../clothing/FormatsView';
 import { SettingsView } from '../clothing/SettingsView';
 import { GarmentsView } from '../clothing/GarmentsView';
 import { gaugesOf, lookOf, positionsOf, worstFindings } from '../clothing/project';
-import type { ClothingSearch, ClothingTab } from '../clothing/search';
+import { TABS, type ClothingSearch, type ClothingTab } from '../clothing/search';
 import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useShortcuts } from '../clothing/keys';
@@ -36,6 +38,7 @@ import { cn } from '../lib/cn';
 const TAB_ICONS = {
     garments: Shirt,
     findings: CircleAlert,
+    duplicates: Copy,
     changes: GitCompare,
     history: History,
     formats: FileCode2,
@@ -79,6 +82,7 @@ export function ClothingProjectPage() {
     const view = query.data;
     const { project } = view;
     const path = ['resources', project.category, project.resource].filter((part) => part !== '').join('/');
+    const duplicates = duplicateGroups(project).filter((group) => !group.kept).length;
     const open = (itemId: string) =>
         void navigate({ to: '/clothing/$id', params: { id }, search: { tab: 'garments', item: itemId } });
 
@@ -150,49 +154,49 @@ export function ClothingProjectPage() {
                 </div>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
-                    {(['garments', 'findings', 'changes', 'history', 'formats', 'settings'] as const).map(
-                        (part) => {
-                            const Icon = TAB_ICONS[part];
-                            const count =
-                                part === 'garments'
-                                    ? project.items.length
-                                    : part === 'findings'
-                                      ? view.findings.length
-                                      : part === 'changes'
-                                        ? view.changed.length
-                                        : null;
-                            return (
-                                <Link
-                                    key={part}
-                                    to="/clothing/$id"
-                                    params={{ id }}
-                                    search={{ tab: part }}
-                                    aria-current={tab === part ? 'page' : undefined}
-                                    className={cn(
-                                        '-mb-px inline-flex h-9.5 items-center gap-1.5 rounded-t-sm border border-b-0 border-transparent px-3 text-nav font-medium text-ink-3 hover:text-ink',
-                                        tab === part && 'border-line bg-surface text-ink',
-                                    )}
-                                >
-                                    <Icon size={15} aria-hidden="true" />
-                                    {words.tabs[part]}
-                                    {count !== null && count > 0 && (
-                                        <span
-                                            className={cn(
-                                                'font-mono text-meta',
-                                                part === 'findings'
-                                                    ? 'text-warning'
-                                                    : part === 'changes'
-                                                      ? 'text-accent-ink'
-                                                      : 'text-ink-3',
-                                            )}
-                                        >
-                                            {t.clothing.count(count)}
-                                        </span>
-                                    )}
-                                </Link>
-                            );
-                        },
-                    )}
+                    {TABS.map((part) => {
+                        const Icon = TAB_ICONS[part];
+                        const count =
+                            part === 'garments'
+                                ? project.items.length
+                                : part === 'findings'
+                                  ? view.findings.length
+                                  : part === 'duplicates'
+                                    ? duplicates
+                                    : part === 'changes'
+                                      ? view.changed.length
+                                      : null;
+                        return (
+                            <Link
+                                key={part}
+                                to="/clothing/$id"
+                                params={{ id }}
+                                search={{ tab: part }}
+                                aria-current={tab === part ? 'page' : undefined}
+                                className={cn(
+                                    '-mb-px inline-flex h-9.5 items-center gap-1.5 rounded-t-sm border border-b-0 border-transparent px-3 text-nav font-medium text-ink-3 hover:text-ink',
+                                    tab === part && 'border-line bg-surface text-ink',
+                                )}
+                            >
+                                <Icon size={15} aria-hidden="true" />
+                                {words.tabs[part]}
+                                {count !== null && count > 0 && (
+                                    <span
+                                        className={cn(
+                                            'font-mono text-meta',
+                                            part === 'findings' || part === 'duplicates'
+                                                ? 'text-warning'
+                                                : part === 'changes'
+                                                  ? 'text-accent-ink'
+                                                  : 'text-ink-3',
+                                        )}
+                                    >
+                                        {t.clothing.count(count)}
+                                    </span>
+                                )}
+                            </Link>
+                        );
+                    })}
                 </nav>
 
                 {failure !== null && <Notice tone="danger">{errorMessage(t, failure)}</Notice>}
@@ -210,6 +214,13 @@ export function ClothingProjectPage() {
                     <ChangesView view={view} manage={manage} deploy={deploy} />
                 ) : tab === 'history' ? (
                     <HistoryView view={view} manage={manage} />
+                ) : tab === 'duplicates' ? (
+                    <DuplicatesView
+                        view={view}
+                        readOnly={!manage}
+                        onEdit={(edits) => edit.mutate(edits)}
+                        onOpen={open}
+                    />
                 ) : tab === 'findings' ? (
                     <FindingsView
                         view={view}

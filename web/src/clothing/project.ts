@@ -117,6 +117,15 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
     return gauges;
 }
 
+/** The triangles a garment's model draws up close: its drawables' high levels summed; none until read. */
+export const trianglesOf = (view: ClothingProjectView, item: Item) => {
+    const model = item.asset === null ? undefined : view.facts[item.asset];
+    if (model?.kind !== 'model' || model.details === null) {
+        return null;
+    }
+    return model.details.reduce((sum, drawable) => sum + (drawable.lods[0] ?? 0), 0);
+};
+
 /** What the page shows of a garment beyond the project: picture, textures and measures. */
 export function lookOf(view: ClothingProjectView, t: Messages) {
     const words = t.clothing.facts;
@@ -127,12 +136,17 @@ export function lookOf(view: ClothingProjectView, t: Messages) {
             facts.push(formatBytes('en', model.size));
             if (model.kind === 'model') {
                 facts.push(words.drawables(model.drawables));
+                const triangles = trianglesOf(view, item);
+                if (triangles !== null) {
+                    facts.push(words.triangles(triangles));
+                }
                 if (model.enhanced) {
                     facts.push(words.enhanced);
                 }
             }
         }
         return {
+            details: model?.kind === 'model' ? model.details : null,
             // The build makes no picture of a garment yet: its first texture stands for it.
             thumb: item.textures.find((texture) => texture.asset !== null)?.asset ?? null,
             facts,

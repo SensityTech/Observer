@@ -14,8 +14,12 @@ describe('sortGarments', () => {
         item('d', 'coat'),
     ];
     const weights: Record<string, number> = { a: 5, b: 0, c: 9, d: 5 };
+    const triangles: Record<string, number> = { a: 1200, b: 0, c: 300, d: 4800 };
     const sorted = (by: Parameters<typeof sortGarments>[1]) =>
-        sortGarments(items, by, (garment) => weights[garment.id] ?? 0).map((garment) => garment.id);
+        sortGarments(items, by, {
+            weight: (garment) => weights[garment.id] ?? 0,
+            polygons: (garment) => triangles[garment.id] ?? 0,
+        }).map((garment) => garment.id);
 
     it('should keep the places when sorted by place', () => {
         expect(sorted('place')).toEqual(['a', 'b', 'c', 'd']);
@@ -27,6 +31,10 @@ describe('sortGarments', () => {
 
     it('should put the heaviest first and keep the places of equal ones', () => {
         expect(sorted('weight')).toEqual(['c', 'a', 'd', 'b']);
+    });
+
+    it('should put the garments with the most triangles first', () => {
+        expect(sorted('polygons')).toEqual(['d', 'a', 'c', 'b']);
     });
 
     it('should put the garments with the most textures first', () => {

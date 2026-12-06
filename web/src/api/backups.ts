@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { getJson, request, send } from './client';
+import { getJson, saveFile, send } from './client';
 import type { BackupCopy } from './generated/BackupCopy';
 import type { BackupDestination } from './generated/BackupDestination';
 import type { BackupRun } from './generated/BackupRun';
@@ -56,18 +56,8 @@ export const backUpNow = () => send<BackupRun>('POST', `${PATH}/run`);
 export const cancelBackup = () => send('DELETE', `${PATH}/run`);
 
 /** Hands a copy to the browser, as the console logs go: a plain link carries no session key. */
-export const downloadCopy = async (copy: BackupCopy, name: string) => {
-    const response = await request('GET', `${PATH}/copies/${copy.id}/download`);
-    const url = URL.createObjectURL(await response.blob());
-    try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = name;
-        link.click();
-    } finally {
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-};
+export const downloadCopy = (copy: BackupCopy, name: string) =>
+    saveFile(`${PATH}/copies/${copy.id}/download`, name);
 
 /** How the page offers a destination: a local folder on a share is a kind of its own there. */
 export type DestinationKind = 'local' | 'share' | 's3' | 'sftp';

@@ -30,8 +30,9 @@ import { GarmentPanel } from '../clothing/GarmentPanel';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
-import { countBySeverity, lookOf, positionsOf, worstFindings } from '../clothing/project';
+import { countBySeverity, lookOf, positionsOf, trianglesOf, worstFindings } from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
+import { SetAsideZone } from '../clothing/SetAsideZone';
 import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useProject } from '../clothing/useProject';
@@ -147,7 +148,13 @@ function Editor({
         uses: view.budgets.slots,
         changed,
         flagged: new Set(findings.keys()),
-    }).map((group) => ({ ...group, items: sortGarments(group.items, sortBy, bytesOf) }));
+    }).map((group) => ({
+        ...group,
+        items: sortGarments(group.items, sortBy, {
+            weight: bytesOf,
+            polygons: (item) => trianglesOf(view, item) ?? 0,
+        }),
+    }));
     const order = groups.flatMap((group) =>
         folded.has(group.slot) ? [] : group.items.map((item) => item.id),
     );
@@ -430,9 +437,12 @@ function Editor({
                     {picked.length > 1 ? (
                         <Batch view={view} ids={picked} manage={manage} onEdit={onEdit} />
                     ) : shown === null ? (
-                        <p className="grid h-full place-items-center text-center text-ui text-ink-3">
-                            {words.pick}
-                        </p>
+                        <div className="flex h-full flex-col gap-3">
+                            <SetAsideZone project={project} readOnly={!manage} onEdit={onEdit} />
+                            <p className="grid flex-1 place-items-center text-center text-ui text-ink-3">
+                                {words.pick}
+                            </p>
+                        </div>
                     ) : (
                         <div className="flex flex-col gap-3">
                             <div className="hidden max-md:block">
@@ -454,11 +464,13 @@ function Editor({
                                 position={positions[shown.id] ?? 0}
                                 picture={look(shown).thumb}
                                 facts={look(shown).facts}
+                                details={look(shown).details}
                                 textures={look(shown).textures}
                                 flags={flags}
                                 sounds={sounds}
                                 packs={project.packs}
                                 garments={project.items}
+                                target={project.target}
                                 positions={positions}
                                 frozen={project.options.frozen}
                                 readOnly={!manage}

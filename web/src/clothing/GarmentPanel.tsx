@@ -1,9 +1,23 @@
-import { ChevronLeft, ChevronRight, Copy, Lock, MoveRight, Plus, Shirt, Trash2, X } from 'lucide-react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    ChevronLeft,
+    ChevronRight,
+    Copy,
+    FileDown,
+    Lock,
+    MoveRight,
+    Plus,
+    Shirt,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
 
-import { assetUrl } from '../api/clothing';
+import { assetUrl, attachTextures, clothingProjectQuery, saveAssetFile, saveVestfile } from '../api/clothing';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
+import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
+import type { DrawableFacts } from '../api/generated/clothing/DrawableFacts';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { HairSwitch } from '../api/generated/clothing/HairSwitch';
@@ -15,14 +29,18 @@ import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { inputClass } from '../components/Field';
 import { Menu } from '../components/Menu';
+import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { Switch } from '../components/Switch';
+import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage, AssetsProject } from './AssetImage';
+import { EnhancedFilesSection } from './EnhancedFilesSection';
 import { GarmentPicker } from './GarmentPicker';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
+import { send } from './upload';
 
 const Preview3D = lazy(() => import('./Preview3D').then((module) => ({ default: module.Preview3D })));
 
@@ -38,16 +56,17 @@ export function GarmentPanel({
     position,
     picture,
     facts,
+    details,
     textures,
     flags,
     sounds,
     packs,
     garments,
     positions,
+    target,
     frozen,
     readOnly,
     onEdit,
-    onFiles,
     onStep,
     onClose,
     stage = true,
@@ -58,6 +77,8 @@ export function GarmentPanel({
     picture: string | null;
     /** What the build measured: polygons, LODs, weight. */
     facts: readonly string[];
+    /** The model's drawables as the build read them: levels of detail, shaders, embedded textures. */
+    details: readonly DrawableFacts[] | null;
     textures: readonly ListedTexture[];
     flags: readonly FlagChoice[];
     sounds: readonly AudioPreset[];
@@ -65,10 +86,10 @@ export function GarmentPanel({
     /** The resource's garments, where a texture can go. */
     garments: readonly Item[];
     positions: Readonly<Record<string, number>>;
+    target: ClothingTarget;
     frozen: boolean;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles?: (files: File[]) => void;
     onStep: (delta: -1 | 1) => void;
     onClose: () => void;
     /** Whether the panel draws the garment itself; the editor draws it in a column of its own. */
@@ -80,6 +101,24 @@ export function GarmentPanel({
     const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const project = useContext(AssetsProject);
+    const client = useQueryClient();
+    const ytd = useMutation({
+        mutationFn: async ({ files, replace }: { files: File[]; replace: string | null }) => {
+            const upload = await send(
+                files.map((file) => ({ file, path: file.name })),
+                () => {},
+            );
+            return attachTextures(project ?? '', item.id, upload, replace);
+        },
+        onSuccess: (view) => client.setQueryData(clothingProjectQuery(view.project.id).queryKey, view),
+    });
+    const saveFile = (textureId: string) => {
+        const digest = item.textures.find((texture) => texture.id === textureId)?.asset ?? null;
+        const name = textures.find((texture) => texture.id === textureId)?.name ?? item.label;
+        if (project !== null && digest !== null) {
+            void saveAssetFile(project, digest, `${name}.ytd`);
+        }
+    };
     const download = (textureId: string) => {
         const digest = item.textures.find((texture) => texture.id === textureId)?.asset ?? null;
         const name = textures.find((texture) => texture.id === textureId)?.name ?? item.label;
@@ -201,12 +240,25 @@ export function GarmentPanel({
                     )}
                 </div>
             )}
-            {facts.length > 0 && (
-                <p className="flex flex-wrap gap-x-3 gap-y-1 px-4.5 pt-2.5 text-meta text-ink-3">
-                    {facts.map((fact) => (
-                        <span key={fact}>{fact}</span>
-                    ))}
-                </p>
+            {(facts.length > 0 || !dummy) && (
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4.5 pt-2.5">
+                    <p className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-1 text-meta text-ink-3">
+                        {facts.map((fact) => (
+                            <span key={fact}>{fact}</span>
+                        ))}
+                    </p>
+                    {!dummy && project !== null && (
+                        <Button
+                            size="sm"
+                            tone="ghost"
+                            icon={FileDown}
+                            title={words.vestfileAbout}
+                            onClick={() => void saveVestfile(project, item.id)}
+                        >
+                            {words.vestfile}
+                        </Button>
+                    )}
+                </div>
             )}
 
             <Section title={words.place}>
@@ -269,7 +321,9 @@ export function GarmentPanel({
                         onRemove={(textureId) =>
                             onEdit([{ kind: 'removeTexture', itemId: item.id, textureId }])
                         }
-                        onFiles={onFiles}
+                        onFiles={(files) => ytd.mutate({ files, replace: null })}
+                        onReplace={(textureId, files) => ytd.mutate({ files, replace: textureId })}
+                        onSaveFile={saveFile}
                         onDownload={download}
                         onTransfer={(textureId, copy) => setGiving({ textureId, copy })}
                         onHold={() => onEdit([{ kind: 'addDummyTexture', itemId: item.id }])}
@@ -277,6 +331,10 @@ export function GarmentPanel({
                         sortLocked={frozen}
                         readOnly={readOnly}
                     />
+                    {ytd.isPending && (
+                        <p className="text-meta text-ink-3">{t.clothing.textureList.sending}</p>
+                    )}
+                    {ytd.isError && <Notice tone="danger">{errorMessage(t, ytd.error)}</Notice>}
                 </Section>
             )}
             {giving !== null && (
@@ -329,6 +387,7 @@ export function GarmentPanel({
                         <Setting label={words.physics}>
                             <FileName value={item.physics} none={words.none} />
                         </Setting>
+                        {details !== null && details.length > 0 && <ModelDetails details={details} />}
                         {item.slot === 'feet' && (
                             <Setting label={words.heels}>
                                 <NumberInput
@@ -448,6 +507,10 @@ export function GarmentPanel({
                         )}
                     </dl>
                 </Section>
+            )}
+
+            {!dummy && (
+                <EnhancedFilesSection item={item} target={target} readOnly={readOnly} onEdit={onEdit} />
             )}
 
             {!dummy && flags.length > 0 && (
@@ -630,12 +693,82 @@ function Setting({ label, children }: { label: string; children: ReactNode }) {
     );
 }
 
-function FileName({ value, none }: { value: string | null; none: string }) {
+function ModelDetails({ details }: { details: readonly DrawableFacts[] }) {
+    const { t, format } = useI18n();
+    const words = t.clothing.panel;
+    const shaders = [...new Set(details.flatMap((drawable) => drawable.shaders))];
+    const embedded = [...new Set(details.flatMap((drawable) => drawable.embedded))];
+    const skinned = details.every((drawable) => drawable.skinned);
+    return (
+        <>
+            <Setting label={words.lods}>
+                {details.map((drawable, index) => (
+                    // oxlint-disable-next-line react/no-array-index-key -- a model's drawables have no name, only their order
+                    <ol key={index} aria-label={words.lods} className="flex flex-wrap gap-1">
+                        {drawable.lods.map((triangles, level) => {
+                            const name = words.lodNames[level] ?? String(level);
+                            return (
+                                <li
+                                    key={name}
+                                    title={
+                                        triangles === null
+                                            ? words.lodNone(name)
+                                            : words.lodTriangles(name, triangles)
+                                    }
+                                    className={cn(
+                                        'inline-flex h-6.5 items-center rounded-[7px] border px-2 font-mono text-caption',
+                                        triangles === null
+                                            ? 'border-dashed border-line-strong text-ink-3'
+                                            : 'border-line bg-surface-2 text-ink-2',
+                                    )}
+                                >
+                                    <span className="sr-only">
+                                        {triangles === null
+                                            ? words.lodNone(name)
+                                            : words.lodTriangles(name, triangles)}
+                                    </span>
+                                    <span aria-hidden="true">
+                                        {triangles === null ? '—' : format.number(triangles)}
+                                    </span>
+                                </li>
+                            );
+                        })}
+                    </ol>
+                ))}
+            </Setting>
+            <Setting label={words.skinned}>
+                <span className={cn('text-small', skinned ? 'text-ink-2' : 'text-warning')}>
+                    {skinned ? words.skinnedYes : words.skinnedNo}
+                </span>
+            </Setting>
+            {shaders.length > 0 && (
+                <Setting label={words.shaders}>
+                    {shaders.map((shader) => (
+                        <FileName key={shader} value={shader} none={words.none} whole />
+                    ))}
+                </Setting>
+            )}
+            {embedded.length > 0 && (
+                <Setting label={words.embedded}>
+                    {embedded.map((texture) => (
+                        <FileName key={texture} value={texture} none={words.none} whole />
+                    ))}
+                </Setting>
+            )}
+        </>
+    );
+}
+
+/** A file by its digest, cut short; a name, with `whole`, in full. */
+function FileName({ value, none, whole = false }: { value: string | null; none: string; whole?: boolean }) {
     return value === null ? (
         <span className="text-small text-ink-3">{none}</span>
     ) : (
-        <span className="inline-flex h-6.5 max-w-full items-center truncate rounded-[7px] border border-line bg-surface-2 px-2 font-mono text-caption text-ink-2">
-            {value.slice(0, 12)}
+        <span
+            title={whole ? value : undefined}
+            className="inline-flex h-6.5 max-w-full items-center truncate rounded-[7px] border border-line bg-surface-2 px-2 font-mono text-caption text-ink-2"
+        >
+            {whole ? value : value.slice(0, 12)}
         </span>
     );
 }

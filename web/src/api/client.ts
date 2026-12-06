@@ -113,3 +113,23 @@ const apiError = async (response: Response) => {
     }
     return new ApiError(response.status, `http_${response.status}`);
 };
+
+/**
+ * Fetches a file of the API and hands it to the browser under `name`, else the name the answer
+ * gives. A plain link cannot do it: the API wants the session key in a header, which a navigation
+ * does not send.
+ */
+export const saveFile = async (path: string, name?: string) => {
+    const response = await request('GET', path);
+    const given = /filename="([^"]+)"/.exec(response.headers.get('content-disposition') ?? '')?.[1];
+    const url = URL.createObjectURL(await response.blob());
+    try {
+        const link = document.createElement('a');
+        link.href = url;
+        link.download = name ?? given ?? '';
+        link.click();
+    } finally {
+        // The click has already handed the file over; a later tick frees it.
+        setTimeout(() => URL.revokeObjectURL(url), 0);
+    }
+};

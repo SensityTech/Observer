@@ -1,0 +1,361 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import {
+    createMemoryHistory,
+    createRootRoute,
+    createRoute,
+    createRouter,
+    Outlet,
+    RouterProvider,
+} from '@tanstack/react-router';
+import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+import type { Me } from '../api/generated/Me';
+import { MeContext } from '../auth/me';
+import {
+    ANALYSIS,
+    CATALOG,
+    DEPLOYMENTS,
+    OVERVIEW,
+    PROJECT_ID,
+    UPLOAD,
+    VERSIONS,
+    VIEW,
+} from '../clothing/fixtures';
+import { clothingSearch } from '../clothing/search';
+import { I18nProvider } from '../i18n/I18nProvider';
+import { ClothingEditorPage } from './ClothingEditorPage';
+import { ClothingImportPage } from './ClothingImportPage';
+import { ClothingPage } from './ClothingPage';
+import { ClothingProjectPage } from './ClothingProjectPage';
+
+vi.mock('../clothing/Preview3D', () => ({ Preview3D: () => null }));
+
+const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: '7fffffffff',
+    mustChangePassword: false,
+    discord: false,
+};
+// Bit 36, Clothing view: no change, no deployment.
+const VIEWER: Me = {
+    id: 2,
+    username: 'kenji',
+    isOwner: false,
+    permissions: '1000000000',
+    mustChangePassword: false,
+    discord: false,
+};
+
+const answer = (status: number, body?: unknown) =>
+    new Response(body === undefined ? null : JSON.stringify(body), {
+        status,
+        headers: { 'content-type': 'application/json' },
+    });
+
+const PATH = '/servers/default/clothing';
+const SERVED: Record<string, unknown> = {
+    [`GET ${PATH}`]: OVERVIEW,
+    [`GET ${PATH}/catalog`]: CATALOG,
+    [`GET ${PATH}/${PROJECT_ID}`]: VIEW,
+    [`GET ${PATH}/${PROJECT_ID}/deployments`]: DEPLOYMENTS,
+    [`GET ${PATH}/${PROJECT_ID}/versions`]: VERSIONS,
+    [`GET ${PATH}/${PROJECT_ID}/trash`]: [],
+    [`POST ${PATH}/${PROJECT_ID}/edits`]: VIEW,
+    [`POST ${PATH}/uploads`]: UPLOAD,
+    [`PUT ${PATH}/uploads/upload-1/files`]: { ...UPLOAD, files: 1, bytes: 4 },
+    [`GET ${PATH}/${PROJECT_ID}/imports/upload-1`]: ANALYSIS,
+    [`POST ${PATH}/${PROJECT_ID}/imports/upload-1/apply`]: VIEW,
+    [`POST ${PATH}/${PROJECT_ID}/packages/upload-1`]: {
+        garments: 2,
+        skipped: {
+            dummies: 0,
+            invalid: 0,
+            decorations: 3,
+            facialOverlays: 0,
+            unresolvedFiles: 0,
+            excessTextures: 0,
+        },
+        view: VIEW,
+    },
+};
+
+/** Observer's answers by method and route; every request made is kept, with its body. */
+const serve = (replies: Record<string, unknown>) => {
+    const asked: { route: string; body: unknown }[] = [];
+    vi.stubGlobal(
+        'fetch',
+        vi.fn(async (input: string, init: RequestInit) => {
+            const url = new URL(input, 'http://localhost');
+            const route = `${init.method ?? 'GET'} ${url.pathname.replace(/^\/api/, '')}`;
+            asked.push({
+                route: `${route}${url.search}`,
+                body: typeof init.body === 'string' ? JSON.parse(init.body) : init.body,
+            });
+            const reply = replies[route];
+            return reply instanceof Response
+                ? reply.clone()
+                : answer(reply === undefined ? 404 : 200, reply ?? { code: 'not_found' });
+        }),
+    );
+    return asked;
+};
+
+/** The clothing pages at `path` for `me`. */
+const panel = async (path: string, me: Me = OWNER) => {
+    const root = createRootRoute({ component: Outlet });
+    const routes = [
+        createRoute({ getParentRoute: () => root, path: '/clothing', component: ClothingPage }),
+        createRoute({
+            getParentRoute: () => root,
+            path: '/clothing/$id',
+            validateSearch: clothingSearch,
+            component: ClothingProjectPage,
+        }),
+        createRoute({
+            getParentRoute: () => root,
+            path: '/clothing/$id/import',
+            component: ClothingImportPage,
+        }),
+        createRoute({
+            getParentRoute: () => root,
+            path: '/clothing/$id/editor',
+            component: ClothingEditorPage,
+        }),
+    ];
+    const router = createRouter({
+        routeTree: root.addChildren(routes),
+        history: createMemoryHistory({ initialEntries: [path] }),
+    });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const view = render(
+        <I18nProvider>
+            <QueryClientProvider client={client}>
+                <MeContext value={me}>
+                    <RouterProvider router={router} />
+                </MeContext>
+            </QueryClientProvider>
+        </I18nProvider>,
+    );
+    await settle();
+    await settle();
+    return { ...view, router };
+};
+
+beforeEach(() => {
+    vi.stubGlobal(
+        'IntersectionObserver',
+        class {
+            observe() {}
+            disconnect() {}
+        },
+    );
+});
+
+afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+});
+
+describe('ClothingPage', () => {
+    it('should list each resource with its state, its counts and each of its pictures once', async () => {
+        serve(SERVED);
+        const { findByRole, container } = await panel('/clothing');
+
+        const card = (await findByRole('heading', { name: /^sensity_lab/ })).closest('.card') as HTMLElement;
+        expect(within(card).getByText('Ready for the next restart')).toBeTruthy();
+        expect(within(card).getByText('5 garments')).toBeTruthy();
+        expect(container.querySelectorAll('.size-13')).toHaveLength(2);
+        expect(within(card).getByRole('link', { name: /Open/ }).getAttribute('href')).toBe(
+            `/clothing/${PROJECT_ID}`,
+        );
+    });
+
+    it('should say clothing is off when the feature is', async () => {
+        serve({
+            ...SERVED,
+            [`GET ${PATH}`]: answer(403, { code: 'feature_disabled', params: { held: 'owner' } }),
+        });
+        const { findByRole } = await panel('/clothing');
+
+        expect(await findByRole('heading', { name: 'Clothing is off' })).toBeTruthy();
+    });
+});
+
+describe('ClothingProjectPage', () => {
+    it('should count what each part holds, and show the garments set aside', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}`);
+
+        const parts = await findByRole('navigation', { name: 'Parts of the resource' });
+        expect(
+            within(parts)
+                .getAllByRole('link')
+                .map((link) => link.textContent),
+        ).toEqual([
+            'Garments6',
+            'Findings2',
+            'Duplicates1',
+            'Changes1',
+            'History',
+            'Output formats',
+            'Settings',
+        ]);
+        const aside = getByRole('region', { name: 'Set aside' });
+        expect(within(aside).getByText('lowr_005')).toBeTruthy();
+        expect(within(aside).getByRole('button', { name: 'Move lowr_005 to a pack' })).toBeTruthy();
+    });
+
+    it('should keep a model worn twice on purpose, as one edit at the revision read', async () => {
+        const asked = serve(SERVED);
+        const { findByRole } = await panel(`/clothing/${PROJECT_ID}?tab=duplicates`);
+
+        fireEvent.click(await findByRole('button', { name: 'Keep them all' }));
+        await settle();
+
+        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+            baseRevision: 7,
+            edits: [{ kind: 'setDuplicateExclusions', assets: ['model-feet_000'] }],
+        });
+    });
+
+    it('should leave out every change for someone who may only look', async () => {
+        serve(SERVED);
+        const { findByRole, queryByRole, getByRole } = await panel(
+            `/clothing/${PROJECT_ID}?tab=duplicates`,
+            VIEWER,
+        );
+
+        expect(await findByRole('region', { name: 'The same model, 2 garments' })).toBeTruthy();
+        expect(queryByRole('button', { name: 'Keep them all' })).toBeNull();
+        expect(queryByRole('link', { name: 'Import garments' })).toBeNull();
+        fireEvent.click(getByRole('link', { name: /^Garments/ }));
+        await settle();
+        expect(queryByRole('button', { name: 'Move lowr_005 to a pack' })).toBeNull();
+    });
+});
+
+describe('ClothingImportPage', () => {
+    it('should send the files, show what they hold, and import the garments, the unresolved file left out', async () => {
+        const asked = serve(SERVED);
+        const { container, findByRole, router } = await panel(`/clothing/${PROJECT_ID}/import`);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])');
+        const file = new File(['ydd!'], 'mp_m_freemode_01_mp_m_lab^feet_002_u.ydd');
+
+        fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
+        const importing = await findByRole('button', { name: /^Import \d garments?$/ });
+        expect(within(container).getByText('boots_red.ydd')).toBeTruthy();
+        expect(asked.map((request) => request.route)).toEqual(
+            expect.arrayContaining([
+                `POST ${PATH}/uploads`,
+                `PUT ${PATH}/uploads/upload-1/files?path=${encodeURIComponent(file.name)}`,
+                `GET ${PATH}/${PROJECT_ID}/imports/upload-1`,
+            ]),
+        );
+
+        fireEvent.click(importing);
+        await waitFor(() => expect(router.state.location.pathname).toBe(`/clothing/${PROJECT_ID}`));
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/imports/upload-1/apply`)
+                ?.body,
+        ).toEqual({
+            packId: null,
+            forcedGender: null,
+            resolutions: [],
+            leaveOut: ['boots_red.ydd'],
+        });
+    });
+});
+
+describe('ClothingImportPage with packages', () => {
+    it('should add the garments of .vestfile files whole, and say what they held that could not come', async () => {
+        const asked = serve(SERVED);
+        const { container, findByRole } = await panel(`/clothing/${PROJECT_ID}/import`);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])');
+
+        fireEvent.change(input as HTMLInputElement, {
+            target: {
+                files: [new File(['vest'], 'feet_000_m.vestfile'), new File(['dct'], 'hats.dctpackage')],
+            },
+        });
+
+        const done = await findByRole('region', { name: 'Garments added' });
+        expect(within(done).getByText('2 garments added from Vestium and DurtyClothTool files')).toBeTruthy();
+        expect(within(done).getByText('3 tattoos left out: a resource holds no tattoos')).toBeTruthy();
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/packages/upload-1`)?.body,
+        ).toEqual({
+            packId: null,
+        });
+    });
+
+    it('should ask for the packages on their own when other files come with them', async () => {
+        serve(SERVED);
+        const { container, findByRole } = await panel(`/clothing/${PROJECT_ID}/import`);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])');
+
+        fireEvent.change(input as HTMLInputElement, {
+            target: {
+                files: [new File(['vest'], 'feet_000_m.vestfile'), new File(['ydd'], 'jbib_000_u.ydd')],
+            },
+        });
+
+        expect((await findByRole('alert')).textContent).toContain('on their own');
+    });
+});
+
+describe('ClothingEditorPage', () => {
+    it('should list the garments by slot as Vestium does, the heaviest first when asked', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, getAllByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+        const shoes = () =>
+            within(getByRole('list', { name: /Shoes/ }))
+                .getAllByRole('button')
+                .map((row) => row.getAttribute('aria-label')?.split(', ')[1]);
+
+        expect(await findByRole('region', { name: 'Set aside' })).toBeTruthy();
+        expect(getAllByRole('button', { name: /^000, / }).length).toBeGreaterThan(0);
+        expect(shoes()).toEqual(['feet_000', 'feet_001', 'feet_000', 'Reserved place']);
+
+        fireEvent.change(getByRole('combobox', { name: 'Order of the list' }), {
+            target: { value: 'weight' },
+        });
+        expect(shoes()).toEqual(['feet_001', 'feet_000', 'feet_000', 'Reserved place']);
+    });
+
+    it('should open a garment picked in the list, with its slot and its sound', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^001, feet_001/ }));
+        await settle();
+
+        expect((getByRole('textbox', { name: 'Name of the garment' }) as HTMLInputElement).value).toBe(
+            'feet_001',
+        );
+        expect((getByRole('combobox', { name: 'Slot' }) as HTMLSelectElement).value).toBe('feet');
+        expect(
+            within(getByRole('combobox', { name: 'Sound' }))
+                .getAllByRole('option')
+                .map((option) => option.textContent),
+        ).toEqual(['Game default', 'shoe_trainers', 'cloth_lower_cotton']);
+    });
+
+    it('should show the triangles of each level of detail the build read', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        await settle();
+
+        expect(
+            within(getByRole('list', { name: 'Levels of detail' }))
+                .getAllByRole('listitem')
+                .map((level) => level.title),
+        ).toEqual(['High: 1,824 triangles', 'Medium: 912 triangles', 'Low: none', 'Very low: none']);
+    });
+});

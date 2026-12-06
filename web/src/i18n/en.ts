@@ -49,13 +49,16 @@ import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
+import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
+import type { PackageSkipped } from '../api/generated/clothing/PackageSkipped';
 import type { PackMode } from '../api/generated/clothing/PackMode';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
+import type { SetAsideReason } from '../api/generated/clothing/SetAsideReason';
 import type { Slot } from '../api/generated/clothing/Slot';
 import type { FeatureTask } from '../api/generated/FeatureTask';
 import type { FileChangeKind } from '../api/generated/FileChangeKind';
@@ -8269,6 +8272,7 @@ export const en = {
                 place: 'By place',
                 name: 'By name',
                 weight: 'Heaviest first',
+                polygons: 'Most triangles first',
                 textures: 'Most textures first',
             } satisfies Record<GarmentSort, string>,
         },
@@ -8421,6 +8425,7 @@ export const en = {
             tabs: {
                 garments: 'Garments',
                 findings: 'Findings',
+                duplicates: 'Duplicates',
                 changes: 'Changes',
                 history: 'History',
                 formats: 'Output formats',
@@ -8447,6 +8452,7 @@ export const en = {
         },
         facts: {
             drawables: (value: number) => count(value, { one: 'drawable', other: 'drawables' }),
+            triangles: (value: number) => count(value, { one: 'triangle', other: 'triangles' }),
             enhanced: 'Enhanced',
             texture: (index: number) => `Texture ${'abcdefghijklmnopqrstuvwxyz'[index] ?? '?'}`,
             unread: 'Not read yet',
@@ -8481,7 +8487,28 @@ export const en = {
             allOf: (gender: string) => `All ${gender}`,
             drop: 'Drop YDD, YTD and YLD files, folders or a .zip',
             dropAbout:
-                'PNG, JPG, TGA, PSD and DDS images become textures. A FiveM resource folder works as it is.',
+                'A FiveM resource folder works as it is. Vestium’s .vestfile and DurtyClothTool’s .dctpackage files come in whole, dropped on their own.',
+            packagesAlone:
+                'Drop the .vestfile and .dctpackage files on their own: they come in whole, the other files by their names.',
+            packagesTitle: 'Garments added',
+            packagesDone: (garments: number) =>
+                `${count(garments, { one: 'garment', other: 'garments' })} added from Vestium and DurtyClothTool files`,
+            skipped: {
+                dummies: (value: number) =>
+                    `${count(value, { one: 'reserved place', other: 'reserved places' })} left out: they mean nothing once appended`,
+                invalid: (value: number) =>
+                    `${count(value, { one: 'garment', other: 'garments' })} whose slot, gender or model could not be read`,
+                decorations: (value: number) =>
+                    `${count(value, { one: 'tattoo', other: 'tattoos' })} left out: a resource holds no tattoos`,
+                facialOverlays: (value: number) =>
+                    `${count(value, { one: 'facial overlay', other: 'facial overlays' })} left out`,
+                unresolvedFiles: (value: number) =>
+                    `${count(value, { one: 'file', other: 'files' })} a garment names but the package does not carry`,
+                excessTextures: (value: number) =>
+                    `${count(value, { one: 'texture', other: 'textures' })} past the 26 letters, dropped`,
+            } satisfies Record<keyof PackageSkipped, (value: number) => string>,
+            seeGarments: 'See the garments',
+            importMore: 'Import more',
             chooseFiles: 'Choose files',
             chooseFolder: 'Choose a folder',
             limits: 'One .zip at a time. Files already in the resource are found by their content and left out.',
@@ -8834,6 +8861,18 @@ export const en = {
             hairScale: 'Hair squash',
             hairScales: { none: 'None', partly: 'Partly', fully: 'Fully' },
             alpha: 'Drawn with transparency',
+            lods: 'Levels of detail',
+            lodNames: ['High', 'Medium', 'Low', 'Very low'],
+            lodNone: (level: string) => `${level}: none`,
+            lodTriangles: (level: string, triangles: number) =>
+                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}`,
+            skinned: 'Follows the ped',
+            skinnedYes: 'Yes, it binds bones',
+            skinnedNo: 'No bone bound',
+            shaders: 'Shaders',
+            embedded: 'Embedded textures',
+            vestfile: 'Export .vestfile',
+            vestfileAbout: 'The garment as one Vestium file: its model, textures and settings.',
             flags: 'Flags',
             flagCount: (on: number) => `${formatNumber('en', on)} on`,
             shops: 'In clothing shops',
@@ -8853,11 +8892,14 @@ export const en = {
             letter: (letter: string) => `Texture ${letter}:`,
             dummy: 'Held letter, no file',
             remove: (letter: string) => `Remove texture ${letter}`,
-            drop: 'Drop PNG, DDS or YTD files here, or',
+            drop: 'Drop .ytd files here to add their textures, or',
             browse: 'browse',
             hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
             more: (letter: string) => `More for texture ${letter}`,
             download: 'Download as PNG',
+            saveFile: 'Download the .ytd',
+            replace: 'Replace with a .ytd…',
+            sending: 'Sending the files…',
             copyTo: 'Copy to a garment…',
             moveTo: 'Move to a garment…',
             hold: 'Hold a letter',
@@ -8865,6 +8907,129 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        packTools: {
+            compact: 'Compact the packs…',
+            rebalance: 'Rebalance the props…',
+            about: 'Each previewed before anything moves, and undone with Ctrl Z.',
+            frozen: 'The numbers are frozen: unfreeze them above to compact the packs or move props.',
+            compactTitle: 'Compact the packs',
+            compactWarning:
+                'Garments may take other numbers: whatever keys on a garment’s number, saved outfits, shops or scripts, must be made again after it.',
+            options: {
+                removeDummies: {
+                    title: 'Remove the reserved places between garments',
+                    about: 'The garments after each one close up.',
+                },
+                removeTrailingDummies: {
+                    title: 'Remove the reserved places after the last garment',
+                    about: 'They only make the YMT longer.',
+                },
+                placeSetAside: {
+                    title: 'Place the garments set aside',
+                    about: 'Each goes where room is left.',
+                },
+                consolidatePacks: {
+                    title: 'Deal the garments back into the addon packs',
+                    about: 'Each pack is filled before the next.',
+                },
+                includeReplacePacks: {
+                    title: 'Sweep the replacement packs too',
+                    about: 'Their reserved places mirror Rockstar’s collection; their garments stay in them.',
+                },
+            } satisfies Record<keyof CompactionOptions, { title: string; about: string }>,
+            preview: 'What it would do',
+            nothing: 'Nothing to compact: every pack is as tight as these choices allow.',
+            removedDummies: (value: number) =>
+                `${count(value, { one: 'reserved place', other: 'reserved places' })} removed`,
+            movedGarments: (value: number) =>
+                `${count(value, { one: 'garment changes', other: 'garments change' })} pack`,
+            placedSetAside: (value: number) =>
+                `${count(value, { one: 'garment set aside', other: 'garments set aside' })} placed`,
+            stillSetAside: (value: number) =>
+                `${count(value, { one: 'garment stays', other: 'garments stay' })} set aside: no room is left`,
+            shifted: (value: number) =>
+                `${count(value, { one: 'garment takes', other: 'garments take' })} another number or pack`,
+            reclaimed: (value: number) =>
+                `${count(value, { one: 'YMT entry', other: 'YMT entries' })} the build stops writing`,
+            paddedBack: (value: number) =>
+                `${count(value, { one: 'place', other: 'places' })} Rockstar keeps, which the build writes back anyway`,
+            emptied: (packs: string[]) => `Left empty: ${list(packs)}`,
+            skippedLocked: (packs: string[]) =>
+                `Kept as they are, for the places Rockstar keeps: ${list(packs)}`,
+            consolidationSkipped:
+                'The packs are too full to deal again without passing a limit: only the reserved places and the garments set aside are handled.',
+            compactConfirm: 'Compact',
+            rebalanceTitle: 'Rebalance the props',
+            rebalanceAbout:
+                'A pack’s YMT holds 255 props of a gender at most. The highest props past that go to the packs with room.',
+            noProps: 'No YMT holds more than 255 props: nothing to move.',
+            moved: (value: number) =>
+                `${count(value, { one: 'prop goes', other: 'props go' })} to a pack with room`,
+            left: (pack: string, gender: string, value: number) =>
+                `${pack}, ${gender}: ${count(value, { one: 'prop stays', other: 'props stay' })} past 255, no pack has room`,
+            rebalanceConfirm: (value: number) => `Move ${count(value, { one: 'prop', other: 'props' })}`,
+        },
+        enhancedFiles: {
+            title: 'Gen9 files (Enhanced)',
+            none: 'None yet. FiveM for GTAV Enhanced needs this garment’s Gen9 model: its textures can be converted from the Legacy ones, its model cannot.',
+            model: 'Model',
+            noModel: 'None: the Legacy model stands in',
+            firstPerson: 'First person',
+            alternates: 'Alternates',
+            textures: 'Textures',
+            own: (letter: string) => `Texture ${letter}: its own Gen9 file`,
+            converted: (letter: string) => `Texture ${letter}: converted from the Legacy one`,
+            attach: 'Add the Gen9 files…',
+            replace: 'Replace the Gen9 files…',
+            remove: 'Take them off',
+        },
+        duplicates: {
+            about: 'Garments that wear the same model. A copy for the other gender, or the same model under other textures, is often on purpose: keep those, and their finding goes. Otherwise keep the first and delete the others, or reserve their places.',
+            none: 'No two garments wear the same model.',
+            noneLeft: 'Every model worn more than once is kept on purpose.',
+            group: (value: number) =>
+                `The same model, ${count(value, { one: 'garment', other: 'garments' })}`,
+            keepAll: 'Keep them all',
+            keepAllAbout:
+                'They are meant to share it: the finding goes, until someone checks the group again.',
+            keepFirst: (others: number) =>
+                others === 1
+                    ? 'Keep the first, delete the other'
+                    : `Keep the first, delete the ${formatNumber('en', others)} others`,
+            keptTitle: 'Kept on purpose',
+            checkAgain: 'Check again',
+            first: 'first',
+            noPack: 'Set aside',
+            where: (pack: string, slot: string, position: string | null, gender: string, textures: number) =>
+                [
+                    pack,
+                    position === null ? slot : `${slot} ${position}`,
+                    gender,
+                    count(textures, { one: 'texture', other: 'textures' }),
+                ].join(' · '),
+            reserve: (label: string) => `Replace ${label} with a reserved place`,
+            delete: (label: string) => `Delete ${label}, to the trash`,
+        },
+        setAside: {
+            title: 'Set aside',
+            count: (value: number) => count(value, { one: 'garment', other: 'garments' }),
+            about: 'These garments wait outside every pack: the build leaves them out until you move them into one.',
+            frozen: 'These garments wait outside every pack. The numbers are frozen: unfreeze them in Settings to move them into one.',
+            moveAll: 'Move them all',
+            moveOne: (label: string) => `Move ${label} to a pack`,
+            delete: (label: string) => `Delete ${label}, to the trash`,
+            detail: (slot: string, code: string, gender: string, textures: number) =>
+                `${slot} (${code}) · ${gender} · ${count(textures, { one: 'texture', other: 'textures' })}`,
+            reasons: {
+                'slot-overflow':
+                    'Past the limit of their slot, or put back after their pack was full or gone',
+                'gen9-locked':
+                    'On a place Rockstar keeps for the consoles in the collection the pack replaces',
+                'duplicate-position': 'On a place another garment already holds',
+                'collection-conflict': "From a collection that is already another pack's",
+                packGone: 'In a pack that no longer exists',
+            } satisfies Record<SetAsideReason | 'packGone', string>,
         },
         picker: {
             search: 'Name, number or file',
@@ -9277,8 +9442,10 @@ export const en = {
             'Someone changed this project meanwhile. It was read again: check it and try again.',
         clothing_resource_unreadable:
             'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
-        clothing_upload_refused:
-            'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
+        clothing_upload_refused: (params) =>
+            stringParam(params, 'reason') === 'notEnhanced'
+                ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
+                : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {

@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { getJson, request, send } from './client';
+import { getJson, request, saveFile, send } from './client';
 import type { ClothingCatalog } from './generated/clothing/ClothingCatalog';
 import type { ClothingOverview } from './generated/clothing/ClothingOverview';
 import type { ClothingProjectView } from './generated/clothing/ClothingProjectView';
@@ -11,8 +11,13 @@ import type { ImportAnalysis } from './generated/clothing/ImportAnalysis';
 import type { ImportApply } from './generated/clothing/ImportApply';
 import type { NewProject } from './generated/clothing/NewProject';
 import type { OutputFormat } from './generated/clothing/OutputFormat';
+import type { PackagesImport } from './generated/clothing/PackagesImport';
+import type { PackagesImported } from './generated/clothing/PackagesImported';
+import type { PacksPlan } from './generated/clothing/PacksPlan';
+import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
 import type { TakenOver } from './generated/clothing/TakenOver';
+import type { TexturesAttach } from './generated/clothing/TexturesAttach';
 import type { TrashEntry } from './generated/clothing/TrashEntry';
 import type { UploadView } from './generated/clothing/UploadView';
 import type { VersionInfo } from './generated/clothing/VersionInfo';
@@ -130,6 +135,27 @@ export const applyImport = (id: string, upload: string, apply: ImportApply) =>
 
 export const attachEnhanced = (id: string, item: string, upload: string) =>
     send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/enhanced/${upload}`);
+
+/** An upload's texture dictionaries given to a garment: after its textures, or in place of `replace`. */
+export const attachTextures = (id: string, item: string, upload: string, replace: string | null) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/textures/${upload}`, {
+        replace,
+    } satisfies TexturesAttach);
+
+/** What compacting the packs, or rebalancing the props, would move: nothing changes yet. */
+export const planPacks = (id: string, plan: PacksPlanRequest) =>
+    send<PacksPlan>('POST', `${PATH}/${id}/packs/plan`, plan);
+
+/** The garments of an upload's `.vestfile` and `.dctpackage` files added to a project. */
+export const importPackages = (id: string, upload: string, packId: string | null) =>
+    send<PackagesImported>('POST', `${PATH}/${id}/packages/${upload}`, { packId } satisfies PackagesImport);
+
+/** A project's file as it was imported, a `.ydd` or a `.ytd`. */
+export const saveAssetFile = (id: string, digest: string, name: string) =>
+    saveFile(`${PATH}/${id}/assets/${digest}/file`, name);
+
+/** A garment as Vestium's `.vestfile`, named by the server. */
+export const saveVestfile = (id: string, item: string) => saveFile(`${PATH}/${id}/items/${item}/vestfile`);
 
 export type AssetFile = 'thumb.png' | 'texture.png' | 'model.glb';
 
