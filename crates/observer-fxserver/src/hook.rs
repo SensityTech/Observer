@@ -1,7 +1,7 @@
 //! What the Debug feature takes from a build and reads from its server: the two lines it adds to
 //! the build's Lua scheduler, which load the bridge's hook into every resource, and the reports
-//! the hook prints each second through the structured trace channel. Counts, names and sizes:
-//! the hook never sends what an event, a state bag or a request carries.
+//! the hook prints each second through the structured trace channel. Counts, names, sizes and how
+//! long threads ran: the hook never sends what an event, a state bag or a request carries.
 
 use std::fs;
 use std::io;
@@ -38,6 +38,10 @@ const WIRE_VERSION: u64 = 1;
 const MAX_ROWS: usize = 512;
 const MAX_LARGEST: usize = 10;
 const MAX_NAME: usize = 128;
+/// The hook keeps twenty places apart, and folds the rest into one.
+const MAX_SITES: usize = 21;
+/// `first-last` of a function's lines.
+const MAX_LINES: usize = 24;
 
 /// Why the two lines did not go in or come out.
 #[derive(Debug, thiserror::Error)]
@@ -313,6 +317,47 @@ pub struct HostCount {
     pub bytes: u64,
 }
 
+/// How long the resource's threads ran between two waits, in one report. Times in microseconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Runs {
+    pub count: u64,
+    pub busy_us: u64,
+    /// Without what ran in other resources meanwhile: their handlers and exports it called.
+    pub own_us: u64,
+    pub longest_us: u64,
+    pub longest_own_us: u64,
+    /// When the longest ended: milliseconds after the report's window opened.
+    pub longest_end_ms: u64,
+    /// Those that ran past the floor, the only ones placed in the code.
+    pub over_floor: u64,
+    /// Waits of threads that started before the timing did.
+    pub unknown: u64,
+    /// What ran before an awaited call yielded: real work, never one long run.
+    pub awaits: u64,
+    pub awaits_busy_us: u64,
+    pub awaits_own_us: u64,
+    pub floor_ms: u64,
+    /// The resource waited so often that its timing paused for a while.
+    pub paused: bool,
+}
+
+/// Where the runs past the floor waited, in one report.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site {
+    /// `file.lua:line` where the thread waited; `?` for a file whose lines were stripped;
+    /// `?thread` for a thread's last run up to its return; `?call` for an event handler or an
+    /// export call up to its first wait; empty when no frame of the resource was found.
+    pub site: String,
+    /// `first-last`, the lines of the function that waited; empty when unknown.
+    pub lines: String,
+    pub count: u64,
+    pub busy_us: u64,
+    pub own_us: u64,
+    pub longest_us: u64,
+    pub longest_own_us: u64,
+    pub longest_end_ms: u64,
+}
+
 /// What one resource counted since its report before.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Report {
@@ -324,6 +369,11 @@ pub struct Report {
     pub bags: Vec<BagCount>,
     pub largest: Vec<LargestWrite>,
     pub hosts: Vec<HostCount>,
+    /// `None` when the resource's threads were not timed in that window.
+    pub runs: Option<Runs>,
+    pub sites: Vec<Site>,
+    /// How long the window was, in milliseconds.
+    pub window_ms: u64,
     /// What the hook could not keep apart, past its limits.
     pub overflow: u64,
 }
@@ -345,6 +395,47 @@ fn rows<'a>(payload: &'a Value, key: &str, limit: usize) -> impl Iterator<Item =
 
 fn number(row: &[Value], at: usize) -> u64 {
     row.get(at).and_then(Value::as_u64).unwrap_or(0)
+}
+
+fn runs(payload: &Value) -> Option<Runs> {
+    let row = payload.get("slt")?.as_array()?;
+    Some(Runs {
+        count: number(row, 0),
+        busy_us: number(row, 1),
+        own_us: number(row, 2),
+        longest_us: number(row, 3),
+        longest_own_us: number(row, 4),
+        longest_end_ms: number(row, 5),
+        over_floor: number(row, 6),
+        unknown: number(row, 7),
+        awaits: number(row, 8),
+        awaits_busy_us: number(row, 9),
+        awaits_own_us: number(row, 10),
+        floor_ms: number(row, 11),
+        paused: number(row, 12) != 0,
+    })
+}
+
+fn sites(payload: &Value) -> Vec<Site> {
+    rows(payload, "sl", MAX_SITES)
+        .filter_map(|row| {
+            let lines = row.get(1)?.as_str()?;
+            Some(Site {
+                site: row.first()?.as_str()?.chars().take(MAX_NAME).collect(),
+                lines: if lines.len() <= MAX_LINES && lines.bytes().all(|b| b.is_ascii_digit() || b == b'-') {
+                    lines.to_owned()
+                } else {
+                    String::new()
+                },
+                count: number(row, 2),
+                busy_us: number(row, 3),
+                own_us: number(row, 4),
+                longest_us: number(row, 5),
+                longest_own_us: number(row, 6),
+                longest_end_ms: number(row, 7),
+            })
+        })
+        .collect()
 }
 
 impl Report {
@@ -431,6 +522,9 @@ impl Report {
             bags,
             largest,
             hosts,
+            runs: runs(payload),
+            sites: sites(payload),
+            window_ms: payload.get("dur").and_then(Value::as_u64).unwrap_or(0),
             overflow: payload.get("ovf").and_then(Value::as_u64).unwrap_or(0),
         })
     }
@@ -626,6 +720,42 @@ mod tests {
         assert!(report.largest[0].replicated);
         assert_eq!(report.hosts[0].host, "discord.com");
         assert_eq!(report.overflow, 2);
+    }
+
+    #[test]
+    fn the_runs_of_a_resources_threads_are_read_with_where_the_long_ones_waited() {
+        let payload = json!({
+            "type": "observer_debug", "v": 1, "seq": 9, "dur": 1004,
+            "slt": [412, 61_000, 52_000, 38_000, 31_000, 640, 3, 1, 20, 900, 850, 8, 0],
+            "sl": [
+                ["garage/server/main.lua:88", "60-140", 2, 47_000, 40_000, 38_000, 31_000, 640],
+                ["?call", "", 1, 9000, 9000, 9000, 9000, 120],
+                ["logs/sv.lua:3", "os.exit()", 1, 1, 1, 1, 1, 1],
+                ["no lines"],
+            ],
+        });
+
+        let report = Report::from_trace(&trace("garage", payload)).unwrap();
+
+        let runs = report.runs.unwrap();
+        assert_eq!((runs.count, runs.busy_us, runs.own_us), (412, 61_000, 52_000));
+        assert_eq!(
+            (runs.longest_us, runs.longest_own_us, runs.longest_end_ms),
+            (38_000, 31_000, 640)
+        );
+        assert_eq!((runs.over_floor, runs.unknown, runs.awaits), (3, 1, 20));
+        assert_eq!((runs.floor_ms, runs.paused), (8, false));
+        assert_eq!(report.window_ms, 1004);
+        assert_eq!(report.sites.len(), 3, "a row without its lines is dropped");
+        assert_eq!(report.sites[0].site, "garage/server/main.lua:88");
+        assert_eq!(report.sites[0].lines, "60-140");
+        assert_eq!(report.sites[1].site, "?call");
+        assert_eq!(
+            report.sites[2].lines, "",
+            "lines are digits and a dash, nothing else"
+        );
+        let quiet = json!({ "type": "observer_debug", "v": 1, "ev": [] });
+        assert_eq!(Report::from_trace(&trace("chat", quiet)).unwrap().runs, None);
     }
 
     #[test]

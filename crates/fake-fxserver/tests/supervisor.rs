@@ -2096,6 +2096,33 @@ Citizen.SetEventRoutine(function() end)
         ),
         (Way::ToAll, "chat:addMessage", 4, 1240, 310)
     );
+    lab.type_command(
+        "fake_debug chat slt 12 30000 28000 9000 8500 700 1 0 0 0 0 8 0",
+        "test",
+    )
+    .await;
+    lab.type_command(
+        "fake_debug chat sl chat/sv.lua:40 12-60 1 9000 8500 9000 8500 700",
+        "test",
+    )
+    .await;
+    let runs = timeout(WAIT, reports.recv())
+        .await
+        .unwrap()
+        .unwrap()
+        .report
+        .runs
+        .unwrap();
+    assert_eq!(
+        (runs.count, runs.own_us, runs.longest_us, runs.floor_ms),
+        (12, 28_000, 9000, 8)
+    );
+    let sites = timeout(WAIT, reports.recv()).await.unwrap().unwrap().report.sites;
+    assert_eq!(sites[0].site, "chat/sv.lua:40");
+    assert_eq!(
+        (sites[0].lines.as_str(), sites[0].longest_own_us),
+        ("12-60", 8500)
+    );
 
     counting.store(false, Ordering::Relaxed);
     lab.supervisor.restart("test").await.unwrap();

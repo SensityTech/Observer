@@ -37,7 +37,8 @@
 //!   first report, as each server Lua runtime would, save those of `fake_debug_silent <names>`,
 //!   which run no Lua on the server; with `fake_debug_demo 1`, the resources named `pma-voice`,
 //!   `chat`, `baseevents`, `garage` and `logs` then count each second what a small busy server
-//!   would;
+//!   would, and every twenty seconds `garage` runs a thread for a quarter of a second while the
+//!   main thread reports a hitch of 260 ms;
 //! - `fake_players <n>`: `/dynamic.json` counts `n` clients and `/players.json` lists ids 1 to `n`
 //!   with a ping of `20 + 5 × id`, or the anonymised public list without the right token;
 //! - `fake_tick_ms <ms>` (0): how long each svMain tick is observed to take in `/perf/`;
@@ -96,7 +97,7 @@
 //!   typed. A holder that is stopped holds nothing any more, and a bridge started again holds
 //!   nothing of what the one before held;
 //! - on stdin: `fake_debug <resource> <list> <fields...>`, one row of a hook's report (`ev`, `np`,
-//!   `un`, `sb`, `sbl` or `http`) printed as that resource;
+//!   `un`, `sb`, `sbl`, `http`, `sl`, or the threads' totals `slt`) printed as that resource;
 //! - on stdin: `fake_crash [code]`, `fake_hang`, `fake_spin` (a busy loop), `fake_print <text>`,
 //!   `fake_trace <type>`, `fake_stall_input <ms>`, which stops reading stdin for a while, as
 //!   FXServer does while its main loop is stuck; `fake_spawn [NAME=value...] <program> <args...>`,
@@ -325,6 +326,10 @@ struct Fake {
 /// What a resource of the demo server counts in its `second`, by its name: a voice resource that
 /// talks to clients all the time, with one client far above the others, a chat, a garage that
 /// writes state bags and refuses an event, and a logger that calls a webhook.
+/// How often, in seconds, the demo's `garage` runs a thread for a quarter of a second, and
+/// FXServer's main thread reports the hitch.
+const GARAGE_STALL_EVERY: u64 = 20;
+
 fn demo_counts(resource: &str, second: u64) -> Option<serde_json::Value> {
     // A slow wave, so that the traffic moves on the page.
     let wave = (second % 60).abs_diff(30);
@@ -363,6 +368,7 @@ fn demo_counts(resource: &str, second: u64) -> Option<serde_json::Value> {
                     ["player", "radioChannel", 3, 15, 5, 3],
                 ],
                 "sbl": [["player:1", "proximity", 9, 1]],
+                "slt": [400, 6000 + wave * 40, 5800 + wave * 40, 900, 900, 500, 0, 0, 0, 0, 0, 8, 0],
             })
         }
         "chat" if second.is_multiple_of(4) => json!({
@@ -384,7 +390,23 @@ fn demo_counts(resource: &str, second: u64) -> Option<serde_json::Value> {
             let mut report = json!({
                 "sb": [["entity", "fuel", 4, 1240, 2100, 4], ["global", "weather", 1, 64, 64, 0]],
                 "sbl": [["entity:1042", "fuel", 2100, 1]],
+                "slt": [20, 3000, 2600, 400, 300, 200, 0, 0, 2, 700, 650, 8, 0],
             });
+            if second.is_multiple_of(GARAGE_STALL_EVERY) {
+                report["slt"] = json!([
+                    21, 243_000, 242_000, 240_000, 239_500, 640, 1, 0, 2, 700, 650, 8, 0
+                ]);
+                report["sl"] = json!([[
+                    "garage/server/main.lua:88",
+                    "60-140",
+                    1,
+                    240_000,
+                    239_500,
+                    240_000,
+                    239_500,
+                    640
+                ]]);
+            }
             if second.is_multiple_of(20) {
                 report["un"] = json!([["garage:giveVehicle", 1, 1]]);
                 report["ev"] = json!([["inN", "garage:giveVehicle", 1, 60, 60, 0, 0]]);
@@ -1296,6 +1318,15 @@ impl Fake {
             report["dur"] = json!(1000);
             self.traces.script(resource, &report);
         }
+        if demo
+            && second.is_multiple_of(GARAGE_STALL_EVERY)
+            && self.started.iter().any(|name| name == "garage")
+        {
+            self.traces.native(
+                "operator ()",
+                &json!({ "type": "hitch", "thread": "svMain", "time": 260 }),
+            );
+        }
     }
 
     /// `fake_debug <resource> <list> <fields>`: one row of the hook's report, as `resource`.
@@ -1312,7 +1343,12 @@ impl Fake {
             })
             .collect();
         let mut report = json!({ "type": "observer_debug", "v": 1, "seq": 1, "dur": 1000 });
-        report[list.as_str()] = json!([fields]);
+        // The totals of the threads are one row, not a list of them.
+        report[list.as_str()] = if list == "slt" {
+            json!(fields)
+        } else {
+            json!([fields])
+        };
         self.traces.script(resource, &report);
     }
 
