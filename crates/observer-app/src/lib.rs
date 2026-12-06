@@ -27,6 +27,7 @@ mod moderation;
 mod own_paths;
 mod passwords;
 mod players;
+mod roles;
 mod schedule;
 mod secrets;
 mod servers;

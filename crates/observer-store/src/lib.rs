@@ -25,6 +25,7 @@ pub mod metrics;
 mod migrations;
 pub mod moderation;
 pub mod players;
+pub mod roles;
 pub mod schedule;
 pub mod sessions;
 pub mod settings;

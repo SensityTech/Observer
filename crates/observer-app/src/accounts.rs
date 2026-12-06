@@ -124,6 +124,7 @@ pub(crate) fn account(user: &UserRow) -> Account {
         id: user.id,
         is_owner: user.is_owner,
         permissions: user.permissions,
+        roles: user.role_permissions,
     }
 }
 
@@ -143,6 +144,9 @@ pub(crate) fn user_view(user: &UserRow) -> User {
         username: user.username.clone(),
         is_owner: user.is_owner,
         permissions: account(user).effective(),
+        own_permissions: user.permissions,
+        roles: user.manual_roles.clone(),
+        discord_roles: user.discord_roles.clone(),
         must_change_password: user.must_change_password,
         version: user.version,
         created_at: user.created_at,
@@ -172,6 +176,21 @@ pub(crate) fn check_username(username: &str) -> Result<(), Error> {
         return Err(ErrorCode::NameTaken.into());
     }
     Ok(())
+}
+
+/// Roles from a client must all exist. Returns them sorted, each once.
+pub(crate) fn check_roles(conn: &Connection, ids: &[i64]) -> Result<Vec<i64>, Error> {
+    let mut ids = ids.to_vec();
+    ids.sort_unstable();
+    ids.dedup();
+    let unknown = observer_store::roles::unknown(conn, &ids)?;
+    if unknown.is_empty() {
+        Ok(ids)
+    } else {
+        Err(ApiError::new(ErrorCode::UnknownRoles)
+            .with("roles", unknown)
+            .into())
+    }
 }
 
 /// Permissions from a client may only name bits the catalog knows.

@@ -155,6 +155,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::PasswordTooLong
         | ErrorCode::PasswordUnchanged
         | ErrorCode::UnknownPermissions
+        | ErrorCode::InvalidRoleName
+        | ErrorCode::UnknownRoles
         | ErrorCode::InvalidLaunchSettings
         | ErrorCode::CommandRefused
         | ErrorCode::InvalidRequest

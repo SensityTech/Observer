@@ -6515,6 +6515,9 @@ export const en = {
             maintenance_pass_added: 'Player added to the maintenance list',
             maintenance_pass_removed: 'Player removed from the maintenance list',
             maintenance_settings_changed: 'Maintenance settings changed',
+            role_created: 'Role created',
+            role_changed: 'Role changed',
+            role_deleted: 'Role deleted',
             logs_settings_changed: 'Log channel settings changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
@@ -7069,6 +7072,8 @@ export const en = {
             `This password is too long: ${formatNumber('en', numberParam(params, 'max'))} bytes at most.`,
         password_unchanged: 'Choose a password different from the current one.',
         unknown_permissions: 'This Observer does not know some of these permissions. Reload the page.',
+        invalid_role_name: 'Use 1 to 32 characters, with no space at either end.',
+        unknown_roles: 'Some of these roles no longer exist. Reload the page.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
         launch_not_configured:
             'FXServer has no launch settings yet. The owner saves them in the server setup.',

@@ -247,11 +247,7 @@ impl Files {
         previous: Option<Vec<i64>>,
     ) -> Result<(), Error> {
         let now = self.clock.now();
-        let editor = Account {
-            id: caller.user_id,
-            is_owner: caller.is_owner,
-            permissions: caller.permissions,
-        };
+        let editor = caller.account();
         let record = Record::by(caller, AuditAction::FileAccessChanged);
         let result = self
             .db
@@ -260,7 +256,7 @@ impl Files {
                 let holder = AccessHolder {
                     user_id: user.id,
                     is_owner: user.is_owner,
-                    permissions: user.permissions,
+                    permissions: crate::accounts::account(&user).effective(),
                 };
                 let access = store::user_access_or_new(tx, user_id, now)?;
                 let before = store::access_groups(tx, access.id)?;
@@ -821,7 +817,7 @@ pub(crate) fn may_reset(conn: &Connection, editor: &Account, user_id: i64) -> Re
     }
     if !groups.is_empty()
         && !editor
-            .permissions
+            .effective()
             .contains(observer_domain::permissions::Permissions::FILES_MANAGE)
     {
         return Err(ApiError::new(ErrorCode::Forbidden)

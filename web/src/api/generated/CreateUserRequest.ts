@@ -4,4 +4,8 @@ import type { Permissions } from "./Permissions";
 /**
  * `POST /api/users`.
  */
-export type CreateUserRequest = { username: string, permissions: Permissions, };
+export type CreateUserRequest = { username: string, permissions: Permissions, 
+/**
+ * Roles to give by hand, by id.
+ */
+roles: Array<number>, };

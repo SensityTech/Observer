@@ -314,6 +314,9 @@ const AUDIT_ACTIONS = {
     maintenance_pass_added: true,
     maintenance_pass_removed: true,
     maintenance_settings_changed: true,
+    role_created: true,
+    role_changed: true,
+    role_deleted: true,
     logs_settings_changed: true,
 } satisfies Record<AuditAction, true>;
 
