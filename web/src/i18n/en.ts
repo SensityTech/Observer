@@ -45,6 +45,14 @@ import type { EnvironmentFact } from '../api/generated/EnvironmentFact';
 import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
+import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
+import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
+import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
+import type { Issue } from '../api/generated/clothing/Issue';
+import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
+import type { VersionCause } from '../api/generated/clothing/VersionCause';
+import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
+import type { Slot } from '../api/generated/clothing/Slot';
 import type { FeatureTask } from '../api/generated/FeatureTask';
 import type { FileChangeKind } from '../api/generated/FileChangeKind';
 import type { FileFlag } from '../api/generated/FileFlag';
@@ -605,6 +613,7 @@ export const en = {
         tools: 'Tools',
         cfg: 'server.cfg',
         backups: 'Backups',
+        clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
     },
     theme: {
@@ -8011,6 +8020,566 @@ export const en = {
         },
     },
     permissions,
+    clothing: {
+        slots: {
+            head: 'Head',
+            berd: 'Masks',
+            hair: 'Hair',
+            uppr: 'Arms',
+            lowr: 'Legs',
+            hand: 'Bags',
+            feet: 'Shoes',
+            teef: 'Necklaces',
+            accs: 'Undershirts',
+            task: 'Vests',
+            decl: 'Decals',
+            jbib: 'Tops',
+            p_head: 'Hats',
+            p_eyes: 'Glasses',
+            p_ears: 'Earrings',
+            p_mouth: 'Mouth',
+            p_lhand: 'Left hand',
+            p_rhand: 'Right hand',
+            p_lwrist: 'Watches',
+            p_rwrist: 'Bracelets',
+            p_hip: 'Hip',
+            p_lfoot: 'Left foot',
+            p_rfoot: 'Right foot',
+            p_unk1: 'Other prop 1',
+            p_unk2: 'Other prop 2',
+        } satisfies Record<Slot, string>,
+        flags: {
+            bulky: 'Bulky',
+            notInCar: 'Remove in vehicles',
+            armoured: 'Armoured',
+            lightlyArmoured: 'Lightly armoured',
+            defaultHelmet: 'Motorcycle helmet',
+            randomHelmet: 'Random helmet',
+            flightHelmet: 'Flight gear',
+            hideInFirstPerson: 'Hide in first-person view',
+            usePhysicsHat: 'Hat physics',
+            pilotHelmet: 'Pilot gear',
+        } as Record<string, string>,
+        severities: {
+            error: 'Error',
+            warning: 'Warning',
+            message: 'Note',
+        } satisfies Record<ClothingSeverity, string>,
+        issues: {
+            'invalid-resource-name': {
+                title: 'Resource name refused',
+                about: 'A resource name takes lower-case letters, digits and _ only: FiveM breaks on anything else.',
+            },
+            'duplicate-item-id': {
+                title: 'Two garments share an id',
+                about: 'The project was edited outside Observer.',
+            },
+            'missing-skin-type': {
+                title: 'No skin tone',
+                about: 'A component needs _u (universal) or _r (skin tone): the build cannot name its file.',
+            },
+            'unexpected-skin-type': { title: 'Skin tone on a prop', about: 'Props take no skin tone.' },
+            'missing-asset': { title: 'Model missing', about: 'The garment has no .ydd: import it again.' },
+            'unexpected-asset': {
+                title: 'Reserved place with a file',
+                about: 'A reserved place holds no model.',
+            },
+            'texture-missing-asset': {
+                title: 'Texture missing',
+                about: 'A texture has no .ytd: import it again.',
+            },
+            'texture-unexpected-asset': {
+                title: 'Held letter with a file',
+                about: 'A held letter holds no texture.',
+            },
+            'too-many-textures': {
+                title: 'Over 26 textures',
+                about: 'The game takes 26 textures a garment, a to z.',
+            },
+            'texture-order-mismatch': {
+                title: 'Letters out of order',
+                about: 'The file names give other letters than the list does; the build follows the list.',
+            },
+            'no-textures': { title: 'No texture', about: 'The garment shows nothing in game.' },
+            'invalid-pack-name': {
+                title: 'Pack name refused',
+                about: 'A collection name takes lower-case letters, digits and _ only.',
+            },
+            'duplicate-pack-id': {
+                title: 'Two packs share an id',
+                about: 'The project was edited outside Observer.',
+            },
+            'duplicate-pack-name': {
+                title: 'Two packs share a name',
+                about: 'Each collection needs its own name.',
+            },
+            'duplicate-replace-target': {
+                title: 'Two packs replace one collection',
+                about: 'Only one pack can take the place of a Rockstar collection.',
+            },
+            'missing-replace-target': {
+                title: 'Replacement with no target',
+                about: 'Pick the collection it replaces.',
+            },
+            'unexpected-replace-target': {
+                title: 'Addon with a target',
+                about: 'An addon pack replaces nothing.',
+            },
+            'unknown-pack': { title: 'Garment in an unknown pack', about: 'Move it to one of the packs.' },
+            'item-without-pack': {
+                title: 'Garment set aside',
+                about: 'It waits outside every pack: move it to one.',
+            },
+            'pack-slot-overflow': {
+                title: 'Over the slot limit',
+                about: 'The game loads only the first places of a slot: the last ones cannot be built.',
+            },
+            'pack-props-overflow': {
+                title: 'Too many props',
+                about: 'The pack holds more props than the game reads.',
+            },
+            'ymt-budget-exceeded': {
+                title: 'Too many YMT files',
+                about: "The server's game build leaves fewer YMT files than the packs need. Merge packs, or replace Rockstar collections.",
+            },
+            'duplicate-model': {
+                title: 'Same model twice',
+                about: 'These garments carry the very same .ydd.',
+            },
+            'asset-unreadable': {
+                title: 'File unreadable',
+                about: 'Observer could not read it as a game file.',
+            },
+            'file-too-large': {
+                title: 'File over 16 MB',
+                about: 'FiveM does not stream a file this large: the garment shows without it.',
+            },
+            'model-no-drawables': { title: 'Empty model', about: 'The .ydd holds no drawable.' },
+            'texture-not-pow2': {
+                title: 'Size not a power of two',
+                about: 'Textures must be 256, 512, 1024 or 2048 pixels wide and high.',
+            },
+            'texture-dimensions-too-big': {
+                title: 'Texture too large',
+                about: 'Above the size the game takes.',
+            },
+            'texture-ultra-hd': {
+                title: 'Very large texture',
+                about: 'It costs memory for detail nobody sees.',
+            },
+            'texture-bigger-than-needed': {
+                title: 'Larger than needed',
+                about: 'A smaller size looks the same in game.',
+            },
+            'texture-zero-mipmaps': {
+                title: 'No mipmaps',
+                about: 'Seen from afar, the garment shimmers and takes more memory.',
+            },
+            'texture-bc2': { title: 'BC2 texture', about: 'BC1, BC3 or BC7 look the same and weigh less.' },
+            'texture-uncompressed': { title: 'Uncompressed texture', about: 'It weighs several times more.' },
+            'ytd-extra-textures': {
+                title: 'Extra textures in a .ytd',
+                about: 'The game reads one texture a dictionary here.',
+            },
+            'asset-memory-high': { title: 'Heavy garment', about: 'It takes much memory in game.' },
+            'enhanced-model-missing': {
+                title: 'No Enhanced model',
+                about: 'The resource streams to FiveM Enhanced, and this garment has only its Legacy model. Attach its Gen9 files.',
+            },
+            'asset-memory-excessive': {
+                title: 'Very heavy garment',
+                about: 'It takes far too much memory in game.',
+            },
+        } satisfies Record<Issue['code'], { title: string; about: string }>,
+        position: (position: number) => String(position).padStart(3, '0'),
+        textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
+        reserved: 'Reserved place',
+        marks: { new: 'New', changed: 'Changed' } satisfies Record<'new' | 'changed', string>,
+        findings: { error: 'Has an error', warning: 'Has a warning' } satisfies Record<
+            'error' | 'warning',
+            string
+        >,
+        noPreview: 'No preview yet',
+        grid: (slot: string) => `${slot}: garments`,
+        places: {
+            label: (slot: string) => `${slot}: places`,
+            kinds: {
+                garment: 'Garment',
+                reserved: 'Reserved',
+                free: 'Free',
+                locked: 'Locked by the game',
+            } satisfies Record<'garment' | 'reserved' | 'free' | 'locked', string>,
+            place: (position: string, what: string) => `Place ${position}, ${what}`,
+            picked: 'selected',
+        },
+        rows: {
+            heading: (name: string, code: string, held: number, cap: number) =>
+                `${name} (${code}) — ${formatNumber('en', held)}/${formatNumber('en', cap)}`,
+            left: (left: number) => (left <= 0 ? 'Full' : `${formatNumber('en', left)} left`),
+            place: (position: string) => `[R${position}]`,
+            textures: (value: number) => `${formatNumber('en', value)} tex`,
+            reservedBadge: 'reserved',
+            findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
+        },
+        garments: {
+            packs: 'Pack',
+            replaces: (target: string) => `Replaces ${target}`,
+            gender: 'Gender',
+            search: 'Name, number or file',
+            only: 'Show',
+            filters: { all: 'All', changed: 'Changed', findings: 'Findings', reserved: 'Reserved' },
+            view: 'View',
+            views: { grid: 'Garments', places: 'Places' },
+            showAll: (shown: number) => `Show all ${formatNumber('en', shown)}`,
+            empty: 'No garment in this pack for this gender yet. Import some, or drop files on the page.',
+            noMatch: (query: string) => `Nothing matches “${query}”.`,
+            reserveOne: 'Reserve a place',
+            reserveUpTo: (position: string) => `Reserve the free places up to ${position}`,
+            reserveCount: (places: number) =>
+                `Reserve ${places === 1 ? 'it' : `the ${formatNumber('en', places)}`}`,
+            clear: 'Clear',
+        },
+        targets: {
+            legacy: 'Legacy',
+            enhanced: 'Enhanced',
+            both: 'Legacy and Enhanced',
+        } satisfies Record<ClothingTarget, string>,
+        states: {
+            new: 'Not built yet',
+            building: (percent: number) => `Building · ${formatNumber('en', percent)} %`,
+            ready: 'Ready for the next restart',
+            held: (errors: number) => `Held by ${count(errors, { one: 'error', other: 'errors' })}`,
+            failed: 'Build failed',
+            deployed: 'Deployed',
+            inError: (since: string) => `In error since ${since}`,
+        },
+        list: {
+            title: 'Clothing',
+            lead: 'The clothing resources Observer keeps for this server. A change is built in the background and put in place before the next start of FXServer; the folder in the server is only what the build writes.',
+            takeOver: 'Take over a resource',
+            create: 'New resource',
+            loadFailed: 'The clothing resources could not be read.',
+            nextRestart: (names: string[]) =>
+                `${count(names.length, { one: 'resource changes', other: 'resources change' })} at the next restart: ${list(names)}.`,
+            garments: (value: number) => count(value, { one: 'garment', other: 'garments' }),
+            textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
+            frozen: 'frozen',
+            open: 'Open',
+            addon: 'Addon',
+            replaces: (target: string) => `Replaces ${target}`,
+            slotOf: (slot: string, gender: string) => `${slot}, ${gender}`,
+            emptyPack: 'No garment yet',
+            packs: (value: number) => count(value, { one: 'pack', other: 'packs' }),
+            errors: (value: number) => count(value, { one: 'error', other: 'errors' }),
+            warnings: (value: number) => count(value, { one: 'warning', other: 'warnings' }),
+            notes: (value: number) => count(value, { one: 'note', other: 'notes' }),
+            noFindings: 'No findings',
+            emptyTitle: 'No clothing resource yet',
+            emptyLead:
+                'Start a new one, or take over a resource the server already runs: Observer reads its models, textures and YMT files, and keeps every garment at its number.',
+            emptyReadOnly: 'Nobody has started a clothing resource here yet.',
+            startTitle: 'Start a new resource',
+            startLead:
+                'Give it a name and a folder in the server, then import garments. Its first pack, an addon, is made for you.',
+            takeOverTitle: 'Take over a resource',
+            takeOverLead:
+                'Found in the server folder. Observer copies what it reads and changes nothing there until the next deploy.',
+            noCandidates: 'No other resource of the server streams clothing for the freemode peds.',
+            candidate: (models: string, textures: string, ymts: string) =>
+                `${models} models · ${textures} textures · ${ymts} YMT files`,
+            take: 'Take over',
+            newTitle: 'New clothing resource',
+            resourceName: 'Resource name',
+            resourceHint: 'Lower-case letters, digits and _, as the folder will be named.',
+            category: 'Folder under resources/',
+            categoryHint: 'Such as [clothes]; empty puts it right under resources/.',
+            target: 'Streams to',
+        },
+        off: {
+            title: 'Clothing is off',
+            about: 'Nothing runs and nothing is read while it is off: no build, no route, no folder.',
+            turnOn: 'Turn on',
+            ownerOnly: 'The owner turns it on, here or in Settings, under Features.',
+            locked: 'observer.toml turns Clothing off on this host: only a change there turns it on.',
+            changes: 'What turning it on changes',
+            points: [
+                {
+                    title: "Resources live in Observer's data folder",
+                    text: 'Garments, their source files and every version stay in the data folder, with the rest of what Observer keeps.',
+                },
+                {
+                    title: 'One folder per resource in the server',
+                    text: 'Observer writes only the resources it manages, before FXServer starts, and keeps the version each one replaces.',
+                },
+                {
+                    title: 'Files sent from the browser',
+                    text: 'Observer reads what you import with size limits and checks an archive before it opens it.',
+                },
+                {
+                    title: 'Three permissions',
+                    text: 'View clothing lets an account look; Manage clothing lets it import and edit; Deploy clothing lets it go back to an earlier version.',
+                },
+            ],
+        },
+        count: (value: number) => formatNumber('en', value),
+        severityPlurals: { error: 'Errors', warning: 'Warnings', message: 'Notes' } satisfies Record<
+            ClothingSeverity,
+            string
+        >,
+        causes: (cause: VersionCause) => {
+            switch (cause.kind) {
+                case 'created':
+                    return 'the creation';
+                case 'takenOver':
+                    return `the take-over of ${cause.resource}`;
+                case 'imported':
+                    return `the import of ${count(cause.garments, { one: 'garment', other: 'garments' })}`;
+                case 'edited':
+                    return cause.count > 1
+                        ? `${cause.edit} (${formatNumber('en', cause.count)} changes)`
+                        : cause.edit;
+                case 'restored':
+                    return `the return to version ${formatNumber('en', cause.from)}`;
+                case 'takenFromTrash':
+                    return `${count(cause.items, { one: 'garment', other: 'garments' })} put back`;
+            }
+        },
+        project: {
+            loadFailed: 'This clothing resource could not be read.',
+            undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
+            redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
+            parts: 'Parts of the resource',
+            import: 'Import garments',
+            tabs: {
+                garments: 'Garments',
+                findings: 'Findings',
+                changes: 'Changes',
+                history: 'History',
+                formats: 'Output formats',
+            },
+        },
+        gauges: {
+            fullest: 'Fullest slot',
+            of: (cap: string) => `of ${cap}`,
+            left: (slot: string, gender: string, left: number) =>
+                left < 0
+                    ? `${slot}, ${gender}: ${formatNumber('en', -left)} past the limit`
+                    : `${slot}, ${gender}: ${count(left, { one: 'place', other: 'places' })} left`,
+            ymt: 'YMT files',
+            perGender: 'per gender',
+            unknownBuild: "The server's game build is not one Vestium knows.",
+            ymtNote: (build: number | null) =>
+                build === null ? 'Per gender' : `Per gender, game build ${build}`,
+            dictionaries: 'Texture dictionaries',
+            shared: 'Shared with vehicles and interiors',
+            largest: 'Largest dictionary',
+            tooLarge: 'Too large to stream',
+            underLimit: 'Under the streaming limit',
+        },
+        facts: {
+            drawables: (value: number) => count(value, { one: 'drawable', other: 'drawables' }),
+            enhanced: 'Enhanced',
+            texture: (index: number) => `Texture ${'abcdefghijklmnopqrstuvwxyz'[index] ?? '?'}`,
+            unread: 'Not read yet',
+            texturePlain: (width: number, height: number, kind: string, size: string) =>
+                `${formatNumber('en', width)} × ${formatNumber('en', height)} · ${kind} · ${size}`,
+        },
+        findingsView: {
+            errorsHold: (errors: number) =>
+                `${count(errors, { one: 'error stops', other: 'errors stop' })} the build: until fixed, the next restart keeps the version built before.`,
+            show: 'Show',
+            all: 'All',
+            fixAll: (edits: number) => `Fix the ${formatNumber('en', edits)} that can be`,
+            none: 'Nothing found: the checks pass.',
+            garment: (slot: string, position: string) => `${slot} ${position}`,
+            more: (value: number) => `and ${formatNumber('en', value)} more`,
+            fix: (code: string, edits: number) => {
+                const what = code === 'duplicate-model' ? 'Keep both' : 'Sort by file name';
+                return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
+            },
+            undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+        },
+        importPage: {
+            crumb: 'Import',
+            title: 'Import garments',
+            lead: 'Observer reads the gender, the slot, the skin tone and the texture letters from the file names, and asks you only about what it cannot read. Nothing changes in the resource until you import.',
+            steps: 'Steps of the import',
+            stepNames: ['Drop the files', 'Check what Observer read', 'Import'],
+            into: 'Into',
+            firstWithRoom: 'The first pack with room',
+            gender: 'Gender',
+            fromNames: 'Read from the names',
+            allOf: (gender: string) => `All ${gender}`,
+            drop: 'Drop YDD, YTD and YLD files, folders or a .zip',
+            dropAbout:
+                'PNG, JPG, TGA, PSD and DDS images become textures. A FiveM resource folder works as it is.',
+            chooseFiles: 'Choose files',
+            chooseFolder: 'Choose a folder',
+            limits: 'One .zip at a time. Files already in the resource are found by their content and left out.',
+            oneZip: 'Drop one .zip at a time: an import reads a single archive.',
+            sending: 'Sending the files',
+            reading: 'Reading the folders',
+            sent: (sent: string, total: string) => `${sent} of ${total} sent`,
+            namesTitle: 'Names Observer reads',
+            names: [
+                ['mp_m_freemode_01_mp_m_pack^jbib_042_u.ydd', 'Male · Tops · universal skin'],
+                ['jbib_diff_042_a_uni.ytd', 'Texture a of that top'],
+                ['jbib_042_u_1.ydd', 'Its first-person model'],
+                ['jbib_042_u.yld', 'Its cloth physics'],
+                ['p_head_007.ydd · p_head_diff_007_b.ytd', 'A hat and its texture b'],
+            ] as const,
+            tiles: {
+                garments: 'Garments',
+                garmentsNote: (placed: number, waiting: number) =>
+                    `${formatNumber('en', placed)} placed, ${formatNumber('en', waiting)} need you`,
+                textures: 'Textures',
+                texturesNote: 'Images become texture dictionaries',
+                others: 'Other files',
+                othersNote: 'Neither models nor textures: left out',
+                duplicates: 'Already in the resource',
+                duplicatesNote: 'Same content: left out',
+            },
+            unplaced: (value: number) =>
+                `${count(value, { one: 'garment finds', other: 'garments find' })} no room in any pack: add a pack, or free places, then import again.`,
+            needYou: 'Need you',
+            files: (value: number) => count(value, { one: 'file', other: 'files' }),
+            needYouAbout: 'Pick what is missing; select several rows to set them at once.',
+            selected: (value: number) =>
+                `${formatNumber('en', value)} selected: what you pick on one applies to all`,
+            select: (file: string) => `Select ${file}`,
+            reasons: {
+                'unrecognized-name': 'No slot in the name',
+                'missing-gender': 'No gender in the name',
+                'orphan-texture': 'Texture without its model',
+                'orphan-linked': 'File without its model',
+                'conflicting-file': 'A second file for the same model',
+                'unsupported-extension': 'Not a file Observer reads',
+            } satisfies Record<UnresolvedReason, string>,
+            linked: (value: number) => `${count(value, { one: 'file', other: 'files' })} with it`,
+            genderPick: 'Gender',
+            slot: 'Slot',
+            slotPick: 'Slot',
+            leaveOut: (file: string) => `Leave out ${file}`,
+            placed: 'Placed by Observer',
+            into2: (pack: string, overflowed: boolean) =>
+                overflowed ? `into ${pack}, as the pack asked for is full` : `into ${pack}`,
+            waiting: (value: number) =>
+                `${count(value, { one: 'file still needs', other: 'files still need' })} you, or leave them out.`,
+            ready: 'Everything is settled.',
+            again: 'Drop other files',
+            import: (value: number) => `Import ${count(value, { one: 'garment', other: 'garments' })}`,
+        },
+        changes: {
+            title: {
+                new: 'Not built yet',
+                building: 'Building',
+                ready: 'Ready for the next restart',
+                heldByErrors: 'Held by errors',
+                failed: 'The build failed',
+                deployed: 'In place',
+                inError: 'In error since the restart',
+            },
+            new: 'Nothing was built yet: the first change starts a build.',
+            building: (version: number, done: number, total: number) =>
+                `Version ${formatNumber('en', version)} is being built: ${formatNumber('en', done)} of ${formatNumber('en', total)} files.`,
+            ready: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} was built at ${at}. FXServer gets it at its next start.`,
+            held: (errors: number, ready: number | null) =>
+                `${count(errors, { one: 'error stops', other: 'errors stop' })} the latest changes. ${ready === null ? 'Nothing is ready for the next start yet.' : `The next start takes version ${formatNumber('en', ready)}, built before them.`}`,
+            failed: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} could not be built at ${at}. Nothing changed in the server folder.`,
+            deployed: (version: number, at: string) =>
+                `Version ${formatNumber('en', version)} has been in place since ${at}.`,
+            inError: (version: number, since: string) =>
+                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}.`,
+            rollback: 'Put the previous version back',
+            discard: 'Discard the changes',
+            steps: [
+                'Before FXServer starts, Observer swaps the resource in the server folder for the version ready, and keeps the one it replaces.',
+                'If FXServer does not start it, or reports it in error, this page offers to put the previous version back.',
+            ],
+            changedTitle: 'Changed garments',
+            neverDeployed: 'Since the start: nothing was deployed yet',
+            since: (version: number) => `Since version ${formatNumber('en', version)}, in place`,
+            nothingChanged: 'Nothing changed since the version in place.',
+            where: (slot: string, position: string, gender: string) => `${slot} ${position} · ${gender}`,
+            deploymentsTitle: 'Deployments',
+            noDeployments: 'No deployment yet: the first comes at the next start of FXServer.',
+            outcomes: {
+                placed: 'Put in place',
+                started: 'Started',
+                failed: 'Failed',
+                rolledBack: 'Put back',
+                notStarted: 'Not started',
+            } satisfies Record<DeployOutcome, string>,
+            discardTitle: 'Discard the changes?',
+            discardAbout: (garments: number, version: number) =>
+                `${count(garments, { one: 'garment goes', other: 'garments go' })} back to how version ${formatNumber('en', version)} has them. This makes a new version: Undo takes it back.`,
+            discardConfirm: (version: number) => `Go back to version ${formatNumber('en', version)}`,
+        },
+        history: {
+            versions: 'Versions',
+            versionsAbout: 'Every change makes one, kept with its files',
+            head: 'Current',
+            inPlace: 'In place',
+            by: (who: string | null, what: string, items: number) =>
+                `${who ?? 'Observer'} · ${what} · ${count(items, { one: 'garment', other: 'garments' })}`,
+            restore: 'Restore',
+            restoreAbout:
+                'Restoring makes a new version from an old one: it waits for the next restart like any change, and Undo takes it back.',
+            trash: 'Trash',
+            trashAbout: 'The garments deleted, until someone puts them back',
+            emptyTrash: 'The trash is empty.',
+            deleted: (slot: string, at: string, who: string | null) =>
+                `${slot} · deleted ${at}${who === null ? '' : ` by ${who}`}`,
+            putBack: 'Put back',
+        },
+        genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
+        panel: {
+            eyebrow: (slot: string, code: string, position: string, gender: string) =>
+                `${slot} · ${code} · ${position} · ${gender}`,
+            rename: 'Name of the garment',
+            previous: 'Previous garment · K',
+            next: 'Next garment · J',
+            close: 'Close · Esc',
+            textures: 'Textures',
+            textureCount: (value: number) => `${formatNumber('en', value)} of 26`,
+            model: 'Model',
+            skin: 'Skin tone',
+            skins: { u: 'Universal', r: 'Skin tone' },
+            firstPerson: 'First person',
+            physics: 'Physics',
+            none: 'None',
+            heels: 'Heel height',
+            hair: 'Hair under it',
+            hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
+            hairScale: 'Hair squash',
+            hairScales: { none: 'None', partly: 'Partly', fully: 'Fully' },
+            alpha: 'Drawn with transparency',
+            flags: 'Flags',
+            flagCount: (on: number) => `${formatNumber('en', on)} on`,
+            shops: 'In clothing shops',
+            shopsOn: 'Shops offer it.',
+            shopsOff: 'Shops skip it: it is listed with the reserved places.',
+            tags: 'Tags',
+            addTag: 'Add a tag',
+            removeTag: (tag: string) => `Remove the tag ${tag}`,
+            copyTo: (gender: string) => `Copy to ${gender}`,
+            move: 'Move',
+            moveTo: (pack: string) => `Move to ${pack}`,
+            reserve: 'Reserve',
+            reserveAbout: 'Replace with a reserved place: the garments after it keep their numbers.',
+            delete: 'Delete, to the trash',
+        },
+        textureList: {
+            letter: (letter: string) => `Texture ${letter}:`,
+            dummy: 'Held letter, no file',
+            remove: (letter: string) => `Remove texture ${letter}`,
+            drop: 'Drop PNG, DDS or YTD files here, or',
+            browse: 'browse',
+            hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
+        },
+    },
     permissionAreas: {
         dashboard: 'Dashboard',
         console: 'Console',

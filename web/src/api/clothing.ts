@@ -1,0 +1,166 @@
+import { queryOptions } from '@tanstack/react-query';
+
+import { getJson, request, send } from './client';
+import type { ClothingCatalog } from './generated/clothing/ClothingCatalog';
+import type { ClothingOverview } from './generated/clothing/ClothingOverview';
+import type { ClothingProjectView } from './generated/clothing/ClothingProjectView';
+import type { Deployment } from './generated/clothing/Deployment';
+import type { Edit } from './generated/clothing/Edit';
+import type { FormatPreview } from './generated/clothing/FormatPreview';
+import type { ImportAnalysis } from './generated/clothing/ImportAnalysis';
+import type { ImportApply } from './generated/clothing/ImportApply';
+import type { NewProject } from './generated/clothing/NewProject';
+import type { OutputFormat } from './generated/clothing/OutputFormat';
+import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
+import type { TakenOver } from './generated/clothing/TakenOver';
+import type { TrashEntry } from './generated/clothing/TrashEntry';
+import type { UploadView } from './generated/clothing/UploadView';
+import type { VersionInfo } from './generated/clothing/VersionInfo';
+
+const PATH = '/servers/default/clothing';
+/** How often a page reads again while a resource builds, for its progress. */
+const BUILDING_EVERY_MS = 2000;
+
+const building = (state: { state: string } | undefined) => state?.state === 'building';
+
+/** Every project, its packs, how full they are and where its resource stands. */
+export const clothingOverviewQuery = queryOptions({
+    queryKey: ['clothing'],
+    queryFn: ({ signal }) => getJson<ClothingOverview>(PATH, signal),
+    refetchInterval: (query) =>
+        query.state.data?.projects.some((project) => building(project.state)) === true
+            ? BUILDING_EVERY_MS
+            : false,
+});
+
+/** What the pickers offer: the flags, the cloth sounds, Rockstar's collections, the game builds. */
+export const clothingCatalogQuery = queryOptions({
+    queryKey: ['clothing', 'catalog'],
+    queryFn: ({ signal }) => getJson<ClothingCatalog>(`${PATH}/catalog`, signal),
+    staleTime: Infinity,
+});
+
+/** A project as it stands at its head: its items and their places, budgets, findings and state. */
+export const clothingProjectQuery = (id: string) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id],
+        queryFn: ({ signal }) => getJson<ClothingProjectView>(`${PATH}/${id}`, signal),
+        refetchInterval: (query) => (building(query.state.data?.state) ? BUILDING_EVERY_MS : false),
+    });
+
+/** The resources of the server folder that stream clothing, to take one over. */
+export const clothingCandidatesQuery = queryOptions({
+    queryKey: ['clothing', 'candidates'],
+    queryFn: ({ signal }) => getJson<ResourceCandidate[]>(`${PATH}/candidates`, signal),
+});
+
+export const clothingVersionsQuery = (id: string) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id, 'versions'],
+        queryFn: ({ signal }) => getJson<VersionInfo[]>(`${PATH}/${id}/versions`, signal),
+    });
+
+export const clothingTrashQuery = (id: string) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id, 'trash'],
+        queryFn: ({ signal }) => getJson<TrashEntry[]>(`${PATH}/${id}/trash`, signal),
+    });
+
+export const clothingDeploymentsQuery = (id: string) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id, 'deployments'],
+        queryFn: ({ signal }) => getJson<Deployment[]>(`${PATH}/${id}/deployments`, signal),
+    });
+
+export const clothingFormatsQuery = (id: string) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id, 'formats'],
+        queryFn: ({ signal }) => getJson<OutputFormat[]>(`${PATH}/${id}/formats`, signal),
+    });
+
+export const createClothingProject = (project: NewProject) =>
+    send<ClothingProjectView>('POST', PATH, project);
+
+export const takeOverResource = (path: string) => send<TakenOver>('POST', `${PATH}/take-over`, { path });
+
+export const deleteClothingProject = (id: string) => send('DELETE', `${PATH}/${id}`);
+
+/** Refused with `conflict` when the head moved since `baseRevision`: read the project again. */
+export const editClothing = (id: string, baseRevision: number, edits: Edit[]) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/edits`, { baseRevision, edits });
+
+export const undoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/undo`);
+
+export const redoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/redo`);
+
+export const restoreClothingVersion = (id: string, version: number) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/versions/${version}/restore`);
+
+export const restoreFromTrash = (id: string, entry: string) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/trash/${entry}/restore`);
+
+export const rollBackClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/rollback`);
+
+export const previewFormat = (id: string, format: OutputFormat) =>
+    send<FormatPreview>('POST', `${PATH}/${id}/formats/preview`, format);
+
+/** A new upload, which files and zip parts fill before an import reads it. */
+export const newUpload = () => send<UploadView>('POST', `${PATH}/uploads`);
+
+export const uploadFile = async (upload: string, path: string, file: Blob) =>
+    (await (
+        await request('PUT', `${PATH}/uploads/${upload}/files?path=${encodeURIComponent(path)}`, {
+            bytes: file,
+        })
+    ).json()) as UploadView;
+
+export const uploadArchivePart = async (upload: string, offset: number, part: Blob) =>
+    (await (
+        await request('PUT', `${PATH}/uploads/${upload}/archive?offset=${offset}`, { bytes: part })
+    ).json()) as UploadView;
+
+export const openArchive = (upload: string) =>
+    send<UploadView>('POST', `${PATH}/uploads/${upload}/archive/open`);
+
+export const analyseImport = (id: string, upload: string) =>
+    getJson<ImportAnalysis>(`${PATH}/${id}/imports/${upload}`);
+
+export const applyImport = (id: string, upload: string, apply: ImportApply) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/imports/${upload}/apply`, apply);
+
+export const attachEnhanced = (id: string, item: string, upload: string) =>
+    send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/enhanced/${upload}`);
+
+export type AssetFile = 'thumb.png' | 'texture.png' | 'model.glb';
+
+/**
+ * A file of a project as a URL the page can show: an image or a model goes by the session key, which
+ * a plain `src` does not carry. The URL lives as long as the page, as a digest never changes.
+ */
+const assets = new Map<string, Promise<string>>();
+let running = 0;
+const waiting: (() => void)[] = [];
+const MOST_AT_ONCE = 6;
+
+export const assetUrl = (id: string, digest: string, file: AssetFile, size?: number) => {
+    const path = `${PATH}/${id}/assets/${digest}/${file}${size === undefined ? '' : `?size=${size}`}`;
+    const known = assets.get(path);
+    if (known !== undefined) {
+        return known;
+    }
+    const loaded = (async () => {
+        if (running >= MOST_AT_ONCE) {
+            await new Promise<void>((resume) => waiting.push(resume));
+        }
+        running += 1;
+        try {
+            return URL.createObjectURL(await (await request('GET', path)).blob());
+        } finally {
+            running -= 1;
+            waiting.shift()?.();
+        }
+    })();
+    loaded.catch(() => assets.delete(path));
+    assets.set(path, loaded);
+    return loaded;
+};

@@ -38,7 +38,16 @@ export const configureSession = (next: Partial<SessionHooks>) => {
 export const request = async (
     method: Method,
     path: string,
-    { body, signal }: { body?: unknown; signal?: AbortSignal } = {},
+    {
+        body,
+        bytes,
+        signal,
+    }: {
+        body?: unknown;
+        /** Raw bytes, sent as they are: the clothing uploads' files. */
+        bytes?: Blob;
+        signal?: AbortSignal;
+    } = {},
 ): Promise<Response> => {
     const send = () => {
         const headers: Record<string, string> = { accept: 'application/json' };
@@ -48,12 +57,12 @@ export const request = async (
         }
         // The API refuses a mutation that is not JSON, body or not.
         if (method !== 'GET') {
-            headers['content-type'] = 'application/json';
+            headers['content-type'] = bytes === undefined ? 'application/json' : 'application/octet-stream';
         }
         return fetch(`/api${path}`, {
             method,
             headers,
-            body: body === undefined ? undefined : JSON.stringify(body),
+            body: bytes ?? (body === undefined ? undefined : JSON.stringify(body)),
             credentials: 'same-origin',
             signal,
         });

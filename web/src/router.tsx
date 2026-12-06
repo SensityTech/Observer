@@ -14,6 +14,7 @@ import { allows, landing } from './auth/me';
 import { ReauthDialog } from './auth/ReauthDialog';
 import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
+import { clothingSearch } from './clothing/search';
 import { parseDropsSearch, type DropsSearch } from './drops/search';
 import { parseEntitiesSearch, type EntitiesSearch } from './entities/search';
 import { parseLogsSearch, type LogsSearch } from './logs/search';
@@ -66,6 +67,15 @@ const MissingFilesPage = lazyCode(() =>
 );
 const ReadinessPage = lazyCode(() =>
     import('./pages/ReadinessPage').then((page) => ({ default: page.ReadinessPage })),
+);
+const ClothingPage = lazyCode(() =>
+    import('./pages/ClothingPage').then((page) => ({ default: page.ClothingPage })),
+);
+const ClothingImportPage = lazyCode(() =>
+    import('./pages/ClothingImportPage').then((page) => ({ default: page.ClothingImportPage })),
+);
+const ClothingProjectPage = lazyCode(() =>
+    import('./pages/ClothingProjectPage').then((page) => ({ default: page.ClothingProjectPage })),
 );
 const BackupsPage = lazyCode(() =>
     import('./pages/BackupsPage').then((page) => ({ default: page.BackupsPage })),
@@ -451,6 +461,38 @@ const entitiesRoute = createRoute({
     ),
 });
 
+const clothingRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/clothing',
+    component: () => (
+        <RequirePermission name="ClothingView">
+            <ClothingPage />
+        </RequirePermission>
+    ),
+});
+
+// The part of a resource and the garment it opens are in the address, so a finding links to one.
+const clothingProjectRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/clothing/$id',
+    validateSearch: clothingSearch,
+    component: () => (
+        <RequirePermission name="ClothingView">
+            <ClothingProjectPage />
+        </RequirePermission>
+    ),
+});
+
+const clothingImportRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/clothing/$id/import',
+    component: () => (
+        <RequirePermission name="ClothingManage">
+            <ClothingImportPage />
+        </RequirePermission>
+    ),
+});
+
 const changesRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/changes',
@@ -666,6 +708,9 @@ const routeTree = rootRoute.addChildren([
         readinessRoute,
         cfgRoute,
         backupsRoute,
+        clothingRoute,
+        clothingProjectRoute,
+        clothingImportRoute,
         usersRoute,
         filesRoute,
         auditRoute,
