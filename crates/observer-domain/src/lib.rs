@@ -35,6 +35,7 @@ pub mod metrics;
 pub mod moderation;
 pub mod permissions;
 pub mod players;
+pub mod readiness;
 pub mod resources;
 pub mod schedule;
 pub mod server;

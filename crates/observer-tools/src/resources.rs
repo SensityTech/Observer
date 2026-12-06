@@ -194,7 +194,7 @@ pub enum ManifestState {
 }
 
 impl ManifestState {
-    fn manifest(&self) -> Option<&Manifest> {
+    pub fn manifest(&self) -> Option<&Manifest> {
         match self {
             Self::Read { manifest, .. } => Some(manifest),
             Self::Missing | Self::Unreadable(_) => None,
@@ -287,6 +287,16 @@ impl ServerIndex {
     /// Indexes the server folder `folder` for what `starts` starts, checking `cancel` between
     /// entries.
     pub fn build(folder: &Path, starts: &Starts, cancel: &AtomicBool) -> Result<Self, Error> {
+        Self::build_with(folder, starts, cancel, true)
+    }
+
+    /// [`build`](Self::build) without the `.ytyp` stems, the manifests of the streaming system and
+    /// the model-info files: the resources, their manifests and `stream/`, and what starts.
+    pub fn resources_only(folder: &Path, starts: &Starts, cancel: &AtomicBool) -> Result<Self, Error> {
+        Self::build_with(folder, starts, cancel, false)
+    }
+
+    fn build_with(folder: &Path, starts: &Starts, cancel: &AtomicBool, full: bool) -> Result<Self, Error> {
         let began = Instant::now();
         let metadata = fs::metadata(folder).map_err(|source| Error::Folder {
             path: folder.to_path_buf(),
@@ -325,6 +335,11 @@ impl ServerIndex {
             let (resource, cache) = read_resource(&found, &mut index.notes, cancel)?;
             index.resources.push(resource);
             cache_files.push(cache);
+        }
+        if !full {
+            index.replay(starts);
+            index.walk_ms = elapsed_ms(began);
+            return Ok(index);
         }
         index.index_stems();
         index.read_references(&cache_files, cancel)?;
