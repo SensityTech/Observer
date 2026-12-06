@@ -1,0 +1,662 @@
+//! The clothing projects under Observer's data folder, by their files' fingerprints:
+//!
+//! - `blobs/<ab>/<digest>`: every file a project holds, named by its SHA-256 and never changed;
+//!   `facts/<ab>/<digest>.json` beside it says what `or-io` read of it.
+//! - `items/<ab>/<digest>.json`: every item a version names, by the digest of its JSON, so that a
+//!   version only lists them and an edit adds only the items it changed.
+//! - `projects/<id>/`: `record.json` (the head, Undo and Redo, what is deployed), each version as
+//!   `versions/<n>.json`, the trash, the builds and the copies a deployment replaced.
+//! - `trash/<id>/`: a deleted project, whole, until it is restored.
+//!
+//! Every write goes to a temporary file first and is renamed into place, so that a crash leaves
+//! the old file or the new one, never half of one. A blob is removed only by a sweep that knows no
+//! version, trash entry or deployment names it.
+
+use std::collections::BTreeSet;
+use std::fs;
+use std::io::{self, Read, Write};
+use std::path::{Path, PathBuf};
+
+use jiff::Timestamp;
+use serde::{Deserialize, Serialize};
+use sha2::{Digest, Sha256};
+
+use observer_domain::clothing::{
+    AssetFacts, Item, Pack, Project, ProjectOptions, TrashEntry, VersionCause, VersionInfo,
+};
+
+/// The most versions Undo goes back through.
+pub const UNDO_DEPTH: usize = 200;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("{path}: {source}")]
+    Io { path: PathBuf, source: io::Error },
+    #[error("{path} cannot be read: {source}")]
+    Json {
+        path: PathBuf,
+        source: serde_json::Error,
+    },
+    #[error("no project {0}")]
+    NoProject(String),
+    #[error("project {project} has no version {version}")]
+    NoVersion { project: String, version: u32 },
+    #[error("{0} is not a digest")]
+    BadDigest(String),
+}
+
+type Result<T> = std::result::Result<T, StoreError>;
+
+fn io_error(path: &Path) -> impl FnOnce(io::Error) -> StoreError + '_ {
+    move |source| StoreError::Io {
+        path: path.to_path_buf(),
+        source,
+    }
+}
+
+/// A lowercase SHA-256 in hex, the only name a blob takes: nothing else reaches a path.
+pub fn is_digest(text: &str) -> bool {
+    text.len() == 64
+        && text
+            .bytes()
+            .all(|byte| byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte))
+}
+
+fn hex(bytes: &[u8]) -> String {
+    use std::fmt::Write as _;
+    bytes
+        .iter()
+        .fold(String::with_capacity(bytes.len() * 2), |mut text, byte| {
+            let _ = write!(text, "{byte:02x}");
+            text
+        })
+}
+
+pub fn digest_of(bytes: &[u8]) -> String {
+    hex(&Sha256::digest(bytes))
+}
+
+/// The project's values without its items, which a version stores apart.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Header {
+    resource: String,
+    category: String,
+    target: observer_domain::clothing::ClothingTarget,
+    description: String,
+    options: ProjectOptions,
+    packs: Vec<Pack>,
+    duplicate_exclusions: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct StoredVersion {
+    number: u32,
+    at: Timestamp,
+    by: Option<String>,
+    cause: VersionCause,
+    header: Header,
+    /// The digests of the items, in the project's order.
+    items: Vec<String>,
+}
+
+/// Where a project stands: its head, what Undo and Redo move to, and its deployment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Record {
+    pub id: String,
+    pub created_at: Timestamp,
+    pub head: u32,
+    pub latest: u32,
+    #[serde(default)]
+    pub undo: Vec<u32>,
+    #[serde(default)]
+    pub redo: Vec<u32>,
+    /// The version the server's resource was last built from and put in place.
+    #[serde(default)]
+    pub deployed: Option<u32>,
+}
+
+pub struct Store {
+    root: PathBuf,
+}
+
+fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
+    let parent = path.parent().unwrap_or(Path::new("."));
+    fs::create_dir_all(parent).map_err(io_error(parent))?;
+    let temporary = parent.join(format!(
+        ".{}.{}.tmp",
+        path.file_name()
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_default(),
+        std::process::id()
+    ));
+    let mut file = fs::File::create(&temporary).map_err(io_error(&temporary))?;
+    file.write_all(bytes).map_err(io_error(&temporary))?;
+    file.sync_all().map_err(io_error(&temporary))?;
+    drop(file);
+    fs::rename(&temporary, path).map_err(io_error(path))
+}
+
+fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
+    let bytes = serde_json::to_vec_pretty(value).map_err(|source| StoreError::Json {
+        path: path.to_path_buf(),
+        source,
+    })?;
+    write_atomic(path, &bytes)
+}
+
+fn read_json<T: for<'de> Deserialize<'de>>(path: &Path) -> Result<T> {
+    let bytes = fs::read(path).map_err(io_error(path))?;
+    serde_json::from_slice(&bytes).map_err(|source| StoreError::Json {
+        path: path.to_path_buf(),
+        source,
+    })
+}
+
+fn sharded(folder: &Path, digest: &str, extension: &str) -> PathBuf {
+    folder.join(&digest[..2]).join(format!("{digest}{extension}"))
+}
+
+/// A project id or a version is all a path below `projects/` takes: letters, digits and `-`.
+fn safe_id(id: &str) -> Result<&str> {
+    let fine = !id.is_empty()
+        && id.len() <= 64
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-');
+    if fine {
+        Ok(id)
+    } else {
+        Err(StoreError::NoProject(id.to_owned()))
+    }
+}
+
+impl Store {
+    pub fn open(root: &Path) -> Result<Self> {
+        for folder in ["blobs", "facts", "items", "projects", "trash"] {
+            let path = root.join(folder);
+            fs::create_dir_all(&path).map_err(io_error(&path))?;
+        }
+        Ok(Self {
+            root: root.to_path_buf(),
+        })
+    }
+
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
+    pub fn blob_path(&self, digest: &str) -> Result<PathBuf> {
+        if !is_digest(digest) {
+            return Err(StoreError::BadDigest(digest.to_owned()));
+        }
+        Ok(sharded(&self.root.join("blobs"), digest, ""))
+    }
+
+    pub fn has_blob(&self, digest: &str) -> bool {
+        self.blob_path(digest).is_ok_and(|path| path.is_file())
+    }
+
+    /// Takes a copy of the file, hashed as it is read; a file already held is not copied again.
+    pub fn add_file(&self, path: &Path) -> Result<String> {
+        let mut source = fs::File::open(path).map_err(io_error(path))?;
+        let incoming = self
+            .root
+            .join("blobs")
+            .join(format!(".incoming.{}.{}", std::process::id(), unique()));
+        let mut copy = fs::File::create(&incoming).map_err(io_error(&incoming))?;
+        let mut hasher = Sha256::new();
+        let mut buffer = vec![0; 1 << 20];
+        loop {
+            let read = source.read(&mut buffer).map_err(io_error(path))?;
+            if read == 0 {
+                break;
+            }
+            hasher.update(&buffer[..read]);
+            copy.write_all(&buffer[..read]).map_err(io_error(&incoming))?;
+        }
+        copy.sync_all().map_err(io_error(&incoming))?;
+        drop(copy);
+        let digest = hex(&hasher.finalize());
+        self.settle(&incoming, &digest)?;
+        Ok(digest)
+    }
+
+    pub fn add_bytes(&self, bytes: &[u8]) -> Result<String> {
+        let digest = digest_of(bytes);
+        if !self.has_blob(&digest) {
+            write_atomic(&self.blob_path(&digest)?, bytes)?;
+        }
+        Ok(digest)
+    }
+
+    fn settle(&self, incoming: &Path, digest: &str) -> Result<()> {
+        let target = self.blob_path(digest)?;
+        if target.is_file() {
+            return fs::remove_file(incoming).map_err(io_error(incoming));
+        }
+        let parent = target.parent().unwrap_or(Path::new("."));
+        fs::create_dir_all(parent).map_err(io_error(parent))?;
+        fs::rename(incoming, &target).map_err(io_error(&target))
+    }
+
+    pub fn read_blob(&self, digest: &str) -> Result<Vec<u8>> {
+        let path = self.blob_path(digest)?;
+        fs::read(&path).map_err(io_error(&path))
+    }
+
+    pub fn facts(&self, digest: &str) -> Option<AssetFacts> {
+        if !is_digest(digest) {
+            return None;
+        }
+        read_json(&sharded(&self.root.join("facts"), digest, ".json")).ok()
+    }
+
+    pub fn put_facts(&self, digest: &str, facts: &AssetFacts) -> Result<()> {
+        if !is_digest(digest) {
+            return Err(StoreError::BadDigest(digest.to_owned()));
+        }
+        write_json(&sharded(&self.root.join("facts"), digest, ".json"), facts)
+    }
+
+    fn put_item(&self, item: &Item) -> Result<String> {
+        let bytes = serde_json::to_vec(item).map_err(|source| StoreError::Json {
+            path: self.root.join("items"),
+            source,
+        })?;
+        let digest = digest_of(&bytes);
+        let path = sharded(&self.root.join("items"), &digest, ".json");
+        if !path.is_file() {
+            write_atomic(&path, &bytes)?;
+        }
+        Ok(digest)
+    }
+
+    fn get_item(&self, digest: &str) -> Result<Item> {
+        if !is_digest(digest) {
+            return Err(StoreError::BadDigest(digest.to_owned()));
+        }
+        read_json(&sharded(&self.root.join("items"), digest, ".json"))
+    }
+
+    fn project_dir(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.root.join("projects").join(safe_id(id)?))
+    }
+
+    pub fn record(&self, id: &str) -> Result<Record> {
+        let path = self.project_dir(id)?.join("record.json");
+        if !path.is_file() {
+            return Err(StoreError::NoProject(id.to_owned()));
+        }
+        read_json(&path)
+    }
+
+    pub fn save_record(&self, record: &Record) -> Result<()> {
+        write_json(&self.project_dir(&record.id)?.join("record.json"), record)
+    }
+
+    /// The ids of the projects held, in no order.
+    pub fn project_ids(&self) -> Result<Vec<String>> {
+        let folder = self.root.join("projects");
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&folder).map_err(io_error(&folder))? {
+            let entry = entry.map_err(io_error(&folder))?;
+            if entry.path().join("record.json").is_file() {
+                ids.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        Ok(ids)
+    }
+
+    fn version_path(&self, id: &str, number: u32) -> Result<PathBuf> {
+        Ok(self
+            .project_dir(id)?
+            .join("versions")
+            .join(format!("{number:06}.json")))
+    }
+
+    fn write_version(
+        &self,
+        project: &Project,
+        number: u32,
+        at: Timestamp,
+        by: Option<&str>,
+        cause: VersionCause,
+    ) -> Result<()> {
+        let items = project
+            .items
+            .iter()
+            .map(|item| self.put_item(item))
+            .collect::<Result<Vec<_>>>()?;
+        let stored = StoredVersion {
+            number,
+            at,
+            by: by.map(str::to_owned),
+            cause,
+            header: Header {
+                resource: project.resource.clone(),
+                category: project.category.clone(),
+                target: project.target,
+                description: project.description.clone(),
+                options: project.options.clone(),
+                packs: project.packs.clone(),
+                duplicate_exclusions: project.duplicate_exclusions.clone(),
+            },
+            items,
+        };
+        write_json(&self.version_path(&project.id, number)?, &stored)
+    }
+
+    /// A new project, at version 1.
+    pub fn create(
+        &self,
+        project: &Project,
+        at: Timestamp,
+        by: Option<&str>,
+        cause: VersionCause,
+    ) -> Result<Record> {
+        self.write_version(project, 1, at, by, cause)?;
+        let record = Record {
+            id: project.id.clone(),
+            created_at: at,
+            head: 1,
+            latest: 1,
+            undo: Vec::new(),
+            redo: Vec::new(),
+            deployed: None,
+        };
+        self.save_record(&record)?;
+        Ok(record)
+    }
+
+    /// The project after a change: a new version at the head, the one before it on the Undo list,
+    /// and nothing left to redo.
+    pub fn commit(
+        &self,
+        project: &Project,
+        at: Timestamp,
+        by: Option<&str>,
+        cause: VersionCause,
+    ) -> Result<Record> {
+        let mut record = self.record(&project.id)?;
+        let number = record.latest + 1;
+        self.write_version(project, number, at, by, cause)?;
+        record.undo.push(record.head);
+        if record.undo.len() > UNDO_DEPTH {
+            record.undo.remove(0);
+        }
+        record.redo.clear();
+        record.head = number;
+        record.latest = number;
+        self.save_record(&record)?;
+        Ok(record)
+    }
+
+    /// Back to the version before the latest change; none when there is nothing to undo.
+    pub fn undo(&self, id: &str) -> Result<Option<Record>> {
+        let mut record = self.record(id)?;
+        let Some(previous) = record.undo.pop() else {
+            return Ok(None);
+        };
+        record.redo.push(record.head);
+        record.head = previous;
+        self.save_record(&record)?;
+        Ok(Some(record))
+    }
+
+    pub fn redo(&self, id: &str) -> Result<Option<Record>> {
+        let mut record = self.record(id)?;
+        let Some(next) = record.redo.pop() else {
+            return Ok(None);
+        };
+        record.undo.push(record.head);
+        record.head = next;
+        self.save_record(&record)?;
+        Ok(Some(record))
+    }
+
+    pub fn load(&self, id: &str, number: u32) -> Result<Project> {
+        let path = self.version_path(id, number)?;
+        if !path.is_file() {
+            return Err(StoreError::NoVersion {
+                project: id.to_owned(),
+                version: number,
+            });
+        }
+        let stored: StoredVersion = read_json(&path)?;
+        let items = stored
+            .items
+            .iter()
+            .map(|digest| self.get_item(digest))
+            .collect::<Result<Vec<_>>>()?;
+        let header = stored.header;
+        Ok(Project {
+            id: id.to_owned(),
+            resource: header.resource,
+            category: header.category,
+            target: header.target,
+            description: header.description,
+            options: header.options,
+            packs: header.packs,
+            items,
+            duplicate_exclusions: header.duplicate_exclusions,
+        })
+    }
+
+    /// Why a version was made.
+    pub fn cause(&self, id: &str, number: u32) -> Option<VersionCause> {
+        let path = self.version_path(id, number).ok()?;
+        read_json::<StoredVersion>(&path).ok().map(|stored| stored.cause)
+    }
+
+    pub fn head(&self, id: &str) -> Result<(Record, Project)> {
+        let record = self.record(id)?;
+        let project = self.load(id, record.head)?;
+        Ok((record, project))
+    }
+
+    /// Every version, the latest first.
+    pub fn versions(&self, id: &str) -> Result<Vec<VersionInfo>> {
+        let record = self.record(id)?;
+        let mut versions = Vec::new();
+        for number in (1..=record.latest).rev() {
+            let path = self.version_path(id, number)?;
+            let Ok(stored) = read_json::<StoredVersion>(&path) else {
+                continue;
+            };
+            versions.push(VersionInfo {
+                number,
+                at: stored.at,
+                by: stored.by,
+                cause: stored.cause,
+                items: u32::try_from(stored.items.len()).unwrap_or(u32::MAX),
+                head: number == record.head,
+                deployed: record.deployed == Some(number),
+            });
+        }
+        Ok(versions)
+    }
+
+    fn trash_path(&self, id: &str) -> Result<PathBuf> {
+        Ok(self.project_dir(id)?.join("trash.json"))
+    }
+
+    /// The items an edit took out of the project, newest first.
+    pub fn trash(&self, id: &str) -> Result<Vec<TrashEntry>> {
+        let path = self.trash_path(id)?;
+        if !path.is_file() {
+            return Ok(Vec::new());
+        }
+        read_json(&path)
+    }
+
+    pub fn put_in_trash(&self, id: &str, entries: Vec<TrashEntry>) -> Result<()> {
+        if entries.is_empty() {
+            return Ok(());
+        }
+        let mut trash = self.trash(id)?;
+        let mut all = entries;
+        all.append(&mut trash);
+        write_json(&self.trash_path(id)?, &all)
+    }
+
+    /// Takes entries out of the trash, to put them back in the project.
+    pub fn take_from_trash(&self, id: &str, ids: &BTreeSet<String>) -> Result<Vec<TrashEntry>> {
+        let trash = self.trash(id)?;
+        let (taken, kept): (Vec<_>, Vec<_>) = trash.into_iter().partition(|entry| ids.contains(&entry.id));
+        write_json(&self.trash_path(id)?, &kept)?;
+        Ok(taken)
+    }
+
+    pub fn project_folder(&self, id: &str) -> Result<PathBuf> {
+        self.project_dir(id)
+    }
+
+    /// A deleted project goes whole under `trash/`, from where it can come back.
+    pub fn delete_project(&self, id: &str) -> Result<()> {
+        let from = self.project_dir(id)?;
+        if !from.is_dir() {
+            return Err(StoreError::NoProject(id.to_owned()));
+        }
+        let to = self.root.join("trash").join(safe_id(id)?);
+        if to.exists() {
+            fs::remove_dir_all(&to).map_err(io_error(&to))?;
+        }
+        fs::rename(&from, &to).map_err(io_error(&to))
+    }
+
+    pub fn deleted_projects(&self) -> Result<Vec<String>> {
+        let folder = self.root.join("trash");
+        let mut ids = Vec::new();
+        for entry in fs::read_dir(&folder).map_err(io_error(&folder))? {
+            let entry = entry.map_err(io_error(&folder))?;
+            if entry.path().join("record.json").is_file() {
+                ids.push(entry.file_name().to_string_lossy().into_owned());
+            }
+        }
+        Ok(ids)
+    }
+
+    pub fn restore_project(&self, id: &str) -> Result<()> {
+        let from = self.root.join("trash").join(safe_id(id)?);
+        let to = self.project_dir(id)?;
+        if !from.is_dir() || to.exists() {
+            return Err(StoreError::NoProject(id.to_owned()));
+        }
+        fs::rename(&from, &to).map_err(io_error(&to))
+    }
+}
+
+fn unique() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    NEXT.fetch_add(1, Ordering::Relaxed)
+}
+
+#[cfg(test)]
+mod tests {
+    use observer_domain::clothing::{ClothingTarget, ItemKind, Skin, Slot};
+
+    use super::*;
+
+    fn project(labels: &[&str]) -> Project {
+        Project {
+            id: "p1".to_owned(),
+            resource: "clothes".to_owned(),
+            category: String::new(),
+            target: ClothingTarget::Legacy,
+            description: String::new(),
+            options: ProjectOptions::default(),
+            packs: Vec::new(),
+            items: labels
+                .iter()
+                .map(|label| Item {
+                    id: (*label).to_owned(),
+                    kind: ItemKind::Drawable,
+                    gender: observer_domain::clothing::Gender::Male,
+                    slot: Slot::Jbib,
+                    skin: Some(Skin::U),
+                    label: (*label).to_owned(),
+                    asset: Some("a".repeat(64)),
+                    first_person: None,
+                    physics: None,
+                    alternates: Vec::new(),
+                    textures: Vec::new(),
+                    high_heels: None,
+                    hair_switch: None,
+                    hair_scale: None,
+                    behaviour_flags: 0,
+                    audio_preset: None,
+                    prop_render_alpha: false,
+                    shop_hidden: false,
+                    tags: Vec::new(),
+                    source_file_name: None,
+                    creator: None,
+                    creator_url: None,
+                    pack_id: None,
+                    set_aside: None,
+                })
+                .collect(),
+            duplicate_exclusions: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn every_change_is_a_version_that_undo_and_redo_move_between() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        let at = Timestamp::UNIX_EPOCH;
+        store
+            .create(&project(&["a"]), at, Some("owner"), VersionCause::Created)
+            .expect("created");
+        let edited = VersionCause::Edited {
+            edit: "renameItem".to_owned(),
+            count: 1,
+        };
+        let record = store
+            .commit(&project(&["a", "b"]), at, Some("owner"), edited)
+            .expect("committed");
+        assert_eq!((record.head, record.latest), (2, 2));
+
+        let back = store.undo("p1").expect("read").expect("undone");
+        assert_eq!(back.head, 1);
+        assert_eq!(store.head("p1").expect("loaded").1, project(&["a"]));
+        let again = store.redo("p1").expect("read").expect("redone");
+        assert_eq!(again.head, 2);
+        assert_eq!(store.head("p1").expect("loaded").1, project(&["a", "b"]));
+        assert_eq!(store.versions("p1").expect("listed").len(), 2);
+        assert!(store.redo("p1").expect("read").is_none(), "nothing left to redo");
+    }
+
+    #[test]
+    fn a_blob_is_kept_once_by_its_digest_and_a_path_is_never_built_from_anything_else() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        let first = store.add_bytes(b"drawable").expect("added");
+        assert_eq!(store.add_bytes(b"drawable").expect("added"), first);
+        assert_eq!(store.read_blob(&first).expect("read"), b"drawable");
+        assert!(store.blob_path("../../etc/passwd").is_err());
+        assert!(store.record("../p1").is_err());
+    }
+
+    #[test]
+    fn a_deleted_project_comes_back_whole() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        store
+            .create(
+                &project(&["a"]),
+                Timestamp::UNIX_EPOCH,
+                None,
+                VersionCause::Created,
+            )
+            .expect("created");
+        store.delete_project("p1").expect("deleted");
+        assert_eq!(store.project_ids().expect("listed"), Vec::<String>::new());
+        assert_eq!(store.deleted_projects().expect("listed"), ["p1"]);
+        store.restore_project("p1").expect("restored");
+        assert_eq!(store.head("p1").expect("loaded").1, project(&["a"]));
+    }
+}

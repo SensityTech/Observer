@@ -11,6 +11,7 @@ mod backups;
 mod bans;
 mod changes;
 mod clock;
+pub mod clothing;
 mod debug;
 mod diagnostics;
 pub mod discord;

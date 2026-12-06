@@ -3723,6 +3723,7 @@ dependencies = [
  "jiff",
  "observer-artifacts",
  "observer-backups",
+ "observer-clothing",
  "observer-domain",
  "observer-fxserver",
  "observer-gamefiles",
@@ -3740,6 +3741,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "zip",
 ]
 
 [[package]]
@@ -3795,6 +3797,7 @@ dependencies = [
 name = "observer-clothing"
 version = "0.1.0"
 dependencies = [
+ "jiff",
  "observer-domain",
  "or-interchange",
  "or-io",

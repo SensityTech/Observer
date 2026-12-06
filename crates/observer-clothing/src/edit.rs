@@ -379,6 +379,42 @@ fn project_edits(
     Ok(())
 }
 
+/// The name of an edit's kind, as the versions and the audit log name it.
+pub fn kind(edit: &Edit) -> &'static str {
+    match edit {
+        Edit::RemoveItems { .. } => "removeItems",
+        Edit::ReplaceWithDummies { .. } => "replaceWithDummies",
+        Edit::RenameItem { .. } => "renameItem",
+        Edit::MoveItem { .. } => "moveItem",
+        Edit::ChangeSlot { .. } => "changeSlot",
+        Edit::ChangeGender { .. } => "changeGender",
+        Edit::SetSkin { .. } => "setSkin",
+        Edit::SetHighHeels { .. } => "setHighHeels",
+        Edit::SetHairSwitch { .. } => "setHairSwitch",
+        Edit::SetHairScale { .. } => "setHairScale",
+        Edit::SetPropRenderAlpha { .. } => "setPropRenderAlpha",
+        Edit::SetAudioPreset { .. } => "setAudioPreset",
+        Edit::SetBehaviourFlags { .. } => "setBehaviourFlags",
+        Edit::SetShopHidden { .. } => "setShopHidden",
+        Edit::SetTags { .. } => "setTags",
+        Edit::SetCreator { .. } => "setCreator",
+        Edit::DuplicateItems { .. } => "duplicateItems",
+        Edit::AddDummies { .. } => "addDummies",
+        Edit::RemoveTexture { .. } => "removeTexture",
+        Edit::MoveTexture { .. } => "moveTexture",
+        Edit::AddDummyTexture { .. } => "addDummyTexture",
+        Edit::TransferTexture { .. } => "transferTexture",
+        Edit::SortTextures { .. } => "sortTextures",
+        Edit::AddPack { .. } => "addPack",
+        Edit::UpdatePack { .. } => "updatePack",
+        Edit::RemovePack { .. } => "removePack",
+        Edit::MoveToPack { .. } => "moveToPack",
+        Edit::SetOptions { .. } => "setOptions",
+        Edit::SetDetails { .. } => "setDetails",
+        Edit::SetDuplicateExclusions { .. } => "setDuplicateExclusions",
+    }
+}
+
 /// Applies an edit; `next_id` names the dummies and copies it makes.
 pub fn apply(
     project: &Project,

@@ -51,6 +51,9 @@ impl Permissions {
     pub const ALLOWLIST_MANAGE: Self = Self(1 << 33);
     pub const LOGS_VIEW: Self = Self(1 << 34);
     pub const LOGS_PRIVATE: Self = Self(1 << 35);
+    pub const CLOTHING_VIEW: Self = Self(1 << 36);
+    pub const CLOTHING_MANAGE: Self = Self(1 << 37);
+    pub const CLOTHING_DEPLOY: Self = Self(1 << 38);
 
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
@@ -220,6 +223,7 @@ pub enum PermissionArea {
     Changes,
     Backups,
     Entities,
+    Clothing,
 }
 
 /// One permission of the catalog, as `GET /api/permissions` returns it.
@@ -565,6 +569,32 @@ pub const CATALOG: &[PermissionInfo] = &[
         danger: Danger::Sensitive,
         implies: Permissions::LOGS_VIEW,
     },
+    PermissionInfo {
+        bit: 36,
+        constant: "CLOTHING_VIEW",
+        key: "clothingView",
+        area: PermissionArea::Clothing,
+        danger: Danger::Normal,
+        implies: Permissions::NONE,
+    },
+    PermissionInfo {
+        bit: 37,
+        constant: "CLOTHING_MANAGE",
+        key: "clothingManage",
+        area: PermissionArea::Clothing,
+        // What players stream: every change is built and goes in place at the next start.
+        danger: Danger::Sensitive,
+        implies: Permissions::CLOTHING_VIEW,
+    },
+    PermissionInfo {
+        bit: 38,
+        constant: "CLOTHING_DEPLOY",
+        key: "clothingDeploy",
+        area: PermissionArea::Clothing,
+        // Holds back or puts back the resource the server streams.
+        danger: Danger::Sensitive,
+        implies: Permissions::CLOTHING_VIEW,
+    },
 ];
 
 #[cfg(test)]
@@ -615,6 +645,9 @@ mod tests {
             (33, "ALLOWLIST_MANAGE", Permissions::ALLOWLIST_MANAGE),
             (34, "LOGS_VIEW", Permissions::LOGS_VIEW),
             (35, "LOGS_PRIVATE", Permissions::LOGS_PRIVATE),
+            (36, "CLOTHING_VIEW", Permissions::CLOTHING_VIEW),
+            (37, "CLOTHING_MANAGE", Permissions::CLOTHING_MANAGE),
+            (38, "CLOTHING_DEPLOY", Permissions::CLOTHING_DEPLOY),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());

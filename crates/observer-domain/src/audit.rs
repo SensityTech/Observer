@@ -333,10 +333,38 @@ pub enum AuditAction {
     LogsSettingsChanged,
     /// A capture of FXServer's profiler started. `details` hold the `ticks` asked.
     ProfilerRecorded,
+    /// The target is the resource; `details` hold the project's id and category.
+    ClothingProjectCreated,
+    /// A resource of the server became a clothing project. The target is the resource; `details` hold the project, its packs, garments and the files left unresolved.
+    ClothingProjectTakenOver,
+    /// The target is the resource; `details` hold the project, the version made and the edits.
+    ClothingProjectEdited,
+    /// The target is the resource; `details` hold the project, the version made and the garments added.
+    ClothingImported,
+    /// `details` hold the project and the version now at its head.
+    ClothingEditUndone,
+    /// `details` hold the project and the version now at its head.
+    ClothingEditRedone,
+    /// `details` hold the project and the version restored.
+    ClothingVersionRestored,
+    /// `details` hold the project and the items put back.
+    ClothingTrashRestored,
+    /// The project went to the trash; the server's resource stays. The target is the resource.
+    ClothingProjectDeleted,
+    /// A deleted project came back. `details` hold its id.
+    ClothingProjectRestored,
+    /// A build went in place before a start. The target is the resource; `details` hold the version and the start.
+    ClothingDeployed,
+    /// FXServer did not start a resource just put in place. The target is the resource; `details` hold the version.
+    ClothingDeployFailed,
+    /// The resource before the latest deployment goes back at the next start. The target is the resource.
+    ClothingRollBackAsked,
+    /// The resource before the latest deployment went back. The target is the resource.
+    ClothingRolledBack,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 146] = [
+    pub const ALL: [Self; 160] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -483,6 +511,20 @@ impl AuditAction {
         Self::DiscordRolesSynced,
         Self::LogsSettingsChanged,
         Self::ProfilerRecorded,
+        Self::ClothingProjectCreated,
+        Self::ClothingProjectTakenOver,
+        Self::ClothingProjectEdited,
+        Self::ClothingImported,
+        Self::ClothingEditUndone,
+        Self::ClothingEditRedone,
+        Self::ClothingVersionRestored,
+        Self::ClothingTrashRestored,
+        Self::ClothingProjectDeleted,
+        Self::ClothingProjectRestored,
+        Self::ClothingDeployed,
+        Self::ClothingDeployFailed,
+        Self::ClothingRollBackAsked,
+        Self::ClothingRolledBack,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -634,6 +676,20 @@ impl AuditAction {
             Self::DiscordRolesSynced => "discord_roles_synced",
             Self::LogsSettingsChanged => "logs_settings_changed",
             Self::ProfilerRecorded => "profiler_recorded",
+            Self::ClothingProjectCreated => "clothing_project_created",
+            Self::ClothingProjectTakenOver => "clothing_project_taken_over",
+            Self::ClothingProjectEdited => "clothing_project_edited",
+            Self::ClothingImported => "clothing_imported",
+            Self::ClothingEditUndone => "clothing_edit_undone",
+            Self::ClothingEditRedone => "clothing_edit_redone",
+            Self::ClothingVersionRestored => "clothing_version_restored",
+            Self::ClothingTrashRestored => "clothing_trash_restored",
+            Self::ClothingProjectDeleted => "clothing_project_deleted",
+            Self::ClothingProjectRestored => "clothing_project_restored",
+            Self::ClothingDeployed => "clothing_deployed",
+            Self::ClothingDeployFailed => "clothing_deploy_failed",
+            Self::ClothingRollBackAsked => "clothing_roll_back_asked",
+            Self::ClothingRolledBack => "clothing_rolled_back",
         }
     }
 

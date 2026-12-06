@@ -3,6 +3,7 @@
 //! the places Rockstar keeps. Ported from Vestium's project manifest; the rules that number, check
 //! and build a project live in `observer-clothing`.
 
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -661,6 +662,8 @@ pub enum Issue {
     /// The same model, by its content, in more than one garment.
     #[serde(rename_all = "camelCase")]
     DuplicateModel { asset: String, item_ids: Vec<String> },
+    /// `or-io` could not read the file: it is streamed as it is, since OpenRage refuses files the
+    /// game reads, and FiveM's escrow protects others.
     #[serde(rename_all = "camelCase")]
     AssetUnreadable { item_id: String, asset: String },
     /// A streamed file past 16 MB, the most the game streams in one.
@@ -984,4 +987,409 @@ pub enum EditRefusal {
     PackTaken {
         value: String,
     },
+}
+
+/// Why a version of a project was made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum VersionCause {
+    Created,
+    /// Taken over from a resource of the server.
+    #[serde(rename_all = "camelCase")]
+    TakenOver {
+        resource: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    Imported {
+        garments: u32,
+    },
+    /// A batch of edits, by the kind of its first.
+    #[serde(rename_all = "camelCase")]
+    Edited {
+        edit: String,
+        count: u32,
+    },
+    /// An earlier version made the head again.
+    #[serde(rename_all = "camelCase")]
+    Restored {
+        from: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    TakenFromTrash {
+        items: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct VersionInfo {
+    pub number: u32,
+    pub at: Timestamp,
+    /// The account that made it; none for Observer itself.
+    pub by: Option<String>,
+    pub cause: VersionCause,
+    pub items: u32,
+    /// The version the project stands at, which Undo and Redo move.
+    pub head: bool,
+    /// The version the server's resource was built from.
+    pub deployed: bool,
+}
+
+/// An item an edit took out of a project, kept until someone puts it back.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TrashEntry {
+    pub id: String,
+    pub item: Item,
+    /// The version it was last part of.
+    pub removed_after: u32,
+    pub at: Timestamp,
+    pub by: Option<String>,
+}
+
+/// What became of a deployment.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum DeployOutcome {
+    /// Put in place; FXServer has not said yet whether it started the resource.
+    Placed,
+    Started,
+    /// FXServer did not start the resource: the previous one goes back at the next start.
+    Failed,
+    /// The previous resource came back.
+    RolledBack,
+    /// FXServer started without starting the resource: its cfg does not ensure it.
+    NotStarted,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Deployment {
+    pub version: u32,
+    pub at: Timestamp,
+    pub outcome: DeployOutcome,
+    /// The start of FXServer it was put in place for.
+    pub generation: Option<u32>,
+}
+
+/// Where a project's resource stands, as the list and the page show it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum ClothingState {
+    /// Never built.
+    New,
+    #[serde(rename_all = "camelCase")]
+    Building { version: u32, done: u32, total: u32 },
+    /// Built and prepared: it goes in place at the next start of FXServer.
+    #[serde(rename_all = "camelCase")]
+    Ready { version: u32, built_at: Timestamp },
+    /// The checks found errors in the head; the version ready before, if any, stays ready.
+    #[serde(rename_all = "camelCase")]
+    HeldByErrors {
+        version: u32,
+        errors: u32,
+        ready: Option<u32>,
+    },
+    /// Writing the build failed; the log says why.
+    #[serde(rename_all = "camelCase")]
+    Failed { version: u32, at: Timestamp },
+    #[serde(rename_all = "camelCase")]
+    Deployed { version: u32, at: Timestamp },
+    /// FXServer said it could not start the resource: the previous one goes back at the next
+    /// start.
+    #[serde(rename_all = "camelCase")]
+    InError { version: u32, since: Timestamp },
+}
+
+/// A finding with the severity the server gives it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Finding {
+    pub severity: Severity,
+    pub issue: Issue,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct FindingCounts {
+    pub errors: u32,
+    pub warnings: u32,
+    pub messages: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackSummary {
+    pub id: String,
+    pub name: String,
+    pub mode: PackMode,
+    pub replace_target: Option<String>,
+    pub male: u32,
+    pub female: u32,
+    /// The slot nearest its limit.
+    pub fullest: Option<SlotUse>,
+    pub locks: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingProjectSummary {
+    pub id: String,
+    pub resource: String,
+    pub category: String,
+    pub target: ClothingTarget,
+    pub frozen: bool,
+    pub state: ClothingState,
+    pub garments: u32,
+    pub textures: u32,
+    /// The garments' files, models and textures.
+    pub bytes: u64,
+    pub findings: FindingCounts,
+    pub packs: Vec<PackSummary>,
+    /// Up to eight garments to draw on the project's card.
+    pub thumbnails: Vec<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingOverview {
+    pub projects: Vec<ClothingProjectSummary>,
+}
+
+/// The labels of the edits Undo and Redo would take back or make again.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct History {
+    pub undo: Option<VersionCause>,
+    pub redo: Option<VersionCause>,
+}
+
+/// The heaviest `.ytd` of a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct LargestFile {
+    pub item_id: String,
+    pub asset: String,
+    pub bytes: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Budgets {
+    pub slots: Vec<SlotUse>,
+    pub ymt: YmtBudget,
+    /// The `.ytd` files the resource streams, which share the game's texture pool of 95 500 with
+    /// vehicles and interiors.
+    pub texture_dictionaries: u32,
+    pub largest_texture_file: Option<LargestFile>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingProjectView {
+    pub project: Project,
+    /// The version at the head; an edit names it, and is refused once the head moved.
+    pub revision: u32,
+    /// Each item's place, in the order of `project.items`; none for an item set aside.
+    pub positions: Vec<Option<u16>>,
+    /// What was read of each file, by digest.
+    #[ts(type = "Record<string, AssetFacts>")]
+    pub facts: std::collections::BTreeMap<String, AssetFacts>,
+    pub budgets: Budgets,
+    pub findings: Vec<Finding>,
+    pub state: ClothingState,
+    pub history: History,
+    /// The items that changed since the deployed version, or that it does not hold.
+    pub changed: Vec<String>,
+}
+
+/// Edits applied together over the version the panel showed: one version, one step of Undo.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct EditBatch {
+    pub base_revision: u32,
+    pub edits: Vec<Edit>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct NewProject {
+    pub resource: String,
+    #[serde(default)]
+    pub category: String,
+    #[serde(default)]
+    pub target: ClothingTarget,
+}
+
+/// A resource of the server that streams clothing of the freemode peds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ResourceCandidate {
+    /// Below `resources/`, `/` separated: `[clothes]/sensity_vestium`.
+    pub path: String,
+    pub models: u32,
+    pub textures: u32,
+    pub ymts: u32,
+    /// A project already builds it.
+    pub managed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TakeOver {
+    pub path: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TakenOver {
+    pub view: ClothingProjectView,
+    pub unresolved: Vec<Unresolved>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct BehaviourFlag {
+    pub key: String,
+    pub bit: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum AudioFamily {
+    Upper,
+    Lower,
+    Shoe,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct AudioPreset {
+    pub name: String,
+    pub family: AudioFamily,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct RockstarCollection {
+    /// The folder name, `mp2024_01`.
+    pub name: String,
+    /// The update's name, as Vestium gives it.
+    pub title: Option<String>,
+    pub gamebuild: Option<u32>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Gamebuild {
+    pub build: u32,
+    /// The YMT files per gender left once every vanilla collection is loaded.
+    pub free_ymt: u16,
+    pub approximate: bool,
+}
+
+/// What the panel's pickers offer, from Vestium's tables.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingCatalog {
+    pub behaviour_flags: Vec<BehaviourFlag>,
+    pub audio_presets: Vec<AudioPreset>,
+    pub rockstar_collections: Vec<RockstarCollection>,
+    pub gamebuilds: Vec<Gamebuild>,
+}
+
+/// Files sent for an import, before they go into a project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct UploadView {
+    pub id: String,
+    pub files: u32,
+    pub bytes: u64,
+    /// The bytes of a zip received so far, not yet opened.
+    pub archive: u64,
+}
+
+/// Where the garments of one slot would go.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Placement {
+    pub pack_id: String,
+    pub gender: Gender,
+    pub slot: Slot,
+    pub count: u32,
+    /// Another pack than the one asked for, which was full.
+    pub overflowed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ImportAnalysis {
+    pub upload: String,
+    pub garments: u32,
+    pub textures: u32,
+    /// Files that are neither models nor textures, left out.
+    pub others: u32,
+    /// Models the project already holds, by content.
+    pub duplicates: u32,
+    pub placed: Vec<Placement>,
+    /// Garments no pack has room for.
+    pub unplaced: u32,
+    pub unresolved: Vec<Unresolved>,
+}
+
+/// What the owner decided for a file the names did not resolve.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Resolution {
+    pub file: String,
+    pub gender: Gender,
+    pub slot: Slot,
+    pub skin: Option<Skin>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ImportApply {
+    /// The pack to fill first; the next ones take what it has no room for.
+    #[serde(default)]
+    pub pack_id: Option<String>,
+    /// Male only, or female only.
+    #[serde(default)]
+    pub forced_gender: Option<Gender>,
+    #[serde(default)]
+    pub resolutions: Vec<Resolution>,
+    /// Files left out of the import.
+    #[serde(default)]
+    pub leave_out: Vec<String>,
 }

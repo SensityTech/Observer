@@ -3,8 +3,12 @@
 //! read and written by OpenRage's `or-io`.
 
 pub mod alternates;
+pub mod build;
+pub mod catalog;
+pub mod deploy;
 pub mod dump;
 pub mod edit;
+pub mod exports;
 pub mod facts;
 pub mod flags;
 pub mod hidden;
@@ -17,4 +21,5 @@ pub mod plan;
 pub mod reopen;
 pub mod roundtrip;
 pub mod rules;
+pub mod store;
 pub mod ymt;

@@ -1,0 +1,242 @@
+//! The deployment before each spawn of FXServer, and what FXServer then says of the resource.
+
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, OnceLock};
+
+use observer_clothing::build::Manifest;
+use observer_clothing::deploy;
+use observer_domain::audit::{ActorKind, AuditAction};
+use observer_domain::clothing::{DeployOutcome, Deployment};
+use observer_domain::resources::{ResourceState, ResourcesStage, ResourcesView};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use tokio::sync::watch;
+use tracing::warn;
+
+use super::{Clothing, files, store_error};
+use crate::Error;
+use crate::audit::Record;
+
+/// The build prepared beside the server's resource, as the build left it.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub(super) struct PreparedBuild {
+    pub version: u32,
+    pub manifest: Manifest,
+}
+
+pub(super) fn prepared_path(places: &deploy::Places) -> PathBuf {
+    places.prepared.with_extension("json")
+}
+
+/// The clothing service, once it exists, for the work before each spawn.
+#[derive(Clone, Default)]
+pub struct ClothingHook(Arc<OnceLock<Clothing>>);
+
+impl ClothingHook {
+    pub fn bind(&self, clothing: Clothing) {
+        let _ = self.0.set(clothing);
+    }
+
+    /// Puts each project's prepared build in place, or the previous resource back where FXServer
+    /// did not start the latest one. The lines go to the console.
+    pub async fn before_spawn(&self, server: &Path, generation: u32) -> Vec<String> {
+        let Some(clothing) = self.0.get() else {
+            return Vec::new();
+        };
+        match clothing.deploy_all(server, generation).await {
+            Ok(lines) => lines,
+            Err(error) => {
+                warn!(%error, "the clothing deployment failed");
+                vec![format!("clothing: the deployment failed: {error}")]
+            }
+        }
+    }
+}
+
+/// What a deployment did for one project: the console's line, and the audit entry.
+type Done = (String, Option<(AuditAction, String, serde_json::Value)>);
+
+/// Puts one project's prepared build in place, or its previous resource back.
+fn deploy_project(
+    store: &observer_clothing::store::Store,
+    id: &str,
+    places: &deploy::Places,
+    now: jiff::Timestamp,
+    generation: u32,
+) -> Result<Option<Done>, Error> {
+    let Ok((mut record, project)) = store.head(id) else {
+        return Ok(None);
+    };
+    let mut history = files::deployments(store, id);
+    if history
+        .first()
+        .is_some_and(|latest| latest.outcome == DeployOutcome::Failed)
+    {
+        if deploy::roll_back(places).is_err() {
+            return Ok(None);
+        }
+        let back = history
+            .iter()
+            .skip(1)
+            .find(|old| old.outcome == DeployOutcome::Started)
+            .map(|old| old.version);
+        if let Some(latest) = history.first_mut() {
+            latest.outcome = DeployOutcome::RolledBack;
+        }
+        record.deployed = back;
+        store.save_record(&record).map_err(store_error)?;
+        files::save_deployments(store, id, &history)?;
+        let line = format!(
+            "clothing: {} went back to the resource before, which FXServer started",
+            project.resource
+        );
+        return Ok(Some((
+            line,
+            Some((
+                AuditAction::ClothingRolledBack,
+                project.resource,
+                json!({ "project": id }),
+            )),
+        )));
+    }
+    let Some(prepared) = std::fs::read(prepared_path(places))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
+    else {
+        return Ok(None);
+    };
+    if record.deployed == Some(prepared.version) || !places.prepared.is_dir() {
+        return Ok(None);
+    }
+    if let Err(error) = deploy::swap(places) {
+        return Ok(Some((
+            format!(
+                "clothing: {} could not be put in place: {error}",
+                project.resource
+            ),
+            None,
+        )));
+    }
+    let _ = std::fs::remove_file(prepared_path(places));
+    files::save_deployed_manifest(store, id, &prepared.manifest)?;
+    record.deployed = Some(prepared.version);
+    store.save_record(&record).map_err(store_error)?;
+    let deployment = Deployment {
+        version: prepared.version,
+        at: now,
+        outcome: DeployOutcome::Placed,
+        generation: Some(generation),
+    };
+    history.insert(0, deployment);
+    files::save_deployments(store, id, &history)?;
+    let line = format!(
+        "clothing: {} version {} put in place",
+        project.resource, prepared.version
+    );
+    let details = json!({ "project": id, "version": prepared.version, "generation": generation });
+    Ok(Some((
+        line,
+        Some((AuditAction::ClothingDeployed, project.resource, details)),
+    )))
+}
+
+impl Clothing {
+    async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let server = server.to_path_buf();
+        let own = self.inner.own_paths.clone();
+        let now = self.inner.clock.now();
+        let done = self
+            .blocking(move |store| {
+                let mut done = Vec::new();
+                for id in store.project_ids().map_err(store_error)? {
+                    let Ok((_, project)) = store.head(&id) else {
+                        continue;
+                    };
+                    let places = files::places(&server, &project);
+                    if files::touches_own(&places, &own) {
+                        let line = format!(
+                            "clothing: {} is not put in place: it would write Observer's own folders",
+                            project.resource
+                        );
+                        done.push((line, None));
+                        continue;
+                    }
+                    done.extend(deploy_project(store, &id, &places, now, generation)?);
+                }
+                Ok(done)
+            })
+            .await?;
+        let mut lines = Vec::new();
+        for (line, record) in done {
+            lines.push(line);
+            if let Some((action, target, details)) = record {
+                self.audit(
+                    Record::operator(ActorKind::System, action)
+                        .target(target)
+                        .details(details),
+                )
+                .await?;
+            }
+        }
+        Ok(lines)
+    }
+
+    /// Follows the server's resources: once a start lists them, each deployment put in place for
+    /// that start learns whether FXServer started its resource.
+    pub async fn follow_starts(&self, mut resources: watch::Receiver<ResourcesView>) {
+        loop {
+            let view = resources.borrow_and_update().clone();
+            if view.stage == ResourcesStage::Listed
+                && let Err(error) = self.settle(&view).await
+            {
+                warn!(%error, "the clothing deployments could not be settled");
+            }
+            if resources.changed().await.is_err() {
+                return;
+            }
+        }
+    }
+
+    pub(super) async fn settle(&self, view: &ResourcesView) -> Result<(), Error> {
+        let view = view.clone();
+        let settled = self
+            .blocking(move |store| {
+                let mut settled = Vec::new();
+                for id in store.project_ids().map_err(store_error)? {
+                    let mut history = files::deployments(store, &id);
+                    let Some(latest) = history.first_mut() else {
+                        continue;
+                    };
+                    if latest.outcome != DeployOutcome::Placed || latest.generation != Some(view.generation) {
+                        continue;
+                    }
+                    let Ok((_, project)) = store.head(&id) else {
+                        continue;
+                    };
+                    let row = view.resources.iter().find(|row| row.name == project.resource);
+                    latest.outcome = match row {
+                        Some(row) if row.failed_at.is_some() => DeployOutcome::Failed,
+                        Some(row) if row.state == ResourceState::Started => DeployOutcome::Started,
+                        Some(row) if row.state == ResourceState::Starting => continue,
+                        _ => DeployOutcome::NotStarted,
+                    };
+                    settled.push((project.resource.clone(), latest.outcome, latest.version));
+                    files::save_deployments(store, &id, &history)?;
+                }
+                Ok(settled)
+            })
+            .await?;
+        for (resource, outcome, version) in settled {
+            if outcome == DeployOutcome::Failed {
+                self.audit(
+                    Record::operator(ActorKind::System, AuditAction::ClothingDeployFailed)
+                        .target(resource)
+                        .details(json!({ "version": version })),
+                )
+                .await?;
+            }
+        }
+        Ok(())
+    }
+}

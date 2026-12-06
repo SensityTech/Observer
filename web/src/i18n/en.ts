@@ -292,6 +292,19 @@ const permissions = {
         description:
             "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
     },
+    clothingView: {
+        name: 'See the clothing',
+        description: 'The clothing projects, their garments, versions and findings, and where each deployment stands.',
+    },
+    clothingManage: {
+        name: 'Manage the clothing',
+        description:
+            'Create and take over clothing projects, import and edit garments, undo, restore a version or the trash. Every change goes in place at the next start.',
+    },
+    clothingDeploy: {
+        name: 'Deploy the clothing',
+        description: 'Put back the resource before the latest deployment, at the next start.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -311,6 +324,7 @@ const features = {
     debug: 'Debug',
     entities: 'Entities',
     logs: 'Log channels',
+    clothing: 'Clothing',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -7059,6 +7073,8 @@ export const en = {
                 entityList: 'listing the entities while someone looks at them',
                 logWriter: 'writing the lines of the log channels',
                 logsUpkeep: 'the retention of the log channels',
+                clothingBuilds: 'building each clothing project after a change',
+                clothingDeploy: 'putting the clothing builds in place before a start',
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -7383,6 +7399,20 @@ export const en = {
             discord_roles_synced: 'Discord roles read again',
             logs_settings_changed: 'Log channel settings changed',
             profiler_recorded: 'Profiler capture started',
+            clothing_project_created: 'Clothing project created',
+            clothing_project_taken_over: 'Resource taken over as a clothing project',
+            clothing_project_edited: 'Clothing project edited',
+            clothing_imported: 'Garments imported',
+            clothing_edit_undone: 'Clothing edit undone',
+            clothing_edit_redone: 'Clothing edit redone',
+            clothing_version_restored: 'Clothing version restored',
+            clothing_trash_restored: 'Clothing put back from the trash',
+            clothing_project_deleted: 'Clothing project deleted',
+            clothing_project_restored: 'Clothing project restored',
+            clothing_deployed: 'Clothing put in place',
+            clothing_deploy_failed: 'Clothing not started by FXServer',
+            clothing_roll_back_asked: 'Clothing rollback asked',
+            clothing_rolled_back: 'Clothing rolled back',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -7891,6 +7921,7 @@ export const en = {
         changes: 'Changes',
         backups: 'Backups',
         entities: 'Entities',
+        clothing: 'Clothing',
     } satisfies Record<PermissionArea, string>,
     danger: {
         sensitive: 'Sensitive',
@@ -8265,6 +8296,11 @@ export const en = {
             'The resource was started or stopped since: it is no longer as this order needs it.',
         edition_in_setup_only:
             'The edition changes only in the server setup, which reads the server folder and its cfg for it.',
+        clothing_edit_refused: 'This change was refused: the project is left as it was.',
+        clothing_revision_moved: 'Someone changed this project meanwhile. It was read again: check it and try again.',
+        clothing_resource_unreadable: 'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
+        clothing_upload_refused: 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
+        clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

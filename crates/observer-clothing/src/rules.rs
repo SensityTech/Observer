@@ -34,6 +34,7 @@ pub fn severity(issue: &Issue) -> Severity {
         | Issue::NoTextures { .. }
         | Issue::YmtBudgetExceeded { .. }
         | Issue::DuplicateModel { .. }
+        | Issue::AssetUnreadable { .. }
         | Issue::TextureNotPow2 { .. }
         | Issue::TextureDimensionsTooBig { .. }
         | Issue::TextureUltraHd { .. }
@@ -242,7 +243,7 @@ pub fn slot_uses(project: &Project) -> Vec<SlotUse> {
 
 /// The room each game build leaves for YMT files per gender, once every vanilla collection is
 /// loaded, as Vestium gives it: an estimate past 2545.
-const GAMEBUILDS: [(u32, u16, bool); 16] = [
+pub const GAMEBUILDS: [(u32, u16, bool); 16] = [
     (3717, 4, true),
     (3570, 5, true),
     (3407, 6, true),

@@ -331,6 +331,21 @@ pub enum ErrorCode {
     InvalidLogQuery,
     /// The retention is not one the panel offers, or a private channel is no resource's channel.
     InvalidLogsSettings,
+    /// An edit of a clothing project was refused. Params: `refusal`, an `EditRefusal`.
+    ClothingEditRefused,
+    /// The project changed since the panel read it. Params: `revision`, the version now at its
+    /// head.
+    ClothingRevisionMoved,
+    /// A resource could not be taken over. Params: `reason`, one of `noStream` (it streams no
+    /// folder), `noCollection` (no clothing of the freemode peds in it), `managed` (a project
+    /// already builds it), `unreadable`.
+    ClothingResourceUnreadable,
+    /// Files sent for an import were refused. Params: `reason`, one of `tooLarge`,
+    /// `tooManyFiles`, `badPath` (a name that climbs out of the upload), `ratio` (a zip entry that
+    /// inflates too far), `notAZip`, `noUpload`.
+    ClothingUploadRefused,
+    /// Nothing to put back: no resource is kept from before the latest deployment.
+    ClothingNothingToRollBack,
 }
 
 /// The body of every error response.
