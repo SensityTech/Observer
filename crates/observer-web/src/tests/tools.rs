@@ -320,13 +320,7 @@ async fn the_enhanced_report_is_the_owner_s_and_reads_the_launch_settings_folder
     let manager = server.member(&owner, "grace", "ffff").await;
 
     let unconfigured = server.call(Method::GET, READINESS, Some(&owner), None).await;
-    server
-        .props_folder(
-            "ensure props
-sv_requestParanoia 2
-",
-        )
-        .await;
+    server.props_folder("ensure props\nsv_requestParanoia 2\n").await;
     let refused = server.call(Method::GET, READINESS, Some(&manager), None).await;
     let report = server.call(Method::GET, READINESS, Some(&owner), None).await;
 
