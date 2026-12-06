@@ -50,6 +50,7 @@ import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
+import type { TextureCompression } from '../api/generated/clothing/TextureCompression';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
@@ -147,6 +148,48 @@ export type ErrorMessage = string | ((params: Params) => string);
 
 const count = (value: number, forms: { one: string; other: string }) =>
     `${formatNumber('en', value)} ${plural('en', value, forms)}`;
+
+/** A clothing edit as a version's cause names it, read as words; one the panel does not know stays as it is. */
+const EDIT_NAMES: Record<string, string> = {
+    removeItems: 'a deletion',
+    replaceWithDummies: 'a reservation of places',
+    renameItem: 'a rename',
+    moveItem: 'a move in the slot',
+    changeSlot: 'a change of slot',
+    changeGender: 'a change of gender',
+    setSkin: 'a change of skin tone',
+    setHighHeels: 'a heel height',
+    setHairSwitch: 'the hair under a mask',
+    setHairScale: 'the hair under a hat',
+    setPropRenderAlpha: 'a prop’s transparency',
+    setAudioPreset: 'a sound',
+    setBehaviourFlags: 'the flags',
+    setShopHidden: 'the shops',
+    setTags: 'the tags',
+    setCreator: 'the creator',
+    duplicateItems: 'a copy',
+    addDummies: 'reserved places added',
+    removeTexture: 'a texture removed',
+    moveTexture: 'a texture moved',
+    addDummyTexture: 'a letter held',
+    transferTexture: 'a texture given to another garment',
+    sortTextures: 'the textures reordered',
+    addTextures: 'textures added',
+    replaceTexture: 'a texture replaced',
+    attachEnhanced: 'Gen9 files added',
+    clearEnhanced: 'Gen9 files taken off',
+    addPack: 'a new pack',
+    updatePack: 'a pack’s settings',
+    removePack: 'a pack removed',
+    moveToPack: 'a move to another pack',
+    compactPacks: 'the packs compacted',
+    rebalanceProps: 'the props rebalanced',
+    setOptions: 'the build options',
+    setDetails: 'the resource’s details',
+    setDuplicateExclusions: 'the duplicates kept',
+    setFormat: 'an output format',
+    removeFormat: 'an output format removed',
+};
 
 const list = (items: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
 
@@ -8417,10 +8460,10 @@ export const en = {
                     return `the take-over of ${cause.resource}`;
                 case 'imported':
                     return `the import of ${count(cause.garments, { one: 'garment', other: 'garments' })}`;
-                case 'edited':
-                    return cause.count > 1
-                        ? `${cause.edit} (${formatNumber('en', cause.count)} changes)`
-                        : cause.edit;
+                case 'edited': {
+                    const what = EDIT_NAMES[cause.edit] ?? cause.edit;
+                    return cause.count > 1 ? `${what} (${formatNumber('en', cause.count)} changes)` : what;
+                }
                 case 'restored':
                     return `the return to version ${formatNumber('en', cause.from)}`;
                 case 'takenFromTrash':
@@ -8473,6 +8516,11 @@ export const en = {
                 `${formatNumber('en', width)} × ${formatNumber('en', height)} · ${kind} · ${size}`,
         },
         findingsView: {
+            pass: 'Let it pass',
+            passLabel: (rule: string) => `Let “${rule}” pass`,
+            waive: (garments: number) =>
+                garments === 1 ? 'For this garment' : `For these ${formatNumber('en', garments)} garments`,
+            turnOff: 'Turn this check off for the resource',
             errorsHold: (errors: number) =>
                 `${count(errors, { one: 'error stops', other: 'errors stop' })} the build: until fixed, the next restart keeps the version built before.`,
             show: 'Show',
@@ -8601,7 +8649,7 @@ export const en = {
             deployed: (version: number, at: string) =>
                 `Version ${formatNumber('en', version)} has been in place since ${at}.`,
             inError: (version: number, since: string) =>
-                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error. The previous version comes back at the next start.`,
+                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}. The previous version comes back at the next start.`,
             rollingBack: (version: number, since: string) =>
                 `Someone asked at ${since} for the version before ${formatNumber('en', version)}: it comes back at the next start.`,
             rollback: 'Put the previous version back',
@@ -8799,10 +8847,11 @@ export const en = {
                 },
             } satisfies Record<string, { title: string; about: string }>,
             gamebuild: 'Game build of the server',
-            gamebuildNone: 'Not set: the YMT budget is not counted',
+            gamebuildNone: 'Not set',
             gamebuildOption: (build: number, free: number, approximate: boolean) =>
                 `${build} · ${approximate ? 'about ' : ''}${formatNumber('en', free)} YMT files free a gender`,
-            gamebuildAbout: 'The room for addon packs, as Vestium measured it for each build.',
+            gamebuildAbout:
+                'The room for addon packs, as Vestium measured it for each build. Not set, the YMT budget is not counted.',
             packsTitle: 'Packs',
             packsAbout:
                 'Each pack is a collection of the game. An addon adds its own; a replacement takes the place of a Rockstar collection and costs no YMT file.',
@@ -8877,8 +8926,8 @@ export const en = {
             lods: 'Levels of detail',
             lodNames: ['High', 'Medium', 'Low', 'Very low'],
             lodNone: (level: string) => `${level}: none`,
-            lodTriangles: (level: string, triangles: number) =>
-                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}`,
+            lodTriangles: (level: string, triangles: number, vertices: number | null) =>
+                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}${vertices === null ? '' : `, ${count(vertices, { one: 'vertex', other: 'vertices' })}`}`,
             skinned: 'Follows the ped',
             skinnedYes: 'Yes, it binds bones',
             skinnedNo: 'No bone bound',
@@ -8905,13 +8954,14 @@ export const en = {
             letter: (letter: string) => `Texture ${letter}:`,
             dummy: 'Held letter, no file',
             remove: (letter: string) => `Remove texture ${letter}`,
-            drop: 'Drop .ytd files here to add their textures, or',
+            drop: 'Drop .ytd files or images here to add textures, or',
+            duplicate: 'Duplicate',
             browse: 'browse',
             hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
             more: (letter: string) => `More for texture ${letter}`,
             download: 'Download as PNG',
             saveFile: 'Download the .ytd',
-            replace: 'Replace with a .ytd…',
+            replace: 'Replace with a file…',
             sending: 'Sending the files…',
             copyTo: 'Copy to a garment…',
             moveTo: 'Move to a garment…',
@@ -8920,6 +8970,52 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        optimise: {
+            title: (garments: number) =>
+                `Optimise the textures of ${count(garments, { one: 'garment', other: 'garments' })}`,
+            titleTextures: (textures: number) =>
+                `Optimise ${count(textures, { one: 'texture', other: 'textures' })}`,
+            about: 'Each texture is remade lighter for the game: its sides capped and rounded to a power of two, then compressed with its mipmaps.',
+            compression: 'Compression',
+            compressions: {
+                automatic: 'Automatic',
+                keep: 'Keep',
+                bc1: 'BC1',
+                bc3: 'BC3',
+            } satisfies Record<TextureCompression, string>,
+            maxSize: 'Longest side',
+            noCap: 'As it is',
+            side: (size: number) => `${formatNumber('en', size, { useGrouping: false })} px at most`,
+            switches: {
+                powerOfTwo: {
+                    title: 'Round to a power of two',
+                    about: 'Sides the game streams best: 256, 512, 1024…',
+                },
+                mipmaps: { title: 'Make the mipmaps', about: 'Smaller copies the game draws at a distance.' },
+                halve: {
+                    title: 'Halve both sides',
+                    about: 'A quarter of the memory, for textures bigger than they look.',
+                },
+            },
+            run: 'Optimise',
+            done: (textures: number, before: string, after: string) =>
+                `${count(textures, { one: 'texture', other: 'textures' })} optimised: ${before} before, ${after} now.`,
+            failed: (textures: number) =>
+                `${count(textures, { one: 'texture', other: 'textures' })} could not be remade:`,
+            undo: 'Undo takes it back, as any change.',
+            open: 'Optimise…',
+            openTexture: 'Optimise this texture…',
+        },
+        rules: {
+            title: 'Checks left out',
+            about: 'A check turned off, or let pass for some garments, no longer shows among the findings. Errors are never left out: the game breaks on them.',
+            none: 'Every check runs.',
+            off: 'Turned off for the whole resource',
+            turnOn: 'Turn back on',
+            waived: (garments: string[]) =>
+                `Let pass for ${list(garments.slice(0, 6))}${garments.length > 6 ? ` and ${formatNumber('en', garments.length - 6)} more` : ''}`,
+            checkAgain: 'Check again',
         },
         packTools: {
             compact: 'Compact the packs…',

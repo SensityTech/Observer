@@ -12,6 +12,7 @@ import {
     Redo2,
     Search,
     Shirt,
+    Sparkles,
     Trash2,
     Undo2,
     Upload,
@@ -27,6 +28,7 @@ import type { Item } from '../api/generated/clothing/Item';
 import { AssetImage, AssetsProject } from '../clothing/AssetImage';
 import { garmentActions } from '../clothing/actions';
 import { GarmentPanel } from '../clothing/GarmentPanel';
+import { OptimiseDialog } from '../clothing/OptimiseDialog';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
@@ -563,6 +565,7 @@ function Batch({
 }) {
     const { t } = useI18n();
     const words = t.clothing.editor;
+    const [optimising, setOptimising] = useState(false);
     const items = view.project.items.filter((item) => ids.includes(item.id));
     const look = lookOf(view, t);
     const components = items.filter((item) => item.skin !== null);
@@ -634,6 +637,9 @@ function Batch({
                                 {t.clothing.panel.move}
                             </Menu>
                         )}
+                        <Button size="sm" icon={Sparkles} onClick={() => setOptimising(true)}>
+                            {t.clothing.optimise.open}
+                        </Button>
                         <Button
                             size="sm"
                             icon={Lock}
@@ -652,6 +658,13 @@ function Batch({
                         </Button>
                     </div>
                 </>
+            )}
+            {optimising && (
+                <OptimiseDialog
+                    project={view.project.id}
+                    itemIds={ids}
+                    onClose={() => setOptimising(false)}
+                />
             )}
         </section>
     );
