@@ -11,6 +11,7 @@ use serde::Serialize;
 use crate::cfg::{ResourceVerb, Scan};
 use crate::console::channel;
 use crate::server_data::Resources;
+use crate::supervisor::CFX_SERVER_CHANNEL;
 
 /// The slowest resources kept of one start.
 const SLOWEST: usize = 5;
@@ -149,6 +150,14 @@ impl<'a> Said<'a> {
                     read: read.parse().ok()?,
                 });
             }
+            return found.parse().ok().map(Self::Found);
+        }
+        // cfx-server says it on its own channel, without the period.
+        if channel == CFX_SERVER_CHANNEL
+            && let Some(found) = text
+                .strip_prefix("Found ")
+                .and_then(|text| text.strip_suffix(" resources"))
+        {
             return found.parse().ok().map(Self::Found);
         }
         if channel == "c-scripting-core" {
@@ -775,6 +784,22 @@ mod tests {
         fn at(&self) -> Option<(u32, String)> {
             self.progress.snapshot().at.map(|at| (at.line, at.target))
         }
+    }
+
+    #[test]
+    fn cfx_server_counts_the_resources_it_found_on_its_own_channel() {
+        assert_eq!(
+            Said::read("[18:50:09] [ info] [citizen-server-i] Found 2 resources"),
+            Some(Said::Found(2))
+        );
+        assert_eq!(
+            Said::read("[18:50:09] [ info] [citizen-server-i] Scanning resources"),
+            None
+        );
+        assert_eq!(
+            Said::read("[18:50:09] [ info] [            chat] Found 2 resources"),
+            None
+        );
     }
 
     #[test]

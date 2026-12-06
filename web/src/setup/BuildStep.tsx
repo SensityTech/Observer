@@ -175,7 +175,8 @@ export function BuildStep({
                                                     kind: 'import',
                                                     initial: {
                                                         folder: inFolder,
-                                                        build: offered === null ? '' : String(offered.build),
+                                                        // Its files say no number: the one Cfx.re lists now may not be it.
+                                                        build: '',
                                                     },
                                                 })
                                             }

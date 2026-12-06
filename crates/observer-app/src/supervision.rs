@@ -936,12 +936,12 @@ async fn follow(
                             restart_at = None;
                         }
                     }
-                    EventKind::CfgWarning { finding } => {
+                    EventKind::CfgWarning { finding, program } => {
                         console.push(
                             event.generation,
                             fx_console::LineKind::Observer,
                             Some(OBSERVER.to_owned()),
-                            setup::console_note(&finding),
+                            setup::console_note(&finding, program),
                             LineFlags::default(),
                         );
                         continue;

@@ -25,7 +25,10 @@ use serde::de::DeserializeOwned;
 use crate::database::StoreError;
 use crate::side::{self, Beside, Shape};
 
-const MIGRATIONS: &[M<'static>] = &[M::up(include_str!("../../migrations/changes/0001_changes.sql"))];
+const MIGRATIONS: &[M<'static>] = &[
+    M::up(include_str!("../../migrations/changes/0001_changes.sql")),
+    M::up(include_str!("../../migrations/changes/0002_any_build.sql")),
+];
 
 const SHAPE: Shape = Shape {
     name: "changes",
@@ -153,8 +156,8 @@ pub(crate) fn json<T: DeserializeOwned>(index: usize, text: Option<String>) -> r
 pub(crate) fn memory() -> Connection {
     use rusqlite_migration::Migrations;
     let mut conn = Connection::open_in_memory().unwrap();
-    conn.pragma_update(None, "foreign_keys", true).unwrap();
     Migrations::from_slice(MIGRATIONS).to_latest(&mut conn).unwrap();
+    conn.pragma_update(None, "foreign_keys", true).unwrap();
     conn
 }
 
@@ -167,6 +170,55 @@ mod tests {
     #[test]
     fn migrations_are_valid() {
         Migrations::from_slice(MIGRATIONS).validate().unwrap();
+    }
+
+    #[tokio::test]
+    async fn the_snapshots_take_cfx_server_builds_and_keep_their_resources_through_the_migration() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("changes.sqlite3");
+        {
+            let mut conn = Connection::open(&path).unwrap();
+            conn.pragma_update(None, "foreign_keys", true).unwrap();
+            Migrations::from_slice(&MIGRATIONS[..1])
+                .to_latest(&mut conn)
+                .unwrap();
+            conn.execute_batch(
+                "INSERT INTO snapshot (id, server_id, kind, build, launch, cfg, baseline, state, taken_at)
+                 VALUES (1, 'default', 'start', 37872, '{}', '{}', 1, 'complete', '2026-12-06T18:00:00Z');
+                 INSERT INTO snapshot_resource (snapshot_id, path, name, shown_name, duplicate, escrowed, files, bytes)
+                 VALUES (1, 'resources/chat', 'chat', 'chat', 0, 0, 3, 120);",
+            )
+            .unwrap();
+        }
+
+        let db = ChangesDatabase::open(&path).await.unwrap();
+
+        let (resources, builds) = db
+            .write(|tx| -> Result<(i64, Vec<i64>), StoreError> {
+                tx.execute(
+                    "INSERT INTO snapshot (server_id, kind, build, launch, cfg, baseline, state, taken_at)
+                     VALUES ('default', 'start', 180, '{}', '{}', 0, 'complete', '2026-12-06T19:00:00Z')",
+                    [],
+                )?;
+                let resources =
+                    tx.query_row("SELECT count(*) FROM snapshot_resource", [], |row| row.get(0))?;
+                let mut statement = tx.prepare("SELECT build FROM snapshot ORDER BY id")?;
+                let builds = statement
+                    .query_map([], |row| row.get(0))?
+                    .collect::<Result<Vec<i64>, _>>()?;
+                Ok((resources, builds))
+            })
+            .await
+            .unwrap();
+        assert_eq!(resources, 1, "the rows pointing at a snapshot stay");
+        assert_eq!(builds, [37872, 180]);
+        let keys: bool = db
+            .maintain(|conn| -> Result<bool, StoreError> {
+                Ok(conn.pragma_query_value(None, "foreign_keys", |row| row.get(0))?)
+            })
+            .await
+            .unwrap();
+        assert!(keys, "foreign keys are on again once the migration ran");
     }
 
     #[test]
