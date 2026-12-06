@@ -13,6 +13,7 @@ import type { Edit } from '../api/generated/clothing/Edit';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import { useShortcuts } from './keys';
+import { useClothingLive } from './live';
 
 /**
  * A clothing project as a page works on it: the project at its head, the catalog, and the edits,
@@ -25,6 +26,7 @@ export function useProject(id: string) {
     const manage = allows(me, Permission.ClothingManage);
     const query = useQuery(clothingProjectQuery(id));
     const catalog = useQuery(clothingCatalogQuery);
+    useClothingLive(query.data?.state.state === 'building');
 
     const settle = (view: ClothingProjectView) =>
         client.setQueryData(clothingProjectQuery(id).queryKey, view);

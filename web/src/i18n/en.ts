@@ -8630,7 +8630,7 @@ export const en = {
             deployed: (version: number, at: string) =>
                 `Version ${formatNumber('en', version)} has been in place since ${at}.`,
             inError: (version: number, since: string) =>
-                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error. The previous version comes back at the next start.`,
+                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}. The previous version comes back at the next start.`,
             rollingBack: (version: number, since: string) =>
                 `Someone asked at ${since} for the version before ${formatNumber('en', version)}: it comes back at the next start.`,
             rollback: 'Put the previous version back',

@@ -24,6 +24,8 @@ import {
 } from '../clothing/fixtures';
 import { clothingSearch } from '../clothing/search';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { LiveContext } from '../live/context';
+import { Realtime, type SocketEvents } from '../live/realtime';
 import { ClothingEditorPage } from './ClothingEditorPage';
 import { ClothingImportPage } from './ClothingImportPage';
 import { ClothingPage } from './ClothingPage';
@@ -132,18 +134,34 @@ const panel = async (path: string, me: Me = OWNER) => {
         history: createMemoryHistory({ initialEntries: [path] }),
     });
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    let socket: SocketEvents | undefined;
+    const live = new Realtime({
+        ticket: async () => 'ticket',
+        connect: (_, events) => {
+            socket = events;
+            return { send: () => {}, close: () => {} };
+        },
+        refetch: () => {},
+    });
+    links.push(live);
     const view = render(
         <I18nProvider>
             <QueryClientProvider client={client}>
                 <MeContext value={me}>
-                    <RouterProvider router={router} />
+                    <LiveContext value={live}>
+                        <RouterProvider router={router} />
+                    </LiveContext>
                 </MeContext>
             </QueryClientProvider>
         </I18nProvider>,
     );
+    live.start();
     await settle();
     await settle();
-    return { ...view, router };
+    act(() => socket?.message(JSON.stringify({ type: 'hello', connectionId: 1, contract: 1 })));
+    const say = (data: unknown) =>
+        act(() => socket?.message(JSON.stringify({ type: 'event', topic: 'server.clothing', data })));
+    return { ...view, router, say };
 };
 
 beforeEach(() => {
@@ -156,7 +174,13 @@ beforeEach(() => {
     );
 });
 
+/** Realtime links the tests started, stopped after each. */
+const links: Realtime[] = [];
+
 afterEach(() => {
+    for (const live of links.splice(0)) {
+        live.stop();
+    }
     cleanup();
     vi.unstubAllGlobals();
 });
@@ -236,6 +260,29 @@ describe('ClothingProjectPage', () => {
         fireEvent.click(getByRole('link', { name: /^Garments/ }));
         await settle();
         expect(queryByRole('button', { name: 'Move lowr_005 to a pack' })).toBeNull();
+    });
+});
+
+describe('server.clothing', () => {
+    it('should read a project again once its head moves, and take a new state as it comes', async () => {
+        const asked = serve(SERVED);
+        const { findByRole, say, getAllByText } = await panel(`/clothing/${PROJECT_ID}`);
+        await findByRole('navigation', { name: 'Parts of the resource' });
+        const reads = () => asked.filter((request) => request.route === `GET ${PATH}/${PROJECT_ID}`).length;
+        const before = reads();
+
+        say({
+            projects: [
+                { id: PROJECT_ID, revision: 7, state: { state: 'building', version: 8, done: 3, total: 6 } },
+            ],
+        });
+        await settle();
+        expect(reads()).toBe(before);
+        expect(getAllByText(/Building/).length).toBeGreaterThan(0);
+
+        say({ projects: [{ id: PROJECT_ID, revision: 8, state: VIEW.state }] });
+        await settle();
+        expect(reads()).toBe(before + 1);
     });
 });
 
