@@ -21,6 +21,7 @@ import {
     Rocket,
     ScanSearch,
     ScrollText,
+    Shirt,
     Settings,
     SquareTerminal,
     Stethoscope,
@@ -64,6 +65,7 @@ export type NavEntry = {
         | '/tools'
         | '/cfg'
         | '/backups'
+        | '/clothing'
         | '/audit';
     label: string;
     icon: LucideIcon;
@@ -128,6 +130,13 @@ export const navSections = (t: Messages) => ({
         },
         { to: '/cfg', label: t.nav.cfg, icon: FileCog, access: 'owner' },
         { to: '/artifacts', label: t.nav.artifacts, icon: Package, access: Permission.ArtifactsView },
+        {
+            to: '/clothing',
+            label: t.nav.clothing,
+            icon: Shirt,
+            access: Permission.ClothingView,
+            nested: true,
+        },
         { to: '/backups', label: t.nav.backups, icon: DatabaseBackup, access: Permission.BackupsView },
         {
             to: '/changes',

@@ -52,7 +52,7 @@ export function GarmentPanel({
     frozen: boolean;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles: (files: File[]) => void;
+    onFiles?: (files: File[]) => void;
     onStep: (delta: -1 | 1) => void;
     onClose: () => void;
 }) {
@@ -121,7 +121,12 @@ export function GarmentPanel({
                         {dummy ? t.clothing.reserved : t.clothing.noPreview}
                     </span>
                 ) : (
-                    <AssetImage digest={picture} size={512} className="size-[80%] object-contain" />
+                    <AssetImage
+                        digest={picture}
+                        file="texture.png"
+                        size={512}
+                        className="size-[80%] object-contain"
+                    />
                 )}
             </div>
             {facts.length > 0 && (

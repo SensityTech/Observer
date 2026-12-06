@@ -143,6 +143,7 @@ describe('AppShell', () => {
             en.nav.schedule,
             en.nav.cfg,
             en.nav.artifacts,
+            en.nav.clothing,
             en.nav.backups,
             en.nav.changes,
             en.nav.statistics,

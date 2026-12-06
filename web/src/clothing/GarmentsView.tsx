@@ -42,6 +42,7 @@ export function GarmentsView({
     readOnly,
     onEdit,
     onFiles,
+    focus = null,
 }: {
     project: Project;
     positions: Readonly<Record<string, number>>;
@@ -54,17 +55,20 @@ export function GarmentsView({
     flags: readonly FlagChoice[];
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
-    onFiles: (item: Item, files: File[]) => void;
+    onFiles?: (item: Item, files: File[]) => void;
+    /** A garment to open first, as a finding links to it. */
+    focus?: string | null;
 }) {
     const { t, format } = useI18n();
     const words = t.clothing.garments;
     const search = useRef<HTMLInputElement>(null);
-    const [packId, setPackId] = useState(project.packs[0]?.id ?? '');
-    const [gender, setGender] = useState<Gender>('male');
+    const focused = focus === null ? undefined : project.items.find((item) => item.id === focus);
+    const [packId, setPackId] = useState(focused?.packId ?? project.packs[0]?.id ?? '');
+    const [gender, setGender] = useState<Gender>(focused?.gender ?? 'male');
     const [filter, setFilter] = useState<Filter>({ query: '', only: 'all' });
     const [view, setView] = useState<'grid' | 'places'>('grid');
     const [selection, setSelection] = useState<Selection>(NOTHING);
-    const [open, setOpen] = useState<string | null>(null);
+    const [open, setOpen] = useState<string | null>(focused?.id ?? null);
     const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
     const [places, setPlaces] = useState<{ slot: SlotGroup['slot'] | null; selection: Selection }>({
         slot: null,
@@ -290,7 +294,7 @@ export function GarmentsView({
                             frozen={project.options.frozen}
                             readOnly={readOnly}
                             onEdit={onEdit}
-                            onFiles={(files) => onFiles(opened, files)}
+                            onFiles={onFiles === undefined ? undefined : (files) => onFiles(opened, files)}
                             onStep={step}
                             onClose={() => setOpen(null)}
                         />

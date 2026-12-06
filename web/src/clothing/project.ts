@@ -1,0 +1,161 @@
+import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
+import type { Issue } from '../api/generated/clothing/Issue';
+import type { Item } from '../api/generated/clothing/Item';
+import type { Severity } from '../api/generated/clothing/Severity';
+import type { Messages } from '../i18n/en';
+import { formatBytes, formatNumber } from '../i18n/format';
+import type { GarmentLook } from './GarmentsView';
+import { toneOf, type Gauge } from './Gauges';
+import { fullness } from './model';
+
+const pow2 = (side: number) => side > 0 && (side & (side - 1)) === 0;
+
+/** The game's pool of texture dictionaries, shared with vehicles and interiors. */
+const TEXTURE_POOL = 95_500;
+/** The largest file FiveM streams. */
+const STREAM_LIMIT = 16 * 1024 * 1024;
+
+/** Each item's place, by its id: the view gives them in the order of the items. */
+export const positionsOf = (view: ClothingProjectView) =>
+    Object.fromEntries(
+        view.project.items.flatMap((item, index) => {
+            const position = view.positions[index];
+            return position === null || position === undefined ? [] : [[item.id, position]];
+        }),
+    ) as Record<string, number>;
+
+/** The item an issue is about, when it is about one. */
+export const itemOf = (issue: Issue) => ('itemId' in issue ? issue.itemId : null);
+
+/** Each garment's worst finding: an error, else a warning; notes leave no mark on the card. */
+export function worstFindings(view: ClothingProjectView) {
+    const worst = new Map<string, 'error' | 'warning'>();
+    for (const finding of view.findings) {
+        const id = itemOf(finding.issue);
+        if (id === null || finding.severity === 'message') {
+            continue;
+        }
+        if (finding.severity === 'error' || worst.get(id) === undefined) {
+            worst.set(id, finding.severity);
+        }
+    }
+    return worst;
+}
+
+export const countBySeverity = (view: ClothingProjectView) => {
+    const counts: Record<Severity, number> = { error: 0, warning: 0, message: 0 };
+    for (const finding of view.findings) {
+        counts[finding.severity] += 1;
+    }
+    return counts;
+};
+
+/** The four budgets the game sets, as the pack page shows them. */
+export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
+    const words = t.clothing.gauges;
+    const { budgets } = view;
+    const fullest = budgets.slots.toSorted((a, b) => fullness(b) / b.cap - fullness(a) / a.cap)[0];
+    const ymtUsed = Math.max(budgets.ymt.usedMale, budgets.ymt.usedFemale);
+    const gauges: Gauge[] = [];
+    if (fullest !== undefined) {
+        const used = fullness(fullest);
+        gauges.push({
+            label: words.fullest,
+            value: formatNumber('en', used),
+            of: words.of(formatNumber('en', fullest.cap)),
+            share: used / fullest.cap,
+            note: words.left(
+                t.clothing.slots[fullest.slot],
+                t.clothing.genders[fullest.gender],
+                fullest.cap - used,
+            ),
+            tone: toneOf(used, fullest.cap),
+        });
+    }
+    gauges.push(
+        budgets.ymt.free === null
+            ? {
+                  label: words.ymt,
+                  value: formatNumber('en', ymtUsed),
+                  of: words.perGender,
+                  share: 0,
+                  note: words.unknownBuild,
+                  tone: 'ok',
+              }
+            : {
+                  label: words.ymt,
+                  value: formatNumber('en', ymtUsed),
+                  of: words.of(
+                      `${budgets.ymt.approximate ? '~' : ''}${formatNumber('en', budgets.ymt.free)}`,
+                  ),
+                  share: budgets.ymt.free === 0 ? 1 : ymtUsed / budgets.ymt.free,
+                  note: words.ymtNote(view.project.options.gamebuild),
+                  tone: toneOf(ymtUsed, budgets.ymt.free),
+              },
+        {
+            label: words.dictionaries,
+            value: formatNumber('en', budgets.textureDictionaries),
+            of: words.of(formatNumber('en', TEXTURE_POOL)),
+            share: budgets.textureDictionaries / TEXTURE_POOL,
+            note: words.shared,
+            tone: toneOf(budgets.textureDictionaries, TEXTURE_POOL),
+        },
+    );
+    const largest = budgets.largestTextureFile;
+    if (largest !== null) {
+        gauges.push({
+            label: words.largest,
+            value: formatBytes('en', largest.bytes),
+            of: words.of(formatBytes('en', STREAM_LIMIT)),
+            share: largest.bytes / STREAM_LIMIT,
+            note: largest.bytes > STREAM_LIMIT ? words.tooLarge : words.underLimit,
+            tone: toneOf(largest.bytes, STREAM_LIMIT),
+        });
+    }
+    return gauges;
+}
+
+/** What the page shows of a garment beyond the project: picture, textures and measures. */
+export function lookOf(view: ClothingProjectView, t: Messages) {
+    const words = t.clothing.facts;
+    return (item: Item): GarmentLook => {
+        const model = item.asset === null ? undefined : view.facts[item.asset];
+        const facts: string[] = [];
+        if (model !== undefined) {
+            facts.push(formatBytes('en', model.size));
+            if (model.kind === 'model') {
+                facts.push(words.drawables(model.drawables));
+                if (model.enhanced) {
+                    facts.push(words.enhanced);
+                }
+            }
+        }
+        return {
+            // The build makes no picture of a garment yet: its first texture stands for it.
+            thumb: item.textures.find((texture) => texture.asset !== null)?.asset ?? null,
+            facts,
+            textures: item.textures.map((texture, index) => {
+                const file = texture.asset === null ? undefined : view.facts[texture.asset];
+                const first = file?.kind === 'textures' ? file.textures[0] : undefined;
+                return {
+                    id: texture.id,
+                    name: first?.name ?? words.texture(index),
+                    detail:
+                        first === undefined
+                            ? file === undefined
+                                ? words.unread
+                                : formatBytes('en', file.size)
+                            : words.texturePlain(
+                                  first.width,
+                                  first.height,
+                                  first.format,
+                                  formatBytes('en', file?.size ?? 0),
+                              ),
+                    warn: first !== undefined && !(pow2(first.width) && pow2(first.height)),
+                    thumb: texture.asset,
+                    dummy: texture.kind === 'dummy',
+                };
+            }),
+        };
+    };
+}

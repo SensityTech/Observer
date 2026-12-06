@@ -46,7 +46,8 @@ export function TextureList({
     onShow: (id: string) => void;
     onMove: (from: number, to: number) => void;
     onRemove: (id: string) => void;
-    onFiles: (files: File[]) => void;
+    /** Files dropped to add textures; without it, the list takes none. */
+    onFiles?: (files: File[]) => void;
     readOnly?: boolean;
 }) {
     const { t } = useI18n();
@@ -187,7 +188,7 @@ export function TextureList({
                     </li>
                 ))}
             </ol>
-            {!readOnly && (
+            {!readOnly && onFiles !== undefined && (
                 <>
                     {/* oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- files dropped here; the keyboard opens the file input inside */}
                     <label

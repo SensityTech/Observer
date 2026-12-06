@@ -1,0 +1,201 @@
+import { CircleAlert, Info, OctagonAlert, Wrench } from 'lucide-react';
+import { useState } from 'react';
+
+import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
+import type { Edit } from '../api/generated/clothing/Edit';
+import type { Finding } from '../api/generated/clothing/Finding';
+import type { Issue } from '../api/generated/clothing/Issue';
+import type { Severity } from '../api/generated/clothing/Severity';
+import { Button } from '../components/Button';
+import { Chip } from '../components/Chip';
+import { Notice } from '../components/Notice';
+import { Segmented } from '../components/Segmented';
+import { useI18n } from '../i18n/I18nProvider';
+import { AssetImage } from './AssetImage';
+import { countBySeverity, itemOf, lookOf, positionsOf } from './project';
+
+/** The edits that settle a finding by themselves, when one does. */
+export function fixOf(issue: Issue): Edit[] | null {
+    switch (issue.code) {
+        case 'texture-order-mismatch':
+            return [{ kind: 'sortTextures', itemId: issue.itemId }];
+        case 'no-textures':
+        case 'missing-asset':
+            return [{ kind: 'replaceWithDummies', ids: [issue.itemId] }];
+        default:
+            return null;
+    }
+}
+
+type Group = { code: Issue['code']; severity: Severity; findings: Finding[] };
+
+const SEVERITIES = ['error', 'warning', 'message'] as const satisfies readonly Severity[];
+
+/**
+ * What the checks found, rule by rule, worst first: each with the garments it is about, which open
+ * on a click, and the fix that settles it when there is one, all of a rule's at once.
+ */
+export function FindingsView({
+    view,
+    readOnly,
+    onEdit,
+    onOpen,
+}: {
+    view: ClothingProjectView;
+    readOnly: boolean;
+    onEdit: (edits: Edit[]) => void;
+    onOpen: (itemId: string) => void;
+}) {
+    const { t, format } = useI18n();
+    const words = t.clothing.findingsView;
+    const [only, setOnly] = useState<'all' | Severity>('all');
+    const counts = countBySeverity(view);
+    const positions = positionsOf(view);
+    const look = lookOf(view, t);
+    const items = new Map(view.project.items.map((item) => [item.id, item]));
+
+    const groups: Group[] = [];
+    for (const finding of view.findings) {
+        if (only !== 'all' && finding.severity !== only) {
+            continue;
+        }
+        const group = groups.find((candidate) => candidate.code === finding.issue.code);
+        if (group === undefined) {
+            groups.push({ code: finding.issue.code, severity: finding.severity, findings: [finding] });
+        } else {
+            group.findings.push(finding);
+        }
+    }
+    groups.sort((a, b) => SEVERITIES.indexOf(a.severity) - SEVERITIES.indexOf(b.severity));
+    const fixable = view.findings.flatMap((finding) => fixOf(finding.issue) ?? []);
+
+    return (
+        <div className="flex flex-col gap-4">
+            {counts.error > 0 && (
+                <Notice tone="danger" icon={OctagonAlert}>
+                    {words.errorsHold(counts.error)}
+                </Notice>
+            )}
+            <div className="flex flex-wrap items-center justify-between gap-2">
+                <Segmented
+                    label={words.show}
+                    choices={['all', ...SEVERITIES] as const}
+                    value={only}
+                    words={{ all: words.all, ...t.clothing.severityPlurals }}
+                    counts={{
+                        all: format.number(view.findings.length),
+                        error: format.number(counts.error),
+                        warning: format.number(counts.warning),
+                        message: format.number(counts.message),
+                    }}
+                    onChange={setOnly}
+                />
+                {!readOnly && fixable.length > 0 && (
+                    <Button size="sm" tone="ink" icon={Wrench} onClick={() => onEdit(fixable)}>
+                        {words.fixAll(fixable.length)}
+                    </Button>
+                )}
+            </div>
+            {groups.length === 0 ? (
+                <p className="card px-5 py-10 text-center text-body text-ink-2">{words.none}</p>
+            ) : (
+                <section className="card">
+                    {groups.map((group) => {
+                        const fixes = group.findings.flatMap((finding) => fixOf(finding.issue) ?? []);
+                        const about = t.clothing.issues[group.code];
+                        const targets = [
+                            ...new Set(
+                                group.findings
+                                    .map((finding) => itemOf(finding.issue))
+                                    .filter((id) => id !== null),
+                            ),
+                        ];
+                        return (
+                            <article
+                                key={group.code}
+                                className="grid grid-cols-[92px_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1.5 border-t border-line px-4.5 py-3.5 first:border-t-0 max-md:grid-cols-1 max-md:px-4"
+                            >
+                                <SeverityChip severity={group.severity} />
+                                <div className="flex min-w-0 flex-col gap-1">
+                                    <h3 className="flex flex-wrap items-baseline gap-1.5 text-body font-semibold">
+                                        {about.title}
+                                        {group.findings.length > 1 && (
+                                            <span className="text-small font-normal text-ink-3">
+                                                {format.number(group.findings.length)}
+                                            </span>
+                                        )}
+                                    </h3>
+                                    <p className="text-ui text-pretty text-ink-2">{about.about}</p>
+                                    {targets.length > 0 && (
+                                        <div className="mt-1.5 flex flex-wrap gap-1.5">
+                                            {targets.slice(0, 12).map((id) => {
+                                                const item = items.get(id);
+                                                if (item === undefined) {
+                                                    return null;
+                                                }
+                                                const position = positions[id];
+                                                return (
+                                                    <button
+                                                        key={id}
+                                                        type="button"
+                                                        onClick={() => onOpen(id)}
+                                                        className="inline-flex h-7.5 items-center gap-1.5 rounded-sm border border-line bg-surface-2 pr-2.5 pl-0.75 text-meta text-ink-2 hover:bg-hover"
+                                                    >
+                                                        <span className="relative size-6 overflow-hidden rounded-[6px] bg-surface-3">
+                                                            <AssetImage
+                                                                digest={look(item).thumb}
+                                                                className="absolute inset-0 size-full object-cover"
+                                                            />
+                                                        </span>
+                                                        {words.garment(
+                                                            t.clothing.slots[item.slot],
+                                                            position === undefined
+                                                                ? '—'
+                                                                : t.clothing.position(position),
+                                                        )}
+                                                    </button>
+                                                );
+                                            })}
+                                            {targets.length > 12 && (
+                                                <span className="self-center text-meta text-ink-3">
+                                                    {words.more(targets.length - 12)}
+                                                </span>
+                                            )}
+                                        </div>
+                                    )}
+                                </div>
+                                {!readOnly && fixes.length > 0 && (
+                                    <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
+                                        {words.fix(group.code, fixes.length)}
+                                    </Button>
+                                )}
+                            </article>
+                        );
+                    })}
+                </section>
+            )}
+            <p className="text-meta text-ink-3">{words.undoHint}</p>
+        </div>
+    );
+}
+
+function SeverityChip({ severity }: { severity: Severity }) {
+    const { t } = useI18n();
+    const label = t.clothing.severities[severity];
+    switch (severity) {
+        case 'error':
+            return (
+                <Chip tone="danger" icon={OctagonAlert}>
+                    {label}
+                </Chip>
+            );
+        case 'warning':
+            return (
+                <Chip tone="warning" icon={CircleAlert}>
+                    {label}
+                </Chip>
+            );
+        case 'message':
+            return <Chip icon={Info}>{label}</Chip>;
+    }
+}

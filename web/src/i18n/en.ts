@@ -46,7 +46,9 @@ import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
+import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { Issue } from '../api/generated/clothing/Issue';
+import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
 import type { Slot } from '../api/generated/clothing/Slot';
 import type { FeatureTask } from '../api/generated/FeatureTask';
@@ -609,6 +611,7 @@ export const en = {
         tools: 'Tools',
         cfg: 'server.cfg',
         backups: 'Backups',
+        clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
     },
     theme: {
@@ -8208,8 +8211,8 @@ export const en = {
             picked: 'selected',
         },
         rows: {
-            heading: (name: string, code: string, count: number, cap: number) =>
-                `${name} (${code}) — ${formatNumber('en', count)}/${formatNumber('en', cap)}`,
+            heading: (name: string, code: string, held: number, cap: number) =>
+                `${name} (${code}) — ${formatNumber('en', held)}/${formatNumber('en', cap)}`,
             left: (left: number) => (left <= 0 ? 'Full' : `${formatNumber('en', left)} left`),
             place: (position: string) => `[R${position}]`,
             textures: (value: number) => `${formatNumber('en', value)} tex`,
@@ -8225,14 +8228,173 @@ export const en = {
             filters: { all: 'All', changed: 'Changed', findings: 'Findings', reserved: 'Reserved' },
             view: 'View',
             views: { grid: 'Garments', places: 'Places' },
-            showAll: (count: number) => `Show all ${formatNumber('en', count)}`,
+            showAll: (shown: number) => `Show all ${formatNumber('en', shown)}`,
             empty: 'No garment in this pack for this gender yet. Import some, or drop files on the page.',
             noMatch: (query: string) => `Nothing matches “${query}”.`,
             reserveOne: 'Reserve a place',
             reserveUpTo: (position: string) => `Reserve the free places up to ${position}`,
-            reserveCount: (count: number) =>
-                `Reserve ${count === 1 ? 'it' : `the ${formatNumber('en', count)}`}`,
+            reserveCount: (places: number) =>
+                `Reserve ${places === 1 ? 'it' : `the ${formatNumber('en', places)}`}`,
             clear: 'Clear',
+        },
+        targets: {
+            legacy: 'Legacy',
+            enhanced: 'Enhanced',
+            both: 'Legacy and Enhanced',
+        } satisfies Record<ClothingTarget, string>,
+        states: {
+            new: 'Not built yet',
+            building: (percent: number) => `Building · ${formatNumber('en', percent)} %`,
+            ready: 'Ready for the next restart',
+            held: (errors: number) => `Held by ${count(errors, { one: 'error', other: 'errors' })}`,
+            failed: 'Build failed',
+            deployed: 'Deployed',
+            inError: (since: string) => `In error since ${since}`,
+        },
+        list: {
+            title: 'Clothing',
+            lead: 'The clothing resources Observer keeps for this server. A change is built in the background and put in place before the next start of FXServer; the folder in the server is only what the build writes.',
+            takeOver: 'Take over a resource',
+            create: 'New resource',
+            loadFailed: 'The clothing resources could not be read.',
+            nextRestart: (names: string[]) =>
+                `${count(names.length, { one: 'resource changes', other: 'resources change' })} at the next restart: ${list(names)}.`,
+            garments: (value: number) => count(value, { one: 'garment', other: 'garments' }),
+            textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
+            frozen: 'frozen',
+            open: 'Open',
+            addon: 'Addon',
+            replaces: (target: string) => `Replaces ${target}`,
+            slotOf: (slot: string, gender: string) => `${slot}, ${gender}`,
+            emptyPack: 'No garment yet',
+            packs: (value: number) => count(value, { one: 'pack', other: 'packs' }),
+            errors: (value: number) => count(value, { one: 'error', other: 'errors' }),
+            warnings: (value: number) => count(value, { one: 'warning', other: 'warnings' }),
+            notes: (value: number) => count(value, { one: 'note', other: 'notes' }),
+            noFindings: 'No findings',
+            emptyTitle: 'No clothing resource yet',
+            emptyLead:
+                'Start a new one, or take over a resource the server already runs: Observer reads its models, textures and YMT files, and keeps every garment at its number.',
+            emptyReadOnly: 'Nobody has started a clothing resource here yet.',
+            startTitle: 'Start a new resource',
+            startLead:
+                'Give it a name and a folder in the server, then import garments. Its first pack, an addon, is made for you.',
+            takeOverTitle: 'Take over a resource',
+            takeOverLead:
+                'Found in the server folder. Observer copies what it reads and changes nothing there until the next deploy.',
+            noCandidates: 'No other resource of the server streams clothing for the freemode peds.',
+            candidate: (models: string, textures: string, ymts: string) =>
+                `${models} models · ${textures} textures · ${ymts} YMT files`,
+            take: 'Take over',
+            newTitle: 'New clothing resource',
+            resourceName: 'Resource name',
+            resourceHint: 'Lower-case letters, digits and _, as the folder will be named.',
+            category: 'Folder under resources/',
+            categoryHint: 'Such as [clothes]; empty puts it right under resources/.',
+            target: 'Streams to',
+        },
+        off: {
+            title: 'Clothing is off',
+            about: 'Nothing runs and nothing is read while it is off: no build, no route, no folder.',
+            turnOn: 'Turn on',
+            ownerOnly: 'The owner turns it on, here or in Settings, under Features.',
+            locked: 'observer.toml turns Clothing off on this host: only a change there turns it on.',
+            changes: 'What turning it on changes',
+            points: [
+                {
+                    title: "Resources live in Observer's data folder",
+                    text: 'Garments, their source files and every version stay in the data folder, with the rest of what Observer keeps.',
+                },
+                {
+                    title: 'One folder per resource in the server',
+                    text: 'Observer writes only the resources it manages, before FXServer starts, and keeps the version each one replaces.',
+                },
+                {
+                    title: 'Files sent from the browser',
+                    text: 'Observer reads what you import with size limits and checks an archive before it opens it.',
+                },
+                {
+                    title: 'Three permissions',
+                    text: 'View clothing lets an account look; Manage clothing lets it import and edit; Deploy clothing lets it go back to an earlier version.',
+                },
+            ],
+        },
+        count: (value: number) => formatNumber('en', value),
+        severityPlurals: { error: 'Errors', warning: 'Warnings', message: 'Notes' } satisfies Record<
+            ClothingSeverity,
+            string
+        >,
+        causes: (cause: VersionCause) => {
+            switch (cause.kind) {
+                case 'created':
+                    return 'the creation';
+                case 'takenOver':
+                    return `the take-over of ${cause.resource}`;
+                case 'imported':
+                    return `the import of ${count(cause.garments, { one: 'garment', other: 'garments' })}`;
+                case 'edited':
+                    return cause.count > 1
+                        ? `${cause.edit} (${formatNumber('en', cause.count)} changes)`
+                        : cause.edit;
+                case 'restored':
+                    return `the return to version ${formatNumber('en', cause.from)}`;
+                case 'takenFromTrash':
+                    return `${count(cause.items, { one: 'garment', other: 'garments' })} put back`;
+            }
+        },
+        project: {
+            loadFailed: 'This clothing resource could not be read.',
+            undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
+            redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
+            parts: 'Parts of the resource',
+            tabs: {
+                garments: 'Garments',
+                findings: 'Findings',
+                changes: 'Changes',
+                history: 'History',
+                formats: 'Output formats',
+            },
+        },
+        gauges: {
+            fullest: 'Fullest slot',
+            of: (cap: string) => `of ${cap}`,
+            left: (slot: string, gender: string, left: number) =>
+                left < 0
+                    ? `${slot}, ${gender}: ${formatNumber('en', -left)} past the limit`
+                    : `${slot}, ${gender}: ${count(left, { one: 'place', other: 'places' })} left`,
+            ymt: 'YMT files',
+            perGender: 'per gender',
+            unknownBuild: "The server's game build is not one Vestium knows.",
+            ymtNote: (build: number | null) =>
+                build === null ? 'Per gender' : `Per gender, game build ${build}`,
+            dictionaries: 'Texture dictionaries',
+            shared: 'Shared with vehicles and interiors',
+            largest: 'Largest dictionary',
+            tooLarge: 'Too large to stream',
+            underLimit: 'Under the streaming limit',
+        },
+        facts: {
+            drawables: (value: number) => count(value, { one: 'drawable', other: 'drawables' }),
+            enhanced: 'Enhanced',
+            texture: (index: number) => `Texture ${'abcdefghijklmnopqrstuvwxyz'[index] ?? '?'}`,
+            unread: 'Not read yet',
+            texturePlain: (width: number, height: number, kind: string, size: string) =>
+                `${formatNumber('en', width)} × ${formatNumber('en', height)} · ${kind} · ${size}`,
+        },
+        findingsView: {
+            errorsHold: (errors: number) =>
+                `${count(errors, { one: 'error stops', other: 'errors stop' })} the build: until fixed, the next restart keeps the version built before.`,
+            show: 'Show',
+            all: 'All',
+            fixAll: (edits: number) => `Fix the ${formatNumber('en', edits)} that can be`,
+            none: 'Nothing found: the checks pass.',
+            garment: (slot: string, position: string) => `${slot} ${position}`,
+            more: (value: number) => `and ${formatNumber('en', value)} more`,
+            fix: (code: string, edits: number) => {
+                const what = code === 'texture-order-mismatch' ? 'Sort by file name' : 'Reserve instead';
+                return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
+            },
+            undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
         },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {
