@@ -16,9 +16,9 @@ use jiff::{SignedDuration, Timestamp, Unit};
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, AuditLog, Bans, BansSetup, BansTask, Caller, Client,
     Clock, DatabaseFiles, Diagnostics, DiagnosticsSetup, DiagnosticsTask, Drops, DropsSetup, Entities,
-    EntitiesSetup, Error, LiveMap, LogQuery, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup,
-    PasswordCost, Players, PlayersSetup, PlayersTask, Running, Sampling, Schedule, ScheduleSetup,
-    ScheduleTask, Servers, Setup, Sources, Supervision,
+    EntitiesSetup, Error, Features, FeaturesSetup, LiveMap, LogQuery, Logs, LogsSetup, MapSetup, Metrics,
+    MetricsSetup, Moderation, ModerationSetup, PasswordCost, Players, PlayersSetup, PlayersTask, Running,
+    Sampling, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Supervision,
 };
 use observer_domain::allowlist::AllowlistSettings;
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
@@ -58,7 +58,7 @@ use observer_fxserver::health::HealthLimits;
 use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::supervisor::StopTimings;
 use observer_store::artifacts::{self, ArtifactState};
-use observer_store::{Database, StoreError};
+use observer_store::{Database, LogsDatabase, StoreError};
 use serde_json::json;
 use tempfile::TempDir;
 use tokio::sync::{broadcast, watch};
@@ -3484,4 +3484,96 @@ async fn whoever_skips_the_wait_is_audited_with_the_resources_left_behind() {
         .console_until("ada had FXServer quit without waiting for inventory")
         .await;
     observer.stop_observer().await;
+}
+
+#[tokio::test]
+async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_player() {
+    let mut observer = Observer::new(false).await;
+    let (metrics, sampling, players, playing) = follow_players(&observer).await;
+    let features = Features::load(FeaturesSetup {
+        db: observer.db.clone(),
+        clock: Clock::system(),
+        host_off: std::collections::BTreeSet::new(),
+        sftp: None,
+        data_dir: observer.dir.path().join("observer-data"),
+    })
+    .await
+    .unwrap();
+    let (logs, logging) = Logs::start(LogsSetup {
+        db: observer.db.clone(),
+        logs: LogsDatabase::open(observer.dir.path().join("logs.sqlite3"))
+            .await
+            .unwrap(),
+        clock: Clock::system(),
+        supervision: observer.supervision.clone(),
+        audit: observer.audit.clone(),
+        features,
+    })
+    .await
+    .unwrap();
+    let (supervision, owner) = (observer.supervision.clone(), observer.owner.clone());
+    let command = |line: &'static str| {
+        let (supervision, owner) = (supervision.clone(), owner.clone());
+        async move {
+            supervision
+                .command(&owner, line, CONSOLE_ROUTE.0, CONSOLE_ROUTE.1)
+                .await
+                .unwrap();
+        }
+    };
+    let found = |channels: &'static str| {
+        let logs = logs.clone();
+        async move {
+            let query = observer_domain::logs::LogQuery {
+                channels: Some(channels.to_owned()),
+                ..observer_domain::logs::LogQuery::default()
+            };
+            let deadline = Instant::now() + WAIT;
+            loop {
+                let page = logs.page(query.clone(), Permissions::all()).await.unwrap();
+                if !page.lines.is_empty() {
+                    return page.lines;
+                }
+                assert!(Instant::now() < deadline, "nothing reached {channels}");
+                tokio::time::sleep(Duration::from_millis(200)).await;
+            }
+        }
+    };
+    observer.supervision.start_server(&observer.owner).await.unwrap();
+    observer.state(ServerState::Online).await;
+
+    command("fake_join Ada").await;
+    confirmed(&players, 1).await;
+    command("fake_log bank 1 Deposit of 500").await;
+    let bank = found("bank").await;
+    let joined = found("observer.connections").await;
+    let online = found("observer.server").await;
+    observer.supervision.stop_server(&observer.owner).await.unwrap();
+    observer.state(ServerState::Stopped).await;
+    logging.close().await;
+    playing.close().await;
+    sampling.close().await;
+    metrics.close().await.unwrap();
+    observer.stop_observer().await;
+
+    assert_eq!(bank.len(), 1);
+    let line = &bank[0];
+    assert_eq!(line.text, "Deposit of 500");
+    assert_eq!(line.resource.as_deref(), Some("fake"));
+    assert_eq!(
+        (line.fields[0].key.as_str(), line.fields[0].value.as_str()),
+        ("amount", "500")
+    );
+    let player = line.player.as_ref().unwrap();
+    assert_eq!((player.server_id, player.name.as_deref()), (Some(1), Some("Ada")));
+    assert!(
+        player
+            .license
+            .as_deref()
+            .is_some_and(|license| license.starts_with("license:"))
+    );
+    assert!(player.profile.is_some(), "the line links to the player's profile");
+    assert_eq!(joined[0].event, Some(observer_domain::logs::LogEvent::Joined));
+    assert_eq!(joined[0].player.as_ref().unwrap().license, player.license);
+    assert_eq!(online[0].event, Some(observer_domain::logs::LogEvent::Online));
 }

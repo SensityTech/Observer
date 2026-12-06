@@ -1,11 +1,11 @@
 -- Listens to the server events of Observer's integration contract (resource/CONTRACT.md) and prints
--- each one with its fields, holds each stop until its saves are done, and gives players labels for
--- Observer's panel from the console. It shows nothing to players: the comments mark where your own
--- notifications, cancellation notices, saves, labels and the staff's announcements and messages
--- would go.
+-- each one with its fields, holds each stop until its saves are done, and from the console gives
+-- players labels for Observer's panel and writes lines to its log channels. It shows nothing to
+-- players: the comments mark where your own notifications, cancellation notices, saves, labels and
+-- the staff's announcements and messages would go.
 
 -- The contract this resource was written for.
-local CONTRACT_VERSION = 7
+local CONTRACT_VERSION = 8
 
 local function log(text)
     print(('[observer_example] %s'):format(text))
@@ -156,5 +156,24 @@ RegisterCommand('observer_example_label', function(source, args)
         log('label sent to Observer')
     else
         log('label refused: ' .. tostring(refused))
+    end
+end, true)
+
+-- Writes a line to one of the panel's log channels from the server console:
+-- `observer_example_log bank 1 Deposit of 500` writes "Deposit of 500" to the channel `bank`,
+-- about player 1, with the amount as a field. Writing to a channel came with contract 8.
+RegisterCommand('observer_example_log', function(source, args)
+    if source ~= 0 then
+        return
+    end
+    local bridge = GetConvar('observer_bridge', '')
+    local ok, refused = exports[bridge]:log(args[1], table.concat(args, ' ', 3), {
+        player = tonumber(args[2]),
+        fields = { { 'amount', 500 }, { 'account', 'main' } },
+    })
+    if ok then
+        log('line sent to Observer')
+    else
+        log('line refused: ' .. tostring(refused))
     end
 end, true)
