@@ -29,6 +29,7 @@ use observer_domain::artifacts::{
     ApplyMode, ArtifactsStatus, HealthyBuild, JobState, JobStep, NoticeKind, NoticeReason, SelectBuild,
 };
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter};
+use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync};
 use observer_domain::schedule::OneOffRequest;
@@ -230,6 +231,7 @@ impl Lab {
 /// that ran it before has them.
 async fn seed(db: &Database, servers: &Servers, owner: &Caller, data: &Path) {
     let launch = LaunchSettings {
+        edition: Edition::FivemLegacy,
         data_path: data.to_str().unwrap().to_owned(),
         cfg_file: "server.cfg".to_owned(),
         onesync: OneSync::On,

@@ -5,6 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::edition::Edition;
 use crate::launch::{LaunchProblem, OneSync};
 
 /// `POST /api/servers/default/setup/folder`.
@@ -199,6 +200,9 @@ pub struct CfgCheck {
     pub data_path: String,
     /// Relative to the data folder.
     pub cfg_file: String,
+    /// The edition the cfg should suit: its game, and for Enhanced the convars and endpoints
+    /// cfx-server reads otherwise.
+    pub edition: Edition,
     /// The OneSync FXServer will run with, which decides how many players the cfg may allow.
     pub onesync: OneSync,
 }
@@ -511,10 +515,13 @@ pub enum FindingKind {
     ExecRepeated,
     /// txAdmin commented lines out; Observer leaves them as they are.
     EditedByTxAdmin,
+    /// The game the chain runs is not the edition's: `gamename` as written in `value`, or no
+    /// `gamename` at all, which runs GTA V, for RedM.
+    GameMismatch,
 }
 
 impl FindingKind {
-    pub const ALL: [Self; 26] = [
+    pub const ALL: [Self; 27] = [
         Self::NoEndpoint,
         Self::EndpointInvalid,
         Self::EndpointOnPanel,
@@ -541,6 +548,7 @@ impl FindingKind {
         Self::ExecTooDeep,
         Self::ExecRepeated,
         Self::EditedByTxAdmin,
+        Self::GameMismatch,
     ];
 
     /// Blocking is what keeps FXServer from starting under Observer; the rest the owner may
@@ -562,6 +570,7 @@ impl FindingKind {
             | Self::MaxClientsNeedOneSync
             | Self::GameInvalid
             | Self::GameTwice
+            | Self::GameMismatch
             | Self::ResourceMissing
             | Self::ResourceMissingMore
             | Self::ExecMissing
@@ -618,6 +627,7 @@ mod tests {
                 (json!("execTooDeep"), note),
                 (json!("execRepeated"), warning),
                 (json!("editedByTxAdmin"), note),
+                (json!("gameMismatch"), warning),
             ]
         );
     }
@@ -628,6 +638,7 @@ mod tests {
         let cfg = json!({
             "dataPath": "/srv/fivem/server-data",
             "cfgFile": "server.cfg",
+            "edition": "redm",
             "onesync": "legacy",
         });
 
@@ -642,6 +653,7 @@ mod tests {
             CfgCheck {
                 data_path: "/srv/fivem/server-data".to_owned(),
                 cfg_file: "server.cfg".to_owned(),
+                edition: Edition::Redm,
                 onesync: OneSync::Legacy,
             }
         );

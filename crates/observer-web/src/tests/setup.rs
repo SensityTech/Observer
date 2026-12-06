@@ -55,6 +55,7 @@ fn settings(data_path: &str) -> Value {
     json!({
         "dataPath": data_path,
         "cfgFile": "server.cfg",
+        "edition": "fivemLegacy",
         "onesync": "on",
         "autoStart": false,
         "txadminEvents": false,
@@ -258,7 +259,8 @@ async fn a_cfg_is_reported_with_its_files_facts_and_findings() {
             endpoints(&address)
         ),
     );
-    let check = json!({ "dataPath": live, "cfgFile": "server.cfg", "onesync": "off" });
+    let check =
+        json!({ "dataPath": live, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "off" });
 
     let reply = server.call(Method::POST, CFG, Some(&owner), Some(check)).await;
 
@@ -363,13 +365,74 @@ async fn the_setup_saves_only_what_lets_fxserver_start_and_audits_it() {
 }
 
 #[tokio::test]
+async fn the_edition_changes_through_the_setup_only() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let live = server.server_folder("live", &endpoints(&free_address()));
+    let saved = server
+        .call(Method::PUT, SETUP, Some(&owner), Some(change(&live, None)))
+        .await;
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+    let mut enhanced = settings(&live);
+    enhanced["edition"] = json!("fivemEnhanced");
+
+    let refused = server
+        .call(
+            Method::PUT,
+            "/api/servers/default/launch",
+            Some(&owner),
+            Some(json!({ "settings": enhanced, "version": 1 })),
+        )
+        .await;
+    let mut legacy_onesync = enhanced.clone();
+    legacy_onesync["onesync"] = json!("legacy");
+    let invalid = server
+        .call(
+            Method::PUT,
+            SETUP,
+            Some(&owner),
+            Some(json!({ "settings": legacy_onesync, "version": 1 })),
+        )
+        .await;
+    let switched = server
+        .call(
+            Method::PUT,
+            SETUP,
+            Some(&owner),
+            Some(json!({ "settings": enhanced, "version": 1 })),
+        )
+        .await;
+
+    assert_eq!(
+        (refused.status, refused.code()),
+        (StatusCode::UNPROCESSABLE_ENTITY, json!("edition_in_setup_only"))
+    );
+    assert_eq!(
+        invalid.json(),
+        json!({
+            "code": "invalid_launch_settings",
+            "params": { "issues": [{ "field": "onesync", "index": null, "problem": "notInEdition" }] },
+        })
+    );
+    assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);
+    assert_eq!(switched.json()["settings"]["edition"], "fivemEnhanced");
+    let changes = server.audited("launch_settings_changed").await;
+    assert_eq!(changes.len(), 2);
+    assert_eq!(
+        changes[0]["details"],
+        json!({ "edition": { "before": "fivemLegacy", "after": "fivemEnhanced" }, "setup": true })
+    );
+}
+
+#[tokio::test]
 async fn a_port_held_on_this_host_warns_without_blocking_the_save() {
     let server = Server::new().await;
     let owner = server.owner().await;
     let held = listener();
     let address = held.local_addr().unwrap().to_string();
     let live = server.server_folder("live", &endpoints(&address));
-    let check = json!({ "dataPath": live, "cfgFile": "server.cfg", "onesync": "on" });
+    let check =
+        json!({ "dataPath": live, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "on" });
 
     let report = server.call(Method::POST, CFG, Some(&owner), Some(check)).await;
     let saved = server
@@ -403,7 +466,7 @@ async fn only_the_owner_checks_and_saves_and_the_save_takes_the_password_again()
     let grace = server.member(&owner, "grace", "fff").await;
     let live = server.server_folder("live", &endpoints(&free_address()));
     let folder = json!({ "dataPath": live });
-    let cfg = json!({ "dataPath": live, "cfgFile": "server.cfg", "onesync": "on" });
+    let cfg = json!({ "dataPath": live, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "on" });
 
     let mut refused = Vec::new();
     for (method, path, body) in [

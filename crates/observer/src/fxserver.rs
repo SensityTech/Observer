@@ -13,6 +13,7 @@ use std::time::Duration;
 use anyhow::Context;
 use clap::Args;
 use jiff::tz::TimeZone;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{
     DEFAULT_HANG_TIMEOUT_SECONDS, ExtraArgument, LaunchSettings, MAX_HANG_TIMEOUT_SECONDS,
     MIN_HANG_TIMEOUT_SECONDS, OneSync,
@@ -50,6 +51,9 @@ pub struct RunArgs {
     /// The cfg to execute, relative to the data folder.
     #[arg(long, default_value = "server.cfg")]
     cfg: String,
+    /// The server's edition: `fivemLegacy`, `fivemEnhanced` or `redm`.
+    #[arg(long, default_value = "fivemLegacy", value_parser = edition)]
+    edition: Edition,
     /// OneSync, set after the cfg: `off`, `on` or `legacy`.
     #[arg(long, default_value = "on", value_parser = onesync)]
     onesync: OneSync,
@@ -80,6 +84,10 @@ fn convar(text: &str) -> Result<(String, String), String> {
         .ok_or_else(|| "expected NAME=VALUE".to_owned())
 }
 
+fn edition(text: &str) -> Result<Edition, String> {
+    Edition::from_name(text).ok_or_else(|| "expected fivemLegacy, fivemEnhanced or redm".to_owned())
+}
+
 fn onesync(text: &str) -> Result<OneSync, String> {
     OneSync::from_name(text).ok_or_else(|| "expected off, on or legacy".to_owned())
 }
@@ -104,6 +112,7 @@ fn server_launch(args: RunArgs) -> anyhow::Result<ServerLaunch> {
     Ok(ServerLaunch {
         build: PathBuf::from(full_path(&args.build)?),
         settings: LaunchSettings {
+            edition: args.edition,
             data_path: full_path(&args.data)?,
             cfg_file: args.cfg,
             onesync: args.onesync,

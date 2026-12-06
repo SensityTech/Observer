@@ -7,6 +7,7 @@ use std::io;
 use std::time::Duration;
 
 use observer_domain::convars::CfgConvars;
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{LaunchChange, OneSync, StoredLaunch};
 use observer_domain::server_data::{
@@ -113,7 +114,7 @@ impl Supervision {
     /// whether they are free only while FXServer, which would hold them, is stopped. It changes
     /// nothing.
     pub async fn check_cfg(&self, check: CfgCheck) -> Result<CfgReport, Error> {
-        let context = self.cfg_context(check.onesync).await?;
+        let context = self.cfg_context(check.edition, check.onesync).await?;
         let observer = self.inner.data_dir.clone();
         blocking(move || server_data::check_cfg(&check.data_path, &check.cfg_file, &observer, &context)).await
     }
@@ -133,6 +134,7 @@ impl Supervision {
     pub async fn save_setup(&self, caller: &Caller, change: LaunchChange) -> Result<StoredLaunch, Error> {
         follow_rules(&change.settings)?;
         let check = CfgCheck {
+            edition: change.settings.edition,
             data_path: change.settings.data_path.clone(),
             cfg_file: change.settings.cfg_file.clone(),
             onesync: change.settings.onesync,
@@ -165,12 +167,13 @@ impl Supervision {
             .await
     }
 
-    pub(super) async fn cfg_context(&self, onesync: OneSync) -> Result<Context, Error> {
+    pub(super) async fn cfg_context(&self, edition: Edition, onesync: OneSync) -> Result<Context, Error> {
         let (_, state) = read_launch(&self.inner.db).await?;
         let system_resources = state.selected.map(|build| {
             Layout::new(self.inner.artifacts.join(build.to_string()), Flavour::HOST).system_resources()
         });
         Ok(Context {
+            edition,
             panel: Some(self.inner.panel),
             onesync,
             probe_ports: self.inner.supervisor.status().borrow().pid.is_none(),
@@ -249,6 +252,10 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
             format!("sets gamename to {}, neither gta5 nor rdr3", text(&params.value))
         }
         FindingKind::GameTwice => format!("sets gamename again, to {}", text(&params.value)),
+        FindingKind::GameMismatch => match &params.value {
+            Some(value) => format!("sets gamename to {value}, another game than the edition's"),
+            None => "sets no gamename, so FXServer runs GTA V, not RedM".to_owned(),
+        },
         FindingKind::ResourceMissing => format!(
             "starts {}, which is no resource of the server folder or the build",
             text(&params.name)
@@ -272,6 +279,7 @@ mod tests {
 
     use jiff::Timestamp;
     use observer_domain::audit::{ActorKind, AuditAction, AuditFilter};
+    use observer_domain::edition::Edition;
     use observer_domain::launch::{ExtraArgument, LaunchSettings, StoredLaunch};
     use observer_domain::server_data::{FindingParams, FolderProblem};
     use observer_store::Database;
@@ -360,6 +368,7 @@ mod tests {
 
         async fn check(&self, data_path: &str) -> CfgReport {
             let check = CfgCheck {
+                edition: Edition::FivemLegacy,
                 data_path: data_path.to_owned(),
                 cfg_file: "server.cfg".to_owned(),
                 onesync: OneSync::On,
@@ -378,6 +387,7 @@ mod tests {
 
     fn settings(data_path: &str) -> LaunchSettings {
         LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: data_path.to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::On,

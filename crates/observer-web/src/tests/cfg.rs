@@ -6,6 +6,7 @@ use std::path::PathBuf;
 
 use axum::http::{Method, StatusCode};
 use jiff::SignedDuration;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_store::launch;
 use serde_json::{Value, json};
@@ -42,6 +43,7 @@ impl Server {
         fs::write(folder.join("server.cfg"), cfg()).unwrap();
         let stored = StoredLaunch {
             settings: LaunchSettings {
+                edition: Edition::FivemLegacy,
                 data_path: folder.to_string_lossy().into_owned(),
                 cfg_file: "server.cfg".to_owned(),
                 onesync: OneSync::On,

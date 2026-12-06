@@ -1,5 +1,6 @@
 use std::net::SocketAddr;
 
+use observer_domain::edition::Edition;
 use observer_domain::schedule::ScheduleSettings;
 use observer_store::metrics::runs::{self, StartCause};
 use observer_store::metrics::sessions::NewSession;
@@ -310,6 +311,7 @@ fn a_run_is_written_with_its_spawn_so_a_start_stopped_or_restarted_before_it_wri
             probe: "127.0.0.1:30120".parse().unwrap(),
             build: "builds/1".into(),
             launch: Box::new(observer_domain::launch::LaunchSettings {
+                edition: Edition::FivemLegacy,
                 data_path: "/srv/fivem".to_owned(),
                 cfg_file: "server.cfg".to_owned(),
                 onesync: observer_domain::launch::OneSync::On,

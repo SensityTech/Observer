@@ -1,6 +1,7 @@
 use std::sync::Weak;
 
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::edition::Edition;
 use observer_domain::server::ServerState;
 use observer_fxserver::health::{PlayerList, Players};
 use observer_fxserver::supervisor::Stamped;
@@ -953,6 +954,7 @@ fn hitches_and_barks_are_counted_per_slot_while_a_run_exists() {
                 probe: "127.0.0.1:30120".parse().unwrap(),
                 build: "/srv/observer/artifacts/35245".into(),
                 launch: Box::new(observer_domain::launch::LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: "/srv/fivem".to_owned(),
                     cfg_file: "server.cfg".to_owned(),
                     onesync: observer_domain::launch::OneSync::On,

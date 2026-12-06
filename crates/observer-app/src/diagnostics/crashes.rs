@@ -254,6 +254,8 @@ pub(super) fn without_dump(exit: &Exit) -> (AnalysisState, Option<String>) {
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::edition::Edition;
+
     use super::*;
 
     fn event(generation: u32, kind: EventKind) -> Event {
@@ -272,6 +274,7 @@ mod tests {
                 probe: "127.0.0.1:30120".parse().unwrap(),
                 build: "/srv/observer/artifacts/35245".into(),
                 launch: Box::new(observer_domain::launch::LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: "/srv/fivem".to_owned(),
                     cfg_file: "server.cfg".to_owned(),
                     onesync: observer_domain::launch::OneSync::On,

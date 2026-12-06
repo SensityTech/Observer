@@ -5,6 +5,7 @@ use std::fs;
 
 use axum::http::{Method, StatusCode, header};
 use jiff::SignedDuration;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::server::{LaunchReadiness, ServerState};
 use observer_store::{artifacts, launch};
@@ -51,6 +52,7 @@ impl Server {
         let settings = json!({
             "dataPath": self.missing("server-data"),
             "cfgFile": "server.cfg",
+            "edition": "fivemLegacy",
             "onesync": "on",
             "autoStart": false,
             "txadminEvents": false,
@@ -142,6 +144,7 @@ async fn a_start_without_a_selected_build_is_refused_and_the_status_says_why() {
     let settings = json!({
         "dataPath": server.missing("server-data"),
         "cfgFile": "server.cfg",
+        "edition": "fivemLegacy",
         "onesync": "on",
         "autoStart": false,
         "txadminEvents": false,
@@ -175,6 +178,7 @@ async fn stored_settings_this_host_refuses_are_named_before_anything_starts() {
     // Settings stored by another platform's Observer, or before a rule was added.
     let stored = StoredLaunch {
         settings: LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: "server-data".to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::On,
@@ -527,6 +531,7 @@ async fn the_convar_catalog_and_what_the_cfg_sets_are_the_owners_to_read() {
     let settings = json!({
         "dataPath": data.to_str().unwrap(),
         "cfgFile": "server.cfg",
+        "edition": "fivemLegacy",
         "onesync": "on",
         "autoStart": false,
         "txadminEvents": false,

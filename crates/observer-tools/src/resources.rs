@@ -24,6 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use observer_domain::edition::Edition;
 use observer_domain::launch::OneSync;
 use observer_domain::server_data::Game;
 use observer_domain::tools::{Contest, MAX_NOTES, ToolNote, ToolNoteKind};
@@ -119,6 +120,7 @@ pub fn scan_cfg(folder: &Path, cfg_file: &str, system_resources: Option<PathBuf>
         .read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
     let context = cfg::Context {
+        edition: Edition::FivemLegacy,
         panel: None,
         onesync: OneSync::On,
         probe_ports: false,

@@ -1272,6 +1272,7 @@ fn launch_settings() -> Value {
     json!({
         "dataPath": folder("server-data"),
         "cfgFile": "server.cfg",
+        "edition": "fivemLegacy",
         "onesync": "on",
         "autoStart": true,
         "txadminEvents": false,

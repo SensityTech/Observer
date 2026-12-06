@@ -400,6 +400,7 @@ fn chain(
     };
     let resources = server_data::walk(data);
     let context = Context {
+        edition: launch.edition,
         panel: None,
         onesync: launch.onesync,
         probe_ports: false,

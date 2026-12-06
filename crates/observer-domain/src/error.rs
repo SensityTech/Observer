@@ -296,6 +296,8 @@ pub enum ErrorCode {
     /// The resource is not in the state the order needs: a start needs it stopped, a stop and a
     /// restart need it started.
     ResourceChanged,
+    /// The edition changes only through the setup, which reads the folder and its cfg for it.
+    EditionInSetupOnly,
     /// A channel of the query is no channel, its player no licence, or its search too long.
     InvalidLogQuery,
     /// The retention is not one the panel offers, or a private channel is no resource's channel.

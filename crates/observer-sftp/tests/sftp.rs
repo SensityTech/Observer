@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use observer_app::{Accounts, Clock, Files, PasswordCost};
 use observer_domain::audit::AuditAction;
+use observer_domain::edition::Edition;
 use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions;
@@ -107,6 +108,7 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
             "default",
             &StoredLaunch {
                 settings: LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path,
                     cfg_file: "server.cfg".to_owned(),
                     onesync: OneSync::On,

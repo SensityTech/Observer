@@ -325,6 +325,9 @@ const word = (t: Messages, format: Format, key: string, value: unknown): string 
     if (key === 'step' && has(t.artifacts.job.steps, value)) {
         return t.artifacts.job.steps[value];
     }
+    if (key === 'edition' && has(t.server.editions, value)) {
+        return t.server.editions[value];
+    }
     if (key === 'apply' && has(t.audit.applyModes, value)) {
         return t.audit.applyModes[value];
     }

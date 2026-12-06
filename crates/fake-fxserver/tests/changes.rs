@@ -20,6 +20,7 @@ use observer_domain::audit::{ActorKind, AuditAction};
 use observer_domain::changes::{
     FileChangeKind, FileKind, LiveChangeKind, ResourceChangeKind, SnapshotKind, SnapshotState, StartCause,
 };
+use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{LaunchSettings, OneSync};
 use observer_domain::permissions::Permissions;
@@ -292,6 +293,7 @@ async fn configure(db: &Database, clock: &Clock, data: &Path) -> (Accounts, Serv
         .await
         .unwrap();
     let launch = LaunchSettings {
+        edition: Edition::FivemLegacy,
         data_path: data.to_str().unwrap().to_owned(),
         cfg_file: "server.cfg".to_owned(),
         onesync: OneSync::On,
