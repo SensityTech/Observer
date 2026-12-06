@@ -14,6 +14,7 @@ export const FOLDER: FolderReport = {
     resources: { resources: 54, categories: 6, withoutManifest: ['old-hud'], truncated: false },
     cfgFiles: ['server.cfg', 'configs/live.cfg'],
     detectedCfg: 'server.cfg',
+    build: null,
 };
 
 export const finding = (

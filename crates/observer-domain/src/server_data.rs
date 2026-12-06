@@ -5,7 +5,7 @@
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::edition::Edition;
+use crate::edition::{Edition, ServerProgram};
 use crate::launch::{LaunchProblem, OneSync};
 
 /// `POST /api/servers/default/setup/folder`.
@@ -32,6 +32,9 @@ pub struct FolderReport {
     /// Relative to the folder with `/`, the detected one first, at most 50.
     pub cfg_files: Vec<String>,
     pub detected_cfg: Option<String>,
+    /// The program of a build that lies in the folder itself, as FiveM Enhanced's archive is often
+    /// unpacked beside the server's files.
+    pub build: Option<ServerProgram>,
 }
 
 /// Why FXServer cannot run from a folder. The checks run in this order and the first problem wins.
@@ -179,6 +182,28 @@ pub struct FoundServer {
     pub port: Option<u16>,
     /// A program other than Observer's FXServer listens on that port now.
     pub port_holder: Option<PortHolder>,
+    /// The edition the folder runs, as far as its files tell.
+    pub edition: Edition,
+    pub clue: EditionClue,
+    /// The program of a build that lies in the folder itself.
+    pub build: Option<ServerProgram>,
+}
+
+/// What tells the edition of a server folder, the strongest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditionClue {
+    /// `cfx-server.exe` lies in the folder.
+    CfxServer,
+    /// The cfg sets `gamename rdr3`.
+    Gamename,
+    /// `FXServer.exe` lies in the folder.
+    FxServer,
+    /// A resource has a `stream_enhanced` folder, which FiveM Enhanced alone reads.
+    StreamEnhanced,
+    /// Nothing of the above: FiveM Legacy, as most servers run.
+    Nothing,
 }
 
 /// Who listens on a server's port, as the system's tables say.
@@ -703,6 +728,7 @@ mod tests {
             resources: None,
             cfg_files: Vec::new(),
             detected_cfg: None,
+            build: Some(ServerProgram::CfxServer),
         };
         let finding = CfgFinding {
             kind: FindingKind::EndpointOnPanel,
@@ -737,6 +763,7 @@ mod tests {
                 "resources": null,
                 "cfgFiles": [],
                 "detectedCfg": null,
+                "build": "cfxServer",
             })
         );
         assert_eq!(

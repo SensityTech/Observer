@@ -15,7 +15,7 @@ import type { ServerStatus } from '../api/generated/ServerStatus';
 import type { StoredLaunch } from '../api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, cleaned, launchIssues, launchQuery } from '../api/launch';
 import { restartServer, startServer } from '../api/server';
-import { checkCfg, checkFolder, saveSetup } from '../api/serverSetup';
+import { checkCfg, checkFolder, discoveryQuery, saveSetup } from '../api/serverSetup';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
@@ -117,11 +117,24 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         setDraft((current) => ({ ...current, ...change }));
         setOutcome(null);
     };
-    const pickEdition = (edition: Edition) =>
+    const pickEdition = (edition: Edition) => {
+        setEditionPicked(true);
         edit({
             edition,
             onesync: onesyncModes(edition).includes(draft.onesync) ? draft.onesync : 'on',
         });
+    };
+    // A first setup offers the edition of the first server found, until the owner picks one.
+    const [editionPicked, setEditionPicked] = useState(saved !== null);
+    const discovery = useQuery(discoveryQuery);
+    const foundEdition = discovery.data?.servers[0]?.edition;
+    if (!editionPicked && foundEdition !== undefined && foundEdition !== draft.edition) {
+        setDraft((current) => ({
+            ...current,
+            edition: foundEdition,
+            onesync: onesyncModes(foundEdition).includes(current.onesync) ? current.onesync : 'on',
+        }));
+    }
     const onPath = useCallback((dataPath: string) => {
         setDraft((current) => ({ ...current, dataPath }));
         setOutcome(null);
@@ -362,6 +375,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                         checking={folderCheck.isPending}
                         onPath={onPath}
                         onCheck={checkThisFolder}
+                        onEdition={pickEdition}
                         onBack={() => go('edition')}
                         onContinue={continueFromFolder}
                     />

@@ -5,7 +5,7 @@ import { I18nContext, useI18n } from './context';
 import type { Messages } from './en';
 
 /** Branches that set the two programs side by side: their names stay as written. */
-const KEPT = new Set(['serverSetup.edition']);
+const KEPT = new Set(['serverSetup.edition', 'serverSetup.folder.clues', 'serverSetup.folder.holdsBuild']);
 
 const renamed = (text: string) =>
     text

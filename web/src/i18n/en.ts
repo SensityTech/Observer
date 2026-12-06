@@ -18,6 +18,7 @@ import type { BagKind } from '../api/generated/BagKind';
 import type { CfgRefusal } from '../api/generated/CfgRefusal';
 import type { DebugWindow } from '../api/generated/DebugWindow';
 import type { Edition } from '../api/generated/Edition';
+import type { EditionClue } from '../api/generated/EditionClue';
 import type { EventWay } from '../api/generated/EventWay';
 import type { BeforeRestarts } from '../api/generated/BeforeRestarts';
 import type { BuildPlatform } from '../api/generated/BuildPlatform';
@@ -82,6 +83,7 @@ import type { ResourceState } from '../api/generated/ResourceState';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
+import type { ServerProgram } from '../api/generated/ServerProgram';
 import type { ServerState } from '../api/generated/ServerState';
 import type { Severity } from '../api/generated/Severity';
 import type { SftpAuth } from '../api/generated/SftpAuth';
@@ -5339,6 +5341,22 @@ export const en = {
                 legacy: 'OneSync legacy',
             } satisfies Record<OneSync, string>,
             usedByTxAdmin: 'In a txAdmin profile',
+            clues: {
+                cfxServer: 'cfx-server.exe lies in the folder.',
+                gamename: 'The cfg sets gamename rdr3.',
+                fxServer: 'FXServer.exe lies in the folder.',
+                streamEnhanced: 'A resource has a stream_enhanced folder, which FiveM Enhanced alone reads.',
+                nothing: 'No cfx-server.exe, no stream_enhanced folder, and no gamename rdr3.',
+            } satisfies Record<EditionClue, string>,
+            holdsBuild: {
+                cfxServer: 'Holds a cfx-server build',
+                fxServer: 'Holds an FXServer build',
+            } satisfies Record<ServerProgram, string>,
+            otherEdition: (clue: string, found: string, picked: string) =>
+                `${clue} This folder runs ${found}, and the edition you picked is ${picked}.`,
+            switchTo: (edition: string) => `Switch to ${edition}`,
+            buildHere:
+                "This folder holds an FXServer build beside your resources. The build step offers to import it: Observer copies the build's own files, the ones Cfx.re's archive holds, and nothing of your resources or cfg.",
             port: (port: number) => `Port ${formatNumber('en', port, { useGrouping: false })}`,
             portInUse: (port: number, program: string | null) =>
                 `Port ${formatNumber('en', port, { useGrouping: false })} ${program === null ? 'in use' : `taken by ${program}`}`,
