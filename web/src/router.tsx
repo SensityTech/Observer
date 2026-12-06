@@ -64,6 +64,9 @@ const MissingFilesPage = lazyCode(() =>
         default: () => <page.ToolWarningsPage kind="missing" />,
     })),
 );
+const ReadinessPage = lazyCode(() =>
+    import('./pages/ReadinessPage').then((page) => ({ default: page.ReadinessPage })),
+);
 const BackupsPage = lazyCode(() =>
     import('./pages/BackupsPage').then((page) => ({ default: page.BackupsPage })),
 );
@@ -475,6 +478,16 @@ const heavyAssetsRoute = createRoute({
     ),
 });
 
+const readinessRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/tools/enhanced-readiness',
+    component: () => (
+        <RequireOwner>
+            <ReadinessPage />
+        </RequireOwner>
+    ),
+});
+
 const missingFilesRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/tools/missing-files',
@@ -608,6 +621,7 @@ const routeTree = rootRoute.addChildren([
         archetypesRoute,
         heavyAssetsRoute,
         missingFilesRoute,
+        readinessRoute,
         cfgRoute,
         backupsRoute,
         usersRoute,

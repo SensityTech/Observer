@@ -1,6 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
+import type { ReadinessReport } from './generated/ReadinessReport';
 import type { ToolChange } from './generated/ToolChange';
 import type { ToolFixRequest } from './generated/ToolFixRequest';
 import type { ToolRun } from './generated/ToolRun';
@@ -139,3 +140,12 @@ export const scopeKey = (scope: ToolUndoScope) =>
         : 'run' in scope
           ? `run ${scope.run}`
           : `changes ${scope.changes.join(' ')}`;
+
+/** The latest report on FiveM for GTAV Enhanced since Observer started, null before the first. */
+export const readinessQuery = queryOptions({
+    queryKey: ['tools', 'enhanced-readiness'],
+    queryFn: ({ signal }) => getJson<ReadinessReport | null>('/tools/enhanced-readiness', signal),
+});
+
+/** Reads the server folder afresh for what will not pass as is on Enhanced. Writes nothing. */
+export const readReadiness = () => send<ReadinessReport>('POST', '/tools/enhanced-readiness/read');
