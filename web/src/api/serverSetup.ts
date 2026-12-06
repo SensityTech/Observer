@@ -1,6 +1,6 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { send } from './client';
+import { getJson, send } from './client';
 import type { CfgCheck } from './generated/CfgCheck';
 import type { CfgReport } from './generated/CfgReport';
 import type { CfgText } from './generated/CfgText';
@@ -13,6 +13,7 @@ import type { FolderListing } from './generated/FolderListing';
 import type { FolderQuery } from './generated/FolderQuery';
 import type { FolderReport } from './generated/FolderReport';
 import type { LaunchChange } from './generated/LaunchChange';
+import type { Prerequisites } from './generated/Prerequisites';
 import type { StoredLaunch } from './generated/StoredLaunch';
 
 const PATH = '/servers/default/setup';
@@ -27,6 +28,12 @@ export const discoveryQuery = queryOptions({
     queryKey: ['servers', 'default', 'setup', 'discovery'],
     queryFn: () => send<Discovery>('POST', `${PATH}/discover`),
     staleTime: Infinity,
+});
+
+/** What a first start needs from the host that Observer can check, read again on demand. */
+export const prerequisitesQuery = queryOptions({
+    queryKey: ['servers', 'default', 'setup', 'prerequisites'],
+    queryFn: ({ signal }) => getJson<Prerequisites>(`${PATH}/prerequisites`, signal),
 });
 
 export const folderQuery = (query: FolderQuery) =>

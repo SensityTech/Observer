@@ -652,6 +652,7 @@ describe('ServerSetupPage', () => {
                 settings: { ...stored(1).settings, edition: 'fivemEnhanced' },
             }),
             'GET /servers/default/artifacts/catalog': json(CFX_CATALOG),
+            'GET /servers/default/setup/prerequisites': json({ vcRuntime: null, buildsWritable: true }),
         });
         const { getByLabelText, getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
         fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
@@ -693,6 +694,13 @@ describe('ServerSetupPage', () => {
         expect((getByLabelText(en.artifacts.import.folder) as HTMLInputElement).value).toBe(DATA_PATH);
         expect((getByLabelText(en.artifacts.import.build) as HTMLInputElement).value).toBe('182');
         getByText(en.artifacts.import.cfxServerBuildHint);
+        fireEvent.click(getByRole('button', { name: en.artifacts.cancel }));
+        await settle();
+
+        getByText(words.build.vcMissing);
+        getByText(words.build.vcNeeded);
+        getByText(words.build.writable);
+        getByRole('button', { name: words.build.checkAgain });
     });
 
     it('should save, start FXServer and follow its first launch until it is ready', async () => {

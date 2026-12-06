@@ -1,10 +1,21 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { Check, Download, FolderInput, Info, Package, type LucideIcon } from 'lucide-react';
+import {
+    Check,
+    CircleCheck,
+    CircleX,
+    Download,
+    FolderInput,
+    Info,
+    Package,
+    type LucideIcon,
+} from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { catalogQuery } from '../api/artifacts';
 import { ApiError } from '../api/client';
+import { prerequisitesQuery } from '../api/serverSetup';
+import type { BuildPlatform } from '../api/generated/BuildPlatform';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import type { ServerProgram } from '../api/generated/ServerProgram';
 import { useArtifacts } from '../artifacts/context';
@@ -289,6 +300,9 @@ export function BuildStep({
                                     </Way>
                                 </div>
                             </section>
+                            {cfxServer && (
+                                <BeforeFirstStart platform={status.platform} longPath={status.longPath} />
+                            )}
                         </>
                     )}
                 </div>
@@ -365,6 +379,91 @@ function BuildCard({
 }
 
 /** Another way to get a build, with the button that takes it. */
+/**
+ * What cfx-server needs from the host before it first starts, as far as Observer can check it: the
+ * Visual C++ runtime Cfx.re asks for on Windows, paths short enough, and a builds folder it can
+ * write in.
+ */
+function BeforeFirstStart({ platform, longPath }: { platform: BuildPlatform; longPath: number | null }) {
+    const { t, format } = useI18n();
+    const words = t.serverSetup.build;
+    const checks = useQuery(prerequisitesQuery);
+    if (checks.data === undefined) {
+        return null;
+    }
+    const runtime = checks.data.vcRuntime;
+    const version = runtime === null ? '' : `${runtime.major}.${runtime.minor}`;
+    const rows = [
+        ...(platform === 'windows'
+            ? [
+                  {
+                      ok: runtime?.enough === true,
+                      title:
+                          runtime === null
+                              ? words.vcMissing
+                              : runtime.enough
+                                ? words.vcInstalled(version)
+                                : words.vcTooOld(version),
+                      detail: runtime?.enough === true ? words.vcEnough : words.vcNeeded,
+                  },
+                  {
+                      ok: longPath === null,
+                      title: longPath === null ? words.pathsShort : words.pathsLong,
+                      detail:
+                          longPath === null
+                              ? words.pathsShortDetail
+                              : words.pathsLongDetail(format.number(longPath)),
+                  },
+              ]
+            : []),
+        {
+            ok: checks.data.buildsWritable,
+            title: checks.data.buildsWritable ? words.writable : words.notWritable,
+            detail: checks.data.buildsWritable ? words.writableDetail : words.notWritableDetail,
+        },
+    ];
+    return (
+        <section className="flex flex-col gap-3">
+            <h2 className="eyebrow">{words.before}</h2>
+            <ul className="card flex flex-col p-0">
+                {rows.map((row) => (
+                    <li
+                        key={row.title}
+                        className="flex items-start gap-3 border-t border-line px-5 py-3.5 first:border-t-0 max-md:px-4"
+                    >
+                        {row.ok ? (
+                            <CircleCheck
+                                size={16}
+                                strokeWidth={2}
+                                className="mt-0.5 flex-none text-success"
+                                aria-hidden="true"
+                            />
+                        ) : (
+                            <CircleX
+                                size={16}
+                                strokeWidth={2}
+                                className="mt-0.5 flex-none text-danger-ink"
+                                aria-hidden="true"
+                            />
+                        )}
+                        <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                            <span className="text-body font-medium text-ink">{row.title}</span>
+                            <span className="text-small text-ink-3">{row.detail}</span>
+                        </span>
+                    </li>
+                ))}
+            </ul>
+            {rows.some((row) => !row.ok) && (
+                <span>
+                    <Button size="sm" pending={checks.isFetching} onClick={() => void checks.refetch()}>
+                        {words.checkAgain}
+                    </Button>
+                </span>
+            )}
+        </section>
+    );
+}
+
 function Way({
     icon: Icon,
     title,

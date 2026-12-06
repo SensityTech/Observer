@@ -4,6 +4,7 @@ pub mod console;
 pub(crate) mod files;
 pub mod message_loop;
 pub(crate) mod processes;
+pub(crate) mod registry;
 mod session;
 pub(crate) mod sockets;
 pub(crate) mod tree;

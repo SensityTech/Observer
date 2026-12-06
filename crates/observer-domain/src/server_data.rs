@@ -189,6 +189,40 @@ pub struct FoundServer {
     pub build: Option<ServerProgram>,
 }
 
+/// `GET /api/servers/default/setup/prerequisites`: what a first start needs from the host that
+/// Observer can check.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Prerequisites {
+    /// Microsoft's Visual C++ 2015-2022 runtime for x64 as its installer records it; null when
+    /// none is recorded, and off Windows.
+    pub vc_runtime: Option<VcRuntime>,
+    /// Observer could write in the folder of the builds of the saved edition.
+    pub builds_writable: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct VcRuntime {
+    pub major: u32,
+    pub minor: u32,
+    /// Visual C++ 2017, 14.10, or later: Cfx.re's server setup page asks for the 2017
+    /// Redistributable before a FiveM Enhanced server runs.
+    pub enough: bool,
+}
+
+impl VcRuntime {
+    pub fn new(major: u32, minor: u32) -> Self {
+        Self {
+            major,
+            minor,
+            enough: (major, minor) >= (14, 10),
+        }
+    }
+}
+
 /// What tells the edition of a server folder, the strongest first.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -638,6 +672,22 @@ mod tests {
     use serde_json::json;
 
     use super::*;
+
+    #[test]
+    fn visual_cpp_2017_or_later_is_enough() {
+        assert!(VcRuntime::new(14, 52).enough);
+        assert!(VcRuntime::new(14, 10).enough);
+        assert!(!VcRuntime::new(14, 0).enough);
+        assert!(VcRuntime::new(15, 0).enough);
+        assert_eq!(
+            serde_json::to_value(Prerequisites {
+                vc_runtime: Some(VcRuntime::new(14, 52)),
+                builds_writable: true,
+            })
+            .unwrap(),
+            json!({ "vcRuntime": { "major": 14, "minor": 52, "enough": true }, "buildsWritable": true })
+        );
+    }
 
     #[test]
     fn the_severity_of_each_kind_is_frozen() {

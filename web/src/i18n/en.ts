@@ -5567,6 +5567,25 @@ export const en = {
             inFolderDetail: (path: string) =>
                 `An FXServer build lies in ${path}. Observer copies its own files into its builds: your resources and cfg stay where they are.`,
             importThis: 'Import this build…',
+            before: 'Before the first start',
+            checkAgain: 'Check again',
+            vcInstalled: (version: string) => `Visual C++ Redistributable ${version} installed`,
+            vcEnough: 'The x64 runtime cfx-server needs, from Visual C++ 2017 on.',
+            vcMissing: 'Visual C++ Redistributable missing',
+            vcTooOld: (version: string) => `Visual C++ Redistributable ${version} too old`,
+            vcNeeded:
+                "cfx-server needs Microsoft's Visual C++ 2017 Redistributable for x64, or a later one: install it from Microsoft, then check again.",
+            pathsShort: 'Paths short enough',
+            pathsShortDetail:
+                "The builds folder leaves a build's deepest files under Windows' 260 characters.",
+            pathsLong: 'Paths too long',
+            pathsLongDetail: (length: string) =>
+                `The builds folder's path is ${length} characters long: a build's deepest files would pass Windows' 260. Move Observer's data folder to a shorter path.`,
+            writable: 'Builds folder writable',
+            writableDetail: 'Observer can write in the folder of the cfx-server builds.',
+            notWritable: 'Builds folder not writable',
+            notWritableDetail:
+                'Observer cannot write in the folder of the cfx-server builds: give its account that right, then check again.',
             latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
             noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
             latestInstalled: (build: string) =>
