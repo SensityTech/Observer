@@ -30,6 +30,8 @@ use serde_json::{Value, json};
 use crate::config::{Config, DataPaths};
 use crate::lock;
 
+mod readiness;
+
 /// What `observer tools run` exits with when duplicates are left once it ends: every group a
 /// report finds, since it fixes none, and the groups a fix did not fix. An error, or a fix that
 /// stopped before the end, exits with 1.
@@ -45,6 +47,9 @@ pub enum ToolsCommand {
     Undo(UndoArgs),
     /// Show what a tool does at every start, or change it. Works while Observer runs.
     Config(ConfigArgs),
+    /// Report what will not pass as is on FiveM for GTAV Enhanced, resource by resource. Writes
+    /// nothing. Exits with 2 while something blocks, 1 on an error.
+    Readiness(readiness::ReadinessArgs),
 }
 
 /// The tools there are.
@@ -214,6 +219,7 @@ pub async fn command(config: &Config, command: ToolsCommand) -> anyhow::Result<E
         ToolsCommand::Run(args) => report(config, &args).await,
         ToolsCommand::Undo(args) => undo(config, &args).await.map(|()| ExitCode::SUCCESS),
         ToolsCommand::Config(args) => configure(config, &args).await.map(|()| ExitCode::SUCCESS),
+        ToolsCommand::Readiness(args) => readiness::readiness(config, &args).await,
     }
 }
 
@@ -518,16 +524,20 @@ fn target(
         require_gta(&folder, &cfg_file)?;
         return Ok(Target::AllResources { folder, edition });
     }
-    let system_resources = stored.and_then(|(launch, selected)| {
-        let program = launch.settings.edition.program();
-        let folder = builds_root(&paths.artifacts, program).join(selected.as_ref()?.to_string());
-        Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
-    });
     Ok(Target::Cfg {
         folder,
         edition,
         cfg_file,
-        system_resources,
+        system_resources: system_resources(stored, paths),
+    })
+}
+
+/// The `system_resources` folder of the selected build, when one is.
+fn system_resources(stored: Option<&(StoredLaunch, Option<u32>)>, paths: &DataPaths) -> Option<PathBuf> {
+    stored.and_then(|(launch, selected)| {
+        let program = launch.settings.edition.program();
+        let folder = builds_root(&paths.artifacts, program).join(selected.as_ref()?.to_string());
+        Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
     })
 }
 

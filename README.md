@@ -276,6 +276,8 @@ What Observer does differently for Enhanced, from Cfx.re's
   id holds it ([contract 9](resource/CONTRACT.md#version)). The statistics close a session whose id
   FXServer's list gives to another licence.
 - Debug counts nothing: a cfx-server build keeps no Lua scheduler Observer could hook.
+- The [Enhanced readiness](#enhanced-readiness) report says what in a server's resources and cfg
+  will not pass as is, before the move or after it.
 
 What was checked on a real cfx-server, read from its files on 2026-12-06: the layout of its Windows
 archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg. Not
@@ -457,6 +459,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). |
 | `observer tools run duplicate-archetypes` | Find duplicate archetypes and print the report. `--fix` while Observer is stopped, `--json`, `--data <folder>`, `--cfg <file>` or `--all-resources`. Exits with 2 while duplicates are left, 1 on an error. See [Server tools](#server-tools). |
 | `observer tools undo duplicate-archetypes` | Put back what fixes took out, while Observer is stopped: `--run <id>` or `--all`, and `--data <folder>`. |
+| `observer tools readiness` | Report what will not pass as is on FiveM for GTAV Enhanced: `--json`, `--data <folder>`, `--cfg <file>`. Reads only. Exits with 2 while something blocks, 1 on an error. See [Enhanced readiness](#enhanced-readiness). |
 | `observer tools config duplicate-archetypes` | Print the tool's settings, or change them: `--at-start`, `--differences`, `--escrowed`, `--exclude <name>`, `--include <name>`. |
 
 The `user`, `setup-link` and `artifacts` commands, `tools run` without `--fix` and `tools config` work
@@ -743,11 +746,13 @@ The **Tools** page, the owner's, gives each tool a card: what it found last, whe
 - **Before each start**: what each tool does before FXServer starts, changed in place.
 - **Latest runs**: the last run of each tool; every run that wrote is in the audit log.
 
-Four tools are listed:
+Five tools are listed:
 
 - **Duplicate archetypes**, below, which scans, fixes and undoes.
 - **cfg check**: the checks of the [server.cfg page](#editing-servercfg), counted, with the way to
   the editor.
+- **Enhanced readiness**, below: what will not pass as is on FiveM for GTAV Enhanced, and what to
+  do.
 - **Heavy assets**: the streamed models and textures FXServer warned about as it last started their
   resource, heaviest first, with the size it measured and whether it called them oversized.
   Observer does not rewrite textures: the list is what to work from in a texture editor.
@@ -939,6 +944,64 @@ use the **Tools** page.
 - **Folder order on Linux.** Windows lists folders in a set order, Linux in none: where a resource
   holds two stream files of the same name, which one FXServer sends may differ from the prediction.
   The report notes it, and such files are never changed.
+
+### Enhanced readiness
+
+Before a server moves to [FiveM for GTAV Enhanced](#fivem-for-gtav-enhanced), its owner wants to
+know what will break. The **Enhanced readiness** report reads the server folder and the cfg and
+says, resource by resource, what will not pass as is on cfx-server, and what to do. It only reads:
+nothing in the server folder changes, and FXServer may run. On a server that already runs Enhanced,
+the page is called **Left to finish on Enhanced**.
+
+Each finding has a severity:
+
+- **Blocking**: it does not work on Enhanced as it is.
+- **To convert**: it has to be converted or migrated, or has a replacement.
+- **To check**: it may behave differently; look at it before switching.
+
+Each finding also has its file and line, and where the rule comes from: a section of Cfx.re's
+[What's Changed in FiveM for GTAV Enhanced](https://docs.fivem.net/docs/developers/legacy-vs-enhanced/),
+or what a real cfx-server logged on 4 December 2026.
+
+| Rule | Severity | Source |
+|---|---|---|
+| A `stream/` folder with no `stream_enhanced/` beside it: convert with Alchemist | To convert | Cfx.re |
+| A `.fxap` at the resource's root: the asset escrow is not implemented on Enhanced yet | Blocking | Cfx.re |
+| A `.net.dll` script, which Mono runs: Mono gives way to .NET 10 | Blocking | Cfx.re |
+| A script calls `RegisterResourceBuildTaskFactory`: resources can no longer be builders | Blocking | Cfx.re |
+| A dependency on `yarn` or `webpack`, which cfx-server does not ship; a `webpack_config` | Blocking; to check | Cfx.re, and cfx-server's `system_resources` |
+| A server-side script calls a key-value native (`SetResourceKvp`…) | To check | Cfx.re |
+| A script calls a `Mumble…` native | To check | Cfx.re |
+| A script registers NUI callbacks, which strict mode keeps to the resource's own UI | To check | Cfx.re |
+| A UI calls another resource's NUI callback, which strict mode refuses | Blocking | Cfx.re |
+| A script calls `SetPlayerCullingRadius`, deprecated with no effect | To check | cfx-server's log |
+| An audio `data_file` whose folder holds the Gen8 `.rel` file: cfx-server said it does not exist | Blocking for `AUDIO_GAMEDATA` and `AUDIO_DYNAMIXDATA`; to check for other types | cfx-server's log |
+| The key-value database in `db/`: migrate it with `kvdb-migrator` | To convert | Cfx.re, and the `kvdb-migrator` README |
+| OneSync other than `on`, in the launch settings or the cfg | Blocking; to check | Cfx.re |
+| A second `endpoint_add_tcp` or `endpoint_add_udp` | To check | Cfx.re |
+| `sv_netHttp2`, `onesync_automaticResend` (removed); `onesync_enableBeyond`, `sv_enhancedHostSupport` (no effect) | To check | Cfx.re |
+| `sv_useAccurateSends`, `sv_protectServerEntities`, and `moo 31337`, each with a replacement | To convert | Cfx.re |
+| `sv_requestParanoia`, `sv_endpointPrivacy`: « Command not found » | To check | cfx-server's log |
+| `increase_pool_size` of one of the 16 pools cfx-server refused to grow | To check | cfx-server's log |
+| `sv_enforceGameBuild` other than 1 | To check | Cfx.re |
+
+**What it reads.** The cfg, the files it runs and Observer's launch settings; each resource's
+manifest and folder (hidden folders and `node_modules` aside); the Lua and JavaScript scripts the
+manifest names; and the pages and scripts its UI ships. A server of about 390 resources is read in
+about a second and a half, on a few threads of their own. The latest report is kept until Observer
+stops, for the card on the **Tools** page; **Read again** reads the folder afresh.
+
+**Limits.**
+
+- Scripts are read, never run: a native called through a variable or `Citizen.InvokeNative` is
+  missed, and a name inside a string is taken for a call. Scripts of an escrowed resource are
+  encrypted, so its only finding is the escrow itself.
+- A NUI call is seen when the page writes the other resource's name out
+  (`https://bank/pay`), not when it builds it.
+- Pools neither refused nor raised by the cfx-server measured are not judged.
+- What depends on what scripts do at run time is listed on the page, not checked: player ids reused
+  as soon as a player leaves, the range of OneSync big mode's events, state bags, remote commands,
+  pure mode.
 
 ## Debug
 

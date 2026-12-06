@@ -78,6 +78,9 @@ import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
+import type { ReadinessNoteKind } from '../api/generated/ReadinessNoteKind';
+import type { ReadinessRule } from '../api/generated/ReadinessRule';
+import type { ReadinessSeverity } from '../api/generated/ReadinessSeverity';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
 import type { ResourceState } from '../api/generated/ResourceState';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
@@ -4566,6 +4569,17 @@ export const en = {
                 named: (manifest: string, line: string) => `${manifest}:${line}`,
                 next: 'Each is fixed in its resource: put the file back, or take its line out of the manifest.',
             },
+            readiness: {
+                about: 'What in the resources and the cfg will not pass as is on FiveM for GTAV Enhanced, and what to do.',
+                none: 'Nothing to change',
+                found: (blocking: number, convert: number, check: number) =>
+                    `${formatNumber('en', blocking)} blocking · ${formatNumber('en', convert)} to convert · ${formatNumber('en', check)} to check`,
+                source: (resources: number, when: string, elapsed: string) =>
+                    `in ${count(resources, { one: 'resource', other: 'resources' })} · read ${when}, in ${elapsed}`,
+                notRead: 'Not read since Observer started',
+                open: 'Open the report',
+                readNow: 'Read now',
+            },
             staged: {
                 title: 'Staged for the next restart',
                 none: 'Nothing staged. A fix prepared while FXServer runs waits here, and is written before the next start.',
@@ -4586,6 +4600,172 @@ export const en = {
                 none: 'No run yet.',
                 run: (tool: string, mode: string) => `${tool} · ${mode}`,
                 audit: 'Every run that wrote, in the audit log',
+            },
+        },
+        readiness: {
+            title: 'Enhanced readiness',
+            titleEnhanced: 'Left to finish on Enhanced',
+            lead: 'What in this server’s resources and cfg will not pass as is on FiveM for GTAV Enhanced, resource by resource, and what to do. Observer only reads: nothing in the server folder changes.',
+            leadEnhanced:
+                'This server runs FiveM for GTAV Enhanced. What follows still works the Legacy way, or not at all: each finding says what to do, and where it comes from.',
+            readAgain: 'Read again',
+            reading: 'Reading the server folder…',
+            read: (when: string, resources: number, files: number, elapsed: string) =>
+                `Read at ${when} · ${count(resources, { one: 'resource', other: 'resources' })}, ${count(files, { one: 'script or page', other: 'scripts and pages' })} in ${elapsed}`,
+            severities: {
+                blocking: 'Blocking',
+                convert: 'To convert',
+                check: 'To check',
+            } satisfies Record<ReadinessSeverity, string>,
+            severityHints: {
+                blocking: 'Does not work on Enhanced as it is',
+                convert: 'Has to be converted or migrated',
+                check: 'May behave differently: look first',
+            } satisfies Record<ReadinessSeverity, string>,
+            chipCount: (findings: number, severity: string) =>
+                `${formatNumber('en', findings)} ${severity.toLowerCase()}`,
+            server: 'Server and cfg',
+            serverMeta: 'The cfg, the files it runs, the launch settings and the server folder',
+            serverNone: 'Nothing in the cfg, the launch settings or the server folder.',
+            resources: 'Resources',
+            resourcesMeta: (found: number, read: number) =>
+                `${formatNumber('en', found)} of ${formatNumber('en', read)} with findings`,
+            show: 'Show',
+            all: 'All',
+            rule: 'Rule',
+            allRules: 'All rules',
+            startedOnly: 'Started only',
+            search: 'Resource or file',
+            noMatch: 'Nothing matches.',
+            none: 'No resource has anything to change.',
+            notStarted: 'not started',
+            more: (resources: number) =>
+                `Show more, ${count(resources, { one: 'resource', other: 'resources' })} left`,
+            morePlaces: (places: number) => `${formatNumber('en', places)} more`,
+            fewerPlaces: 'Show fewer',
+            launchSettings: 'launch settings',
+            resourceFolder: 'resource folder',
+            docs: 'Cfx.re docs',
+            measured: 'Measured on cfx-server, 4 December 2026',
+            notMeasured:
+                'Not measured for this type: cfx-server reported AUDIO_GAMEDATA and AUDIO_DYNAMIXDATA files missing.',
+            rules: {
+                streamFolder: {
+                    title: 'Gen8 assets in stream/',
+                    todo: 'Convert them with Alchemist into stream_enhanced/. stream/ still loads while stream_enhanced/ is missing, but it is deprecated.',
+                },
+                escrowed: {
+                    title: 'Protected by the asset escrow',
+                    todo: 'The asset escrow is not implemented on Enhanced yet. Ask its author for an Enhanced release. Its scripts are encrypted, so nothing else of it is checked here.',
+                },
+                csharpScript: {
+                    title: 'C# script built for Mono',
+                    todo: 'Mono is replaced by .NET on Enhanced: rebuild it with the .NET 10 SDK.',
+                },
+                builder: {
+                    title: 'The resource is a builder',
+                    todo: 'Resources can no longer be builders. Build ahead of time and ship the output.',
+                },
+                needsBuilder: {
+                    title: 'Built when the server starts',
+                    todo: 'cfx-server ships neither yarn nor webpack, and resources can no longer be builders: build it beforehand and drop the dependency.',
+                },
+                kvpScript: {
+                    title: 'Stores key-value data on the server',
+                    todo: 'Its values live in the server’s key-value database: migrate it with kvdb-migrator before the first start on Enhanced.',
+                },
+                mumbleNative: {
+                    title: 'Calls Mumble natives',
+                    todo: 'Mumble is deprecated in favour of the new voice system.',
+                },
+                nuiCallbacks: {
+                    title: 'Registers NUI callbacks',
+                    todo: 'Strict mode is on by default: only this resource’s own UI may call them. Add nui_callback_strict_mode ’false’ to its manifest if another UI must.',
+                },
+                nuiOtherResource: {
+                    title: 'UI calls another resource’s callback',
+                    todo: 'Strict mode refuses it on Enhanced. Move the call behind an export of that resource, or opt it out of strict mode.',
+                },
+                deprecatedNative: {
+                    title: 'Native with no effect',
+                    todo: 'cfx-server says it is deprecated and has no effect. Use SetEntityDistanceCullingRadius on entities instead.',
+                },
+                audioDataFile: {
+                    title: 'Gen8 audio data',
+                    todo: 'cfx-server reported this data file missing, where FXServer loads its .rel file. It needs an Enhanced version.',
+                },
+                kvpDatabase: {
+                    title: 'Key-value database to migrate',
+                    todo: 'Run kvdb-migrator on it once, before the first start on Enhanced.',
+                },
+                onesyncMode: {
+                    title: 'OneSync not in big mode',
+                    todo: 'Enhanced runs OneSync in big mode only: set OneSync to On in the launch settings. Observer sets it at every launch, over the cfg.',
+                },
+                endpoints: {
+                    title: 'A second endpoint',
+                    todo: 'Enhanced takes one endpoint per endpoint_add_tcp and endpoint_add_udp: keep one.',
+                },
+                removedConvar: {
+                    title: 'Removed setting',
+                    todo: 'It no longer exists on Enhanced: remove the line.',
+                },
+                noEffectConvar: {
+                    title: 'Setting with no effect',
+                    todo: 'Kept for compatibility, it does nothing: remove the line.',
+                },
+                replacedConvar: {
+                    title: 'Setting with a replacement',
+                    todo: 'It has no effect on Enhanced: set its replacement instead.',
+                },
+                devMode: {
+                    title: 'Developer mode through moo',
+                    todo: 'Removed: set sv_devMode true in the cfg instead.',
+                },
+                commandNotFound: {
+                    title: 'Command cfx-server does not know',
+                    todo: 'cfx-server refuses the line with “Command not found”: remove it.',
+                },
+                poolNotAllowed: {
+                    title: 'Pool that cannot grow',
+                    todo: 'cfx-server refuses to increase this pool: remove the line.',
+                },
+                gameBuild: {
+                    title: 'Older game build',
+                    todo: 'Enhanced supports only the latest game build, loaded by default; sv_enforceGameBuild 1 loads the base game.',
+                },
+            } satisfies Record<ReadinessRule, { title: string; todo: string }>,
+            replaced: (convar: string | null) =>
+                convar === 'sv_useAccurateSends'
+                    ? 'Deprecated: set sv_syncTickRate instead, from 1 to 120 (60 by default).'
+                    : convar === 'sv_protectServerEntities'
+                      ? 'Not implemented on Enhanced: use sv_entityLockdown. cfx-server’s own message says orphan mode.'
+                      : null,
+            webpackConfig:
+                'It names a webpack config, which nothing builds on Enhanced: ship the built files with it.',
+            notes: {
+                cfgUnread:
+                    'The cfg could not be read: every resource counts as started, and none of its lines is checked.',
+                cfgIncomplete: 'A file the cfg runs was not read: what it sets is not checked.',
+                fileTooLarge: 'A script or page over 8 MiB was not read.',
+                folderTooLarge: 'A resource folder holds more files than are read.',
+                manifestUnreadable: 'A manifest could not be read: its scripts are not checked.',
+                manifestNotFollowed:
+                    'A manifest names its scripts in a way Observer does not follow: some may be missed.',
+            } satisfies Record<ReadinessNoteKind, string>,
+            notesTitle: (notes: number) =>
+                count(notes, { one: 'limit of this report', other: 'limits of this report' }),
+            unchecked: {
+                title: 'Not checked here',
+                items: [
+                    'Player IDs are reused as soon as a player leaves.',
+                    'OneSync big mode only sends a player’s connect and drop events in range.',
+                    'State bags fire only for entities that exist, and replicate only what is set.',
+                    'Remote commands no longer return the log: PrintRemoteCommandLog does.',
+                    'Pure mode is always on: no graphic mods.',
+                ],
+                said: 'These depend on what the scripts do at run time. Cfx.re lists them in',
+                page: 'What’s Changed in FiveM for GTAV Enhanced',
             },
         },
         groups: {

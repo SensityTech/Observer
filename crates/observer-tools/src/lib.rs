@@ -5,6 +5,7 @@
 
 pub mod archetypes;
 pub mod edit;
+pub mod enhanced;
 pub mod fix;
 pub mod glob;
 pub mod manifest;
