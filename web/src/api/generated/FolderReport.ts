@@ -2,6 +2,7 @@
 import type { FolderProblem } from "./FolderProblem";
 import type { LaunchProblem } from "./LaunchProblem";
 import type { ResourceSummary } from "./ResourceSummary";
+import type { ServerProgram } from "./ServerProgram";
 
 /**
  * What a server folder holds, or why FXServer cannot run from it.
@@ -26,4 +27,9 @@ resources: ResourceSummary | null,
 /**
  * Relative to the folder with `/`, the detected one first, at most 50.
  */
-cfgFiles: Array<string>, detectedCfg: string | null, };
+cfgFiles: Array<string>, detectedCfg: string | null, 
+/**
+ * The program of a build that lies in the folder itself, as FiveM Enhanced's archive is often
+ * unpacked beside the server's files.
+ */
+build: ServerProgram | null, };

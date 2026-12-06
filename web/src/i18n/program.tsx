@@ -5,13 +5,46 @@ import { I18nContext, useI18n } from './context';
 import type { Messages } from './en';
 
 /** Branches that set the two programs side by side: their names stay as written. */
-const KEPT = new Set(['serverSetup.edition']);
+const KEPT = new Set(['serverSetup.edition', 'serverSetup.folder.clues', 'serverSetup.folder.holdsBuild']);
 
 const renamed = (text: string) =>
     text
         .replaceAll('an FXServer', 'a cfx-server')
         .replaceAll('An FXServer', 'A cfx-server')
         .replaceAll('FXServer', 'cfx-server');
+
+/** The texts inside what a function is given: names, paths and reasons, which stay as they are. */
+function given(value: unknown): string[] {
+    if (typeof value === 'string') {
+        return [value];
+    }
+    if (Array.isArray(value)) {
+        return value.flatMap(given);
+    }
+    if (value !== null && typeof value === 'object') {
+        return Object.values(value).flatMap(given);
+    }
+    return [];
+}
+
+/** Stands in for a given text while the words around it are renamed. */
+const token = (index: number) => `\u0000${index}\u0000`;
+
+/** What a function says, renamed in its own words and never in what it was given. */
+function renamedSaying(said: string, args: unknown[]) {
+    const kept = [...new Set(given(args).filter((text) => text.includes('FXServer')))].toSorted(
+        (one, other) => other.length - one.length,
+    );
+    let text = said;
+    kept.forEach((each, index) => {
+        text = text.replaceAll(each, token(index));
+    });
+    text = renamed(text);
+    kept.forEach((each, index) => {
+        text = text.replaceAll(token(index), each);
+    });
+    return text;
+}
 
 function rename(value: unknown, path: string): unknown {
     if (KEPT.has(path)) {
@@ -23,7 +56,7 @@ function rename(value: unknown, path: string): unknown {
     if (typeof value === 'function') {
         return (...args: unknown[]) => {
             const said: unknown = value(...args);
-            return typeof said === 'string' ? renamed(said) : said;
+            return typeof said === 'string' ? renamedSaying(said, args) : said;
         };
     }
     if (Array.isArray(value)) {

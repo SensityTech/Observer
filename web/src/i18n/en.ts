@@ -18,6 +18,7 @@ import type { BagKind } from '../api/generated/BagKind';
 import type { CfgRefusal } from '../api/generated/CfgRefusal';
 import type { DebugWindow } from '../api/generated/DebugWindow';
 import type { Edition } from '../api/generated/Edition';
+import type { EditionClue } from '../api/generated/EditionClue';
 import type { EventWay } from '../api/generated/EventWay';
 import type { BeforeRestarts } from '../api/generated/BeforeRestarts';
 import type { BuildPlatform } from '../api/generated/BuildPlatform';
@@ -85,6 +86,7 @@ import type { ResourceState } from '../api/generated/ResourceState';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
+import type { ServerProgram } from '../api/generated/ServerProgram';
 import type { ServerState } from '../api/generated/ServerState';
 import type { Severity } from '../api/generated/Severity';
 import type { SftpAuth } from '../api/generated/SftpAuth';
@@ -1705,6 +1707,10 @@ export const en = {
             buildHint: 'The build this folder holds, 4 to 7 digits: a folder does not say it reliably.',
             about: "Observer copies the folder into its data folder and never changes the original. Crash dumps and Observer's bridge are left out.",
             invalidBuild: 'Use 4 to 7 digits.',
+            cfxServerFolderHint: 'The folder of cfx-server.exe, with its system_resources beside it.',
+            cfxServerBuildHint:
+                'The build this folder holds: cfx-server writes its number in none of its files, so check the one you downloaded.',
+            cfxServerInvalidBuild: 'Use 1 to 7 digits.',
             confirm: 'Import',
             started: (build: string) => `The import of build ${build} started.`,
         },
@@ -5519,6 +5525,22 @@ export const en = {
                 legacy: 'OneSync legacy',
             } satisfies Record<OneSync, string>,
             usedByTxAdmin: 'In a txAdmin profile',
+            clues: {
+                cfxServer: 'cfx-server.exe lies in the folder.',
+                gamename: 'The cfg sets gamename rdr3.',
+                fxServer: 'FXServer.exe lies in the folder.',
+                streamEnhanced: 'A resource has a stream_enhanced folder, which FiveM Enhanced alone reads.',
+                nothing: 'No cfx-server.exe, no stream_enhanced folder, and no gamename rdr3.',
+            } satisfies Record<EditionClue, string>,
+            holdsBuild: {
+                cfxServer: 'Holds a cfx-server build',
+                fxServer: 'Holds an FXServer build',
+            } satisfies Record<ServerProgram, string>,
+            otherEdition: (clue: string, found: string, picked: string) =>
+                `${clue} This folder runs ${found}, and the edition you picked is ${picked}.`,
+            switchTo: (edition: string) => `Switch to ${edition}`,
+            buildHere:
+                "This folder holds an FXServer build beside your resources. The build step offers to import it: Observer copies the build's own files, the ones Cfx.re's archive holds, and nothing of your resources or cfg.",
             port: (port: number) => `Port ${formatNumber('en', port, { useGrouping: false })}`,
             portInUse: (port: number, program: string | null) =>
                 `Port ${formatNumber('en', port, { useGrouping: false })} ${program === null ? 'in use' : `taken by ${program}`}`,
@@ -5720,6 +5742,30 @@ export const en = {
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
             latestBuild: 'Latest build',
+            inFolder: 'In your server folder',
+            inFolderBadge: 'Recommended here',
+            inFolderDetail: (path: string) =>
+                `An FXServer build lies in ${path}. Observer copies its own files into its builds: your resources and cfg stay where they are.`,
+            importThis: 'Import this build…',
+            before: 'Before the first start',
+            checkAgain: 'Check again',
+            vcInstalled: (version: string) => `Visual C++ Redistributable ${version} installed`,
+            vcEnough: 'The x64 runtime cfx-server needs, from Visual C++ 2017 on.',
+            vcMissing: 'Visual C++ Redistributable missing',
+            vcTooOld: (version: string) => `Visual C++ Redistributable ${version} too old`,
+            vcNeeded:
+                "cfx-server needs Microsoft's Visual C++ 2017 Redistributable for x64, or a later one: install it from Microsoft, then check again.",
+            pathsShort: 'Paths short enough',
+            pathsShortDetail:
+                "The builds folder leaves a build's deepest files under Windows' 260 characters.",
+            pathsLong: 'Paths too long',
+            pathsLongDetail: (length: string) =>
+                `The builds folder's path is ${length} characters long: a build's deepest files would pass Windows' 260. Move Observer's data folder to a shorter path.`,
+            writable: 'Builds folder writable',
+            writableDetail: 'Observer can write in the folder of the cfx-server builds.',
+            notWritable: 'Builds folder not writable',
+            notWritableDetail:
+                'Observer cannot write in the folder of the cfx-server builds: give its account that right, then check again.',
             latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
             noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
             latestInstalled: (build: string) =>

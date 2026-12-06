@@ -162,6 +162,9 @@ const LIVE: Discovery['servers'][number] = {
     txAdmin: true,
     port: 30120,
     portHolder: { program: 'FXServer.exe', fxServer: true },
+    edition: 'fivemLegacy',
+    clue: 'nothing',
+    build: null,
 };
 const LAB: Discovery['servers'][number] = {
     path: 'D:\\FiveM\\lab-server',
@@ -172,6 +175,16 @@ const LAB: Discovery['servers'][number] = {
     txAdmin: false,
     port: 30140,
     portHolder: null,
+    edition: 'fivemLegacy',
+    clue: 'nothing',
+    build: null,
+};
+const ENHANCED: Discovery['servers'][number] = {
+    ...LAB,
+    path: 'C:\\Users\\Ada\\FXServer-Enhanced',
+    edition: 'fivemEnhanced',
+    clue: 'cfxServer',
+    build: 'cfxServer',
 };
 
 /** The folders of `D:\FXServer`, as the listing gives them. */
@@ -633,15 +646,16 @@ describe('ServerSetupPage', () => {
 
     it('should save before the build step when the edition runs another program, and offer its latest build', async () => {
         const api = serve({
-            [FOLDER_ROUTE]: json(FOLDER),
+            [FOLDER_ROUTE]: json({ ...FOLDER, build: 'cfxServer' }),
             [CFG_ROUTE]: json(CFG),
             [SAVE_ROUTE]: json({
                 ...stored(1),
                 settings: { ...stored(1).settings, edition: 'fivemEnhanced' },
             }),
             'GET /servers/default/artifacts/catalog': json(CFX_CATALOG),
+            'GET /servers/default/setup/prerequisites': json({ vcRuntime: null, buildsWritable: true }),
         });
-        const { getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
+        const { getByLabelText, getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
         fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
         await settle();
         await press(words.continue);
@@ -674,6 +688,20 @@ describe('ServerSetupPage', () => {
         await waitFor(() => getByRole('region', { name: words.build.latestBuild }));
         getByText(words.build.latestFor(en.artifacts.available.platforms.windows));
         within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
+
+        const here = getByRole('region', { name: words.build.inFolder });
+        fireEvent.click(within(here).getByRole('button', { name: words.build.importThis }));
+        await settle();
+        expect((getByLabelText(en.artifacts.import.folder) as HTMLInputElement).value).toBe(DATA_PATH);
+        expect((getByLabelText(en.artifacts.import.build) as HTMLInputElement).value).toBe('182');
+        getByText(en.artifacts.import.cfxServerBuildHint);
+        fireEvent.click(getByRole('button', { name: en.artifacts.cancel }));
+        await settle();
+
+        getByText(words.build.vcMissing);
+        getByText(words.build.vcNeeded);
+        getByText(words.build.writable);
+        getByRole('button', { name: words.build.checkAgain });
     });
 
     it('should save, start FXServer and follow its first launch until it is ready', async () => {
@@ -923,6 +951,40 @@ describe('ServerSetupPage', () => {
             { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
         ]);
         expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.cfg }));
+    });
+
+    it('should offer the edition of the first server found, badge each one, and switch to the one picked', async () => {
+        serve({
+            [DISCOVER_ROUTE]: json({ places: PLACES, servers: [ENHANCED, LAB], truncated: false }),
+            [FOLDER_ROUTE]: json({ ...FOLDER, build: 'cfxServer' }),
+        });
+        const { getByRole, getByText, queryByText, press } = await page({ atEdition: true });
+
+        await waitFor(() =>
+            expect((getByRole('radio', { name: /FiveM Enhanced/ }) as HTMLInputElement).checked).toBe(true),
+        );
+        fireEvent.click(getByRole('radio', { name: /FiveM Legacy/ }));
+        await settle();
+        await press(words.continue);
+
+        const found = within(getByRole('list', { name: words.folder.servers }));
+        const enhanced = found.getByRole('button', { name: /FXServer-Enhanced/ });
+        within(enhanced).getByText(en.server.editions.fivemEnhanced);
+        within(enhanced).getByText(words.folder.holdsBuild.cfxServer);
+        within(enhanced).getByText(words.folder.clues.cfxServer);
+        within(found.getByRole('button', { name: /lab-server/ })).getByText(words.folder.clues.nothing);
+        const other = words.folder.otherEdition(
+            words.folder.clues.cfxServer,
+            en.server.editions.fivemEnhanced,
+            en.server.editions.fivemLegacy,
+        );
+        getByText(other);
+
+        await press(words.folder.switchTo(en.server.editions.fivemEnhanced));
+
+        expect(queryByText(other)).toBeNull();
+        await waitFor(() => getByText('This folder holds a cfx-server build', { exact: false }));
+        within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
     });
 
     it('should browse to a folder, show what its check finds, and go on with it', async () => {
