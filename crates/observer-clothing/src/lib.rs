@@ -1,0 +1,20 @@
+//! Clothing projects for the freemode peds: the places, the build that turns a project into a
+//! FiveM resource, and the data the resource exposes. Ported from Vestium; the game's files are
+//! read and written by OpenRage's `or-io`.
+
+pub mod alternates;
+pub mod dump;
+pub mod edit;
+pub mod facts;
+pub mod flags;
+pub mod hidden;
+pub mod metas;
+pub mod names;
+pub mod naming;
+pub mod output;
+pub mod places;
+pub mod plan;
+pub mod reopen;
+pub mod roundtrip;
+pub mod rules;
+pub mod ymt;

@@ -1,6 +1,8 @@
 [workspace]
 resolver = "3"
 members = ["crates/*", "xtask"]
+# OpenRage is a submodule with a workspace of its own: Observer builds `or-io` and `or-interchange` from it.
+exclude = ["external/openrage"]
 
 [workspace.package]
 version = "0.1.0"
@@ -12,6 +14,7 @@ publish = false
 observer-app = { path = "crates/observer-app" }
 observer-artifacts = { path = "crates/observer-artifacts" }
 observer-backups = { path = "crates/observer-backups" }
+observer-clothing = { path = "crates/observer-clothing" }
 observer-domain = { path = "crates/observer-domain" }
 observer-fxserver = { path = "crates/observer-fxserver" }
 observer-gamefiles = { path = "crates/observer-gamefiles" }
@@ -38,6 +41,10 @@ lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", 
 memchr = "2.8.3"
 minidump = "0.27.0"
 minidump-synth = "0.27.0"
+# OpenRage's format library (MIT), pinned by the submodule's commit. Without its default features: no
+# key, no archive, no retail crypto. `gta6` only because `meta` does not build without it on that commit.
+or-io = { path = "external/openrage/crates/io/or-io", default-features = false, features = ["authoring", "dds", "gen9", "gta5", "gta6", "meta", "texture-decode"] }
+or-interchange = { path = "external/openrage/crates/domain/or-interchange" }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Pinned exactly: the SSH stack faces the internet and moves fast; each upgrade reruns the real-client tests.

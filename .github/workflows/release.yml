@@ -35,6 +35,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          # OpenRage, whose `or-io` reads and writes the clothing packs' game files.
+          submodules: true
       - name: The tag names the workspace version
         if: github.ref_type == 'tag'
         shell: bash

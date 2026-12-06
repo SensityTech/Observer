@@ -15,6 +15,7 @@ pub mod backups;
 pub mod bans;
 pub mod cfg;
 pub mod changes;
+pub mod clothing;
 pub mod convars;
 pub mod debug;
 pub mod delegation;

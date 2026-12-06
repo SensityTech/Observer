@@ -1,0 +1,3 @@
+[submodule "external/openrage"]
+	path = external/openrage
+	url = https://github.com/openragee/openrage.git
