@@ -7,7 +7,7 @@ use std::io;
 use std::time::Duration;
 
 use observer_domain::convars::CfgConvars;
-use observer_domain::edition::{Edition, ServerProgram};
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{LaunchChange, OneSync, StoredLaunch};
 use observer_domain::server_data::{
@@ -270,6 +270,30 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
             Some(value) => format!("sets gamename to {value}, another game than the edition's"),
             None => "sets no gamename, so FXServer runs GTA V, not RedM".to_owned(),
         },
+        FindingKind::NoEffectOnEnhanced => {
+            format!(
+                "sets {}, which does nothing on FiveM Enhanced",
+                text(&params.name)
+            )
+        }
+        FindingKind::RemovedOnEnhanced => match &params.instead {
+            Some(instead) => format!(
+                "runs {}, which FiveM Enhanced no longer has: use {instead} instead",
+                text(&params.name)
+            ),
+            None => format!("runs {}, which FiveM Enhanced no longer has", text(&params.name)),
+        },
+        FindingKind::PoolFixedOnEnhanced => {
+            format!(
+                "grows the pool {}, which FiveM Enhanced does not grow",
+                text(&params.name)
+            )
+        }
+        FindingKind::EndpointsOnEnhanced => format!("adds {endpoint}: FiveM Enhanced takes one of each"),
+        FindingKind::GameBuildOnEnhanced => format!(
+            "sets sv_enforceGameBuild to {}: FiveM Enhanced runs the latest game build, or the base game with 1",
+            text(&params.value)
+        ),
         FindingKind::ResourceMissing => format!(
             "starts {}, which is no resource of the server folder or the build",
             text(&params.name)
@@ -287,7 +311,6 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
 
 #[cfg(test)]
 mod tests {
-
     use std::fs;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
     use std::path::Path;
@@ -295,6 +318,7 @@ mod tests {
     use jiff::Timestamp;
     use observer_domain::audit::{ActorKind, AuditAction, AuditFilter};
     use observer_domain::edition::Edition;
+    use observer_domain::edition::ServerProgram;
     use observer_domain::launch::{ExtraArgument, LaunchSettings, StoredLaunch};
     use observer_domain::server_data::{FindingParams, FolderProblem};
     use observer_store::Database;

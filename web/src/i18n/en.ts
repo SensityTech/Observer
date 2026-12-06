@@ -398,6 +398,16 @@ const cfgFindings = {
         params.value === undefined
             ? 'Sets no gamename, so FXServer runs GTA V, not RedM.'
             : `Sets gamename to ${params.value}, another game than this server's edition runs.`,
+    noEffectOnEnhanced: (params) =>
+        `Sets ${params.name ?? ''}, which does nothing on FiveM Enhanced${params.instead === undefined ? '' : `: Cfx.re points to ${params.instead}`}.`,
+    removedOnEnhanced: (params) =>
+        `Runs ${params.name ?? ''}, which FiveM Enhanced no longer has${params.instead === undefined ? '' : `: use ${params.instead} instead`}.`,
+    poolFixedOnEnhanced: (params) =>
+        `Grows the pool ${params.name ?? ''}, which FiveM Enhanced does not grow.`,
+    endpointsOnEnhanced: (params) =>
+        `Adds a second ${params.protocol === 'udp' ? 'UDP' : 'TCP'} endpoint, ${params.address ?? ''}: FiveM Enhanced takes one of each.`,
+    gameBuildOnEnhanced: (params) =>
+        `Sets sv_enforceGameBuild to ${params.value ?? ''}: FiveM Enhanced runs the latest game build, or the base game with 1.`,
     resourceMissing: (params) =>
         `Starts ${params.name ?? ''}, which is no resource of the server folder or of the build.`,
     resourceMissingMore: (params) =>

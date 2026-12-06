@@ -2731,5 +2731,110 @@
         }
       ]
     }
-  ]
+  ],
+  "enhanced": {
+    "source": "https://docs.fivem.net/docs/developers/legacy-vs-enhanced/",
+    "added": [
+      {
+        "name": "sv_devMode",
+        "kind": "bool",
+        "cppType": null,
+        "default": null,
+        "defaultExpression": null,
+        "values": [],
+        "open": false,
+        "range": null,
+        "flags": null,
+        "platform": null,
+        "declared": true,
+        "description": "Lets clients turn on their developer mode, which `+set moo 31337` did before.",
+        "sources": []
+      },
+      {
+        "name": "sv_resourceFileDownloadTimeout",
+        "kind": "int",
+        "cppType": null,
+        "default": null,
+        "defaultExpression": null,
+        "values": [],
+        "open": false,
+        "range": null,
+        "flags": null,
+        "platform": null,
+        "declared": true,
+        "description": "How long a download of a resource's file over HTTP may take before it is cancelled, in milliseconds. Two minutes by default.",
+        "sources": []
+      },
+      {
+        "name": "sv_syncTickRate",
+        "kind": "int",
+        "cppType": null,
+        "default": "60",
+        "defaultExpression": null,
+        "values": [],
+        "open": false,
+        "range": {
+          "min": 1,
+          "max": 120
+        },
+        "flags": null,
+        "platform": null,
+        "declared": true,
+        "description": "The tick rate of the sync thread. Higher values can reduce latency but cost CPU. It replaces sv_useAccurateSends.",
+        "sources": []
+      }
+    ],
+    "changed": [
+      {
+        "name": "onesync_enableBeyond",
+        "change": "noEffect",
+        "instead": null
+      },
+      {
+        "name": "sv_enhancedHostSupport",
+        "change": "noEffect",
+        "instead": null
+      },
+      {
+        "name": "sv_protectServerEntities",
+        "change": "noEffect",
+        "instead": "sv_entityLockdown"
+      },
+      {
+        "name": "sv_netHttp2",
+        "change": "removed",
+        "instead": null
+      },
+      {
+        "name": "onesync_automaticResend",
+        "change": "removed",
+        "instead": null
+      },
+      {
+        "name": "sv_useAccurateSends",
+        "change": "removed",
+        "instead": "sv_syncTickRate"
+      },
+      {
+        "name": "moo",
+        "change": "removed",
+        "instead": "sv_devMode"
+      },
+      {
+        "name": "svgui",
+        "change": "removed",
+        "instead": null
+      },
+      {
+        "name": "sv_requestParanoia",
+        "change": "removed",
+        "instead": null
+      },
+      {
+        "name": "sv_endpointprivacy",
+        "change": "removed",
+        "instead": null
+      }
+    ]
+  }
 }

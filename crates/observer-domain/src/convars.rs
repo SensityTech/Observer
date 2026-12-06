@@ -8,6 +8,7 @@ use std::sync::LazyLock;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::enhanced::EnhancedConvars;
 use crate::server_data::CfgFileProblem;
 
 /// The catalog, as `cargo xtask convars` writes it; `GET /api/convars` serves it as it is.
@@ -29,6 +30,9 @@ pub struct ConvarCatalog {
     pub build: u32,
     /// Sorted by name, without regard to case.
     pub convars: Vec<Convar>,
+    /// What cfx-server, the server of FiveM for GTAV Enhanced, has of its own and reads otherwise,
+    /// from Cfx.re's page: no source of it is public.
+    pub enhanced: EnhancedConvars,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -207,6 +211,18 @@ mod tests {
             names, sorted,
             "sorted by name, each name once without regard to case"
         );
+    }
+
+    #[test]
+    fn the_catalog_carries_what_cfx_server_reads_otherwise_as_the_domain_says() {
+        assert_eq!(catalog().enhanced, crate::enhanced::convars());
+        for convar in &catalog().enhanced.added {
+            assert!(
+                catalog().find(&convar.name).is_none(),
+                "{} is FXServer's too",
+                convar.name
+            );
+        }
     }
 
     #[test]
