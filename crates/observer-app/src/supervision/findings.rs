@@ -221,11 +221,11 @@ mod tests {
             (T + 3000, "[ citizen-server-impl] Couldn't start resource bank."),
             (
                 T + 4000,
-                "[   error] [                ] Command kick is already registered.",
+                "[09:10:51] [error] [citizen-server-i] Command kick is already registered.",
             ),
             (
                 T + 5000,
-                "[ warning] [                ] SetPlayerCullingRadius is deprecated and has no effect.",
+                "[09:10:51] [ warn] [citizen-server-i] SetPlayerCullingRadius is deprecated and has no effect.",
             ),
             (T + 6000, "[           resources] Started resource chat"),
         ] {
@@ -318,7 +318,7 @@ mod tests {
                 2,
                 T,
                 LineKind::Stdout,
-                &format!("[   error] [                ] Command c{index} is already registered."),
+                &format!("[09:10:51] [error] [citizen-server-i] Command c{index} is already registered."),
             ));
         }
         let full = findings.snapshot();
