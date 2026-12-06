@@ -5,6 +5,7 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 
 import { ApiError } from '../api/client';
 import type { CfgCheck } from '../api/generated/CfgCheck';
+import type { Edition } from '../api/generated/Edition';
 import type { CfgReport } from '../api/generated/CfgReport';
 import type { FolderCheck } from '../api/generated/FolderCheck';
 import type { FolderReport } from '../api/generated/FolderReport';
@@ -20,11 +21,15 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useArtifacts } from '../artifacts/context';
+import { onesyncModes, programOf } from '../artifacts/program';
 import { useServerStatus } from '../server/context';
+import { isRunning } from '../server/state';
 import { BuildStep } from '../setup/BuildStep';
 import { CfgStep } from '../setup/CfgStep';
+import { EditionStep } from '../setup/EditionStep';
 import { FirstLaunch } from '../setup/FirstLaunch';
 import { FolderStep } from '../setup/FolderStep';
+import { SetupProgram } from '../setup/program';
 import { SetupLayout } from '../setup/SetupLayout';
 import { StartStep, type AfterSave } from '../setup/StartStep';
 import {
@@ -55,7 +60,7 @@ export function ServerSetupPage() {
         return <Setup saved={launch.data} />;
     }
     return (
-        <SetupLayout current="folder" chosen={{}} saved={false}>
+        <SetupLayout current="edition" chosen={{}} saved={false}>
             <div className="flex flex-col gap-3 px-12 pt-10 max-md:px-4 max-md:pt-6">
                 {launch.isPending && (
                     <div className="flex max-w-200 flex-col gap-3" aria-busy="true">
@@ -83,7 +88,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
     // What the setup started from: the settings as stored then, and the version its save names.
     const [shown, setShown] = useState(saved);
     const [draft, setDraft] = useState<LaunchSettings>(saved?.settings ?? DEFAULT_LAUNCH);
-    const [step, setStep] = useState<SetupStep>('folder');
+    const [step, setStep] = useState<SetupStep>('edition');
     const [folder, setFolder] = useState<Checked<FolderCheck, FolderReport> | null>(null);
     const [cfg, setCfg] = useState<Checked<CfgCheck, CfgReport> | null>(null);
     // Until the owner picks one, the OneSync follows the cfg.
@@ -112,6 +117,11 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         setDraft((current) => ({ ...current, ...change }));
         setOutcome(null);
     };
+    const pickEdition = (edition: Edition) =>
+        edit({
+            edition,
+            onesync: onesyncModes(edition).includes(draft.onesync) ? draft.onesync : 'on',
+        });
     const onPath = useCallback((dataPath: string) => {
         setDraft((current) => ({ ...current, dataPath }));
         setOutcome(null);
@@ -195,6 +205,54 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         }
     };
 
+    // The build step lists the builds of the program the saved edition runs: a setup moving the
+    // server to another program saves first.
+    const moveProgram = useMutation({
+        mutationFn: () => saveSetup({ settings: cleaned(draft), version: shown?.version ?? null }),
+        onMutate: () => setOutcome(null),
+        onSuccess: (stored) => {
+            queryClient.setQueryData(launchQuery.queryKey, stored);
+            setShown(stored);
+            go('build');
+        },
+        onError: (error) => refused(error),
+    });
+    const continueFromCfg = () => {
+        if (builds !== null && builds.program !== programOf(draft.edition)) {
+            moveProgram.mutate();
+        } else {
+            go('build');
+        }
+    };
+
+    const refused = (error: Error) => {
+        if (error instanceof ApiError && error.code === 'conflict') {
+            void queryClient.invalidateQueries({ queryKey: launchQuery.queryKey });
+            setOutcome({ tone: 'warning', message: t.serverSetup.changedElsewhere, startAgain: true });
+            return;
+        }
+        // The setup keeps the extra arguments as saved, with no field of theirs to say what is
+        // wrong: the Server page has them.
+        const issues =
+            error instanceof ApiError && error.code === 'invalid_launch_settings'
+                ? launchIssues(error.params)
+                : [];
+        if (issues.length > 0 && issues.every((issue) => ARGUMENT_FIELDS.has(issue.field))) {
+            setOutcome({ tone: 'danger', message: t.serverSetup.start.argumentsRefused, toServer: true });
+            return;
+        }
+        // The server checked again and found what blocks: its step checks again too, and says what.
+        if (error instanceof ApiError && error.code === 'setup_blocked') {
+            if (typeof error.params.folder === 'string') {
+                go('folder');
+                checkThisFolder(draft.dataPath, false);
+            } else {
+                enterCfg();
+            }
+        }
+        setOutcome({ tone: 'danger', message: errorMessage(t, error) });
+    };
+
     const save = useMutation({
         mutationFn: async ({ after }: { after: AfterSave; before: ServerStatus | null }) => {
             const stored = await saveSetup({ settings: cleaned(draft), version: shown?.version ?? null });
@@ -230,33 +288,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                 setLaunched({ before });
             }
         },
-        onError: (error) => {
-            if (error instanceof ApiError && error.code === 'conflict') {
-                void queryClient.invalidateQueries({ queryKey: launchQuery.queryKey });
-                setOutcome({ tone: 'warning', message: t.serverSetup.changedElsewhere, startAgain: true });
-                return;
-            }
-            // The setup keeps the extra arguments as saved, with no field of theirs to say what is
-            // wrong: the Server page has them.
-            const issues =
-                error instanceof ApiError && error.code === 'invalid_launch_settings'
-                    ? launchIssues(error.params)
-                    : [];
-            if (issues.length > 0 && issues.every((issue) => ARGUMENT_FIELDS.has(issue.field))) {
-                setOutcome({ tone: 'danger', message: t.serverSetup.start.argumentsRefused, toServer: true });
-                return;
-            }
-            // The server checked again and found what blocks: its step checks again too, and says what.
-            if (error instanceof ApiError && error.code === 'setup_blocked') {
-                if (typeof error.params.folder === 'string') {
-                    go('folder');
-                    checkThisFolder(draft.dataPath, false);
-                } else {
-                    enterCfg();
-                }
-            }
-            setOutcome({ tone: 'danger', message: errorMessage(t, error) });
-        },
+        onError: (error) => refused(error),
     });
 
     const startAgain = () => {
@@ -267,12 +299,13 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         taken.current = null;
         setOnesyncPicked(false);
         setLaunched(null);
-        go('folder');
+        go('edition');
     };
 
     const folderReport =
         folder !== null && folder.request.dataPath === draft.dataPath.trim() ? folder.report : null;
     const chosen = {
+        edition: t.server.editions[draft.edition],
         folder: draft.dataPath.trim(),
         cfg: draft.cfgFile.trim(),
         build: builds?.selected == null ? t.serverSetup.start.noBuild : String(builds.selected),
@@ -301,61 +334,81 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
     );
 
     return (
-        <SetupLayout current={launched === null ? step : 'launch'} chosen={chosen} saved={shown !== null}>
-            {launched !== null && <FirstLaunch before={launched.before} onBack={() => setLaunched(null)} />}
-            {launched === null && step === 'folder' && (
-                <FolderStep
-                    titleRef={title}
-                    banner={banner}
-                    draft={draft}
-                    checked={folder}
-                    checking={folderCheck.isPending}
-                    onPath={onPath}
-                    onCheck={checkThisFolder}
-                    onContinue={continueFromFolder}
-                />
-            )}
-            {launched === null && step === 'cfg' && (
-                <CfgStep
-                    titleRef={title}
-                    banner={banner}
-                    draft={draft}
-                    folder={folderReport}
-                    checked={cfg}
-                    checking={cfgCheck.isPending}
-                    onCfg={(cfgFile) => edit({ cfgFile })}
-                    onCheck={(cfgFile) => cfgCheck.mutate({ ...cfgCheckOf(draft), cfgFile })}
-                    onBack={() => go('folder')}
-                    onContinue={() => go('build')}
-                />
-            )}
-            {launched === null && step === 'build' && (
-                <BuildStep
-                    titleRef={title}
-                    banner={banner}
-                    onBack={() => enterCfg()}
-                    onContinue={() => go('start')}
-                />
-            )}
-            {launched === null && step === 'start' && (
-                <StartStep
-                    titleRef={title}
-                    banner={banner}
-                    draft={draft}
-                    report={cfg?.report ?? null}
-                    saving={save.isPending ? save.variables.after : undefined}
-                    onChange={(change) => {
-                        if (change.onesync !== undefined) {
-                            setOnesyncPicked(true);
-                            // The summary counts what the cfg allows with it, players included.
-                            cfgCheck.mutate(cfgCheckOf({ ...draft, onesync: change.onesync }));
+        <SetupProgram value={programOf(draft.edition)}>
+            <SetupLayout current={launched === null ? step : 'launch'} chosen={chosen} saved={shown !== null}>
+                {launched !== null && (
+                    <FirstLaunch before={launched.before} onBack={() => setLaunched(null)} />
+                )}
+                {launched === null && step === 'edition' && (
+                    <EditionStep
+                        titleRef={title}
+                        banner={banner}
+                        edition={draft.edition}
+                        running={
+                            status !== null && isRunning(status.state)
+                                ? (shown?.settings.edition ?? null)
+                                : null
                         }
-                        edit(change);
-                    }}
-                    onSave={(after) => save.mutate({ after, before: status })}
-                    onBack={() => go('build')}
-                />
-            )}
-        </SetupLayout>
+                        onEdition={pickEdition}
+                        onContinue={() => go('folder')}
+                    />
+                )}
+                {launched === null && step === 'folder' && (
+                    <FolderStep
+                        titleRef={title}
+                        banner={banner}
+                        draft={draft}
+                        checked={folder}
+                        checking={folderCheck.isPending}
+                        onPath={onPath}
+                        onCheck={checkThisFolder}
+                        onBack={() => go('edition')}
+                        onContinue={continueFromFolder}
+                    />
+                )}
+                {launched === null && step === 'cfg' && (
+                    <CfgStep
+                        titleRef={title}
+                        banner={banner}
+                        draft={draft}
+                        folder={folderReport}
+                        checked={cfg}
+                        checking={cfgCheck.isPending || moveProgram.isPending}
+                        onCfg={(cfgFile) => edit({ cfgFile })}
+                        onCheck={(cfgFile) => cfgCheck.mutate({ ...cfgCheckOf(draft), cfgFile })}
+                        onBack={() => go('folder')}
+                        onContinue={continueFromCfg}
+                    />
+                )}
+                {launched === null && step === 'build' && (
+                    <BuildStep
+                        titleRef={title}
+                        program={programOf(draft.edition)}
+                        banner={banner}
+                        onBack={() => enterCfg()}
+                        onContinue={() => go('start')}
+                    />
+                )}
+                {launched === null && step === 'start' && (
+                    <StartStep
+                        titleRef={title}
+                        banner={banner}
+                        draft={draft}
+                        report={cfg?.report ?? null}
+                        saving={save.isPending ? save.variables.after : undefined}
+                        onChange={(change) => {
+                            if (change.onesync !== undefined) {
+                                setOnesyncPicked(true);
+                                // The summary counts what the cfg allows with it, players included.
+                                cfgCheck.mutate(cfgCheckOf({ ...draft, onesync: change.onesync }));
+                            }
+                            edit(change);
+                        }}
+                        onSave={(after) => save.mutate({ after, before: status })}
+                        onBack={() => go('build')}
+                    />
+                )}
+            </SetupLayout>
+        </SetupProgram>
     );
 }

@@ -5138,12 +5138,14 @@ export const en = {
         title: 'Server setup',
         steps: 'Setup steps',
         stepNames: {
+            edition: 'Edition',
             folder: 'Server folder',
             cfg: 'Config file',
             build: 'FXServer build',
             start: 'Review and start',
         } satisfies Record<SetupStep, string>,
         stepHints: {
+            edition: 'FiveM Legacy, Enhanced or RedM',
             folder: 'Pick one Observer found, or another',
             cfg: 'Read from the folder',
             build: 'Install one, or import yours',
@@ -5153,6 +5155,7 @@ export const en = {
             `Step ${formatNumber('en', step)} of ${formatNumber('en', total)} · ${name}`,
         stepCount: (step: string, total: string) => `Step ${step} of ${total}`,
         headings: {
+            edition: 'Which game does your server run?',
             folder: 'Which server should Observer run?',
             cfg: 'Choose the config file',
             build: 'Pick the FXServer build',
@@ -5168,6 +5171,46 @@ export const en = {
         changedElsewhere:
             'The launch settings were changed in another session since the setup opened. Start again from them, then make your changes again.',
         startAgain: 'Start again from the saved settings',
+        edition: {
+            lead: 'Each edition has its own server program and its own builds. Observer keeps the one you pick: only this setup changes it.',
+            legend: 'Edition',
+            selected: 'Selected',
+            earlyAccess: 'Early access',
+            games: {
+                fivemLegacy: 'GTA V',
+                fivemEnhanced: 'GTA V Enhanced',
+                redm: 'Red Dead Redemption 2',
+            } satisfies Record<Edition, string>,
+            about: {
+                fivemLegacy: 'What most FiveM servers run today.',
+                fivemEnhanced: 'FiveM for GTAV Enhanced, on a server of its own.',
+                redm: 'FXServer, with gamename rdr3 in the cfg.',
+            } satisfies Record<Edition, string>,
+            onesync: {
+                fivemLegacy: 'OneSync off, on or legacy',
+                fivemEnhanced: 'OneSync on',
+                redm: 'OneSync off, on or legacy',
+            } satisfies Record<Edition, string>,
+            changes: 'What changes with FiveM Enhanced',
+            rows: [
+                {
+                    name: 'Server program',
+                    text: "cfx-server, with builds numbered apart from FXServer's, which stay where they are.",
+                },
+                { name: 'OneSync', text: 'On, its only mode.' },
+                {
+                    name: 'Server ids',
+                    text: 'An id passes to the next player as soon as one leaves. Kicks and messages check the licence before they act.',
+                },
+                {
+                    name: 'Your cfg',
+                    text: 'The config file step names what Enhanced reads otherwise: dead convars, a second endpoint, a game build.',
+                },
+            ],
+            access: "Cfx.re has FiveM Enhanced in early access. On Windows, Observer installs cfx-server builds signed by Rockstar Games, as it does FXServer's. On Linux it lists them but installs none yet: what their archive holds was never checked.",
+            running: (from: string, to: string) =>
+                `FXServer runs ${from} now. Stop it before you move this server to ${to}: the two never share a build.`,
+        },
         folder: {
             searching:
                 'Observer is looking in the usual places on this machine: your home folder and the root of each drive.',
@@ -5371,6 +5414,8 @@ export const en = {
         },
         build: {
             lead: 'The FXServer build Observer starts. Install the one Cfx.re recommends, or import a folder of FXServer you already have.',
+            leadLatest:
+                'The cfx-server build Observer starts. Install the one Cfx.re lists, or import a folder of cfx-server you already have.',
             selectedBuild: 'Selected build',
             selected: 'Selected',
             startsFromIt: 'FXServer starts from this build.',
@@ -5387,6 +5432,12 @@ export const en = {
             noRecommended: 'Cfx.re recommends no build for this system right now: import a folder instead.',
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
+            latestBuild: 'Latest build',
+            latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
+            noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
+            latestInstalled: (build: string) =>
+                `The build Cfx.re lists, ${build}, is installed already: use it below.`,
+            moving: 'Observer is moving to the builds of cfx-server.',
             installed: 'Installed builds',
             use: (build: string) => `Use build ${build}`,
             otherWays: 'Other ways',

@@ -6,7 +6,9 @@ import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 import { catalogQuery } from '../api/artifacts';
 import { ApiError } from '../api/client';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
+import type { ServerProgram } from '../api/generated/ServerProgram';
 import { useArtifacts } from '../artifacts/context';
+import { forProgram } from '../artifacts/program';
 import { supportTone } from '../artifacts/support';
 import { Button, buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -28,18 +30,24 @@ type Open = { kind: 'install'; entry: CatalogEntry } | { kind: 'import' } | { ki
 export function BuildStep({
     titleRef,
     banner,
+    program,
     onBack,
     onContinue,
 }: {
     titleRef: Ref<HTMLHeadingElement>;
     banner?: ReactNode;
+    /** The program of the edition the setup saves: the builds of another one are not offered. */
+    program: ServerProgram;
     onBack: () => void;
     onContinue: () => void;
 }) {
     const { t } = useI18n();
     const words = t.serverSetup.build;
     const link = useLinkState();
-    const { status } = useArtifacts();
+    const { status: live } = useArtifacts();
+    const moving = live !== null && live.program !== program;
+    const status = moving ? null : live;
+    const named = (text: string) => forProgram(text, program);
     const catalog = useQuery(catalogQuery);
     const [open, setOpen] = useState<Open | null>(null);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -64,22 +72,29 @@ export function BuildStep({
         setOutcome({ tone: 'success', message, until });
     };
 
-    const builds = catalog.data?.builds ?? [];
+    // A catalog of the program before the move lists builds of no use to this one.
+    const builds = catalog.data?.program === program ? catalog.data.builds : [];
     const recommended = builds.find((entry) => entry.recommended) ?? null;
     const latest = builds.find((entry) => entry.latest) ?? null;
-    const installReason = catalog.isPending
-        ? words.catalogLoading
-        : catalog.isError
-          ? catalog.error instanceof ApiError && catalog.error.code === 'catalog_unreadable'
-              ? words.catalogUnreadable
-              : words.catalogFailed
-          : recommended === null || recommended.availability.kind !== 'downloadable'
-            ? words.noRecommended
-            : status?.installed.some((build) => build.build === recommended.build)
-              ? words.recommendedInstalled(String(recommended.build))
-              : status?.job?.state === 'running'
-                ? t.errors.job_running
-                : null;
+    // Cfx.re recommends no cfx-server build: the one it lists is its latest.
+    const cfxServer = program === 'cfxServer';
+    const offered = cfxServer ? latest : recommended;
+    const installReason =
+        catalog.isPending || (catalog.data !== undefined && catalog.data.program !== program)
+            ? words.catalogLoading
+            : catalog.isError
+              ? catalog.error instanceof ApiError && catalog.error.code === 'catalog_unreadable'
+                  ? words.catalogUnreadable
+                  : words.catalogFailed
+              : offered === null || offered.availability.kind !== 'downloadable'
+                ? cfxServer
+                    ? words.noLatest
+                    : words.noRecommended
+                : status?.installed.some((build) => build.build === offered.build)
+                  ? (cfxServer ? words.latestInstalled : words.recommendedInstalled)(String(offered.build))
+                  : status?.job?.state === 'running'
+                    ? t.errors.job_running
+                    : null;
     const selected = status?.selected ?? null;
     const usable =
         status?.installed.filter((build) => build.health.kind === 'valid' && build.build !== selected) ?? [];
@@ -91,8 +106,8 @@ export function BuildStep({
             <StepPage
                 step="build"
                 titleRef={titleRef}
-                title={t.serverSetup.headings.build}
-                lead={words.lead}
+                title={named(t.serverSetup.headings.build)}
+                lead={cfxServer ? words.leadLatest : words.lead}
                 banner={banner}
                 actions={
                     <StepActions onBack={onBack}>
@@ -118,7 +133,11 @@ export function BuildStep({
                             className="text-body text-ink-3"
                             aria-busy={link === 'live' || link === 'connecting'}
                         >
-                            {link === 'live' || link === 'connecting' ? t.artifacts.loading : words.unknown}
+                            {moving
+                                ? words.moving
+                                : link === 'live' || link === 'connecting'
+                                  ? t.artifacts.loading
+                                  : words.unknown}
                         </p>
                     ) : (
                         <>
@@ -127,15 +146,15 @@ export function BuildStep({
                                     label={words.selectedBuild}
                                     build={selected}
                                     entry={builds.find((entry) => entry.build === selected) ?? null}
-                                    detail={words.startsFromIt}
+                                    detail={named(words.startsFromIt)}
                                     chosen
                                 />
-                            ) : recommended !== null ? (
+                            ) : offered !== null ? (
                                 <BuildCard
-                                    label={words.recommendedBuild}
-                                    build={recommended.build}
-                                    entry={recommended}
-                                    detail={words.recommendedFor(
+                                    label={cfxServer ? words.latestBuild : words.recommendedBuild}
+                                    build={offered.build}
+                                    entry={offered}
+                                    detail={(cfxServer ? words.latestFor : words.recommendedFor)(
                                         t.artifacts.available.platforms[status.platform],
                                     )}
                                     note={installReason}
@@ -144,9 +163,7 @@ export function BuildStep({
                                             <Button
                                                 tone="ink"
                                                 icon={Download}
-                                                onClick={() =>
-                                                    setOpen({ kind: 'install', entry: recommended })
-                                                }
+                                                onClick={() => setOpen({ kind: 'install', entry: offered })}
                                             >
                                                 {words.install}
                                             </Button>
@@ -216,7 +233,7 @@ export function BuildStep({
                                     <Way
                                         icon={FolderInput}
                                         title={words.importTitle}
-                                        detail={words.importDetail}
+                                        detail={named(words.importDetail)}
                                     >
                                         <Button size="sm" onClick={() => setOpen({ kind: 'import' })}>
                                             {words.choose}
@@ -230,7 +247,7 @@ export function BuildStep({
                                             recommended !== null &&
                                             latest.build > recommended.build
                                                 ? words.latestIs(String(latest.build))
-                                                : words.anotherDetail
+                                                : named(words.anotherDetail)
                                         }
                                     >
                                         <Link to="/artifacts" className={buttonVariants({ size: 'sm' })}>
