@@ -7755,6 +7755,14 @@ export const en = {
             place: (position: string, what: string) => `Place ${position}, ${what}`,
             picked: 'selected',
         },
+        textureList: {
+            letter: (letter: string) => `Texture ${letter}:`,
+            dummy: 'Held letter, no file',
+            remove: (letter: string) => `Remove texture ${letter}`,
+            drop: 'Drop PNG, DDS or YTD files here, or',
+            browse: 'browse',
+            hint: 'Drag to reorder, or Alt with the arrows: the letters follow the list.',
+        },
     },
     permissionAreas: {
         dashboard: 'Dashboard',
