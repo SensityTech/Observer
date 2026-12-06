@@ -148,6 +148,48 @@ export type ErrorMessage = string | ((params: Params) => string);
 const count = (value: number, forms: { one: string; other: string }) =>
     `${formatNumber('en', value)} ${plural('en', value, forms)}`;
 
+/** A clothing edit as a version's cause names it, read as words; one the panel does not know stays as it is. */
+const EDIT_NAMES: Record<string, string> = {
+    removeItems: 'a deletion',
+    replaceWithDummies: 'a reservation of places',
+    renameItem: 'a rename',
+    moveItem: 'a move in the slot',
+    changeSlot: 'a change of slot',
+    changeGender: 'a change of gender',
+    setSkin: 'a change of skin tone',
+    setHighHeels: 'a heel height',
+    setHairSwitch: 'the hair under a mask',
+    setHairScale: 'the hair under a hat',
+    setPropRenderAlpha: 'a prop’s transparency',
+    setAudioPreset: 'a sound',
+    setBehaviourFlags: 'the flags',
+    setShopHidden: 'the shops',
+    setTags: 'the tags',
+    setCreator: 'the creator',
+    duplicateItems: 'a copy',
+    addDummies: 'reserved places added',
+    removeTexture: 'a texture removed',
+    moveTexture: 'a texture moved',
+    addDummyTexture: 'a letter held',
+    transferTexture: 'a texture given to another garment',
+    sortTextures: 'the textures reordered',
+    addTextures: 'textures added',
+    replaceTexture: 'a texture replaced',
+    attachEnhanced: 'Gen9 files added',
+    clearEnhanced: 'Gen9 files taken off',
+    addPack: 'a new pack',
+    updatePack: 'a pack’s settings',
+    removePack: 'a pack removed',
+    moveToPack: 'a move to another pack',
+    compactPacks: 'the packs compacted',
+    rebalanceProps: 'the props rebalanced',
+    setOptions: 'the build options',
+    setDetails: 'the resource’s details',
+    setDuplicateExclusions: 'the duplicates kept',
+    setFormat: 'an output format',
+    removeFormat: 'an output format removed',
+};
+
 const list = (items: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
 
 /** What the API refuses of a licence typed with a note: the allowlist's, the maintenance list's. */
@@ -8403,10 +8445,10 @@ export const en = {
                     return `the take-over of ${cause.resource}`;
                 case 'imported':
                     return `the import of ${count(cause.garments, { one: 'garment', other: 'garments' })}`;
-                case 'edited':
-                    return cause.count > 1
-                        ? `${cause.edit} (${formatNumber('en', cause.count)} changes)`
-                        : cause.edit;
+                case 'edited': {
+                    const what = EDIT_NAMES[cause.edit] ?? cause.edit;
+                    return cause.count > 1 ? `${what} (${formatNumber('en', cause.count)} changes)` : what;
+                }
                 case 'restored':
                     return `the return to version ${formatNumber('en', cause.from)}`;
                 case 'takenFromTrash':
@@ -8781,10 +8823,11 @@ export const en = {
                 },
             } satisfies Record<string, { title: string; about: string }>,
             gamebuild: 'Game build of the server',
-            gamebuildNone: 'Not set: the YMT budget is not counted',
+            gamebuildNone: 'Not set',
             gamebuildOption: (build: number, free: number, approximate: boolean) =>
                 `${build} · ${approximate ? 'about ' : ''}${formatNumber('en', free)} YMT files free a gender`,
-            gamebuildAbout: 'The room for addon packs, as Vestium measured it for each build.',
+            gamebuildAbout:
+                'The room for addon packs, as Vestium measured it for each build. Not set, the YMT budget is not counted.',
             packsTitle: 'Packs',
             packsAbout:
                 'Each pack is a collection of the game. An addon adds its own; a replacement takes the place of a Rockstar collection and costs no YMT file.',

@@ -171,7 +171,7 @@ export function FindingsView({
                                                         {words.garment(
                                                             t.clothing.slots[item.slot],
                                                             position === undefined
-                                                                ? '—'
+                                                                ? t.clothing.setAside.title.toLowerCase()
                                                                 : t.clothing.position(position),
                                                         )}
                                                     </button>

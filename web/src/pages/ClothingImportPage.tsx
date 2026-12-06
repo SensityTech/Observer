@@ -304,6 +304,7 @@ export function ClothingImportPage() {
                         <p className="text-meta text-ink-3">{words.limits}</p>
                         <input
                             ref={files}
+                            aria-label={words.chooseFiles}
                             type="file"
                             multiple
                             accept=".ydd,.ytd,.yld,.zip,.vestfile,.dctpackage"
@@ -326,6 +327,7 @@ export function ClothingImportPage() {
                             }}
                             type="file"
                             multiple
+                            aria-label={words.chooseFolder}
                             className="sr-only"
                             tabIndex={-1}
                             onChange={(event) => {
