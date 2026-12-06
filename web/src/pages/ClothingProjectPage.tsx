@@ -1,28 +1,29 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { CircleAlert, FileCode2, GitCompare, History, Redo2, Shirt, Undo2, Upload } from 'lucide-react';
-
-import { ApiError } from '../api/client';
 import {
-    clothingCatalogQuery,
-    clothingProjectQuery,
-    editClothing,
-    redoClothing,
-    undoClothing,
-} from '../api/clothing';
-import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
-import type { Edit } from '../api/generated/clothing/Edit';
+    CircleAlert,
+    FileCode2,
+    GitCompare,
+    History,
+    Maximize2,
+    Redo2,
+    Shirt,
+    Undo2,
+    Upload,
+} from 'lucide-react';
+import { useState } from 'react';
+
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
-import { Permission } from '../api/generated/Permission';
-import { allows, useMe } from '../auth/me';
 import { AssetsProject } from '../clothing/AssetImage';
 import { ChangesView, HistoryView } from '../clothing/DeployViews';
 import { FindingsView } from '../clothing/FindingsView';
+import { FormatsView } from '../clothing/FormatsView';
 import { GarmentsView } from '../clothing/GarmentsView';
-import { useShortcuts } from '../clothing/keys';
 import { gaugesOf, lookOf, positionsOf, worstFindings } from '../clothing/project';
 import type { ClothingSearch, ClothingTab } from '../clothing/search';
+import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
 import { StateChip } from '../clothing/StateChip';
+import { useShortcuts } from '../clothing/keys';
+import { useProject } from '../clothing/useProject';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { offBy } from '../debug/DebugFrame';
@@ -45,37 +46,11 @@ export function ClothingProjectPage() {
     const id = useParams({ strict: false }).id ?? '';
     const search: ClothingSearch = useSearch({ strict: false });
     const navigate = useNavigate();
-    const client = useQueryClient();
-    const me = useMe();
-    const manage = allows(me, Permission.ClothingManage);
-    const query = useQuery(clothingProjectQuery(id));
-    const catalog = useQuery(clothingCatalogQuery);
+    const { query, catalog, manage, deploy, edit, undo, redo, canUndo, canRedo, failure } = useProject(id);
     const tab: ClothingTab = search.tab ?? 'garments';
-
-    const settle = (view: ClothingProjectView) =>
-        client.setQueryData(clothingProjectQuery(id).queryKey, view);
-    const refresh = () => client.invalidateQueries({ queryKey: ['clothing'] });
-    const edit = useMutation({
-        mutationFn: (edits: Edit[]) => editClothing(id, query.data?.revision ?? 0, edits),
-        onSuccess: settle,
-        onError: (error) => {
-            if (error instanceof ApiError && error.code === 'conflict') {
-                void refresh();
-            }
-        },
-        onSettled: () => client.invalidateQueries({ queryKey: ['clothing'], exact: true }),
-    });
-    const undo = useMutation({ mutationFn: () => undoClothing(id), onSuccess: settle });
-    const redo = useMutation({ mutationFn: () => redoClothing(id), onSuccess: settle });
     const history = query.data?.history;
-    const canUndo = manage && history?.undo != null && !undo.isPending;
-    const canRedo = manage && history?.redo != null && !redo.isPending;
-
-    useShortcuts({
-        'mod+z': () => canUndo && undo.mutate(),
-        'mod+y': () => canRedo && redo.mutate(),
-        'mod+shift+z': () => canRedo && redo.mutate(),
-    });
+    const [keys, setKeys] = useState(false);
+    useShortcuts({ '?': () => setKeys(true) });
 
     const off = offBy(query.error);
     if (query.isPending) {
@@ -101,7 +76,6 @@ export function ClothingProjectPage() {
     const view = query.data;
     const { project } = view;
     const path = ['resources', project.category, project.resource].filter((part) => part !== '').join('/');
-    const failure = [edit, undo, redo].find((mutation) => mutation.isError)?.error;
     const open = (itemId: string) =>
         void navigate({ to: '/clothing/$id', params: { id }, search: { tab: 'garments', item: itemId } });
 
@@ -151,6 +125,15 @@ export function ClothingProjectPage() {
                                     />
                                 </span>
                                 <Link
+                                    to="/clothing/$id/editor"
+                                    params={{ id }}
+                                    title={words.editorAbout}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-2.5 text-ui font-medium shadow-sm hover:bg-surface-2"
+                                >
+                                    <Maximize2 size={16} aria-hidden="true" />
+                                    <span className="max-md:sr-only">{words.editor}</span>
+                                </Link>
+                                <Link
                                     to="/clothing/$id/import"
                                     params={{ id }}
                                     className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
@@ -164,7 +147,7 @@ export function ClothingProjectPage() {
                 </div>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
-                    {(['garments', 'findings', 'changes', 'history'] as const).map((part) => {
+                    {(['garments', 'findings', 'changes', 'history', 'formats'] as const).map((part) => {
                         const Icon = TAB_ICONS[part];
                         const count =
                             part === 'garments'
@@ -207,12 +190,12 @@ export function ClothingProjectPage() {
                     })}
                 </nav>
 
-                {failure !== undefined && failure !== null && (
-                    <Notice tone="danger">{errorMessage(t, failure)}</Notice>
-                )}
+                {failure !== null && <Notice tone="danger">{errorMessage(t, failure)}</Notice>}
 
-                {tab === 'changes' ? (
-                    <ChangesView view={view} manage={manage} deploy={allows(me, Permission.ClothingDeploy)} />
+                {tab === 'formats' ? (
+                    <FormatsView view={view} manage={manage} />
+                ) : tab === 'changes' ? (
+                    <ChangesView view={view} manage={manage} deploy={deploy} />
                 ) : tab === 'history' ? (
                     <HistoryView view={view} manage={manage} />
                 ) : tab === 'findings' ? (
@@ -239,6 +222,7 @@ export function ClothingProjectPage() {
                     />
                 )}
             </div>
+            {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
         </AssetsProject>
     );
 }

@@ -23,6 +23,8 @@ export default defineConfig({
         target: 'es2023',
         // Inlined assets become data: URIs, which the content security policy refuses for fonts.
         assetsInlineLimit: 0,
+        // three.js, which only the clothing preview loads on demand, is one chunk of about 640 kB.
+        chunkSizeWarningLimit: 700,
     },
     test: {
         environment: 'jsdom',

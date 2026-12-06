@@ -164,3 +164,21 @@ export const assetUrl = (id: string, digest: string, file: AssetFile, size?: num
     assets.set(path, loaded);
     return loaded;
 };
+
+const models = new Map<string, Promise<ArrayBuffer>>();
+
+/**
+ * A garment's model as glTF bytes: read with the session key and handed to the loader as they are,
+ * since the panel's content policy lets no script fetch a `blob:` address.
+ */
+export const modelBytes = (id: string, digest: string) => {
+    const path = `${PATH}/${id}/assets/${digest}/model.glb`;
+    const known = models.get(path);
+    if (known !== undefined) {
+        return known;
+    }
+    const loaded = request('GET', path).then((response) => response.arrayBuffer());
+    loaded.catch(() => models.delete(path));
+    models.set(path, loaded);
+    return loaded;
+};

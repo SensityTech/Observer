@@ -71,6 +71,9 @@ const ReadinessPage = lazyCode(() =>
 const ClothingPage = lazyCode(() =>
     import('./pages/ClothingPage').then((page) => ({ default: page.ClothingPage })),
 );
+const ClothingEditorPage = lazyCode(() =>
+    import('./pages/ClothingEditorPage').then((page) => ({ default: page.ClothingEditorPage })),
+);
 const ClothingImportPage = lazyCode(() =>
     import('./pages/ClothingImportPage').then((page) => ({ default: page.ClothingImportPage })),
 );
@@ -493,6 +496,17 @@ const clothingImportRoute = createRoute({
     ),
 });
 
+// The editor takes the whole window, as Vestium does, outside the panel's rail and columns.
+const clothingEditorRoute = createRoute({
+    getParentRoute: () => focusRoute,
+    path: '/clothing/$id/editor',
+    component: () => (
+        <RequirePermission name="ClothingView">
+            <ClothingEditorPage />
+        </RequirePermission>
+    ),
+});
+
 const changesRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/changes',
@@ -719,7 +733,7 @@ const routeTree = rootRoute.addChildren([
         aboutRoute,
         docsRoute,
     ]),
-    focusRoute.addChildren([serverSetupRoute]),
+    focusRoute.addChildren([serverSetupRoute, clothingEditorRoute]),
 ]);
 
 export const createPanelRouter = (queryClient: QueryClient) =>
