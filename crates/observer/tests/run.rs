@@ -12,6 +12,7 @@ use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
 
+use observer_domain::edition::ServerProgram;
 use observer_fxserver::hook;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_store::Database;
@@ -263,9 +264,17 @@ impl Observer {
                 selected: Some(build),
                 ..ArtifactState::default()
             };
-            db.write(move |tx| artifacts::save_state(tx, "default", &state, jiff::Timestamp::now()))
-                .await
-                .unwrap();
+            db.write(move |tx| {
+                artifacts::save_state(
+                    tx,
+                    "default",
+                    ServerProgram::FxServer,
+                    &state,
+                    jiff::Timestamp::now(),
+                )
+            })
+            .await
+            .unwrap();
             db.close().await.unwrap();
         });
     }

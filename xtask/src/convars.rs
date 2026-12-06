@@ -277,6 +277,7 @@ fn catalog(checkout: &Path, commit: &str, build: u32) -> anyhow::Result<Report> 
             commit: commit.to_owned(),
             build,
             convars: collected.convars(),
+            enhanced: observer_domain::enhanced::convars(),
         },
         skipped: collected.skipped,
         unknown_conditions: collected.unknown,

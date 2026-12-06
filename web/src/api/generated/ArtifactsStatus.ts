@@ -8,11 +8,16 @@ import type { InstalledBuild } from "./InstalledBuild";
 import type { Job } from "./Job";
 import type { PendingBuild } from "./PendingBuild";
 import type { Probation } from "./Probation";
+import type { ServerProgram } from "./ServerProgram";
 
 /**
  * The `server.artifacts` topic.
  */
-export type ArtifactsStatus = { platform: BuildPlatform, 
+export type ArtifactsStatus = { 
+/**
+ * The program of the server's edition: the builds below are of it alone.
+ */
+program: ServerProgram, platform: BuildPlatform, 
 /**
  * Newest number first.
  */

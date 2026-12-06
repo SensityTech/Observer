@@ -776,8 +776,13 @@ impl Backups {
             else {
                 return Ok(Err(Failure::new(BackupError::LaunchNotConfigured)));
             };
-            let (folder, cfg) = (PathBuf::from(launch.settings.data_path), launch.settings.cfg_file);
-            let scan = blocking(move || observer_tools::resources::scan_cfg(&folder, &cfg, None)).await?;
+            let (folder, cfg, edition) = (
+                PathBuf::from(launch.settings.data_path),
+                launch.settings.cfg_file,
+                launch.settings.edition,
+            );
+            let scan =
+                blocking(move || observer_tools::resources::scan_cfg(&folder, &cfg, edition, None)).await?;
             match scan {
                 Ok(scan) => scan.database,
                 Err(error) => {

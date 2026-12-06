@@ -56,6 +56,9 @@ pub enum LaunchError {
     },
     #[error("{} is not an FXServer build: {} is missing", build.display(), program.display())]
     NotABuild { build: PathBuf, program: PathBuf },
+    /// What a build of the edition's program holds on this platform was never measured.
+    #[error("{} holds a build of cfx-server, which Observer runs on Windows only for now", build.display())]
+    Unmeasured { build: PathBuf },
     #[error("the server data folder {} does not exist", .0.display())]
     MissingData(PathBuf),
     #[error("cannot read the server cfg {}: {source}", path.display())]
@@ -73,7 +76,7 @@ impl LaunchError {
             Self::Invalid(_) | Self::BuildFolder { .. } | Self::Resolve { .. } => {
                 SpawnFailure::InvalidSettings
             }
-            Self::NotABuild { .. } => SpawnFailure::NotABuild,
+            Self::NotABuild { .. } | Self::Unmeasured { .. } => SpawnFailure::NotABuild,
             Self::MissingData(_) => SpawnFailure::MissingData,
             Self::Cfg { .. } => SpawnFailure::CfgUnreadable,
         }
@@ -132,7 +135,9 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
     }
     let cfg_file = data.join(&settings.cfg_file);
 
-    let layout = Layout::new(build, flavour);
+    let Some(layout) = Layout::of(&build, flavour, settings.edition.program()) else {
+        return Err(LaunchError::Unmeasured { build });
+    };
     let (program, mut args) = layout.program();
     if !program.is_file() {
         return Err(LaunchError::NotABuild {

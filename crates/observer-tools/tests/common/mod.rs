@@ -11,6 +11,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
+use observer_domain::edition::Edition;
 use observer_domain::tools::{ArchetypeGroup, GroupAction, LeaveReason, ToolSettings};
 use observer_gamefiles::hash::name_hash;
 use observer_gamefiles::testing::{ArchetypeSpec, YtypBuilder};
@@ -85,12 +86,19 @@ impl Server {
     }
 
     pub fn starts(&self) -> Starts {
-        let scan = observer_tools::resources::scan_cfg(self.root(), "server.cfg", None).unwrap();
+        let scan = observer_tools::resources::scan_cfg(self.root(), "server.cfg", Edition::FivemLegacy, None)
+            .unwrap();
         Starts::from_scan(&scan, None)
     }
 
     pub fn index(&self) -> ServerIndex {
-        ServerIndex::build(self.root(), &self.starts(), &AtomicBool::new(false)).unwrap()
+        ServerIndex::build(
+            self.root(),
+            Edition::FivemLegacy,
+            &self.starts(),
+            &AtomicBool::new(false),
+        )
+        .unwrap()
     }
 
     pub fn analyse(&self, settings: &ToolSettings) -> Analysis {

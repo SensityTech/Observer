@@ -10,10 +10,9 @@ use anyhow::{Context, bail};
 use clap::Args;
 use observer_domain::edition::Edition;
 use observer_domain::readiness::{ReadinessReport, ReadinessSeverity};
-use observer_fxserver::layout::{Flavour, Layout};
 use observer_tools::enhanced::{self, Input};
 
-use super::{GROUPS_LEFT, readable, stored};
+use super::{GROUPS_LEFT, readable, stored, system_resources};
 use crate::config::Config;
 
 #[derive(Debug, Args)]
@@ -74,12 +73,9 @@ pub async fn readiness(config: &Config, args: &ReadinessArgs) -> anyhow::Result<
                 .collect()
         })
         .unwrap_or_default();
-    let system_resources = stored
-        .as_ref()
-        .and_then(|(_, selected)| *selected)
-        .map(|build| Layout::new(paths.artifacts.join(build.to_string()), Flavour::HOST).system_resources());
+    let system_resources = system_resources(stored.as_ref(), &paths);
     let report = tokio::task::spawn_blocking(move || {
-        let scan = observer_tools::resources::scan_cfg(&folder, &cfg_file, system_resources.clone());
+        let scan = observer_tools::resources::scan_cfg(&folder, &cfg_file, edition, system_resources.clone());
         if let Err(error) = &scan {
             eprintln!("{cfg_file} is not read: {error}. Every resource counts as started.");
         }

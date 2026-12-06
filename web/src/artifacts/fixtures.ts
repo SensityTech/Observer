@@ -2,6 +2,7 @@
 // 35245 healthy before it, and an install of 37950 under way.
 
 export const ARTIFACTS = {
+    program: 'fxServer',
     platform: 'windows',
     installed: [
         {

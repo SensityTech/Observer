@@ -35,6 +35,11 @@ const CATALOG: ConvarCatalog = {
     repository: 'https://github.com/citizenfx/fivem',
     commit: '5c3065c261fb3ba82032fee6803f247198fec221',
     build: 38435,
+    enhanced: {
+        source: 'https://docs.fivem.net/docs/developers/legacy-vs-enhanced/',
+        added: [],
+        changed: [],
+    },
     convars: [
         convar({
             name: 'onesync',

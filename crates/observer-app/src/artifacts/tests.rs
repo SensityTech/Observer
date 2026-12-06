@@ -188,6 +188,7 @@ async fn start(
     builds: Vec<CatalogBuild>,
 ) -> (Artifacts, ArtifactsTask) {
     let listing = Listing {
+        program: ServerProgram::FxServer,
         platform: Platform::host(),
         builds,
         warnings: Vec::new(),
@@ -284,14 +285,15 @@ fn place(root: &Path, build: u32, archive_sha256: &str) {
     Manifest {
         format: 2,
         build,
+        program: ServerProgram::FxServer,
         platform: Platform::host(),
         installed_at: "2025-01-05T09:00:00Z".parse().unwrap(),
         installed_by: None,
         files: 3,
         bytes: 1000,
         origin: Origin::Download {
-            commit: COMMIT.parse().unwrap(),
-            branch: Branch::master(),
+            commit: Some(COMMIT.parse().unwrap()),
+            branch: Some(Branch::master()),
             source_url: format!("https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/{build}-{COMMIT}/server.zip"),
             archive_bytes: 64,
             archive_sha256: archive_sha256.to_owned(),
@@ -299,6 +301,106 @@ fn place(root: &Path, build: u32, archive_sha256: &str) {
     }
     .write(&dir)
     .unwrap();
+}
+
+/// What a setup saves for a server of `edition`, with the folder the lab never reads.
+fn launch_of(
+    edition: observer_domain::edition::Edition,
+    dir: &Path,
+) -> observer_domain::launch::LaunchSettings {
+    observer_domain::launch::LaunchSettings {
+        edition,
+        data_path: std::path::absolute(dir.join("server-data"))
+            .unwrap()
+            .to_string_lossy()
+            .into_owned(),
+        cfg_file: "server.cfg".to_owned(),
+        onesync: observer_domain::launch::OneSync::On,
+        auto_start: false,
+        txadmin_events: false,
+        extra_arguments: Vec::new(),
+        hang_detection: true,
+        hang_timeout_seconds: 360,
+        stop_hold_seconds: 60,
+    }
+}
+
+/// cfx-server build 182 as an install leaves it, as far as its Windows archive was measured.
+fn place_cfx_server(root: &Path) {
+    let dir = root.join("cfx-server/182");
+    fs::create_dir_all(dir.join("system_resources/chat")).unwrap();
+    fs::write(dir.join("cfx-server.exe"), b"MZ").unwrap();
+    Manifest {
+        format: 2,
+        build: 182,
+        program: ServerProgram::CfxServer,
+        platform: Platform::Windows,
+        installed_at: "2025-01-05T09:00:00Z".parse().unwrap(),
+        installed_by: None,
+        files: 2,
+        bytes: 2,
+        origin: Origin::Download {
+            commit: None,
+            branch: None,
+            source_url: "https://cfx-downloads.akamaized.net/prod/01a241fc-e1f1-7c70-9946-dd8a5dd97ba9/cfx-server_win_x64.zip".to_owned(),
+            archive_bytes: 83_766_130,
+            archive_sha256: "c".repeat(64),
+        },
+    }
+    .write(&dir)
+    .unwrap();
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn an_edition_of_another_program_shows_its_own_builds_and_keeps_the_others_apart() {
+    use observer_domain::edition::Edition;
+
+    let lab = Lab::prepared(
+        Vec::new(),
+        |_| Vec::new(),
+        |dir| {
+            let root = dir.join("data/artifacts");
+            place(&root, 37872, &"a".repeat(64));
+            place_cfx_server(&root);
+        },
+    )
+    .await;
+    let legacy = lab.until(|status| status.installed.len() == 1).await;
+    assert_eq!(legacy.program, ServerProgram::FxServer);
+    assert_eq!(legacy.installed[0].build, 37872);
+
+    lab.servers
+        .change_launch_settings(
+            &lab.owner,
+            Servers::DEFAULT,
+            launch_of(Edition::FivemEnhanced, lab.dir.path()),
+            None,
+        )
+        .await
+        .unwrap();
+    let enhanced = lab
+        .until(|status| status.program == ServerProgram::CfxServer)
+        .await;
+
+    let builds: Vec<u32> = enhanced.installed.iter().map(|build| build.build).collect();
+    assert_eq!(builds, [182]);
+    assert_eq!(enhanced.installed[0].health, BuildHealth::Valid);
+    assert_eq!(enhanced.selected, None);
+    let cfx = lab
+        .db
+        .read(|conn| stored::fingerprint(conn, ServerProgram::CfxServer, BuildPlatform::Windows, 182))
+        .await
+        .unwrap();
+    assert_eq!(cfx, Some("c".repeat(64)));
+    let fx = lab
+        .db
+        .read(|conn| stored::fingerprint(conn, ServerProgram::FxServer, BuildPlatform::Windows, 182))
+        .await
+        .unwrap();
+    assert_eq!(fx, None);
+    // FXServer's builds wait where they are.
+    assert!(lab.root().join("37872/FXServer.exe").is_file());
 }
 
 #[tokio::test]
@@ -556,7 +658,7 @@ async fn a_fingerprint_survives_a_restart_of_observer() {
     let platform = BuildPlatform::host();
     let kept = lab
         .db
-        .read(move |conn| stored::fingerprint(conn, platform, 37872))
+        .read(move |conn| stored::fingerprint(conn, ServerProgram::FxServer, platform, 37872))
         .await
         .unwrap();
     assert_eq!(kept, Some(first));
@@ -586,7 +688,7 @@ async fn a_build_from_an_archive_other_than_the_first_one_is_broken_and_not_sele
     lab.db
         .write(move |tx| {
             tx.execute("DELETE FROM artifact_fingerprints", [])?;
-            stored::remember_fingerprint(tx, platform, 37872, &"b".repeat(64), now)
+            stored::remember_fingerprint(tx, ServerProgram::FxServer, platform, 37872, &"b".repeat(64), now)
         })
         .await
         .unwrap();
@@ -621,7 +723,7 @@ async fn a_build_from_an_archive_other_than_the_first_one_is_broken_and_not_sele
     assert_eq!(refusal.params["reason"], json!("archiveChanged"));
     let kept = lab
         .db
-        .read(move |conn| stored::fingerprint(conn, platform, 37872))
+        .read(move |conn| stored::fingerprint(conn, ServerProgram::FxServer, platform, 37872))
         .await
         .unwrap();
     assert_eq!(kept, Some("b".repeat(64)), "the first fingerprint stays");
@@ -645,7 +747,7 @@ async fn a_legacy_folder_inside_the_artifacts_folder_is_adopted() {
                 legacy_build_path: Some(legacy),
                 ..ArtifactState::default()
             };
-            stored::save_state(tx, Servers::DEFAULT, &state, now)
+            stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
         })
         .await
         .unwrap();
@@ -678,7 +780,7 @@ async fn a_legacy_folder_elsewhere_stays_until_the_owner_imports_it() {
                 legacy_build_path: Some(elsewhere),
                 ..ArtifactState::default()
             };
-            stored::save_state(tx, Servers::DEFAULT, &state, now)
+            stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
         })
         .await
         .unwrap();
@@ -697,9 +799,9 @@ async fn legacy(lab: &Lab, folder: &Path) {
     let now = lab.clock.now();
     lab.db
         .write(move |tx| {
-            let mut state = stored::state(tx, Servers::DEFAULT)?;
+            let mut state = stored::state(tx, Servers::DEFAULT, ServerProgram::FxServer)?;
             state.legacy_build_path = Some(legacy);
-            stored::save_state(tx, Servers::DEFAULT, &state, now)
+            stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
         })
         .await
         .unwrap();
@@ -737,7 +839,7 @@ async fn a_legacy_folder_is_forgotten_once_a_build_is_selected() {
     assert!(!selected.legacy_folder);
     let state = lab
         .db
-        .read(|conn| stored::state(conn, Servers::DEFAULT))
+        .read(|conn| stored::state(conn, Servers::DEFAULT, ServerProgram::FxServer))
         .await
         .unwrap();
     assert_eq!(state.legacy_build_path, None);
@@ -760,9 +862,9 @@ async fn a_legacy_folder_is_forgotten_once_it_is_imported() {
     let now = lab.clock.now();
     lab.db
         .write(move |tx| {
-            let mut state = stored::state(tx, Servers::DEFAULT)?;
+            let mut state = stored::state(tx, Servers::DEFAULT, ServerProgram::FxServer)?;
             state.selected = Some(35245);
-            stored::save_state(tx, Servers::DEFAULT, &state, now)
+            stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
         })
         .await
         .unwrap();
@@ -795,7 +897,7 @@ async fn a_pending_build_deleted_since_is_dropped_at_the_scheduled_restart_with_
                 }),
                 ..ArtifactState::default()
             };
-            stored::save_state(tx, Servers::DEFAULT, &state, now)
+            stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
         })
         .await
         .unwrap();
@@ -810,7 +912,7 @@ async fn a_pending_build_deleted_since_is_dropped_at_the_scheduled_restart_with_
     assert_eq!(promotion, Some(Promotion::Dropped { build: 37950 }));
     let state = lab
         .db
-        .read(|conn| stored::state(conn, Servers::DEFAULT))
+        .read(|conn| stored::state(conn, Servers::DEFAULT, ServerProgram::FxServer))
         .await
         .unwrap();
     assert_eq!(state.selected, Some(35245));

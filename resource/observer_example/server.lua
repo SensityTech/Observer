@@ -5,7 +5,7 @@
 -- the staff's announcements and messages would go.
 
 -- The contract this resource was written for.
-local CONTRACT_VERSION = 8
+local CONTRACT_VERSION = 9
 
 local function log(text)
     print(('[observer_example] %s'):format(text))
@@ -127,9 +127,9 @@ AddEventHandler('observer:announcement', function(payload)
 end)
 
 AddEventHandler('observer:directMessage', function(payload)
-    log('directMessage ' .. fields(payload, { 'player', 'by', 'message' }))
-    -- What shows it to payload.player alone goes here, the same way, while
-    -- GetPlayerName(payload.player) still answers: they may have left since the staff wrote.
+    log('directMessage ' .. fields(payload, { 'player', 'license', 'by', 'message' }))
+    -- What shows it to payload.player alone goes here, the same way: the bridge raised it while
+    -- the player under that id held payload.license.
 end)
 
 AddEventHandler('observer:maintenance', function(payload)

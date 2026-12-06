@@ -21,4 +21,8 @@ target?: string,
 /**
  * The value of `sv_maxclients` or `gamename` as written.
  */
-value?: string, count?: number, licence?: LicenceState, };
+value?: string, count?: number, licence?: LicenceState, 
+/**
+ * What to set in place of a convar FiveM Enhanced reads otherwise, when Cfx.re says.
+ */
+instead?: string, };

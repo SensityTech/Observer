@@ -8,8 +8,14 @@ use reqwest::{Method, Response, StatusCode, Url};
 use crate::error::Error;
 
 pub(crate) const MIB: u64 = 1024 * 1024;
-/// Cfx.re's build listings, its support policy and its archives.
-const CFX: &[&str] = &["runtime.fivem.net", "changelogs-live.fivem.net", "docs.fivem.net"];
+/// Cfx.re's build listings, its support policy and its archives, the CDN's included.
+const CFX: &[&str] = &[
+    "runtime.fivem.net",
+    "changelogs-live.fivem.net",
+    "docs.fivem.net",
+    "cfx-downloads.akamaized.net",
+    "downloads.cfx-services.net",
+];
 /// GitHub's API, its release pages, and where their downloads redirect to.
 const GITHUB: &[&str] = &[
     "api.github.com",
@@ -246,15 +252,20 @@ mod tests {
             "https://changelogs-live.fivem.net/api/changelog/versions/win32/server",
             "https://docs.fivem.net/docs/server-download/?platform=legacy&os=windows",
             "https://RUNTIME.fivem.net:443/artifacts/",
+            "https://cfx-downloads.akamaized.net/prod/01a241fc-e1f1-7c70-9946-dd8a5dd97ba9/cfx-server_win_x64.zip",
+            "https://downloads.cfx-services.net/prod/x/cfx-server_win_x64.zip",
         ] {
             assert!(allowed(&url.parse().unwrap(), CFX), "{url}");
+        }
+        for host in crate::archive::CDN_HOSTS {
+            assert!(CFX.contains(host), "{host}");
         }
         for url in [
             "http://runtime.fivem.net/artifacts/",
             "https://runtime.fivem.net:8443/artifacts/",
             "https://user:pass@runtime.fivem.net/artifacts/",
             "https://runtime.fivem.net.example.com/artifacts/",
-            "https://downloads.cfx-services.net/prod/x/cfx-server_win_x64.zip",
+            "https://akamaized.net/prod/x/server.zip",
             "https://fivem.net/",
             "https://23.55.1.1/artifacts/",
             "ftp://runtime.fivem.net/artifacts/",

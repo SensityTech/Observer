@@ -89,6 +89,7 @@ const entry = (build: number, more: Partial<CatalogEntry> = {}): CatalogEntry =>
 });
 
 const CATALOG: CatalogView = {
+    program: 'fxServer',
     platform: 'windows',
     fetchedAt: '2026-10-28T02:00:00Z',
     builds: [

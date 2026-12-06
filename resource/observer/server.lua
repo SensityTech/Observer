@@ -7,7 +7,7 @@
 -- Bumped when a field is renamed or removed, when resources must find the bridge another way, and
 -- when the bridge gains an export, so that a resource can tell whether it is there; new fields keep
 -- the version.
-local CONTRACT_VERSION = 8
+local CONTRACT_VERSION = 9
 local HEARTBEAT_MS = 3000
 local RESOURCES_SETTLE_MS = 500
 local LABELS_SETTLE_MS = 1000
@@ -177,6 +177,22 @@ local function connected(player)
     local id = tonumber(player)
     if id and id > 0 and type(GetPlayerName(id)) == 'string' then
         return id
+    end
+end
+
+-- The player Observer named by server id and licence, while the one under that id still holds the
+-- licence: FiveM for GTAV Enhanced gives a server id to the next player as soon as one leaves. An
+-- empty or missing licence names the id alone.
+local function named(player, license)
+    local id = connected(player)
+    if not id or type(license) ~= 'string' or license == '' then
+        return id
+    end
+    license = license:lower()
+    for _, identifier in ipairs(GetPlayerIdentifiers(id) or {}) do
+        if identifier:lower() == license then
+            return id
+        end
     end
 end
 
@@ -1102,7 +1118,7 @@ local ACTIONS = {
         end
     end,
     drop = function(payload)
-        local id = connected(payload.player)
+        local id = named(payload.player, payload.license)
         if not id or type(payload.message) ~= 'string' or payload.message == '' then
             return
         end
@@ -1122,6 +1138,7 @@ local ACTIONS = {
         if type(players) ~= 'table' then
             return
         end
+        local licenses = type(payload.licenses) == 'table' and payload.licenses or {}
         local txadmin = txadminEvents()
         local function txadminKicked(target)
             TriggerEvent('txAdmin:events:playerKicked', {
@@ -1132,8 +1149,8 @@ local ACTIONS = {
             })
         end
         local kicked = {}
-        for _, player in ipairs(players) do
-            local id = connected(player)
+        for index, player in ipairs(players) do
+            local id = everyone and connected(player) or named(player, licenses[index])
             if id then
                 kicked[#kicked + 1] = id
                 TriggerEvent('observer:playerKicked', kickedEvent(event, id))
@@ -1424,6 +1441,10 @@ RegisterCommand('observer_cmd', function(source, args)
         return
     end
     if not EVENTS[command.event] then
+        return
+    end
+    -- A message for a player who left, or whose server id another player holds now, reaches nobody.
+    if command.event == 'directMessage' and not named(command.payload.player, command.payload.license) then
         return
     end
     local stop = command.event == 'shuttingDown'

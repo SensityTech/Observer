@@ -70,7 +70,7 @@ pub fn report(input: &Input<'_>, cancel: &AtomicBool) -> Result<ReadinessReport,
         Some(scan) => Starts::from_scan(scan, input.system_resources),
         None => Starts::AllResources,
     };
-    let index = ServerIndex::resources_only(input.folder, &starts, cancel)?;
+    let index = ServerIndex::resources_only(input.folder, input.edition, &starts, cancel)?;
     let mut book = Book::default();
     if input.cfg.is_none() {
         book.note(ReadinessNoteKind::CfgUnread, None, None);

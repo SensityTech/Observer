@@ -2202,7 +2202,9 @@ async fn a_build_whose_scheduler_cannot_be_hooked_starts_all_the_same() {
 }
 
 /// FiveM Enhanced builds have no Lua scheduler: a start that was to count leaves the build alone,
-/// starts all the same, and says why nothing counts.
+/// starts all the same, and says why nothing counts. cfx-server runs on Windows only for now: its
+/// Linux archive was never measured.
+#[cfg(windows)]
 #[tokio::test]
 async fn a_start_of_fivem_enhanced_counts_nothing_and_leaves_the_build_alone() {
     let mut lab = Lab::tuned(&[], |settings| {
@@ -2213,6 +2215,13 @@ async fn a_start_of_fivem_enhanced_counts_nothing_and_leaves_the_build_alone() {
         }
     })
     .await;
+    // A build of FiveM Enhanced: the fake as `cfx-server.exe`, `system_resources/` beside it.
+    fs::copy(
+        env!("CARGO_BIN_EXE_fake-fxserver"),
+        lab.launch.build.join("cfx-server.exe"),
+    )
+    .unwrap();
+    fs::create_dir_all(lab.launch.build.join("system_resources")).unwrap();
     let scheduler = hook::scheduler(&Layout::new(&lab.launch.build, Flavour::HOST));
     fs::create_dir_all(scheduler.parent().unwrap()).unwrap();
     fs::write(

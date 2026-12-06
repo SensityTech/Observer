@@ -1,10 +1,14 @@
 use std::fmt;
 use std::str::FromStr;
 
+use observer_domain::edition::ServerProgram;
 use reqwest::Url;
 use serde::{Deserialize, Serialize};
 
 const RUNTIME: &str = "https://runtime.fivem.net/artifacts/fivem/";
+/// Cfx.re's CDN, which the docs page and the changelogs API link instead of runtime.fivem.net since
+/// the end of 2026. The second is where the docs page linked cfx-server's archives before.
+pub(crate) const CDN_HOSTS: &[&str] = &["cfx-downloads.akamaized.net", "downloads.cfx-services.net"];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -260,12 +264,147 @@ impl ArchiveLocation {
     }
 }
 
-/// Build numbers have 4 to 7 digits on every source Cfx.re publishes.
+/// One archive on Cfx.re's CDN, `https://<host>/prod/<id>/<file>`. The id names that file alone
+/// and says nothing of the build: the page or the API that links it gives the build beside it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct CdnArchive {
+    pub program: ServerProgram,
+    pub platform: Platform,
+    pub build: u32,
+    pub url: Url,
+    pub kind: ArchiveKind,
+}
+
+impl CdnArchive {
+    /// A link to an archive of `program` that Observer can install: `server.7z`, which the docs
+    /// page links for FXServer on Windows, is not one.
+    pub fn parse(url: &str, build: u32, program: ServerProgram) -> Option<Self> {
+        let parsed = Url::parse(url).ok()?;
+        let plain = parsed.scheme() == "https"
+            && parsed.port().is_none()
+            && parsed.username().is_empty()
+            && parsed.password().is_none()
+            && parsed.query().is_none()
+            && parsed.fragment().is_none();
+        if !plain || !CDN_HOSTS.contains(&parsed.host_str()?) {
+            return None;
+        }
+        let segments: Vec<&str> = parsed.path_segments()?.collect();
+        let ["prod", id, file] = segments.as_slice() else {
+            return None;
+        };
+        if !cdn_id(id) {
+            return None;
+        }
+        let (platform, kind) = cdn_file(program, file)?;
+        Some(Self {
+            program,
+            platform,
+            build,
+            url: parsed,
+            kind,
+        })
+    }
+}
+
+/// A UUID in lower case, as every link of the CDN has had.
+fn cdn_id(id: &str) -> bool {
+    id.len() == 36
+        && id.bytes().enumerate().all(|(at, byte)| {
+            if matches!(at, 8 | 13 | 18 | 23) {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit() || (b'a'..=b'f').contains(&byte)
+            }
+        })
+}
+
+/// The archives Observer installs from the CDN. cfx-server's names are those its download page
+/// links, which Cfx.re's "What's Changed in FiveM for GTAV Enhanced" spells
+/// `cfx-server-linux_x64` for Linux.
+fn cdn_file(program: ServerProgram, file: &str) -> Option<(Platform, ArchiveKind)> {
+    match (program, file) {
+        (ServerProgram::FxServer, "server.zip") | (ServerProgram::CfxServer, "cfx-server_win_x64.zip") => {
+            Some((Platform::Windows, ArchiveKind::Zip))
+        }
+        (ServerProgram::FxServer, "fx.tar.xz")
+        | (ServerProgram::CfxServer, "cfx-server_linux_x64.tar.xz") => {
+            Some((Platform::Linux, ArchiveKind::TarXz))
+        }
+        _ => None,
+    }
+}
+
+/// Where a build's archive can be downloaded: a build folder on runtime.fivem.net, which names its
+/// commit and branch, or a file on the CDN, which names neither.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) enum Located {
+    Runtime(ArchiveLocation),
+    Cdn(CdnArchive),
+}
+
+impl Located {
+    pub fn build(&self) -> u32 {
+        match self {
+            Self::Runtime(location) => location.build,
+            Self::Cdn(archive) => archive.build,
+        }
+    }
+
+    pub fn platform(&self) -> Platform {
+        match self {
+            Self::Runtime(location) => location.platform,
+            Self::Cdn(archive) => archive.platform,
+        }
+    }
+
+    pub fn url(&self) -> Url {
+        match self {
+            Self::Runtime(location) => location.url(),
+            Self::Cdn(archive) => archive.url.clone(),
+        }
+    }
+
+    pub fn kind(&self) -> ArchiveKind {
+        match self {
+            Self::Runtime(location) => location.platform.archive(),
+            Self::Cdn(archive) => archive.kind,
+        }
+    }
+
+    pub fn commit(&self) -> Option<CommitSha> {
+        match self {
+            Self::Runtime(location) => Some(location.commit),
+            Self::Cdn(_) => None,
+        }
+    }
+
+    pub fn branch(&self) -> Option<&Branch> {
+        match self {
+            Self::Runtime(location) => Some(&location.branch),
+            Self::Cdn(_) => None,
+        }
+    }
+}
+
+/// Build numbers have 4 to 7 digits on every source Cfx.re publishes for FXServer.
 pub(crate) fn build_number(text: &str) -> Option<u32> {
     if (4..=7).contains(&text.len()) && text.bytes().all(|digit| digit.is_ascii_digit()) {
         text.parse().ok()
     } else {
         None
+    }
+}
+
+/// A build number of `program`. cfx-server counts from its own start: build 182 on 2026-12-06.
+pub(crate) fn program_build_number(program: ServerProgram, text: &str) -> Option<u32> {
+    match program {
+        ServerProgram::FxServer => build_number(text),
+        ServerProgram::CfxServer => (1..=7)
+            .contains(&text.len())
+            .then_some(text)
+            .filter(|text| !text.starts_with('0') && text.bytes().all(|digit| digit.is_ascii_digit()))
+            .and_then(|text| text.parse().ok()),
     }
 }
 

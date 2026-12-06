@@ -22,6 +22,7 @@ pub mod diagnostics;
 pub mod docs;
 pub mod drops;
 pub mod edition;
+pub mod enhanced;
 pub mod entities;
 pub mod error;
 pub mod features;

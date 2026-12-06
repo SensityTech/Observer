@@ -40,6 +40,7 @@ use std::sync::{Arc, OnceLock};
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction};
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::features::Feature;
 use observer_domain::server::{ServerState, ServerStatus};
@@ -59,6 +60,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, watch};
 use tracing::warn;
 
+use crate::artifacts::{builds_root, program_of};
 use crate::audit::Record;
 use crate::files::CommitGate;
 use crate::{Caller, Clock, Error, Features, OwnPaths, Servers};
@@ -574,6 +576,7 @@ impl Tools {
         };
         let target = Target::Scanned {
             folder: PathBuf::from(&request.launch.settings.data_path),
+            edition: request.launch.settings.edition,
             system_resources: Some(request.layout.system_resources()),
             scan: Box::new(request.scan),
         };
@@ -782,18 +785,20 @@ impl Tools {
             .inner
             .db
             .read(|conn| -> Result<_, StoreError> {
-                Ok((
-                    launch::get(conn, Servers::DEFAULT)?,
-                    stored_artifacts::state(conn, Servers::DEFAULT)?,
-                ))
+                let stored = launch::get(conn, Servers::DEFAULT)?;
+                let state = stored_artifacts::state(conn, Servers::DEFAULT, program_of(stored.as_ref()))?;
+                Ok((stored, state))
             })
             .await?;
         let stored = stored.ok_or(ErrorCode::LaunchNotConfigured)?;
-        let system_resources = state.selected.map(|build| {
-            Layout::new(self.inner.artifacts.join(build.to_string()), Flavour::HOST).system_resources()
+        let program = stored.settings.edition.program();
+        let system_resources = state.selected.and_then(|build| {
+            let folder = builds_root(&self.inner.artifacts, program).join(build.to_string());
+            Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
         });
         Ok(Target::Cfg {
             folder: PathBuf::from(&stored.settings.data_path),
+            edition: stored.settings.edition,
             cfg_file: stored.settings.cfg_file,
             system_resources,
         })
@@ -823,8 +828,10 @@ impl Tools {
                 .collect::<Result<_, _>>()?,
         };
         let Some(first) = rows.first() else {
+            let launch = self.launch_target().await?;
             return Ok(Target::AllResources {
-                folder: self.launch_target().await?.folder().to_path_buf(),
+                folder: launch.folder().to_path_buf(),
+                edition: launch.edition(),
             });
         };
         if rows.iter().any(|row| row.folder_id != first.folder_id) {
@@ -832,14 +839,17 @@ impl Tools {
             return Err(ErrorCode::InvalidRequest.into());
         }
         let launch = match self.launch_target().await {
-            Ok(target) => Some(target.folder().to_path_buf()),
+            Ok(target) => Some(target),
             Err(Error::Refused(_)) => None,
             Err(error) => return Err(error),
         };
+        // An undo indexes nothing: the edition only names how the folder would be read.
+        let edition = launch.as_ref().map_or(Edition::FivemLegacy, Target::edition);
         let paths: BTreeSet<PathBuf> = rows.iter().map(|row| PathBuf::from(&row.folder_path)).collect();
+        let launch = launch.map(|target| target.folder().to_path_buf());
         for folder in launch.into_iter().chain(paths) {
             if identity(&folder).await?.as_deref() == Some(first.folder_id.as_str()) {
-                return Ok(Target::AllResources { folder });
+                return Ok(Target::AllResources { folder, edition });
             }
         }
         Err(ApiError::new(ErrorCode::NotFound)

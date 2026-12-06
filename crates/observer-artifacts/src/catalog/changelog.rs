@@ -9,15 +9,17 @@ use jiff::civil::DateTime;
 use jiff::tz::TimeZone;
 use serde::Deserialize;
 
+use observer_domain::edition::ServerProgram;
+
 use super::{PolicyDate, Source};
 use crate::Platform;
-use crate::archive::{ArchiveLocation, build_number};
+use crate::archive::{ArchiveLocation, CdnArchive, Located, build_number};
 use crate::error::Error;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Changelog {
-    pub recommended: ArchiveLocation,
-    pub latest: ArchiveLocation,
+    pub recommended: Located,
+    pub latest: Located,
     pub end_of_support: BTreeMap<u32, PolicyDate>,
     pub end_of_life: BTreeMap<u32, PolicyDate>,
 }
@@ -41,18 +43,24 @@ pub(crate) fn parse(json: &str, platform: Platform) -> Result<Changelog, Error> 
     let answer: Answer =
         serde_json::from_str(json).map_err(|error| changed(format!("its answer does not parse: {error}")))?;
 
+    // A folder of runtime.fivem.net names its build; a file of the CDN takes the one beside it.
     let download = |field: &str, build: &str, url: &str| {
-        let location = ArchiveLocation::parse(url)
-            .filter(|location| location.platform == platform)
+        let number =
+            build_number(build).ok_or_else(|| changed(format!("{field} is not a build: {build:?}")))?;
+        let located = match ArchiveLocation::parse(url) {
+            Some(location) if location.build != number => {
+                return Err(changed(format!("{field}_download is not build {build:?}")));
+            }
+            Some(location) => Some(Located::Runtime(location)),
+            None => CdnArchive::parse(url, number, ServerProgram::FxServer).map(Located::Cdn),
+        };
+        located
+            .filter(|located| located.platform() == platform)
             .ok_or_else(|| {
                 changed(format!(
-                    "{field}_download is not a {platform} archive on runtime.fivem.net"
+                    "{field}_download is not a {platform} archive Observer knows"
                 ))
-            })?;
-        if build_number(build) != Some(location.build) {
-            return Err(changed(format!("{field}_download is not build {build:?}")));
-        }
-        Ok(location)
+            })
     };
     let dates = |field: &str, map: BTreeMap<String, String>| {
         map.into_iter()
@@ -104,12 +112,12 @@ mod tests {
     fn the_api_gives_recommended_latest_and_the_policy() {
         let changelog = parse(WINDOWS, Platform::Windows).unwrap();
 
-        assert_eq!(changelog.recommended.build, 35245);
+        assert_eq!(changelog.recommended.build(), 35245);
         assert_eq!(
-            changelog.recommended.commit.to_string(),
+            changelog.recommended.commit().unwrap().to_string(),
             "6efb47dff473c0e2a12fb50b08d74c0eb24a50d5"
         );
-        assert_eq!(changelog.latest.build, 37872);
+        assert_eq!(changelog.latest.build(), 37872);
         assert_eq!(changelog.end_of_support[&37944], at("2026-11-10T13:39:56Z"));
         assert_eq!(changelog.end_of_support[&37872], PolicyDate::Never);
         assert_eq!(changelog.end_of_life[&37872], at("2027-01-26T12:08:14Z"));
@@ -118,10 +126,31 @@ mod tests {
     }
 
     #[test]
+    fn the_api_of_december_2026_links_the_cdn_with_the_build_beside_the_link() {
+        const CDN_WINDOWS: &str = include_str!("../../tests/fixtures/changelog-win32-cdn.json");
+        const CDN_LINUX: &str = include_str!("../../tests/fixtures/changelog-linux-cdn.json");
+
+        let windows = parse(CDN_WINDOWS, Platform::Windows).unwrap();
+        let linux = parse(CDN_LINUX, Platform::Linux).unwrap();
+
+        assert_eq!(windows.recommended.build(), 38435);
+        assert_eq!(
+            windows.recommended.url().as_str(),
+            "https://cfx-downloads.akamaized.net/prod/01a23105-88ad-70d8-a919-589b2ad13380/server.zip"
+        );
+        assert_eq!(windows.recommended.commit(), None);
+        assert_eq!(windows.latest.build(), 38783);
+        assert_eq!(linux.recommended.platform(), Platform::Linux);
+        assert_eq!(windows.end_of_support[&38435], PolicyDate::Never);
+        // The Windows answer's archives are not Linux ones.
+        assert!(parse(CDN_WINDOWS, Platform::Linux).is_err());
+    }
+
+    #[test]
     fn each_platform_has_its_own_policy() {
         let linux = parse(LINUX, Platform::Linux).unwrap();
 
-        assert_eq!(linux.latest.platform, Platform::Linux);
+        assert_eq!(linux.latest.platform(), Platform::Linux);
         assert!(!linux.end_of_support.contains_key(&37944));
         assert!(linux.end_of_support.contains_key(&37727));
     }
@@ -166,7 +195,7 @@ mod tests {
         assert!(
             error
                 .to_string()
-                .ends_with(r#"recommended_download is not build "\u{1b}]0;owned\u{7}\u{1b}[2K\r35245""#),
+                .ends_with(r#"recommended is not a build: "\u{1b}]0;owned\u{7}\u{1b}[2K\r35245""#),
             "{error:?}"
         );
     }

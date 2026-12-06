@@ -24,7 +24,7 @@ fn manifest(root: &Path, resource: &str, text: &str) {
 }
 
 fn run(root: &Path, onesync: Option<OneSync>, extra: &[(String, String)]) -> ReadinessReport {
-    let scan = scan_cfg(root, "server.cfg", None).ok();
+    let scan = scan_cfg(root, "server.cfg", Edition::FivemLegacy, None).ok();
     let input = Input {
         folder: root,
         edition: Edition::FivemLegacy,

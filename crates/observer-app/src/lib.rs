@@ -46,7 +46,7 @@ mod watching;
 
 pub use accounts::Accounts;
 pub use admission::{Admission, AdmissionSetup, AdmissionTask};
-pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask};
+pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, builds_root};
 pub use audit::AuditLog;
 pub use backups::{
     Backups, BackupsHook, BackupsSetup, BackupsTask, BackupsTimings, BeforeSpawn, Download, PRE_LAUNCH_LIMIT,

@@ -84,7 +84,7 @@ fn convar(text: &str) -> Result<(String, String), String> {
         .ok_or_else(|| "expected NAME=VALUE".to_owned())
 }
 
-fn edition(text: &str) -> Result<Edition, String> {
+pub(crate) fn edition(text: &str) -> Result<Edition, String> {
     Edition::from_name(text).ok_or_else(|| "expected fivemLegacy, fivemEnhanced or redm".to_owned())
 }
 

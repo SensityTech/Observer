@@ -159,8 +159,8 @@ configured, and again from **Server → Run the setup**. It has four steps:
    hostname, whether a licence key is set). Fix your files, then **Check again**; only a blocking problem
    stops the setup.
 3. **Build.** Install the build Cfx.re recommends, or import a folder of FXServer you already have. On
-   Windows, `FXServer.exe` must carry a valid Rockstar Games signature. **Skip for now** leaves it to the
-   **Artifacts** page.
+   Windows, `FXServer.exe` must carry a valid Rockstar Games signature, and so must `cfx-server.exe`
+   for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **Artifacts** page.
 4. **Start.** OneSync, **Start FXServer with Observer**, **Send txAdmin's events too**, and a summary.
    **Save and start** (**Save and restart** when FXServer runs) saves the settings and starts FXServer,
    and the **First launch** checklist follows it: started, port open, licence accepted, Observer bridge
@@ -175,12 +175,18 @@ where the cfg sets it and which value applies, and lists what only the cfg sets.
 the command line, since anyone on the host can read it: `sv_licenseKey`, passwords and connection
 strings belong in the cfg.
 
-Builds go to `data/artifacts/<build>/`. The **Artifacts** page lists the catalog, installs and imports
+Builds go to `data/artifacts/<build>/`, and builds of cfx-server, the server of FiveM Enhanced, to
+`data/artifacts/cfx-server/<build>/`: the two are numbered apart, and a probation never goes back from
+one to the other. The **Artifacts** page lists the catalog, installs and imports
 builds, chooses the one FXServer runs, and cleans up old ones. A new build is on probation: until it has
 stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the last healthy build. A
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
 hang that began within them fails the probation however long the [hang delay](#hang-detection). With
 hang detection off, only a crash fails it, and a silent server still waits to answer before it passes.
+
+Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
+has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
+the others without an archive it can install. Linux builds all come as `fx.tar.xz`.
 
 ### Following a start
 
@@ -242,6 +248,39 @@ schedule's restarts and the single ones someone planned, a build applied by a re
 stopping, for an update or by itself. It does not hold when there is no one to wait for or no time:
 after a crash, on a server that stopped responding, and when Windows closes Observer's console or
 ends the session, which leaves a few seconds only.
+
+## FiveM for GTAV Enhanced
+
+FiveM for GTAV Enhanced is in early access at Cfx.re. It runs on a server of its own, `cfx-server`,
+with builds of its own and a numbering of its own: build 182 in December 2026, when the FXServer
+build Cfx.re recommended was 38435. Observer runs one edition per server, which the owner picks in
+the setup: FiveM Legacy, FiveM Enhanced or RedM. Only the setup changes it, and only while the
+server is stopped when the new edition runs another program.
+
+What Observer does differently for Enhanced, from Cfx.re's
+[What's Changed in FiveM for GTAV Enhanced](https://docs.fivem.net/docs/developers/legacy-vs-enhanced/):
+
+- OneSync is `on`, its only mode.
+- Builds come from the `enhanced` lists of Cfx.re's download page, one per platform. On Windows,
+  `cfx-server.exe` must carry Rockstar Games' signature, as `FXServer.exe` does. On Linux, Observer does
+  not install cfx-server builds yet: what their archive holds was never checked.
+- An import of a cfx-server folder copies what Cfx.re's archive holds and nothing else, so that a
+  folder that also holds the server's resources and cfg brings none of them.
+- The setup says when the cfg's `gamename` is not the edition's game, and, for Enhanced, what
+  cfx-server reads otherwise: convars that do nothing or are gone (`sv_protectServerEntities`,
+  `sv_useAccurateSends`, `sv_requestParanoia`…), a second endpoint of one protocol, a game build other
+  than 1, and `increase_pool_size` of a pool cfx-server does not grow. The convar catalog lists
+  `sv_syncTickRate`, `sv_resourceFileDownloadTimeout` and `sv_devMode`.
+- A server id passes to the next player as soon as one leaves. Kicks, the drop of a banned player and
+  direct messages name the player's licence too, and the bridge acts only while the player under that
+  id holds it ([contract 9](resource/CONTRACT.md#version)). The statistics close a session whose id
+  FXServer's list gives to another licence.
+- Debug counts nothing: a cfx-server build keeps no Lua scheduler Observer could hook.
+
+What was checked on a real cfx-server, read from its files on 2026-12-06: the layout of its Windows
+archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg. Not
+verified on a running cfx-server yet: its console as Observer reads it, its HTTP endpoints, how it
+stops and with what exit code, and a start from a server folder apart from its build.
 
 ## systemd
 
@@ -345,6 +384,7 @@ data/
 │   └── console/console-<date>.log    FXServer's console, 14 days and 2 GiB at most
 ├── artifacts/
 │   ├── <build>/           a build of FXServer
+│   ├── cfx-server/<build>/ a build of cfx-server, for FiveM Enhanced
 │   ├── .staging/          downloads and extractions in progress
 │   └── .trash/            deleted builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
@@ -387,9 +427,10 @@ nothing else.
 
 | Host | For |
 |---|---|
-| `docs.fivem.net` | the download page: recommended and latest builds |
+| `docs.fivem.net` | the download page: recommended and latest builds, and cfx-server's |
 | `changelogs-live.fivem.net` | recommended and latest builds, end of support and end of life |
-| `runtime.fivem.net` | the build listings of each branch, and the archives |
+| `runtime.fivem.net` | the build listings of test branches, and the archives of older builds |
+| `cfx-downloads.akamaized.net`, `downloads.cfx-services.net` | the archives Cfx.re has linked since the end of 2026 |
 | `api.github.com` | Observer's latest release, without an account: 60 checks an hour per address |
 | `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | a release's archive, its checksums and their signature |
 

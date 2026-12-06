@@ -6,6 +6,7 @@ use std::collections::{HashMap, HashSet};
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::diagnostics::ProcessKind;
+use observer_domain::edition::ServerProgram;
 use observer_fxserver::console::mask_command_line;
 use observer_platform::ProcessInfo;
 use serde_json::{Value, json};
@@ -22,7 +23,17 @@ pub(super) const MAX_PROGRAMS: usize = 200;
 const MAX_AUDITED_PAST_ROWS: usize = 1000;
 
 /// The main process as its children name their parent.
-pub(super) const FXSERVER: &str = if cfg!(windows) { "FXServer.exe" } else { "FXServer" };
+pub(super) const FXSERVER: &str = main_name(ServerProgram::FxServer);
+
+/// The name the system gives the server's own process: `FXServer.exe`, or `cfx-server.exe` for
+/// FiveM Enhanced.
+pub(super) const fn main_name(program: ServerProgram) -> &'static str {
+    if cfg!(windows) {
+        program.windows_executable()
+    } else {
+        "FXServer"
+    }
+}
 
 /// A command line as a row and the audit log keep it: secrets masked, control characters gone,
 /// at most 4 KiB. The flag says whether it was cut.
@@ -47,6 +58,8 @@ pub(super) fn file_name(path: &str) -> &str {
 pub(super) struct Run {
     pub started: Timestamp,
     pub main_pid: Option<u32>,
+    /// What the system names the main process.
+    pub main_name: &'static str,
     /// The processes running now: their row, unless the cap left them out, and their image.
     pub running: HashMap<u32, (Option<i64>, Option<String>)>,
     programs: HashSet<(Option<String>, Option<String>)>,
@@ -93,10 +106,11 @@ pub(super) enum Audit {
 }
 
 impl Run {
-    pub(super) fn new(started: Timestamp, main_pid: Option<u32>) -> Self {
+    pub(super) fn new(started: Timestamp, main_pid: Option<u32>, program: ServerProgram) -> Self {
         Self {
             started,
             main_pid,
+            main_name: main_name(program),
             running: HashMap::new(),
             programs: HashSet::new(),
             overflow: 0,
@@ -166,7 +180,7 @@ impl Run {
     pub(super) fn parent_name(&self, parent: Option<u32>) -> Option<String> {
         let parent = parent?;
         if Some(parent) == self.main_pid {
-            return Some(FXSERVER.to_owned());
+            return Some(self.main_name.to_owned());
         }
         let (_, image) = self.running.get(&parent)?;
         image.as_deref().map(|image| file_name(image).to_owned())
@@ -176,7 +190,7 @@ impl Run {
     pub(super) fn parent_image(&self, parent: Option<u32>) -> Option<String> {
         let parent = parent?;
         if Some(parent) == self.main_pid {
-            return Some(FXSERVER.to_owned());
+            return Some(self.main_name.to_owned());
         }
         self.running.get(&parent).and_then(|(_, image)| image.clone())
     }
@@ -293,7 +307,7 @@ mod tests {
 
     #[test]
     fn a_program_is_audited_at_once_then_once_in_ten_minutes_with_the_starts_between() {
-        let mut run = Run::new(at(0), Some(3312));
+        let mut run = Run::new(at(0), Some(3312), ServerProgram::FxServer);
 
         let decisions: Vec<Audit> = [0, 1, 2, 9, 10, 11]
             .into_iter()
@@ -318,7 +332,7 @@ mod tests {
 
     #[test]
     fn past_two_hundred_programs_a_run_only_counts_starts() {
-        let mut run = Run::new(at(0), None);
+        let mut run = Run::new(at(0), None, ServerProgram::FxServer);
 
         for index in 0..MAX_PROGRAMS {
             assert!(run.admits(Some("cmd.exe"), Some(&format!("cmd /c {index}"))));
@@ -334,7 +348,7 @@ mod tests {
 
     #[test]
     fn past_the_rows_each_new_program_and_command_line_is_audited_up_to_a_thousand() {
-        let mut run = Run::new(at(0), None);
+        let mut run = Run::new(at(0), None, ServerProgram::FxServer);
         let cmd = |line: &str| (Some("cmd.exe"), Some(line.to_owned()));
 
         let (image, line) = cmd("cmd /c payload");

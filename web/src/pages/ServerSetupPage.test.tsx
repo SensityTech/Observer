@@ -201,6 +201,7 @@ const page = async ({
     });
     client.setQueryData(launchQuery.queryKey, saved);
     client.setQueryData(catalogQuery.queryKey, {
+        program: 'fxServer',
         platform: 'windows',
         fetchedAt: '2026-10-30T14:00:00Z',
         builds: [],

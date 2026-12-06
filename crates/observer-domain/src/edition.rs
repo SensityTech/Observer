@@ -70,6 +70,19 @@ impl Edition {
 }
 
 impl ServerProgram {
+    pub const ALL: [Self; 2] = [Self::FxServer, Self::CfxServer];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::FxServer => "fxServer",
+            Self::CfxServer => "cfxServer",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|program| program.as_str() == name)
+    }
+
     /// The executable a build of this program starts, on Windows. cfx-server's name is Cfx.re's
     /// ("File Name Changes" on the same page).
     pub const fn windows_executable(self) -> &'static str {
@@ -104,6 +117,10 @@ mod tests {
             assert_eq!(Edition::from_name(edition.as_str()), Some(edition));
         }
         assert_eq!(Edition::from_name("enhanced"), None);
+        for program in ServerProgram::ALL {
+            assert_eq!(serde_json::to_value(program).unwrap(), program.as_str());
+            assert_eq!(ServerProgram::from_name(program.as_str()), Some(program));
+        }
     }
 
     #[test]

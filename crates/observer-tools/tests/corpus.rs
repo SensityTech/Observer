@@ -9,6 +9,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
+use observer_domain::edition::Edition;
 use observer_domain::tools::{Differences, EscrowPolicy, GroupAction, LeaveReason, ToolSettings};
 use observer_gamefiles::hash::name_hash;
 use observer_tools::archetypes::{self, Analysis, KeeperCheck};
@@ -38,13 +39,16 @@ fn a_real_server_is_scanned_read_only_and_every_plan_holds() {
     let cancel = AtomicBool::new(false);
 
     let began = Instant::now();
-    let scan = observer_tools::resources::scan_cfg(&folder, &cfg, None).expect("the cfg reads");
+    let scan = observer_tools::resources::scan_cfg(&folder, &cfg, Edition::FivemLegacy, None)
+        .expect("the cfg reads");
     let starts = Starts::from_scan(&scan, None);
     let cfg_ms = began.elapsed().as_millis();
-    let index = ServerIndex::build(&folder, &starts, &cancel).expect("the folder indexes");
+    let index =
+        ServerIndex::build(&folder, Edition::FivemLegacy, &starts, &cancel).expect("the folder indexes");
     // A second build, with the folder in the system's cache.
     let warm = Instant::now();
-    let index_again = ServerIndex::build(&folder, &starts, &cancel).expect("the folder indexes again");
+    let index_again = ServerIndex::build(&folder, Edition::FivemLegacy, &starts, &cancel)
+        .expect("the folder indexes again");
     let warm_ms = warm.elapsed().as_millis();
     assert_eq!(index_again.started(), index.started(), "two builds agree");
 

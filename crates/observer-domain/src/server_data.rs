@@ -453,6 +453,9 @@ pub struct FindingParams {
     pub count: Option<u32>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub licence: Option<LicenceState>,
+    /// What to set in place of a convar FiveM Enhanced reads otherwise, when Cfx.re says.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub instead: Option<String>,
 }
 
 /// What a finding means for the setup: `blocking` keeps it from saving.
@@ -518,10 +521,21 @@ pub enum FindingKind {
     /// The game the chain runs is not the edition's: `gamename` as written in `value`, or no
     /// `gamename` at all, which runs GTA V, for RedM.
     GameMismatch,
+    /// FiveM Enhanced: a convar that does nothing on cfx-server, in `name`.
+    NoEffectOnEnhanced,
+    /// FiveM Enhanced: a convar or a command cfx-server no longer has, in `name`.
+    RemovedOnEnhanced,
+    /// FiveM Enhanced: `increase_pool_size` of a pool cfx-server does not grow, in `name`.
+    PoolFixedOnEnhanced,
+    /// FiveM Enhanced: a second endpoint of one protocol; cfx-server takes a single one.
+    EndpointsOnEnhanced,
+    /// FiveM Enhanced: `sv_enforceGameBuild` other than 1; cfx-server runs the latest game build,
+    /// or the base game with 1.
+    GameBuildOnEnhanced,
 }
 
 impl FindingKind {
-    pub const ALL: [Self; 27] = [
+    pub const ALL: [Self; 32] = [
         Self::NoEndpoint,
         Self::EndpointInvalid,
         Self::EndpointOnPanel,
@@ -549,6 +563,11 @@ impl FindingKind {
         Self::ExecRepeated,
         Self::EditedByTxAdmin,
         Self::GameMismatch,
+        Self::NoEffectOnEnhanced,
+        Self::RemovedOnEnhanced,
+        Self::PoolFixedOnEnhanced,
+        Self::EndpointsOnEnhanced,
+        Self::GameBuildOnEnhanced,
     ];
 
     /// Blocking is what keeps FXServer from starting under Observer; the rest the owner may
@@ -571,6 +590,10 @@ impl FindingKind {
             | Self::GameInvalid
             | Self::GameTwice
             | Self::GameMismatch
+            | Self::RemovedOnEnhanced
+            | Self::PoolFixedOnEnhanced
+            | Self::EndpointsOnEnhanced
+            | Self::GameBuildOnEnhanced
             | Self::ResourceMissing
             | Self::ResourceMissingMore
             | Self::ExecMissing
@@ -579,7 +602,8 @@ impl FindingKind {
             | Self::ExecOutside
             | Self::ExecResource
             | Self::ExecTooDeep
-            | Self::EditedByTxAdmin => Severity::Note,
+            | Self::EditedByTxAdmin
+            | Self::NoEffectOnEnhanced => Severity::Note,
         }
     }
 }
@@ -628,6 +652,11 @@ mod tests {
                 (json!("execRepeated"), warning),
                 (json!("editedByTxAdmin"), note),
                 (json!("gameMismatch"), warning),
+                (json!("noEffectOnEnhanced"), note),
+                (json!("removedOnEnhanced"), warning),
+                (json!("poolFixedOnEnhanced"), warning),
+                (json!("endpointsOnEnhanced"), warning),
+                (json!("gameBuildOnEnhanced"), warning),
             ]
         );
     }
