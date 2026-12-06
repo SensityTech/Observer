@@ -1294,9 +1294,15 @@ export const en = {
                 `Build ${build} was not applied at the scheduled restart: ${reason === 'notInstalled' ? 'it was deleted.' : 'it is broken.'}`,
             legacy: 'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it to keep using it.',
             importLegacy: 'Import…',
-            stale: (source: string, since: string) =>
-                `The catalog is not complete: ${source} did not answer since ${since}.`,
-            missing: (source: string) => `The catalog is not complete: ${source} did not answer.`,
+            stale: (reason: string, since: string) =>
+                `The catalog is not complete: ${reason}. It shows what that source listed at ${since}.`,
+            missing: (reason: string) => `The catalog is not complete: ${reason}.`,
+            failure: {
+                unreachable: (source: string) => `${source} could not be reached`,
+                status: (source: string, code: string) => `${source} answered HTTP ${code}`,
+                unreadable: (source: string) =>
+                    `Cfx.re changed the shape of ${source}, and this version of Observer cannot read it`,
+            },
             commitMismatch: (build: string) =>
                 `The docs page and the changelogs name different commits for build ${build}.`,
             docsPage: 'the docs page',
@@ -5376,6 +5382,8 @@ export const en = {
             catalogLoading: 'Reading the builds Cfx.re lists.',
             catalogFailed:
                 'The builds Cfx.re lists could not be read: import a folder instead, or try again later.',
+            catalogUnreadable:
+                'Cfx.re changed the pages Observer reads its builds from, and this version of Observer cannot read them: import a folder instead.',
             noRecommended: 'Cfx.re recommends no build for this system right now: import a folder instead.',
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
@@ -7379,7 +7387,9 @@ export const en = {
         no_job: 'No install or import is running.',
         job_committing: 'The build is being installed: it can no longer be cancelled.',
         catalog_unavailable:
-            'Cfx.re did not answer, and Observer has no list of builds from the last day. Try again later.',
+            'Cfx.re could not be reached or answered with an error, and Observer has no list of builds from the last day. Try again later.',
+        catalog_unreadable:
+            'Cfx.re changed the pages Observer reads its builds from, and this version of Observer cannot read them. Import a folder of yours meanwhile.',
         build_not_listed: 'Cfx.re does not list this build, even after a refresh.',
         not_downloadable: (params) =>
             stringParam(params, 'reason') === 'noArchive'

@@ -450,11 +450,31 @@ pub enum Availability {
 #[ts(export)]
 pub enum CatalogWarning {
     /// The source failed; its answer from `since` stands in for it.
-    Stale { source: CatalogSource, since: Timestamp },
+    Stale {
+        source: CatalogSource,
+        failure: SourceFailure,
+        since: Timestamp,
+    },
     /// The source failed and had no answer younger than a day.
-    Missing { source: CatalogSource },
+    Missing {
+        source: CatalogSource,
+        failure: SourceFailure,
+    },
     /// The docs page and the changelogs API name different commits for the build.
     CommitMismatch { build: u32 },
+}
+
+/// Why a source of the catalog gave nothing usable.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum SourceFailure {
+    /// No answer, or a cut one.
+    Unreachable,
+    /// An HTTP error.
+    Status { code: u16 },
+    /// An answer in a shape this Observer does not read: Cfx.re changed the source.
+    Unreadable,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
