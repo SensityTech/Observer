@@ -551,6 +551,36 @@ describe('ArtifactsPage', () => {
         expect(document.activeElement).toBe(checked);
     });
 
+    it('should name cfx-server and its edition, with neither filters nor support for its one build', async () => {
+        const { container, getByRole, getByText, queryByRole } = await page(
+            {
+                ...STATUS,
+                program: 'cfxServer',
+                installed: [],
+                selected: null,
+                running: null,
+                probation: null,
+            },
+            'fff',
+            {
+                ...CATALOG,
+                program: 'cfxServer',
+                builds: [entry(182, { latest: true, support: 'unknown', commit: null })],
+            },
+        );
+
+        expect(getByRole('heading', { level: 1 }).textContent).toContain('The cfx-server builds');
+        getByText(en.server.editions.fivemEnhanced);
+        getByText(en.artifacts.available.nothingToFilter);
+        expect(queryByRole('checkbox', { name: en.artifacts.available.supportedOnly })).toBeNull();
+        expect(queryByRole('columnheader', { name: en.artifacts.available.support })).toBeNull();
+        within(row(182)).getByText(en.artifacts.available.latest);
+        const edition = [...container.querySelectorAll('.status-cell')].find(
+            (cell) => cell.querySelector('dt')?.textContent === en.status.edition,
+        );
+        expect(edition?.querySelector('dd')?.textContent).toBe(en.status.enhanced);
+    });
+
     it('should add the probation to the build in the status bar', async () => {
         const { container } = await page();
 
