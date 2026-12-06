@@ -20,6 +20,7 @@ const UNDO: &str = "/api/tools/duplicate-archetypes/undo";
 const STAGE: &str = "/api/tools/duplicate-archetypes/stage";
 const WARNINGS: &str = "/api/servers/default/start/warnings";
 const SETTINGS: &str = "/api/tools/duplicate-archetypes/settings";
+const READINESS: &str = "/api/tools/enhanced-readiness";
 
 impl Server {
     /// A server folder whose `props` resource holds a marshmallow twice in one `.ytyp`, with the
@@ -310,4 +311,46 @@ async fn without_launch_settings_or_on_redm_the_tools_say_why_they_cannot_run() 
     assert_eq!(redm.status, StatusCode::CONFLICT);
     assert_eq!(redm.code(), "tool_not_available");
     assert_eq!(redm.json()["params"]["game"], "rdr3");
+}
+
+#[tokio::test]
+async fn the_enhanced_report_is_the_owner_s_and_reads_the_launch_settings_folder() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let manager = server.member(&owner, "grace", "ffff").await;
+
+    let unconfigured = server.call(Method::GET, READINESS, Some(&owner), None).await;
+    server
+        .props_folder(
+            "ensure props
+sv_requestParanoia 2
+",
+        )
+        .await;
+    let refused = server.call(Method::GET, READINESS, Some(&manager), None).await;
+    let report = server.call(Method::GET, READINESS, Some(&owner), None).await;
+
+    assert_eq!(unconfigured.status, StatusCode::CONFLICT);
+    assert_eq!(unconfigured.code(), "launch_not_configured");
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(refused.code(), "owner_only");
+    assert_eq!(report.status, StatusCode::OK, "{}", report.text);
+    let report = report.json();
+    assert_eq!(report["edition"], "fivemLegacy");
+    let rules: Vec<(&str, &str)> = report["findings"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|finding| {
+            (
+                finding["rule"].as_str().unwrap(),
+                finding["severity"].as_str().unwrap(),
+            )
+        })
+        .collect();
+    assert_eq!(rules, [("streamFolder", "convert"), ("commandNotFound", "check")]);
+    assert_eq!(
+        report["resources"],
+        json!([{ "name": "props", "path": "resources/props", "started": true }])
+    );
 }

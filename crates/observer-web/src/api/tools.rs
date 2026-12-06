@@ -5,6 +5,7 @@
 use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
+use observer_domain::readiness::ReadinessReport;
 use observer_domain::tools::{ToolFixRequest, ToolRun, ToolSettingsChange, ToolUndoRequest, ToolsView};
 
 use crate::AppState;
@@ -13,6 +14,12 @@ use crate::extract::JsonBody;
 
 pub(crate) async fn view(State(state): State<AppState>) -> Result<Json<ToolsView>, Failure> {
     Ok(Json(state.tools.view().await?))
+}
+
+/// What will not pass as is on FiveM for GTAV Enhanced, read afresh from the server folder: nothing
+/// is written or kept.
+pub(crate) async fn readiness(State(state): State<AppState>) -> Result<Json<ReadinessReport>, Failure> {
+    Ok(Json(state.tools.readiness().await?))
 }
 
 /// Keeps the plan whose digest the request names for the next start of FXServer, which writes it

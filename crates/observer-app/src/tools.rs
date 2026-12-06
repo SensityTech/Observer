@@ -26,6 +26,7 @@
 
 mod journal;
 mod lines;
+mod readiness;
 #[cfg(test)]
 mod tests;
 mod work;
@@ -117,6 +118,8 @@ struct Inner {
     writer: Arc<Mutex<()>>,
     /// Set as Observer stops: a run under way ends between two files.
     stopping: Arc<AtomicBool>,
+    /// Held while the Enhanced report reads the folder.
+    readiness: Mutex<()>,
 }
 
 /// A run that wrote, or could have: its record, and what became of each file it looked at.
@@ -199,6 +202,7 @@ impl Tools {
                 own_paths: setup.own_paths,
                 writer: Arc::default(),
                 stopping: Arc::default(),
+                readiness: Mutex::default(),
             }),
         }
     }

@@ -361,6 +361,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/changes/verify",   ReauthenticatedOwner, changes::verify),
         route(M::DELETE, "/servers/default/changes/contents", ReauthenticatedOwner, changes::purge),
         route(M::GET,    "/tools",                                   read_tools,   tools::view),
+        route(M::GET,    "/tools/enhanced-readiness",                read_tools,   tools::readiness),
         route(M::POST,   "/tools/duplicate-archetypes/scan",         read_tools,   tools::scan),
         route(M::POST,   "/tools/duplicate-archetypes/fix",          change_tools, tools::fix),
         route(M::POST,   "/tools/duplicate-archetypes/undo",         change_tools, tools::undo),
