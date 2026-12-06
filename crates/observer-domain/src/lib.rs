@@ -28,6 +28,7 @@ pub mod entities;
 pub mod error;
 pub mod features;
 pub mod files;
+pub mod findings;
 pub mod launch;
 pub mod live;
 pub mod logs;

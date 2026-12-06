@@ -89,6 +89,7 @@ pub(crate) fn routes() -> Vec<Route> {
     // A command that stops the server or runs what Observer cannot read also takes SERVER_CONTROL,
     // which the handler checks once it has read the line.
     let command = Permission(P::CONSOLE_WRITE);
+    let read_console = Permission(P::CONSOLE_VIEW);
     let logs = Permission(P::LOGS_DOWNLOAD);
     // Starting, stopping and restarting a resource, and having FXServer read its folders again:
     // one permission of their own, less than the console's, which runs any command.
@@ -266,6 +267,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/restart",    control,      servers::restart),
         route(M::POST,   "/servers/default/console",    command,      servers::command),
         route(M::GET,    "/servers/default/console/logs",        logs, servers::log_files),
+        route(M::GET,    "/servers/default/console/findings",    read_console, servers::console_findings),
         route(M::GET,    "/servers/default/console/logs/{name}", logs, servers::download_log),
         route(M::POST,   "/servers/default/resources/start",   resources, resources::start),
         route(M::POST,   "/servers/default/resources/stop",    resources, resources::stop),

@@ -1,0 +1,328 @@
+//! What the console of the latest start showed that points at a fault: every line FXServer prints
+//! goes through the rules of `observer_fxserver::findings`, and what they find is counted here,
+//! in memory, until the next start.
+
+use std::collections::HashMap;
+use std::sync::{Arc, Mutex, PoisonError};
+
+use jiff::Timestamp;
+use observer_domain::findings::{
+    ConsoleFinding, ConsoleFindings, ConsoleRule, FindingResource, FindingSeverity,
+};
+use observer_fxserver::console::{ConsoleHub, ConsoleLine, LineKind, plain};
+use observer_fxserver::findings::{self, Hit};
+use tokio::sync::broadcast::error::RecvError;
+use tokio_util::sync::CancellationToken;
+
+/// The findings kept apart; past it the rest are counted as cut.
+const MAX_FINDINGS: usize = 2000;
+
+type Key = (ConsoleRule, Option<String>, Option<String>);
+
+#[derive(Debug, Clone)]
+struct Entry {
+    detail: Option<String>,
+    count: u64,
+    first_ms: i64,
+    last_ms: i64,
+    line: String,
+}
+
+/// The findings of one start.
+#[derive(Debug, Default)]
+pub(crate) struct Findings {
+    generation: u32,
+    entries: HashMap<Key, Entry>,
+    truncated: bool,
+}
+
+impl Findings {
+    fn take(&mut self, line: &ConsoleLine) {
+        if !matches!(line.kind, LineKind::Stdout | LineKind::Stderr) {
+            return;
+        }
+        let text = plain(&line.text);
+        let Some(hit) = findings::read(&text) else {
+            return;
+        };
+        if line.generation != self.generation {
+            *self = Self {
+                generation: line.generation,
+                ..Self::default()
+            };
+        }
+        self.add(hit, line.ts_ms, &text);
+    }
+
+    fn add(&mut self, hit: Hit, at_ms: i64, text: &str) {
+        let Hit {
+            rule,
+            resource,
+            subject,
+            detail,
+        } = hit;
+        let key = (rule, resource, subject);
+        if let Some(entry) = self.entries.get_mut(&key) {
+            entry.count += 1;
+            entry.last_ms = at_ms;
+            entry.detail = detail;
+            entry.line = findings::example(text);
+            return;
+        }
+        if self.entries.len() >= MAX_FINDINGS {
+            self.truncated = true;
+            return;
+        }
+        self.entries.insert(
+            key,
+            Entry {
+                detail,
+                count: 1,
+                first_ms: at_ms,
+                last_ms: at_ms,
+                line: findings::example(text),
+            },
+        );
+    }
+
+    pub(crate) fn snapshot(&self) -> ConsoleFindings {
+        let at = |ms: i64| Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
+        let mut findings: Vec<ConsoleFinding> = self
+            .entries
+            .iter()
+            .map(|((rule, resource, subject), entry)| ConsoleFinding {
+                rule: *rule,
+                severity: rule.severity(),
+                resource: resource.clone(),
+                subject: subject.clone(),
+                detail: entry.detail.clone(),
+                count: entry.count,
+                first_at: at(entry.first_ms),
+                last_at: at(entry.last_ms),
+                line: entry.line.clone(),
+            })
+            .collect();
+        findings.sort_by(|a, b| {
+            (
+                a.severity,
+                std::cmp::Reverse(a.count),
+                a.rule,
+                &a.resource,
+                &a.subject,
+            )
+                .cmp(&(
+                    b.severity,
+                    std::cmp::Reverse(b.count),
+                    b.rule,
+                    &b.resource,
+                    &b.subject,
+                ))
+        });
+        let mut resources: HashMap<&str, FindingResource> = HashMap::new();
+        for finding in &findings {
+            let Some(resource) = finding.resource.as_deref() else {
+                continue;
+            };
+            let row = resources.entry(resource).or_insert_with(|| FindingResource {
+                resource: resource.to_owned(),
+                errors: 0,
+                warnings: 0,
+                notices: 0,
+            });
+            match finding.severity {
+                FindingSeverity::Error => row.errors += 1,
+                FindingSeverity::Warning => row.warnings += 1,
+                FindingSeverity::Notice => row.notices += 1,
+            }
+        }
+        let mut resources: Vec<FindingResource> = resources.into_values().collect();
+        resources.sort_by(|a, b| {
+            (
+                std::cmp::Reverse(a.errors),
+                std::cmp::Reverse(a.warnings),
+                &a.resource,
+            )
+                .cmp(&(
+                    std::cmp::Reverse(b.errors),
+                    std::cmp::Reverse(b.warnings),
+                    &b.resource,
+                ))
+        });
+        ConsoleFindings {
+            generation: self.generation,
+            findings,
+            resources,
+            truncated: self.truncated,
+        }
+    }
+}
+
+/// Reads every console line until `stop`.
+pub(crate) async fn follow(
+    console: Arc<ConsoleHub>,
+    findings: Arc<Mutex<Findings>>,
+    stop: CancellationToken,
+) {
+    let mut lines = console.follow();
+    loop {
+        let line = tokio::select! {
+            () = stop.cancelled() => return,
+            line = lines.recv() => line,
+        };
+        match line {
+            Ok(line) => findings
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .take(&line),
+            Err(RecvError::Lagged(_)) => {
+                findings.lock().unwrap_or_else(PoisonError::into_inner).truncated = true;
+            }
+            Err(RecvError::Closed) => return,
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use observer_fxserver::console::LineFlags;
+
+    use super::*;
+
+    fn line(generation: u32, ts_ms: i64, kind: LineKind, text: &str) -> ConsoleLine {
+        ConsoleLine {
+            seq: 1,
+            ts_ms,
+            generation,
+            kind,
+            actor: None,
+            text: text.to_owned(),
+            flags: LineFlags::default(),
+        }
+    }
+
+    const T: i64 = 1_765_000_000_000;
+
+    #[test]
+    fn the_lines_of_a_start_are_counted_by_rule_resource_and_subject_errors_first() {
+        let mut findings = Findings::default();
+        for (at, text) in [
+            (
+                T,
+                "[      script:garage] SCRIPT ERROR: @garage/server/main.lua:88: attempt to index a nil value",
+            ),
+            (
+                T + 1000,
+                "[      script:garage] SCRIPT ERROR: @garage/server/main.lua:88: attempt to index a nil value",
+            ),
+            (
+                T + 2000,
+                "[      script:garage] SCRIPT ERROR: @garage/server/main.lua:12: bad argument",
+            ),
+            (T + 3000, "[ citizen-server-impl] Couldn't start resource bank."),
+            (
+                T + 4000,
+                "[   error] [                ] Command kick is already registered.",
+            ),
+            (
+                T + 5000,
+                "[ warning] [                ] SetPlayerCullingRadius is deprecated and has no effect.",
+            ),
+            (T + 6000, "[           resources] Started resource chat"),
+        ] {
+            findings.take(&line(3, at, LineKind::Stdout, text));
+        }
+        findings.take(&line(
+            3,
+            T + 7000,
+            LineKind::Command,
+            "Couldn't start resource typed",
+        ));
+
+        let snapshot = findings.snapshot();
+
+        assert_eq!(snapshot.generation, 3);
+        let rows: Vec<(ConsoleRule, Option<&str>, Option<&str>, u64)> = snapshot
+            .findings
+            .iter()
+            .map(|finding| {
+                (
+                    finding.rule,
+                    finding.resource.as_deref(),
+                    finding.subject.as_deref(),
+                    finding.count,
+                )
+            })
+            .collect();
+        assert_eq!(
+            rows,
+            [
+                (
+                    ConsoleRule::ScriptError,
+                    Some("garage"),
+                    Some("server/main.lua:88"),
+                    2
+                ),
+                (
+                    ConsoleRule::ScriptError,
+                    Some("garage"),
+                    Some("server/main.lua:12"),
+                    1
+                ),
+                (ConsoleRule::ResourceStartFailed, Some("bank"), None, 1),
+                (ConsoleRule::CommandTaken, None, Some("kick"), 1),
+                (
+                    ConsoleRule::DeprecatedNative,
+                    None,
+                    Some("SetPlayerCullingRadius"),
+                    1
+                ),
+            ]
+        );
+        let first = &snapshot.findings[0];
+        assert_eq!(
+            (first.first_at.as_millisecond(), first.last_at.as_millisecond()),
+            (T, T + 1000)
+        );
+        assert!(first.line.contains("main.lua:88"));
+        let resources: Vec<(&str, u32, u32)> = snapshot
+            .resources
+            .iter()
+            .map(|row| (row.resource.as_str(), row.errors, row.warnings))
+            .collect();
+        assert_eq!(resources, [("garage", 2, 0), ("bank", 1, 0)]);
+    }
+
+    #[test]
+    fn a_new_start_forgets_the_findings_of_the_one_before_and_a_full_list_says_so() {
+        let mut findings = Findings::default();
+        findings.take(&line(
+            1,
+            T,
+            LineKind::Stdout,
+            "[ citizen-server-impl] Couldn't start resource bank.",
+        ));
+        findings.take(&line(
+            2,
+            T,
+            LineKind::Stdout,
+            "[ citizen-server-impl] Couldn't start resource shop.",
+        ));
+
+        let snapshot = findings.snapshot();
+        assert_eq!(snapshot.generation, 2);
+        assert_eq!(snapshot.findings.len(), 1);
+        assert_eq!(snapshot.findings[0].resource.as_deref(), Some("shop"));
+
+        for index in 0..=MAX_FINDINGS {
+            findings.take(&line(
+                2,
+                T,
+                LineKind::Stdout,
+                &format!("[   error] [                ] Command c{index} is already registered."),
+            ));
+        }
+        let full = findings.snapshot();
+        assert_eq!(full.findings.len(), MAX_FINDINGS);
+        assert!(full.truncated);
+    }
+}
