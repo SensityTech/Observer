@@ -97,6 +97,7 @@ export function DebugFrame({
             )}
             {off === null && status?.state === 'waiting' && <Waiting running={status.running} />}
             {off === null && status?.state === 'refused' && <Refused reason={status.refused} />}
+            {off === null && status?.state === 'notInEdition' && <NotInEdition />}
             {counting && paused && <Notice>{words.paused}</Notice>}
             {counting && query.data?.truncated === true && <Notice tone="warning">{words.truncated}</Notice>}
             {counting && children}
@@ -237,6 +238,19 @@ function Refused({ reason }: { reason: string | null }) {
                     {words.said(reason)}
                 </p>
             )}
+            <TurnOff />
+        </section>
+    );
+}
+
+/** Debug is on, and the server runs FiveM Enhanced, whose builds have nothing to hook yet. */
+function NotInEdition() {
+    const { t } = useI18n();
+    const words = t.debug.notInEdition;
+    return (
+        <section className="card flex max-w-2xl flex-col gap-3 p-5 max-md:p-4">
+            <State led="led-off">{words.title}</State>
+            <p className="text-small text-pretty text-ink-2">{words.about}</p>
             <TurnOff />
         </section>
     );

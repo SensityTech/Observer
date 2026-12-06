@@ -2117,7 +2117,8 @@ Citizen.SetEventRoutine(function() end)
         lab.supervisor.hooked(),
         Some(Hooked {
             generation: lab.generation(),
-            refused: None
+            refused: None,
+            not_in_edition: false,
         })
     );
     // What the bridge itself counts is Observer's, not the server's: it is left out.
@@ -2197,6 +2198,47 @@ async fn a_build_whose_scheduler_cannot_be_hooked_starts_all_the_same() {
     let reason = hooked.refused.unwrap();
     assert!(reason.contains("scheduler.lua"), "{reason}");
     lab.console_until("Debug counts nothing in this start").await;
+    lab.shut_down(false).await;
+}
+
+/// FiveM Enhanced builds have no Lua scheduler: a start that was to count leaves the build alone,
+/// starts all the same, and says why nothing counts.
+#[tokio::test]
+async fn a_start_of_fivem_enhanced_counts_nothing_and_leaves_the_build_alone() {
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.counting = Some(Counting::new(|| true));
+        if let Some(launch) = settings.launch.as_mut() {
+            launch.settings.edition = Edition::FivemEnhanced;
+            launch.settings.onesync = OneSync::On;
+        }
+    })
+    .await;
+    let scheduler = hook::scheduler(&Layout::new(&lab.launch.build, Flavour::HOST));
+    fs::create_dir_all(scheduler.parent().unwrap()).unwrap();
+    fs::write(
+        &scheduler,
+        "Citizen.SetEventRoutine(function() end)
+",
+    )
+    .unwrap();
+
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
+
+    let hooked = lab.supervisor.hooked().unwrap();
+    assert_eq!(
+        (hooked.generation, hooked.not_in_edition),
+        (lab.generation(), true)
+    );
+    assert_eq!(hooked.refused, None);
+    assert_eq!(
+        fs::read_to_string(&scheduler).unwrap(),
+        "Citizen.SetEventRoutine(function() end)
+",
+        "no line goes in"
+    );
+    lab.console_until("FiveM Enhanced builds have no Lua scheduler")
+        .await;
     lab.shut_down(false).await;
 }
 

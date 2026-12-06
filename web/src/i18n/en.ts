@@ -730,6 +730,10 @@ export const en = {
             stopped: 'FXServer is not running. Its resources count from its next start.',
             turnOff: 'Turn off',
         },
+        notInEdition: {
+            title: 'Not on FiveM Enhanced yet',
+            about: 'FiveM Enhanced builds have no Lua scheduler for Observer to hook, so the resources of this server count nothing: no events, state bags, HTTP requests or thread times. The server starts as usual, and Observer leaves its build alone.',
+        },
         refused: {
             title: 'On, but the build refused it',
             about: "Observer left the build's scheduler as it was at this start, so nothing is counted. FXServer started all the same.",

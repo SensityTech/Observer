@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 
 use observer_domain::diagnostics::ProcessKind;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{DEFAULT_STOP_HOLD_SECONDS, LaunchSettings};
 use observer_domain::server::SpawnFailure;
 use observer_domain::server_data::CfgFinding;
@@ -139,6 +140,8 @@ pub struct Hooked {
     pub generation: u32,
     /// Why the build's scheduler was left as it was, and that start counts nothing.
     pub refused: Option<String>,
+    /// The start's edition has nothing the hook can go in: nothing was tried.
+    pub not_in_edition: bool,
 }
 
 type LatestHook = Arc<Mutex<Option<Hooked>>>;
@@ -150,6 +153,9 @@ enum Hook {
     In,
     /// The start was to count, and the scheduler was left as it was.
     Refused(String),
+    /// The start was to count, on an edition whose builds have no Lua scheduler: measured on a
+    /// cfx-server build of FiveM Enhanced, which has no `citizen/` folder.
+    NotInEdition,
 }
 
 /// What one resource counted, with the start it is of.
@@ -2688,7 +2694,9 @@ impl Actor {
         taken: bool,
     ) -> Result<(Run, SocketAddr, Vec<CfgFinding>, LaunchSettings), SpawnError> {
         let layout = prepared.layout.clone();
-        let hook = self.install(&layout, &prepared.bridge).await?;
+        let hook = self
+            .install(&layout, &prepared.bridge, prepared.settings.edition)
+            .await?;
         let credentials = Credentials::generate().map_err(|error| {
             let message = format!("cannot generate the launch credentials: {error}");
             SpawnError::new(SpawnFailure::Spawn, message)
@@ -2818,16 +2826,25 @@ impl Actor {
         };
         let hooked = match hook {
             Hook::Out => None,
-            Hook::In => Some(None),
+            Hook::In => Some((None, false)),
             Hook::Refused(reason) => {
                 warn!(%reason, "this start counts nothing: the build's scheduler was left as it was");
                 let note = format!("Debug counts nothing in this start: {reason}");
                 self.note_as(SUPERVISOR, generation, &note);
-                Some(Some(reason))
+                Some((Some(reason), false))
+            }
+            Hook::NotInEdition => {
+                let note = "Debug counts nothing in this start: FiveM Enhanced builds have no Lua scheduler to hook yet";
+                self.note_as(SUPERVISOR, generation, note);
+                Some((None, true))
             }
         };
         *self.latest_hook.lock().unwrap_or_else(PoisonError::into_inner) =
-            hooked.map(|refused| Hooked { generation, refused });
+            hooked.map(|(refused, not_in_edition)| Hooked {
+                generation,
+                refused,
+                not_in_edition,
+            });
         generation
     }
 
@@ -2836,8 +2853,11 @@ impl Actor {
     /// dumps of a run Observer did not see end, such as before Observer itself crashed. Answers,
     /// for a start that counts, why the scheduler was left as it was: the server starts all the
     /// same.
-    async fn install(&mut self, layout: &Layout, bridge: &str) -> Result<Hook, SpawnError> {
-        let counting = self.settings.counting.as_ref().is_some_and(Counting::asked);
+    async fn install(&mut self, layout: &Layout, bridge: &str, edition: Edition) -> Result<Hook, SpawnError> {
+        let asked = self.settings.counting.as_ref().is_some_and(Counting::asked);
+        // The lines are taken out all the same, from a build that somehow has them.
+        let hookable = edition != Edition::FivemEnhanced;
+        let counting = asked && hookable;
         let installing = layout.clone();
         let bridge = bridge.to_owned();
         let dumps = (
@@ -2858,6 +2878,7 @@ impl Actor {
         })?;
         self.report_dumps(moved);
         Ok(match refused {
+            _ if asked && !hookable => Hook::NotInEdition,
             _ if !counting => Hook::Out,
             None => Hook::In,
             Some(refusal) => Hook::Refused(refusal.to_string()),
