@@ -26,6 +26,7 @@ pub mod preview;
 pub mod reopen;
 pub mod roundtrip;
 pub mod rules;
+pub mod search;
 pub mod store;
 pub mod textures;
 pub mod vestfile;

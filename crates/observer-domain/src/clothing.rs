@@ -1829,6 +1829,35 @@ pub struct TexturesOptimised {
     pub view: ClothingProjectView,
 }
 
+/// A garment found by a search over every project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct SearchHit {
+    pub project_id: String,
+    pub resource: String,
+    pub item_id: String,
+    pub label: String,
+    pub gender: Gender,
+    pub slot: Slot,
+    /// Its number in its slot; none when it waits outside every pack.
+    pub position: Option<u16>,
+    pub pack: Option<String>,
+    /// The digest of its first texture, for its thumbnail.
+    pub thumbnail: Option<String>,
+}
+
+/// `GET /servers/default/clothing/search`: the garments every word of the query matches, in
+/// project and slot order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct SearchResults {
+    pub hits: Vec<SearchHit>,
+    /// More garments matched than the page holds.
+    pub truncated: bool,
+}
+
 /// The clothing feature's settings, each part of it switched on or off here.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

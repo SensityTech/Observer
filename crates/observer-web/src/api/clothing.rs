@@ -455,3 +455,20 @@ pub(crate) async fn prune(
 ) -> Result<Json<observer_domain::clothing::PruneReport>, Failure> {
     Ok(Json(state.clothing()?.prune(Some(&caller)).await?))
 }
+
+#[derive(Deserialize)]
+pub(crate) struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// The garments of every project a query matches; `limit` from 1 to 500, 100 when not given.
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    QueryParams(query): QueryParams<SearchQuery>,
+) -> Result<Json<observer_domain::clothing::SearchResults>, Failure> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    Ok(Json(state.clothing()?.search(&query.q, limit).await?))
+}

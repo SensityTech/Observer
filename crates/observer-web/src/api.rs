@@ -337,6 +337,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/clothing",                                  change_clothing, clothing::create),
         route(M::GET,    "/servers/default/clothing/catalog",                          read_clothing,   clothing::catalog),
         route(M::GET,    "/servers/default/clothing/settings",                         read_clothing,   clothing::settings),
+        route(M::GET,    "/servers/default/clothing/search",                           read_clothing,   clothing::search),
         route(M::PUT,    "/servers/default/clothing/settings",                         change_clothing, clothing::change_settings),
         route(M::POST,   "/servers/default/clothing/prune",                            change_clothing, clothing::prune),
         route(M::GET,    "/servers/default/clothing/candidates",                       change_clothing, clothing::candidates),

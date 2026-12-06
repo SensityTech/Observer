@@ -783,6 +783,33 @@ impl Clothing {
         }
     }
 
+    /// The garments of every project that every word of `query` matches, up to `limit`.
+    pub async fn search(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<observer_domain::clothing::SearchResults, Error> {
+        let words = observer_clothing::search::words(query);
+        self.blocking(move |store| {
+            let mut ids = store.project_ids().map_err(store_error)?;
+            ids.sort();
+            let mut hits = Vec::new();
+            for id in ids {
+                let Ok((_, project)) = store.head(&id) else {
+                    continue;
+                };
+                hits.extend(observer_clothing::search::hits(&project, &words));
+                if hits.len() > limit {
+                    break;
+                }
+            }
+            let truncated = hits.len() > limit;
+            hits.truncate(limit);
+            Ok(observer_domain::clothing::SearchResults { hits, truncated })
+        })
+        .await
+    }
+
     pub async fn settings(&self) -> Result<observer_domain::clothing::ClothingSettings, Error> {
         self.blocking(|store| Ok(store.settings())).await
     }

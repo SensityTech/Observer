@@ -883,3 +883,16 @@ async fn the_settings_keep_the_latest_versions_and_refuse_what_is_out_of_bounds(
         "six"
     );
 }
+
+#[tokio::test]
+async fn a_search_finds_a_garment_in_any_project() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let found = lab.clothing.search("JBIB clothes", 10).await.unwrap();
+    assert_eq!(found.hits.len(), 1);
+    assert_eq!(found.hits[0].project_id, id);
+    assert_eq!(found.hits[0].position, Some(0));
+    assert!(found.hits[0].thumbnail.is_some());
+    assert!(!found.truncated);
+    assert_eq!(lab.clothing.search("nothing like it", 10).await.unwrap().hits.len(), 0);
+}
