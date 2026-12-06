@@ -1018,8 +1018,10 @@ async fn a_start_is_followed_through_the_commands_of_its_cfg() {
         (2, 0, Some(3), Some(4)),
         "the bridge and maps, of the three the cfg starts"
     );
+    // Timed as Observer reads the lines: under load, a "Starting" line read a few milliseconds late
+    // shortens what is measured of the 1800 the fake waits.
     assert!(
-        progress.slowest.iter().all(|slow| slow.ms >= 1800),
+        progress.slowest.iter().all(|slow| slow.ms >= 1700),
         "{:?}",
         progress.slowest
     );
