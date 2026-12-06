@@ -560,3 +560,65 @@ async fn a_garment_takes_new_textures_after_its_own_and_one_in_place_of_another(
         .unwrap();
     assert_eq!(bytes, b"new texture");
 }
+
+#[tokio::test]
+async fn a_compaction_previewed_then_made_drops_the_dummies_after_the_last_garment() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let pack_id = head.project.packs[0].id.clone();
+    let padded = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::AddDummies {
+                    pack_id,
+                    gender: observer_domain::clothing::Gender::Male,
+                    slot: observer_domain::clothing::Slot::Jbib,
+                    count: 3,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(padded.project.items.len(), 4);
+
+    let options = observer_domain::clothing::CompactionOptions::default();
+    let plan = lab
+        .clothing
+        .plan_packs(
+            &id,
+            observer_domain::clothing::PacksPlanRequest::Compact { options },
+        )
+        .await
+        .unwrap();
+    let observer_domain::clothing::PacksPlan::Compact { summary } = plan else {
+        panic!("a compaction's plan");
+    };
+    assert_eq!(
+        (
+            summary.removed_dummies,
+            summary.reclaimed_entries,
+            summary.shifted
+        ),
+        (3, 3, 0)
+    );
+
+    let compacted = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: padded.revision,
+                edits: vec![Edit::CompactPacks { options }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(compacted.project.items.len(), 1);
+}

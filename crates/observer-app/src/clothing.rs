@@ -1144,6 +1144,29 @@ impl Clothing {
     }
 
     /// A format rendered against the head, without saving it.
+    /// What a compaction or a rebalancing of the props would do to the project as it stands.
+    pub async fn plan_packs(
+        &self,
+        id: &str,
+        request: observer_domain::clothing::PacksPlanRequest,
+    ) -> Result<observer_domain::clothing::PacksPlan, Error> {
+        use observer_clothing::compaction;
+        use observer_domain::clothing::{PacksPlan, PacksPlanRequest};
+        let (_, project) = self.head(id).await?;
+        self.blocking(move |_| {
+            let cap = places::slot_cap(project.options.extended_slots);
+            Ok(match request {
+                PacksPlanRequest::Compact { options } => PacksPlan::Compact {
+                    summary: compaction::compact(&project.items, &project.packs, options, cap).1,
+                },
+                PacksPlanRequest::RebalanceProps => PacksPlan::RebalanceProps {
+                    summary: compaction::rebalance_props(&project.items, &project.packs, cap).1,
+                },
+            })
+        })
+        .await
+    }
+
     pub async fn preview_format(
         &self,
         id: &str,

@@ -312,3 +312,20 @@ pub fn packs_able_to_host<'a>(items: &[Item], packs: &'a [Pack], moved: &[&Item]
         })
         .collect()
 }
+
+/// Two items numbered together: same pack, gender and slot, neither set aside.
+pub fn same_group(a: &Item, b: &Item) -> bool {
+    a.pack_id == b.pack_id
+        && a.gender == b.gender
+        && a.slot == b.slot
+        && a.set_aside.is_none()
+        && b.set_aside.is_none()
+}
+
+/// After the last item of its slot, so that every place before keeps its number.
+pub fn insert_after_group(items: &mut Vec<Item>, item: Item) {
+    match items.iter().rposition(|existing| same_group(existing, &item)) {
+        Some(last) => items.insert(last + 1, item),
+        None => items.push(item),
+    }
+}

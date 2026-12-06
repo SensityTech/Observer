@@ -372,3 +372,12 @@ pub(crate) async fn asset_file(
     )
         .into_response())
 }
+
+/// What a compaction or a rebalancing of the props would do, without doing it.
+pub(crate) async fn plan_packs(
+    State(state): State<AppState>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::PacksPlanRequest>,
+) -> Result<Json<observer_domain::clothing::PacksPlan>, Failure> {
+    Ok(Json(state.clothing()?.plan_packs(&id, request).await?))
+}

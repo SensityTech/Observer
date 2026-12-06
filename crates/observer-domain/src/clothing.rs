@@ -1030,9 +1030,113 @@ pub enum Edit {
     SetFormat { format: OutputFormat },
     #[serde(rename_all = "camelCase")]
     RemoveFormat { name: String },
+    /// Vestium's compaction of the packs: the places of garments move.
+    #[serde(rename_all = "camelCase")]
+    CompactPacks { options: CompactionOptions },
+    /// The highest props of each YMT past 255 sent to packs with room.
+    RebalanceProps,
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },
+}
+
+/// What a compaction of the packs does, Vestium's « Réorganiser et compacter les packs ». It moves
+/// places on purpose: whatever keys on a garment's number must be made again after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+#[expect(clippy::struct_excessive_bools, reason = "one switch per option of Vestium's dialog")]
+pub struct CompactionOptions {
+    /// The dummies between garments.
+    pub remove_dummies: bool,
+    /// The dummies after a slot's last garment, which make its YMT longer than it needs.
+    pub remove_trailing_dummies: bool,
+    /// Every garment dealt back into the addon packs, each filled before the next.
+    pub consolidate_packs: bool,
+    /// The garments set aside placed where room is left.
+    pub place_set_aside: bool,
+    /// The dummies of replacement packs swept too, whose places mirror Rockstar's collection.
+    /// Garments never move into or out of one.
+    pub include_replace_packs: bool,
+}
+
+impl Default for CompactionOptions {
+    fn default() -> Self {
+        Self {
+            remove_dummies: true,
+            remove_trailing_dummies: true,
+            consolidate_packs: true,
+            place_set_aside: true,
+            include_replace_packs: false,
+        }
+    }
+}
+
+/// What a compaction would do, or did.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct CompactionSummary {
+    pub removed_dummies: u32,
+    /// Garments that change pack.
+    pub moved_garments: u32,
+    pub placed_set_aside: u32,
+    pub still_set_aside: u32,
+    /// Garments whose pack or number changes: what must be made again.
+    pub shifted: u32,
+    /// YMT entries the build stops writing.
+    pub reclaimed_entries: u32,
+    /// Dummies removed under a place Rockstar keeps, which the build writes back anyway.
+    pub padded_back_entries: u32,
+    /// Packs left without an item.
+    pub emptied_packs: Vec<String>,
+    /// Packs kept as they are because they hold places Rockstar keeps.
+    pub skipped_locked_packs: Vec<String>,
+    /// The packs were too full to deal again without passing a limit; only the dummies and the
+    /// garments set aside were handled.
+    pub consolidation_skipped: bool,
+}
+
+/// Props a pack's YMT of one gender has past 255 that no other pack can take.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PropsLeft {
+    pub pack_id: String,
+    pub gender: Gender,
+    pub count: u32,
+}
+
+/// What a rebalancing of the props would do: the highest props of each YMT past 255 sent to packs
+/// with room.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct RebalanceSummary {
+    pub moved: u32,
+    pub left: Vec<PropsLeft>,
+}
+
+/// A change of the packs to preview before it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum PacksPlanRequest {
+    #[serde(rename_all = "camelCase")]
+    Compact {
+        options: CompactionOptions,
+    },
+    RebalanceProps,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum PacksPlan {
+    #[serde(rename_all = "camelCase")]
+    Compact { summary: CompactionSummary },
+    #[serde(rename_all = "camelCase")]
+    RebalanceProps { summary: RebalanceSummary },
 }
 
 /// Why an edit was refused; the project is left as it was.
