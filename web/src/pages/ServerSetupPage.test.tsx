@@ -181,7 +181,7 @@ const LAB: Discovery['servers'][number] = {
 };
 const ENHANCED: Discovery['servers'][number] = {
     ...LAB,
-    path: 'C:\Users\Ada\FXServer-Enhanced',
+    path: 'C:\\Users\\Ada\\FXServer-Enhanced',
     edition: 'fivemEnhanced',
     clue: 'cfxServer',
     build: 'cfxServer',
