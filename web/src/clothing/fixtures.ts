@@ -96,10 +96,28 @@ export const VIEW: ClothingProjectView = {
     revision: 7,
     positions: [0, 1, 2, 3, 0, null],
     facts: {
-        'model-feet_000': { kind: 'model', size: 112_935, drawables: 1, enhanced: false },
-        'model-feet_001': { kind: 'model', size: 408_000, drawables: 1, enhanced: false },
-        'model-lowr_000': { kind: 'model', size: 149_500, drawables: 1, enhanced: false },
-        'model-lowr_005': { kind: 'model', size: 233_000, drawables: 1, enhanced: false },
+        'model-feet_000': {
+            kind: 'model',
+            size: 112_935,
+            drawables: 1,
+            enhanced: false,
+            details: [
+                {
+                    lods: [1824, 912, null, null],
+                    skinned: true,
+                    shaders: ['ped'],
+                    anySampler: true,
+                    diffuseSampler: true,
+                    normalSampler: false,
+                    specSampler: false,
+                    embedded: [],
+                    used: ['feet_diff_000_e_uni'],
+                },
+            ],
+        },
+        'model-feet_001': { kind: 'model', size: 408_000, drawables: 1, enhanced: false, details: null },
+        'model-lowr_000': { kind: 'model', size: 149_500, drawables: 1, enhanced: false, details: null },
+        'model-lowr_005': { kind: 'model', size: 233_000, drawables: 1, enhanced: false, details: null },
         'texture-feet_000': {
             kind: 'textures',
             size: 21_198,
