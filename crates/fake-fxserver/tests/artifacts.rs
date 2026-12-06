@@ -500,6 +500,15 @@ async fn the_setup_moves_a_server_to_another_program_only_once_it_is_stopped() {
         .await
         .unwrap()
         .unwrap();
+    // The setup reads the folder again: a server folder holds a resource.
+    let chat = Path::new(&stored.settings.data_path).join("resources/chat");
+    fs::create_dir_all(&chat).unwrap();
+    fs::write(
+        chat.join("fxmanifest.lua"),
+        "fx_version 'cerulean'
+",
+    )
+    .unwrap();
     let to = |edition: Edition, version: i64| LaunchChange {
         settings: LaunchSettings {
             edition,
