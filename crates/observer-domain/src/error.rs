@@ -349,6 +349,8 @@ pub enum ErrorCode {
     ClothingNothingToRollBack,
     /// Clothing settings out of their bounds.
     InvalidClothingSettings,
+    /// Nothing to download: the project has no build, or the settings turned exports off.
+    ClothingNotExportable,
 }
 
 /// The body of every error response.

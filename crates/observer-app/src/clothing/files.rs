@@ -323,3 +323,63 @@ pub fn make_thumbnails(store: &Store, project: &Project) {
         }
     }
 }
+
+/// A build's folder as a zip under `exports/`, its files under the resource's name: the models and
+/// textures stored as they are, the text deflated. The project's older exports go.
+pub fn export_zip(
+    store: &Store,
+    id: &str,
+    resource: &str,
+    folder: &Path,
+    version: u32,
+) -> Result<PathBuf, Error> {
+    use std::io::Write as _;
+    use zip::write::SimpleFileOptions;
+    let exports = store.root().join("exports");
+    std::fs::create_dir_all(&exports)?;
+    let prefix = format!("{id}-");
+    for entry in std::fs::read_dir(&exports)?.flatten() {
+        if entry.file_name().to_string_lossy().starts_with(&prefix) {
+            let _ = std::fs::remove_file(entry.path());
+        }
+    }
+    let target = exports.join(format!("{id}-{version:06}.zip"));
+    let partial = target.with_extension("partial");
+    let mut writer = zip::ZipWriter::new(std::fs::File::create(&partial)?);
+    let mut files = Vec::new();
+    walk(folder, folder, &mut files)?;
+    files.sort();
+    for relative in files {
+        let packed = [".ydd", ".ytd", ".yld", ".ymt", ".rpf"]
+            .iter()
+            .any(|extension| relative.to_ascii_lowercase().ends_with(extension));
+        let options = SimpleFileOptions::default()
+            .compression_method(if packed {
+                zip::CompressionMethod::Stored
+            } else {
+                zip::CompressionMethod::Deflated
+            })
+            .large_file(true);
+        writer
+            .start_file(format!("{resource}/{relative}"), options)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        writer.write_all(&std::fs::read(folder.join(&relative))?)?;
+    }
+    writer
+        .finish()
+        .map_err(|error| std::io::Error::other(error.to_string()))?;
+    std::fs::rename(&partial, &target)?;
+    Ok(target)
+}
+
+fn walk(root: &Path, folder: &Path, found: &mut Vec<String>) -> Result<(), Error> {
+    for entry in std::fs::read_dir(folder)?.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            walk(root, &path, found)?;
+        } else if let Ok(relative) = path.strip_prefix(root) {
+            found.push(relative.to_string_lossy().replace('\\', "/"));
+        }
+    }
+    Ok(())
+}

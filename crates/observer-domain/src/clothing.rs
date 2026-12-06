@@ -1859,7 +1859,7 @@ pub struct SearchResults {
 }
 
 /// The clothing feature's settings, each part of it switched on or off here.
-#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "clothing/")]
 pub struct ClothingSettings {
@@ -1871,6 +1871,23 @@ pub struct ClothingSettings {
     /// to 3 650.
     #[serde(default)]
     pub keep_trash_days: Option<u16>,
+    /// Whether a project's built resource can be downloaded as a zip.
+    #[serde(default = "on")]
+    pub exports: bool,
+}
+
+const fn on() -> bool {
+    true
+}
+
+impl Default for ClothingSettings {
+    fn default() -> Self {
+        Self {
+            keep_versions: None,
+            keep_trash_days: None,
+            exports: true,
+        }
+    }
 }
 
 impl ClothingSettings {

@@ -810,6 +810,46 @@ impl Clothing {
         .await
     }
 
+    /// The project's latest build as a zip, its file name and its length, unless the settings
+    /// turned exports off.
+    pub async fn export_zip(
+        &self,
+        caller: &Caller,
+        id: &str,
+    ) -> Result<(String, tokio::fs::File, u64), Error> {
+        let (record, project) = self.head(id).await?;
+        let built = match self.builds().get(id) {
+            Some(Build::Built { version, .. }) => Some(*version),
+            _ => record.deployed,
+        };
+        let Some(version) = built else {
+            return Err(ErrorCode::ClothingNotExportable.into());
+        };
+        let project_id = id.to_owned();
+        let resource = project.resource.clone();
+        let path = self
+            .blocking(move |store| {
+                if !store.settings().exports {
+                    return Err(ErrorCode::ClothingNotExportable.into());
+                }
+                let folder = files::build_folder(store, &project_id, version)?;
+                if !folder.is_dir() {
+                    return Err(ErrorCode::ClothingNotExportable.into());
+                }
+                files::export_zip(store, &project_id, &resource, &folder, version)
+            })
+            .await?;
+        let file = tokio::fs::File::open(&path).await?;
+        let length = file.metadata().await?.len();
+        self.audit(
+            Record::by(caller, AuditAction::ClothingExported)
+                .target(project.resource.clone())
+                .details(json!({ "project": id, "version": version, "bytes": length })),
+        )
+        .await?;
+        Ok((format!("{}-v{version}.zip", project.resource), file, length))
+    }
+
     pub async fn settings(&self) -> Result<observer_domain::clothing::ClothingSettings, Error> {
         self.blocking(|store| Ok(store.settings())).await
     }

@@ -365,10 +365,12 @@ pub enum AuditAction {
     ClothingSettingsChanged,
     /// The clothing store was swept; `details` hold what went.
     ClothingPruned,
+    /// A project's built resource was downloaded as a zip. The target is the resource.
+    ClothingExported,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 162] = [
+    pub const ALL: [Self; 163] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -531,6 +533,7 @@ impl AuditAction {
         Self::ClothingRolledBack,
         Self::ClothingSettingsChanged,
         Self::ClothingPruned,
+        Self::ClothingExported,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -698,6 +701,7 @@ impl AuditAction {
             Self::ClothingRolledBack => "clothing_rolled_back",
             Self::ClothingSettingsChanged => "clothing_settings_changed",
             Self::ClothingPruned => "clothing_pruned",
+            Self::ClothingExported => "clothing_exported",
         }
     }
 

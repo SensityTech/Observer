@@ -894,5 +894,58 @@ async fn a_search_finds_a_garment_in_any_project() {
     assert_eq!(found.hits[0].position, Some(0));
     assert!(found.hits[0].thumbnail.is_some());
     assert!(!found.truncated);
-    assert_eq!(lab.clothing.search("nothing like it", 10).await.unwrap().hits.len(), 0);
+    assert_eq!(
+        lab.clothing
+            .search("nothing like it", 10)
+            .await
+            .unwrap()
+            .hits
+            .len(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_built_resource_downloads_as_a_zip_unless_exports_are_off() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let none = lab.clothing.export_zip(&caller, &id).await.unwrap_err();
+    assert_eq!(
+        none.code(),
+        Some(ErrorCode::ClothingNotExportable),
+        "nothing built yet"
+    );
+
+    lab.clothing.build(&id).await.unwrap();
+    let (name, file, length) = lab.clothing.export_zip(&caller, &id).await.unwrap();
+    assert!(
+        name.starts_with("clothes-v") && name.to_ascii_lowercase().ends_with(".zip"),
+        "{name}"
+    );
+    let file = file.into_std().await;
+    assert_eq!(file.metadata().unwrap().len(), length);
+    let archive = zip::ZipArchive::new(file).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    assert!(
+        names.iter().any(|name| name == "clothes/fxmanifest.lua"),
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with("clothes/stream/") && name.to_ascii_lowercase().ends_with(".ydd")),
+        "{names:?}"
+    );
+
+    let off = observer_domain::clothing::ClothingSettings {
+        exports: false,
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, off).await.unwrap();
+    let refused = lab.clothing.export_zip(&caller, &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingNotExportable));
 }

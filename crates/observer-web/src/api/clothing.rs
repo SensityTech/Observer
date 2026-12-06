@@ -472,3 +472,26 @@ pub(crate) async fn search(
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
     Ok(Json(state.clothing()?.search(&query.q, limit).await?))
 }
+
+/// The project's latest build as a zip, streamed.
+pub(crate) async fn export_zip(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (name, file, length) = state.clothing()?.export_zip(&caller, &id).await?;
+    let headers = [
+        (axum::http::header::CONTENT_TYPE, "application/zip".to_owned()),
+        (axum::http::header::CONTENT_LENGTH, length.to_string()),
+        (
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", name.replace(['"', '\\'], "_")),
+        ),
+    ];
+    Ok((
+        headers,
+        Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+    )
+        .into_response())
+}

@@ -13,4 +13,8 @@ keepVersions: number | null,
  * How long the trash and the deleted projects are kept, in days; forever when none. From 1
  * to 3 650.
  */
-keepTrashDays: number | null, };
+keepTrashDays: number | null, 
+/**
+ * Whether a project's built resource can be downloaded as a zip.
+ */
+exports: boolean, };
