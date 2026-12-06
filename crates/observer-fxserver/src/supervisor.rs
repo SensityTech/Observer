@@ -822,6 +822,13 @@ impl Supervisor {
             .map(|(spawned_ms, progress)| (*spawned_ms, progress.warnings()))
     }
 
+    /// Every resource of the latest start with its time, and those FXServer could not start. None
+    /// before the first start.
+    pub fn start_times(&self) -> Option<start::Times> {
+        let latest = self.latest_start.lock().unwrap_or_else(PoisonError::into_inner);
+        latest.as_ref().map(|(_, progress)| progress.times())
+    }
+
     /// The resources of the run that is up, as its bridge reported them and as its console spoke
     /// of them. None while no server runs.
     pub fn resources(&self) -> Option<Resources> {

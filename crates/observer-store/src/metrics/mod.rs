@@ -1,6 +1,7 @@
 //! The statistics' own database, `metrics.sqlite3`: samples every five seconds, their minute and
-//! hour aggregates, and FXServer's runs. It is not Observer's state: a file that cannot be read
-//! is set aside and a new one started, and it is never backed up.
+//! hour aggregates, FXServer's runs and how long each start took for each resource. It is not
+//! Observer's state: a file that cannot be read is set aside and a new one started, and it is
+//! never backed up.
 
 mod columns;
 pub mod drops;
@@ -11,6 +12,7 @@ pub mod runs;
 pub mod samples;
 pub mod series;
 pub mod sessions;
+pub mod starts;
 pub mod threads;
 
 use std::path::PathBuf;
@@ -31,6 +33,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../../migrations/metrics/0003_sessions.sql")),
     M::up(include_str!("../../migrations/metrics/0004_drops.sql")),
     M::up(include_str!("../../migrations/metrics/0005_ticks.sql")),
+    M::up(include_str!("../../migrations/metrics/0006_start_times.sql")),
 ];
 
 const SHAPE: Shape = Shape {

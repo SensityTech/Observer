@@ -1051,3 +1051,103 @@ mod tests {
         );
     }
 }
+
+/// Why a start of FXServer began.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StartKind {
+    /// Someone started it.
+    Requested,
+    /// A restart, asked or scheduled.
+    Restart,
+    /// Observer started it again after a crash or a hang.
+    Recovery,
+}
+
+/// A resource and how long FXServer took to start it, as its console showed it: from what it said
+/// last to the line that says the resource started.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct StartResource {
+    pub resource: String,
+    pub ms: u64,
+}
+
+/// A start whose times are kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StartSummary {
+    pub id: i64,
+    pub started_at: jiff::Timestamp,
+    /// From FXServer's process starting to the server being ready, when both were seen.
+    pub took_ms: Option<u64>,
+    pub build: Option<u32>,
+    pub kind: StartKind,
+    /// The resources it started.
+    pub started: u32,
+    /// The resources it could not start.
+    pub failed: u32,
+    /// The times of the resources started, added up.
+    pub timed_ms: u64,
+    pub slowest: Option<StartResource>,
+    /// More resources started than are kept.
+    pub cut: bool,
+}
+
+/// `GET /api/metrics/starts`: the latest sixty starts, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct StartList {
+    pub starts: Vec<StartSummary>,
+}
+
+/// Where a resource stood in the start it is compared with.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum StartBefore {
+    /// It started then too.
+    Started,
+    /// FXServer could not start it then.
+    Failed,
+    /// It was not there.
+    Absent,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StartRow {
+    pub resource: String,
+    /// Null when FXServer could not start it.
+    pub ms: Option<u64>,
+    /// Null when the start it is compared with is not there.
+    pub before: Option<StartBefore>,
+    pub before_ms: Option<u64>,
+    /// This start's time less the other's, when it started in both.
+    pub delta_ms: Option<i64>,
+}
+
+/// `GET /api/metrics/starts/{id}`: a start's resources, set beside another start's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct StartComparison {
+    pub start: StartSummary,
+    /// The start before it unless another was asked; null when none is kept.
+    pub against: Option<StartSummary>,
+    /// In the order FXServer started them, then those it could not start.
+    pub resources: Vec<StartRow>,
+    /// Started in the other start and not in this one.
+    pub gone: Vec<String>,
+}
+
+/// `?against=` of `GET /api/metrics/starts/{id}`.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct StartQuery {
+    pub against: Option<i64>,
+}

@@ -14,6 +14,8 @@ use crate::server_data::Resources;
 
 /// The slowest resources kept of one start.
 const SLOWEST: usize = 5;
+/// The resources timed of one start, in order; past it the rest are left out.
+const MAX_TIMES: usize = 2000;
 /// Warnings of each kind kept of one run.
 const MAX_WARNINGS: usize = 2000;
 /// Resources of later commands started in a row, none of the command the start is taken to be at,
@@ -320,6 +322,17 @@ pub struct Slow {
     pub ms: u64,
 }
 
+/// Every resource of a start with its time, in the order FXServer started them, and those it
+/// could not start.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Times {
+    pub started: Vec<Slow>,
+    /// By name, in lower case.
+    pub failed: Vec<String>,
+    /// More resources started than are kept.
+    pub cut: bool,
+}
+
 /// A start as it stands.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize)]
 pub struct Snapshot {
@@ -362,6 +375,8 @@ struct State {
     strays: u32,
     entering: Option<String>,
     slowest: Vec<Slow>,
+    times: Vec<Slow>,
+    times_cut: bool,
     warnings: Warnings,
     /// The files FXServer could not find since the last resource started: it says them before
     /// the resource they belong to, which the line does not name.
@@ -422,6 +437,14 @@ impl State {
 
     fn timed(&mut self, name: &str, took: Duration) {
         let ms = u64::try_from(took.as_millis()).unwrap_or(u64::MAX);
+        if self.times.len() < MAX_TIMES {
+            self.times.push(Slow {
+                name: name.to_owned(),
+                ms,
+            });
+        } else {
+            self.times_cut = true;
+        }
         let rank = self.slowest.partition_point(|slow| slow.ms >= ms);
         if rank < SLOWEST {
             self.slowest.insert(
@@ -461,6 +484,8 @@ impl Progress {
                 strays: 0,
                 entering: None,
                 slowest: Vec::new(),
+                times: Vec::new(),
+                times_cut: false,
                 warnings: Warnings::default(),
                 unplaced: Vec::new(),
             }),
@@ -601,6 +626,18 @@ impl Progress {
             heavy,
             missing,
             refreshed: state.refreshed,
+        }
+    }
+
+    /// Every resource started so far with its time, and those FXServer could not start.
+    pub fn times(&self) -> Times {
+        let state = self.state();
+        let mut failed: Vec<String> = state.failed.keys().cloned().collect();
+        failed.sort();
+        Times {
+            started: state.times.clone(),
+            failed,
+            cut: state.times_cut,
         }
     }
 
@@ -1007,6 +1044,26 @@ mod tests {
             slowest,
             [("d", 8000), ("b", 6000), ("g", 4000), ("f", 3000), ("e", 2000)]
         );
+        let times = start.progress.times();
+        let every: Vec<(&str, u64)> = times
+            .started
+            .iter()
+            .map(|slow| (slow.name.as_str(), slow.ms))
+            .collect();
+        assert_eq!(
+            every,
+            [
+                ("a", 1000),
+                ("b", 6000),
+                ("c", 1000),
+                ("d", 8000),
+                ("e", 2000),
+                ("f", 3000),
+                ("g", 4000)
+            ],
+            "every one in order, b once"
+        );
+        assert!(!times.cut);
         assert_eq!(
             (snapshot.found, snapshot.started, snapshot.at),
             (Some(12), 7, None)

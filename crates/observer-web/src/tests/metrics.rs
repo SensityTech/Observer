@@ -519,3 +519,35 @@ async fn the_insights_take_the_dashboard_or_the_drops_permission() {
         (&json!(false), &json!(true))
     );
 }
+
+#[tokio::test]
+async fn the_starts_are_read_with_the_dashboard_permission_and_an_unknown_one_is_not_found() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "kenji", DASHBOARD).await;
+    let diagnostics = server.member(&owner, "grace", "1000").await;
+
+    let starts = server
+        .call(Method::GET, "/api/metrics/starts", Some(&viewer), None)
+        .await;
+    let refused = server
+        .call(Method::GET, "/api/metrics/starts", Some(&diagnostics), None)
+        .await;
+    let unknown = server
+        .call(
+            Method::GET,
+            "/api/metrics/starts/7?against=6",
+            Some(&viewer),
+            None,
+        )
+        .await;
+    let odd = server
+        .call(Method::GET, "/api/metrics/starts/7?before=6", Some(&viewer), None)
+        .await;
+
+    assert_eq!(starts.status, StatusCode::OK, "{}", starts.text);
+    assert_eq!(starts.json(), json!({ "starts": [] }));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(unknown.status, StatusCode::NOT_FOUND);
+    assert_eq!(odd.status, StatusCode::BAD_REQUEST);
+}
