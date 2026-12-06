@@ -17,8 +17,8 @@ import { cn } from '../lib/cn';
 import { isProp } from './model';
 import { TextureList, type ListedTexture } from './TextureList';
 
-/** A behaviour flag as the catalog gives it: its name and its bit in the mask. */
-export type FlagChoice = { name: string; bit: number };
+/** A behaviour flag as the catalog gives it: its key and its bit in the mask. */
+export type FlagChoice = { key: string; bit: number };
 
 /**
  * One garment beside the grid, as Vestium's details: its picture, its textures, the settings its
@@ -269,7 +269,7 @@ export function GarmentPanel({
                             const on = (item.behaviourFlags & flag.bit) !== 0;
                             return (
                                 <label
-                                    key={flag.name}
+                                    key={flag.key}
                                     className={cn('flex items-center gap-2.5 text-ui', !on && 'text-ink-2')}
                                 >
                                     <Checkbox
@@ -285,7 +285,7 @@ export function GarmentPanel({
                                             ])
                                         }
                                     />
-                                    {t.clothing.flags[flag.name] ?? flag.name}
+                                    {t.clothing.flags[flag.key] ?? flag.key}
                                 </label>
                             );
                         })}
