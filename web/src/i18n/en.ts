@@ -8242,6 +8242,14 @@ export const en = {
                 title: 'Very heavy garment',
                 about: 'It takes far too much memory in game.',
             },
+            'texture-dictionaries-over-budget': {
+                title: 'Texture budget passed',
+                about: 'All clothing resources together stream more texture dictionaries than the settings allow.',
+            },
+            'stream-over-budget': {
+                title: 'Streaming budget passed',
+                about: 'All clothing resources together stream more megabytes than the settings allow.',
+            },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),

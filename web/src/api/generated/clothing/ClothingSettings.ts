@@ -22,4 +22,13 @@ exports: boolean,
  * Whether each build is written to the audit log, and so to the clothing channel of the
  * logs: one follows every change.
  */
-logBuilds: boolean, };
+logBuilds: boolean, 
+/**
+ * Warn when the projects together stream more texture dictionaries than this: the game's
+ * pool of 95 500 is shared with the vehicles and the interiors. From 100 to 95 500.
+ */
+textureDictionaryBudget: number | null, 
+/**
+ * Warn when the projects together stream more megabytes than this. From 10 to 100 000.
+ */
+streamBudgetMb: number | null, };

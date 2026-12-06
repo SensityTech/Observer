@@ -898,6 +898,12 @@ pub enum Issue {
     /// The project streams to FiveM for GTAV Enhanced and the garment has no Gen9 model.
     #[serde(rename_all = "camelCase")]
     EnhancedModelMissing { item_id: String },
+    /// Every clothing project together streams more texture dictionaries than the settings allow.
+    #[serde(rename_all = "camelCase")]
+    TextureDictionariesOverBudget { count: u32, budget: u32 },
+    /// Every clothing project together streams more megabytes than the settings allow.
+    #[serde(rename_all = "camelCase")]
+    StreamOverBudget { megabytes: u32, budget: u32 },
 }
 
 /// The YMT files a pack takes per gender: an addon pack one, and one more for its creature
@@ -1878,6 +1884,13 @@ pub struct ClothingSettings {
     /// logs: one follows every change.
     #[serde(default)]
     pub log_builds: bool,
+    /// Warn when the projects together stream more texture dictionaries than this: the game's
+    /// pool of 95 500 is shared with the vehicles and the interiors. From 100 to 95 500.
+    #[serde(default)]
+    pub texture_dictionary_budget: Option<u32>,
+    /// Warn when the projects together stream more megabytes than this. From 10 to 100 000.
+    #[serde(default)]
+    pub stream_budget_mb: Option<u32>,
 }
 
 const fn on() -> bool {
@@ -1891,6 +1904,8 @@ impl Default for ClothingSettings {
             keep_trash_days: None,
             exports: true,
             log_builds: false,
+            texture_dictionary_budget: None,
+            stream_budget_mb: None,
         }
     }
 }
@@ -1902,6 +1917,12 @@ impl ClothingSettings {
             && self
                 .keep_trash_days
                 .is_none_or(|days| (1..=3_650).contains(&days))
+            && self
+                .texture_dictionary_budget
+                .is_none_or(|count| (100..=95_500).contains(&count))
+            && self
+                .stream_budget_mb
+                .is_none_or(|mb| (10..=100_000).contains(&mb))
     }
 }
 

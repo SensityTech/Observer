@@ -35,8 +35,8 @@ use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
 use observer_domain::clothing::{
     AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectSummary, ClothingProjectView,
-    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Item,
-    LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
+    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Issue,
+    Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
     Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
 };
 use observer_domain::error::{ApiError, ErrorCode};
@@ -262,12 +262,20 @@ impl Clothing {
         let mut projects = self
             .blocking(move |store| {
                 let mut summaries = Vec::new();
+                let streamed = streamed(store);
                 for id in store.project_ids().map_err(store_error)? {
                     let Ok((record, project)) = store.head(&id) else {
                         continue;
                     };
                     let deployments = files::deployments(store, &id);
-                    summaries.push(summary(store, &record, &project, builds.get(&id), &deployments));
+                    summaries.push(summary(
+                        store,
+                        &record,
+                        &project,
+                        builds.get(&id),
+                        &deployments,
+                        streamed,
+                    ));
                 }
                 Ok(summaries)
             })
@@ -1162,11 +1170,81 @@ fn assets_of(project: &Project) -> BTreeSet<&str> {
     assets
 }
 
-fn findings(store: &Store, project: &Project) -> Vec<Finding> {
+/// What every project streams together: texture dictionaries and bytes.
+#[derive(Debug, Clone, Copy, Default)]
+struct Streamed {
+    dictionaries: u32,
+    bytes: u64,
+}
+
+/// What every project streams, when the settings set a budget for it.
+fn streamed(store: &Store) -> Option<Streamed> {
+    let settings = store.settings();
+    if settings.texture_dictionary_budget.is_none() && settings.stream_budget_mb.is_none() {
+        return None;
+    }
+    let mut total = Streamed::default();
+    for id in store.project_ids().unwrap_or_default() {
+        let Ok((_, project)) = store.head(&id) else {
+            continue;
+        };
+        for item in project
+            .items
+            .iter()
+            .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        {
+            let textures: Vec<&String> = item
+                .textures
+                .iter()
+                .filter_map(|texture| texture.asset.as_ref())
+                .collect();
+            total.dictionaries += count(textures.len());
+            let files = item
+                .asset
+                .iter()
+                .chain(item.first_person.iter())
+                .chain(item.alternates.iter())
+                .chain(item.physics.iter())
+                .chain(textures);
+            total.bytes += files
+                .filter_map(|digest| store.blob_path(digest).ok())
+                .filter_map(|path| std::fs::metadata(path).ok())
+                .map(|metadata| metadata.len())
+                .sum::<u64>();
+        }
+    }
+    Some(total)
+}
+
+/// The budgets of the settings that every project together passes.
+fn over_budget(store: &Store, streamed: Option<Streamed>) -> Vec<Issue> {
+    let Some(streamed) = streamed else {
+        return Vec::new();
+    };
+    let settings = store.settings();
+    let megabytes = u32::try_from(streamed.bytes / (1024 * 1024)).unwrap_or(u32::MAX);
+    let mut issues = Vec::new();
+    if let Some(budget) = settings
+        .texture_dictionary_budget
+        .filter(|budget| streamed.dictionaries > *budget)
+    {
+        issues.push(Issue::TextureDictionariesOverBudget {
+            count: streamed.dictionaries,
+            budget,
+        });
+    }
+    if let Some(budget) = settings.stream_budget_mb.filter(|budget| megabytes > *budget) {
+        issues.push(Issue::StreamOverBudget { megabytes, budget });
+    }
+    issues
+}
+
+fn findings(store: &Store, project: &Project, streamed: Option<Streamed>) -> Vec<Finding> {
     rules::check(project, &|digest| {
         observer_clothing::facts::current(store, digest)
     })
     .into_iter()
+    .chain(over_budget(store, streamed))
     .map(|issue| Finding {
         severity: rules::severity(&issue),
         issue,
@@ -1247,6 +1325,7 @@ fn summary(
     project: &Project,
     build: Option<&Build>,
     deployments: &[Deployment],
+    streamed: Option<Streamed>,
 ) -> ClothingProjectSummary {
     let garments: Vec<&Item> = project
         .items
@@ -1302,7 +1381,7 @@ fn summary(
         garments: count(garments.len()),
         textures: count(garments.iter().map(|item| item.textures.len()).sum()),
         bytes,
-        findings: finding_counts(&findings(store, project)),
+        findings: finding_counts(&findings(store, project, streamed)),
         packs,
         thumbnails: garments
             .iter()
@@ -1385,7 +1464,7 @@ fn view(
         revision: record.head,
         positions,
         budgets: budgets(store, &project, &facts),
-        findings: findings(store, &project),
+        findings: findings(store, &project, streamed(store)),
         state: state(record, build, &deployments),
         history,
         changed,

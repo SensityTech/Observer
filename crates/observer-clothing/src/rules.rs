@@ -47,7 +47,9 @@ pub fn severity(issue: &Issue) -> Severity {
         | Issue::ModelMissingSampler { .. }
         | Issue::ModelInvalidShader { .. }
         | Issue::EmbeddedInvalidName { .. }
-        | Issue::EmbeddedIllegalSymbols { .. } => Severity::Warning,
+        | Issue::EmbeddedIllegalSymbols { .. }
+        | Issue::TextureDictionariesOverBudget { .. }
+        | Issue::StreamOverBudget { .. } => Severity::Warning,
         Issue::TextureBiggerThanNeeded { .. }
         | Issue::TextureBc2 { .. }
         | Issue::TextureUncompressed { .. }
