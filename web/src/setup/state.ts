@@ -20,6 +20,7 @@ export type Checked<Request, Report> = { request: Request; report: Report };
 export const cfgCheckOf = (draft: LaunchSettings): CfgCheck => ({
     dataPath: draft.dataPath.trim(),
     cfgFile: draft.cfgFile.trim(),
+    edition: draft.edition,
     onesync: draft.onesync,
 });
 

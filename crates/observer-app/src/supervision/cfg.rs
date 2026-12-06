@@ -16,6 +16,7 @@ use observer_domain::cfg::{
     VERSIONS_KEPT,
 };
 use observer_domain::changes::TextDiff;
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{self, LaunchSettings, OneSync, Platform};
 use observer_fxserver::cfg_edit::{self, Editable, Refused, Unreadable};
@@ -39,6 +40,7 @@ struct Read {
     data: PathBuf,
     /// Named from the server folder.
     file: String,
+    edition: Edition,
     onesync: OneSync,
     bytes: Vec<u8>,
     modified: Option<Timestamp>,
@@ -205,7 +207,7 @@ impl Supervision {
     }
 
     async fn check(&self, read: Read, shown: String, whole: String) -> Result<CfgReview, Error> {
-        let context = self.cfg_context(read.onesync).await?;
+        let context = self.cfg_context(read.edition, read.onesync).await?;
         blocking(move || {
             let resources = server_data::walk(&read.data);
             let mut review = cfg_edit::check(&read.data, &read.file, &shown, &whole, &resources, &context);
@@ -307,6 +309,7 @@ fn read(settings: &LaunchSettings) -> Result<Read, Error> {
     Ok(Read {
         data,
         file: settings.cfg_file.clone(),
+        edition: settings.edition,
         onesync: settings.onesync,
         modified: metadata
             .modified()

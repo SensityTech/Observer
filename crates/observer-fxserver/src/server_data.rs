@@ -240,6 +240,7 @@ pub fn cfg_convars(settings: &LaunchSettings) -> CfgConvars {
         }
     };
     let context = Context {
+        edition: settings.edition,
         panel: None,
         onesync: settings.onesync,
         probe_ports: false,
@@ -442,6 +443,7 @@ fn passed_over(name: &str) -> bool {
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::edition::Edition;
     use tempfile::TempDir;
 
     use super::*;
@@ -610,6 +612,7 @@ mod tests {
 
     fn context() -> Context {
         Context {
+            edition: Edition::FivemLegacy,
             panel: None,
             onesync: launch::OneSync::On,
             probe_ports: false,
@@ -861,6 +864,7 @@ exec ../shared.cfg
         )
         .unwrap();
         let settings = LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: data.to_str().unwrap().to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: launch::OneSync::On,

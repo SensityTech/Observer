@@ -633,6 +633,7 @@ impl Progress {
 mod tests {
     use std::fs;
 
+    use observer_domain::edition::Edition;
     use observer_domain::launch::OneSync;
 
     use super::*;
@@ -648,6 +649,7 @@ mod tests {
         fs::write(dir.path().join("server.cfg"), cfg_text).unwrap();
         let resources = server_data::walk(dir.path());
         let context = cfg::Context {
+            edition: Edition::FivemLegacy,
             panel: None,
             onesync: OneSync::On,
             probe_ports: false,

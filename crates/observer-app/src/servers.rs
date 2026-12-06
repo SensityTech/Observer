@@ -95,6 +95,12 @@ impl Servers {
                 if let Some(same) = before.as_ref().filter(|before| before.settings == settings) {
                     return Ok(same.clone());
                 }
+                if !setup
+                    && let Some(before) = &before
+                    && before.settings.edition != settings.edition
+                {
+                    return Err(ErrorCode::EditionInSetupOnly.into());
+                }
                 let stored = StoredLaunch {
                     settings,
                     version: version.map_or(1, |version| version + 1),
@@ -130,7 +136,8 @@ pub(crate) fn follow_rules(settings: &LaunchSettings) -> Result<(), Error> {
 
 /// The settings whose values anyone reading the log may see. Only the owner reads the others,
 /// and an argument may well hold a token: the log only says they changed.
-const SHOWN: [&str; 6] = [
+const SHOWN: [&str; 7] = [
+    "edition",
     "onesync",
     "autoStart",
     "txadminEvents",

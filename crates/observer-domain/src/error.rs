@@ -296,6 +296,8 @@ pub enum ErrorCode {
     /// The resource is not in the state the order needs: a start needs it stopped, a stop and a
     /// restart need it started.
     ResourceChanged,
+    /// The edition changes only through the setup, which reads the folder and its cfg for it.
+    EditionInSetupOnly,
 }
 
 /// The body of every error response.

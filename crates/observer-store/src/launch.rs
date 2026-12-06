@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use rusqlite::types::{FromSqlError, Type};
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -13,7 +14,8 @@ pub fn get(conn: &Connection, server_id: &str) -> Result<Option<StoredLaunch>, S
         .query_row(
             "SELECT launch.data_path, launch.cfg_file, launch.onesync, launch.auto_start,
                  launch.txadmin_events, launch.extra_arguments, launch.version, state.legacy_build_path,
-                 launch.hang_detection, launch.hang_timeout_seconds, launch.stop_hold_seconds
+                 launch.hang_detection, launch.hang_timeout_seconds, launch.stop_hold_seconds,
+                 launch.edition
              FROM launch_settings AS launch
              LEFT JOIN artifact_state AS state ON state.server_id = launch.server_id
              WHERE launch.server_id = ?1",
@@ -37,15 +39,15 @@ pub fn save(
     conn.execute(
         "INSERT INTO launch_settings (server_id, data_path, cfg_file, onesync, auto_start,
              txadmin_events, extra_arguments, version, updated_at, hang_detection, hang_timeout_seconds,
-             stop_hold_seconds)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
+             stop_hold_seconds, edition)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)
          ON CONFLICT (server_id) DO UPDATE SET
              data_path = excluded.data_path, cfg_file = excluded.cfg_file, onesync = excluded.onesync,
              auto_start = excluded.auto_start, txadmin_events = excluded.txadmin_events,
              extra_arguments = excluded.extra_arguments, version = excluded.version,
              updated_at = excluded.updated_at, hang_detection = excluded.hang_detection,
              hang_timeout_seconds = excluded.hang_timeout_seconds,
-             stop_hold_seconds = excluded.stop_hold_seconds",
+             stop_hold_seconds = excluded.stop_hold_seconds, edition = excluded.edition",
         params![
             server_id,
             settings.data_path,
@@ -59,6 +61,7 @@ pub fn save(
             settings.hang_detection,
             settings.hang_timeout_seconds,
             settings.stop_hold_seconds,
+            settings.edition.as_str(),
         ],
     )?;
     Ok(())
@@ -67,7 +70,15 @@ pub fn save(
 fn read(row: &Row<'_>) -> rusqlite::Result<StoredLaunch> {
     let onesync: String = row.get(2)?;
     let arguments: String = row.get(5)?;
+    let edition: String = row.get(11)?;
     let settings = LaunchSettings {
+        edition: Edition::from_name(&edition).ok_or_else(|| {
+            rusqlite::Error::FromSqlConversionFailure(
+                11,
+                Type::Text,
+                Box::new(FromSqlError::Other("unknown edition".into())),
+            )
+        })?,
         data_path: row.get(0)?,
         cfg_file: row.get(1)?,
         onesync: OneSync::from_name(&onesync).ok_or_else(|| {
@@ -101,6 +112,7 @@ mod tests {
 
     fn settings() -> LaunchSettings {
         LaunchSettings {
+            edition: Edition::Redm,
             data_path: r"C:\FXServer\server-data".to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::Legacy,
@@ -138,6 +150,7 @@ mod tests {
 
         save(&conn, "default", &stored(settings(), 1), now).unwrap();
         let changed = LaunchSettings {
+            edition: Edition::FivemEnhanced,
             onesync: OneSync::Off,
             extra_arguments: Vec::new(),
             hang_detection: false,

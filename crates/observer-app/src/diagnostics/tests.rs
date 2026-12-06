@@ -4,6 +4,7 @@ use std::net::SocketAddr;
 use std::path::PathBuf;
 
 use observer_domain::diagnostics::{SyscallGroup, ThreadState};
+use observer_domain::edition::Edition;
 use observer_fxserver::crashes::report::{HangReport, VERSION};
 use observer_fxserver::health;
 use observer_fxserver::supervisor::{Cause, State};
@@ -96,6 +97,7 @@ impl Lab {
                 probe: "127.0.0.1:30120".parse().unwrap(),
                 build: "/srv/observer/artifacts/35245".into(),
                 launch: Box::new(observer_domain::launch::LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: "/srv/fivem".to_owned(),
                     cfg_file: "server.cfg".to_owned(),
                     onesync: observer_domain::launch::OneSync::On,
@@ -580,6 +582,7 @@ async fn the_processes_an_earlier_observer_left_running_end_when_the_next_one_st
                 probe: "127.0.0.1:30120".parse().unwrap(),
                 build: "/srv/observer/artifacts/35245".into(),
                 launch: Box::new(observer_domain::launch::LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: "/srv/fivem".to_owned(),
                     cfg_file: "server.cfg".to_owned(),
                     onesync: observer_domain::launch::OneSync::On,

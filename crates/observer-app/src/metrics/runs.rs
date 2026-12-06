@@ -152,9 +152,26 @@ fn record(tx: &Transaction<'_>, run: RunKey, change: Change) -> Result<(), Store
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::edition::Edition;
+    use observer_domain::launch::{LaunchSettings, OneSync};
     use observer_fxserver::health::HangCause;
 
     use super::*;
+
+    fn launch() -> LaunchSettings {
+        LaunchSettings {
+            edition: Edition::FivemLegacy,
+            data_path: "/srv/fivem".to_owned(),
+            cfg_file: "server.cfg".to_owned(),
+            onesync: OneSync::On,
+            auto_start: false,
+            txadmin_events: false,
+            extra_arguments: Vec::new(),
+            hang_detection: true,
+            hang_timeout_seconds: 360,
+            stop_hold_seconds: 60,
+        }
+    }
 
     fn event(kind: EventKind) -> Event {
         Event {
@@ -208,17 +225,7 @@ mod tests {
                 pid: 1,
                 probe: "127.0.0.1:30120".parse().unwrap(),
                 build: "builds/1".into(),
-                launch: Box::new(observer_domain::launch::LaunchSettings {
-                    data_path: "/srv/fivem".to_owned(),
-                    cfg_file: "server.cfg".to_owned(),
-                    onesync: observer_domain::launch::OneSync::On,
-                    auto_start: false,
-                    txadmin_events: false,
-                    extra_arguments: Vec::new(),
-                    hang_detection: true,
-                    hang_timeout_seconds: 360,
-                    stop_hold_seconds: 60,
-                }),
+                launch: Box::new(launch()),
             })),
             Some(Change::Spawned { at_ms })
         );
@@ -287,17 +294,7 @@ mod tests {
             pid: 1,
             probe: "127.0.0.1:30120".parse().unwrap(),
             build: "builds/1".into(),
-            launch: Box::new(observer_domain::launch::LaunchSettings {
-                data_path: "/srv/fivem".to_owned(),
-                cfg_file: "server.cfg".to_owned(),
-                onesync: observer_domain::launch::OneSync::On,
-                auto_start: false,
-                txadmin_events: false,
-                extra_arguments: Vec::new(),
-                hang_detection: true,
-                hang_timeout_seconds: 360,
-                stop_hold_seconds: 60,
-            }),
+            launch: Box::new(launch()),
         };
         let events = [
             // Stopped during the work that comes before the spawn.

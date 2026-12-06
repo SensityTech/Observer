@@ -8,6 +8,8 @@ use std::collections::HashSet;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::edition::Edition;
+
 /// The longest path, cfg name or argument value accepted, in characters.
 pub const MAX_TEXT_CHARS: usize = 1024;
 /// The most extra arguments one server takes.
@@ -71,6 +73,9 @@ const WINDOWS_DEVICES: &[&str] = &[
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct LaunchSettings {
+    /// Chosen at setup, and changed only there. A body without it is refused rather than read as
+    /// FiveM Legacy, which would turn an Enhanced server back without anyone asking.
+    pub edition: Edition,
     /// The folder of the server's resources and cfg. FXServer runs from it.
     pub data_path: String,
     /// The cfg FXServer executes, relative to the data folder.
@@ -196,6 +201,7 @@ pub struct LaunchIssue {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum LaunchField {
+    Onesync,
     DataPath,
     CfgFile,
     ExtraArguments,
@@ -242,6 +248,8 @@ pub enum LaunchProblem {
     /// whole number of minutes; a stop's wait outside `MIN_STOP_HOLD_SECONDS` to
     /// `MAX_STOP_HOLD_SECONDS`.
     OutOfRange,
+    /// A OneSync mode the edition does not have: FiveM Enhanced runs big mode, `on`, only.
+    NotInEdition,
 }
 
 impl LaunchSettings {
@@ -259,6 +267,11 @@ impl LaunchSettings {
             }
         };
 
+        note(
+            LaunchField::Onesync,
+            None,
+            (!self.edition.onesync_modes().contains(&self.onesync)).then_some(LaunchProblem::NotInEdition),
+        );
         note(
             LaunchField::DataPath,
             None,
@@ -456,6 +469,7 @@ mod tests {
 
     fn settings() -> LaunchSettings {
         LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: r"C:\FXServer\server-data".to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::On,
@@ -890,6 +904,33 @@ mod tests {
     }
 
     #[test]
+    fn fivem_enhanced_takes_onesync_on_only() {
+        let onesync = |edition: Edition, onesync: OneSync| {
+            LaunchSettings {
+                edition,
+                onesync,
+                ..settings()
+            }
+            .issues(Platform::Windows)
+        };
+
+        for mode in [OneSync::Off, OneSync::Legacy] {
+            assert_eq!(
+                onesync(Edition::FivemEnhanced, mode),
+                [issue(LaunchField::Onesync, None, LaunchProblem::NotInEdition)],
+                "{mode:?}"
+            );
+            assert_eq!(onesync(Edition::FivemLegacy, mode), [], "{mode:?}");
+            assert_eq!(onesync(Edition::Redm, mode), [], "{mode:?}");
+        }
+        assert_eq!(onesync(Edition::FivemEnhanced, OneSync::On), []);
+        assert_eq!(
+            serde_json::to_value(onesync(Edition::FivemEnhanced, OneSync::Off)[0]).unwrap(),
+            serde_json::json!({ "field": "onesync", "index": null, "problem": "notInEdition" })
+        );
+    }
+
+    #[test]
     fn issues_name_their_field_and_the_argument_they_concern() {
         let broken = LaunchSettings {
             data_path: String::new(),
@@ -924,6 +965,7 @@ mod tests {
         assert_eq!(
             json,
             serde_json::json!({
+                "edition": "fivemLegacy",
                 "dataPath": r"C:\FXServer\server-data",
                 "cfgFile": "server.cfg",
                 "onesync": "on",
@@ -950,6 +992,9 @@ mod tests {
             serde_json::from_value::<LaunchSettings>(before).unwrap(),
             settings()
         );
+        let mut without_edition = json.clone();
+        without_edition.as_object_mut().unwrap().remove("edition");
+        assert!(serde_json::from_value::<LaunchSettings>(without_edition).is_err());
         let mut extra = json.clone();
         extra["monitorMode"] = serde_json::json!(true);
         assert!(serde_json::from_value::<LaunchSettings>(extra).is_err());
