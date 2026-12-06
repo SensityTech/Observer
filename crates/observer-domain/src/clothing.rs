@@ -445,7 +445,10 @@ pub enum ClothingTarget {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
-#[expect(clippy::struct_excessive_bools, reason = "one switch per option of the project, as Vestium has them")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per option of the project, as Vestium has them"
+)]
 pub struct ProjectOptions {
     /// A deleted garment leaves a dummy in its place.
     pub replace_deleted_with_dummy: bool,
@@ -573,4 +576,412 @@ pub struct Unresolved {
     pub suggestion: Option<ImportSuggestion>,
     /// The textures, alternates and physics found for it, which come in with it once resolved.
     pub linked: Vec<String>,
+}
+
+/// How much a finding matters: an error stops the build, a warning and a message do not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Severity {
+    Error,
+    Warning,
+    Message,
+}
+
+/// What the checks found in a project, ported from Vestium's validation and asset rules. Each
+/// carries the item or pack it is about, so that the panel can lead to it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "code", rename_all = "kebab-case")]
+#[ts(export)]
+pub enum Issue {
+    #[serde(rename_all = "camelCase")]
+    InvalidResourceName { value: String },
+    #[serde(rename_all = "camelCase")]
+    DuplicateItemId { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    MissingSkinType { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    UnexpectedSkinType { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    MissingAsset { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    UnexpectedAsset { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    TextureMissingAsset { item_id: String, texture_id: String },
+    #[serde(rename_all = "camelCase")]
+    TextureUnexpectedAsset { item_id: String, texture_id: String },
+    #[serde(rename_all = "camelCase")]
+    TooManyTextures { item_id: String, count: u16, max: u16 },
+    /// The letter a texture's place gives is not the one its file was named with.
+    #[serde(rename_all = "camelCase")]
+    TextureOrderMismatch {
+        item_id: String,
+        expected: String,
+        found: String,
+    },
+    /// A garment with no texture still declares one, since an empty list crashes the game.
+    #[serde(rename_all = "camelCase")]
+    NoTextures { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    InvalidPackName { pack_id: String, value: String },
+    #[serde(rename_all = "camelCase")]
+    DuplicatePackId { pack_id: String },
+    #[serde(rename_all = "camelCase")]
+    DuplicatePackName { pack_id: String, value: String },
+    #[serde(rename_all = "camelCase")]
+    DuplicateReplaceTarget { pack_id: String, value: String },
+    #[serde(rename_all = "camelCase")]
+    MissingReplaceTarget { pack_id: String },
+    #[serde(rename_all = "camelCase")]
+    UnexpectedReplaceTarget { pack_id: String },
+    #[serde(rename_all = "camelCase")]
+    UnknownPack { item_id: String, pack_id: String },
+    #[serde(rename_all = "camelCase")]
+    ItemWithoutPack { item_id: String },
+    /// A slot of a pack holds more places than the game reads, the places Rockstar keeps counted.
+    #[serde(rename_all = "camelCase")]
+    PackSlotOverflow {
+        pack_id: String,
+        gender: Gender,
+        slot: Slot,
+        count: u16,
+        max: u16,
+    },
+    /// A gender's YMT of a pack would declare more than 255 props.
+    #[serde(rename_all = "camelCase")]
+    PackPropsOverflow {
+        pack_id: String,
+        gender: Gender,
+        count: u16,
+        max: u16,
+    },
+    /// The packs need more YMT files than the server's game build has room for.
+    #[serde(rename_all = "camelCase")]
+    YmtBudgetExceeded { gender: Gender, used: u16, free: u16 },
+    /// The same model, by its content, in more than one garment.
+    #[serde(rename_all = "camelCase")]
+    DuplicateModel { asset: String, item_ids: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    AssetUnreadable { item_id: String, asset: String },
+    /// A streamed file past 16 MB, the most the game streams in one.
+    #[serde(rename_all = "camelCase")]
+    FileTooLarge {
+        item_id: String,
+        asset: String,
+        size_mb: f32,
+        max_mb: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    ModelNoDrawables { item_id: String, asset: String },
+    #[serde(rename_all = "camelCase")]
+    TextureNotPow2 {
+        item_id: String,
+        asset: String,
+        texture: String,
+        width: u32,
+        height: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureDimensionsTooBig {
+        item_id: String,
+        asset: String,
+        texture: String,
+        width: u32,
+        height: u32,
+        max: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureUltraHd {
+        item_id: String,
+        asset: String,
+        texture: String,
+        width: u32,
+        height: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureBiggerThanNeeded {
+        item_id: String,
+        asset: String,
+        texture: String,
+        width: u32,
+        height: u32,
+        recommended: u32,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureZeroMipmaps {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureBc2 {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    TextureUncompressed {
+        item_id: String,
+        asset: String,
+        texture: String,
+        format: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    YtdExtraTextures {
+        item_id: String,
+        asset: String,
+        count: u16,
+    },
+    /// The garment's streamed files, model and textures, weigh more than the game likes to hold.
+    #[serde(rename_all = "camelCase")]
+    AssetMemoryHigh {
+        item_id: String,
+        size_mb: f32,
+        max_mb: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    AssetMemoryExcessive {
+        item_id: String,
+        size_mb: f32,
+        max_mb: u16,
+    },
+}
+
+/// The YMT files a pack takes per gender: an addon pack one, and one more for its creature
+/// metadata; a replacement none, as it takes the place of Rockstar's.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PackYmtCost {
+    pub pack_id: String,
+    pub male: u16,
+    pub female: u16,
+}
+
+/// The project's YMT files against the room the server's game build leaves.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct YmtBudget {
+    pub per_pack: Vec<PackYmtCost>,
+    pub used_male: u16,
+    pub used_female: u16,
+    /// None when the game build is not one Vestium knows.
+    pub free: Option<u16>,
+    /// Vestium gives the room as an estimate for the recent game builds.
+    pub approximate: bool,
+}
+
+/// The places a slot of a pack holds, against the game's limit.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct SlotUse {
+    pub pack_id: String,
+    pub gender: Gender,
+    pub slot: Slot,
+    pub garments: u16,
+    pub dummies: u16,
+    pub locked: u16,
+    pub cap: u16,
+}
+
+/// A texture of a `.ytd`, as its header gives it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TextureFacts {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    pub mips: u32,
+    /// `BC1`, `BC3`, `BC7`, `A8R8G8B8`…
+    pub format: String,
+}
+
+/// What a file of a project is, read once when it comes in and kept beside it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum AssetFacts {
+    #[serde(rename_all = "camelCase")]
+    Model {
+        size: u64,
+        drawables: u16,
+        enhanced: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    Textures {
+        size: u64,
+        textures: Vec<TextureFacts>,
+        enhanced: bool,
+    },
+    /// Physics, or another file streamed as it is.
+    #[serde(rename_all = "camelCase")]
+    Other { size: u64 },
+    /// `or-io` could not read it: a broken file, or one protected by FiveM's escrow.
+    #[serde(rename_all = "camelCase")]
+    Unreadable { size: u64, reason: String },
+}
+
+impl AssetFacts {
+    pub fn size(&self) -> u64 {
+        match self {
+            Self::Model { size, .. }
+            | Self::Textures { size, .. }
+            | Self::Other { size }
+            | Self::Unreadable { size, .. } => *size,
+        }
+    }
+}
+
+/// One change of a project, as the panel asks for it. Each makes a version of the project, which
+/// Undo and Redo move between.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum Edit {
+    /// Deleted, or left as dummies when the options say so.
+    #[serde(rename_all = "camelCase")]
+    RemoveItems { ids: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    ReplaceWithDummies { ids: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    RenameItem { id: String, label: String },
+    /// Before or after another item of the same slot.
+    #[serde(rename_all = "camelCase")]
+    MoveItem {
+        id: String,
+        target_id: String,
+        after: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    ChangeSlot { ids: Vec<String>, slot: Slot },
+    #[serde(rename_all = "camelCase")]
+    ChangeGender { ids: Vec<String>, gender: Gender },
+    #[serde(rename_all = "camelCase")]
+    SetSkin { ids: Vec<String>, skin: Skin },
+    #[serde(rename_all = "camelCase")]
+    SetHighHeels { ids: Vec<String>, value: Option<f32> },
+    #[serde(rename_all = "camelCase")]
+    SetHairSwitch {
+        ids: Vec<String>,
+        value: Option<HairSwitch>,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetHairScale { ids: Vec<String>, value: Option<f32> },
+    #[serde(rename_all = "camelCase")]
+    SetPropRenderAlpha { ids: Vec<String>, value: bool },
+    #[serde(rename_all = "camelCase")]
+    SetAudioPreset { ids: Vec<String>, value: Option<String> },
+    #[serde(rename_all = "camelCase")]
+    SetBehaviourFlags { ids: Vec<String>, value: u32 },
+    #[serde(rename_all = "camelCase")]
+    SetShopHidden { ids: Vec<String>, value: bool },
+    #[serde(rename_all = "camelCase")]
+    SetTags { ids: Vec<String>, tags: Vec<String> },
+    #[serde(rename_all = "camelCase")]
+    SetCreator {
+        ids: Vec<String>,
+        creator: Option<String>,
+        url: Option<String>,
+    },
+    /// Copies at the end of their slot, for the other gender when asked.
+    #[serde(rename_all = "camelCase")]
+    DuplicateItems { ids: Vec<String>, to_other_gender: bool },
+    /// Places held at the end of a slot.
+    #[serde(rename_all = "camelCase")]
+    AddDummies {
+        pack_id: String,
+        gender: Gender,
+        slot: Slot,
+        count: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    RemoveTexture { item_id: String, texture_id: String },
+    /// To another letter of the same garment; the textures between move by one.
+    #[serde(rename_all = "camelCase")]
+    MoveTexture {
+        item_id: String,
+        texture_id: String,
+        to: u16,
+    },
+    #[serde(rename_all = "camelCase")]
+    AddDummyTexture { item_id: String },
+    /// Copied or moved to the end of another garment; a texture moved away leaves a dummy, so
+    /// the letters after it keep theirs.
+    #[serde(rename_all = "camelCase")]
+    TransferTexture {
+        item_id: String,
+        texture_id: String,
+        target_id: String,
+        copy: bool,
+    },
+    /// In the order of the letters the files were named with.
+    #[serde(rename_all = "camelCase")]
+    SortTextures { item_id: String },
+    #[serde(rename_all = "camelCase")]
+    AddPack {
+        name: String,
+        mode: PackMode,
+        replace_target: Option<String>,
+        auto_split: bool,
+    },
+    #[serde(rename_all = "camelCase")]
+    UpdatePack {
+        id: String,
+        name: String,
+        auto_split: bool,
+    },
+    /// Only an empty pack.
+    #[serde(rename_all = "camelCase")]
+    RemovePack { id: String },
+    /// To the end of their slot in another pack; a garment set aside joins it.
+    #[serde(rename_all = "camelCase")]
+    MoveToPack { ids: Vec<String>, pack_id: String },
+    #[serde(rename_all = "camelCase")]
+    SetOptions { options: ProjectOptions },
+    #[serde(rename_all = "camelCase")]
+    SetDetails {
+        resource: String,
+        category: String,
+        target: ClothingTarget,
+        description: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    SetDuplicateExclusions { assets: Vec<String> },
+}
+
+/// Why an edit was refused; the project is left as it was.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "reason", rename_all = "camelCase")]
+#[ts(export)]
+pub enum EditRefusal {
+    /// An item, a texture or a pack the edit names is not in the project.
+    NotFound,
+    /// The project is frozen, and the edit would move places.
+    Frozen,
+    /// It changes nothing.
+    NoChange,
+    #[serde(rename_all = "camelCase")]
+    TooManyTextures {
+        item_id: String,
+    },
+    /// A slot of a pack would hold more than the game reads.
+    #[serde(rename_all = "camelCase")]
+    SlotFull {
+        pack_id: String,
+        gender: Gender,
+        slot: Slot,
+    },
+    PackNotEmpty,
+    #[serde(rename_all = "camelCase")]
+    InvalidName {
+        value: String,
+    },
+    /// Another pack already has this name or replaces this collection.
+    #[serde(rename_all = "camelCase")]
+    PackTaken {
+        value: String,
+    },
 }

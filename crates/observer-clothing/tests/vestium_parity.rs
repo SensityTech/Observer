@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 
 use observer_clothing::output::{self, Options};
 use observer_clothing::reopen::{Assets, reopen};
-use observer_clothing::{plan, ymt};
-use observer_domain::clothing::ProjectOptions;
+use observer_clothing::{plan, rules, ymt};
+use observer_domain::clothing::{ProjectOptions, Severity};
 
 /// Names each file by its path in the resource, so that a planned copy can be traced to its source.
 struct ByPath(PathBuf);
@@ -71,6 +71,17 @@ fn a_resource_vestium_built_plans_again_to_the_same_files() {
         .filter(|item| item.set_aside.is_some())
         .count();
     assert_eq!(aside, 0, "garments set aside");
+
+    let issues = rules::check(&reopened.project, &|_| None);
+    assert!(
+        rules::buildable(&issues),
+        "{:?}",
+        issues
+            .iter()
+            .filter(|i| rules::severity(i) == Severity::Error)
+            .take(5)
+            .collect::<Vec<_>>()
+    );
 
     let plan = plan::plan(&reopened.project);
     let mut differing = Vec::new();

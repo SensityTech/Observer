@@ -4,6 +4,8 @@
 
 pub mod alternates;
 pub mod dump;
+pub mod edit;
+pub mod facts;
 pub mod flags;
 pub mod hidden;
 pub mod metas;
@@ -14,4 +16,5 @@ pub mod places;
 pub mod plan;
 pub mod reopen;
 pub mod roundtrip;
+pub mod rules;
 pub mod ymt;
