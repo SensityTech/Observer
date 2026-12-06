@@ -146,7 +146,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::DiffTooLarge
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage
-        | ErrorCode::InvalidDropsSettings => StatusCode::UNPROCESSABLE_ENTITY,
+        | ErrorCode::InvalidDropsSettings
+        | ErrorCode::EditionInSetupOnly => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::JsonRequired => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ErrorCode::UnknownHost => StatusCode::MISDIRECTED_REQUEST,
         ErrorCode::InvalidUsername

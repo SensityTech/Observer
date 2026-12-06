@@ -10,6 +10,7 @@ use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
+use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_store::{Database, launch};
 use serde_json::Value;
@@ -78,6 +79,7 @@ impl Host {
                 .unwrap();
             let stored = StoredLaunch {
                 settings: LaunchSettings {
+                    edition: Edition::FivemLegacy,
                     data_path: folder,
                     cfg_file: "server.cfg".to_owned(),
                     onesync: OneSync::On,

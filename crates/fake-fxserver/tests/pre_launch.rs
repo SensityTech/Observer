@@ -14,6 +14,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use common::{Port, Ports};
+use observer_domain::edition::Edition;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync};
 use observer_fxserver::console::{ConsoleHub, plain};
 use observer_fxserver::health::HealthLimits;
@@ -170,6 +171,7 @@ impl Lab {
         .unwrap();
 
         let settings = LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: data.to_str().unwrap().to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::Off,

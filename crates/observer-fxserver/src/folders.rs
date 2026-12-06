@@ -11,6 +11,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use observer_domain::edition::Edition;
 use observer_domain::launch::{self, OneSync, Platform};
 use observer_domain::server_data::{
     FolderEntry, FolderKind, FolderListing, FolderProblem, FolderQuery, FoundServer, PortHolder,
@@ -416,6 +417,7 @@ fn facts(data: &Path, cfg_file: &str) -> Option<(Option<OneSync>, Option<u16>)> 
     }
     let text = cfg::read(&data.join(cfg_file)).ok()?;
     let context = Context {
+        edition: Edition::FivemLegacy,
         panel: None,
         onesync: OneSync::On,
         probe_ports: false,

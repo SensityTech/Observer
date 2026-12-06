@@ -698,6 +698,8 @@ fn base64(bytes: &[u8]) -> String {
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::edition::Edition;
+
     use super::*;
 
     const LIMITS: HealthLimits = HealthLimits {
@@ -907,6 +909,7 @@ mod tests {
 
     fn launch(hang_detection: bool, hang_timeout_seconds: u32) -> LaunchSettings {
         LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: "/srv/fivem/server-data".to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: observer_domain::launch::OneSync::On,

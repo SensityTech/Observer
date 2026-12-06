@@ -297,7 +297,7 @@ describe('ServerSetupPage', () => {
 
         expect(api.of(FOLDER_ROUTE)).toEqual([{ dataPath: DATA_PATH }]);
         expect(api.of(CFG_ROUTE)).toEqual([
-            { dataPath: DATA_PATH, cfgFile: 'configs/live.cfg', onesync: 'on' },
+            { dataPath: DATA_PATH, cfgFile: 'configs/live.cfg', edition: 'fivemLegacy', onesync: 'on' },
         ]);
         expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.cfg }));
         const steps = within(getByRole('list', { name: words.steps })).getAllByRole('listitem');
@@ -314,7 +314,9 @@ describe('ServerSetupPage', () => {
         await typeFolder(DATA_PATH);
         await press(words.continue);
 
-        expect(api.of(CFG_ROUTE)).toEqual([{ dataPath: DATA_PATH, cfgFile: 'server.cfg', onesync: 'on' }]);
+        expect(api.of(CFG_ROUTE)).toEqual([
+            { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
+        ]);
     });
 
     it('should give the resources counted as a floor when the walk stopped at either of its limits', async () => {
@@ -396,7 +398,12 @@ describe('ServerSetupPage', () => {
         const cfg = getByRole('textbox', { name: words.cfg.label });
         fireEvent.change(cfg, { target: { value: '' } });
         await press(words.cfg.checkAgain);
-        expect(api.of(CFG_ROUTE).at(-1)).toEqual({ dataPath: DATA_PATH, cfgFile: '', onesync: 'on' });
+        expect(api.of(CFG_ROUTE).at(-1)).toEqual({
+            dataPath: DATA_PATH,
+            cfgFile: '',
+            edition: 'fivemLegacy',
+            onesync: 'on',
+        });
         expect(described(cfg)).toBe(en.server.problems.required);
     });
 
@@ -799,7 +806,9 @@ describe('ServerSetupPage', () => {
             { dataPath: LAB.path },
             { dataPath: DATA_PATH },
         ]);
-        expect(api.of(CFG_ROUTE)).toEqual([{ dataPath: DATA_PATH, cfgFile: 'server.cfg', onesync: 'on' }]);
+        expect(api.of(CFG_ROUTE)).toEqual([
+            { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
+        ]);
         expect(document.activeElement).toBe(getByRole('heading', { name: words.headings.cfg }));
     });
 
@@ -823,6 +832,8 @@ describe('ServerSetupPage', () => {
         await press(words.folder.browser.use);
 
         expect(api.of(FOLDER_ROUTE).at(-1)).toEqual({ dataPath: DATA_PATH });
-        expect(api.of(CFG_ROUTE)).toEqual([{ dataPath: DATA_PATH, cfgFile: 'server.cfg', onesync: 'on' }]);
+        expect(api.of(CFG_ROUTE)).toEqual([
+            { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
+        ]);
     });
 });

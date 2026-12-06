@@ -16,6 +16,7 @@ use common::{Port, Ports};
 use observer_domain::diagnostics::ProcessKind;
 #[cfg(unix)]
 use observer_domain::diagnostics::ThreadRun;
+use observer_domain::edition::Edition;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync};
 use observer_domain::schedule::RestartSource;
 use observer_domain::server::SpawnFailure;
@@ -95,6 +96,7 @@ impl Lab {
             })
             .collect();
         let settings = LaunchSettings {
+            edition: Edition::FivemLegacy,
             data_path: data.to_str().unwrap().to_owned(),
             cfg_file: "server.cfg".to_owned(),
             onesync: OneSync::Off,

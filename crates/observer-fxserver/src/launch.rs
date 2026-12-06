@@ -174,6 +174,7 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
         })?;
     let text = String::from_utf8_lossy(&bytes);
     let context = cfg::Context {
+        edition: settings.edition,
         panel: None,
         onesync: settings.onesync,
         probe_ports: false,
@@ -218,6 +219,7 @@ fn resolve(path: &Path) -> Result<PathBuf, LaunchError> {
 mod tests {
     use std::fs;
 
+    use observer_domain::edition::Edition;
     use observer_domain::launch::{ExtraArgument, LaunchField, LaunchProblem, OneSync};
     use observer_domain::server_data::FindingKind;
     use tempfile::TempDir;
@@ -259,6 +261,7 @@ mod tests {
 
         fn settings(&self) -> LaunchSettings {
             LaunchSettings {
+                edition: Edition::FivemLegacy,
                 data_path: self.path("data"),
                 cfg_file: "server.cfg".to_owned(),
                 onesync: OneSync::Off,

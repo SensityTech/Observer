@@ -62,6 +62,7 @@ async fn the_servers_side_goes_to_whoever_sees_the_dashboard_and_follows_the_lau
     let settings = json!({
         "dataPath": server.dir.path().join("server-data").to_str().unwrap(),
         "cfgFile": "server.cfg",
+        "edition": "fivemLegacy",
         "onesync": "on",
         "autoStart": false,
         "txadminEvents": true,

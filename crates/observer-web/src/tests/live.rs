@@ -492,6 +492,7 @@ async fn the_audit_log_names_changed_launch_settings_without_showing_what_only_t
     let settings = json!({
         "dataPath": data,
         "cfgFile": "configs/hidden.cfg",
+        "edition": "fivemLegacy",
         "onesync": "legacy",
         "autoStart": true,
         "txadminEvents": false,
@@ -541,6 +542,7 @@ async fn the_audit_log_names_changed_launch_settings_without_showing_what_only_t
         json!({
             "dataPath": true,
             "cfgFile": true,
+            "edition": { "before": null, "after": "fivemLegacy" },
             "onesync": { "before": null, "after": "legacy" },
             "autoStart": { "before": null, "after": true },
             "txadminEvents": { "before": null, "after": false },

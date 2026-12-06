@@ -23,6 +23,7 @@ use observer_domain::backups::{
     BeforeRestarts, CopyState, DatabaseEngine, DeleteReason, DestinationDraft, DestinationTarget,
     ManualSource, Retention, Secret, SourceKind,
 };
+use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{LaunchSettings, OneSync};
 use observer_fxserver::cfg;
@@ -211,6 +212,7 @@ fn cfg(data: &Path, database: &str) {
 
 fn launch(data: &Path) -> LaunchSettings {
     LaunchSettings {
+        edition: Edition::FivemLegacy,
         data_path: data.to_str().unwrap().to_owned(),
         cfg_file: "server.cfg".to_owned(),
         onesync: OneSync::On,
@@ -452,6 +454,7 @@ async fn the_work_before_a_spawn_backs_up_from_the_cfg_that_spawn_read() {
         &text,
         &Resources::default(),
         &cfg::Context {
+            edition: Edition::FivemLegacy,
             panel: None,
             onesync: OneSync::On,
             probe_ports: false,

@@ -275,6 +275,7 @@ impl Observer {
         let settings = json!({
             "dataPath": data.to_str().unwrap(),
             "cfgFile": cfg,
+            "edition": "fivemLegacy",
             "onesync": "on",
             "autoStart": false,
             "txadminEvents": false,
