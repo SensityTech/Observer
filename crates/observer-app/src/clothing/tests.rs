@@ -197,6 +197,40 @@ async fn every_change_is_a_version_that_undo_and_redo_move_between() {
 }
 
 #[tokio::test]
+async fn a_model_imported_again_is_left_out_and_the_card_draws_its_first_texture() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let first_texture = head.project.items[0].textures[0].asset.clone().unwrap();
+
+    let overview = lab.clothing.overview().await.unwrap();
+    assert_eq!(overview.projects[0].thumbnails, [first_texture]);
+
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    for (path, bytes) in [
+        ("male/jbib_000_u.ydd", &b"model"[..]),
+        ("male/jbib_diff_000_a_uni.ytd", &b"texture a"[..]),
+        ("male/jbib_001_u.ydd", &b"model"[..]),
+        ("male/jbib_diff_001_a_uni.ytd", &b"texture a"[..]),
+    ] {
+        lab.clothing
+            .upload_file(&upload, path, bytes.to_vec())
+            .await
+            .unwrap();
+    }
+    let analysis = lab.clothing.analyse_import(&id, &upload).await.unwrap();
+    assert_eq!((analysis.garments, analysis.duplicates), (0, 2));
+    let refused = lab
+        .clothing
+        .apply_import(&caller, &id, &upload, ImportApply::default())
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingEditRefused));
+    assert_eq!(lab.clothing.view(&id).await.unwrap().project.items.len(), 1);
+}
+
+#[tokio::test]
 async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

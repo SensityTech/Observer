@@ -8,7 +8,7 @@ export type ImportAnalysis = { upload: string, garments: number, textures: numbe
  */
 others: number, 
 /**
- * Models the project already holds, by content.
+ * Models the project already holds, or the upload carries twice, by content: left out.
  */
 duplicates: number, placed: Array<Placement>, 
 /**

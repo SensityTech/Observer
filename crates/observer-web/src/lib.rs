@@ -41,7 +41,7 @@ pub use proxy::{InvalidProxy, TrustedProxy};
 const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// The files a clothing import sends, one at a time or a zip in parts: the only bodies past the
 /// limit above, and only on their own routes.
-const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
+pub(crate) const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
 const UPLOADS: &str = "/servers/default/clothing/uploads/";
 
 /// Whether a path, under `/api` or relative to it, is one of the clothing uploads' routes.

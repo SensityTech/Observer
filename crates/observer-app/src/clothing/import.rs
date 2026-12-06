@@ -101,6 +101,24 @@ fn placements(project: &Project, resolved: &[Resolved], preferred: Option<&str>)
     (placed, unplaced)
 }
 
+/// Leaves out the garments whose model the project already holds, or an earlier garment of the
+/// upload carries, by content; gives how many.
+fn drop_duplicates(project: &Project, upload: &Upload, grouped: &mut names::Grouped) -> u32 {
+    let mut held: BTreeSet<String> = project
+        .items
+        .iter()
+        .filter_map(|item| item.asset.clone())
+        .collect();
+    let before = grouped.resolved.len();
+    grouped.resolved.retain(|group| {
+        upload
+            .files
+            .get(&group.file)
+            .is_none_or(|digest| held.insert(digest.clone()))
+    });
+    count(before - grouped.resolved.len())
+}
+
 /// A garment from its files, each named by its digest in the upload.
 fn item(group: &Resolved, upload: &Upload, id: String, pack: Option<String>) -> Item {
     let digest = |path: &str| upload.files.get(path).cloned();
@@ -202,22 +220,8 @@ impl Clothing {
         let upload_id = upload_id.to_owned();
         self.blocking(move |store| {
             let upload = Self::upload(store, &upload_id)?;
-            let grouped = grouped(&upload, None, &BTreeSet::new());
-            let held: BTreeSet<&str> = project
-                .items
-                .iter()
-                .filter_map(|item| item.asset.as_deref())
-                .collect();
-            let duplicates = grouped
-                .resolved
-                .iter()
-                .filter(|group| {
-                    upload
-                        .files
-                        .get(&group.file)
-                        .is_some_and(|digest| held.contains(digest.as_str()))
-                })
-                .count();
+            let mut grouped = grouped(&upload, None, &BTreeSet::new());
+            let duplicates = drop_duplicates(&project, &upload, &mut grouped);
             let preferred = preferred(&project, None);
             let (placed, unplaced) = placements(&project, &grouped.resolved, preferred.as_deref());
             Ok(ImportAnalysis {
@@ -231,7 +235,7 @@ impl Clothing {
                         .count(),
                 ),
                 others: count(upload.files.keys().filter(|path| is_other(path)).count()),
-                duplicates: count(duplicates),
+                duplicates,
                 placed,
                 unplaced,
                 unresolved: grouped.unresolved,
@@ -257,6 +261,7 @@ impl Clothing {
                 let leave_out: BTreeSet<String> = apply.leave_out.iter().cloned().collect();
                 let mut grouped = grouped(&upload, apply.forced_gender, &leave_out);
                 resolve(&mut grouped, &apply.resolutions);
+                drop_duplicates(&project, &upload, &mut grouped);
                 if grouped.resolved.is_empty() {
                     return Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange));
                 }
