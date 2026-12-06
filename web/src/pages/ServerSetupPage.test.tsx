@@ -645,7 +645,7 @@ describe('ServerSetupPage', () => {
 
     it('should save before the build step when the edition runs another program, and offer its latest build', async () => {
         const api = serve({
-            [FOLDER_ROUTE]: json(FOLDER),
+            [FOLDER_ROUTE]: json({ ...FOLDER, build: 'cfxServer' }),
             [CFG_ROUTE]: json(CFG),
             [SAVE_ROUTE]: json({
                 ...stored(1),
@@ -653,7 +653,7 @@ describe('ServerSetupPage', () => {
             }),
             'GET /servers/default/artifacts/catalog': json(CFX_CATALOG),
         });
-        const { getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
+        const { getByLabelText, getByRole, getByText, press, say, toCfg } = await page({ atEdition: true });
         fireEvent.click(getByRole('radio', { name: /FiveM Enhanced/ }));
         await settle();
         await press(words.continue);
@@ -686,6 +686,13 @@ describe('ServerSetupPage', () => {
         await waitFor(() => getByRole('region', { name: words.build.latestBuild }));
         getByText(words.build.latestFor(en.artifacts.available.platforms.windows));
         within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
+
+        const here = getByRole('region', { name: words.build.inFolder });
+        fireEvent.click(within(here).getByRole('button', { name: words.build.importThis }));
+        await settle();
+        expect((getByLabelText(en.artifacts.import.folder) as HTMLInputElement).value).toBe(DATA_PATH);
+        expect((getByLabelText(en.artifacts.import.build) as HTMLInputElement).value).toBe('182');
+        getByText(en.artifacts.import.cfxServerBuildHint);
     });
 
     it('should save, start FXServer and follow its first launch until it is ready', async () => {

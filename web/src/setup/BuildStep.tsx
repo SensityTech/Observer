@@ -19,7 +19,10 @@ import { ImportDialog, InstallDialog, JobCard, UseDialog, type Outcome } from '.
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
 
-type Open = { kind: 'install'; entry: CatalogEntry } | { kind: 'import' } | { kind: 'use'; build: number };
+type Open =
+    | { kind: 'install'; entry: CatalogEntry }
+    | { kind: 'import'; initial?: { folder: string; build: string } }
+    | { kind: 'use'; build: number };
 
 /**
  * The build FXServer starts: the one selected, or the one Cfx.re recommends to install, with the
@@ -30,6 +33,7 @@ export function BuildStep({
     titleRef,
     banner,
     program,
+    inFolder,
     onBack,
     onContinue,
 }: {
@@ -37,6 +41,8 @@ export function BuildStep({
     banner?: ReactNode;
     /** The program of the edition the setup saves: the builds of another one are not offered. */
     program: ServerProgram;
+    /** The server folder, when a build of `program` lies in it. */
+    inFolder: string | null;
     onBack: () => void;
     onContinue: () => void;
 }) {
@@ -139,6 +145,35 @@ export function BuildStep({
                         </p>
                     ) : (
                         <>
+                            {inFolder !== null && selected === null && (
+                                <section
+                                    aria-label={words.inFolder}
+                                    className="card flex flex-col gap-3 p-5 max-md:p-4"
+                                >
+                                    <span className="flex flex-wrap items-center gap-2">
+                                        <b className="text-card text-ink">{words.inFolder}</b>
+                                        <Chip tone="accent">{words.inFolderBadge}</Chip>
+                                    </span>
+                                    <p className="text-small text-ink-2">{words.inFolderDetail(inFolder)}</p>
+                                    <span>
+                                        <Button
+                                            tone="ink"
+                                            icon={FolderInput}
+                                            onClick={() =>
+                                                setOpen({
+                                                    kind: 'import',
+                                                    initial: {
+                                                        folder: inFolder,
+                                                        build: offered === null ? '' : String(offered.build),
+                                                    },
+                                                })
+                                            }
+                                        >
+                                            {words.importThis}
+                                        </Button>
+                                    </span>
+                                </section>
+                            )}
                             {selected !== null ? (
                                 <BuildCard
                                     label={words.selectedBuild}
@@ -270,7 +305,7 @@ export function BuildStep({
                     onDone={done}
                 />
             )}
-            {open?.kind === 'import' && <ImportDialog onClose={close} onDone={done} />}
+            {open?.kind === 'import' && <ImportDialog initial={open.initial} onClose={close} onDone={done} />}
         </>
     );
 }

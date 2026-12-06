@@ -398,6 +398,9 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                     <BuildStep
                         titleRef={title}
                         program={programOf(draft.edition)}
+                        inFolder={
+                            folderReport?.build === programOf(draft.edition) ? draft.dataPath.trim() : null
+                        }
                         banner={banner}
                         onBack={() => enterCfg()}
                         onContinue={() => go('start')}

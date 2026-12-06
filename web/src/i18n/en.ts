@@ -1704,6 +1704,10 @@ export const en = {
             buildHint: 'The build this folder holds, 4 to 7 digits: a folder does not say it reliably.',
             about: "Observer copies the folder into its data folder and never changes the original. Crash dumps and Observer's bridge are left out.",
             invalidBuild: 'Use 4 to 7 digits.',
+            cfxServerFolderHint: 'The folder of cfx-server.exe, with its system_resources beside it.',
+            cfxServerBuildHint:
+                'The build this folder holds: cfx-server writes its number in none of its files, so check the one you downloaded.',
+            cfxServerInvalidBuild: 'Use 1 to 7 digits.',
             confirm: 'Import',
             started: (build: string) => `The import of build ${build} started.`,
         },
@@ -5558,6 +5562,11 @@ export const en = {
             recommendedInstalled: (build: string) =>
                 `The build Cfx.re recommends, ${build}, is installed already: use it below.`,
             latestBuild: 'Latest build',
+            inFolder: 'In your server folder',
+            inFolderBadge: 'Recommended here',
+            inFolderDetail: (path: string) =>
+                `An FXServer build lies in ${path}. Observer copies its own files into its builds: your resources and cfg stay where they are.`,
+            importThis: 'Import this build…',
             latestFor: (platform: string) => `The one cfx-server build Cfx.re lists for ${platform} servers.`,
             noLatest: 'Cfx.re lists no cfx-server build for this system right now: import a folder instead.',
             latestInstalled: (build: string) =>
