@@ -4,9 +4,12 @@ import { getJson, send } from './client';
 import type { DebugBags } from './generated/DebugBags';
 import type { DebugEvents } from './generated/DebugEvents';
 import type { DebugHttp } from './generated/DebugHttp';
+import type { DebugProfiler } from './generated/DebugProfiler';
 import type { DebugThreads } from './generated/DebugThreads';
 import type { DebugWindow } from './generated/DebugWindow';
 import type { KnownHost } from './generated/KnownHost';
+import type { ProfileDetail } from './generated/ProfileDetail';
+import type { ProfileRequest } from './generated/ProfileRequest';
 
 /** The resources report every second, and Observer totals them in slices of five. */
 const EVERY_MS = 2_000;
@@ -44,6 +47,25 @@ export const debugThreadsQuery = (window: DebugWindow, live: boolean) =>
         queryFn: ({ signal }) => getJson<DebugThreads>(`/debug/threads?window=${window}`, signal),
         refetchInterval: every(live),
     });
+
+/** A capture under way is followed closely; otherwise new captures, someone else's too, show soon. */
+export const debugProfilerQuery = queryOptions({
+    queryKey: ['debug', 'profiler'],
+    queryFn: ({ signal }) => getJson<DebugProfiler>('/debug/profiler', signal),
+    refetchInterval: ({ state }) =>
+        state.status === 'error' ? false : state.data?.capture != null ? 1_000 : 5_000,
+});
+
+/** A capture never changes once made. */
+export const profileQuery = (id: number) =>
+    queryOptions({
+        queryKey: ['debug', 'profiler', id],
+        queryFn: ({ signal }) => getJson<ProfileDetail>(`/debug/profiler/${id}`, signal),
+        staleTime: Infinity,
+    });
+
+export const startCapture = (request: ProfileRequest) =>
+    send<DebugProfiler>('POST', '/debug/profiler', request);
 
 /** The owner knows why this resource calls this host: it stops showing as new. */
 export const knowHost = (known: KnownHost) => send('POST', '/debug/http/known', known);

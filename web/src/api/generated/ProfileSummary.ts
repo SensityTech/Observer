@@ -5,6 +5,10 @@
  */
 export type ProfileSummary = { id: number, at: string, by: string, 
 /**
+ * The ticks asked.
+ */
+asked: number, 
+/**
  * The ticks recorded, which may be fewer than asked when the recording was stopped.
  */
 ticks: number, 

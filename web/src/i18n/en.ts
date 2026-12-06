@@ -74,6 +74,7 @@ import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
+import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
 import type { ReadinessNoteKind } from '../api/generated/ReadinessNoteKind';
@@ -558,6 +559,7 @@ export const en = {
         debugBags: 'State bags',
         debugHttp: 'HTTP requests',
         debugThreads: 'Threads',
+        debugProfiler: 'Profiler',
         logs: 'Logs',
         maintenance: 'Maintenance',
         docs: 'Documentation',
@@ -707,7 +709,7 @@ export const en = {
         noMatch: 'Nothing matches.',
         off: {
             title: 'Debug is off',
-            about: 'Events, state bags, HTTP requests and how long Lua threads run are counted inside each resource. Nothing counts until you turn this on.',
+            about: "Events, state bags, HTTP requests and how long Lua threads run are counted inside each resource, and FXServer's own profiler can be run from the panel. Nothing counts until you turn this on.",
             turnOn: 'Turn on at the next start',
             ownerOnly: 'The owner turns it on, here or in Settings, under Features.',
             locked: 'observer.toml turns Debug off on this host: only a change there turns it on.',
@@ -1018,6 +1020,107 @@ export const en = {
             floor: (floor: number) =>
                 `Runs under ${formatNumber('en', floor)} ms count in the totals only. Threads in JavaScript or C# are not timed yet.`,
             notTimed: 'Threads in JavaScript or C# are not timed yet.',
+        },
+        profiler: {
+            title: 'Profiler',
+            lead: "A capture of FXServer's own profiler: what each tick of the server spent, resource by resource, over a few seconds. It needs no restart and times resources in every language.",
+            capture: {
+                title: 'New capture',
+                about: 'FXServer records each tick for as long as you choose, then Observer reads what it recorded. The server keeps running; each resource does a little more while it records.',
+                length: 'Length',
+                lengths: { '100': '5 s', '200': '10 s', '400': '20 s', '600': '30 s' },
+                ticks: (ticks: number) => count(ticks, { one: 'tick', other: 'ticks' }),
+                start: 'Start capture',
+                typed: (ticks: number) => [
+                    'Observer types ',
+                    `profiler record ${formatNumber('en', ticks)}`,
+                    ', then ',
+                    'profiler view',
+                    ', into the console as you.',
+                ],
+                recording: (ticks: number) => `Recording ${count(ticks, { one: 'tick', other: 'ticks' })}`,
+                reading: 'Reading the trace',
+                startedBy: (at: string, by: string) => `started at ${at} by ${by}`,
+                steps: { recording: 'Recording', reading: 'Reading the trace' },
+                noRight: 'Starting a capture takes Send console commands.',
+                stopped: 'FXServer is not running: a capture needs it running.',
+                failed: (at: string, by: string) => `The capture ${by} started at ${at} gave nothing.`,
+                failures: {
+                    serverRestarted: 'FXServer stopped or started again during the capture.',
+                    noTrace: 'FXServer served no new trace in time.',
+                    unreachable:
+                        "FXServer's HTTP endpoint could not be reached, or refused Observer's token.",
+                    unreadable: 'What FXServer served is not a trace of its profiler, or holds no tick.',
+                    tooLarge: 'The trace was larger than Observer reads.',
+                } satisfies Record<ProfilerFailure, string>,
+            },
+            captures: 'Captures',
+            capturesAbout: 'The last five, kept until Observer stops.',
+            none: 'No capture yet. Start one above while the server shows what you want to look at.',
+            columns: {
+                when: 'Taken',
+                ticks: 'Ticks',
+                median: 'Median tick',
+                longest: 'Longest tick',
+                slow: 'Past 150 ms',
+                busiest: 'Busiest',
+            },
+            by: (name: string) => `by ${name}`,
+            show: (at: string) => `Show the capture of ${at}`,
+            heading: (at: string) => `Capture of ${at}`,
+            asked: (by: string, asked: number, ticks: number) =>
+                asked === ticks
+                    ? `by ${by} · ${count(asked, { one: 'tick', other: 'ticks' })}`
+                    : `by ${by} · ${formatNumber('en', ticks)} of ${count(asked, { one: 'tick', other: 'ticks' })} asked: the recording was stopped`,
+            phoneTicks: (by: string, ticks: number) =>
+                `${by} · ${count(ticks, { one: 'tick', other: 'ticks' })}`,
+            phoneMedian: (ms: string) => `median ${ms} ms`,
+            phoneLongest: (ms: string) => `longest ${ms} ms`,
+            phoneSlow: (ticks: number) => `${formatNumber('en', ticks)} past 150 ms`,
+            tiles: {
+                ticks: 'Ticks',
+                ticksUnit: 'ticks',
+                ticksAbout: (seconds: string) => `over ${seconds} s`,
+                median: 'Median tick',
+                medianAbout: 'half the ticks were shorter',
+                longest: 'Longest tick',
+                longestAbout: (tick: number, seconds: string) =>
+                    `tick ${formatNumber('en', tick)}, at ${seconds} s`,
+                slow: 'Past 150 ms',
+                slowAbout: "FXServer's hitch threshold",
+            },
+            chart: 'Each tick, in order',
+            budget: '50 ms: one tick',
+            hitch: '150 ms: a hitch',
+            chartLabel: (ticks: number, longest: string) =>
+                `${count(ticks, { one: 'tick', other: 'ticks' })}, the longest ${longest} ms`,
+            first: 'tick 0',
+            last: (tick: number, seconds: string) => `tick ${formatNumber('en', tick)} · ${seconds} s`,
+            slowest: 'Slowest ticks',
+            slowestAbout: 'The resources that ran longest in each, by own time.',
+            tick: (tick: number, seconds: string) => `tick ${formatNumber('en', tick)} · ${seconds} s`,
+            view: 'Show',
+            views: { resources: 'Resources', events: 'Events', threads: 'Threads' },
+            resourceColumns: {
+                resource: 'Resource',
+                own: 'Own time',
+                ticks: 'Its ticks',
+                events: 'Its events',
+                longest: 'Longest at once',
+                longestShort: 'Longest',
+            },
+            ownTip: 'What the resource ran itself: an event it triggered that another resource handles is counted where it ran.',
+            times: (times: string) => `${times} times`,
+            runs: (runs: string) => `${runs} runs`,
+            inAll: 'in all',
+            longest: 'longest',
+            noneOf: {
+                resources: 'No resource ran in this capture.',
+                events: 'No resource handled an event in this capture.',
+                threads: 'No Lua thread ran in this capture.',
+            },
+            ms: (ms: string) => `${ms} ms`,
+            footnote: 'Threads are timed in Lua only. A capture of FiveM Enhanced has not been tried.',
         },
     },
     cfg: {

@@ -552,6 +552,8 @@ pub struct ProfileSummary {
     pub id: u32,
     pub at: Timestamp,
     pub by: String,
+    /// The ticks asked.
+    pub asked: u32,
     /// The ticks recorded, which may be fewer than asked when the recording was stopped.
     pub ticks: u32,
     /// From the first tick's start to the last one's end.
