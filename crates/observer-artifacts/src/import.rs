@@ -1,19 +1,31 @@
 //! The import of a build folder the owner already has, by copy into the artifacts folder. The
 //! source is only ever read; the copy is checked as an install's extraction is, and the files
-//! FXServer and Observer write at runtime stay behind.
+//! FXServer and Observer write at runtime stay behind. Of a cfx-server folder, which often holds the
+//! server's own files and its cfg too, only what Cfx.re's archive holds is copied.
 
 use std::collections::HashMap;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use observer_domain::edition::ServerProgram;
 use tokio_util::sync::CancellationToken;
 
 use crate::error::{Error, ImportRefusal, io};
 use crate::extract::{self, MAX_ENTRIES, MAX_UNPACKED, Refusal, Track};
-use crate::install::{Installed, Progress, blocking, finish, stop_if, suffix, validate};
+use crate::install::{Installed, Progress, Target, blocking, finish, measured, stop_if, suffix, validate};
 use crate::layout::{self, Origin};
 use crate::{Installer, Platform, disk};
+
+/// What cfx-server's Windows archive of 2026-12-04 holds at its root: all an import copies of a
+/// cfx-server folder.
+const CFX_SERVER_ROOT: [&str; 5] = [
+    "cfx-server.exe",
+    "libnode26.dll",
+    "license-attribution.txt",
+    "coreclr_server",
+    "system_resources",
+];
 
 /// What the copy creates, in order: folders before what they hold, links last.
 #[derive(Debug)]
@@ -48,6 +60,8 @@ impl Installer {
     {
         progress(Progress::Checking);
         let platform = Platform::host();
+        let program = self.program;
+        measured(program, platform)?;
         let refuse = |refusal| Error::Import {
             path: source.to_path_buf(),
             refusal,
@@ -61,7 +75,7 @@ impl Installer {
         }
         let staging = self.staging().await?;
         let (root, from) = (self.root.clone(), source.to_path_buf());
-        let plan = blocking(move || check(&from, &root, platform)).await?;
+        let plan = blocking(move || check(&from, &root, platform, program)).await?;
         stop_if(cancel)?;
 
         let track = Track {
@@ -79,8 +93,12 @@ impl Installer {
             Ok(()) => {
                 progress(Progress::Validating);
                 let (checked, folder) = (tree.clone(), source.to_path_buf());
-                blocking(move || validate(&checked, build, platform, installed_by, Origin::Import { folder }))
-                    .await
+                let target = Target {
+                    build,
+                    program,
+                    platform,
+                };
+                blocking(move || validate(&checked, target, installed_by, Origin::Import { folder })).await
             }
             Err(error) => Err(error),
         };
@@ -89,7 +107,7 @@ impl Installer {
 }
 
 /// The checks before anything is copied, and the list of what to copy.
-fn check(source: &Path, root: &Path, platform: Platform) -> Result<Plan, Error> {
+fn check(source: &Path, root: &Path, platform: Platform, program: ServerProgram) -> Result<Plan, Error> {
     let refuse = |refusal| Error::Import {
         path: source.to_path_buf(),
         refusal,
@@ -110,16 +128,21 @@ fn check(source: &Path, root: &Path, platform: Platform) -> Result<Plan, Error> 
     if canonical.starts_with(&artifacts) || artifacts.starts_with(&canonical) {
         return Err(refuse(ImportRefusal::InsideArtifacts));
     }
-    layout::validate(source, platform)?;
-    let plan = list(source, canonical, platform)?;
+    layout::validate(source, platform, program)?;
+    let plan = list(source, canonical, platform, program)?;
     disk::require_space(root, plan.bytes + disk::SPACE_MARGIN)?;
     Ok(plan)
 }
 
 /// Walks the source without following links, leaving out what FXServer and Observer write at
 /// runtime and an earlier manifest.
-fn list(source: &Path, canonical: PathBuf, platform: Platform) -> Result<Plan, Error> {
-    let skipped = layout::runtime_paths(source, platform);
+fn list(
+    source: &Path,
+    canonical: PathBuf,
+    platform: Platform,
+    program: ServerProgram,
+) -> Result<Plan, Error> {
+    let skipped = layout::runtime_paths(source, platform, program);
     let mut plan = Plan {
         canonical,
         entries: Vec::new(),
@@ -133,7 +156,11 @@ fn list(source: &Path, canonical: PathBuf, platform: Platform) -> Result<Plan, E
             let entry = entry.map_err(io(&dir))?;
             let path = entry.path();
             let name = entry.file_name();
-            if skipped.contains(&path) || (relative.as_os_str().is_empty() && layout::is_manifest(&name)) {
+            let root = relative.as_os_str().is_empty();
+            let foreign = root
+                && program == ServerProgram::CfxServer
+                && !CFX_SERVER_ROOT.iter().any(|kept| name == *kept);
+            if skipped.contains(&path) || foreign || (root && layout::is_manifest(&name)) {
                 continue;
             }
             let inside = relative.join(&name);
@@ -333,7 +360,11 @@ mod tests {
             }
             fs::write(server.join("server-tls.crt"), b"cert").unwrap();
             fs::write(server.join("server-tls.key"), b"key").unwrap();
-            let installer = Installer::new(Http::new().unwrap(), dir.path().join("data/artifacts"));
+            let installer = Installer::new(
+                Http::new().unwrap(),
+                dir.path().join("data/artifacts"),
+                ServerProgram::FxServer,
+            );
             Self {
                 _dir: dir,
                 source,
@@ -368,6 +399,71 @@ mod tests {
 
     #[cfg(not(unix))]
     fn set_mode(_path: &Path, _mode: u32) {}
+
+    #[test]
+    fn of_a_cfx_server_folder_only_what_cfx_servers_archive_holds_is_copied() {
+        // The shape of a server one owner ran on 2026-12-04: the build and the server's own files
+        // in one folder.
+        let dir = tempfile::tempdir().unwrap();
+        let source = dir.path().join("FXServer-Enhanced");
+        for (file, bytes) in [
+            ("cfx-server.exe", 10),
+            ("libnode26.dll", 20),
+            ("license-attribution.txt", 3),
+            ("coreclr_server/CitizenFX.Base.dll", 40),
+            ("system_resources/chat/fxmanifest.lua", 5),
+            ("server.cfg", 2000),
+            ("resources/Sensity/fxmanifest.lua", 7),
+            ("cache/files/Sensity/resource.rpf", 900),
+            ("local-database/default/data", 50),
+            ("logs/cfx-server-2026-12-04_09-11-17.log", 400),
+            (".console-history", 84),
+            (".id", 32),
+        ] {
+            let path = source.join(file);
+            fs::create_dir_all(path.parent().unwrap()).unwrap();
+            fs::write(path, vec![0; bytes]).unwrap();
+        }
+
+        let plan = list(
+            &source,
+            source.clone(),
+            Platform::Windows,
+            ServerProgram::CfxServer,
+        )
+        .unwrap();
+
+        let mut copied: Vec<String> = plan
+            .entries
+            .iter()
+            .map(|(path, _)| path.to_string_lossy().replace('\\', "/"))
+            .collect();
+        copied.sort();
+        assert_eq!(
+            copied,
+            [
+                "cfx-server.exe",
+                "coreclr_server",
+                "coreclr_server/CitizenFX.Base.dll",
+                "libnode26.dll",
+                "license-attribution.txt",
+                "system_resources",
+                "system_resources/chat",
+                "system_resources/chat/fxmanifest.lua",
+            ]
+        );
+        assert_eq!(plan.bytes, 78);
+    }
+
+    #[test]
+    fn cfx_server_builds_are_installed_on_windows_only_for_now() {
+        assert!(measured(ServerProgram::CfxServer, Platform::Windows).is_ok());
+        assert!(measured(ServerProgram::FxServer, Platform::Linux).is_ok());
+        assert!(matches!(
+            measured(ServerProgram::CfxServer, Platform::Linux),
+            Err(Error::Unmeasured { .. })
+        ));
+    }
 
     #[cfg(unix)]
     #[tokio::test]
@@ -503,7 +599,7 @@ mod tests {
             .await
             .unwrap_err();
 
-        assert!(matches!(error, Error::Signature(_)), "{error}");
+        assert!(matches!(error, Error::Signature { .. }), "{error}");
         assert!(matches!(steps.last(), Some(Progress::Validating)), "{steps:?}");
         let copied = steps.iter().find_map(|progress| match progress {
             Progress::Copying { total, done } => {

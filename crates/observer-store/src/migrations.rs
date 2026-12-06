@@ -32,6 +32,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0021_maintenance.sql")),
     M::up(include_str!("../migrations/0022_stop_hold.sql")),
     M::up(include_str!("../migrations/0023_edition.sql")),
+    M::up(include_str!("../migrations/0024_program_builds.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -86,7 +87,8 @@ pub(crate) fn require_latest(conn: &Connection) -> Result<(), StoreError> {
 
 #[cfg(test)]
 mod tests {
-    use observer_domain::edition::Edition;
+    use observer_domain::artifacts::BuildPlatform;
+    use observer_domain::edition::{Edition, ServerProgram};
 
     use super::*;
 
@@ -115,7 +117,7 @@ mod tests {
         assert_eq!(stored.version, 7);
         assert_eq!(stored.settings.data_path, r"C:\FXServer\server-data");
         assert_eq!(stored.legacy_build_path.as_deref(), Some(r"C:\FXServer\build"));
-        let state = crate::artifacts::state(&conn, "default").unwrap();
+        let state = crate::artifacts::state(&conn, "default", ServerProgram::FxServer).unwrap();
         assert_eq!(state.legacy_build_path.as_deref(), Some(r"C:\FXServer\build"));
         assert_eq!(state.selected, None);
         let columns: i64 = conn
@@ -331,5 +333,57 @@ mod tests {
         assert!(refused.is_err());
         conn.execute("UPDATE launch_settings SET edition = 'fivemEnhanced'", [])
             .unwrap();
+    }
+
+    #[test]
+    fn a_0023_database_keeps_its_builds_as_fxservers() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 23).unwrap();
+        conn.execute_batch(
+            "INSERT INTO artifact_state (server_id, selected_build, highest_run, legacy_build_path, version,
+                 updated_at)
+                 VALUES ('default', 38435, 38435, 'C:\\FXServer\\build', 3, '2026-12-06T09:00:00.000Z');
+             INSERT INTO artifact_builds (platform, build, commit_sha, branch, url, first_seen_at,
+                 last_listed_at)
+                 VALUES ('windows', 37872, '0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607', 'master', 'https://x',
+                     '2026-12-06T09:00:00.000Z', '2026-12-06T09:00:00.000Z');
+             INSERT INTO artifact_fingerprints (platform, build, archive_sha256, first_at)
+                 VALUES ('windows', 37872, 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+                     '2026-12-06T09:00:00.000Z');",
+        )
+        .unwrap();
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let fx = ServerProgram::FxServer;
+        let state = crate::artifacts::state(&conn, "default", fx).unwrap();
+        assert_eq!(
+            (state.selected, state.highest_run, state.version),
+            (Some(38435), Some(38435), 3)
+        );
+        assert_eq!(state.legacy_build_path.as_deref(), Some(r"C:\FXServer\build"));
+        assert_eq!(
+            crate::artifacts::state(&conn, "default", ServerProgram::CfxServer)
+                .unwrap()
+                .selected,
+            None
+        );
+        let seen = crate::artifacts::seen(&conn, fx, BuildPlatform::Windows).unwrap();
+        assert_eq!(
+            seen[0].commit.as_deref(),
+            Some("0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607")
+        );
+        assert!(
+            crate::artifacts::fingerprint(&conn, fx, BuildPlatform::Windows, 37872)
+                .unwrap()
+                .is_some()
+        );
+        conn.execute(
+            "INSERT INTO artifact_builds (program, platform, build, url, first_seen_at, last_listed_at)
+             VALUES ('cfxServer', 'windows', 182, 'https://x', 'a', 'a')",
+            [],
+        )
+        .unwrap();
     }
 }

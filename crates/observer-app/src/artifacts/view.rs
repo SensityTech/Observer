@@ -18,8 +18,8 @@ pub(crate) fn installed(scanned: &Scanned) -> InstalledBuild {
     let (origin, commit, branch) = match manifest.map(|manifest| &manifest.origin) {
         Some(Origin::Download { commit, branch, .. }) => (
             Some(BuildOrigin::Download),
-            Some(commit.to_string()),
-            Some(branch.to_string()),
+            commit.map(|commit| commit.to_string()),
+            branch.as_ref().map(ToString::to_string),
         ),
         Some(Origin::Import { .. }) => (Some(BuildOrigin::Import), None, None),
         None => (None, None, None),
@@ -49,6 +49,7 @@ pub(crate) fn broken_reason(broken: Broken) -> BrokenReason {
         Broken::Link => BrokenReason::Link,
         Broken::Layout { .. } => BrokenReason::Layout,
         Broken::ArchiveChanged => BrokenReason::ArchiveChanged,
+        Broken::Unmeasured => BrokenReason::Unmeasured,
     }
 }
 
@@ -112,7 +113,8 @@ pub(crate) fn failure(error: &InstallError) -> InstallFailure {
             }
             .to_owned(),
         },
-        InstallError::Signature(_) => InstallFailure::Signature,
+        InstallError::Signature { .. } => InstallFailure::Signature,
+        InstallError::Unmeasured { .. } => InstallFailure::Unmeasured,
         InstallError::AlreadyInstalled(_) => InstallFailure::AlreadyInstalled,
         InstallError::Cancelled => InstallFailure::Cancelled,
         InstallError::Interrupted => InstallFailure::Interrupted,
@@ -126,6 +128,7 @@ pub(crate) fn failure(error: &InstallError) -> InstallFailure {
         InstallError::FormatChanged { .. }
         | InstallError::Client(_)
         | InstallError::WrongPlatform(_)
+        | InstallError::WrongProgram(_)
         | InstallError::StagingLink(_)
         | InstallError::Manifest { .. }
         | InstallError::Io { .. }
@@ -176,6 +179,7 @@ pub(crate) fn catalog(
         .map(|entry| catalog_entry(entry, installed.contains(&entry.build), now))
         .collect();
     CatalogView {
+        program: listing.program,
         platform: BuildPlatform::host(),
         fetched_at,
         builds,

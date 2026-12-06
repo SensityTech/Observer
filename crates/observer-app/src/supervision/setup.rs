@@ -7,7 +7,7 @@ use std::io;
 use std::time::Duration;
 
 use observer_domain::convars::CfgConvars;
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{LaunchChange, OneSync, StoredLaunch};
 use observer_domain::server_data::{
@@ -21,6 +21,7 @@ use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::{server_data, server_files};
 
 use super::{Supervision, read_launch};
+use crate::artifacts::{builds_root, program_of};
 use crate::servers::follow_rules;
 use crate::{Caller, Error};
 
@@ -131,8 +132,15 @@ impl Supervision {
 
     /// Saves launch settings from the setup: the rules first, then the folder and its cfg read
     /// again, whatever the panel was told before, and only then the save, as the Server page's.
+    /// An edition of another program waits for FXServer to stop: the build it runs is of the
+    /// program it has.
     pub async fn save_setup(&self, caller: &Caller, change: LaunchChange) -> Result<StoredLaunch, Error> {
         follow_rules(&change.settings)?;
+        let (stored, _) = read_launch(&self.inner.db).await?;
+        let running = self.inner.supervisor.status().borrow().pid.is_some();
+        if running && program_of(stored.as_ref()) != change.settings.edition.program() {
+            return Err(ErrorCode::ServerRunning.into());
+        }
         let check = CfgCheck {
             edition: change.settings.edition,
             data_path: change.settings.data_path.clone(),
@@ -168,10 +176,16 @@ impl Supervision {
     }
 
     pub(super) async fn cfg_context(&self, edition: Edition, onesync: OneSync) -> Result<Context, Error> {
-        let (_, state) = read_launch(&self.inner.db).await?;
-        let system_resources = state.selected.map(|build| {
-            Layout::new(self.inner.artifacts.join(build.to_string()), Flavour::HOST).system_resources()
-        });
+        let (stored, state) = read_launch(&self.inner.db).await?;
+        // The selected build is of the saved edition's program: a cfg checked for another has none.
+        let program = edition.program();
+        let system_resources = state
+            .selected
+            .filter(|_| program_of(stored.as_ref()) == program)
+            .and_then(|build| {
+                let folder = builds_root(&self.inner.artifacts, program).join(build.to_string());
+                Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
+            });
         Ok(Context {
             edition,
             panel: Some(self.inner.panel),
@@ -273,6 +287,7 @@ pub(super) fn console_note(finding: &CfgFinding) -> String {
 
 #[cfg(test)]
 mod tests {
+
     use std::fs;
     use std::net::{IpAddr, Ipv4Addr, SocketAddr, TcpListener};
     use std::path::Path;
@@ -593,7 +608,15 @@ mod tests {
         lab.supervision
             .inner
             .db
-            .write(move |tx| artifacts::save_state(tx, Servers::DEFAULT, &state, Timestamp::now()))
+            .write(move |tx| {
+                artifacts::save_state(
+                    tx,
+                    Servers::DEFAULT,
+                    ServerProgram::FxServer,
+                    &state,
+                    Timestamp::now(),
+                )
+            })
             .await
             .unwrap();
 

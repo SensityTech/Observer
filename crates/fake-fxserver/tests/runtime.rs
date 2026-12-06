@@ -29,7 +29,7 @@ use observer_domain::diagnostics::{
     Protocol, Scope,
 };
 use observer_domain::drops::{DropCategory, DropsRange, TileKind};
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::entities::{
     EntitiesLive, EntitiesUnavailable, EntityDeleteRequest, EntityFilters, EntityKind, EntityOutcome,
     EntityPage, EntitySort, EntityTarget, VehicleClass,
@@ -276,7 +276,15 @@ impl Observer {
         };
         services
             .db
-            .write(move |tx| artifacts::save_state(tx, Servers::DEFAULT, &selected, Timestamp::now()))
+            .write(move |tx| {
+                artifacts::save_state(
+                    tx,
+                    Servers::DEFAULT,
+                    ServerProgram::FxServer,
+                    &selected,
+                    Timestamp::now(),
+                )
+            })
             .await
             .unwrap();
 

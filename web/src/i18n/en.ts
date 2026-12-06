@@ -1249,7 +1249,9 @@ export const en = {
                 unsafeEntry: 'the archive holds an entry Observer refuses.',
                 damaged: 'the archive is damaged.',
                 layout: 'the build is incomplete.',
-                signature: 'FXServer.exe is not signed by Rockstar Games.',
+                signature: "the server's executable is not signed by Rockstar Games.",
+                unmeasured:
+                    'Observer does not install cfx-server builds on Linux yet: what their archive holds was never checked.',
                 alreadyInstalled: 'the build is installed already.',
                 cancelled: 'it was cancelled.',
                 interrupted: 'Observer stopped.',

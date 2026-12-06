@@ -364,6 +364,7 @@ const BROKEN_REASONS = {
     link: true,
     layout: true,
     archiveChanged: true,
+    unmeasured: true,
 } satisfies Record<BrokenReason, true>;
 
 const NOTICE_KINDS = { rolledBack: true, probationFailed: true, pendingDropped: true } satisfies Record<
@@ -633,7 +634,8 @@ export const isLiveSample = (value: unknown): value is LiveSample =>
     value.children.every(isChildProcess) &&
     (value.cores === null || (isCount(value.cores) && value.cores > 0));
 
-const isBuild = (value: unknown): value is number => isCount(value) && value >= 1000;
+/** cfx-server counts its builds from its own start: build 182 on 2026-12-06. */
+const isBuild = (value: unknown): value is number => isCount(value) && value >= 1;
 
 const isInstalledBuild = (value: unknown) =>
     isRecord(value) &&
@@ -673,6 +675,7 @@ const isJob = (value: unknown): value is Record<string, unknown> =>
 
 export const isArtifactsStatus = (value: unknown): value is ArtifactsStatus =>
     isRecord(value) &&
+    (value.program === 'fxServer' || value.program === 'cfxServer') &&
     (value.platform === 'windows' || value.platform === 'linux') &&
     Array.isArray(value.installed) &&
     value.installed.every(isInstalledBuild) &&

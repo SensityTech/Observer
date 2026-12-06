@@ -58,6 +58,7 @@ use serde_json::{Value, json};
 use tokio::sync::{Mutex, watch};
 use tracing::warn;
 
+use crate::artifacts::{builds_root, program_of};
 use crate::audit::Record;
 use crate::files::CommitGate;
 use crate::{Caller, Clock, Error, Features, OwnPaths, Servers};
@@ -778,15 +779,16 @@ impl Tools {
             .inner
             .db
             .read(|conn| -> Result<_, StoreError> {
-                Ok((
-                    launch::get(conn, Servers::DEFAULT)?,
-                    stored_artifacts::state(conn, Servers::DEFAULT)?,
-                ))
+                let stored = launch::get(conn, Servers::DEFAULT)?;
+                let state = stored_artifacts::state(conn, Servers::DEFAULT, program_of(stored.as_ref()))?;
+                Ok((stored, state))
             })
             .await?;
         let stored = stored.ok_or(ErrorCode::LaunchNotConfigured)?;
-        let system_resources = state.selected.map(|build| {
-            Layout::new(self.inner.artifacts.join(build.to_string()), Flavour::HOST).system_resources()
+        let program = stored.settings.edition.program();
+        let system_resources = state.selected.and_then(|build| {
+            let folder = builds_root(&self.inner.artifacts, program).join(build.to_string());
+            Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
         });
         Ok(Target::Cfg {
             folder: PathBuf::from(&stored.settings.data_path),

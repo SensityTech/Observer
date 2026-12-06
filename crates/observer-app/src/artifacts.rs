@@ -23,20 +23,22 @@ use observer_artifacts::{
 };
 use observer_domain::artifacts::{
     ApplyMode, ArtifactNotice, ArtifactSettings, ArtifactSettingsChange, ArtifactSettingsField,
-    ArtifactSettingsIssue, ArtifactSettingsProblem, ArtifactsStatus, BUILDS, BuildPlatform, CatalogView,
+    ArtifactSettingsIssue, ArtifactSettingsProblem, ArtifactsStatus, BuildPlatform, CatalogView,
     CleanupBuild, CleanupPreview, CleanupResult, DiskSpace, DownloadProgress, EntryProgress, HealthyBuild,
     Job, JobKind, JobState, JobStep, JobWarning, KeptBuild, MAX_BRANCHES, MAX_KEEP_BUILDS, NoticeKind,
-    NoticeReason, PendingBuild, Protection, SelectBuild, SkipReason, SkippedBuild,
+    NoticeReason, PendingBuild, Protection, SelectBuild, SkipReason, SkippedBuild, builds_of,
 };
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
+use observer_domain::edition::ServerProgram;
 use observer_domain::error::{ApiError, ErrorCode};
-use observer_domain::launch::{LaunchProblem, Platform as PathRules, folder_problem};
+use observer_domain::launch::{LaunchProblem, Platform as PathRules, StoredLaunch, folder_problem};
 use observer_domain::permissions::Permissions;
 use observer_domain::schedule::ScheduleStatus;
 use observer_domain::server::ServerState;
 use observer_fxserver::health::Problem;
 use observer_fxserver::supervisor::{Cause, Event, EventKind, State};
 use observer_store::artifacts::{self as stored, ArtifactState};
+use observer_store::launch;
 use observer_store::{Database, Transaction};
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::error::RecvError;
@@ -64,7 +66,8 @@ const PROBATION_TICK: Duration = Duration::from_secs(1);
 pub struct ArtifactsSetup {
     pub db: Database,
     pub clock: Clock,
-    /// Where builds are installed, one folder per build number.
+    /// Where builds are installed, one folder per build number: FXServer's there, cfx-server's
+    /// in [`builds_root`].
     pub root: PathBuf,
     pub accounts: Accounts,
     pub servers: Servers,
@@ -73,6 +76,22 @@ pub struct ArtifactsSetup {
     /// Where builds are listed and downloaded from: Cfx.re, or a test's local server.
     pub catalog: Catalog,
     pub http: Http,
+}
+
+/// Where the builds of `program` live under the artifacts folder: FXServer's at its root, as they
+/// always were, cfx-server's in a folder of their own, so that the two numberings never meet.
+pub fn builds_root(artifacts: &Path, program: ServerProgram) -> PathBuf {
+    match program {
+        ServerProgram::FxServer => artifacts.to_path_buf(),
+        ServerProgram::CfxServer => artifacts.join("cfx-server"),
+    }
+}
+
+/// The program of the server's edition: FXServer until the launch settings are first saved.
+pub(crate) fn program_of(stored: Option<&StoredLaunch>) -> ServerProgram {
+    stored.map_or(ServerProgram::FxServer, |stored| {
+        stored.settings.edition.program()
+    })
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -183,7 +202,9 @@ impl Artifacts {
     ) -> Result<(Self, ArtifactsTask), Error> {
         let mut timings = ArtifactTimings::default();
         tune(&mut timings);
-        let root = std::path::absolute(&setup.root)?;
+        let base = std::path::absolute(&setup.root)?;
+        let program = program_of(setup.servers.launch_settings(Servers::DEFAULT).await?.as_ref());
+        let root = builds_root(&base, program);
         let text = root.to_str().unwrap_or_default();
         if let Some(problem) = folder_problem(text, PathRules::host()) {
             let problem = serde_json::to_value(problem).unwrap_or_default();
@@ -194,13 +215,13 @@ impl Artifacts {
         }
         // Made now, so that the space of its volume is known before the first install.
         tokio::fs::create_dir_all(&root).await?;
-        let installer = Arc::new(Installer::new(setup.http, root.clone()));
+        let installer = Arc::new(Installer::new(setup.http.clone(), root.clone(), program));
         installer.sweep().await;
         let (state, settings) = setup
             .db
-            .read(|conn| {
+            .read(move |conn| {
                 Ok::<_, Error>((
-                    stored::state(conn, Servers::DEFAULT)?,
+                    stored::state(conn, Servers::DEFAULT, program)?,
                     stored::settings(conn, Servers::DEFAULT)?,
                 ))
             })
@@ -223,6 +244,9 @@ impl Artifacts {
         let mut driver = Driver {
             db: setup.db,
             clock: setup.clock.clone(),
+            base,
+            program,
+            http: setup.http,
             root,
             installer,
             servers: setup.servers,
@@ -268,8 +292,11 @@ impl Artifacts {
     /// The catalog of the host's platform, with what is installed.
     pub async fn catalog(&self, refresh: bool) -> Result<CatalogView, Error> {
         let _ = self.commands.try_send(Command::Rescan);
-        let branches = self.status.borrow().settings.branches.clone();
-        let fetched = self.catalog.listing(&branches, refresh).await?;
+        let (program, branches) = {
+            let status = self.status.borrow();
+            (status.program, status.settings.branches.clone())
+        };
+        let fetched = self.catalog.listing(program, &branches, refresh).await?;
         let installed: Vec<u32> = self
             .status
             .borrow()
@@ -296,10 +323,13 @@ impl Artifacts {
         if job_running(&self.status.borrow()) {
             return Err(ErrorCode::JobRunning.into());
         }
-        let branches = self.status.borrow().settings.branches.clone();
-        let mut fetched = self.catalog.listing(&branches, false).await?;
+        let (program, branches) = {
+            let status = self.status.borrow();
+            (status.program, status.settings.branches.clone())
+        };
+        let mut fetched = self.catalog.listing(program, &branches, false).await?;
         if fetched.listing.find(build).is_none() {
-            fetched = self.catalog.listing(&branches, true).await?;
+            fetched = self.catalog.listing(program, &branches, true).await?;
         }
         let entry = fetched.listing.find(build).ok_or(ErrorCode::BuildNotListed)?;
         let not_downloadable =
@@ -338,7 +368,8 @@ impl Artifacts {
     /// folder that is missing, not a folder or inside the artifacts folder fails the job at its
     /// check, as what the copy finds does.
     pub async fn import(&self, caller: &Caller, folder: &str, build: u32) -> Result<ArtifactsStatus, Error> {
-        if !BUILDS.contains(&build) {
+        let program = self.status.borrow().program;
+        if !builds_of(program).contains(&build) {
             return Err(ErrorCode::InvalidRequest.into());
         }
         let problem = folder_problem(folder, PathRules::host())
@@ -486,6 +517,11 @@ struct Finished {
 struct Driver {
     db: Database,
     clock: Clock,
+    /// The artifacts folder, FXServer's builds' and the parent of cfx-server's.
+    base: PathBuf,
+    /// The program of the server's edition, whose builds alone this driver shows and runs.
+    program: ServerProgram,
+    http: Http,
     root: PathBuf,
     installer: Arc<Installer>,
     servers: Servers,
@@ -628,10 +664,13 @@ impl Driver {
     ) -> Result<ArtifactsStatus, Error> {
         let build = request.build;
         self.refuse_job(build)?;
-        let platform = BuildPlatform::host();
+        if request.program != self.program {
+            return Err(ErrorCode::Conflict.into());
+        }
+        let (program, platform) = (self.program, BuildPlatform::host());
         request.fingerprint = self
             .db
-            .read(move |conn| stored::fingerprint(conn, platform, build))
+            .read(move |conn| stored::fingerprint(conn, program, platform, build))
             .await?;
         request.installed_by = Some(caller.username.clone());
         let mut details = json!({ "build": build, "kind": JobKind::Install });
@@ -811,8 +850,13 @@ impl Driver {
         if let Err(error) = self.audit(record).await {
             warn!(%error, "cannot audit the end of a build job");
         }
-        if let Ok(installed) = &done.result {
-            self.installed_now(build, installed).await;
+        match &done.result {
+            Ok(installed) if installed.manifest.program == self.program => {
+                self.installed_now(build, installed).await;
+            }
+            // Installed for the edition the server had when the job started: its fingerprint is
+            // kept when that edition's builds are scanned again.
+            _ => self.rescan().await,
         }
         self.publish();
     }
@@ -823,7 +867,7 @@ impl Driver {
     async fn installed_now(&mut self, build: u32, installed: &Installed) {
         let now = self.clock.now();
         let sha256 = installed.manifest.origin.archive_sha256().map(str::to_owned);
-        let platform = BuildPlatform::host();
+        let (program, platform) = (self.program, BuildPlatform::host());
         let first = self.state.selected.is_none();
         let legacy_imported = match (&installed.manifest.origin, &self.state.legacy_build_path) {
             (Origin::Import { folder }, Some(legacy)) => same_folder(folder, Path::new(legacy)),
@@ -832,7 +876,7 @@ impl Driver {
         let changed = self
             .change(move |tx, state| {
                 if let Some(sha256) = &sha256 {
-                    stored::remember_fingerprint(tx, platform, build, sha256, now)?;
+                    stored::remember_fingerprint(tx, program, platform, build, sha256, now)?;
                 }
                 if legacy_imported || first {
                     state.legacy_build_path = None;
@@ -1190,7 +1234,7 @@ impl Driver {
             .to_str()?
             .parse()
             .ok()
-            .filter(|build| BUILDS.contains(build))
+            .filter(|build| builds_of(self.program).contains(build))
     }
 
     /// Runs the probation one step and does what it says. `still_running` is a run that failed
@@ -1337,15 +1381,71 @@ impl Driver {
         }
     }
 
-    /// Takes in a change another writer made, the schedule's promotion of the pending build.
+    /// Takes in a change another writer made: the schedule's promotion of the pending build, or a
+    /// setup that moved the server to an edition of another program.
     async fn reload(&mut self) {
-        match self.db.read(|conn| stored::state(conn, Servers::DEFAULT)).await {
+        match self.servers.launch_settings(Servers::DEFAULT).await {
+            Ok(stored) if program_of(stored.as_ref()) != self.program => {
+                self.switch(program_of(stored.as_ref())).await;
+                return;
+            }
+            Ok(_) => {}
+            Err(error) => warn!(%error, "cannot read the launch settings"),
+        }
+        let program = self.program;
+        match self
+            .db
+            .read(move |conn| stored::state(conn, Servers::DEFAULT, program))
+            .await
+        {
             Ok(state) => {
                 self.state = state;
                 self.publish();
             }
             Err(error) => warn!(%error, "cannot read the artifact state"),
         }
+    }
+
+    /// Moves to the builds of another program, after a setup that changed the edition: its own
+    /// folder, state and probation. A job under way installs for the edition it started for, and
+    /// is cancelled: a build of the other program is of no use to this one.
+    async fn switch(&mut self, program: ServerProgram) {
+        info!(
+            ?program,
+            "the edition changed: builds of another server program are shown and run"
+        );
+        if let Some(slot) = self.job.as_mut().filter(|slot| slot.task.is_some()) {
+            slot.job.cancel_requested = true;
+            slot.cancel.cancel();
+        }
+        let root = builds_root(&self.base, program);
+        if let Err(error) = tokio::fs::create_dir_all(&root).await {
+            warn!(%error, "cannot make the folder of the builds");
+        }
+        self.program = program;
+        self.installer = Arc::new(Installer::new(self.http.clone(), root.clone(), program));
+        self.root = root;
+        self.installer.sweep().await;
+        match self
+            .db
+            .read(move |conn| stored::state(conn, Servers::DEFAULT, program))
+            .await
+        {
+            Ok(state) => self.state = state,
+            Err(error) => {
+                warn!(%error, "cannot read the artifact state");
+                self.state = ArtifactState::default();
+            }
+        }
+        self.probation = Probation {
+            open: self.state.probation,
+            run: None,
+            last_healthy: self.state.last_healthy.map(|healthy| healthy.build),
+        };
+        self.rollback_after = None;
+        self.installed = Vec::new();
+        self.rescan().await;
+        self.publish();
     }
 
     /// Changes the stored state in one transaction, from what is stored now: the schedule's
@@ -1357,13 +1457,13 @@ impl Driver {
             + Send
             + 'static,
     {
-        let now = self.clock.now();
+        let (now, program) = (self.clock.now(), self.program);
         let (state, value) = self
             .db
             .write(move |tx| -> Result<_, Error> {
-                let mut state = stored::state(tx, Servers::DEFAULT)?;
+                let mut state = stored::state(tx, Servers::DEFAULT, program)?;
                 let value = change(tx, &mut state)?;
-                let saved = stored::save_state(tx, Servers::DEFAULT, &state, now)?;
+                let saved = stored::save_state(tx, Servers::DEFAULT, program, &state, now)?;
                 Ok((saved, value))
             })
             .await?;
@@ -1408,16 +1508,16 @@ impl Driver {
         }
         // The first archive seen of a build is the one trusted: a build whose manifest names
         // another, installed by hand or by a command line that did not compare, is not run.
-        let (platform, now) = (BuildPlatform::host(), self.clock.now());
+        let (program, platform, now) = (self.program, BuildPlatform::host(), self.clock.now());
         let changed = self
             .db
             .write(move |tx| {
                 let mut changed = Vec::new();
                 for (build, sha256) in &fingerprints {
-                    match stored::fingerprint(tx, platform, *build)? {
+                    match stored::fingerprint(tx, program, platform, *build)? {
                         Some(first) if first != *sha256 => changed.push(*build),
                         Some(_) => {}
-                        None => stored::remember_fingerprint(tx, platform, *build, sha256, now)?,
+                        None => stored::remember_fingerprint(tx, program, platform, *build, sha256, now)?,
                     }
                 }
                 Ok::<_, Error>(changed)
@@ -1449,6 +1549,9 @@ impl Driver {
         let Some(legacy) = self.state.legacy_build_path.clone() else {
             return Ok(());
         };
+        if self.program != ServerProgram::FxServer {
+            return Ok(());
+        }
         if self.state.selected.is_some() {
             return Ok(());
         }
@@ -1543,6 +1646,7 @@ impl Driver {
                 passes_at: probation::passes_at(&self.probation, self.timings.stable_for),
             });
         ArtifactsStatus {
+            program: self.program,
             platform: BuildPlatform::host(),
             installed: self.installed.iter().map(view::installed).collect(),
             selected: self.state.selected,
@@ -1742,6 +1846,7 @@ fn setting_changes(before: &ArtifactSettings, after: &ArtifactSettings) -> Value
 /// What the status watch holds until the first real status is made.
 fn placeholder() -> ArtifactsStatus {
     ArtifactsStatus {
+        program: ServerProgram::FxServer,
         platform: BuildPlatform::host(),
         installed: Vec::new(),
         selected: None,
@@ -1778,20 +1883,23 @@ pub(crate) enum Promotion {
 /// handed over, so that the restart starts the build it applied.
 pub(crate) fn promote_pending(
     tx: &Transaction<'_>,
-    root: &Path,
+    artifacts: &Path,
     now: Timestamp,
 ) -> Result<Option<Promotion>, Error> {
-    let state = stored::state(tx, Servers::DEFAULT)?;
+    let program = program_of(launch::get(tx, Servers::DEFAULT)?.as_ref());
+    let state = stored::state(tx, Servers::DEFAULT, program)?;
     let Some(pending) = state.pending.clone() else {
         return Ok(None);
     };
-    let folder = root.join(pending.build.to_string());
-    let (manifest, mut health) = observer_artifacts::inspect(&folder, pending.build, Platform::host());
+    let folder = builds_root(artifacts, program).join(pending.build.to_string());
+    let (manifest, mut health) =
+        observer_artifacts::inspect(&folder, pending.build, Platform::host(), program);
     let archive = manifest
         .as_ref()
         .and_then(|manifest| manifest.origin.archive_sha256());
     if let Some(sha256) = archive
-        && stored::fingerprint(tx, BuildPlatform::host(), pending.build)?.is_some_and(|first| first != sha256)
+        && stored::fingerprint(tx, program, BuildPlatform::host(), pending.build)?
+            .is_some_and(|first| first != sha256)
     {
         health = Health::Broken(Broken::ArchiveChanged);
     }
@@ -1827,7 +1935,7 @@ pub(crate) fn promote_pending(
             .write(tx, now)?;
         Promotion::Dropped { build: pending.build }
     };
-    stored::save_state(tx, Servers::DEFAULT, &next, now)?;
+    stored::save_state(tx, Servers::DEFAULT, program, &next, now)?;
     Ok(Some(promotion))
 }
 

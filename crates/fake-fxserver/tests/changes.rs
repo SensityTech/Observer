@@ -20,7 +20,7 @@ use observer_domain::audit::{ActorKind, AuditAction};
 use observer_domain::changes::{
     FileChangeKind, FileKind, LiveChangeKind, ResourceChangeKind, SnapshotKind, SnapshotState, StartCause,
 };
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{LaunchSettings, OneSync};
 use observer_domain::permissions::Permissions;
@@ -312,9 +312,17 @@ async fn configure(db: &Database, clock: &Clock, data: &Path) -> (Accounts, Serv
         selected: Some(BUILD),
         ..ArtifactState::default()
     };
-    db.write(move |tx| artifacts::save_state(tx, Servers::DEFAULT, &selected, Timestamp::now()))
-        .await
-        .unwrap();
+    db.write(move |tx| {
+        artifacts::save_state(
+            tx,
+            Servers::DEFAULT,
+            ServerProgram::FxServer,
+            &selected,
+            Timestamp::now(),
+        )
+    })
+    .await
+    .unwrap();
     (accounts, servers, owner)
 }
 

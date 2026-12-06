@@ -29,9 +29,9 @@ use observer_domain::artifacts::{
     ApplyMode, ArtifactsStatus, HealthyBuild, JobState, JobStep, NoticeKind, NoticeReason, SelectBuild,
 };
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter};
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::ErrorCode;
-use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync};
+use observer_domain::launch::{ExtraArgument, LaunchChange, LaunchSettings, OneSync};
 use observer_domain::schedule::OneOffRequest;
 use observer_domain::server::{ServerState, ServerStatus};
 use observer_fxserver::health::HealthLimits;
@@ -124,6 +124,7 @@ impl Lab {
         .await
         .unwrap();
         let listing = Listing {
+            program: ServerProgram::FxServer,
             platform: Platform::host(),
             builds: vec![archived()],
             warnings: Vec::new(),
@@ -259,7 +260,7 @@ async fn seed(db: &Database, servers: &Servers, owner: &Caller, data: &Path) {
             }),
             ..ArtifactState::default()
         };
-        stored::save_state(tx, Servers::DEFAULT, &state, now)
+        stored::save_state(tx, Servers::DEFAULT, ServerProgram::FxServer, &state, now)
     })
     .await
     .unwrap();
@@ -355,14 +356,15 @@ fn install_fake(root: &Path, build: u32, cfg: &str) {
     Manifest {
         format: 2,
         build,
+        program: ServerProgram::FxServer,
         platform: Platform::host(),
         installed_at: Timestamp::now(),
         installed_by: Some("ada".to_owned()),
         files: 3,
         bytes: 1000,
         origin: Origin::Download {
-            commit: COMMIT.parse().unwrap(),
-            branch: Branch::master(),
+            commit: Some(COMMIT.parse().unwrap()),
+            branch: Some(Branch::master()),
             source_url: "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/".to_owned(),
             archive_bytes: 64,
             archive_sha256: "a".repeat(64),
@@ -484,6 +486,64 @@ async fn a_switch_at_the_next_start_runs_the_new_build_and_passes_probation() {
         selections[0].details,
         json!({ "build": NEW, "from": HEALTHY, "apply": "nextStart" })
     );
+    lab.stop().await;
+}
+
+#[tokio::test]
+async fn the_setup_moves_a_server_to_another_program_only_once_it_is_stopped() {
+    let mut lab = Lab::new(Duration::from_mins(5), "").await;
+    lab.supervision.start_server(&lab.owner).await.unwrap();
+    lab.online_on(HEALTHY).await;
+    let stored = lab
+        .servers
+        .launch_settings(Servers::DEFAULT)
+        .await
+        .unwrap()
+        .unwrap();
+    let to = |edition: Edition, version: i64| LaunchChange {
+        settings: LaunchSettings {
+            edition,
+            ..stored.settings.clone()
+        },
+        version: Some(version),
+    };
+
+    let refused = lab
+        .supervision
+        .save_setup(&lab.owner, to(Edition::FivemEnhanced, stored.version))
+        .await
+        .unwrap_err()
+        .code();
+    // RedM runs on FXServer too: its builds are the same.
+    let redm = lab
+        .supervision
+        .save_setup(&lab.owner, to(Edition::Redm, stored.version))
+        .await
+        .unwrap();
+    lab.supervision.stop_server(&lab.owner).await.unwrap();
+    lab.until(|status| status.state == ServerState::Stopped).await;
+    let enhanced = lab
+        .supervision
+        .save_setup(&lab.owner, to(Edition::FivemEnhanced, redm.version))
+        .await
+        .unwrap();
+    let builds = lab
+        .builds_until(|status| status.program == ServerProgram::CfxServer)
+        .await;
+
+    assert_eq!(refused, Some(ErrorCode::ServerRunning));
+    assert_eq!(enhanced.settings.edition, Edition::FivemEnhanced);
+    assert_eq!((builds.installed.len(), builds.selected), (0, None));
+    let back = lab
+        .supervision
+        .save_setup(&lab.owner, to(Edition::FivemLegacy, enhanced.version))
+        .await
+        .unwrap();
+    let legacy = lab
+        .builds_until(|status| status.program == ServerProgram::FxServer)
+        .await;
+    assert_eq!(back.settings.edition, Edition::FivemLegacy);
+    assert_eq!(legacy.selected, Some(HEALTHY));
     lab.stop().await;
 }
 

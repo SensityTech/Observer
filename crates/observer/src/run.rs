@@ -803,6 +803,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
         listed: true,
     };
     let listing = Listing {
+        program: ServerProgram::FxServer,
         platform: Platform::host(),
         builds: vec![build],
         warnings: Vec::new(),

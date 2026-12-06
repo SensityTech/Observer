@@ -4,6 +4,7 @@ use std::io::Write;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
+use observer_domain::edition::ServerProgram;
 use serde::{Deserialize, Serialize};
 
 use crate::error::{Error, LayoutProblem, io};
@@ -20,9 +21,25 @@ const LINUX_SERVER: &str = "alpine/opt/cfx-server";
 /// [`is_bridge_folder`]), everything else is never written again after the install; these are
 /// left out of its measure and of an import.
 pub const RUNTIME_PATHS: [&str; 3] = ["crashes", "server-tls.crt", "server-tls.key"];
+/// What a cfx-server that ran from its own folder left there, as one measured on 2026-12-06 had:
+/// its log files, its key-value database, the cache of the resources, its console's history and
+/// its id. Where a cfx-server writes them when it runs from a server folder of its own is not
+/// measured: they are left out wherever they land.
+const CFX_SERVER_RUNTIME_PATHS: [&str; 8] = [
+    "crashes",
+    "server-tls.crt",
+    "server-tls.key",
+    "logs",
+    "local-database",
+    "cache",
+    ".console-history",
+    ".id",
+];
 
-/// Where Observer writes its bridge, relative to the folder that holds `citizen/`.
+/// Where Observer writes its bridge, relative to the folder that holds `citizen/`. cfx-server has
+/// no `citizen/`: its `system_resources/` sits at the build's root.
 const SYSTEM_RESOURCES: &str = "citizen/system_resources";
+const CFX_SERVER_SYSTEM_RESOURCES: &str = "system_resources";
 const BRIDGE_PREFIX: &str = "sys_";
 const BRIDGE_RANDOM_CHARS: usize = 12;
 
@@ -33,6 +50,9 @@ const BRIDGE_RANDOM_CHARS: usize = 12;
 pub struct Manifest {
     pub format: u32,
     pub build: u32,
+    /// FXServer for a manifest written before cfx-server's builds could be installed.
+    #[serde(default = "fx_server")]
+    pub program: ServerProgram,
     pub platform: Platform,
     pub installed_at: Timestamp,
     /// Who installed or imported it; none for the command line.
@@ -47,15 +67,22 @@ pub struct Manifest {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum Origin {
+    /// A file of Cfx.re's CDN names neither commit nor branch.
     Download {
-        commit: CommitSha,
-        branch: Branch,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        commit: Option<CommitSha>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        branch: Option<Branch>,
         source_url: String,
         archive_bytes: u64,
         archive_sha256: String,
     },
     /// Copied by the owner from a folder of theirs, which is only ever read.
     Import { folder: PathBuf },
+}
+
+const fn fx_server() -> ServerProgram {
+    ServerProgram::FxServer
 }
 
 impl Origin {
@@ -98,14 +125,15 @@ impl Manifest {
                 Ok(Self {
                     format: MANIFEST_FORMAT,
                     build: first.build,
+                    program: ServerProgram::FxServer,
                     platform: first.platform,
                     installed_at: first.installed_at,
                     installed_by: None,
                     files: first.files,
                     bytes: first.bytes,
                     origin: Origin::Download {
-                        commit: first.commit,
-                        branch: first.branch,
+                        commit: Some(first.commit),
+                        branch: Some(first.branch),
                         source_url: first.source_url,
                         archive_bytes: first.archive_bytes,
                         archive_sha256: first.archive_sha256,
@@ -153,15 +181,24 @@ enum Expected {
 }
 
 /// Checks that a build has what FXServer needs to start, and reports the first thing missing.
-pub(crate) fn validate(build_dir: &Path, platform: Platform) -> Result<(), Error> {
-    let expected: &[(&'static str, Expected)] = match platform {
-        Platform::Windows => &[("FXServer.exe", Expected::File), ("citizen", Expected::Folder)],
-        Platform::Linux => &[
+/// What a cfx-server build holds is known only on Windows, from an archive of 2026-12-04: the
+/// executable and `system_resources/` at its root, beside `coreclr_server/` and `libnode26.dll`.
+pub(crate) fn validate(build_dir: &Path, platform: Platform, program: ServerProgram) -> Result<(), Error> {
+    let expected: &[(&'static str, Expected)] = match (program, platform) {
+        (ServerProgram::FxServer, Platform::Windows) => {
+            &[("FXServer.exe", Expected::File), ("citizen", Expected::Folder)]
+        }
+        (ServerProgram::FxServer, Platform::Linux) => &[
             ("run.sh", Expected::Executable),
             ("alpine/opt/cfx-server/FXServer", Expected::Executable),
             ("alpine/opt/cfx-server/ld-musl-x86_64.so.1", Expected::Executable),
             ("alpine/opt/cfx-server/citizen", Expected::Folder),
         ],
+        (ServerProgram::CfxServer, Platform::Windows) => &[
+            ("cfx-server.exe", Expected::File),
+            ("system_resources", Expected::Folder),
+        ],
+        (ServerProgram::CfxServer, Platform::Linux) => return Err(Error::Unmeasured { program, platform }),
     };
     for &(path, expected) in expected {
         let refuse = |problem| Error::Layout { path, problem };
@@ -206,14 +243,18 @@ pub fn is_bridge_folder(name: &str) -> bool {
 }
 
 /// The [`RUNTIME_PATHS`] of a build, and the bridge folders it holds.
-pub(crate) fn runtime_paths(build_dir: &Path, platform: Platform) -> Vec<PathBuf> {
+pub(crate) fn runtime_paths(build_dir: &Path, platform: Platform, program: ServerProgram) -> Vec<PathBuf> {
     let server = match platform {
         Platform::Windows => build_dir.to_path_buf(),
         Platform::Linux => build_dir.join(LINUX_SERVER),
     };
-    let mut paths: Vec<PathBuf> = RUNTIME_PATHS.iter().map(|path| server.join(path)).collect();
+    let (runtime, system_resources): (&[&str], _) = match program {
+        ServerProgram::FxServer => (&RUNTIME_PATHS, SYSTEM_RESOURCES),
+        ServerProgram::CfxServer => (&CFX_SERVER_RUNTIME_PATHS, CFX_SERVER_SYSTEM_RESOURCES),
+    };
+    let mut paths: Vec<PathBuf> = runtime.iter().map(|path| server.join(path)).collect();
     // A folder that cannot be read fails the walk that follows, with its path.
-    if let Ok(entries) = fs::read_dir(server.join(SYSTEM_RESOURCES)) {
+    if let Ok(entries) = fs::read_dir(server.join(system_resources)) {
         paths.extend(
             entries
                 .flatten()
@@ -226,8 +267,12 @@ pub(crate) fn runtime_paths(build_dir: &Path, platform: Platform) -> Vec<PathBuf
 
 /// Counts the regular files of a build and their bytes, without following links and without the
 /// parts that keep changing.
-pub(crate) fn measure(build_dir: &Path, platform: Platform) -> Result<(u64, u64), Error> {
-    let skipped = runtime_paths(build_dir, platform);
+pub(crate) fn measure(
+    build_dir: &Path,
+    platform: Platform,
+    program: ServerProgram,
+) -> Result<(u64, u64), Error> {
+    let skipped = runtime_paths(build_dir, platform, program);
     let mut totals = (0, 0);
     let mut pending = vec![build_dir.to_path_buf()];
     while let Some(dir) = pending.pop() {
@@ -257,14 +302,15 @@ mod tests {
         Manifest {
             format: MANIFEST_FORMAT,
             build: 37872,
+            program: ServerProgram::FxServer,
             platform: Platform::Windows,
             installed_at: "2026-10-28T10:00:00Z".parse().unwrap(),
             installed_by: Some("ada".to_owned()),
             files: 563,
             bytes: 196_620_014,
             origin: Origin::Download {
-                commit: "0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607".parse().unwrap(),
-                branch: Branch::master(),
+                commit: Some("0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607".parse().unwrap()),
+                branch: Some(Branch::master()),
                 source_url: "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/37872-0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607/server.zip".to_owned(),
                 archive_bytes: 66_631_791,
                 archive_sha256: "a".repeat(64),
@@ -349,7 +395,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::write(dir.path().join("FXServer.exe"), b"MZ").unwrap();
 
-        let error = validate(dir.path(), Platform::Windows).unwrap_err();
+        let error = validate(dir.path(), Platform::Windows, ServerProgram::FxServer).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -362,7 +408,64 @@ mod tests {
         );
 
         fs::create_dir(dir.path().join("citizen")).unwrap();
-        validate(dir.path(), Platform::Windows).unwrap();
+        validate(dir.path(), Platform::Windows, ServerProgram::FxServer).unwrap();
+    }
+
+    #[test]
+    fn a_cfx_server_build_needs_its_executable_and_system_resources_and_no_citizen() {
+        let dir = tempfile::tempdir().unwrap();
+        fs::write(dir.path().join("cfx-server.exe"), b"MZ").unwrap();
+        let cfx = ServerProgram::CfxServer;
+
+        let error = validate(dir.path(), Platform::Windows, cfx).unwrap_err();
+        assert!(
+            matches!(
+                error,
+                Error::Layout {
+                    path: "system_resources",
+                    problem: LayoutProblem::Missing
+                }
+            ),
+            "{error}"
+        );
+        fs::create_dir(dir.path().join("system_resources")).unwrap();
+        validate(dir.path(), Platform::Windows, cfx).unwrap();
+        // An FXServer build is not one, nor the reverse.
+        assert!(validate(dir.path(), Platform::Windows, ServerProgram::FxServer).is_err());
+        // Nobody measured cfx-server's Linux archive yet.
+        assert!(matches!(
+            validate(dir.path(), Platform::Linux, cfx),
+            Err(Error::Unmeasured {
+                program: ServerProgram::CfxServer,
+                platform: Platform::Linux
+            })
+        ));
+    }
+
+    #[test]
+    fn a_cfx_server_build_leaves_out_what_it_writes_where_it_runs() {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        fs::write(root.join("cfx-server.exe"), [0; 10]).unwrap();
+        fs::create_dir_all(root.join("system_resources/chat")).unwrap();
+        fs::write(root.join("system_resources/chat/fxmanifest.lua"), [0; 5]).unwrap();
+        fs::create_dir_all(root.join("system_resources/sys_k3jx7qmw2pza")).unwrap();
+        fs::write(
+            root.join("system_resources/sys_k3jx7qmw2pza/server.lua"),
+            [0; 100],
+        )
+        .unwrap();
+        for folder in ["logs", "local-database/default", "cache/files", "crashes"] {
+            fs::create_dir_all(root.join(folder)).unwrap();
+            fs::write(root.join(folder).join("x"), [0; 1000]).unwrap();
+        }
+        fs::write(root.join(".console-history"), [0; 84]).unwrap();
+        fs::write(root.join(".id"), [0; 32]).unwrap();
+
+        assert_eq!(
+            measure(root, Platform::Windows, ServerProgram::CfxServer).unwrap(),
+            (2, 15)
+        );
     }
 
     #[test]
@@ -370,12 +473,12 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         fs::create_dir_all(dir.path().join("alpine/opt/cfx-server/FXServer")).unwrap();
 
-        let error = validate(dir.path(), Platform::Linux).unwrap_err();
+        let error = validate(dir.path(), Platform::Linux, ServerProgram::FxServer).unwrap_err();
         assert_eq!(error.to_string(), "the build is incomplete: run.sh is missing");
 
         fs::write(dir.path().join("run.sh"), "#!/bin/bash").unwrap();
         set_mode(&dir.path().join("run.sh"), 0o755);
-        let error = validate(dir.path(), Platform::Linux).unwrap_err();
+        let error = validate(dir.path(), Platform::Linux, ServerProgram::FxServer).unwrap_err();
         assert!(
             matches!(
                 error,
@@ -395,7 +498,7 @@ mod tests {
         fs::write(dir.path().join("run.sh"), "#!/bin/bash").unwrap();
         set_mode(&dir.path().join("run.sh"), 0o644);
 
-        let error = validate(dir.path(), Platform::Linux).unwrap_err();
+        let error = validate(dir.path(), Platform::Linux, ServerProgram::FxServer).unwrap_err();
 
         assert!(
             matches!(
@@ -415,7 +518,7 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         std::os::unix::fs::symlink("/bin/sh", dir.path().join("run.sh")).unwrap();
 
-        let error = validate(dir.path(), Platform::Linux).unwrap_err();
+        let error = validate(dir.path(), Platform::Linux, ServerProgram::FxServer).unwrap_err();
 
         assert!(
             matches!(
@@ -447,7 +550,10 @@ mod tests {
         fs::write(root.join("server-tls.key"), [0; 200]).unwrap();
         manifest().write(root).unwrap();
 
-        assert_eq!(measure(root, Platform::Windows).unwrap(), (2, 15));
+        assert_eq!(
+            measure(root, Platform::Windows, ServerProgram::FxServer).unwrap(),
+            (2, 15)
+        );
     }
 
     #[test]

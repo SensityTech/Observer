@@ -12,7 +12,8 @@ use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, anyhow, bail};
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
-use observer_app::{Clock, CommitGate, OwnPaths, Servers, Target, Tools, ToolsSetup};
+use observer_app::{Clock, CommitGate, OwnPaths, Servers, Target, Tools, ToolsSetup, builds_root};
+use observer_domain::edition::ServerProgram;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::StoredLaunch;
 use observer_domain::server_data::Game;
@@ -474,7 +475,10 @@ async fn stored(db: &Database) -> anyhow::Result<Option<(StoredLaunch, Option<u3
     Ok(db
         .read(|conn| -> Result<_, StoreError> {
             let stored = launch::get(conn, Servers::DEFAULT)?;
-            let selected = artifacts::state(conn, Servers::DEFAULT)?.selected;
+            let program = stored.as_ref().map_or(ServerProgram::FxServer, |stored| {
+                stored.settings.edition.program()
+            });
+            let selected = artifacts::state(conn, Servers::DEFAULT, program)?.selected;
             Ok(stored.map(|stored| (stored, selected)))
         })
         .await?)
@@ -504,9 +508,11 @@ fn target(
         require_gta(&folder, &cfg_file)?;
         return Ok(Target::AllResources { folder });
     }
-    let system_resources = stored
-        .and_then(|(_, selected)| *selected)
-        .map(|build| Layout::new(paths.artifacts.join(build.to_string()), Flavour::HOST).system_resources());
+    let system_resources = stored.and_then(|(launch, selected)| {
+        let program = launch.settings.edition.program();
+        let folder = builds_root(&paths.artifacts, program).join(selected.as_ref()?.to_string());
+        Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
+    });
     Ok(Target::Cfg {
         folder,
         cfg_file,

@@ -16,6 +16,7 @@ use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
+use observer_domain::edition::ServerProgram;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{Platform, StoredLaunch};
 use observer_domain::permissions::Permissions;
@@ -47,7 +48,7 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use crate::artifacts::{Promotion, promote_pending};
+use crate::artifacts::{Promotion, builds_root, program_of, promote_pending};
 use crate::audit::Record;
 use crate::{Accounts, Caller, Clock, Error, Servers};
 
@@ -159,8 +160,8 @@ impl Running {
 struct Launches {
     supervisor: Supervisor,
     artifacts: PathBuf,
-    /// The versions of the launch settings and of the artifact state last given.
-    given: Arc<AsyncMutex<Option<(i64, i64)>>>,
+    /// The program, and the versions of the launch settings and of its artifact state, last given.
+    given: Arc<AsyncMutex<Option<(ServerProgram, i64, i64)>>>,
 }
 
 impl Launches {
@@ -168,16 +169,18 @@ impl Launches {
         let Some(build) = state.selected else {
             return;
         };
-        let versions = (stored.version, state.version);
+        // Each program has a state of its own, and its own versions.
+        let program = stored.settings.edition.program();
+        let versions = (program, stored.version, state.version);
         let mut given = self.given.lock().await;
         if let Some(last) = *given {
-            let outdated = versions.0 < last.0 || versions.1 < last.1;
+            let outdated = versions.1 < last.1 || (program == last.0 && versions.2 < last.2);
             if outdated || versions == last {
                 return;
             }
         }
         let launch = ServerLaunch {
-            build: self.artifacts.join(build.to_string()),
+            build: builds_root(&self.artifacts, program).join(build.to_string()),
             settings: stored.settings.clone(),
         };
         self.supervisor.configure(launch).await;
@@ -186,12 +189,12 @@ impl Launches {
 }
 
 /// The stored launch settings and the artifact state, read together.
+/// The stored launch settings and the artifact state of their edition's program, read together.
 async fn read_launch(db: &Database) -> Result<(Option<StoredLaunch>, ArtifactState), Error> {
     db.read(|conn| {
-        Ok::<_, Error>((
-            launch::get(conn, Servers::DEFAULT)?,
-            stored_artifacts::state(conn, Servers::DEFAULT)?,
-        ))
+        let stored = launch::get(conn, Servers::DEFAULT)?;
+        let state = stored_artifacts::state(conn, Servers::DEFAULT, program_of(stored.as_ref()))?;
+        Ok::<_, Error>((stored, state))
     })
     .await
 }

@@ -51,6 +51,7 @@ use observer_artifacts::catalog::{Catalog, Listing};
 use observer_artifacts::releases::Releases;
 use observer_domain::about::Build;
 use observer_domain::audit::ActorKind;
+use observer_domain::edition::ServerProgram;
 use observer_store::{ChangesDatabase, Database};
 use serde_json::{Value, json};
 use tempfile::TempDir;
@@ -132,6 +133,7 @@ impl Reply {
 /// A catalog that lists nothing: no test here reaches Cfx.re.
 fn empty_catalog() -> Catalog {
     Catalog::fixed(Ok(Listing {
+        program: ServerProgram::FxServer,
         platform: observer_artifacts::Platform::host(),
         builds: Vec::new(),
         warnings: Vec::new(),
