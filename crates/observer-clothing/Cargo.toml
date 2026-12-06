@@ -6,6 +6,7 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+observer-domain.workspace = true
 or-interchange.workspace = true
 or-io.workspace = true
 serde.workspace = true

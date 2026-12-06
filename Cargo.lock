@@ -3793,6 +3793,7 @@ dependencies = [
 name = "observer-clothing"
 version = "0.1.0"
 dependencies = [
+ "observer-domain",
  "or-interchange",
  "or-io",
  "serde",
