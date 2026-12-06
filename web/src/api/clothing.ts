@@ -18,6 +18,8 @@ import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
 import type { TakenOver } from './generated/clothing/TakenOver';
 import type { TexturesAttach } from './generated/clothing/TexturesAttach';
+import type { TexturesOptimise } from './generated/clothing/TexturesOptimise';
+import type { TexturesOptimised } from './generated/clothing/TexturesOptimised';
 import type { TrashEntry } from './generated/clothing/TrashEntry';
 import type { UploadView } from './generated/clothing/UploadView';
 import type { VersionInfo } from './generated/clothing/VersionInfo';
@@ -132,6 +134,10 @@ export const attachTextures = (id: string, item: string, upload: string, replace
     send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/textures/${upload}`, {
         replace,
     } satisfies TexturesAttach);
+
+/** Vestium's optimiser on some garments' textures: halved, capped, compressed, given mips. */
+export const optimiseTextures = (id: string, asked: TexturesOptimise) =>
+    send<TexturesOptimised>('POST', `${PATH}/${id}/textures/optimise`, asked);
 
 /** What compacting the packs, or rebalancing the props, would move: nothing changes yet. */
 export const planPacks = (id: string, plan: PacksPlanRequest) =>

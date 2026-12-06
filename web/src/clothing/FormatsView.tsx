@@ -111,7 +111,10 @@ export function FormatsView({ view, manage }: { view: ClothingProjectView; manag
                 <h2 className="text-ui font-semibold">{words.reads}</h2>
                 <div className="flex flex-wrap gap-1.5">
                     {VARIABLES.map((variable) => (
-                        <code key={variable} className="code-inline max-w-full whitespace-normal [overflow-wrap:anywhere]">
+                        <code
+                            key={variable}
+                            className="code-inline max-w-full whitespace-normal [overflow-wrap:anywhere]"
+                        >
                             {variable}
                         </code>
                     ))}

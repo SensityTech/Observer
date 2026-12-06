@@ -1,4 +1,4 @@
-import { CircleAlert, Info, OctagonAlert, Wrench } from 'lucide-react';
+import { BellOff, CircleAlert, EyeOff, Info, OctagonAlert, Wrench } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
@@ -7,6 +7,7 @@ import type { Finding } from '../api/generated/clothing/Finding';
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { Severity } from '../api/generated/clothing/Severity';
 import { Button } from '../components/Button';
+import { Menu } from '../components/Menu';
 import { Chip } from '../components/Chip';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
@@ -185,10 +186,57 @@ export function FindingsView({
                                         </div>
                                     )}
                                 </div>
-                                {!readOnly && fixes.length > 0 && (
-                                    <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
-                                        {words.fix(group.code, group.findings.length)}
-                                    </Button>
+                                {!readOnly && (fixes.length > 0 || group.severity !== 'error') && (
+                                    <div className="flex flex-wrap items-center gap-1.5 justify-self-end max-md:justify-self-start">
+                                        {fixes.length > 0 && (
+                                            <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
+                                                {words.fix(group.code, group.findings.length)}
+                                            </Button>
+                                        )}
+                                        {group.severity !== 'error' && (
+                                            <Menu
+                                                label={words.passLabel(about.title)}
+                                                buttonClassName="inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui font-medium text-ink-2 hover:bg-hover hover:text-ink"
+                                                placement="below-end"
+                                                items={[
+                                                    ...(targets.length === 0
+                                                        ? []
+                                                        : [
+                                                              {
+                                                                  label: words.waive(targets.length),
+                                                                  icon: EyeOff,
+                                                                  onSelect: () =>
+                                                                      onEdit([
+                                                                          {
+                                                                              kind: 'setWaiver',
+                                                                              code: group.code,
+                                                                              ids: targets,
+                                                                              waived: true,
+                                                                          },
+                                                                      ]),
+                                                              },
+                                                          ]),
+                                                    {
+                                                        label: words.turnOff,
+                                                        icon: BellOff,
+                                                        onSelect: () =>
+                                                            onEdit([
+                                                                {
+                                                                    kind: 'setDisabledRules',
+                                                                    codes: [
+                                                                        ...view.project.rules.disabled,
+                                                                        group.code,
+                                                                    ],
+                                                                },
+                                                            ]),
+                                                    },
+                                                ]}
+                                            >
+                                                <EyeOff size={15} aria-hidden="true" />
+                                                {words.pass}
+                                            </Menu>
+                                        )}
+                                    </div>
                                 )}
                             </article>
                         );

@@ -8,6 +8,7 @@ import {
     MoveRight,
     Plus,
     Shirt,
+    Sparkles,
     Trash2,
     X,
 } from 'lucide-react';
@@ -38,6 +39,7 @@ import { cn } from '../lib/cn';
 import { AssetImage, AssetsProject } from './AssetImage';
 import { EnhancedFilesSection } from './EnhancedFilesSection';
 import { GarmentPicker } from './GarmentPicker';
+import { OptimiseDialog } from './OptimiseDialog';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 import { send } from './upload';
@@ -100,6 +102,7 @@ export function GarmentPanel({
     const ids = [item.id];
     const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
+    const [optimising, setOptimising] = useState<string[] | null>(null);
     const project = useContext(AssetsProject);
     const client = useQueryClient();
     const ytd = useMutation({
@@ -307,7 +310,17 @@ export function GarmentPanel({
             </Section>
 
             {!dummy && (
-                <Section title={words.textures} count={words.textureCount(textures.length)}>
+                <Section
+                    title={words.textures}
+                    count={words.textureCount(textures.length)}
+                    aside={
+                        !readOnly && project !== null && textures.some((texture) => !texture.dummy) ? (
+                            <Button size="sm" tone="ghost" icon={Sparkles} onClick={() => setOptimising([])}>
+                                {t.clothing.optimise.open}
+                            </Button>
+                        ) : undefined
+                    }
+                >
                     <TextureList
                         textures={textures}
                         shown={shown}
@@ -324,6 +337,10 @@ export function GarmentPanel({
                         onFiles={(files) => ytd.mutate({ files, replace: null })}
                         onReplace={(textureId, files) => ytd.mutate({ files, replace: textureId })}
                         onSaveFile={saveFile}
+                        onDuplicate={(textureId) =>
+                            onEdit([{ kind: 'duplicateTexture', itemId: item.id, textureId }])
+                        }
+                        onOptimise={(textureId) => setOptimising([textureId])}
                         onDownload={download}
                         onTransfer={(textureId, copy) => setGiving({ textureId, copy })}
                         onHold={() => onEdit([{ kind: 'addDummyTexture', itemId: item.id }])}
@@ -336,6 +353,14 @@ export function GarmentPanel({
                     )}
                     {ytd.isError && <Notice tone="danger">{errorMessage(t, ytd.error)}</Notice>}
                 </Section>
+            )}
+            {optimising !== null && project !== null && (
+                <OptimiseDialog
+                    project={project}
+                    itemIds={[item.id]}
+                    textureIds={optimising}
+                    onClose={() => setOptimising(null)}
+                />
             )}
             {giving !== null && (
                 <GarmentPicker
