@@ -5,6 +5,7 @@ import type { DebugBags } from './generated/DebugBags';
 import type { DebugEvents } from './generated/DebugEvents';
 import type { DebugHttp } from './generated/DebugHttp';
 import type { DebugProfiler } from './generated/DebugProfiler';
+import type { DebugStatus } from './generated/DebugStatus';
 import type { DebugThreads } from './generated/DebugThreads';
 import type { DebugWindow } from './generated/DebugWindow';
 import type { KnownHost } from './generated/KnownHost';
@@ -19,6 +20,16 @@ const every =
     (live: boolean) =>
     ({ state }: Pick<Query, 'state'>) =>
         live && state.status !== 'error' ? EVERY_MS : false;
+
+/** While Debug is off, how often a page asks again whether someone turned it on. */
+const OFF_EVERY_MS = 10_000;
+
+/** Whether Debug runs: the only Debug route that answers while it is off, so a page asks it first. */
+export const debugStatusQuery = queryOptions({
+    queryKey: ['debug', 'status'],
+    queryFn: ({ signal }) => getJson<DebugStatus>('/debug/status', signal),
+    refetchInterval: ({ state }) => (state.data?.state === 'off' ? OFF_EVERY_MS : false),
+});
 
 export const debugEventsQuery = (window: DebugWindow, live: boolean) =>
     queryOptions({

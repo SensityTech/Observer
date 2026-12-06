@@ -6,7 +6,7 @@ import type { DebugBags } from '../api/generated/DebugBags';
 import type { DebugWindow } from '../api/generated/DebugWindow';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
-import { DebugFrame } from '../debug/DebugFrame';
+import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Share, Tile, Tiles, useNumbers, useResources, useRoomy } from '../debug/parts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -20,11 +20,17 @@ export function DebugBagsPage() {
     const words = t.debug.bags;
     const [window, setWindow] = useState<DebugWindow>('5m');
     const [paused, setPaused] = useState(false);
-    const bags = useQuery({ ...debugBagsQuery(window, !paused), placeholderData: keepPreviousData });
+    const debug = useDebug();
+    const bags = useQuery({
+        ...debugBagsQuery(window, !paused),
+        placeholderData: keepPreviousData,
+        enabled: debug.runs,
+    });
     return (
         <DebugFrame
             title={words.title}
             lead={words.lead}
+            debug={debug}
             query={bags}
             window={window}
             onWindow={setWindow}

@@ -382,6 +382,14 @@ impl Feature {
         }
     }
 
+    /// Routes under its paths that answer while it is off, to say so without an error.
+    pub const fn open_routes(self) -> &'static [&'static str] {
+        match self {
+            Self::Debug => &["/debug/status"],
+            _ => &[],
+        }
+    }
+
     pub const fn topics(self) -> &'static [Topic] {
         match self {
             Self::Changes => &[Topic::ServerChanges],
@@ -397,10 +405,11 @@ impl Feature {
     /// The feature an API route belongs to, from its path relative to `/api`.
     pub fn of_route(path: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|feature| {
-            feature.routes().iter().any(|prefix| {
-                path.strip_prefix(prefix)
-                    .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
-            })
+            !feature.open_routes().contains(&path)
+                && feature.routes().iter().any(|prefix| {
+                    path.strip_prefix(prefix)
+                        .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
+                })
         })
     }
 
@@ -544,6 +553,8 @@ mod tests {
             Some(Feature::Drops)
         );
         assert_eq!(Feature::of_route("/toolsets"), None);
+        assert_eq!(Feature::of_route("/debug/threads"), Some(Feature::Debug));
+        assert_eq!(Feature::of_route("/debug/status"), None, "it says Debug is off");
         assert_eq!(Feature::of_route("/account/sessions"), None);
         assert_eq!(Feature::of_route("/servers/default/launch"), None);
     }

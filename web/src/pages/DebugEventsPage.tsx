@@ -10,7 +10,7 @@ import type { EventWay } from '../api/generated/EventWay';
 import type { TrafficPoint } from '../api/generated/TrafficPoint';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
-import { DebugFrame } from '../debug/DebugFrame';
+import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Share, Tile, Tiles, useNumbers, useResources, useRoomy } from '../debug/parts';
 import { Client, useOnline, type Online } from '../debug/players';
 import { useI18n } from '../i18n/I18nProvider';
@@ -34,11 +34,17 @@ export function DebugEventsPage() {
     const words = t.debug.events;
     const [window, setWindow] = useState<DebugWindow>('5m');
     const [paused, setPaused] = useState(false);
-    const events = useQuery({ ...debugEventsQuery(window, !paused), placeholderData: keepPreviousData });
+    const debug = useDebug();
+    const events = useQuery({
+        ...debugEventsQuery(window, !paused),
+        placeholderData: keepPreviousData,
+        enabled: debug.runs,
+    });
     return (
         <DebugFrame
             title={words.title}
             lead={words.lead}
+            debug={debug}
             query={events}
             window={window}
             onWindow={setWindow}

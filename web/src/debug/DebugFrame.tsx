@@ -1,8 +1,9 @@
-import { useMutation, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { Pause, Play } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
+import { debugStatusQuery } from '../api/debug';
 import { featuresQuery, switchFeature } from '../api/features';
 import type { DebugStatus } from '../api/generated/DebugStatus';
 import type { DebugWindow } from '../api/generated/DebugWindow';
@@ -27,6 +28,25 @@ export const offBy = (error: unknown) =>
             : 'owner'
         : null;
 
+/** Why Debug is off as `/debug/status` says it, or null while it runs. */
+const offIn = (status: DebugStatus | undefined) =>
+    status?.state === 'off' ? (status.held === 'host' ? 'host' : 'owner') : null;
+
+/**
+ * Whether Debug runs, asked before anything it counts: the other Debug routes refuse with an error
+ * while it is off. A page asks for its counts once `runs` holds; should the question itself fail,
+ * the page asks anyway and its own answer says why.
+ */
+export const useDebug = () => {
+    const status = useQuery(debugStatusQuery);
+    const runs = status.data === undefined ? status.isError : status.data.state !== 'off';
+    return { status, runs };
+};
+
+/** Whether Debug is off, from its status first and else from the refusal of a page's own route. */
+export const offOf = (debug: ReturnType<typeof useDebug>, error: unknown) =>
+    offIn(debug.status.data) ?? offBy(error);
+
 /**
  * A Debug page's frame: its title, where the counting stands, the window and the pause, and what
  * takes the page's place while nothing is counted. The page's own content shows once the server
@@ -35,6 +55,7 @@ export const offBy = (error: unknown) =>
 export function DebugFrame({
     title,
     lead,
+    debug,
     query,
     window,
     onWindow,
@@ -44,6 +65,7 @@ export function DebugFrame({
 }: {
     title: string;
     lead: string;
+    debug: ReturnType<typeof useDebug>;
     query: UseQueryResult<Counted>;
     window: DebugWindow;
     onWindow: (window: DebugWindow) => void;
@@ -54,7 +76,7 @@ export function DebugFrame({
     const { t } = useI18n();
     const words = t.debug;
     const status = query.data?.status ?? null;
-    const off = offBy(query.error);
+    const off = offOf(debug, query.error);
     const counting = off === null && status?.state === 'counting';
 
     return (
@@ -84,7 +106,7 @@ export function DebugFrame({
                 <p className="text-body text-pretty text-ink-2">{lead}</p>
                 {counting && status !== null && <Counting status={status} />}
             </div>
-            {query.isPending && (
+            {off === null && (debug.status.isPending || query.isPending) && (
                 <div className="skeleton h-40 rounded-card" aria-busy="true">
                     <span className="sr-only">{t.common.loading}</span>
                 </div>
