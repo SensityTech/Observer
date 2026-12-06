@@ -96,7 +96,7 @@ export function PlacesGrid({
                             <span
                                 aria-hidden="true"
                                 className={cn(
-                                    'absolute bottom-0.5 left-0.75 rounded-[3px] px-0.5 font-mono text-[9px] leading-none text-ink-3',
+                                    'absolute bottom-0.5 left-0.75 rounded-[3px] bg-[color-mix(in_srgb,var(--surface)_70%,transparent)] px-0.5 py-px font-mono text-[9px] leading-none text-ink-3',
                                     picked && 'text-accent-ink',
                                 )}
                             >
