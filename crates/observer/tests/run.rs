@@ -674,7 +674,8 @@ ensure clothes
     let get = |path: &str| call(observer.port, "GET", path, Some(&owner), None);
     let post = |path: &str, body: Option<Value>| call(observer.port, "POST", path, Some(&owner), body);
 
-    let off = get("/debug/status");
+    let said_off = get("/debug/status");
+    let off = get("/debug/events?window=1m");
     let on = json!({ "enabled": true });
     let turned_on = call(observer.port, "PUT", "/features/debug", Some(&owner), Some(on));
     assert_eq!(turned_on.status, 200, "{}", turned_on.body);
@@ -691,6 +692,8 @@ ensure clothes
         get("/debug/events?window=1m").body["events"][0]["name"] == "chat:addMessage"
     });
 
+    assert_eq!(said_off.status, 200, "{}", said_off.body);
+    assert_eq!(said_off.body["state"], "off");
     assert_eq!(off.status, 404, "{}", off.body);
     assert_eq!(off.body["code"], "feature_disabled");
     let counted = fs::read_to_string(&scheduler).unwrap();
