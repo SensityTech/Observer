@@ -135,6 +135,7 @@ fn shader_name(hash: u32) -> String {
 /// What Vestium's checks of a model read of a drawable, as its engine reads it with CodeWalker.
 fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
     let mut skinned = false;
+    let mut vertices = Vec::new();
     let lods = drawable
         .lod_group
         .lods
@@ -148,7 +149,15 @@ fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
             skinned |= geometries
                 .iter()
                 .any(|geometry| !geometry.matrix_palette.is_empty());
-            (!geometries.is_empty()).then(|| {
+            let present = !geometries.is_empty();
+            vertices.push(present.then(|| {
+                let count: usize = geometries
+                    .iter()
+                    .map(|geometry| geometry.vertex_buffer.vertex_count())
+                    .sum();
+                u32::try_from(count).unwrap_or(u32::MAX)
+            }));
+            present.then(|| {
                 let triangles: usize = geometries
                     .iter()
                     .map(|geometry| geometry.index_buffer.indices.len() / 3)
@@ -163,6 +172,7 @@ fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
     let spec = or_io::hash::string_hash_str("SpecSampler");
     let mut facts = DrawableFacts {
         lods,
+        vertices,
         skinned,
         shaders: Vec::new(),
         any_sampler: false,
@@ -210,17 +220,23 @@ fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
     facts
 }
 
-/// A file's facts, a Legacy model read again when they were kept before its drawables were read.
+/// A file's facts, a Legacy model read again when they were kept before all of its drawables'
+/// facts were read.
 pub fn current(store: &crate::store::Store, digest: &str) -> Option<AssetFacts> {
     let found = store.facts(digest)?;
-    if !matches!(
-        found,
+    let stale = match &found {
         AssetFacts::Model {
             enhanced: false,
-            details: None,
+            details,
             ..
-        }
-    ) {
+        } => details.as_ref().is_none_or(|drawables| {
+            drawables
+                .iter()
+                .any(|drawable| drawable.vertices.len() != drawable.lods.len())
+        }),
+        _ => false,
+    };
+    if !stale {
         return Some(found);
     }
     let Ok(bytes) = store.read_blob(digest) else {

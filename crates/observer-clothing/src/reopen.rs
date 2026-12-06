@@ -851,6 +851,7 @@ pub fn reopen(
         items,
         duplicate_exclusions: Vec::new(),
         formats: None,
+        rules: observer_domain::clothing::RuleSettings::default(),
     };
     Ok(Reopened { project, unresolved })
 }

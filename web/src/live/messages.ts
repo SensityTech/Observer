@@ -34,6 +34,7 @@ import type { LogBatch } from '../api/generated/LogBatch';
 import type { LogField } from '../api/generated/LogField';
 import type { LogLine } from '../api/generated/LogLine';
 import type { LogPlayer } from '../api/generated/LogPlayer';
+import type { ClothingLive } from '../api/generated/clothing/ClothingLive';
 import type { LogsLive } from '../api/generated/LogsLive';
 import type { MapLive } from '../api/generated/MapLive';
 import type { NoticeKind } from '../api/generated/NoticeKind';
@@ -93,6 +94,7 @@ const TOPICS = {
     'server.admission': true,
     'server.logs': true,
     'server.logs.private': true,
+    'server.clothing': true,
 } satisfies Record<Topic, true>;
 
 const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true } satisfies Record<UnsubscribeReason, true>;
@@ -1155,6 +1157,18 @@ export const isAdmissionStatus = (value: unknown): value is AdmissionStatus =>
 
 const isLogsLive = (value: unknown): value is LogsLive => isRecord(value) && orNull(isId)(value.latestId);
 
+const isClothingLive = (value: unknown): value is ClothingLive =>
+    isRecord(value) &&
+    Array.isArray(value.projects) &&
+    value.projects.every(
+        (project) =>
+            isRecord(project) &&
+            isText(project.id) &&
+            isCount(project.revision) &&
+            isRecord(project.state) &&
+            isText(project.state.state),
+    );
+
 const isLogField = (value: unknown): value is LogField =>
     isRecord(value) && isText(value.key) && isText(value.value);
 
@@ -1222,6 +1236,8 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
         case 'server.logs':
         case 'server.logs.private':
             return isLogsLive(data);
+        case 'server.clothing':
+            return isClothingLive(data);
     }
 };
 
@@ -1259,6 +1275,8 @@ const isEventData = (topic: Topic, data: unknown) => {
         case 'server.logs':
         case 'server.logs.private':
             return isLogBatch(data);
+        case 'server.clothing':
+            return isClothingLive(data);
     }
 };
 

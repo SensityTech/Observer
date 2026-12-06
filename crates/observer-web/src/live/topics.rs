@@ -64,6 +64,7 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
         Topic::ServerEntities => any(&[Permissions::ENTITIES_VIEW]),
         Topic::ServerLogs => any(&[Permissions::LOGS_VIEW]),
         Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
+        Topic::ServerClothing => any(&[Permissions::CLOTHING_VIEW]),
         // Counts and a switch, no player: the rail and the status card show them everywhere.
         Topic::ServerAdmission => any(&[
             Permissions::DASHBOARD_VIEW,
@@ -168,6 +169,11 @@ pub(super) async fn open(topic: Topic, since: Option<u64>, state: &AppState) -> 
             state.supervision.resources(),
             TopicSnapshot::ServerResources,
             TopicEvent::ServerResources,
+        )),
+        Topic::ServerClothing => Ok(followed(
+            state.clothing()?.live(),
+            TopicSnapshot::ServerClothing,
+            TopicEvent::ServerClothing,
         )),
     }
 }

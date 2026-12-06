@@ -3,4 +3,4 @@
 /**
  * What became of a deployment.
  */
-export type DeployOutcome = "placed" | "started" | "failed" | "rolledBack" | "notStarted";
+export type DeployOutcome = "placed" | "started" | "failed" | "rollBackAsked" | "rolledBack" | "notStarted";

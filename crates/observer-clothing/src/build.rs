@@ -79,9 +79,17 @@ struct Writer<'a> {
     root: PathBuf,
     manifest: Manifest,
     cancel: &'a AtomicBool,
+    /// Files written, out of about how many the build writes.
+    progress: &'a dyn Fn(u32, u32),
+    total: u32,
 }
 
 impl Writer<'_> {
+    fn wrote(&self) {
+        let done = u32::try_from(self.manifest.files.len()).unwrap_or(u32::MAX);
+        (self.progress)(done.min(self.total.saturating_sub(1)), self.total);
+    }
+
     fn put(&mut self, relative: &str, bytes: &[u8]) -> Result<(), BuildError> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(BuildError::Cancelled);
@@ -95,6 +103,7 @@ impl Writer<'_> {
         self.manifest
             .files
             .insert(relative.to_owned(), (store::digest_of(bytes), size));
+        self.wrote();
         Ok(())
     }
 
@@ -116,6 +125,7 @@ impl Writer<'_> {
         self.manifest
             .files
             .insert(relative.to_owned(), (digest.to_owned(), size));
+        self.wrote();
         Ok(())
     }
 }
@@ -128,16 +138,29 @@ pub fn write(
     extras: &Extras,
     target: &Path,
     cancel: &AtomicBool,
+    progress: &dyn Fn(u32, u32),
 ) -> Result<(Built, Manifest), BuildError> {
     let plan = plan::plan(project);
     let temporary = target.with_extension("building");
     if temporary.exists() {
         fs::remove_dir_all(&temporary).map_err(io_error(&temporary))?;
     }
+    let streamed: usize = plan
+        .genders
+        .iter()
+        .map(|gender| gender.stubs.len() + gender.stream.len())
+        .sum();
+    let targets = if project.target == ClothingTarget::Both {
+        2
+    } else {
+        1
+    };
     let mut writer = Writer {
         root: temporary.clone(),
         manifest: Manifest::default(),
         cancel,
+        progress,
+        total: u32::try_from(streamed * targets + 16).unwrap_or(u32::MAX),
     };
     write_plan(&plan, project, store, extras, &mut writer)?;
     let manifest_path = manifest_of(target);

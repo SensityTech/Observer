@@ -398,7 +398,8 @@ impl Feature {
             Self::Players => &[Topic::ServerMap],
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::Clothing => &[],
+            Self::Clothing => &[Topic::ServerClothing],
+            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
         }
     }
 
