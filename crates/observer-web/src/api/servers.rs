@@ -5,6 +5,7 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::{Caller, Servers};
 use observer_domain::convars::{CATALOG_JSON, CfgConvars};
+use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{LaunchChange, StoredLaunch};
 use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
 use observer_domain::server_data::{
@@ -185,4 +186,9 @@ pub(crate) async fn download_log(
         ),
     ];
     Ok((headers, Body::from_stream(ReaderStream::new(opened))).into_response())
+}
+
+/// What the console of the latest start showed that points at a fault.
+pub(crate) async fn console_findings(State(state): State<AppState>) -> Json<ConsoleFindings> {
+    Json(state.supervision.console_findings())
 }
