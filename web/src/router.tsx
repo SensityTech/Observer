@@ -16,6 +16,7 @@ import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
 import { parseDropsSearch, type DropsSearch } from './drops/search';
 import { parseEntitiesSearch, type EntitiesSearch } from './entities/search';
+import { parseLogsSearch, type LogsSearch } from './logs/search';
 import { parseMapSearch, type MapSearch } from './map/search';
 import { parseStatisticsSearch, type StatisticsSearch } from './statistics/search';
 import { lazyCode } from './lib/lazyCode';
@@ -102,6 +103,7 @@ const ChangesResourcePage = lazyCode(() =>
     import('./pages/ChangesResourcePage').then((page) => ({ default: page.ChangesResourcePage })),
 );
 const DropsPage = lazyCode(() => import('./pages/DropsPage').then((page) => ({ default: page.DropsPage })));
+const LogsPage = lazyCode(() => import('./pages/LogsPage').then((page) => ({ default: page.LogsPage })));
 const EntitiesPage = lazyCode(() =>
     import('./pages/EntitiesPage').then((page) => ({ default: page.EntitiesPage })),
 );
@@ -382,6 +384,19 @@ const dropsRoute = createRoute({
     ),
 });
 
+// The channel, the player, the search and the period are in the address, so that a profile can link
+// to a player's lines.
+const logsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/logs',
+    validateSearch: (search: Record<string, unknown>): LogsSearch => parseLogsSearch(search),
+    component: () => (
+        <RequirePermission name="LogsView">
+            <LogsPage />
+        </RequirePermission>
+    ),
+});
+
 // The filters, the sort and the page are in the address, so that a link opens the list as it was.
 const entitiesRoute = createRoute({
     getParentRoute: () => panelRoute,
@@ -587,6 +602,7 @@ const routeTree = rootRoute.addChildren([
         changesResourceRoute,
         dropsRoute,
         entitiesRoute,
+        logsRoute,
         serverRoute,
         toolsRoute,
         archetypesRoute,

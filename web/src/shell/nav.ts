@@ -13,6 +13,7 @@ import {
     Globe,
     LayoutDashboard,
     ListChecks,
+    Logs,
     Map as MapIcon,
     Package,
     Radar,
@@ -36,6 +37,7 @@ export type NavEntry = {
         | '/'
         | '/statistics'
         | '/console'
+        | '/logs'
         | '/resources'
         | '/schedule'
         | '/artifacts'
@@ -91,6 +93,7 @@ export const navSections = (t: Messages) => ({
     main: [
         { to: '/', label: t.nav.overview, icon: LayoutDashboard, access: Permission.DashboardView },
         { to: '/console', label: t.nav.console, icon: SquareTerminal, access: Permission.ConsoleView },
+        { to: '/logs', label: t.nav.logs, icon: Logs, access: Permission.LogsView },
         {
             to: '/resources',
             label: t.nav.resources,

@@ -49,6 +49,8 @@ pub enum DebugState {
     Counting,
     /// On, but the build's scheduler was left as it was at this start: nothing is counted.
     Refused,
+    /// On, but the server runs an edition whose builds have nothing to hook yet: FiveM Enhanced.
+    NotInEdition,
 }
 
 /// What every Debug page says under its title.

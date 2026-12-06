@@ -851,6 +851,7 @@ impl DebugCounts {
         };
         DebugStatus {
             state: match &hooked {
+                Some(hooked) if hooked.not_in_edition => DebugState::NotInEdition,
                 Some(hooked) if hooked.refused.is_some() => DebugState::Refused,
                 Some(_) => DebugState::Counting,
                 None => DebugState::Waiting,
