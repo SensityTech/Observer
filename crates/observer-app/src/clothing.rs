@@ -921,6 +921,35 @@ impl Clothing {
         self.changed();
     }
 
+    /// A build in the audit log, and so in the clothing channel, when the settings ask for it.
+    async fn record_build(
+        &self,
+        resource: &str,
+        id: &str,
+        version: u32,
+        built: &build::Built,
+        prepared: bool,
+    ) {
+        if !self.inner.store.settings().log_builds {
+            return;
+        }
+        let record = Record::operator(
+            observer_domain::audit::ActorKind::System,
+            AuditAction::ClothingBuilt,
+        )
+        .target(resource.to_owned())
+        .details(json!({
+            "project": id,
+            "version": version,
+            "files": built.files,
+            "warnings": built.warnings.len(),
+            "prepared": prepared,
+        }));
+        if let Err(error) = self.audit(record).await {
+            warn!(%error, "a clothing build could not be written to the audit log");
+        }
+    }
+
     async fn build(&self, id: &str) -> Result<(), Error> {
         let (record, project) = self.head(id).await?;
         let current = self.builds().remove(id);
@@ -964,6 +993,7 @@ impl Clothing {
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
         let builder = self.clone();
+        let resource = project.resource.clone();
         let result = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
@@ -996,6 +1026,7 @@ impl Clothing {
             .await;
         match result {
             Ok((built, prepared)) => {
+                self.record_build(&resource, id, version, &built, prepared).await;
                 self.set_build(
                     id,
                     Build::Built {

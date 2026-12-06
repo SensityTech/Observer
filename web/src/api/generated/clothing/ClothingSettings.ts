@@ -17,4 +17,9 @@ keepTrashDays: number | null,
 /**
  * Whether a project's built resource can be downloaded as a zip.
  */
-exports: boolean, };
+exports: boolean, 
+/**
+ * Whether each build is written to the audit log, and so to the clothing channel of the
+ * logs: one follows every change.
+ */
+logBuilds: boolean, };

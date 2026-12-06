@@ -1874,6 +1874,10 @@ pub struct ClothingSettings {
     /// Whether a project's built resource can be downloaded as a zip.
     #[serde(default = "on")]
     pub exports: bool,
+    /// Whether each build is written to the audit log, and so to the clothing channel of the
+    /// logs: one follows every change.
+    #[serde(default)]
+    pub log_builds: bool,
 }
 
 const fn on() -> bool {
@@ -1886,6 +1890,7 @@ impl Default for ClothingSettings {
             keep_versions: None,
             keep_trash_days: None,
             exports: true,
+            log_builds: false,
         }
     }
 }

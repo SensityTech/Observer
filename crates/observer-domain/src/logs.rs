@@ -1,6 +1,6 @@
 //! The server's log channels: the lines the server's resources write through the bridge, and those
-//! Observer writes itself about connections, bans, kicks, messages, the console, the server and
-//! the staff. Lines are kept for a while, followed live, and searched.
+//! Observer writes itself about connections, bans, kicks, messages, the console, the server, the
+//! staff and the clothing projects. Lines are kept for a while, followed live, and searched.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -41,10 +41,13 @@ pub enum ObserverChannel {
     Server,
     /// What the staff did in the panel otherwise.
     Staff,
+    /// The clothing projects: changes, builds when the settings write them, deployments, roll
+    /// backs, restorations and deletions.
+    Clothing,
 }
 
 impl ObserverChannel {
-    pub const ALL: [Self; 7] = [
+    pub const ALL: [Self; 8] = [
         Self::Connections,
         Self::Bans,
         Self::Kicks,
@@ -52,6 +55,7 @@ impl ObserverChannel {
         Self::Console,
         Self::Server,
         Self::Staff,
+        Self::Clothing,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -63,6 +67,7 @@ impl ObserverChannel {
             Self::Console => "observer.console",
             Self::Server => "observer.server",
             Self::Staff => "observer.staff",
+            Self::Clothing => "observer.clothing",
         }
     }
 

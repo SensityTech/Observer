@@ -47,7 +47,8 @@ async fn the_lines_are_read_under_their_permission_and_the_private_channels_unde
             "observer.bans",
             "observer.kicks",
             "observer.messages",
-            "observer.server"
+            "observer.server",
+            "observer.clothing"
         ]
     );
     assert_eq!(
@@ -59,7 +60,8 @@ async fn the_lines_are_read_under_their_permission_and_the_private_channels_unde
             "observer.messages",
             "observer.console",
             "observer.server",
-            "observer.staff"
+            "observer.staff",
+            "observer.clothing"
         ]
     );
     assert_eq!(

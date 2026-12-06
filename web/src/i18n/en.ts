@@ -7264,6 +7264,7 @@ export const en = {
             'observer.console': 'Console',
             'observer.server': 'Server',
             'observer.staff': 'Staff actions',
+            'observer.clothing': 'Clothing',
         } satisfies Record<ObserverChannel, string>,
         channel: 'Channel',
         private: 'Private',
@@ -7539,6 +7540,7 @@ export const en = {
             clothing_settings_changed: 'Clothing settings changed',
             clothing_pruned: 'Clothing store swept',
             clothing_exported: 'Clothing resource downloaded',
+            clothing_built: 'Clothing built',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',

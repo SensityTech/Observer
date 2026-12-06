@@ -11,6 +11,7 @@ export const OBSERVER_CHANNELS = [
     'observer.console',
     'observer.server',
     'observer.staff',
+    'observer.clothing',
 ] as const;
 
 export type ObserverChannel = (typeof OBSERVER_CHANNELS)[number];
