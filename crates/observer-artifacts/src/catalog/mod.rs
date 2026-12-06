@@ -219,17 +219,46 @@ impl CatalogBuild {
     }
 }
 
+/// Why a source gave nothing the catalog could use.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Failure {
+    /// No answer, or a cut one.
+    Unreachable,
+    /// An HTTP error.
+    Status(u16),
+    /// An answer in a shape this Observer does not read: Cfx.re changed the source.
+    Unreadable,
+}
+
+impl Failure {
+    pub fn of(error: &Error) -> Self {
+        match error {
+            Error::Status { status, .. } => Self::Status(*status),
+            Error::FormatChanged { .. }
+            | Error::UrlRefused { .. }
+            | Error::TooManyRedirects { .. }
+            | Error::TooLarge { .. } => Self::Unreadable,
+            _ => Self::Unreachable,
+        }
+    }
+}
+
 /// Something the operator should know about how the catalog was put together.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Warning {
     /// The source failed; its answer from `since` stands in for it.
     Stale {
         source: Source,
+        failure: Failure,
         error: String,
         since: Timestamp,
     },
     /// The source failed and had no answer younger than a day.
-    Missing { source: Source, error: String },
+    Missing {
+        source: Source,
+        failure: Failure,
+        error: String,
+    },
     /// The docs page and the API name different commits for the same build.
     CommitMismatch {
         build: u32,
@@ -241,10 +270,12 @@ pub enum Warning {
 impl fmt::Display for Warning {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Self::Stale { source, error, since } => {
+            Self::Stale {
+                source, error, since, ..
+            } => {
                 write!(f, "{error}; using the answer {source} gave at {since}")
             }
-            Self::Missing { source, error } => write!(f, "{error}; the catalog goes without {source}"),
+            Self::Missing { source, error, .. } => write!(f, "{error}; the catalog goes without {source}"),
             Self::CommitMismatch {
                 build,
                 docs,
@@ -434,6 +465,7 @@ impl Catalog {
                     Ok(builds) => listed.push((branch, builds)),
                     Err(error) => warnings.push(Warning::Missing {
                         source,
+                        failure: Failure::of(&error),
                         error: error.to_string(),
                     }),
                 }
@@ -441,7 +473,13 @@ impl Catalog {
             (docs, changelog)
         };
         let (docs, changelog) = match (docs, changelog) {
-            (Err(error), Err(_)) => return Err(error),
+            (Err(docs), Err(changelog)) => {
+                return Err(if Failure::of(&changelog) == Failure::Unreadable {
+                    changelog
+                } else {
+                    docs
+                });
+            }
             (docs, changelog) => (
                 without(docs, Source::DocsPage, &mut warnings),
                 without(changelog, Source::Changelog(platform), &mut warnings),
@@ -617,6 +655,7 @@ fn fall_back<T: Clone>(
             Some(answer) if now.duration_since(answer.at) <= LAST_GOOD_FOR => {
                 warnings.push(Warning::Stale {
                     source,
+                    failure: Failure::of(&error),
                     error: error.to_string(),
                     since: answer.at,
                 });
@@ -632,6 +671,7 @@ fn without<T>(result: Result<T, Error>, source: Source, warnings: &mut Vec<Warni
         .map_err(|error| {
             warnings.push(Warning::Missing {
                 source,
+                failure: Failure::of(&error),
                 error: error.to_string(),
             });
         })
@@ -775,6 +815,27 @@ fn merge(
 mod tests {
     use super::*;
     use crate::test_server::{Reply, TestServer};
+
+    #[test]
+    fn a_source_that_answered_in_another_shape_is_told_apart_from_one_that_did_not_answer() {
+        let url = || "https://docs.fivem.net/docs/server-download/".to_owned();
+        let changed = Error::FormatChanged {
+            origin: Source::DocsPage,
+            reason: "it links no windows build".to_owned(),
+        };
+        let down = Error::Network {
+            url: url(),
+            reason: "timed out".to_owned(),
+        };
+        let refused = Error::Status {
+            url: url(),
+            status: 503,
+        };
+
+        assert_eq!(Failure::of(&changed), Failure::Unreadable);
+        assert_eq!(Failure::of(&down), Failure::Unreachable);
+        assert_eq!(Failure::of(&refused), Failure::Status(503));
+    }
 
     const DOCS: &str = include_str!("../../tests/fixtures/docs-page.html");
     const WINDOWS: &str = include_str!("../../tests/fixtures/changelog-win32.json");
@@ -1068,8 +1129,10 @@ mod tests {
         assert!(
             matches!(
                 &warnings[0],
-                Warning::Stale { since, error, .. }
-                    if *since == at("2026-10-28T00:00:00Z") && error.contains("changed format")
+                Warning::Stale { since, error, failure, .. }
+                    if *since == at("2026-10-28T00:00:00Z")
+                        && error.contains("changed format")
+                        && *failure == Failure::Unreadable
             ),
             "{warnings:?}"
         );

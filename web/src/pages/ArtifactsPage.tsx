@@ -355,15 +355,17 @@ function Notices({
             // Without storage the notice stays hidden for this visit only.
         }
     };
-    const source = (warning: CatalogWarning) => {
-        if (warning.kind === 'commitMismatch') {
-            return '';
-        }
-        return warning.source.kind === 'branch'
-            ? words.branch(warning.source.name)
-            : warning.source.kind === 'docsPage'
-              ? words.docsPage
-              : words.changelog;
+    const reason = (warning: Exclude<CatalogWarning, { kind: 'commitMismatch' }>) => {
+        const source =
+            warning.source.kind === 'branch'
+                ? words.branch(warning.source.name)
+                : warning.source.kind === 'docsPage'
+                  ? words.docsPage
+                  : words.changelog;
+        const failure = warning.failure;
+        return failure.kind === 'status'
+            ? words.failure.status(source, String(failure.code))
+            : words.failure[failure.kind](source);
     };
     return (
         <>
@@ -397,9 +399,9 @@ function Notices({
             {warnings.map((warning) => (
                 <Notice key={JSON.stringify(warning)} tone="warning">
                     {warning.kind === 'stale'
-                        ? words.stale(source(warning), zone.when(warning.since))
+                        ? words.stale(reason(warning), zone.when(warning.since))
                         : warning.kind === 'missing'
-                          ? words.missing(source(warning))
+                          ? words.missing(reason(warning))
                           : words.commitMismatch(String(warning.build))}
                 </Notice>
             ))}

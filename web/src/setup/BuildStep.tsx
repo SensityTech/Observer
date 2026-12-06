@@ -4,6 +4,7 @@ import { Check, Download, FolderInput, Info, Package, type LucideIcon } from 'lu
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { catalogQuery } from '../api/artifacts';
+import { ApiError } from '../api/client';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import { useArtifacts } from '../artifacts/context';
 import { supportTone } from '../artifacts/support';
@@ -69,7 +70,9 @@ export function BuildStep({
     const installReason = catalog.isPending
         ? words.catalogLoading
         : catalog.isError
-          ? words.catalogFailed
+          ? catalog.error instanceof ApiError && catalog.error.code === 'catalog_unreadable'
+              ? words.catalogUnreadable
+              : words.catalogFailed
           : recommended === null || recommended.availability.kind !== 'downloadable'
             ? words.noRecommended
             : status?.installed.some((build) => build.build === recommended.build)
