@@ -43,7 +43,7 @@ const useSettle = (id: string) => {
 
 /**
  * Where the resource stands for the next start of FXServer, what changed since the version in place,
- * the deployments so far, and the way back when FXServer reported the resource in error.
+ * the deployments so far, and the way back to the previous version while one is in place.
  */
 export function ChangesView({
     view,
@@ -70,6 +70,11 @@ export function ChangesView({
         },
     });
     const deployed = versions.data?.find((version) => version.deployed) ?? null;
+    const latest = deployments.data?.[0];
+    const canRollBack =
+        deploy &&
+        latest !== undefined &&
+        (latest.outcome === 'placed' || latest.outcome === 'started' || latest.outcome === 'notStarted');
     const positions = positionsOf(view);
     const look = lookOf(view, t);
     const changed = view.project.items.filter((item) => view.changed.includes(item.id));
@@ -122,10 +127,11 @@ export function ChangesView({
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
-                        {state.state === 'inError' && deploy && (
+                        {canRollBack && (
                             <Button
-                                tone="ink"
+                                tone="ghost"
                                 icon={RotateCcw}
+                                title={words.rollbackAbout}
                                 pending={rollback.isPending}
                                 onClick={() => rollback.mutate()}
                             >

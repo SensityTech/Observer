@@ -8519,12 +8519,14 @@ export const en = {
             deployed: (version: number, at: string) =>
                 `Version ${formatNumber('en', version)} has been in place since ${at}.`,
             inError: (version: number, since: string) =>
-                `FXServer reported the resource in error after version ${formatNumber('en', version)} was put in place, at ${since}.`,
+                `Version ${formatNumber('en', version)} is set aside since ${since}: FXServer reported it in error, or someone put the previous version back. The previous version comes back at the next start.`,
             rollback: 'Put the previous version back',
+            rollbackAbout:
+                'At the next start of FXServer, the resource as it was before this version comes back.',
             discard: 'Discard the changes',
             steps: [
                 'Before FXServer starts, Observer swaps the resource in the server folder for the version ready, and keeps the one it replaces.',
-                'If FXServer does not start it, or reports it in error, this page offers to put the previous version back.',
+                'If FXServer does not start it, or reports it in error, the previous version comes back at the next start. While a version is in place, this page can put the previous one back too.',
             ],
             changedTitle: 'Changed garments',
             neverDeployed: 'Since the start: nothing was deployed yet',
