@@ -972,6 +972,9 @@ host is known are the owner's.
   events with one another, they are not the server's bandwidth. What a state bag sends to clients
   is worked out from the share of its writes that are replicated.
 - **Latent events** count with the events sent to clients.
+- **Not on FiveM Enhanced yet.** Its builds have no Lua scheduler for Observer to hook: with Debug
+  on, a FiveM Enhanced server starts as usual, its build is left alone, and the pages say that
+  nothing counts. The profiler has not been tried on FiveM Enhanced.
 
 ## Turning features off
 

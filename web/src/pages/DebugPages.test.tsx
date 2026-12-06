@@ -374,6 +374,18 @@ describe('Debug pages', () => {
         expect(getByRole('button', { name: words.waiting.turnOff })).not.toBeNull();
     });
 
+    it('should say FiveM Enhanced counts nothing yet, on every Debug page', async () => {
+        const enhanced = { ...COUNTING, state: 'notInEdition' as const, since: null, reporting: 0 };
+        serve({
+            'GET /debug/threads': () => answer({ ...THREADS, status: enhanced } satisfies DebugThreads),
+        });
+        const { findByText, getByRole, queryByRole } = open(<DebugThreadsPage />);
+
+        expect(await findByText(words.notInEdition.title)).not.toBeNull();
+        expect(getByRole('button', { name: words.waiting.turnOff })).not.toBeNull();
+        expect(queryByRole('table')).toBeNull();
+    });
+
     it('should total the events a second, and say under an event who sends it most', async () => {
         const asked = serve({
             'GET /debug/events': () => answer(EVENTS),
