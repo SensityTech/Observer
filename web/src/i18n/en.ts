@@ -48,6 +48,7 @@ import type { Feature } from '../api/generated/Feature';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { Issue } from '../api/generated/clothing/Issue';
+import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import type { Severity as ClothingSeverity } from '../api/generated/clothing/Severity';
 import type { Slot } from '../api/generated/clothing/Slot';
@@ -8347,6 +8348,7 @@ export const en = {
             undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
             redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
             parts: 'Parts of the resource',
+            import: 'Import garments',
             tabs: {
                 garments: 'Garments',
                 findings: 'Findings',
@@ -8395,6 +8397,76 @@ export const en = {
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+        },
+        importPage: {
+            crumb: 'Import',
+            title: 'Import garments',
+            lead: 'Observer reads the gender, the slot, the skin tone and the texture letters from the file names, and asks you only about what it cannot read. Nothing changes in the resource until you import.',
+            steps: 'Steps of the import',
+            stepNames: ['Drop the files', 'Check what Observer read', 'Import'],
+            into: 'Into',
+            firstWithRoom: 'The first pack with room',
+            gender: 'Gender',
+            fromNames: 'Read from the names',
+            allOf: (gender: string) => `All ${gender}`,
+            drop: 'Drop YDD, YTD and YLD files, folders or a .zip',
+            dropAbout:
+                'PNG, JPG, TGA, PSD and DDS images become textures. A FiveM resource folder works as it is.',
+            chooseFiles: 'Choose files',
+            chooseFolder: 'Choose a folder',
+            limits: 'One .zip at a time. Files already in the resource are found by their content and left out.',
+            oneZip: 'Drop one .zip at a time: an import reads a single archive.',
+            sending: 'Sending the files',
+            reading: 'Reading the folders',
+            sent: (sent: string, total: string) => `${sent} of ${total} sent`,
+            namesTitle: 'Names Observer reads',
+            names: [
+                ['mp_m_freemode_01_mp_m_pack^jbib_042_u.ydd', 'Male · Tops · universal skin'],
+                ['jbib_diff_042_a_uni.ytd', 'Texture a of that top'],
+                ['jbib_042_u_1.ydd', 'Its first-person model'],
+                ['jbib_042_u.yld', 'Its cloth physics'],
+                ['p_head_007.ydd · p_head_diff_007_b.ytd', 'A hat and its texture b'],
+            ] as const,
+            tiles: {
+                garments: 'Garments',
+                garmentsNote: (placed: number, waiting: number) =>
+                    `${formatNumber('en', placed)} placed, ${formatNumber('en', waiting)} need you`,
+                textures: 'Textures',
+                texturesNote: 'Images become texture dictionaries',
+                others: 'Other files',
+                othersNote: 'Neither models nor textures: left out',
+                duplicates: 'Already in the resource',
+                duplicatesNote: 'Same content: left out',
+            },
+            unplaced: (value: number) =>
+                `${count(value, { one: 'garment finds', other: 'garments find' })} no room in any pack: add a pack, or free places, then import again.`,
+            needYou: 'Need you',
+            files: (value: number) => count(value, { one: 'file', other: 'files' }),
+            needYouAbout: 'Pick what is missing; select several rows to set them at once.',
+            selected: (value: number) =>
+                `${formatNumber('en', value)} selected: what you pick on one applies to all`,
+            select: (file: string) => `Select ${file}`,
+            reasons: {
+                'unrecognized-name': 'No slot in the name',
+                'missing-gender': 'No gender in the name',
+                'orphan-texture': 'Texture without its model',
+                'orphan-linked': 'File without its model',
+                'conflicting-file': 'A second file for the same model',
+                'unsupported-extension': 'Not a file Observer reads',
+            } satisfies Record<UnresolvedReason, string>,
+            linked: (value: number) => `${count(value, { one: 'file', other: 'files' })} with it`,
+            genderPick: 'Gender',
+            slot: 'Slot',
+            slotPick: 'Slot',
+            leaveOut: (file: string) => `Leave out ${file}`,
+            placed: 'Placed by Observer',
+            into2: (pack: string, overflowed: boolean) =>
+                overflowed ? `into ${pack}, as the pack asked for is full` : `into ${pack}`,
+            waiting: (value: number) =>
+                `${count(value, { one: 'file still needs', other: 'files still need' })} you, or leave them out.`,
+            ready: 'Everything is settled.',
+            again: 'Drop other files',
+            import: (value: number) => `Import ${count(value, { one: 'garment', other: 'garments' })}`,
         },
         genders: { male: 'Male', female: 'Female' } satisfies Record<ClothingGender, string>,
         panel: {

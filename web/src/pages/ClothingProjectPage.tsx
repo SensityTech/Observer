@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
-import { CircleAlert, FileCode2, GitCompare, History, Redo2, Shirt, Undo2 } from 'lucide-react';
+import { CircleAlert, FileCode2, GitCompare, History, Redo2, Shirt, Undo2, Upload } from 'lucide-react';
 
 import { ApiError } from '../api/client';
 import {
@@ -149,6 +149,14 @@ export function ClothingProjectPage() {
                                         className="-ml-px rounded-l-none"
                                     />
                                 </span>
+                                <Link
+                                    to="/clothing/$id/import"
+                                    params={{ id }}
+                                    className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
+                                >
+                                    <Upload size={16} aria-hidden="true" />
+                                    {words.import}
+                                </Link>
                             </div>
                         )}
                     </div>

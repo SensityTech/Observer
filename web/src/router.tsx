@@ -71,6 +71,9 @@ const ReadinessPage = lazyCode(() =>
 const ClothingPage = lazyCode(() =>
     import('./pages/ClothingPage').then((page) => ({ default: page.ClothingPage })),
 );
+const ClothingImportPage = lazyCode(() =>
+    import('./pages/ClothingImportPage').then((page) => ({ default: page.ClothingImportPage })),
+);
 const ClothingProjectPage = lazyCode(() =>
     import('./pages/ClothingProjectPage').then((page) => ({ default: page.ClothingProjectPage })),
 );
@@ -480,6 +483,16 @@ const clothingProjectRoute = createRoute({
     ),
 });
 
+const clothingImportRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/clothing/$id/import',
+    component: () => (
+        <RequirePermission name="ClothingManage">
+            <ClothingImportPage />
+        </RequirePermission>
+    ),
+});
+
 const changesRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/changes',
@@ -697,6 +710,7 @@ const routeTree = rootRoute.addChildren([
         backupsRoute,
         clothingRoute,
         clothingProjectRoute,
+        clothingImportRoute,
         usersRoute,
         filesRoute,
         auditRoute,
