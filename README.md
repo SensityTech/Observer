@@ -29,9 +29,10 @@ server events, and your own resources decide what to do with them.
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
-- **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP,
-  counted inside the resources: the event that floods the clients, the client that sends far more
-  than the others, the resource that calls a host it never called. Off until the owner turns it on.
+- **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
+  how long its Lua threads run, counted inside the resources: the event that floods the clients, the
+  client that sends far more than the others, the resource that calls a host it never called, the
+  thread that was running when the server's tick came late. Off until the owner turns it on.
 - **Bans.** A ban holds a player's licence, other identifiers and hardware tokens, for a time or for
   good. The server refuses a banned player at connection with your message, and drops one banned while
   playing.
@@ -900,10 +901,10 @@ use the **Tools** page.
 ## Debug
 
 The **Debug** group of the panel counts what the server's resources do, inside the resources
-themselves: the events they send and receive, the state bags they write and the HTTP requests they
-send out. It answers which event floods the clients, which client sends far more than the others,
-which key is written sixty times a second, and which resource started calling a host it never
-called. It is off until the owner turns it on, on any of its pages or on the Settings page
+themselves: the events they send and receive, the state bags they write, the HTTP requests they
+send out and how long their Lua threads run. It answers which event floods the clients, which client
+sends far more than the others, which key is written sixty times a second, which resource started
+calling a host it never called, and which thread was running when the server's tick came late. It is off until the owner turns it on, on any of its pages or on the Settings page
 (**Features**), and it counts from the next start of FXServer.
 
 **What turning it on changes.** At each start of FXServer, Observer adds one line at the top and one
@@ -920,8 +921,9 @@ counts nothing.
 **What is counted.** Names, counts and sizes, sent once a second by each resource on the channel
 the bridge already reports on: an event's name with how often it passed, its size and the time its
 handlers took; a state bag key with how often it was written and whether the write goes out to
-clients; a request's method and host. Never an event's payload, a state bag's value, or the path,
-query, body or answer of a request. The counts stay in memory for fifteen minutes and go with the
+clients; a request's method and host; how long each thread ran between two waits, and for a run
+longer than 8 ms, the file and line it waited at, as an error would show them. Never an event's
+payload, a state bag's value, or the path, query, body or answer of a request. The counts stay in memory for fifteen minutes and go with the
 server's run; only the hosts each resource called are stored, with the time of the first call.
 
 - **Events**: the traffic with clients over the last 1, 5 or 15 minutes, and each event by name
@@ -935,6 +937,12 @@ server's run; only the hosts each resource called are stored, with the time of t
 - **HTTP requests**: each host with the method, the resource, the rate and the size sent. A host a
   resource calls for the first time is marked new until the owner says they know it, which the
   audit log records. For the first 24 hours Debug counts, every host is taken as known.
+- **Threads**: the time each resource's Lua threads ran, the longest run and where it waited, and
+  FXServer's hitches, the moments one of its threads came more than 150 ms late to its tick. Each
+  hitch of the main thread is set beside the runs measured at that moment: one long enough to
+  account for it, several, or many resources at once, which points at the host rather than a script.
+  Runs are placed to about a second, so a run that went on during a hitch is not proof it caused
+  it. `svNetwork` and `svSync` run no Lua, and a thread that never waits cannot be timed.
 
 The pages are read with **View diagnostics**; turning Debug on or off and saying a host is known
 are the owner's.
@@ -945,8 +953,10 @@ are the owner's.
   client-only resources have nothing to count there; resources written in JavaScript or C# are not
   counted yet, nor is anything that happens on the clients. Each page says how many started
   resources report, and names the others.
-- **A cost.** Each resource does a little more work on every event it sends or receives. Observer
-  has not measured it on a busy server: turn Debug on to answer a question, then off again.
+- **A cost.** Each resource does a little more work on every event it sends or receives, and each
+  time one of its threads waits. Observer has not measured it on a busy server: turn Debug on to
+  answer a question, then off again. A resource that waits more than 150,000 times in a second is
+  not timed for the next ten.
 - **Sizes are what the resources hand over,** before FXServer packs and sends them: they compare
   events with one another, they are not the server's bandwidth. What a state bag sends to clients
   is worked out from the share of its writes that are replicated.
