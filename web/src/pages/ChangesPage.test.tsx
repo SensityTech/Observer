@@ -57,13 +57,21 @@ const CHECK: SnapshotSummary = {
 };
 
 // Bit 0 the dashboard, 16 the changes, 17 their contents.
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: '7ffff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: '7ffff',
+    mustChangePassword: false,
+    discord: false,
+};
 const VIEWER: Me = {
     id: 2,
     username: 'kenji',
     isOwner: false,
     permissions: '20001',
     mustChangePassword: false,
+    discord: false,
 };
 const READER: Me = {
     id: 3,
@@ -71,6 +79,7 @@ const READER: Me = {
     isOwner: false,
     permissions: '60001',
     mustChangePassword: false,
+    discord: false,
 };
 
 const answer = (status: number, body?: unknown) =>

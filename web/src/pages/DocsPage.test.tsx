@@ -62,11 +62,26 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fffffff',
     mustChangePassword: false,
+    discord: false,
 };
 /** Sees the dashboard and nothing else: is told what the server does, and opens none of the pages named. */
-const VIEWER: Me = { id: 2, username: 'grace', isOwner: false, permissions: '1', mustChangePassword: false };
+const VIEWER: Me = {
+    id: 2,
+    username: 'grace',
+    isOwner: false,
+    permissions: '1',
+    mustChangePassword: false,
+    discord: false,
+};
 /** Holds no permission: reads the contract, and is not told what the server does. */
-const READER: Me = { id: 3, username: 'alan', isOwner: false, permissions: '0', mustChangePassword: false };
+const READER: Me = {
+    id: 3,
+    username: 'alan',
+    isOwner: false,
+    permissions: '0',
+    mustChangePassword: false,
+    discord: false,
+};
 
 const words = en.docs;
 const BRIDGE = 'sys_k3jx7qmw2pza';

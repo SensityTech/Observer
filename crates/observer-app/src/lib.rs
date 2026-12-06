@@ -13,6 +13,7 @@ mod changes;
 mod clock;
 mod debug;
 mod diagnostics;
+pub mod discord;
 mod docs;
 mod drops;
 mod entities;

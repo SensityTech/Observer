@@ -261,6 +261,7 @@ const page = async ({
                         isOwner: true,
                         permissions: 'fff',
                         mustChangePassword: false,
+                        discord: false,
                     }}
                 >
                     <LiveContext value={live}>

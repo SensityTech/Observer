@@ -304,7 +304,14 @@ const card = (title: string) => {
     return within(section);
 };
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fff',
+    mustChangePassword: false,
+    discord: false,
+};
 
 /** The page for `me` while FXServer is declared hung for its silent HTTP endpoint. */
 const hungFor = async (me: Me) => {

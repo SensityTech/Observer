@@ -9,6 +9,7 @@ mod cfg;
 mod changes;
 mod debug;
 mod diagnostics;
+mod discord;
 mod docs;
 mod drops;
 mod entities;
@@ -63,6 +64,8 @@ use tower::ServiceExt;
 use crate::api::routes;
 use crate::gate::Gate;
 use crate::{AppState, Bootstrap, Live, SESSION_KEY_HEADER, Services, TrustedProxy, router};
+use observer_app::discord::Discord;
+use observer_app::discord::fake::FakeDiscord;
 
 const HOST: &str = "observer.test:40125";
 const ORIGIN: &str = "http://observer.test:40125";
@@ -100,6 +103,7 @@ struct Server {
     _backing_up: BackupsTask,
     _updating: UpdatesTask,
     cookie_name: String,
+    discord: FakeDiscord,
 }
 
 /// What a browser keeps after signing in: the cookie, and the key the panel stores.
@@ -173,6 +177,7 @@ impl Server {
     )]
     async fn built(peer: SocketAddr, proxies: &[TrustedProxy], sftp: Option<SocketAddr>) -> Self {
         let dir = tempfile::tempdir().unwrap();
+        let discord = FakeDiscord::start().await;
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
             .unwrap();
@@ -396,6 +401,13 @@ impl Server {
             moderation,
             admission,
             statistics,
+            discord: Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &["observer.test".to_owned()],
+                discord.port,
+            ),
         };
         let state = AppState::new(
             BUILD,
@@ -437,6 +449,7 @@ impl Server {
             _backing_up: backing_up,
             _updating: updating,
             cookie_name: format!("observer_session_{instance_id}"),
+            discord,
         }
     }
 
@@ -523,6 +536,10 @@ const PUBLIC: &[(Method, &str)] = &[
     (Method::GET, "/setup"),
     (Method::POST, "/setup"),
     (Method::POST, "/auth/login"),
+    (Method::GET, "/auth/discord"),
+    (Method::POST, "/auth/discord/start"),
+    (Method::GET, "/auth/discord/callback"),
+    (Method::POST, "/auth/discord/finish"),
 ];
 
 #[test]

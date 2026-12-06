@@ -13,4 +13,9 @@ permissions: Permissions,
  * Until the password is changed, the API refuses everything but `me`, the password change
  * and logout.
  */
-mustChangePassword: boolean, };
+mustChangePassword: boolean, 
+/**
+ * The account signs in with Discord and has no password: it confirms who it is through
+ * Discord where others enter their password again.
+ */
+discord: boolean, };

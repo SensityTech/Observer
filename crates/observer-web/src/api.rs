@@ -14,6 +14,7 @@ mod cfg;
 mod changes;
 mod debug;
 mod diagnostics;
+mod discord;
 mod docs;
 mod drops;
 mod entities;
@@ -70,6 +71,10 @@ pub(crate) fn routes() -> Vec<Route> {
     let read_users = Permission(P::USERS_MANAGE);
     let change_users = Reauthenticated(P::USERS_MANAGE);
     let read_audit = Permission(P::AUDIT_VIEW);
+    // The Discord application decides who outside Observer gets in, and with which roles: the
+    // owner's alone, with the password again to change it or a role's links.
+    let read_discord = Owner;
+    let change_discord = ReauthenticatedOwner;
     // Groups decide which parts of the host are reachable, so they are the owner's to write, with
     // the launch settings' gate; a manager of file access gives and takes them away.
     let read_files = Permission(P::FILES_MANAGE);
@@ -192,6 +197,19 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/auth/me",                    Account,      auth::me),
         route(M::POST,   "/auth/reauth",                Session,      auth::reauth),
         route(M::POST,   "/auth/ws-ticket",             Session,      auth::ws_ticket),
+        // Signing in with Discord: the sign-in page asks whether it may, starts it, Discord sends
+        // the browser back, and the page collects its session. A Discord account confirms who it
+        // is through Discord where others enter their password.
+        route(M::GET,    "/auth/discord",               Public,       discord::sign_in),
+        route(M::POST,   "/auth/discord/start",         Public,       discord::start),
+        route(M::GET,    "/auth/discord/callback",      Public,       discord::callback),
+        route(M::POST,   "/auth/discord/finish",        Public,       discord::finish),
+        route(M::POST,   "/auth/discord/reauth",        Session,      discord::reauth),
+        route(M::GET,    "/settings/discord",           read_discord,   discord::settings),
+        route(M::PUT,    "/settings/discord",           change_discord, discord::change_settings),
+        route(M::DELETE, "/settings/discord",           change_discord, discord::remove_settings),
+        route(M::GET,    "/settings/discord/roles",     read_discord,   discord::guild_roles),
+        route(M::PUT,    "/roles/{id}/discord",         change_discord, discord::set_links),
         route(M::GET,    "/ws",                         Ticket,       live::open),
         route(M::POST,   "/account/password",           Account,      account::change_password),
         route(M::GET,    "/account/sessions",           Session,      account::sessions),

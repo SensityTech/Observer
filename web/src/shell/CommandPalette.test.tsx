@@ -15,7 +15,14 @@ import { CommandPalette } from './CommandPalette';
 const navigate = vi.hoisted(() => vi.fn());
 vi.mock('@tanstack/react-router', () => ({ useNavigate: () => navigate }));
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fffff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fffff',
+    mustChangePassword: false,
+    discord: false,
+};
 /** Sees the dashboard and nothing else. */
 const VIEWER: Me = { ...OWNER, id: 2, username: 'grace', isOwner: false, permissions: '1' };
 
@@ -83,6 +90,7 @@ describe('CommandPalette', () => {
             en.nav.resources,
             en.nav.schedule,
             en.nav.statistics,
+            en.nav.starts,
             en.nav.docs,
             en.nav.settings,
         ]);

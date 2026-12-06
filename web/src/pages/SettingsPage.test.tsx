@@ -18,6 +18,7 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: '81',
     mustChangePassword: false,
+    discord: false,
 };
 
 const searchField = () =>
