@@ -20,7 +20,7 @@ export const WINDOWS = ['1m', '5m', '15m'] as const satisfies readonly DebugWind
 type Counted = { status: DebugStatus; truncated: boolean };
 
 /** Why the feature answers nothing: turned off, or held off by `observer.toml`. */
-const offBy = (error: unknown) =>
+export const offBy = (error: unknown) =>
     error instanceof ApiError && error.code === 'feature_disabled'
         ? error.params.held === 'host'
             ? 'host'
@@ -171,7 +171,7 @@ const useSwitch = () => {
 };
 
 /** Debug is off: what it is, the owner's button, and what turning it on changes in the build. */
-function Off({ locked }: { locked: boolean }) {
+export function Off({ locked }: { locked: boolean }) {
     const { t } = useI18n();
     const words = t.debug.off;
     const me = useMe();

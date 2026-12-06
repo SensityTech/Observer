@@ -85,6 +85,9 @@ const DebugHttpPage = lazyCode(() =>
 const DebugThreadsPage = lazyCode(() =>
     import('./pages/DebugThreadsPage').then((page) => ({ default: page.DebugThreadsPage })),
 );
+const DebugProfilerPage = lazyCode(() =>
+    import('./pages/DebugProfilerPage').then((page) => ({ default: page.DebugProfilerPage })),
+);
 const PlayersPage = lazyCode(() =>
     import('./pages/PlayersPage').then((page) => ({ default: page.PlayersPage })),
 );
@@ -318,6 +321,16 @@ const debugThreadsRoute = createRoute({
     component: () => (
         <RequirePermission name="DiagnosticsView">
             <DebugThreadsPage />
+        </RequirePermission>
+    ),
+});
+
+const debugProfilerRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/debug/profiler',
+    component: () => (
+        <RequirePermission name="DiagnosticsView">
+            <DebugProfilerPage />
         </RequirePermission>
     ),
 });
@@ -593,6 +606,7 @@ const routeTree = rootRoute.addChildren([
         debugBagsRoute,
         debugHttpRoute,
         debugThreadsRoute,
+        debugProfilerRoute,
         playersRoute,
         playerRoute,
         mapRoute,
