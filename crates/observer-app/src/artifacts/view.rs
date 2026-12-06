@@ -10,7 +10,8 @@ use observer_artifacts::{
 };
 use observer_domain::artifacts::{
     Availability, BrokenReason, BuildHealth, BuildOrigin, BuildPlatform, CatalogEntry, CatalogSource,
-    CatalogView, CatalogWarning, InstallFailure, InstalledBuild, JobStep, PolicyDay, SupportLevel,
+    CatalogView, CatalogWarning, InstallFailure, InstalledBuild, JobStep, PolicyDay, SourceFailure,
+    SupportLevel,
 };
 
 pub(crate) fn installed(scanned: &Scanned) -> InstalledBuild {
@@ -232,14 +233,30 @@ fn warning(warning: &catalog::Warning) -> CatalogWarning {
             name: branch.to_string(),
         },
     };
+    let failure = |failure: &catalog::Failure| match failure {
+        catalog::Failure::Unreachable => SourceFailure::Unreachable,
+        catalog::Failure::Status(code) => SourceFailure::Status { code: *code },
+        catalog::Failure::Unreadable => SourceFailure::Unreadable,
+    };
     match warning {
         catalog::Warning::Stale {
-            source: from, since, ..
+            source: from,
+            failure: why,
+            since,
+            ..
         } => CatalogWarning::Stale {
             source: source(from),
+            failure: failure(why),
             since: *since,
         },
-        catalog::Warning::Missing { source: from, .. } => CatalogWarning::Missing { source: source(from) },
+        catalog::Warning::Missing {
+            source: from,
+            failure: why,
+            ..
+        } => CatalogWarning::Missing {
+            source: source(from),
+            failure: failure(why),
+        },
         catalog::Warning::CommitMismatch { build, .. } => CatalogWarning::CommitMismatch { build: *build },
     }
 }

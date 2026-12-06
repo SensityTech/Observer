@@ -5,7 +5,9 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 
 use jiff::Timestamp;
-use observer_artifacts::catalog::{Availability, Catalog, CatalogBuild, Listing, SeenBuild, Support};
+use observer_artifacts::catalog::{
+    Availability, Catalog, CatalogBuild, Failure, Listing, SeenBuild, Support,
+};
 use observer_artifacts::{Branch, Platform};
 use observer_domain::artifacts::BuildPlatform;
 use observer_domain::edition::ServerProgram;
@@ -106,7 +108,10 @@ impl CatalogCache {
             .await
             .map_err(|error| {
                 warn!(%error, "the catalog has no source to list builds from");
-                Error::from(ErrorCode::CatalogUnavailable)
+                Error::from(match Failure::of(&error) {
+                    Failure::Unreadable => ErrorCode::CatalogUnreadable,
+                    Failure::Unreachable | Failure::Status(_) => ErrorCode::CatalogUnavailable,
+                })
             })?;
         let now = self.clock.now();
         let listed: Vec<stored::SeenBuild> = listing
@@ -159,4 +164,32 @@ fn parse_seen(row: &stored::SeenBuild) -> Option<SeenBuild> {
         published_at: row.published_at,
         size: row.size,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use observer_artifacts::catalog::Source;
+
+    use super::*;
+
+    #[tokio::test]
+    async fn a_catalog_cfx_re_answered_in_a_shape_observer_does_not_read_is_not_said_to_be_down() {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
+            .await
+            .unwrap();
+        let clock = Clock::manual("2026-12-06T12:00:00Z".parse().unwrap());
+        let cache = CatalogCache::new(
+            Catalog::fixed(Err(Source::DocsPage)),
+            db,
+            clock,
+            ArtifactTimings::default(),
+        );
+
+        let Err(error) = cache.listing(ServerProgram::FxServer, &[], false).await else {
+            panic!("a catalog without an answer lists nothing");
+        };
+
+        assert_eq!(error.code(), Some(ErrorCode::CatalogUnreadable));
+    }
 }
