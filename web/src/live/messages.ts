@@ -310,6 +310,11 @@ const AUDIT_ACTIONS = {
     role_created: true,
     role_changed: true,
     role_deleted: true,
+    discord_settings_changed: true,
+    discord_settings_removed: true,
+    discord_links_changed: true,
+    discord_login_refused: true,
+    discord_roles_synced: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

@@ -49,7 +49,14 @@ const page = async (permissions: string, schedule: ScheduleStatus = SCHEDULE) =>
         refetch: () => {},
     });
     const view = await openSettings('/settings/restarts', {
-        me: { id: 2, username: 'kenji', isOwner: false, permissions, mustChangePassword: false },
+        me: {
+            id: 2,
+            username: 'kenji',
+            isOwner: false,
+            permissions,
+            mustChangePassword: false,
+            discord: false,
+        },
         around: (content: ReactNode) => (
             <LiveContext value={live}>
                 <ServerStatusProvider>

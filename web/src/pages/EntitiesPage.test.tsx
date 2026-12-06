@@ -32,6 +32,7 @@ const me = (permissions: bigint): Me => ({
     isOwner: false,
     permissions: permissions.toString(16),
     mustChangePassword: false,
+    discord: false,
 });
 const VIEWER = me(Permission.EntitiesView);
 const MODERATOR = me(Permission.EntitiesView | Permission.EntitiesDelete | Permission.PlayersMap);

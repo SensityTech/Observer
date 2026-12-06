@@ -107,6 +107,7 @@ impl Accounts {
                         must_change_password: false,
                         password_expires_at: None,
                         created_at: now,
+                        discord_id: None,
                     },
                 )?
                 .ok_or(ErrorCode::NameTaken)?;

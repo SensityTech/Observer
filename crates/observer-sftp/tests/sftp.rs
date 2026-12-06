@@ -73,6 +73,7 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
                 must_change_password: false,
                 password_expires_at: None,
                 created_at: now,
+                discord_id: None,
             },
         )?
         .unwrap();
@@ -334,6 +335,7 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
         is_owner: true,
         permissions: Permissions::NONE,
         must_change_password: false,
+        discord: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),
@@ -373,6 +375,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
         is_owner: true,
         permissions: Permissions::NONE,
         must_change_password: false,
+        discord: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),

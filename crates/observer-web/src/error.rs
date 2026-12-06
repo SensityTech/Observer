@@ -62,7 +62,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::OriginMismatch
         | ErrorCode::ContentHidden
         | ErrorCode::FeatureLocked
-        | ErrorCode::SftpListenPinned => StatusCode::FORBIDDEN,
+        | ErrorCode::SftpListenPinned
+        | ErrorCode::DiscordNoRole
+        | ErrorCode::DiscordOtherAccount => StatusCode::FORBIDDEN,
+        ErrorCode::DiscordUnavailable => StatusCode::BAD_GATEWAY,
         ErrorCode::NotFound
         | ErrorCode::CfgVersionNotFound
         | ErrorCode::BuildNotListed
@@ -129,7 +132,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ResourcesNotListed
         | ErrorCode::ResourceNameRefused
         | ErrorCode::ResourceBusy
-        | ErrorCode::ResourceChanged => StatusCode::CONFLICT,
+        | ErrorCode::ResourceChanged
+        | ErrorCode::DiscordNotConfigured
+        | ErrorCode::DiscordWrongAddress
+        | ErrorCode::DiscordAccount => StatusCode::CONFLICT,
         ErrorCode::LaunchFailed
         | ErrorCode::DelayTooLong
         | ErrorCode::NotDownloadable
@@ -157,6 +163,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::UnknownPermissions
         | ErrorCode::InvalidRoleName
         | ErrorCode::UnknownRoles
+        | ErrorCode::InvalidDiscordSettings
+        | ErrorCode::InvalidDiscordLinks
+        | ErrorCode::DiscordFlowExpired
+        | ErrorCode::DiscordCancelled
         | ErrorCode::InvalidLaunchSettings
         | ErrorCode::CommandRefused
         | ErrorCode::InvalidRequest

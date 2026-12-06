@@ -69,6 +69,7 @@ impl Accounts {
                         must_change_password: true,
                         password_expires_at: Some(now + TEMPORARY_PASSWORD_LIFETIME),
                         created_at: now,
+                        discord_id: None,
                     },
                 )?
                 .ok_or(ErrorCode::NameTaken)?;
@@ -180,6 +181,9 @@ impl Accounts {
             .reset(record, move |tx| {
                 let user = existing(tx, id)?;
                 delegation::manage(&editor, &account(&user))?;
+                if user.discord_id.is_some() {
+                    return Err(ErrorCode::DiscordAccount.into());
+                }
                 crate::files::may_reset(tx, &editor, user.id)?;
                 Ok(user)
             })
@@ -220,7 +224,11 @@ impl Accounts {
         let record = Record::operator(ActorKind::Cli, AuditAction::UserPasswordReset);
         let username = username.to_owned();
         self.reset(record, move |tx| {
-            users::find(tx, &username)?.ok_or_else(|| ErrorCode::NotFound.into())
+            let user = users::find(tx, &username)?.ok_or(ErrorCode::NotFound)?;
+            if user.discord_id.is_some() {
+                return Err(ErrorCode::DiscordAccount.into());
+            }
+            Ok(user)
         })
         .await
     }

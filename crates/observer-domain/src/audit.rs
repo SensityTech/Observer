@@ -315,10 +315,24 @@ pub enum AuditAction {
     /// The target is the role's name; `details` hold its id, its permissions and the accounts that
     /// held it.
     RoleDeleted,
+    /// `details` hold the application's id, the server's id, the panel's address, and whether the
+    /// client secret and the bot token changed. Never a secret.
+    DiscordSettingsChanged,
+    /// Signing in with Discord was turned off. `details` hold the Discord accounts signed out.
+    DiscordSettingsRemoved,
+    /// The target is the role's name; `details` hold its id and the Discord roles added and removed.
+    DiscordLinksChanged,
+    /// A Discord user was turned away at sign-in. The target is their Discord name; `details` hold
+    /// their Discord id and the reason, as an `ErrorCode`.
+    DiscordLoginRefused,
+    /// Observer read an account's roles on Discord again and they changed. The target is the
+    /// account; `details` hold the roles added and removed and, when none is left, how many
+    /// sessions ended.
+    DiscordRolesSynced,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 139] = [
+    pub const ALL: [Self; 144] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -458,6 +472,11 @@ impl AuditAction {
         Self::RoleCreated,
         Self::RoleChanged,
         Self::RoleDeleted,
+        Self::DiscordSettingsChanged,
+        Self::DiscordSettingsRemoved,
+        Self::DiscordLinksChanged,
+        Self::DiscordLoginRefused,
+        Self::DiscordRolesSynced,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -602,6 +621,11 @@ impl AuditAction {
             Self::RoleCreated => "role_created",
             Self::RoleChanged => "role_changed",
             Self::RoleDeleted => "role_deleted",
+            Self::DiscordSettingsChanged => "discord_settings_changed",
+            Self::DiscordSettingsRemoved => "discord_settings_removed",
+            Self::DiscordLinksChanged => "discord_links_changed",
+            Self::DiscordLoginRefused => "discord_login_refused",
+            Self::DiscordRolesSynced => "discord_roles_synced",
         }
     }
 

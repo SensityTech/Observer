@@ -18,6 +18,7 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '200',
     mustChangePassword: false,
+    discord: false,
 };
 
 const view = (feature: Feature, change: Partial<FeatureView> = {}): FeatureView => ({

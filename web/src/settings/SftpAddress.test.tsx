@@ -25,6 +25,7 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: 'fffff',
     mustChangePassword: false,
+    discord: false,
 };
 
 /** The File access page over an SFTP that listens, answering each change with `after`. */

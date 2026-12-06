@@ -43,6 +43,7 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    discord: false,
 });
 /** Each with what it implies, as the API sends a set. */
 const READER = me('200');

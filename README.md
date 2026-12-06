@@ -379,9 +379,10 @@ The backups are complete snapshots of the state database:
 Observer itself talks to Cfx.re, over HTTPS on port 443, when someone lists or installs builds from
 the panel, the setup or `observer artifacts`, and to GitHub, every 6 hours and when the owner checks
 or installs an update, unless [updates](#updates) are turned off. It follows redirects only to the
-same hosts and ignores proxy settings. FXServer's own traffic is FXServer's. The database backups
-reach the database server and the SFTP hosts and S3 endpoints the owner adds as destinations,
-nothing else.
+same hosts and ignores proxy settings. Once the owner sets up signing in with Discord, it talks to
+Discord at each Discord sign-in and every 2 minutes, following no redirect. FXServer's own traffic
+is FXServer's. The database backups reach the database server and the SFTP hosts and S3 endpoints
+the owner adds as destinations, nothing else.
 
 | Host | For |
 |---|---|
@@ -390,6 +391,7 @@ nothing else.
 | `runtime.fivem.net` | the build listings of each branch, and the archives |
 | `api.github.com` | Observer's latest release, without an account: 60 checks an hour per address |
 | `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | a release's archive, its checksums and their signature |
+| `discord.com` | a Discord sign-in: the code traded for a token, who the user is, the token revoked at once; through the bot, the server's roles and each Discord account's roles, every 2 minutes |
 
 The panel, in the browser, loads everything from Observer, with one exception: the [live map](#live-map)
 loads Rockstar's map of GTA V from `s.rsg.sc` unless its settings say **My image** or **Grid**. Observer

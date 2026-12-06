@@ -16,6 +16,7 @@ const READER: Me = {
     isOwner: false,
     permissions: Permission.SettingsView.toString(16),
     mustChangePassword: false,
+    discord: false,
 };
 
 /** The Entities category over a server that lists every `now.everySeconds`, each save kept in the list returned. */

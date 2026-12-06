@@ -140,6 +140,15 @@ impl Record {
         }
     }
 
+    /// By someone not signed in, such as a Discord user turned away.
+    pub(crate) fn anonymous(client: &Client, action: AuditAction) -> Self {
+        Self {
+            ip: Some(client.ip.to_string()),
+            user_agent: client.user_agent.clone(),
+            ..Self::new(action, ActorKind::Anonymous)
+        }
+    }
+
     pub(crate) fn action(mut self, action: AuditAction) -> Self {
         self.action = action;
         self

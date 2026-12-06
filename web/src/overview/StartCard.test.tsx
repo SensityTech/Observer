@@ -31,7 +31,14 @@ vi.mock('@tanstack/react-router', () => ({
 const NOW = Date.parse('2026-10-28T14:06:42Z');
 const ago = (seconds: number) => new Date(NOW - seconds * 1000).toISOString();
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fff',
+    mustChangePassword: false,
+    discord: false,
+};
 /** Starts and stops the server, and no more. */
 const OPERATOR: Me = { ...OWNER, id: 2, username: 'kenji', isOwner: false, permissions: '9' };
 const VIEWER: Me = { ...OPERATOR, id: 3, username: 'grace', permissions: '1' };

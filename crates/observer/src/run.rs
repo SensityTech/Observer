@@ -406,6 +406,8 @@ async fn run_until_stopped(
     let setup_token = setup::offer_link(&accounts, config.http.listen).await?;
 
     let stop = CancellationToken::new();
+    let discord =
+        observer_app::discord::Discord::new(db.clone(), clock.clone(), accounts.clone(), &config.http.hosts)?;
     let statistics = Statistics::new(
         features.clone(),
         metrics.clone(),
@@ -437,6 +439,7 @@ async fn run_until_stopped(
         moderation,
         admission,
         statistics,
+        discord: discord.clone(),
     };
     let state = observer_web::AppState::new(
         BUILD,
@@ -477,6 +480,8 @@ async fn run_until_stopped(
     ));
     let sftp = tokio::spawn(sftp::keep(sftp_port, sftp_pinned, stop.clone()));
     let audit_feed = tokio::spawn(publish_audit(audit.clone(), stop.clone()));
+    // Reads the Discord accounts' roles again every two minutes; nothing while Discord is not set up.
+    let discord_roles = tokio::spawn(discord.run(stop.clone()));
     let host = Host::start(HostSetup {
         args,
         supervision: &supervision,
@@ -561,7 +566,7 @@ async fn run_until_stopped(
     }
     live.shutdown().await;
 
-    join(server, [backups, upkeep, audit_feed]).await?;
+    join(server, [backups, upkeep, audit_feed, discord_roles]).await?;
     console_log.close().await;
     if let Some(metrics) = metrics {
         metrics
@@ -831,11 +836,14 @@ async fn close(switched: Option<Switched>) {
 }
 
 /// Waits for the tasks the stop token ends: the HTTP server, then the periodic ones.
-async fn join(server: JoinHandle<io::Result<()>>, periodic: [JoinHandle<()>; 3]) -> anyhow::Result<()> {
+async fn join(server: JoinHandle<io::Result<()>>, periodic: [JoinHandle<()>; 4]) -> anyhow::Result<()> {
     if let Err(error) = server.await.context("the HTTP server task failed")? {
         error!(%error, "the HTTP server stopped with an error");
     }
-    for (task, name) in periodic.into_iter().zip(["backup", "upkeep", "audit feed"]) {
+    for (task, name) in periodic
+        .into_iter()
+        .zip(["backup", "upkeep", "audit feed", "Discord roles"])
+    {
         task.await.with_context(|| format!("the {name} task failed"))?;
     }
     Ok(())

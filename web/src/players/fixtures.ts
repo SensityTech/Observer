@@ -19,6 +19,7 @@ export const OWNER: Me = {
     isOwner: true,
     permissions: '1ffff',
     mustChangePassword: false,
+    discord: false,
 };
 /** A moderator who sees players, not their other identifiers. */
 export const MODERATOR: Me = {
@@ -27,6 +28,7 @@ export const MODERATOR: Me = {
     isOwner: false,
     permissions: '4000',
     mustChangePassword: false,
+    discord: false,
 };
 
 export const ONLINE: OnlinePlayers = {

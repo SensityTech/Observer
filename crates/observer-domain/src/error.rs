@@ -49,6 +49,28 @@ pub enum ErrorCode {
     InvalidRoleName,
     /// Params: `roles`, the ids that name no role.
     UnknownRoles,
+    /// The owner has not set up a Discord application.
+    DiscordNotConfigured,
+    /// Params: `field`, one of `clientId`, `guildId`, `panelAddress`, `clientSecret`, `botToken`.
+    InvalidDiscordSettings,
+    /// Discord did not answer as expected. Params: `reason`, one of `unreachable`, `clientSecret`
+    /// (Discord refused the application's id or secret), `botToken` (it refused the bot's token),
+    /// `guild` (the bot is not on the server), `rateLimited`, `unexpected`.
+    DiscordUnavailable,
+    /// A Discord sign-in started in another browser, took too long, or was already used.
+    DiscordFlowExpired,
+    /// The user turned down Discord's request.
+    DiscordCancelled,
+    /// The Discord user holds no role of the server that gives an Observer role.
+    DiscordNoRole,
+    /// A Discord sign-in starts from the panel's address. Params: `address`.
+    DiscordWrongAddress,
+    /// The account signs in with Discord: it has no password to enter, change or reset.
+    DiscordAccount,
+    /// The Discord user who confirmed is not the one this account belongs to.
+    DiscordOtherAccount,
+    /// Params: `links`, the ids that are not Discord ids.
+    InvalidDiscordLinks,
     /// Params: `issues`, the `LaunchIssue`s found, one per field at most.
     InvalidLaunchSettings,
     /// FXServer cannot start before the owner saves its launch settings.

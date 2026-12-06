@@ -123,7 +123,14 @@ const page = async (status: ArtifactsStatus = STATUS, permissions = 'fff') => {
         <QueryClientProvider client={client}>
             <I18nProvider>
                 <MeContext
-                    value={{ id: 1, username: 'ada', isOwner: true, permissions, mustChangePassword: false }}
+                    value={{
+                        id: 1,
+                        username: 'ada',
+                        isOwner: true,
+                        permissions,
+                        mustChangePassword: false,
+                        discord: false,
+                    }}
                 >
                     <LiveContext value={live}>
                         <ServerStatusProvider>

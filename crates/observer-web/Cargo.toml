@@ -22,6 +22,7 @@ tracing.workspace = true
 
 [dev-dependencies]
 http-body-util.workspace = true
+observer-app = { workspace = true, features = ["test-support"] }
 observer-artifacts = { workspace = true, features = ["test-support"] }
 observer-gamefiles = { workspace = true, features = ["test-support"] }
 hyper = { workspace = true, features = ["http1", "server"] }
