@@ -1356,6 +1356,25 @@ pub struct Deployment {
     pub generation: Option<u32>,
 }
 
+/// What `server.clothing` sends: each project's head and where its resource stands, again at each
+/// change, each step of a build and each deployment.
+#[derive(Debug, Clone, PartialEq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingLive {
+    pub projects: Vec<ClothingLiveProject>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingLiveProject {
+    pub id: String,
+    /// The head's version: the panel reads the project again when it moves.
+    pub revision: u32,
+    pub state: ClothingState,
+}
+
 /// Where a project's resource stands, as the list and the page show it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "state", rename_all = "camelCase")]

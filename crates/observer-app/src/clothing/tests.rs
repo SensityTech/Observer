@@ -735,3 +735,23 @@ async fn a_garment_exported_as_a_vestfile_comes_into_another_project() {
         .unwrap_err();
     assert_eq!(refused.code(), Some(ErrorCode::ClothingUploadRefused));
 }
+
+#[tokio::test]
+async fn the_live_topic_follows_a_projects_head_and_its_build() {
+    let lab = Lab::new().await;
+    let mut live = lab.clothing.live();
+    let id = lab.project_with_a_top().await;
+    assert!(live.has_changed().unwrap());
+    let seen = live.borrow_and_update().clone();
+    let project = seen.projects.iter().find(|project| project.id == id).unwrap();
+    assert_eq!(project.revision, lab.clothing.view(&id).await.unwrap().revision);
+
+    lab.clothing.build(&id).await.unwrap();
+    let seen = live.borrow_and_update().clone();
+    let project = seen.projects.iter().find(|project| project.id == id).unwrap();
+    assert!(
+        matches!(project.state, ClothingState::Ready { .. }),
+        "{:?}",
+        project.state
+    );
+}

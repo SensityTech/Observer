@@ -41,7 +41,7 @@ use observer_domain::clothing::{
 };
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
-use tokio::sync::{Mutex, Notify};
+use tokio::sync::{Mutex, Notify, watch};
 use tracing::warn;
 
 use crate::audit::Record;
@@ -98,6 +98,7 @@ struct Inner {
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
     stopping: AtomicBool,
+    live: watch::Sender<observer_domain::clothing::ClothingLive>,
 }
 
 fn store_error(error: ClothingStoreError) -> Error {
@@ -158,8 +159,67 @@ impl Clothing {
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
                 stopping: AtomicBool::new(false),
+                live: watch::Sender::new(observer_domain::clothing::ClothingLive::default()),
             }),
         })
+        .inspect(Self::publish)
+    }
+
+    /// `server.clothing`: each project's head and state, again at each change.
+    pub fn live(&self) -> watch::Receiver<observer_domain::clothing::ClothingLive> {
+        self.inner.live.subscribe()
+    }
+
+    /// Reads every project's head and state again and sends them when they moved.
+    fn publish(&self) {
+        let builds = self.builds();
+        let store = &self.inner.store;
+        let projects = store
+            .project_ids()
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|id| {
+                let record = store.record(&id).ok()?;
+                let deployments = files::deployments(store, &id);
+                Some(observer_domain::clothing::ClothingLiveProject {
+                    state: state(&record, builds.get(&id), &deployments),
+                    revision: record.head,
+                    id,
+                })
+            })
+            .collect();
+        self.inner.live.send_if_modified(|live| {
+            let moved = live.projects != projects;
+            live.projects = projects;
+            moved
+        });
+    }
+
+    /// A change of a project: the builder looks at it, and the panel hears of it.
+    fn changed(&self) {
+        self.inner.wake.notify_one();
+        self.publish();
+    }
+
+    /// A build's progress, without reading the projects again.
+    fn progressed(&self, id: &str, version: u32, done: u32, total: u32) {
+        self.inner.live.send_if_modified(|live| {
+            let Some(project) = live.projects.iter_mut().find(|project| project.id == id) else {
+                return false;
+            };
+            let state = ClothingState::Building { version, done, total };
+            let percent = |state: &ClothingState| match state {
+                ClothingState::Building { done, total, .. } => {
+                    Some(u64::from(*done) * 100 / u64::from((*total).max(1)))
+                }
+                _ => None,
+            };
+            let moved = percent(&project.state) != percent(&state);
+            if moved {
+                project.state = state;
+            }
+            moved
+        });
     }
 
     async fn blocking<T: Send + 'static>(
@@ -194,6 +254,7 @@ impl Clothing {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .insert(id.to_owned(), build);
+        self.publish();
     }
 
     pub async fn overview(&self) -> Result<ClothingOverview, Error> {
@@ -266,7 +327,7 @@ impl Clothing {
                 .details(json!({ "project": project.id, "category": project.category })),
         )
         .await?;
-        self.inner.wake.notify_one();
+        self.changed();
         self.view(&project.id).await
     }
 
@@ -409,7 +470,7 @@ impl Clothing {
                 })),
         )
         .await?;
-        self.inner.wake.notify_one();
+        self.changed();
         Ok(TakenOver {
             view: self.view(&reopened.project.id).await?,
             unresolved: reopened.unresolved,
@@ -490,7 +551,7 @@ impl Clothing {
                 store.commit(&project, now, Some(&by), cause).map_err(store_error)
             })
             .await?;
-        self.inner.wake.notify_one();
+        self.changed();
         Ok(record)
     }
 
@@ -525,7 +586,7 @@ impl Clothing {
         };
         self.audit(Record::by(caller, action).details(json!({ "project": id, "head": record.head })))
             .await?;
-        self.inner.wake.notify_one();
+        self.changed();
         self.view(id).await
     }
 
@@ -635,6 +696,7 @@ impl Clothing {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(id);
+        self.publish();
         self.audit(
             Record::by(caller, AuditAction::ClothingProjectDeleted)
                 .target(project.resource)
@@ -680,6 +742,7 @@ impl Clothing {
                 .details(json!({ "project": id })),
         )
         .await?;
+        self.publish();
         self.view(id).await
     }
 
@@ -711,7 +774,7 @@ impl Clothing {
 
     pub fn stop(&self) {
         self.inner.stopping.store(true, Ordering::Relaxed);
-        self.inner.wake.notify_one();
+        self.changed();
     }
 
     async fn build(&self, id: &str) -> Result<(), Error> {
@@ -756,6 +819,7 @@ impl Clothing {
         let deployed = record.deployed;
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
+        let builder = self.clone();
         let result = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
@@ -770,8 +834,12 @@ impl Clothing {
                     manifest_lines: exports::manifest_lines(),
                 };
                 let cancel = AtomicBool::new(false);
-                let (built, manifest) = build::write(&project, version, store, &extras, &folder, &cancel)
-                    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+                let progress = |done: u32, total: u32| {
+                    builder.progressed(&project_id, version, done, total);
+                };
+                let (built, manifest) =
+                    build::write(&project, version, store, &extras, &folder, &cancel, &progress)
+                        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
                 files::sweep_builds(store, &project_id, version, deployed);
                 files::make_thumbnails(store, &project);
                 let prepared = server.as_ref().is_some_and(|server| {

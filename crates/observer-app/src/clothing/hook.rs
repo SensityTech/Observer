@@ -197,6 +197,7 @@ impl Clothing {
                 Ok(done)
             })
             .await?;
+        self.publish();
         let mut lines = Vec::new();
         for (line, record) in done {
             lines.push(line);
@@ -267,6 +268,7 @@ impl Clothing {
                 .await?;
             }
         }
+        self.publish();
         Ok(())
     }
 }
