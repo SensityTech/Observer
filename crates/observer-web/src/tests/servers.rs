@@ -565,3 +565,35 @@ async fn the_convar_catalog_and_what_the_cfg_sets_are_the_owners_to_read() {
         })
     );
 }
+
+#[tokio::test]
+async fn the_consoles_findings_are_read_with_the_console_permission() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let reader = server.member(&owner, "grace", "2").await;
+    let stranger = server.member(&owner, "kenji", "1000").await;
+
+    let read = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/findings",
+            Some(&reader),
+            None,
+        )
+        .await;
+    let refused = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/findings",
+            Some(&stranger),
+            None,
+        )
+        .await;
+
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    assert_eq!(
+        read.json(),
+        json!({ "generation": 0, "findings": [], "resources": [], "truncated": false })
+    );
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}

@@ -1,6 +1,11 @@
+import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState } from 'react';
 
-import { configureSession, send } from '../api/client';
+import { meQuery } from '../api/auth';
+import { ApiError, configureSession, send } from '../api/client';
+import { forgetDiscordReturn, readDiscordReturn, startDiscordReauth } from '../api/discord';
+import { DiscordMark } from '../components/DiscordMark';
+import { Notice } from '../components/Notice';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { PasswordField } from '../components/Field';
@@ -13,6 +18,17 @@ import { useI18n } from '../i18n/I18nProvider';
  */
 export function ReauthDialog() {
     const [open, setOpen] = useState(false);
+    const me = useQuery(meQuery);
+    // Back from a confirmation Discord refused: the page says why, once. The sign-in page reads its own.
+    const [refusal, setRefusal] = useState(() => {
+        const back = window.location.pathname === '/login' ? null : readDiscordReturn();
+        return back !== null && 'code' in back ? new ApiError(0, back.code, back.params) : null;
+    });
+    useEffect(() => {
+        if (window.location.pathname !== '/login') {
+            forgetDiscordReturn();
+        }
+    }, []);
     const prompt = useRef<{ answer: Promise<boolean>; resolve: (confirmed: boolean) => void } | null>(null);
 
     useEffect(() => {
@@ -38,7 +54,70 @@ export function ReauthDialog() {
         setOpen(false);
     };
 
-    return open ? <ReauthForm onDone={finish} /> : null;
+    if (refusal !== null) {
+        return <DiscordRefusal error={refusal} onClose={() => setRefusal(null)} />;
+    }
+    if (!open) {
+        return null;
+    }
+    return me.data?.discord === true ? <DiscordForm onDone={finish} /> : <ReauthForm onDone={finish} />;
+}
+
+/** A Discord account has no password: it confirms who it is at Discord, and comes back here. */
+function DiscordForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
+    const { t } = useI18n();
+    const [error, setError] = useState<string | null>(null);
+    const [pending, setPending] = useState(false);
+
+    const submit = async () => {
+        setPending(true);
+        try {
+            const { url } = await startDiscordReauth(window.location.pathname + window.location.search);
+            window.location.assign(url);
+        } catch (failure) {
+            setError(errorMessage(t, failure));
+            setPending(false);
+        }
+    };
+
+    return (
+        <Dialog
+            title={t.reauth.discordTitle}
+            onClose={() => onDone(false)}
+            onSubmit={submit}
+            footer={
+                <>
+                    <Button tone="ghost" onClick={() => onDone(false)}>
+                        {t.common.cancel}
+                    </Button>
+                    <Button type="submit" tone="discord" pending={pending}>
+                        {!pending && <DiscordMark />}
+                        {t.reauth.discordSubmit}
+                    </Button>
+                </>
+            }
+        >
+            {error !== null && <Notice tone="danger">{error}</Notice>}
+            <p>{t.reauth.discordBody}</p>
+        </Dialog>
+    );
+}
+
+function DiscordRefusal({ error, onClose }: { error: ApiError; onClose: () => void }) {
+    const { t } = useI18n();
+    return (
+        <Dialog
+            title={t.reauth.discordFailed}
+            onClose={onClose}
+            footer={
+                <Button tone="ink" onClick={onClose}>
+                    {t.common.close}
+                </Button>
+            }
+        >
+            <p>{errorMessage(t, error)}</p>
+        </Dialog>
+    );
 }
 
 function ReauthForm({ onDone }: { onDone: (confirmed: boolean) => void }) {

@@ -14,6 +14,7 @@ export const chipVariants = cva(
                 success: 'border-transparent bg-success-soft text-success',
                 warning: 'border-transparent bg-warning-soft text-warning',
                 danger: 'border-transparent bg-danger-soft text-danger-ink',
+                discord: 'border-transparent bg-discord-soft text-discord-ink',
             },
         },
         defaultVariants: { tone: 'neutral' },

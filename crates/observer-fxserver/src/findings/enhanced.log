@@ -1,0 +1,13 @@
+[04-12-2026 09:10:51] [critical] [         Sensity] @sensity/src/enums/aesthetic/Tattoo.lua:69: attempt to compare nil with number
+[04-12-2026 09:27:46] [critical] [         Sensity] @sensity/src/objects/server/Accounts.lua:385: attempt to index a nil value (local 'player')
+[04-12-2026 09:10:51] [critical] [       pma-voice] Unable to read Lua script @http-handler-remover/NativeRewriter.lua
+[04-12-2026 09:10:51] [   error] [                ] Command open_npc_stock is already registered.
+[04-12-2026 09:10:51] [   error] [                ] No runtime found for vendor/dataset/animDictsCompact.json
+[04-12-2026 09:10:51] [ warning] [                ] Replicated state bag global DiamondsCasino:Peds key / data is too long. This may cause performance issues. Key should be <= 256 bytes, data should be <= 1000 bytes. Key: 19, Data: 2173
+[04-12-2026 09:19:45] [ warning] [                ] SetPlayerCullingRadius is deprecated and has no effect. Use SetEntityDistanceCullingRadius on entities instead.
+[04-12-2026 09:10:45] [ warning] [                ] Resource 'Sensity' uses the deprecated 'stream/' folder. Please rename it to 'stream_enhanced/' for future compatibility.
+[04-12-2026 09:06:03] [   error] [                ] Increasing size of pool "CMoveObject" is not allowed.
+[04-12-2026 09:06:03] [   error] [                ] Error while executing a command from the config, Line: sv_requestParanoia 2, Error: Command not found (sv_requestparanoia)
+[04-12-2026 09:10:52] [   error] [                ] Server list query returned an error: Cfx failed to reach the server at 203.0.113.10:30120 - check if the sv_listingIpOverride or sv_listingHostOverride in the server config is correct (https://docs.fivem.net/docs/server-manual/server-commands/#sv_listingipoverride-ip). The server might show as listed but players may not be able to connect..
+[04-12-2026 09:10:51] [ warning] [                ] Resource 'Sensity' references data file 'src/components/world/static-emitters/audio/sensity_static_emitters_game.dat' of type 'AUDIO_GAMEDATA' that does not exist.
+[04-12-2026 09:27:38] [ warning] [                ] Native SetPlayerRoutingBucket expected an integer but got a string. The argument[1] value was: '2'.
