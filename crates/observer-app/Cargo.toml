@@ -12,6 +12,7 @@ hmac.workspace = true
 jiff.workspace = true
 observer-artifacts.workspace = true
 observer-backups.workspace = true
+observer-clothing.workspace = true
 observer-domain.workspace = true
 observer-fxserver.workspace = true
 observer-platform.workspace = true
@@ -27,6 +28,7 @@ thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
 tracing.workspace = true
+zip.workspace = true
 axum = { workspace = true, optional = true }
 
 [features]

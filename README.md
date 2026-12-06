@@ -410,6 +410,8 @@ data/
 ├── database-backups/.work/ the game database's backup under way, emptied at every start
 ├── updates/               the release being installed (staging/), how the last install ended
 │                          (last.json), and while one restarts Observer, handover.json
+├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
+│                          trash, builds and deployments (projects/<id>/), deleted ones (trash/)
 └── fxserver.pid           Linux: the running FXServer, which the next start ends if Observer died
 ```
 
@@ -746,6 +748,67 @@ files changed while its version did not. Text files (Lua, JS, JSON, cfg, YAML an
   that kept both size and time.
 - **For resources.** `observer:startChanges` tells your resources what changed once a start's files are
   read: post it to your staff's channel your way (see the contract).
+
+## Clothing
+
+Observer manages clothing resources for the freemode peds, `mp_m_freemode_01` and
+`mp_f_freemode_01`, the way Vestium does on a desktop: the projects live in Observer's data folder,
+and each builds one resource of the server folder. **Clothing view** reads them, **Clothing manage**
+changes them, and **Clothing deploy** puts back the resource before the latest deployment. Every change
+is in the audit log.
+
+- **A project and its packs.** A project builds one resource, under `resources/` and the category
+  folders it names, such as `[clothes]`. It holds one pack or more; each pack is a collection, either
+  one of the project's own (`c_my_pack`) or one that takes the place of a Rockstar collection
+  (`mp2024_01`). A garment's place in its slot is its rank among the garments and dummies of the same
+  pack, gender and slot: a dummy holds a place so that the ones after it keep theirs. A slot holds 128
+  places, or 255 with **Extended slots** for recent FiveM servers; past that, a pack either refuses or
+  goes on in further collections (`c_my_pack2`) when it is set to split.
+- **Taking over a resource.** A resource of the server that streams clothing becomes a project: one
+  pack per collection, every garment at the place its file name gives, dummies in the holes, and what
+  the file names do not say read from its YMT files and its `pedalternatevariations.meta` (texture
+  counts, heels, flags, what a mask does to the hair, hat hair). The places Rockstar keeps for the
+  consoles in a replaced collection come from the resource's own `gen9_reserved.json`, since a server
+  holds no game to scan. Nothing in the resource changes until the project is deployed.
+- **Importing.** Files, folders or a zip go up from the panel, are read by their names
+  (`jbib_000_u.ydd`, `jbib_diff_000_a_uni.ytd`, `_1` for first person, `.yld` for physics), and the
+  garments go to the pack asked for, or the next one with room. What the names do not resolve waits
+  for a decision. A file sent is 64 MB at most, a zip is read entry by entry with its sizes counted as
+  it inflates, and an entry whose path leaves the archive is refused.
+- **Every change is a version.** Undo and Redo move between versions, which every account sees;
+  restoring an earlier version makes a new one. A deleted garment leaves a dummy in its place when
+  the project says so, and goes to the trash, from where it comes back. A deleted project goes to the
+  trash whole; its resource stays in the server folder. **Freeze** keeps the places where they are: a
+  deletion always leaves a dummy, and nothing moves to another place, slot or pack.
+- **Findings.** Vestium's checks, with their severity: a slot past its limit, more than 26 textures,
+  a prop count past 255 in one YMT, the YMT files a game build has room for, the same model twice,
+  textures that are not powers of two, have no mipmaps or are larger than needed, a file past the
+  16 MB the game streams. An error holds the build back; the version built before stays ready.
+- **The build.** After every change, Observer builds the project in the background as Vestium
+  does, with the same file names, the same YMT values and the same metas, and prepares it beside the
+  server's resource. Before the next start of FXServer, two renames swap it in, and the resource it
+  replaces is kept whole. If FXServer then says it could not start the resource, the one before goes
+  back at the start after; **Roll back** asks for that by hand.
+- **What the resource exposes.** The generated resource carries `observer_clothing.lua`, which
+  exports `GetHiddenIndexes()`, `GetDump()` and `GetCollections()` on the server and on the clients:
+  `exports['<resource>']:GetHiddenIndexes()` returns the places a clothing shop must not offer, keyed
+  by sex (1 male, 2 female), then by collection, then `components` or `props`, then slot and index.
+  The data is written by the same build as the streamed files.
+- **Output formats.** Templates the build renders into the resource, in Jinja (`minijinja`, with no
+  file and no network reachable from a template). Two come with every project, as Vestium writes them:
+  `clothes_hidden_indexes.lua` and `clothes_dump.json`. An owner changes them or adds their own, with
+  a preview; a format whose output is not valid JSON, or whose Lua leaves a string, a bracket or a
+  block open, is refused.
+- **FiveM for GTAV Enhanced.** A project set to Enhanced, or to both, also writes `stream_enhanced/`,
+  which Enhanced streams in place of `stream/`. Textures are converted from Legacy by OpenRage; models
+  are not, since converting one without the game's shader data drops its shader parameters: each
+  garment takes its Gen9 model beside the Legacy one, and the findings name those missing.
+- **Previews.** Each garment's model as a binary glTF and each texture as PNG, both read from the
+  game files by OpenRage, without a game install; the model comes on its own, without the freemode
+  ped.
+
+The game files are read and written by OpenRage's `or-io` and `or-interchange` (MIT), a submodule
+pinned on a commit. The rules that number, check and build a project are ported from Vestium.
 
 ## Server tools
 
@@ -1102,8 +1165,8 @@ host is known are the owner's.
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
-update checks (`updates`), Debug (`debug`), the entities (`entities`) and the log channels (`logs`) can
-each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
+update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`) and the
+clothing projects (`clothing`) can each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1495,6 +1558,7 @@ You need Rust through rustup (`rust-toolchain.toml` pins the version, which inst
 with npm, and a C compiler: the Visual Studio Build Tools on Windows, gcc or clang on Linux.
 
 ```sh
+git submodule update --init           # once per clone: OpenRage, which reads the clothing's game files
 git config core.hooksPath .githooks   # once per clone: main only moves through pull requests
 cargo xtask web                       # build the panel into web/dist
 cargo run -p observer                 # Observer, with the panel on http://localhost:40125
@@ -1540,6 +1604,11 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.
+- **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; textures are imported as
+  `.ytd` only, not from PNG or DDS; a model is previewed alone, without the freemode ped; the places
+  Rockstar keeps for the consoles come only from a resource's own `gen9_reserved.json`; Observer does
+  not write the server folder's other resources, so a shop reads the hidden places through the exports
+  rather than a file of its own.
 
 ## Licence
 

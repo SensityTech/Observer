@@ -7,6 +7,7 @@ mod backups;
 mod bans;
 mod cfg;
 mod changes;
+mod clothing;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -376,6 +377,14 @@ impl Server {
             Some(changes.clone()),
             clock.clone(),
         );
+        let clothing = observer_app::Clothing::new(observer_app::ClothingSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            data_dir: dir.path().join("data"),
+            servers: servers.clone(),
+            own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+        })
+        .unwrap();
         let services = Services {
             accounts: accounts.clone(),
             audit: audit.clone(),
@@ -396,6 +405,7 @@ impl Server {
             drops: Some(drops),
             changes: Some(changes),
             updates: Some(updates),
+            clothing: Some(clothing),
             backups,
             bans,
             moderation,
@@ -777,7 +787,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "fffffffff");
+    assert_eq!(session["me"]["permissions"], "7fffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);

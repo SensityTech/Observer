@@ -1,6 +1,11 @@
 //! Observer's own folders and files, should a server folder hold them: its data folder, the folder
-//! of its program and its configuration file. Neither SFTP sessions nor the server tools ever reach
-//! them, wherever the server folder is, so both take the one list this module makes.
+//! of its program and its configuration file. Neither SFTP sessions, the server tools nor a
+//! clothing deployment ever reach them, wherever the server folder is, so all take the one list
+//! this module makes.
+//!
+//! In the server folder, Observer writes SFTP's uploads, the tools' fixes, and the resources of its
+//! clothing projects: each under `resources/`, with its next build and the resource it replaced
+//! kept under `.observer/clothing/<project>/` of the server folder.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 

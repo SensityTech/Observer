@@ -1,0 +1,455 @@
+//! The clothing service end to end, over a real database, a project store and a server folder in a
+//! temporary directory: an import, edits over a revision, Undo and Redo, the trash, a build, its
+//! deployment before a start, and the way back when FXServer does not start it.
+
+use std::fs;
+use std::net::IpAddr;
+use std::path::PathBuf;
+
+use observer_domain::clothing::{
+    ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
+};
+use observer_domain::edition::Edition;
+use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
+use observer_domain::permissions::Permissions;
+use observer_domain::resources::{ResourceOrigin, ResourceRow, ResourceState, ResourcesStage, ResourcesView};
+use observer_store::{Database, launch};
+use tempfile::TempDir;
+
+use super::*;
+use crate::Client;
+
+struct Lab {
+    dir: TempDir,
+    clothing: Clothing,
+    hook: ClothingHook,
+}
+
+fn owner() -> Caller {
+    Caller {
+        session_id: 1,
+        user_id: 1,
+        username: "ada".to_owned(),
+        is_owner: true,
+        permissions: Permissions::NONE,
+        must_change_password: false,
+        discord: false,
+        reauthenticated_at: None,
+        client: Client {
+            ip: IpAddr::from([127, 0, 0, 1]),
+            user_agent: None,
+        },
+    }
+}
+
+impl Lab {
+    async fn new() -> Self {
+        let dir = tempfile::tempdir().unwrap();
+        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
+            .await
+            .unwrap();
+        let clock = Clock::manual("2026-12-06T09:00:00Z".parse().unwrap());
+        let folder = dir.path().join("server-data");
+        fs::create_dir_all(folder.join("resources")).unwrap();
+        let stored = StoredLaunch {
+            settings: LaunchSettings {
+                edition: Edition::FivemLegacy,
+                data_path: folder.to_string_lossy().into_owned(),
+                cfg_file: "server.cfg".to_owned(),
+                onesync: OneSync::On,
+                auto_start: false,
+                txadmin_events: false,
+                extra_arguments: Vec::new(),
+                hang_detection: true,
+                hang_timeout_seconds: 360,
+                stop_hold_seconds: 60,
+            },
+            version: 1,
+            legacy_build_path: None,
+        };
+        let now = clock.now();
+        db.write(move |tx| launch::save(tx, Servers::DEFAULT, &stored, now))
+            .await
+            .unwrap();
+        let clothing = Clothing::new(ClothingSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            data_dir: dir.path().join("data"),
+            servers: Servers::new(db, clock),
+            own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+        })
+        .unwrap();
+        let hook = ClothingHook::default();
+        hook.bind(clothing.clone());
+        Self { dir, clothing, hook }
+    }
+
+    fn server(&self) -> PathBuf {
+        self.dir.path().join("server-data")
+    }
+
+    fn resource(&self) -> PathBuf {
+        self.server().join("resources/[clothes]/clothes")
+    }
+
+    /// A project fed with one male top, its two textures and its first-person model.
+    async fn project_with_a_top(&self) -> String {
+        let caller = owner();
+        let view = self
+            .clothing
+            .create(
+                &caller,
+                NewProject {
+                    resource: "clothes".to_owned(),
+                    category: "[clothes]".to_owned(),
+                    target: observer_domain::clothing::ClothingTarget::default(),
+                },
+            )
+            .await
+            .unwrap();
+        let id = view.project.id;
+        let upload = self.clothing.new_upload(&caller).await.unwrap().id;
+        for (path, bytes) in [
+            ("male/jbib_000_u.ydd", &b"model"[..]),
+            ("male/jbib_000_u_1.ydd", &b"first person"[..]),
+            ("male/jbib_diff_000_a_uni.ytd", &b"texture a"[..]),
+            ("male/jbib_diff_000_b_uni.ytd", &b"texture b"[..]),
+            ("male/readme.txt", &b"notes"[..]),
+        ] {
+            self.clothing
+                .upload_file(&upload, path, bytes.to_vec())
+                .await
+                .unwrap();
+        }
+        let analysis = self.clothing.analyse_import(&id, &upload).await.unwrap();
+        assert_eq!((analysis.garments, analysis.textures, analysis.others), (1, 2, 1));
+        let view = self
+            .clothing
+            .apply_import(&caller, &id, &upload, ImportApply::default())
+            .await
+            .unwrap();
+        assert_eq!(view.project.items.len(), 1);
+        assert_eq!(view.positions, [Some(0)]);
+        id
+    }
+
+    async fn settle(&self, generation: u32, failed: bool) {
+        let row = ResourceRow {
+            name: "clothes".to_owned(),
+            folder: "[clothes]".to_owned(),
+            origin: ResourceOrigin::Server,
+            version: None,
+            state: if failed {
+                ResourceState::Stopped
+            } else {
+                ResourceState::Started
+            },
+            failed_at: failed.then(|| "2026-12-06T09:01:00Z".parse().unwrap()),
+            warnings: None,
+            dependants: Vec::new(),
+            controllable: true,
+            last: None,
+            asked: None,
+        };
+        let view = ResourcesView {
+            stage: ResourcesStage::Listed,
+            generation,
+            resources: vec![row],
+            truncated: false,
+            rescan: None,
+            rescanning: false,
+        };
+        self.clothing.settle(&view).await.unwrap();
+    }
+}
+
+#[tokio::test]
+async fn every_change_is_a_version_that_undo_and_redo_move_between() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let item = head.project.items[0].id.clone();
+
+    let rename = EditBatch {
+        base_revision: head.revision,
+        edits: vec![Edit::RenameItem {
+            id: item.clone(),
+            label: "Hoodie".to_owned(),
+        }],
+    };
+    let renamed = lab.clothing.edit(&caller, &id, rename.clone()).await.unwrap();
+    assert_eq!(renamed.project.items[0].label, "Hoodie");
+    assert_eq!(renamed.revision, head.revision + 1);
+
+    let stale = lab.clothing.edit(&caller, &id, rename).await.unwrap_err();
+    assert_eq!(
+        stale.code(),
+        Some(ErrorCode::ClothingRevisionMoved),
+        "an edit over an old head is refused"
+    );
+
+    let undone = lab.clothing.undo(&caller, &id).await.unwrap();
+    assert_eq!(undone.project.items[0].label, "jbib_000");
+    assert!(undone.history.redo.is_some());
+    let redone = lab.clothing.redo(&caller, &id).await.unwrap();
+    assert_eq!(redone.project.items[0].label, "Hoodie");
+}
+
+#[tokio::test]
+async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let item = head.project.items[0].id.clone();
+    let removed = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RemoveItems {
+                    ids: vec![item.clone()],
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert!(removed.project.items[0].is_dummy(), "its place stays held");
+    let trash = lab.clothing.trash(&id).await.unwrap();
+    assert_eq!(trash.len(), 1);
+    assert_eq!(trash[0].item.id, item);
+    let back = lab
+        .clothing
+        .restore_from_trash(&caller, &id, vec![item.clone()])
+        .await
+        .unwrap();
+    assert!(back.project.items.iter().any(|garment| garment.id == item));
+    assert_eq!(lab.clothing.trash(&id).await.unwrap().len(), 0);
+}
+
+#[tokio::test]
+async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_not_start_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    let view = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        matches!(view.state, ClothingState::Ready { .. }),
+        "{:?}",
+        view.state
+    );
+    assert!(
+        !lab.resource().exists(),
+        "nothing is written in resources/ before a start"
+    );
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    let top = "stream/mp_m_freemode_01_mp_m_clothes/jbib/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd";
+    assert_eq!(fs::read(lab.resource().join(top)).unwrap(), b"model");
+    let manifest = fs::read_to_string(lab.resource().join("fxmanifest.lua")).unwrap();
+    assert!(
+        manifest.contains("shared_script 'observer_clothing.lua'"),
+        "{manifest}"
+    );
+    lab.settle(1, false).await;
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::Started);
+
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    let second = lab.hook.before_spawn(&lab.server(), 2).await;
+    assert_eq!(second.len(), 1, "{second:?}");
+    lab.settle(2, true).await;
+    let failed = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        matches!(failed.state, ClothingState::InError { .. }),
+        "{:?}",
+        failed.state
+    );
+
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
+    assert!(
+        lab.resource().join(top).is_file(),
+        "the resource FXServer started is back"
+    );
+}
+
+#[tokio::test]
+async fn a_format_that_does_not_render_is_refused_and_one_that_does_is_built() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let broken = observer_domain::clothing::OutputFormat {
+        name: "shop".to_owned(),
+        file: "shop.json".to_owned(),
+        language: observer_domain::clothing::FormatLanguage::Json,
+        template: "{\n  \"resource\": {{ resource \n}".to_owned(),
+        enabled: true,
+    };
+    let refused = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetFormat {
+                    format: broken.clone(),
+                }],
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingEditRefused));
+
+    let preview = lab.clothing.preview_format(&id, broken.clone()).await.unwrap();
+    assert!(!preview.valid);
+    let shop = observer_domain::clothing::OutputFormat {
+        template: "{\"resource\": \"{{ resource }}\", \"garments\": {{ genders | length }}}\n".to_owned(),
+        ..broken
+    };
+    let preview = lab.clothing.preview_format(&id, shop.clone()).await.unwrap();
+    assert_eq!(preview.output, "{\"resource\": \"clothes\", \"garments\": 1}\n");
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetFormat { format: shop }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(lab.clothing.formats(&id).await.unwrap().len(), 3);
+    lab.clothing.build(&id).await.unwrap();
+    let state = lab.clothing.view(&id).await.unwrap().state;
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(lines.len(), 1, "{state:?} {lines:?}");
+    assert_eq!(
+        fs::read_to_string(lab.resource().join("shop.json")).unwrap(),
+        "{\"resource\": \"clothes\", \"garments\": 1}\n"
+    );
+    assert!(lab.resource().join("clothes_hidden_indexes.lua").is_file());
+}
+
+#[tokio::test]
+async fn an_enhanced_project_streams_its_gen9_models_and_its_textures_converted() {
+    let lab = Lab::new().await;
+    let caller = owner();
+    let view = lab
+        .clothing
+        .create(
+            &caller,
+            NewProject {
+                resource: "clothes".to_owned(),
+                category: "[clothes]".to_owned(),
+                target: observer_domain::clothing::ClothingTarget::Both,
+            },
+        )
+        .await
+        .unwrap();
+    let id = view.project.id;
+    let legacy_model = b"model".to_vec();
+    let legacy_texture = build::empty_texture_dictionary().unwrap();
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "male/jbib_000_u.ydd", legacy_model)
+        .await
+        .unwrap();
+    lab.clothing
+        .upload_file(&upload, "male/jbib_diff_000_a_uni.ytd", legacy_texture.clone())
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .apply_import(&caller, &id, &upload, ImportApply::default())
+        .await
+        .unwrap();
+    let item = view.project.items[0].id.clone();
+    let missing = view.findings.iter().any(|finding| {
+        matches!(&finding.issue, observer_domain::clothing::Issue::EnhancedModelMissing { item_id } if *item_id == item)
+    });
+    assert!(missing, "a Legacy model alone does not stream to Enhanced");
+
+    let refused_upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&refused_upload, "jbib_000_u.ydd", build::stub_ydd().unwrap())
+        .await
+        .unwrap();
+    let refused = lab
+        .clothing
+        .attach_enhanced(&caller, &id, &item, &refused_upload)
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingUploadRefused),
+        "a Legacy file is no Gen9 one"
+    );
+
+    let gen9 = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&gen9, "jbib_000_u.ydd", build::stub_ydd_gen9().unwrap())
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .attach_enhanced(&caller, &id, &item, &gen9)
+        .await
+        .unwrap();
+    assert!(
+        view.project.items[0]
+            .enhanced
+            .as_ref()
+            .is_some_and(|files| files.asset.is_some())
+    );
+    assert!(!view.findings.iter().any(|finding| matches!(
+        finding.issue,
+        observer_domain::clothing::Issue::EnhancedModelMissing { .. }
+    )));
+
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let folder = "mp_m_freemode_01_mp_m_clothes/jbib";
+    let legacy = lab.resource().join(format!(
+        "stream/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd"
+    ));
+    let enhanced = lab.resource().join(format!(
+        "stream_enhanced/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd"
+    ));
+    assert_eq!(fs::read(&legacy).unwrap(), legacy_texture);
+    assert_ne!(
+        fs::read(&enhanced).unwrap(),
+        legacy_texture,
+        "the texture is laid out for Enhanced"
+    );
+    let model = lab.resource().join(format!(
+        "stream_enhanced/{folder}/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd"
+    ));
+    assert_eq!(fs::read(model).unwrap(), build::stub_ydd_gen9().unwrap());
+}

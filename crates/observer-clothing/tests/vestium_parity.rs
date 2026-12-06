@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 
 use observer_clothing::output::{self, Options};
 use observer_clothing::reopen::{Assets, reopen};
-use observer_clothing::{plan, rules, ymt};
+use observer_clothing::{formats, plan, rules, ymt};
 use observer_domain::clothing::{ProjectOptions, Severity};
 
 /// Names each file by its path in the resource, so that a planned copy can be traced to its source.
@@ -95,6 +95,8 @@ fn a_resource_vestium_built_plans_again_to_the_same_files() {
     }
     assert!(differing.is_empty(), "files that differ: {differing:#?}");
 
+    formats_render_what_vestium_wrote(&root, &plan);
+
     let mut planned = BTreeSet::new();
     for gender in &plan.genders {
         for copy in &gender.stream {
@@ -116,6 +118,52 @@ fn a_resource_vestium_built_plans_again_to_the_same_files() {
         "streamed but not planned: {missing:?}; planned but not streamed: {extra:?}"
     );
 
+    ymts_hold_what_vestium_wrote(&root, &plan);
+}
+
+/// The two formats every project starts with render what Vestium wrote, and the hidden places'
+/// table is the one Sensity keeps in `Default.lua` when `OBSERVER_CLOTHING_DEFAULT_LUA` names it.
+fn formats_render_what_vestium_wrote(root: &Path, plan: &plan::BuildPlan) {
+    // The two formats every project starts with render what Vestium wrote.
+    let context = formats::context(plan);
+    for format in formats::defaults() {
+        let rendered = formats::render(&format, &context).expect("it renders");
+        let original = std::fs::read_to_string(root.join(&format.file)).expect("Vestium wrote it");
+        if rendered != original {
+            std::fs::write(
+                std::env::temp_dir().join(format!("format-{}", format.file)),
+                &rendered,
+            )
+            .expect("written");
+        }
+        assert!(
+            rendered == original,
+            "the {} format differs from Vestium's",
+            format.file
+        );
+    }
+    // And the hidden places' table is the one Sensity keeps in Default.lua.
+    if let Ok(default_lua) = std::env::var("OBSERVER_CLOTHING_DEFAULT_LUA") {
+        let kept = std::fs::read_to_string(default_lua)
+            .expect("it reads")
+            .replace("\r\n", "\n");
+        let start = kept
+            .find("CLOTHES_DUMMY_INDEX_COLLECTION = {")
+            .expect("the table");
+        let table = &kept[start..];
+        let table = &table[..=table.find("\n}\n").expect("its end") + 1];
+        let rendered = formats::render(&formats::defaults()[0], &context).expect("it renders");
+        let generated = &rendered[rendered.find("local generated = {").expect("the table")..];
+        let generated = &generated[..=generated.find("\n}\n").expect("its end") + 1];
+        assert_eq!(
+            generated.trim_start_matches("local generated = "),
+            table.trim_start_matches("CLOTHES_DUMMY_INDEX_COLLECTION = "),
+        );
+    }
+}
+
+/// Each YMT the plan writes holds, once read back, what Vestium's held.
+fn ymts_hold_what_vestium_wrote(root: &Path, plan: &plan::BuildPlan) {
     for gender in &plan.genders {
         let bytes = std::fs::read(root.join("stream").join(&gender.ymt_file)).expect("the YMT reads");
         let original = ymt::read_variation(&bytes).expect("it parses");

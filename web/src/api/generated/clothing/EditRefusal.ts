@@ -5,4 +5,4 @@ import type { Slot } from "./Slot";
 /**
  * Why an edit was refused; the project is left as it was.
  */
-export type EditRefusal = { "reason": "notFound" } | { "reason": "frozen" } | { "reason": "noChange" } | { "reason": "tooManyTextures", itemId: string, } | { "reason": "slotFull", packId: string, gender: Gender, slot: Slot, } | { "reason": "packNotEmpty" } | { "reason": "invalidName", value: string, } | { "reason": "packTaken", value: string, };
+export type EditRefusal = { "reason": "notFound" } | { "reason": "frozen" } | { "reason": "noChange" } | { "reason": "tooManyTextures", itemId: string, } | { "reason": "slotFull", packId: string, gender: Gender, slot: Slot, } | { "reason": "packNotEmpty" } | { "reason": "invalidName", value: string, } | { "reason": "packTaken", value: string, } | { "reason": "formatInvalid", line: number, message: string, };

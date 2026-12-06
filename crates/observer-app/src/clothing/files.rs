@@ -1,0 +1,325 @@
+//! Where a project's builds and deployments lie, in Observer's data folder and in the server's,
+//! and the resources of the server folder that stream clothing.
+
+use std::collections::{BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::AtomicBool;
+
+use observer_clothing::build::Manifest;
+use observer_clothing::deploy::{self, Places};
+use observer_clothing::store::Store;
+use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
+
+use super::hook::{PreparedBuild, prepared_path};
+use super::store_error;
+use crate::{Error, OwnPaths};
+
+/// The folders under `resources/` a project's resource goes in, `/` separated, each a bracketed
+/// category as FiveM names them (`[clothes]`) or a plain folder; none goes up or out.
+pub fn clean_category(category: &str) -> Option<String> {
+    let parts: Vec<&str> = category
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let fine = parts.len() <= 8
+        && parts.iter().all(|part| {
+            part.len() <= 64
+                && *part != "."
+                && *part != ".."
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'[' | b']' | b'_' | b'-' | b'.')
+                })
+        });
+    fine.then(|| parts.join("/"))
+}
+
+pub fn joined(category: &str, resource: &str) -> String {
+    if category.is_empty() {
+        resource.to_owned()
+    } else {
+        format!("{category}/{resource}")
+    }
+}
+
+/// `[clothes]/sensity_vestium` as its category and its resource, both checked.
+pub fn split_resource_path(path: &str) -> Option<(String, String)> {
+    let path = path.replace('\\', "/");
+    let (category, resource) = match path.trim_matches('/').rsplit_once('/') {
+        Some((category, resource)) => (category.to_owned(), resource.to_owned()),
+        None => (String::new(), path.trim_matches('/').to_owned()),
+    };
+    let category = clean_category(&category)?;
+    observer_clothing::rules::valid_name(&resource).then_some((category, resource))
+}
+
+pub fn resource_folder(server: &Path, category: &str, resource: &str) -> PathBuf {
+    let mut folder = server.join("resources");
+    for part in category.split('/').filter(|part| !part.is_empty()) {
+        folder.push(part);
+    }
+    folder.join(resource)
+}
+
+pub fn places(server: &Path, project: &Project) -> Places {
+    Places::new(server, &project.category, &project.resource, &project.id)
+}
+
+/// Whether a deployment would write one of Observer's own folders: the resource, or the work
+/// folder beside it, inside one of them or holding one.
+pub fn touches_own(places: &Places, own: &OwnPaths) -> bool {
+    let work = places
+        .prepared
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default();
+    own.paths().iter().any(|path| {
+        [&places.resource, &work]
+            .iter()
+            .any(|target| target.starts_with(path) || path.starts_with(target))
+    })
+}
+
+pub fn build_folder(store: &Store, id: &str, version: u32) -> Result<PathBuf, Error> {
+    let folder = store.project_folder(id).map_err(store_error)?.join("builds");
+    std::fs::create_dir_all(&folder)?;
+    Ok(folder.join(format!("{version:06}")))
+}
+
+fn deployed_manifest_path(store: &Store, id: &str) -> Option<PathBuf> {
+    store
+        .project_folder(id)
+        .ok()
+        .map(|folder| folder.join("deployed.manifest.json"))
+}
+
+/// What the server's resource holds, as the latest deployment or the take-over left it.
+pub fn deployed_manifest(store: &Store, id: &str) -> Option<Manifest> {
+    let path = deployed_manifest_path(store, id)?;
+    serde_json::from_slice(&std::fs::read(path).ok()?).ok()
+}
+
+pub fn save_deployed_manifest(store: &Store, id: &str, manifest: &Manifest) -> Result<(), Error> {
+    let Some(path) = deployed_manifest_path(store, id) else {
+        return Ok(());
+    };
+    std::fs::write(&path, serde_json::to_vec(manifest).unwrap_or_default())?;
+    Ok(())
+}
+
+/// A taken-over resource's files, by their path in it, as the first deployment compares with.
+pub fn remember_deployed(
+    store: &Store,
+    id: &str,
+    resource: &Path,
+    files: &HashMap<String, String>,
+) -> Result<(), Error> {
+    let mut manifest = Manifest::default();
+    for (path, digest) in files {
+        let path = PathBuf::from(path);
+        let Ok(relative) = path.strip_prefix(resource) else {
+            continue;
+        };
+        let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
+        manifest.files.insert(
+            relative.to_string_lossy().replace('\\', "/"),
+            (digest.clone(), size),
+        );
+    }
+    save_deployed_manifest(store, id, &manifest)
+}
+
+fn deployments_path(store: &Store, id: &str) -> Option<PathBuf> {
+    store
+        .project_folder(id)
+        .ok()
+        .map(|folder| folder.join("deployments.json"))
+}
+
+/// Every deployment, the latest first.
+pub fn deployments(store: &Store, id: &str) -> Vec<Deployment> {
+    deployments_path(store, id)
+        .and_then(|path| std::fs::read(path).ok())
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
+}
+
+pub fn save_deployments(store: &Store, id: &str, deployments: &[Deployment]) -> Result<(), Error> {
+    let Some(path) = deployments_path(store, id) else {
+        return Ok(());
+    };
+    std::fs::write(path, serde_json::to_vec_pretty(deployments).unwrap_or_default())?;
+    Ok(())
+}
+
+/// Keeps the latest build and the deployed one, and drops the others.
+pub fn sweep_builds(store: &Store, id: &str, latest: u32, deployed: Option<u32>) {
+    let Ok(folder) = store.project_folder(id).map(|folder| folder.join("builds")) else {
+        return;
+    };
+    let Ok(entries) = std::fs::read_dir(&folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let number = name.split('.').next().and_then(|stem| stem.parse::<u32>().ok());
+        if number.is_some_and(|number| number == latest || Some(number) == deployed) {
+            continue;
+        }
+        let path = entry.path();
+        let _ = if path.is_dir() {
+            std::fs::remove_dir_all(&path)
+        } else {
+            std::fs::remove_file(&path)
+        };
+    }
+}
+
+/// Prepares the build beside the server's resource, for the next start.
+pub fn prepare(
+    store: &Store,
+    server: &Path,
+    project: &Project,
+    version: u32,
+    build: &Path,
+    manifest: &Manifest,
+) -> Result<(), Error> {
+    let places = places(server, project);
+    let deployed = deployed_manifest(store, &project.id);
+    let cancel = AtomicBool::new(false);
+    deploy::prepare(&places, build, manifest, deployed.as_ref(), &cancel)
+        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+    let prepared = PreparedBuild {
+        version,
+        manifest: manifest.clone(),
+    };
+    std::fs::write(
+        prepared_path(&places),
+        serde_json::to_vec(&prepared).unwrap_or_default(),
+    )?;
+    Ok(())
+}
+
+/// The most folders a search of `resources/` opens: a server holds a few hundred resources.
+const MOST_FOLDERS: usize = 20_000;
+
+/// The resources under `resources` whose `stream/` holds clothing of the freemode peds, by their
+/// path below it.
+pub fn candidates(resources: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCandidate> {
+    let mut found = Vec::new();
+    let mut queue = vec![(resources.to_path_buf(), String::new())];
+    let mut opened = 0;
+    while let Some((folder, relative)) = queue.pop() {
+        opened += 1;
+        if opened > MOST_FOLDERS {
+            break;
+        }
+        if folder.join("fxmanifest.lua").is_file() || folder.join("__resource.lua").is_file() {
+            if let Some(candidate) = candidate(&folder, &relative, managed) {
+                found.push(candidate);
+            }
+            continue;
+        }
+        let Ok(entries) = std::fs::read_dir(&folder) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                let name = entry.file_name().to_string_lossy().into_owned();
+                queue.push((
+                    entry.path(),
+                    if relative.is_empty() {
+                        name
+                    } else {
+                        format!("{relative}/{name}")
+                    },
+                ));
+            }
+        }
+    }
+    found.sort_by(|a, b| a.path.cmp(&b.path));
+    found
+}
+
+fn candidate(folder: &Path, relative: &str, managed: &BTreeSet<String>) -> Option<ResourceCandidate> {
+    let stream = folder.join("stream");
+    if !stream.is_dir() {
+        return None;
+    }
+    let (mut models, mut textures, mut ymts) = (0_u32, 0_u32, 0_u32);
+    let mut queue = vec![stream];
+    while let Some(next) = queue.pop() {
+        let Ok(entries) = std::fs::read_dir(&next) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                queue.push(path);
+                continue;
+            }
+            let name = entry.file_name().to_string_lossy().to_lowercase();
+            let freemode = name.starts_with("mp_m_freemode_01") || name.starts_with("mp_f_freemode_01");
+            if !freemode {
+                continue;
+            }
+            match Path::new(&name).extension().and_then(|ext| ext.to_str()) {
+                Some("ydd") => models += 1,
+                Some("ytd") => textures += 1,
+                Some("ymt") => ymts += 1,
+                _ => {}
+            }
+        }
+    }
+    (models > 0 || ymts > 0).then(|| ResourceCandidate {
+        path: relative.to_owned(),
+        models,
+        textures,
+        ymts,
+        managed: managed.contains(relative),
+    })
+}
+
+fn thumbnail_path(store: &Store, digest: &str) -> Option<PathBuf> {
+    observer_clothing::store::is_digest(digest).then(|| {
+        store
+            .root()
+            .join("thumbnails")
+            .join(&digest[..2])
+            .join(format!("{digest}.png"))
+    })
+}
+
+/// A texture's thumbnail, made once and kept.
+pub fn thumbnail(store: &Store, digest: &str) -> Option<Vec<u8>> {
+    std::fs::read(thumbnail_path(store, digest)?).ok()
+}
+
+pub fn keep_thumbnail(store: &Store, digest: &str, png: &[u8]) {
+    let Some(path) = thumbnail_path(store, digest) else {
+        return;
+    };
+    if let Some(parent) = path.parent() {
+        let _ = std::fs::create_dir_all(parent);
+    }
+    let _ = std::fs::write(path, png);
+}
+
+/// The thumbnail of each garment's first texture, made at the build when it is missing.
+pub fn make_thumbnails(store: &Store, project: &Project) {
+    for item in project.items.iter().filter(|item| !item.is_dummy()) {
+        let Some(digest) = item.textures.iter().find_map(|texture| texture.asset.as_deref()) else {
+            continue;
+        };
+        if thumbnail(store, digest).is_some() {
+            continue;
+        }
+        let Ok(bytes) = store.read_blob(digest) else {
+            continue;
+        };
+        if let Ok(png) =
+            observer_clothing::preview::texture_png(&bytes, observer_clothing::preview::THUMBNAIL)
+        {
+            keep_thumbnail(store, digest, &png);
+        }
+    }
+}

@@ -85,6 +85,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NameTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
+        | ErrorCode::ClothingRevisionMoved
+        | ErrorCode::ClothingNothingToRollBack
         | ErrorCode::ServerRunning
         | ErrorCode::ServerNotRunning
         | ErrorCode::ServerStopping
@@ -193,6 +195,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidEntitiesSettings
         | ErrorCode::InvalidLogQuery
         | ErrorCode::InvalidLogsSettings
+        | ErrorCode::ClothingEditRefused
+        | ErrorCode::ClothingResourceUnreadable
+        | ErrorCode::ClothingUploadRefused
         | ErrorCode::InvalidBackupSettings
         | ErrorCode::InvalidBackupDestination => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts

@@ -39,6 +39,9 @@ pub enum Feature {
     /// The log channels: what the server's resources write through the bridge and what Observer
     /// writes itself, kept, followed live and searched.
     Logs,
+    /// Clothing projects for the freemode peds: built after every change into a resource of the
+    /// server folder, which goes in place before the next start of FXServer.
+    Clothing,
 }
 
 /// When a change of a switch takes effect.
@@ -122,6 +125,10 @@ pub enum FeatureTask {
     LogWriter,
     /// The retention of the lines.
     LogsUpkeep,
+    /// Builds each clothing project's latest version and prepares it beside the server's resource.
+    ClothingBuilds,
+    /// Puts the prepared builds in place before a spawn, and follows whether FXServer starts them.
+    ClothingDeploy,
 }
 
 /// When a task of a feature runs.
@@ -162,7 +169,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 11] = [
+    pub const ALL: [Self; 12] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -174,6 +181,7 @@ impl Feature {
         Self::Debug,
         Self::Entities,
         Self::Logs,
+        Self::Clothing,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -190,6 +198,7 @@ impl Feature {
             Self::Debug => "debug",
             Self::Entities => "entities",
             Self::Logs => "logs",
+            Self::Clothing => "clothing",
         }
     }
 
@@ -270,6 +279,10 @@ impl Feature {
         ];
         const ENTITIES: &[FeatureTaskRun] = &[run(T::EntityList, C::Continuous)];
         const LOGS: &[FeatureTaskRun] = &[run(T::LogWriter, C::Continuous), run(T::LogsUpkeep, HOURLY)];
+        const CLOTHING: &[FeatureTaskRun] = &[
+            run(T::ClothingBuilds, C::Continuous),
+            run(T::ClothingDeploy, C::ServerStart),
+        ];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -282,6 +295,7 @@ impl Feature {
             Self::Debug => DEBUG,
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
+            Self::Clothing => CLOTHING,
         }
     }
 
@@ -331,12 +345,13 @@ impl Feature {
             Self::Metrics | Self::Players | Self::Drops => &["metrics.sqlite3"],
             Self::Updates => &["updates"],
             Self::Logs => &["logs.sqlite3"],
+            Self::Clothing => &["clothing"],
         }
     }
 
     pub const fn server_folder(self) -> ServerFolder {
         match self {
-            Self::Sftp | Self::Tools => ServerFolder::Writes,
+            Self::Sftp | Self::Tools | Self::Clothing => ServerFolder::Writes,
             Self::Changes => ServerFolder::Reads,
             Self::Diagnostics
             | Self::Metrics
@@ -363,6 +378,7 @@ impl Feature {
             Self::Debug => &["/debug"],
             Self::Entities => &["/servers/default/entities"],
             Self::Logs => &["/servers/default/logs"],
+            Self::Clothing => &["/servers/default/clothing"],
         }
     }
 
@@ -374,7 +390,7 @@ impl Feature {
             Self::Players => &[Topic::ServerMap],
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
+            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::Clothing => &[],
         }
     }
 

@@ -324,6 +324,20 @@ const AUDIT_ACTIONS = {
     discord_roles_synced: true,
     logs_settings_changed: true,
     profiler_recorded: true,
+    clothing_project_created: true,
+    clothing_project_taken_over: true,
+    clothing_project_edited: true,
+    clothing_imported: true,
+    clothing_edit_undone: true,
+    clothing_edit_redone: true,
+    clothing_version_restored: true,
+    clothing_trash_restored: true,
+    clothing_project_deleted: true,
+    clothing_project_restored: true,
+    clothing_deployed: true,
+    clothing_deploy_failed: true,
+    clothing_roll_back_asked: true,
+    clothing_rolled_back: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

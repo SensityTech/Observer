@@ -1,0 +1,410 @@
+//! An import: the files of an upload read by their names, placed in the project's packs, and, once
+//! the owner settled what the names did not, added as one version.
+
+use std::collections::{BTreeMap, BTreeSet};
+
+use observer_clothing::names::{self, Resolved};
+use observer_clothing::places::{self, Incoming};
+use observer_clothing::store::Store;
+use observer_clothing::{edit, rules};
+use observer_domain::audit::AuditAction;
+use observer_domain::clothing::{
+    ClothingProjectView, Gender, ImportAnalysis, ImportApply, Item, ItemKind, Pack, PackMode, Placement,
+    Project, Resolution, SetAsideReason, Skin, TextureKind, TextureRef, VersionCause,
+};
+use serde_json::json;
+
+use super::uploads::{self, Upload};
+use super::{Clothing, count, ids};
+use crate::audit::Record;
+use crate::{Caller, Error};
+
+fn is_other(path: &str) -> bool {
+    let extension = std::path::Path::new(path)
+        .extension()
+        .and_then(|ext| ext.to_str())
+        .unwrap_or_default();
+    !["ydd", "ytd", "yld"]
+        .iter()
+        .any(|known| extension.eq_ignore_ascii_case(known))
+}
+
+/// The upload's files as the names group them, the files left out set apart.
+fn grouped(upload: &Upload, forced: Option<Gender>, leave_out: &BTreeSet<String>) -> names::Grouped {
+    let paths: Vec<String> = upload
+        .files
+        .keys()
+        .filter(|path| !is_other(path) && !leave_out.contains(*path))
+        .cloned()
+        .collect();
+    names::group(&paths, forced)
+}
+
+fn incoming(resolved: &[Resolved]) -> Vec<Incoming> {
+    resolved
+        .iter()
+        .map(|group| Incoming {
+            gender: group.gender,
+            slot: group.slot,
+        })
+        .collect()
+}
+
+/// The pack to fill first: the one asked for, else the first addon pack, else the first.
+fn preferred(project: &Project, asked: Option<&str>) -> Option<String> {
+    asked
+        .filter(|id| project.packs.iter().any(|pack| pack.id == *id))
+        .map(str::to_owned)
+        .or_else(|| {
+            project
+                .packs
+                .iter()
+                .find(|pack| pack.mode == PackMode::Addon)
+                .map(|pack| pack.id.clone())
+        })
+        .or_else(|| project.packs.first().map(|pack| pack.id.clone()))
+}
+
+fn placements(project: &Project, resolved: &[Resolved], preferred: Option<&str>) -> (Vec<Placement>, u32) {
+    let cap = places::slot_cap(project.options.extended_slots);
+    let assignment = places::assign(
+        &project.items,
+        &project.packs,
+        &incoming(resolved),
+        preferred.unwrap_or_default(),
+        project.options.replace_dummies_on_add,
+        cap,
+    );
+    let mut grouped: BTreeMap<(String, Gender, observer_domain::clothing::Slot, bool), u32> = BTreeMap::new();
+    let mut unplaced = 0;
+    for (index, (group, pack)) in resolved.iter().zip(&assignment.packs).enumerate() {
+        match pack {
+            Some(pack) => {
+                let overflowed = assignment.overflowed.contains(&index);
+                *grouped
+                    .entry((pack.clone(), group.gender, group.slot, overflowed))
+                    .or_default() += 1;
+            }
+            None => unplaced += 1,
+        }
+    }
+    let placed = grouped
+        .into_iter()
+        .map(|((pack_id, gender, slot, overflowed), count)| Placement {
+            pack_id,
+            gender,
+            slot,
+            count,
+            overflowed,
+        })
+        .collect();
+    (placed, unplaced)
+}
+
+/// A garment from its files, each named by its digest in the upload.
+fn item(group: &Resolved, upload: &Upload, id: String, pack: Option<String>) -> Item {
+    let digest = |path: &str| upload.files.get(path).cloned();
+    let textures = group
+        .textures
+        .iter()
+        .zip(&group.letters)
+        .enumerate()
+        .map(|(index, (path, letter))| TextureRef {
+            id: format!("{id}-t{index}"),
+            kind: TextureKind::File,
+            asset: digest(path),
+            source_letter: Some(letter.to_string()),
+        })
+        .collect();
+    Item {
+        kind: ItemKind::Drawable,
+        gender: group.gender,
+        slot: group.slot,
+        skin: group.skin,
+        label: group.label.clone(),
+        asset: digest(&group.file),
+        first_person: group.first_person.as_deref().and_then(digest),
+        physics: group.physics.as_deref().and_then(digest),
+        alternates: group.alternates.iter().filter_map(|path| digest(path)).collect(),
+        textures,
+        high_heels: None,
+        hair_switch: None,
+        hair_scale: None,
+        behaviour_flags: 0,
+        audio_preset: None,
+        prop_render_alpha: false,
+        shop_hidden: false,
+        tags: Vec::new(),
+        source_file_name: Some(group.source_file_name.clone()),
+        creator: None,
+        creator_url: None,
+        set_aside: pack.is_none().then_some(SetAsideReason::SlotOverflow),
+        enhanced: None,
+        pack_id: pack,
+        id,
+    }
+}
+
+/// The garments the owner settled: each file with the gender and slot they gave, and the
+/// textures found for it.
+fn resolve(grouped: &mut names::Grouped, resolutions: &[Resolution]) {
+    for resolution in resolutions {
+        let Some(entry) = grouped
+            .unresolved
+            .iter()
+            .find(|entry| entry.file == resolution.file)
+        else {
+            continue;
+        };
+        let textures: Vec<String> = entry
+            .linked
+            .iter()
+            .filter(|path| names::parse_texture(path).is_some())
+            .cloned()
+            .collect();
+        let letters = textures
+            .iter()
+            .filter_map(|path| names::parse_texture(path))
+            .map(|texture| texture.letter)
+            .collect();
+        let name = names::file_name(&resolution.file).to_owned();
+        grouped.resolved.push(Resolved {
+            gender: resolution.gender,
+            slot: resolution.slot,
+            number: 0,
+            skin: resolution
+                .slot
+                .is_component()
+                .then(|| resolution.skin.unwrap_or(Skin::U)),
+            skin_defaulted: false,
+            label: name.clone(),
+            file: resolution.file.clone(),
+            first_person: None,
+            alternates: Vec::new(),
+            physics: None,
+            textures,
+            letters,
+            source_file_name: name,
+        });
+    }
+}
+
+impl Clothing {
+    fn upload(store: &Store, id: &str) -> Result<Upload, Error> {
+        uploads::Uploads::of(store).load(id).map_err(uploads::to_error)
+    }
+
+    /// What an upload would add: the garments the names resolve, where each would go, and the
+    /// files that need a decision. Nothing changes.
+    pub async fn analyse_import(&self, id: &str, upload_id: &str) -> Result<ImportAnalysis, Error> {
+        let (record, project) = self.head(id).await?;
+        let _ = record;
+        let upload_id = upload_id.to_owned();
+        self.blocking(move |store| {
+            let upload = Self::upload(store, &upload_id)?;
+            let grouped = grouped(&upload, None, &BTreeSet::new());
+            let held: BTreeSet<&str> = project
+                .items
+                .iter()
+                .filter_map(|item| item.asset.as_deref())
+                .collect();
+            let duplicates = grouped
+                .resolved
+                .iter()
+                .filter(|group| {
+                    upload
+                        .files
+                        .get(&group.file)
+                        .is_some_and(|digest| held.contains(digest.as_str()))
+                })
+                .count();
+            let preferred = preferred(&project, None);
+            let (placed, unplaced) = placements(&project, &grouped.resolved, preferred.as_deref());
+            Ok(ImportAnalysis {
+                upload: upload_id,
+                garments: count(grouped.resolved.len()),
+                textures: count(
+                    upload
+                        .files
+                        .keys()
+                        .filter(|path| path.to_ascii_lowercase().ends_with(".ytd"))
+                        .count(),
+                ),
+                others: count(upload.files.keys().filter(|path| is_other(path)).count()),
+                duplicates: count(duplicates),
+                placed,
+                unplaced,
+                unresolved: grouped.unresolved,
+            })
+        })
+        .await
+    }
+
+    /// Adds the upload's garments, and those the owner resolved, as one version.
+    pub async fn apply_import(
+        &self,
+        caller: &Caller,
+        id: &str,
+        upload_id: &str,
+        apply: ImportApply,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let upload_id = upload_id.to_owned();
+        let (garments, project) = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let leave_out: BTreeSet<String> = apply.leave_out.iter().cloned().collect();
+                let mut grouped = grouped(&upload, apply.forced_gender, &leave_out);
+                resolve(&mut grouped, &apply.resolutions);
+                if grouped.resolved.is_empty() {
+                    return Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange));
+                }
+                let mut next_id = ids();
+                if project.packs.is_empty() {
+                    project.packs.push(Pack {
+                        id: next_id(),
+                        name: project.resource.clone(),
+                        mode: PackMode::Addon,
+                        replace_target: None,
+                        gen9_locks: Vec::new(),
+                        auto_split: false,
+                    });
+                }
+                let preferred = preferred(&project, apply.pack_id.as_deref());
+                let cap = places::slot_cap(project.options.extended_slots);
+                let assignment = places::assign(
+                    &project.items,
+                    &project.packs,
+                    &incoming(&grouped.resolved),
+                    preferred.as_deref().unwrap_or_default(),
+                    project.options.replace_dummies_on_add,
+                    cap,
+                );
+                let items: Vec<Item> = grouped
+                    .resolved
+                    .iter()
+                    .zip(assignment.packs)
+                    .map(|(group, pack)| item(group, &upload, next_id(), pack))
+                    .collect();
+                let garments = count(items.len());
+                edit::add_items(&mut project, items);
+                let _ = rules::valid_name(&project.resource);
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok((garments, project))
+            })
+            .await?;
+        let resource = project.resource.clone();
+        let record = self
+            .commit(
+                caller,
+                project,
+                VersionCause::Imported { garments },
+                Vec::new(),
+                record.head,
+            )
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingImported)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, "garments": garments })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}
+
+impl Clothing {
+    /// Gives a garment its Gen9 files from an upload: its model, first-person model, alternates and
+    /// textures, by their names. Every file must be laid out for Enhanced.
+    pub async fn attach_enhanced(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_id: &str,
+        upload_id: &str,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let index = project
+            .items
+            .iter()
+            .position(|item| item.id == item_id && !item.is_dummy());
+        let Some(index) = index else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        let upload_id = upload_id.to_owned();
+        let files = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let gen9 = |digest: &String| {
+                    matches!(
+                        store.facts(digest),
+                        Some(
+                            observer_domain::clothing::AssetFacts::Model { enhanced: true, .. }
+                                | observer_domain::clothing::AssetFacts::Textures { enhanced: true, .. }
+                        )
+                    )
+                };
+                if !upload
+                    .files
+                    .values()
+                    .filter(|digest| !is_other_digest(&upload, digest))
+                    .all(gen9)
+                {
+                    return Err(uploads::to_error(uploads::UploadError::Refused(
+                        uploads::UploadRefusal::NotEnhanced,
+                    )));
+                }
+                let grouped = grouped(&upload, Some(Gender::Male), &BTreeSet::new());
+                let Some(group) = grouped.resolved.first() else {
+                    return Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange));
+                };
+                let digest = |path: &str| upload.files.get(path).cloned();
+                let mut textures: Vec<Option<String>> = Vec::new();
+                for (path, letter) in group.textures.iter().zip(&group.letters) {
+                    let at = usize::from((*letter as u8).saturating_sub(b'a'));
+                    if textures.len() <= at {
+                        textures.resize(at + 1, None);
+                    }
+                    textures[at] = digest(path);
+                }
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok(observer_domain::clothing::EnhancedFiles {
+                    asset: digest(&group.file),
+                    first_person: group.first_person.as_deref().and_then(digest),
+                    alternates: group.alternates.iter().filter_map(|path| digest(path)).collect(),
+                    textures,
+                })
+            })
+            .await?;
+        project.items[index].enhanced = Some(files);
+        let resource = project.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: "attachEnhanced".to_owned(),
+            count: 1,
+        };
+        let record = self
+            .commit(caller, project, cause, Vec::new(), record.head)
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, "attachEnhanced": item_id })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}
+
+/// A file of the upload that is neither a model nor a texture nor physics.
+fn is_other_digest(upload: &Upload, digest: &str) -> bool {
+    upload
+        .files
+        .iter()
+        .any(|(path, held)| held == digest && is_other(path))
+}

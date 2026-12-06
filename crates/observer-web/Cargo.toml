@@ -8,8 +8,11 @@ publish.workspace = true
 [dependencies]
 axum = { workspace = true, features = ["ws"] }
 futures-util = { workspace = true, features = ["alloc", "sink"] }
+# Caps a request's body as its handler reads it.
+http-body-util.workspace = true
 jiff.workspace = true
 observer-app.workspace = true
+observer-clothing.workspace = true
 observer-domain.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
@@ -21,7 +24,6 @@ tower-http.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-http-body-util.workspace = true
 observer-app = { workspace = true, features = ["test-support"] }
 observer-artifacts = { workspace = true, features = ["test-support"] }
 observer-gamefiles = { workspace = true, features = ["test-support"] }

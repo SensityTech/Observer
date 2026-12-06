@@ -143,56 +143,11 @@ pub fn dlc_collection_short_name(folder: &str) -> &str {
     folder.strip_prefix("mp").unwrap_or(folder)
 }
 
-/// Rockstar's clothing collections a pack can replace, by folder name, newest first, as Vestium
-/// lists them.
-pub const ROCKSTAR_COLLECTIONS: [&str; 41] = [
-    "mp2025_02",
-    "mp2025_01",
-    "mp2024_02",
-    "mp2024_01",
-    "mp2023_02",
-    "mp2023_01",
-    "mpchristmas3",
-    "mp2022_01",
-    "mpsum2",
-    "mpg9ec",
-    "mpsecurity",
-    "mptuner",
-    "mpheist4",
-    "mpheist3",
-    "mpvinewood",
-    "mpchristmas2018",
-    "mpassault",
-    "mpbattle",
-    "mpchristmas2017",
-    "mpsmuggler",
-    "mpgunrunning",
-    "mpbiker",
-    "mpimportexport",
-    "mpapartment",
-    "mpstunt",
-    "mpexecutive",
-    "mpjanuary2016",
-    "mpvalentines2",
-    "mplowrider2",
-    "mphalloween",
-    "mplowrider",
-    "mpluxe2",
-    "mpluxe",
-    "mphipster",
-    "mpindependence",
-    "mppilot",
-    "mpbeach",
-    "mpchristmas",
-    "mpvalentines",
-    "mpbusiness2",
-    "mpbusiness",
-];
-
 /// The Rockstar collection whose files carry this short name (`2024_01` gives `mp2024_01`).
 pub fn rockstar_collection(short: &str) -> Option<&'static str> {
-    ROCKSTAR_COLLECTIONS
-        .into_iter()
+    crate::catalog::COLLECTIONS
+        .iter()
+        .map(|(folder, _, _)| *folder)
         .find(|folder| dlc_collection_short_name(folder) == short)
 }
 

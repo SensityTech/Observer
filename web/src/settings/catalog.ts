@@ -62,6 +62,7 @@ export type SettingId =
     | 'switchDebug'
     | 'switchEntities'
     | 'switchLogs'
+    | 'switchClothing'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -264,6 +265,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchDebug' },
             { id: 'switchEntities' },
             { id: 'switchLogs' },
+            { id: 'switchClothing' },
         ],
     },
     {
@@ -366,6 +368,7 @@ export const SWITCH_OF = {
     debug: 'switchDebug',
     entities: 'switchEntities',
     logs: 'switchLogs',
+    clothing: 'switchClothing',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

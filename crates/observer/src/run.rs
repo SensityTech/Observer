@@ -8,12 +8,12 @@ use axum::Router;
 use jiff::tz::TimeZone;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Backups,
-    BackupsHook, BackupsSetup, Bans, BansSetup, BeforeSpawn, Changes, ChangesSetup, Clock, DatabaseFiles,
-    DebugCounts, DebugSetup, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup,
-    Features, FeaturesSetup, LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation,
-    ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, PasswordCost, Players, PlayersSetup, Running, Schedule,
-    ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Statistics, Supervision, Switched, Takeover, Tools,
-    ToolsHook, ToolsSetup, Updates, UpdatesSetup,
+    BackupsHook, BackupsSetup, Bans, BansSetup, BeforeSpawn, Changes, ChangesSetup, Clock, Clothing,
+    ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, Diagnostics, DiagnosticsSetup,
+    Drops, DropsSetup, Entities, EntitiesSetup, Features, FeaturesSetup, LiveMap, Logs, LogsSetup, MapSetup,
+    Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, PasswordCost, Players,
+    PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Statistics,
+    Supervision, Switched, Takeover, Tools, ToolsHook, ToolsSetup, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -143,6 +143,7 @@ async fn run_until_stopped(
     // both need the supervision's status, so they are bound to their hooks once it exists, well
     // before FXServer first starts. The phase lasts as long as the longest wait for a backup.
     let tools_hook = ToolsHook::switched(features.clone());
+    let clothing_hook = ClothingHook::switched(features.clone());
     let backups_hook = BackupsHook::default();
     let diagnosing_at_start = features.runs(Feature::Diagnostics);
     let (supervision, mut supervised) = Supervision::start(
@@ -159,6 +160,7 @@ async fn run_until_stopped(
         },
         |settings| {
             settings.pre_launch = Some(Arc::new(BeforeSpawn {
+                clothing: clothing_hook.clone(),
                 tools: tools_hook.clone(),
                 backups: backups_hook.clone(),
             }));
@@ -394,6 +396,35 @@ async fn run_until_stopped(
         own_paths: own_paths.clone(),
     });
     tools_hook.bind(tools.clone());
+    // Clothing projects: built after every change, put in place before each spawn.
+    let (clothing, dressing) = if features.runs(Feature::Clothing) {
+        let clothing = Clothing::new(ClothingSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            data_dir: paths.root.clone(),
+            servers: servers.clone(),
+            own_paths: own_paths.clone(),
+        })?;
+        clothing_hook.bind(clothing.clone());
+        let builder = tokio::spawn({
+            let clothing = clothing.clone();
+            async move { clothing.run_builds().await }
+        });
+        let follower = tokio::spawn({
+            let clothing = clothing.clone();
+            let resources = supervision.resources();
+            async move { clothing.follow_starts(resources).await }
+        });
+        let stopping = clothing.clone();
+        let switched = features.switched(Feature::Clothing, move || async move {
+            stopping.stop();
+            follower.abort();
+            let _ = builder.await;
+        });
+        (Some(clothing), Some(switched))
+    } else {
+        (None, None)
+    };
     // Whether the tools are on or not, an interrupted write leaves a file half Observer's. Before
     // the uploads' sweep, which would remove a tool's temporary file all the same: the journal
     // then tells from the file itself whether the write landed.
@@ -443,6 +474,7 @@ async fn run_until_stopped(
         artifacts,
         files: files.clone(),
         tools: tools.clone(),
+        clothing,
         features: features.clone(),
         debug,
         diagnostics,
@@ -544,6 +576,7 @@ async fn run_until_stopped(
     host.stopping();
     // Before anything stops: an install under way must not hand over in the middle of the stop.
     close(updating).await;
+    close(dressing).await;
     // Before FXServer's stop: a start queued behind a fix or an undo from the panel waits for it,
     // and the stop waits for that start, so the run ends between two files rather than at its last.
     tools.stopping();

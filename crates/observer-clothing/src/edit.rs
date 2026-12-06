@@ -66,6 +66,7 @@ pub fn dummy_from(item: &Item, id: String) -> Item {
         creator_url: None,
         pack_id: item.pack_id.clone(),
         set_aside: None,
+        enhanced: None,
     }
 }
 
@@ -379,6 +380,88 @@ fn project_edits(
     Ok(())
 }
 
+/// A format is kept only when its template renders against the project and its output is valid
+/// for its language.
+fn format_edits(after: &mut Project, edit: &Edit) -> Result<(), EditRefusal> {
+    let mut formats = crate::formats::of(after.formats.as_ref());
+    match edit {
+        Edit::SetFormat { format } => {
+            if format.name.trim().is_empty() {
+                return Err(EditRefusal::InvalidName {
+                    value: format.name.clone(),
+                });
+            }
+            if !crate::formats::valid_file(&format.file)
+                || formats
+                    .iter()
+                    .any(|other| other.name != format.name && other.file.eq_ignore_ascii_case(&format.file))
+            {
+                return Err(EditRefusal::InvalidName {
+                    value: format.file.clone(),
+                });
+            }
+            let context = crate::formats::context(&crate::plan::plan(after));
+            crate::formats::render(format, &context).map_err(|error| EditRefusal::FormatInvalid {
+                line: error.line().unwrap_or(0),
+                message: error.to_string(),
+            })?;
+            match formats.iter_mut().find(|other| other.name == format.name) {
+                Some(other) => *other = format.clone(),
+                None => formats.push(format.clone()),
+            }
+        }
+        Edit::RemoveFormat { name } => {
+            let before = formats.len();
+            formats.retain(|format| format.name != *name);
+            if formats.len() == before {
+                return Err(EditRefusal::NotFound);
+            }
+        }
+        _ => return Ok(()),
+    }
+    after.formats = Some(formats);
+    Ok(())
+}
+
+/// The name of an edit's kind, as the versions and the audit log name it.
+pub fn kind(edit: &Edit) -> &'static str {
+    match edit {
+        Edit::RemoveItems { .. } => "removeItems",
+        Edit::ReplaceWithDummies { .. } => "replaceWithDummies",
+        Edit::RenameItem { .. } => "renameItem",
+        Edit::MoveItem { .. } => "moveItem",
+        Edit::ChangeSlot { .. } => "changeSlot",
+        Edit::ChangeGender { .. } => "changeGender",
+        Edit::SetSkin { .. } => "setSkin",
+        Edit::SetHighHeels { .. } => "setHighHeels",
+        Edit::SetHairSwitch { .. } => "setHairSwitch",
+        Edit::SetHairScale { .. } => "setHairScale",
+        Edit::SetPropRenderAlpha { .. } => "setPropRenderAlpha",
+        Edit::SetAudioPreset { .. } => "setAudioPreset",
+        Edit::SetBehaviourFlags { .. } => "setBehaviourFlags",
+        Edit::SetShopHidden { .. } => "setShopHidden",
+        Edit::SetTags { .. } => "setTags",
+        Edit::SetCreator { .. } => "setCreator",
+        Edit::DuplicateItems { .. } => "duplicateItems",
+        Edit::AddDummies { .. } => "addDummies",
+        Edit::RemoveTexture { .. } => "removeTexture",
+        Edit::MoveTexture { .. } => "moveTexture",
+        Edit::AddDummyTexture { .. } => "addDummyTexture",
+        Edit::TransferTexture { .. } => "transferTexture",
+        Edit::SortTextures { .. } => "sortTextures",
+        Edit::AddPack { .. } => "addPack",
+        Edit::UpdatePack { .. } => "updatePack",
+        Edit::RemovePack { .. } => "removePack",
+        Edit::MoveToPack { .. } => "moveToPack",
+        Edit::SetOptions { .. } => "setOptions",
+        Edit::SetDetails { .. } => "setDetails",
+        Edit::SetDuplicateExclusions { .. } => "setDuplicateExclusions",
+        Edit::SetFormat { .. } => "setFormat",
+        Edit::RemoveFormat { .. } => "removeFormat",
+        Edit::ClearEnhanced { .. } => "clearEnhanced",
+    }
+}
+
 /// Applies an edit; `next_id` names the dummies and copies it makes.
 pub fn apply(
     project: &Project,
@@ -407,6 +490,8 @@ pub fn apply(
         | Edit::SetOptions { .. }
         | Edit::SetDetails { .. }
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
+        Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
+        Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
         _ => properties(&mut after, edit)?,
     }
     if after == *project {
@@ -442,6 +527,7 @@ fn placeholder() -> Item {
         creator_url: None,
         pack_id: None,
         set_aside: None,
+        enhanced: None,
     }
 }
 
@@ -660,6 +746,7 @@ fn move_to_pack(project: &mut Project, ids: &[String], pack_id: &str) -> Result<
             Item {
                 pack_id: Some(pack_id.to_owned()),
                 set_aside: None,
+                enhanced: None,
                 ..item
             },
         );
@@ -757,6 +844,7 @@ mod tests {
             }],
             items,
             duplicate_exclusions: Vec::new(),
+            formats: None,
         }
     }
 

@@ -1319,6 +1319,7 @@ impl fmt::Debug for BackupsHook {
 /// backup a restart may call for, within its wait. Both read what the spawn uses.
 #[derive(Debug, Clone, Default)]
 pub struct BeforeSpawn {
+    pub clothing: crate::ClothingHook,
     pub tools: ToolsHook,
     pub backups: BackupsHook,
 }
@@ -1326,6 +1327,9 @@ pub struct BeforeSpawn {
 impl PreLaunch for BeforeSpawn {
     fn run(&self, request: PreLaunchRequest) -> PreLaunchFuture<'_> {
         Box::pin(async move {
+            // Before the tools, which then read the resources as FXServer will.
+            let server = PathBuf::from(&request.launch.settings.data_path);
+            let deployed = self.clothing.before_spawn(&server, request.generation).await;
             let stop = Arc::clone(&request.cancel);
             let cause = request.cause.clone();
             let scanned = request.scan.database.clone();
@@ -1356,7 +1360,8 @@ impl PreLaunch for BeforeSpawn {
                 }
             };
             let (tools, backup) = tokio::join!(tools, backup);
-            let mut lines = tools?;
+            let mut lines = deployed;
+            lines.extend(tools?);
             lines.extend(backup);
             Ok(lines)
         })

@@ -1,0 +1,1214 @@
+//! The clothing projects as Observer runs them: what the Clothing page reads and changes, the
+//! build that starts after every change, and the deployment before the next start of FXServer.
+//! The rules that number, check and build a project live in `observer-clothing`; this service
+//! decides when they run, keeps the versions, and audits every change.
+//!
+//! - **One writer.** Every change of any project holds the writer lock, reads the head, and commits
+//!   a version: two changes never read the same head, and a batch of edits made over another head
+//!   than the one it names is refused.
+//! - **Every change is a version.** Undo and Redo move the head between versions; restoring a
+//!   version commits it again as a new one. A garment an edit takes out goes to the project's trash.
+//! - **Builds run in the background**, the latest head of each project, one at a time. A build the
+//!   checks block writes nothing.
+//! - **The deployment waits for the next start.** A build is prepared beside the server's resource
+//!   while FXServer runs; before the next spawn it is swapped in, the resource it replaces kept
+//!   whole. If FXServer then says it could not start it, the previous one goes back before the
+//!   start after.
+
+mod files;
+mod hook;
+mod import;
+#[cfg(test)]
+mod tests;
+mod uploads;
+
+use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
+
+use jiff::Timestamp;
+use observer_clothing::build::{self, Extras};
+use observer_clothing::reopen::{self, Assets};
+use observer_clothing::store::{Record as StoredRecord, Store, StoreError as ClothingStoreError};
+use observer_clothing::{edit, exports, places, plan, rules};
+use observer_domain::audit::AuditAction;
+use observer_domain::clothing::{
+    AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectSummary, ClothingProjectView,
+    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Item,
+    LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
+    Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
+};
+use observer_domain::error::{ApiError, ErrorCode};
+use serde_json::json;
+use tokio::sync::{Mutex, Notify};
+use tracing::warn;
+
+use crate::audit::Record;
+use crate::{Caller, Clock, Error, OwnPaths, Servers};
+
+pub use hook::ClothingHook;
+
+/// What [`Clothing::new`] works with.
+pub struct ClothingSetup {
+    pub db: observer_store::Database,
+    pub clock: Clock,
+    /// Observer's data folder: the projects go to its `clothing`.
+    pub data_dir: PathBuf,
+    pub servers: Servers,
+    pub own_paths: OwnPaths,
+}
+
+/// Where a project's build stands, as the builder left it.
+#[derive(Debug, Clone, PartialEq)]
+enum Build {
+    Building {
+        version: u32,
+        done: u32,
+        total: u32,
+    },
+    Built {
+        version: u32,
+        at: Timestamp,
+        warnings: Vec<BuildWarning>,
+        prepared: bool,
+    },
+    Blocked {
+        version: u32,
+        errors: u32,
+    },
+    Failed {
+        version: u32,
+        at: Timestamp,
+    },
+}
+
+#[derive(Clone)]
+pub struct Clothing {
+    inner: Arc<Inner>,
+}
+
+struct Inner {
+    db: observer_store::Database,
+    clock: Clock,
+    store: Arc<Store>,
+    servers: Servers,
+    own_paths: OwnPaths,
+    writer: Mutex<()>,
+    builds: SyncMutex<HashMap<String, Build>>,
+    wake: Notify,
+    stopping: AtomicBool,
+}
+
+fn store_error(error: ClothingStoreError) -> Error {
+    match error {
+        ClothingStoreError::NoProject(_)
+        | ClothingStoreError::NoVersion { .. }
+        | ClothingStoreError::BadDigest(_) => ErrorCode::NotFound.into(),
+        ClothingStoreError::Io { source, .. } => Error::Io(source),
+        ClothingStoreError::Json { path, source } => {
+            Error::Io(std::io::Error::other(format!("{}: {source}", path.display())))
+        }
+    }
+}
+
+/// An edit's refusal, as the panel reads it.
+fn refused(refusal: &EditRefusal) -> Error {
+    ApiError::new(ErrorCode::ClothingEditRefused)
+        .with("refusal", serde_json::to_value(refusal).unwrap_or_default())
+        .into()
+}
+
+fn new_id() -> Result<String, Error> {
+    let mut bytes = [0_u8; 12];
+    getrandom::fill(&mut bytes).map_err(Error::Random)?;
+    Ok(bytes.iter().fold(String::with_capacity(24), |mut id, byte| {
+        use std::fmt::Write as _;
+        let _ = write!(id, "{byte:02x}");
+        id
+    }))
+}
+
+/// Ids for what an edit makes, from the system's random bytes; a counter if those fail.
+fn ids() -> impl FnMut() -> String {
+    let mut fallback = 0_u64;
+    move || {
+        new_id().unwrap_or_else(|_| {
+            fallback += 1;
+            format!("{fallback:024x}")
+        })
+    }
+}
+
+fn count(length: usize) -> u32 {
+    u32::try_from(length).unwrap_or(u32::MAX)
+}
+
+impl Clothing {
+    pub fn new(setup: ClothingSetup) -> Result<Self, Error> {
+        let store = Store::open(&setup.data_dir.join("clothing")).map_err(store_error)?;
+        Ok(Self {
+            inner: Arc::new(Inner {
+                db: setup.db,
+                clock: setup.clock,
+                store: Arc::new(store),
+                servers: setup.servers,
+                own_paths: setup.own_paths,
+                writer: Mutex::new(()),
+                builds: SyncMutex::new(HashMap::new()),
+                wake: Notify::new(),
+                stopping: AtomicBool::new(false),
+            }),
+        })
+    }
+
+    async fn blocking<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Store) -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let store = Arc::clone(&self.inner.store);
+        tokio::task::spawn_blocking(move || work(&store))
+            .await
+            .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?
+    }
+
+    async fn audit(&self, record: Record) -> Result<(), Error> {
+        let now = self.inner.clock.now();
+        self.inner
+            .db
+            .write(move |tx| -> Result<(), Error> { Ok(record.write(tx, now)?) })
+            .await
+    }
+
+    fn builds(&self) -> HashMap<String, Build> {
+        self.inner
+            .builds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
+    }
+
+    fn set_build(&self, id: &str, build: Build) {
+        self.inner
+            .builds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned(), build);
+    }
+
+    pub async fn overview(&self) -> Result<ClothingOverview, Error> {
+        let builds = self.builds();
+        let mut projects = self
+            .blocking(move |store| {
+                let mut summaries = Vec::new();
+                for id in store.project_ids().map_err(store_error)? {
+                    let Ok((record, project)) = store.head(&id) else {
+                        continue;
+                    };
+                    let deployments = files::deployments(store, &id);
+                    summaries.push(summary(store, &record, &project, builds.get(&id), &deployments));
+                }
+                Ok(summaries)
+            })
+            .await?;
+        projects.sort_by(|a, b| (&a.category, &a.resource).cmp(&(&b.category, &b.resource)));
+        Ok(ClothingOverview { projects })
+    }
+
+    pub async fn view(&self, id: &str) -> Result<ClothingProjectView, Error> {
+        let id = id.to_owned();
+        let build = self.builds().remove(&id);
+        self.blocking(move |store| {
+            let (record, project) = store.head(&id).map_err(store_error)?;
+            Ok(view(store, &record, project, build.as_ref()))
+        })
+        .await
+    }
+
+    /// A new project with no pack yet: the first import or the first pack added makes one.
+    pub async fn create(&self, caller: &Caller, request: NewProject) -> Result<ClothingProjectView, Error> {
+        if !rules::valid_name(&request.resource) {
+            return Err(refused(&EditRefusal::InvalidName {
+                value: request.resource,
+            }));
+        }
+        let category = files::clean_category(&request.category).ok_or_else(|| {
+            refused(&EditRefusal::InvalidName {
+                value: request.category.clone(),
+            })
+        })?;
+        let _writer = self.inner.writer.lock().await;
+        self.refuse_taken(&request.resource, &category, None).await?;
+        let project = Project {
+            id: new_id()?,
+            resource: request.resource,
+            category,
+            target: request.target,
+            description: String::new(),
+            options: ProjectOptions::default(),
+            packs: Vec::new(),
+            items: Vec::new(),
+            duplicate_exclusions: Vec::new(),
+            formats: None,
+        };
+        let now = self.inner.clock.now();
+        let by = caller.username.clone();
+        let stored = project.clone();
+        self.blocking(move |store| {
+            store
+                .create(&stored, now, Some(&by), VersionCause::Created)
+                .map_err(store_error)
+        })
+        .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectCreated)
+                .target(project.resource.clone())
+                .details(json!({ "project": project.id, "category": project.category })),
+        )
+        .await?;
+        self.inner.wake.notify_one();
+        self.view(&project.id).await
+    }
+
+    /// No two projects build the same resource.
+    async fn refuse_taken(&self, resource: &str, category: &str, except: Option<&str>) -> Result<(), Error> {
+        let (resource, category, except) = (
+            resource.to_owned(),
+            category.to_owned(),
+            except.map(str::to_owned),
+        );
+        let taken = self
+            .blocking(move |store| {
+                for id in store.project_ids().map_err(store_error)? {
+                    if Some(&id) == except.as_ref() {
+                        continue;
+                    }
+                    let Ok((_, project)) = store.head(&id) else {
+                        continue;
+                    };
+                    if project.resource == resource && project.category == category {
+                        return Ok(true);
+                    }
+                }
+                Ok(false)
+            })
+            .await?;
+        if taken {
+            return Err(ApiError::new(ErrorCode::ClothingResourceUnreadable)
+                .with("reason", "managed")
+                .into());
+        }
+        Ok(())
+    }
+
+    /// The server's data folder, from the launch settings; never one of Observer's own.
+    pub(crate) async fn server_folder(&self) -> Result<PathBuf, Error> {
+        let launch = self.inner.servers.launch_settings(Servers::DEFAULT).await?;
+        let Some(launch) = launch else {
+            return Err(ErrorCode::LaunchNotConfigured.into());
+        };
+        let folder = PathBuf::from(&launch.settings.data_path);
+        let own = self
+            .inner
+            .own_paths
+            .paths()
+            .iter()
+            .any(|path| folder.starts_with(path) || path.starts_with(&folder) && *path == folder);
+        if own {
+            return Err(ErrorCode::LaunchNotConfigured.into());
+        }
+        Ok(folder)
+    }
+
+    /// The resources of the server folder that stream clothing of the freemode peds.
+    pub async fn candidates(&self) -> Result<Vec<ResourceCandidate>, Error> {
+        let server = self.server_folder().await?;
+        let managed: BTreeSet<String> = self
+            .overview()
+            .await?
+            .projects
+            .into_iter()
+            .map(|project| files::joined(&project.category, &project.resource))
+            .collect();
+        self.blocking(move |_| Ok(files::candidates(&server.join("resources"), &managed)))
+            .await
+    }
+
+    /// Takes a resource of the server as a project: one pack per collection, every garment at its
+    /// place. The resource stays as it is until the project is deployed.
+    pub async fn take_over(&self, caller: &Caller, request: TakeOver) -> Result<TakenOver, Error> {
+        let server = self.server_folder().await?;
+        let (category, resource) = files::split_resource_path(&request.path)
+            .ok_or_else(|| ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"))?;
+        let folder = files::resource_folder(&server, &category, &resource);
+        if !folder.join("stream").is_dir() {
+            return Err(ApiError::new(ErrorCode::ClothingResourceUnreadable)
+                .with("reason", "noStream")
+                .into());
+        }
+        let _writer = self.inner.writer.lock().await;
+        self.refuse_taken(&resource, &category, None).await?;
+        let now = self.inner.clock.now();
+        let by = caller.username.clone();
+        let project_id = new_id()?;
+        let named = resource.clone();
+        let reopened = self
+            .blocking(move |store| {
+                let mut assets = StoreAssets {
+                    store,
+                    files: HashMap::new(),
+                };
+                let mut next_id = ids();
+                let mut reopened = reopen::reopen(
+                    &folder,
+                    &named,
+                    ProjectOptions::default(),
+                    &mut assets,
+                    &mut next_id,
+                )
+                .map_err(|error| {
+                    warn!(%error, "a resource could not be taken over");
+                    let reason = match error {
+                        reopen::ReopenError::NoStream(_) => "noStream",
+                        reopen::ReopenError::NoCollection(_) => "noCollection",
+                        reopen::ReopenError::Read { .. } => "unreadable",
+                    };
+                    Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", reason))
+                })?;
+                reopened.project.id = project_id;
+                reopened.project.category = category;
+                store
+                    .create(
+                        &reopened.project,
+                        now,
+                        Some(&by),
+                        VersionCause::TakenOver {
+                            resource: named.clone(),
+                        },
+                    )
+                    .map_err(store_error)?;
+                // What the server holds now is what the first deployment compares with.
+                files::remember_deployed(store, &reopened.project.id, &folder, &assets.files)?;
+                Ok(reopened)
+            })
+            .await?;
+        let garments = reopened
+            .project
+            .items
+            .iter()
+            .filter(|item| !item.is_dummy())
+            .count();
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectTakenOver)
+                .target(reopened.project.resource.clone())
+                .details(json!({
+                    "project": reopened.project.id,
+                    "packs": reopened.project.packs.len(),
+                    "garments": garments,
+                    "unresolved": reopened.unresolved.len(),
+                })),
+        )
+        .await?;
+        self.inner.wake.notify_one();
+        Ok(TakenOver {
+            view: self.view(&reopened.project.id).await?,
+            unresolved: reopened.unresolved,
+        })
+    }
+
+    async fn head(&self, id: &str) -> Result<(StoredRecord, Project), Error> {
+        let id = id.to_owned();
+        self.blocking(move |store| store.head(&id).map_err(store_error))
+            .await
+    }
+
+    /// Applies a batch of edits over the head it names, as one version.
+    pub async fn edit(
+        &self,
+        caller: &Caller,
+        id: &str,
+        batch: EditBatch,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, project) = self.head(id).await?;
+        if batch.base_revision != record.head {
+            return Err(ApiError::new(ErrorCode::ClothingRevisionMoved)
+                .with("revision", record.head)
+                .into());
+        }
+        let Some(first) = batch.edits.first() else {
+            return Err(refused(&EditRefusal::NoChange));
+        };
+        let kind = edit::kind(first);
+        let mut next_id = ids();
+        let mut after = project.clone();
+        for change in &batch.edits {
+            after = edit::apply(&after, change, &mut next_id).map_err(|refusal| refused(&refusal))?;
+        }
+        if after.resource != project.resource || after.category != project.category {
+            self.refuse_taken(&after.resource, &after.category, Some(id))
+                .await?;
+        }
+        let removed = removed_garments(&project, &after);
+        let cause = VersionCause::Edited {
+            edit: kind.to_owned(),
+            count: count(batch.edits.len()),
+        };
+        let record = self.commit(caller, after, cause, removed, record.head).await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(project.resource.clone())
+                .details(json!({ "project": id, "version": record.head, "edits": batch.edits })),
+        )
+        .await?;
+        self.view(id).await
+    }
+
+    async fn commit(
+        &self,
+        caller: &Caller,
+        project: Project,
+        cause: VersionCause,
+        removed: Vec<Item>,
+        removed_after: u32,
+    ) -> Result<StoredRecord, Error> {
+        let now = self.inner.clock.now();
+        let by = caller.username.clone();
+        let record = self
+            .blocking(move |store| {
+                let trash = removed
+                    .into_iter()
+                    .map(|item| TrashEntry {
+                        id: item.id.clone(),
+                        item,
+                        removed_after,
+                        at: now,
+                        by: Some(by.clone()),
+                    })
+                    .collect();
+                store.put_in_trash(&project.id, trash).map_err(store_error)?;
+                store.commit(&project, now, Some(&by), cause).map_err(store_error)
+            })
+            .await?;
+        self.inner.wake.notify_one();
+        Ok(record)
+    }
+
+    pub async fn undo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, true).await
+    }
+
+    pub async fn redo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, false).await
+    }
+
+    async fn step(&self, caller: &Caller, id: &str, back: bool) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let project = id.to_owned();
+        let moved = self
+            .blocking(move |store| {
+                if back {
+                    store.undo(&project)
+                } else {
+                    store.redo(&project)
+                }
+                .map_err(store_error)
+            })
+            .await?;
+        let Some(record) = moved else {
+            return Err(refused(&EditRefusal::NoChange));
+        };
+        let action = if back {
+            AuditAction::ClothingEditUndone
+        } else {
+            AuditAction::ClothingEditRedone
+        };
+        self.audit(Record::by(caller, action).details(json!({ "project": id, "head": record.head })))
+            .await?;
+        self.inner.wake.notify_one();
+        self.view(id).await
+    }
+
+    pub async fn versions(&self, id: &str) -> Result<Vec<VersionInfo>, Error> {
+        let id = id.to_owned();
+        self.blocking(move |store| store.versions(&id).map_err(store_error))
+            .await
+    }
+
+    /// Makes an earlier version the head again, as a new version.
+    pub async fn restore_version(
+        &self,
+        caller: &Caller,
+        id: &str,
+        version: u32,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, current) = self.head(id).await?;
+        let project_id = id.to_owned();
+        let earlier = self
+            .blocking(move |store| store.load(&project_id, version).map_err(store_error))
+            .await?;
+        let removed = removed_garments(&current, &earlier);
+        self.commit(
+            caller,
+            earlier,
+            VersionCause::Restored { from: version },
+            removed,
+            record.head,
+        )
+        .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingVersionRestored)
+                .details(json!({ "project": id, "version": version })),
+        )
+        .await?;
+        self.view(id).await
+    }
+
+    pub async fn trash(&self, id: &str) -> Result<Vec<TrashEntry>, Error> {
+        let id = id.to_owned();
+        self.blocking(move |store| store.trash(&id).map_err(store_error))
+            .await
+    }
+
+    /// Puts items of the trash back, each at the end of its slot in its pack, or set aside when its
+    /// pack is gone or full.
+    pub async fn restore_from_trash(
+        &self,
+        caller: &Caller,
+        id: &str,
+        entries: Vec<String>,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let project_id = id.to_owned();
+        let wanted: BTreeSet<String> = entries.into_iter().collect();
+        let taken = self
+            .blocking(move |store| store.take_from_trash(&project_id, &wanted).map_err(store_error))
+            .await?;
+        if taken.is_empty() {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let restored = count(taken.len());
+        let cap = places::slot_cap(project.options.extended_slots);
+        for entry in taken {
+            let mut item = entry.item;
+            let pack = item
+                .pack_id
+                .as_deref()
+                .and_then(|pack| project.packs.iter().find(|candidate| candidate.id == pack));
+            let room = pack.is_some_and(|pack| {
+                places::free_places(&project.items, pack, item.gender, item.slot, false, cap) > 0
+            });
+            if !room {
+                item.pack_id = None;
+                item.set_aside = Some(SetAsideReason::SlotOverflow);
+            }
+            project.items.retain(|existing| existing.id != item.id);
+            project.items.push(item);
+        }
+        self.commit(
+            caller,
+            project,
+            VersionCause::TakenFromTrash { items: restored },
+            Vec::new(),
+            record.head,
+        )
+        .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingTrashRestored)
+                .details(json!({ "project": id, "items": restored })),
+        )
+        .await?;
+        self.view(id).await
+    }
+
+    /// The project goes to the trash whole; the server's resource stays as it is.
+    pub async fn delete(&self, caller: &Caller, id: &str) -> Result<(), Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (_, project) = self.head(id).await?;
+        let project_id = id.to_owned();
+        self.blocking(move |store| store.delete_project(&project_id).map_err(store_error))
+            .await?;
+        self.inner
+            .builds
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectDeleted)
+                .target(project.resource)
+                .details(json!({ "project": id })),
+        )
+        .await
+    }
+
+    pub async fn deployments(&self, id: &str) -> Result<Vec<Deployment>, Error> {
+        let id = id.to_owned();
+        self.blocking(move |store| {
+            store.record(&id).map_err(store_error)?;
+            Ok(files::deployments(store, &id))
+        })
+        .await
+    }
+
+    /// Asks for the resource before the latest deployment to come back at the next start.
+    pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (_, project) = self.head(id).await?;
+        let project_id = id.to_owned();
+        let now = self.inner.clock.now();
+        self.blocking(move |store| {
+            let mut history = files::deployments(store, &project_id);
+            let Some(latest) = history.first_mut() else {
+                return Err(ErrorCode::ClothingNothingToRollBack.into());
+            };
+            if !matches!(
+                latest.outcome,
+                DeployOutcome::Placed | DeployOutcome::Started | DeployOutcome::NotStarted
+            ) {
+                return Err(ErrorCode::ClothingNothingToRollBack.into());
+            }
+            latest.outcome = DeployOutcome::Failed;
+            latest.at = now;
+            files::save_deployments(store, &project_id, &history)
+        })
+        .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingRollBackAsked)
+                .target(project.resource)
+                .details(json!({ "project": id })),
+        )
+        .await?;
+        self.view(id).await
+    }
+
+    /// Builds the head of every project whose head is not built, one at a time, until Observer
+    /// stops.
+    pub async fn run_builds(&self) {
+        self.inner.wake.notify_one();
+        loop {
+            self.inner.wake.notified().await;
+            if self.inner.stopping.load(Ordering::Relaxed) {
+                return;
+            }
+            let Ok(ids) = self
+                .blocking(|store| store.project_ids().map_err(store_error))
+                .await
+            else {
+                continue;
+            };
+            for id in ids {
+                if self.inner.stopping.load(Ordering::Relaxed) {
+                    return;
+                }
+                if let Err(error) = self.build(&id).await {
+                    warn!(project = %id, %error, "a clothing build failed");
+                }
+            }
+        }
+    }
+
+    pub fn stop(&self) {
+        self.inner.stopping.store(true, Ordering::Relaxed);
+        self.inner.wake.notify_one();
+    }
+
+    async fn build(&self, id: &str) -> Result<(), Error> {
+        let (record, project) = self.head(id).await?;
+        let current = self.builds().remove(id);
+        let done = matches!(
+            current,
+            Some(Build::Built { version, .. } | Build::Blocked { version, .. }) if version == record.head
+        );
+        if done {
+            return Ok(());
+        }
+        let store = Arc::clone(&self.inner.store);
+        let issues = rules::check(&project, &|digest| store.facts(digest));
+        if !rules::buildable(&issues) {
+            let errors = issues
+                .iter()
+                .filter(|issue| rules::severity(issue) == Severity::Error)
+                .count();
+            self.set_build(
+                id,
+                Build::Blocked {
+                    version: record.head,
+                    errors: count(errors),
+                },
+            );
+            return Ok(());
+        }
+        let total = count(project.items.len());
+        self.set_build(
+            id,
+            Build::Building {
+                version: record.head,
+                done: 0,
+                total,
+            },
+        );
+        let server = self.server_folder().await.ok();
+        let version = record.head;
+        let deployed = record.deployed;
+        let project_id = id.to_owned();
+        let now = self.inner.clock.now();
+        let result = self
+            .blocking(move |store| {
+                let folder = files::build_folder(store, &project_id, version)?;
+                let plan = plan::plan(&project);
+                let dump: serde_json::Value =
+                    serde_json::from_str(&observer_clothing::dump::clothes_dump(&plan)).unwrap_or_default();
+                let extras = Extras {
+                    files: vec![(
+                        exports::SCRIPT.to_owned(),
+                        exports::script(&plan, &dump).into_bytes(),
+                    )],
+                    manifest_lines: exports::manifest_lines(),
+                };
+                let cancel = AtomicBool::new(false);
+                let (built, manifest) = build::write(&project, version, store, &extras, &folder, &cancel)
+                    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+                files::sweep_builds(store, &project_id, version, deployed);
+                files::make_thumbnails(store, &project);
+                let prepared = server.as_ref().is_some_and(|server| {
+                    files::prepare(store, server, &project, version, &folder, &manifest)
+                        .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
+                        .is_ok()
+                });
+                Ok((built, prepared))
+            })
+            .await;
+        match result {
+            Ok((built, prepared)) => {
+                self.set_build(
+                    id,
+                    Build::Built {
+                        version,
+                        at: now,
+                        warnings: built.warnings,
+                        prepared,
+                    },
+                );
+                Ok(())
+            }
+            Err(error) => {
+                self.set_build(id, Build::Failed { version, at: now });
+                Err(error)
+            }
+        }
+    }
+
+    pub async fn new_upload(&self, caller: &Caller) -> Result<observer_domain::clothing::UploadView, Error> {
+        let id = new_id()?;
+        let by = caller.username.clone();
+        let _ = by;
+        let upload_id = id.clone();
+        self.blocking(move |store| {
+            uploads::Uploads::of(store)
+                .create(&upload_id)
+                .map_err(uploads::to_error)?;
+            Ok(())
+        })
+        .await?;
+        Ok(observer_domain::clothing::UploadView {
+            id,
+            files: 0,
+            bytes: 0,
+            archive: 0,
+        })
+    }
+
+    pub async fn upload_file(
+        &self,
+        upload: &str,
+        path: &str,
+        bytes: Vec<u8>,
+    ) -> Result<observer_domain::clothing::UploadView, Error> {
+        let (upload, path) = (upload.to_owned(), path.to_owned());
+        self.blocking(move |store| {
+            let held = uploads::Uploads::of(store)
+                .add_file(&upload, &path, &bytes)
+                .map_err(uploads::to_error)?;
+            Ok(uploads::view(&upload, &held))
+        })
+        .await
+    }
+
+    pub async fn upload_part(
+        &self,
+        upload: &str,
+        offset: u64,
+        bytes: Vec<u8>,
+    ) -> Result<observer_domain::clothing::UploadView, Error> {
+        let upload = upload.to_owned();
+        self.blocking(move |store| {
+            let held = uploads::Uploads::of(store)
+                .add_part(&upload, offset, &bytes)
+                .map_err(uploads::to_error)?;
+            Ok(uploads::view(&upload, &held))
+        })
+        .await
+    }
+
+    pub async fn open_archive(&self, upload: &str) -> Result<observer_domain::clothing::UploadView, Error> {
+        let upload = upload.to_owned();
+        self.blocking(move |store| {
+            let held = uploads::Uploads::of(store)
+                .open_archive(&upload)
+                .map_err(uploads::to_error)?;
+            Ok(uploads::view(&upload, &held))
+        })
+        .await
+    }
+}
+
+/// The garments a change took out of the project, for the trash.
+fn removed_garments(before: &Project, after: &Project) -> Vec<Item> {
+    let kept: BTreeSet<&str> = after.items.iter().map(|item| item.id.as_str()).collect();
+    before
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && !kept.contains(item.id.as_str()))
+        .cloned()
+        .collect()
+}
+
+/// The project's files, kept in the store as the take-over reads them, with the path each came
+/// from.
+struct StoreAssets<'a> {
+    store: &'a Store,
+    files: HashMap<String, String>,
+}
+
+impl Assets for StoreAssets<'_> {
+    fn add(&mut self, path: &Path) -> std::io::Result<String> {
+        let digest = self
+            .store
+            .add_file(path)
+            .map_err(|error| std::io::Error::other(error.to_string()))?;
+        if self.store.facts(&digest).is_none() {
+            let bytes = std::fs::read(path)?;
+            let kind = observer_clothing::facts::FileKind::of_name(&path.to_string_lossy());
+            let _ = self
+                .store
+                .put_facts(&digest, &observer_clothing::facts::read(kind, &bytes));
+        }
+        self.files
+            .insert(path.to_string_lossy().into_owned(), digest.clone());
+        Ok(digest)
+    }
+}
+
+fn assets_of(project: &Project) -> BTreeSet<&str> {
+    let mut assets = BTreeSet::new();
+    for item in &project.items {
+        assets.extend(item.asset.as_deref());
+        assets.extend(item.first_person.as_deref());
+        assets.extend(item.physics.as_deref());
+        assets.extend(item.alternates.iter().map(String::as_str));
+        assets.extend(
+            item.textures
+                .iter()
+                .filter_map(|texture| texture.asset.as_deref()),
+        );
+    }
+    assets
+}
+
+fn findings(store: &Store, project: &Project) -> Vec<Finding> {
+    rules::check(project, &|digest| store.facts(digest))
+        .into_iter()
+        .map(|issue| Finding {
+            severity: rules::severity(&issue),
+            issue,
+        })
+        .collect()
+}
+
+fn finding_counts(findings: &[Finding]) -> FindingCounts {
+    let mut counts = FindingCounts::default();
+    for finding in findings {
+        match finding.severity {
+            Severity::Error => counts.errors += 1,
+            Severity::Warning => counts.warnings += 1,
+            Severity::Message => counts.messages += 1,
+        }
+    }
+    counts
+}
+
+fn state(record: &StoredRecord, build: Option<&Build>, deployments: &[Deployment]) -> ClothingState {
+    if let Some(latest) = deployments.first()
+        && latest.outcome == DeployOutcome::Failed
+    {
+        return ClothingState::InError {
+            version: latest.version,
+            since: latest.at,
+        };
+    }
+    let ready = match build {
+        Some(Build::Built {
+            version,
+            prepared: true,
+            ..
+        }) if record.deployed != Some(*version) => Some(*version),
+        _ => None,
+    };
+    match build {
+        Some(Build::Building { version, done, total }) => ClothingState::Building {
+            version: *version,
+            done: *done,
+            total: *total,
+        },
+        Some(Build::Blocked { version, errors }) => ClothingState::HeldByErrors {
+            version: *version,
+            errors: *errors,
+            ready: None,
+        },
+        Some(Build::Failed { version, at }) => ClothingState::Failed {
+            version: *version,
+            at: *at,
+        },
+        Some(Build::Built { version, at, .. }) if ready.is_some() => ClothingState::Ready {
+            version: *version,
+            built_at: *at,
+        },
+        _ => match (record.deployed, deployments.first()) {
+            (Some(version), Some(latest)) => ClothingState::Deployed {
+                version,
+                at: latest.at,
+            },
+            _ => ClothingState::New,
+        },
+    }
+}
+
+fn summary(
+    store: &Store,
+    record: &StoredRecord,
+    project: &Project,
+    build: Option<&Build>,
+    deployments: &[Deployment],
+) -> ClothingProjectSummary {
+    let garments: Vec<&Item> = project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        .collect();
+    let bytes = assets_of(project)
+        .iter()
+        .filter_map(|digest| store.facts(digest))
+        .map(|facts| facts.size())
+        .sum();
+    let uses = rules::slot_uses(project);
+    let packs = project
+        .packs
+        .iter()
+        .map(|pack| {
+            let mine = || {
+                garments
+                    .iter()
+                    .filter(|item| item.pack_id.as_deref() == Some(pack.id.as_str()))
+            };
+            PackSummary {
+                id: pack.id.clone(),
+                name: pack.name.clone(),
+                mode: pack.mode,
+                replace_target: pack.replace_target.clone(),
+                male: count(
+                    mine()
+                        .filter(|item| item.gender == observer_domain::clothing::Gender::Male)
+                        .count(),
+                ),
+                female: count(
+                    mine()
+                        .filter(|item| item.gender == observer_domain::clothing::Gender::Female)
+                        .count(),
+                ),
+                fullest: uses
+                    .iter()
+                    .filter(|usage| usage.pack_id == pack.id)
+                    .max_by_key(|usage| usage.garments + usage.dummies + usage.locked)
+                    .cloned(),
+                locks: count(pack.gen9_locks.len()),
+            }
+        })
+        .collect();
+    ClothingProjectSummary {
+        id: project.id.clone(),
+        resource: project.resource.clone(),
+        category: project.category.clone(),
+        target: project.target,
+        frozen: project.options.frozen,
+        state: state(record, build, deployments),
+        garments: count(garments.len()),
+        textures: count(garments.iter().map(|item| item.textures.len()).sum()),
+        bytes,
+        findings: finding_counts(&findings(store, project)),
+        packs,
+        thumbnails: garments.iter().take(8).map(|item| item.id.clone()).collect(),
+    }
+}
+
+fn budgets(store: &Store, project: &Project, facts: &BTreeMap<String, AssetFacts>) -> Budgets {
+    let mut dictionaries = 0;
+    let mut largest: Option<LargestFile> = None;
+    for item in project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+    {
+        for asset in item.textures.iter().filter_map(|texture| texture.asset.as_ref()) {
+            dictionaries += 1;
+            let bytes = facts.get(asset).map_or(0, AssetFacts::size);
+            if largest.as_ref().is_none_or(|known| bytes > known.bytes) {
+                largest = Some(LargestFile {
+                    item_id: item.id.clone(),
+                    asset: asset.clone(),
+                    bytes,
+                });
+            }
+        }
+    }
+    let _ = store;
+    Budgets {
+        slots: rules::slot_uses(project),
+        ymt: rules::ymt_budget(project),
+        texture_dictionaries: dictionaries,
+        largest_texture_file: largest,
+    }
+}
+
+fn view(
+    store: &Store,
+    record: &StoredRecord,
+    project: Project,
+    build: Option<&Build>,
+) -> ClothingProjectView {
+    let deployments = files::deployments(store, &project.id);
+    let positions = places::positions(&project.items, &project.packs);
+    let positions = project
+        .items
+        .iter()
+        .map(|item| positions.get(item.id.as_str()).copied())
+        .collect();
+    let facts: BTreeMap<String, AssetFacts> = assets_of(&project)
+        .into_iter()
+        .filter_map(|digest| store.facts(digest).map(|facts| (digest.to_owned(), facts)))
+        .collect();
+    let changed = match record
+        .deployed
+        .and_then(|version| store.load(&project.id, version).ok())
+    {
+        Some(deployed) => project
+            .items
+            .iter()
+            .filter(|item| !deployed.items.iter().any(|old| old == *item))
+            .map(|item| item.id.clone())
+            .collect(),
+        None => Vec::new(),
+    };
+    let history = History {
+        undo: (!record.undo.is_empty())
+            .then(|| store.cause(&project.id, record.head))
+            .flatten(),
+        redo: record
+            .redo
+            .last()
+            .and_then(|next| store.cause(&project.id, *next)),
+    };
+    ClothingProjectView {
+        revision: record.head,
+        positions,
+        budgets: budgets(store, &project, &facts),
+        findings: findings(store, &project),
+        state: state(record, build, &deployments),
+        history,
+        changed,
+        facts,
+        project,
+    }
+}
+
+impl Clothing {
+    /// The project's output formats: its own, or the two every project starts with.
+    pub async fn formats(&self, id: &str) -> Result<Vec<observer_domain::clothing::OutputFormat>, Error> {
+        let (_, project) = self.head(id).await?;
+        Ok(observer_clothing::formats::of(project.formats.as_ref()))
+    }
+
+    /// A format rendered against the head, without saving it.
+    pub async fn preview_format(
+        &self,
+        id: &str,
+        format: observer_domain::clothing::OutputFormat,
+    ) -> Result<observer_domain::clothing::FormatPreview, Error> {
+        let (_, project) = self.head(id).await?;
+        self.blocking(move |_| {
+            let context = observer_clothing::formats::context(&plan::plan(&project));
+            Ok(match observer_clothing::formats::render(&format, &context) {
+                Ok(output) => observer_domain::clothing::FormatPreview {
+                    output,
+                    valid: true,
+                    error: None,
+                },
+                Err(error) => observer_domain::clothing::FormatPreview {
+                    output: String::new(),
+                    valid: false,
+                    error: Some(observer_domain::clothing::FormatProblem {
+                        line: error.line().unwrap_or(0),
+                        message: error.to_string(),
+                    }),
+                },
+            })
+        })
+        .await
+    }
+
+    /// A file of the project, by its digest: only one the head names.
+    async fn asset_bytes(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        let (_, project) = self.head(id).await?;
+        if !assets_of(&project).contains(digest) {
+            return Err(ErrorCode::NotFound.into());
+        }
+        let digest = digest.to_owned();
+        self.blocking(move |store| store.read_blob(&digest).map_err(store_error))
+            .await
+    }
+
+    /// A model of the project as a binary glTF.
+    pub async fn model_glb(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        let bytes = self.asset_bytes(id, digest).await?;
+        self.blocking(move |_| {
+            observer_clothing::preview::model_glb(&bytes).map_err(|_| {
+                ApiError::new(ErrorCode::ClothingResourceUnreadable)
+                    .with("reason", "unreadable")
+                    .into()
+            })
+        })
+        .await
+    }
+
+    /// A texture of the project as PNG, no side past `most` pixels when the file stores such a
+    /// level.
+    pub async fn texture_png(&self, id: &str, digest: &str, most: u32) -> Result<Vec<u8>, Error> {
+        let bytes = self.asset_bytes(id, digest).await?;
+        let digest = digest.to_owned();
+        self.blocking(move |store| {
+            let thumbnail = most <= observer_clothing::preview::THUMBNAIL;
+            if thumbnail && let Some(png) = files::thumbnail(store, &digest) {
+                return Ok(png);
+            }
+            let png = observer_clothing::preview::texture_png(&bytes, most).map_err(|_| {
+                Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "unreadable"))
+            })?;
+            if thumbnail {
+                files::keep_thumbnail(store, &digest, &png);
+            }
+            Ok(png)
+        })
+        .await
+    }
+}
