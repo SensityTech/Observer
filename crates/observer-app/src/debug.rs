@@ -1,7 +1,10 @@
 //! What the server's resources count of themselves while Debug is on: events, state bag writes
 //! and outgoing HTTP requests, totalled here over the last quarter of an hour and kept in memory.
 //! A start of FXServer empties them. The hosts each resource called are the one thing written
-//! down, so that a host called for the first time stands out.
+//! down, so that a host called for the first time stands out. How long the resources' threads ran,
+//! and FXServer's hitches beside them, are in [`threads`].
+
+mod threads;
 
 use std::cmp::Reverse;
 use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
@@ -11,8 +14,8 @@ use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::AuditAction;
 use observer_domain::debug::{
     BagKind, BagResourceRow, BagRow, BagTotals, DebugBags, DebugEvents, DebugHttp, DebugState, DebugStatus,
-    DebugWindow, EventPlayerRow, EventResourceRow, EventRow, EventSender, EventTotals, EventWay, Flow,
-    HttpRow, HttpTotals, LargestWrite, RefusedRow, TrafficPoint,
+    DebugThreads, DebugWindow, EventPlayerRow, EventResourceRow, EventRow, EventSender, EventTotals,
+    EventWay, Flow, HttpRow, HttpTotals, LargestWrite, RefusedRow, TrafficPoint,
 };
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
@@ -123,6 +126,10 @@ struct Slice {
     hosts: HashMap<(Name, Name, Name), Flow>,
     to_clients: u64,
     from_clients: u64,
+    /// By resource, how long its threads ran.
+    runs: HashMap<Name, threads::RunSum>,
+    /// By resource and the place its threads waited after running past the floor.
+    sites: HashMap<(Name, Name), threads::SiteSum>,
     /// Less was kept than there was.
     cut: bool,
 }
@@ -136,6 +143,7 @@ struct Counts {
     /// What the bridge said is started, and at which start.
     started: (u32, Vec<String>),
     slices: VecDeque<Slice>,
+    hitches: threads::Hitches,
     /// Reports were lost between FXServer and here.
     lagged: bool,
 }
@@ -338,14 +346,7 @@ impl Counts {
     /// Adds what one resource counted, at `now`. The counts of an earlier start are dropped at
     /// the first report of a new one.
     fn add(&mut self, now: Timestamp, generation: u32, report: Report) {
-        if generation != self.generation {
-            let started = std::mem::take(&mut self.started);
-            *self = Self {
-                generation,
-                started,
-                ..Self::default()
-            };
-        }
+        self.of_start(generation);
         self.since.get_or_insert(now);
         if self.reporting.len() < REPORTING {
             self.reporting.insert(report.resource.clone());
@@ -354,7 +355,26 @@ impl Counts {
         let slice = self.slice(now);
         slice.cut |= report.overflow > 0;
         slice.events(&resource, &report);
+        slice.threads(&resource, &report, now);
         slice.writes(&resource, report);
+    }
+
+    /// Drops the counts of an earlier start.
+    fn of_start(&mut self, generation: u32) {
+        if generation != self.generation {
+            let started = std::mem::take(&mut self.started);
+            *self = Self {
+                generation,
+                started,
+                ..Self::default()
+            };
+        }
+    }
+
+    /// FXServer's `thread` came `ms` late to its tick, read at `now`.
+    fn hitch(&mut self, now: Timestamp, generation: u32, thread: &str, ms: u64) {
+        self.of_start(generation);
+        self.hitches.add(now, thread, ms);
     }
 
     /// Drops what was counted, as the feature is turned off: counting starts afresh when it is
@@ -363,6 +383,7 @@ impl Counts {
     fn forget(&mut self) {
         self.since = None;
         self.slices.clear();
+        self.hitches = threads::Hitches::default();
         self.lagged = false;
     }
 
@@ -747,6 +768,12 @@ impl DebugCounts {
                     Ok(Event { generation, kind: EventKind::Resources { started, .. }, .. }) => {
                         self.counts().started = (generation, started);
                     }
+                    Ok(Event { generation, kind: EventKind::Hitch { thread, ms }, .. }) => {
+                        if self.inner.features.runs(Feature::Debug) {
+                            let now = self.inner.clock.now();
+                            self.counts().hitch(now, generation, &thread, ms);
+                        }
+                    }
                     Ok(_) | Err(RecvError::Lagged(_)) => {}
                     Err(RecvError::Closed) => return,
                 },
@@ -864,6 +891,25 @@ impl DebugCounts {
             keys: bags.keys,
             resources: bags.resources,
             largest: bags.largest,
+            truncated: counts.cut(now, window),
+        }
+    }
+
+    pub fn threads(&self, window: DebugWindow) -> DebugThreads {
+        let status = self.status();
+        let now = self.inner.clock.now();
+        let counts = self.counts();
+        let threads = counts.threads(now, window);
+        DebugThreads {
+            status,
+            seconds: counts.covered(now, window),
+            floor_ms: threads.floor_ms,
+            totals: threads.totals,
+            series: threads.series,
+            resources: threads.resources,
+            sites: threads.sites,
+            hitches: threads.hitches,
+            hitch_totals: threads.hitch_totals,
             truncated: counts.cut(now, window),
         }
     }
@@ -1026,6 +1072,9 @@ mod tests {
                 count: 2,
                 bytes: 800,
             }],
+            runs: None,
+            sites: Vec::new(),
+            window_ms: 1000,
             overflow: 0,
         }
     }

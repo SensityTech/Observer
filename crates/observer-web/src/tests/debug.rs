@@ -81,6 +81,9 @@ async fn the_debug_pages_are_read_with_the_diagnostics_permission_over_a_window(
     let http = server
         .call(Method::GET, "/api/debug/http?window=15m", Some(&reader), None)
         .await;
+    let threads = server
+        .call(Method::GET, "/api/debug/threads?window=1m", Some(&reader), None)
+        .await;
     let odd = server
         .call(Method::GET, "/api/debug/events?window=2h", Some(&reader), None)
         .await;
@@ -109,6 +112,26 @@ async fn the_debug_pages_are_read_with_the_diagnostics_permission_over_a_window(
     assert_eq!(bags.json()["totals"]["keys"], 0);
     assert_eq!(http.json()["seconds"], 900);
     assert_eq!(http.json()["learningUntil"], json!(null));
+    assert_eq!(threads.status, StatusCode::OK, "{}", threads.text);
+    let threads = threads.json();
+    assert_eq!(threads["seconds"], 60);
+    assert_eq!(threads["floorMs"], 0, "no resource said its floor yet");
+    assert_eq!(
+        threads["totals"],
+        json!({
+            "runs": 0,
+            "busyUs": 0,
+            "ownUs": 0,
+            "longestUs": 0,
+            "awaitsUs": 0,
+            "resources": 0,
+            "paused": 0,
+        })
+    );
+    assert_eq!(
+        (&threads["hitches"], &threads["hitchTotals"]),
+        (&json!([]), &json!([]))
+    );
     assert_eq!(odd.status, StatusCode::BAD_REQUEST);
     assert_eq!(odd.code(), "invalid_request");
     assert_eq!(refused.status, StatusCode::FORBIDDEN);

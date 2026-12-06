@@ -321,3 +321,166 @@ pub struct KnownHost {
     pub resource: String,
     pub host: String,
 }
+
+/// What the resources' threads ran over the window. Times in microseconds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThreadTotals {
+    /// Runs: what one thread did between two waits.
+    pub runs: u64,
+    pub busy_us: u64,
+    /// Without what ran in other resources meanwhile.
+    pub own_us: u64,
+    pub longest_us: u64,
+    /// What ran before awaited calls yielded.
+    pub awaits_us: u64,
+    /// The resources whose threads were timed.
+    pub resources: u32,
+    /// The resources that waited so often that their timing paused.
+    pub paused: u32,
+}
+
+/// The threads' time in one slice of the window.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThreadPoint {
+    pub at: Timestamp,
+    pub seconds: u32,
+    pub busy_us: u64,
+    pub own_us: u64,
+    pub longest_us: u64,
+    /// The hitches of FXServer's main thread.
+    pub hitches: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThreadResourceRow {
+    pub resource: String,
+    pub runs: u64,
+    pub busy_us: u64,
+    pub own_us: u64,
+    pub longest_us: u64,
+    pub longest_own_us: u64,
+    /// When the longest run ended, to the second or so.
+    pub longest_at: Option<Timestamp>,
+    /// The runs past the floor.
+    pub over_floor: u64,
+    pub awaits: u64,
+    pub awaits_us: u64,
+    pub paused: bool,
+    /// False when a report of the resource held times its window could not: it backs no verdict.
+    pub reliable: bool,
+}
+
+/// Where a resource's threads waited after running past the floor.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ThreadSiteRow {
+    pub resource: String,
+    /// `file.lua:line` of the wait; `?` for a file whose lines were stripped; `?thread` for a
+    /// thread's last run up to its return; `?call` for an event handler or an export call up to
+    /// its first wait; empty when no frame of the resource was found.
+    pub site: String,
+    /// `first-last`, the lines of the function that waited; empty when unknown.
+    pub lines: String,
+    pub count: u64,
+    pub busy_us: u64,
+    pub own_us: u64,
+    pub longest_us: u64,
+    pub longest_own_us: u64,
+    pub longest_at: Option<Timestamp>,
+    /// The longest hitch of the main thread while the longest run went on.
+    pub hitch: Option<HitchLink>,
+}
+
+/// What the runs measured around a hitch can say of it. Never that a run caused it: the runs are
+/// placed in time to about a second.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HitchVerdict {
+    /// One run long enough to account for it went on at that moment.
+    Explained,
+    /// Runs went on, none long enough alone.
+    Concurrent,
+    /// Several resources stalled at once: the process itself froze, not a script.
+    HostStall,
+    /// No run was measured then: JavaScript, C#, a thread that never waits, or the engine.
+    Unexplained,
+    /// The thread runs no Lua.
+    NotLua,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct HitchLink {
+    pub at: Timestamp,
+    pub ms: u64,
+    pub verdict: HitchVerdict,
+}
+
+/// A run measured around a hitch.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HitchRun {
+    pub resource: String,
+    pub site: String,
+    pub lines: String,
+    pub busy_us: u64,
+    pub own_us: u64,
+}
+
+/// A thread of FXServer whose tick came late, as FXServer reports it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct HitchRow {
+    /// When Observer read it: the end of the stall.
+    pub at: Timestamp,
+    /// `svMain`, `svNetwork` or `svSync`.
+    pub thread: String,
+    pub ms: u64,
+    pub verdict: HitchVerdict,
+    /// The longest runs measured around it, by own time: five at most.
+    pub runs: Vec<HitchRun>,
+    /// How many resources ran long at that moment.
+    pub stalled: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HitchTotal {
+    pub thread: String,
+    pub count: u32,
+    pub longest_ms: u64,
+    /// Observer forgot some of this window's: the count is a floor.
+    pub truncated: bool,
+}
+
+/// `GET /api/debug/threads`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DebugThreads {
+    pub status: DebugStatus,
+    pub seconds: u32,
+    /// Below it, a run is only in the totals.
+    pub floor_ms: u64,
+    pub totals: ThreadTotals,
+    pub series: Vec<ThreadPoint>,
+    /// By own time, the first two hundred.
+    pub resources: Vec<ThreadResourceRow>,
+    /// By longest run, the first two hundred.
+    pub sites: Vec<ThreadSiteRow>,
+    /// The main thread's first, newest first: fifty at most.
+    pub hitches: Vec<HitchRow>,
+    /// Every thread's, counted before `hitches` was cut.
+    pub hitch_totals: Vec<HitchTotal>,
+    pub truncated: bool,
+}
