@@ -1113,7 +1113,9 @@ fn view(
         .collect();
     let facts: BTreeMap<String, AssetFacts> = assets_of(&project)
         .into_iter()
-        .filter_map(|digest| store.facts(digest).map(|facts| (digest.to_owned(), facts)))
+        .filter_map(|digest| {
+            observer_clothing::facts::current(store, digest).map(|facts| (digest.to_owned(), facts))
+        })
         .collect();
     let changed = match record
         .deployed
