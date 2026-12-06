@@ -5,17 +5,21 @@ import { ApiError, send } from '../api/client';
 import type { CreatedUser } from '../api/generated/CreatedUser';
 import type { TemporaryPassword } from '../api/generated/TemporaryPassword';
 import type { User } from '../api/generated/User';
-import { permissionCatalogQuery, usersQuery } from '../api/users';
+import { permissionCatalogQuery, rolesQuery, usersQuery } from '../api/users';
 import { useMe } from '../auth/me';
-import { formatPermissions, grantable, parsePermissions } from '../auth/permissions';
+import { countPermissions, formatPermissions, grantable, holds, parsePermissions } from '../auth/permissions';
 import { usernameProblem, type Problem } from '../auth/validation';
 import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
+import { Chip } from '../components/Chip';
 import { CopyField } from '../components/CopyField';
+import { DiscordMark } from '../components/DiscordMark';
 import { Dialog } from '../components/Dialog';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage, problemMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
 import { PermissionEditor } from './PermissionEditor';
 
 type Close = { onClose: () => void };
@@ -34,7 +38,7 @@ function useRefreshWhenStale() {
 }
 
 /** The catalog the editor shows, or why it is missing. */
-function CatalogEditor({ value, onChange }: { value: bigint; onChange: (value: bigint) => void }) {
+export function CatalogEditor({ value, onChange }: { value: bigint; onChange: (value: bigint) => void }) {
     const { t } = useI18n();
     const me = useMe();
     const catalog = useQuery(permissionCatalogQuery);
@@ -144,6 +148,7 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
     const { t } = useI18n();
     const refreshWhenStale = useRefreshWhenStale();
     const [permissions, setPermissions] = useState(() => parsePermissions(user.ownPermissions));
+    const [roles, setRoles] = useState<number[]>(user.roles);
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
@@ -156,7 +161,7 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
         try {
             await send<User>('PATCH', `/users/${user.id}`, {
                 permissions: formatPermissions(permissions),
-                roles: user.roles,
+                roles,
                 version: user.version,
             });
             onSaved();
@@ -172,7 +177,11 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
             title={t.users.editDialog.title(user.username)}
             onClose={onClose}
             onSubmit={submit}
-            closeOnBackdrop={permissions === parsePermissions(user.ownPermissions)}
+            closeOnBackdrop={
+                permissions === parsePermissions(user.ownPermissions) &&
+                roles.length === user.roles.length &&
+                roles.every((role) => user.roles.includes(role))
+            }
             footer={
                 <>
                     <Button tone="ghost" onClick={onClose}>
@@ -185,13 +194,92 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
             }
         >
             {failure && <Notice tone="danger">{failure}</Notice>}
+            <HeldRoles user={user} value={roles} onChange={setRoles} />
             <CatalogEditor value={permissions} onChange={setPermissions} />
+            {user.discordId !== null && <Notice>{t.users.editDialog.discordAccount}</Notice>}
         </Dialog>
     );
 }
 
+/** The roles an account holds: those Discord gives, read only, and those given here, to tick. */
+function HeldRoles({
+    user,
+    value,
+    onChange,
+}: {
+    user: User;
+    value: number[];
+    onChange: (roles: number[]) => void;
+}) {
+    const { t } = useI18n();
+    const words = t.users.editDialog;
+    const me = useMe();
+    const roles = useQuery(rolesQuery);
+    const catalog = useQuery(permissionCatalogQuery);
+    if (!roles.isSuccess || (roles.data.length === 0 && user.discordId === null)) {
+        return null;
+    }
+    const held = catalog.isSuccess ? grantable(me, catalog.data) : 0n;
+    const fromDiscord = roles.data.filter((role) => user.discordRoles.includes(role.id));
+    return (
+        <>
+            {user.discordId !== null && (
+                <div className="flex flex-col gap-1.5">
+                    <span className="text-ui font-medium text-ink">{words.discordRoles}</span>
+                    <div className="flex flex-wrap items-center gap-1.5">
+                        {fromDiscord.map((role) => (
+                            <Chip key={role.id} tone="discord">
+                                <DiscordMark size={12} />
+                                {role.name}
+                            </Chip>
+                        ))}
+                        {fromDiscord.length === 0 && (
+                            <span className="text-small text-ink-3">{words.noRole}</span>
+                        )}
+                    </div>
+                    <p className="text-meta text-ink-3">{words.discordRolesHint}</p>
+                </div>
+            )}
+            {roles.data.length > 0 && (
+                <fieldset className="flex flex-col gap-1">
+                    <legend className="mb-2 text-ui font-medium text-ink">{words.rolesHere}</legend>
+                    {roles.data.map((role) => {
+                        const mask = parsePermissions(role.permissions);
+                        const allowed = me.isOwner || holds(held, mask);
+                        return (
+                            <label
+                                key={role.id}
+                                className={cn(
+                                    'flex min-h-8 items-center gap-2.5 text-body text-ink max-md:min-h-11',
+                                    !allowed && 'text-ink-3',
+                                )}
+                            >
+                                <Checkbox
+                                    checked={value.includes(role.id)}
+                                    disabled={!allowed}
+                                    onChange={(event) =>
+                                        onChange(
+                                            event.target.checked
+                                                ? [...value, role.id]
+                                                : value.filter((each) => each !== role.id),
+                                        )
+                                    }
+                                />
+                                <span className="min-w-0 flex-1">{role.name}</span>
+                                <span className="text-meta text-ink-3">
+                                    {t.users.permissionCount(countPermissions(mask))}
+                                </span>
+                            </label>
+                        );
+                    })}
+                </fieldset>
+            )}
+        </>
+    );
+}
+
 /** A confirmation that says what the action does, then runs it. */
-function Confirm({
+export function Confirm({
     title,
     body,
     submit,

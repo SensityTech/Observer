@@ -87,6 +87,15 @@ export type SettingId =
     | 'hosts'
     | 'trustedProxies'
     | 'accounts'
+    | 'roles'
+    | 'discordApplication'
+    | 'discordSecret'
+    | 'discordBot'
+    | 'discordGuild'
+    | 'discordAddress'
+    | 'discordRedirect'
+    | 'discordStaff'
+    | 'discordOff'
     | 'sftpAddress'
     | 'fileGroups'
     | 'filePeople'
@@ -111,6 +120,7 @@ export type CategoryId =
     | 'tools'
     | 'panel'
     | 'users'
+    | 'discord'
     | 'files'
     | 'account';
 
@@ -305,7 +315,22 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }],
+        settings: [{ id: 'accounts' }, { id: 'roles' }],
+    },
+    {
+        id: 'discord',
+        group: 'people',
+        access: 'owner',
+        settings: [
+            { id: 'discordApplication', applies: 'now' },
+            { id: 'discordSecret', applies: 'now' },
+            { id: 'discordBot', applies: 'now' },
+            { id: 'discordGuild', applies: 'now' },
+            { id: 'discordAddress', applies: 'now' },
+            { id: 'discordRedirect' },
+            { id: 'discordStaff' },
+            { id: 'discordOff' },
+        ],
     },
     {
         id: 'files',
