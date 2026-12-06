@@ -4,7 +4,14 @@ import type { Me } from '../api/generated/Me';
 import { en } from '../i18n/en';
 import { APPLIES, CATEGORIES, firstCategory, search } from './catalog';
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fffff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fffff',
+    mustChangePassword: false,
+    discord: false,
+};
 /** Views the dashboard and manages users, and nothing else. */
 const MANAGER: Me = {
     id: 2,
@@ -12,8 +19,16 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: '81',
     mustChangePassword: false,
+    discord: false,
 };
-const NOBODY: Me = { id: 3, username: 'lin', isOwner: false, permissions: '0', mustChangePassword: false };
+const NOBODY: Me = {
+    id: 3,
+    username: 'lin',
+    isOwner: false,
+    permissions: '0',
+    mustChangePassword: false,
+    discord: false,
+};
 
 const found = (me: Me, query: string) => search(en, me, query).map(({ id }) => id);
 

@@ -13,29 +13,29 @@ use tokio::task::JoinHandle;
 
 use crate::{Accounts, AuditLog, Caller, Client, Clock, Files, PasswordCost, Servers, SignedIn};
 
-const OWNER_PASSWORD: &str = "correct horse battery staple";
+pub(crate) const OWNER_PASSWORD: &str = "correct horse battery staple";
 
 /// A fresh Observer database, the services over it, and a clock that only moves when told. It
 /// starts in the past, since the audit cutoff may never pass the real present.
-struct Lab {
-    _dir: TempDir,
-    db: Database,
-    clock: Clock,
-    accounts: Accounts,
-    audit: AuditLog,
-    servers: Servers,
-    files: Files,
+pub(crate) struct Lab {
+    pub(crate) _dir: TempDir,
+    pub(crate) db: Database,
+    pub(crate) clock: Clock,
+    pub(crate) accounts: Accounts,
+    pub(crate) audit: AuditLog,
+    pub(crate) servers: Servers,
+    pub(crate) files: Files,
 }
 
 /// A signed-in browser: the session's two secrets and where it connects from.
 #[derive(Debug)]
-struct Browser {
-    signed_in: SignedIn,
-    client: Client,
+pub(crate) struct Browser {
+    pub(crate) signed_in: SignedIn,
+    pub(crate) client: Client,
 }
 
 impl Lab {
-    async fn new() -> Self {
+    pub(crate) async fn new() -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
@@ -59,7 +59,7 @@ impl Lab {
     }
 
     /// Creates the owner `ada` with a setup token, as the first run does.
-    async fn owner(&self) -> Browser {
+    pub(crate) async fn owner(&self) -> Browser {
         let token = self
             .accounts
             .create_setup_token(ActorKind::System)
@@ -79,11 +79,11 @@ impl Lab {
     }
 
     /// The caller behind the browser's next request.
-    async fn caller(&self, browser: &Browser) -> Caller {
+    pub(crate) async fn caller(&self, browser: &Browser) -> Caller {
         self.authenticate(browser).await.unwrap()
     }
 
-    async fn authenticate(&self, browser: &Browser) -> Result<Caller, ErrorCode> {
+    pub(crate) async fn authenticate(&self, browser: &Browser) -> Result<Caller, ErrorCode> {
         self.accounts
             .authenticate(
                 &browser.signed_in.token,
@@ -96,7 +96,7 @@ impl Lab {
 
     /// Creates a user from the owner's browser and has them replace their temporary password,
     /// signed in from the office.
-    async fn user(&self, owner: &Browser, name: &str, permissions: P) -> Browser {
+    pub(crate) async fn user(&self, owner: &Browser, name: &str, permissions: P) -> Browser {
         let owner = self.caller(owner).await;
         let created = self
             .accounts
@@ -116,7 +116,12 @@ impl Lab {
         browser
     }
 
-    async fn sign_in(&self, name: &str, password: &str, client: &Client) -> Result<Browser, ErrorCode> {
+    pub(crate) async fn sign_in(
+        &self,
+        name: &str,
+        password: &str,
+        client: &Client,
+    ) -> Result<Browser, ErrorCode> {
         let signed_in = self
             .accounts
             .login(name, password.to_owned(), client)
@@ -130,7 +135,7 @@ impl Lab {
 
     /// Starts a login and returns once its password check waits for a hashing slot, which the
     /// caller holds with `Passwords::hold`.
-    async fn login_waiting(
+    pub(crate) async fn login_waiting(
         &self,
         name: &str,
         password: &str,
@@ -145,7 +150,7 @@ impl Lab {
         login
     }
 
-    async fn entries(&self, action: AuditAction) -> Vec<AuditEntry> {
+    pub(crate) async fn entries(&self, action: AuditAction) -> Vec<AuditEntry> {
         let filter = AuditFilter {
             action: Some(action),
             ..AuditFilter::default()
@@ -154,11 +159,11 @@ impl Lab {
     }
 
     /// Lets the one-second pause a network takes after a failed or finished attempt pass.
-    fn pause(&self) {
+    pub(crate) fn pause(&self) {
         self.clock.advance(SignedDuration::from_secs(2));
     }
 
-    async fn set_retention_days(&self, days: u32) {
+    pub(crate) async fn set_retention_days(&self, days: u32) {
         self.db
             .write(move |tx| {
                 tx.execute(
@@ -172,19 +177,19 @@ impl Lab {
     }
 }
 
-fn home() -> Client {
+pub(crate) fn home() -> Client {
     Client::new("203.0.113.7".parse().unwrap(), Some("Firefox"))
 }
 
-fn office() -> Client {
+pub(crate) fn office() -> Client {
     Client::new("198.51.100.20".parse().unwrap(), Some("Chrome"))
 }
 
-fn password_of(name: &str) -> String {
+pub(crate) fn password_of(name: &str) -> String {
     format!("{name}'s own passphrase")
 }
 
-fn code<T>(result: Result<T, crate::Error>) -> ErrorCode {
+pub(crate) fn code<T>(result: Result<T, crate::Error>) -> ErrorCode {
     result.err().unwrap().code().unwrap()
 }
 

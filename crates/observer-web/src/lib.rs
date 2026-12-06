@@ -19,6 +19,7 @@ use std::sync::Arc;
 
 use axum::extract::Request;
 use axum::{Router, middleware};
+use observer_app::discord::Discord;
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, DebugCounts, Diagnostics, Drops,
     Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
@@ -68,6 +69,7 @@ pub struct AppState {
     pub bans: Bans,
     pub moderation: Moderation,
     pub admission: Admission,
+    pub discord: Discord,
     pub live: Live,
     /// Cookies ignore ports, so the name carries the instance id: two Observers on one host never
     /// read each other's sessions.
@@ -112,6 +114,7 @@ pub struct Services {
     pub bans: Bans,
     pub moderation: Moderation,
     pub admission: Admission,
+    pub discord: Discord,
 }
 
 impl AppState {
@@ -148,6 +151,7 @@ impl AppState {
             moderation,
             admission,
             statistics,
+            discord,
         } = services;
         Self {
             build,
@@ -175,6 +179,7 @@ impl AppState {
             moderation,
             admission,
             statistics,
+            discord,
             live: Live::new(),
             cookie: format!("observer_session_{instance_id}"),
             hosts: hosts.into(),
@@ -185,6 +190,11 @@ impl AppState {
 }
 
 impl AppState {
+    /// The cookie binding a Discord sign-in to its browser, named after the session's.
+    pub(crate) fn discord_cookie(&self) -> String {
+        format!("{}_discord", self.cookie)
+    }
+
     pub(crate) fn diagnostics(&self) -> Result<&Diagnostics, Error> {
         self.diagnostics
             .as_ref()

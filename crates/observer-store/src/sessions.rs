@@ -165,6 +165,7 @@ mod tests {
                 must_change_password: false,
                 password_expires_at: None,
                 created_at: "2026-01-10T08:00:00Z".parse().unwrap(),
+                discord_id: None,
             },
         )
         .unwrap()

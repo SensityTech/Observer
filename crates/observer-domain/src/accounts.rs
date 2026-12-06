@@ -65,6 +65,9 @@ pub struct Me {
     /// Until the password is changed, the API refuses everything but `me`, the password change
     /// and logout.
     pub must_change_password: bool,
+    /// The account signs in with Discord and has no password: it confirms who it is through
+    /// Discord where others enter their password again.
+    pub discord: bool,
 }
 
 /// `POST /api/auth/reauth`.
@@ -116,6 +119,8 @@ pub struct User {
     pub roles: Vec<i64>,
     /// The roles the account holds through its roles on Discord, by id. Only Discord changes them.
     pub discord_roles: Vec<i64>,
+    /// The Discord user an account made by a Discord sign-in belongs to. It has no password.
+    pub discord_id: Option<String>,
     pub must_change_password: bool,
     /// Sent back with an edit, which fails with `conflict` if the account changed in between.
     pub version: i64,
@@ -158,6 +163,8 @@ pub struct Role {
     pub permissions: Permissions,
     /// How many accounts hold it, by hand or through Discord.
     pub holders: i64,
+    /// The roles of the community's Discord server that give it, by id.
+    pub discord_links: Vec<String>,
     /// Sent back with an edit, which fails with `conflict` if the role changed in between.
     pub version: i64,
     pub created_at: Timestamp,

@@ -22,9 +22,17 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '7ffffff',
     mustChangePassword: false,
+    discord: false,
 };
 /** Sees the dashboard, and nothing else. */
-const READER: Me = { id: 2, username: 'grace', isOwner: false, permissions: '1', mustChangePassword: false };
+const READER: Me = {
+    id: 2,
+    username: 'grace',
+    isOwner: false,
+    permissions: '1',
+    mustChangePassword: false,
+    discord: false,
+};
 
 /** Half a minute past the minute, so that the time the page counts from never reads a minute short. */
 const minutesAgo = (minutes: number) => new Date(Date.now() - minutes * 60_000 - 30_000).toISOString();

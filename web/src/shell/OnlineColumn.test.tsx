@@ -41,6 +41,7 @@ const MODERATOR: Me = {
     isOwner: false,
     permissions: '4000',
     mustChangePassword: false,
+    discord: false,
 };
 /** A moderator who also kicks and messages players, with what those permissions imply. */
 const KICKER: Me = { ...MODERATOR, permissions: 'a0014000' };

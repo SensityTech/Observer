@@ -20,7 +20,11 @@ roles: Array<number>,
 /**
  * The roles the account holds through its roles on Discord, by id. Only Discord changes them.
  */
-discordRoles: Array<number>, mustChangePassword: boolean, 
+discordRoles: Array<number>, 
+/**
+ * The Discord user an account made by a Discord sign-in belongs to. It has no password.
+ */
+discordId: string | null, mustChangePassword: boolean, 
 /**
  * Sent back with an edit, which fails with `conflict` if the account changed in between.
  */

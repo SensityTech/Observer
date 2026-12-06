@@ -22,7 +22,14 @@ import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { AppShell } from './AppShell';
 
-const OWNER: Me = { id: 1, username: 'ada', isOwner: true, permissions: 'fff', mustChangePassword: false };
+const OWNER: Me = {
+    id: 1,
+    username: 'ada',
+    isOwner: true,
+    permissions: 'fff',
+    mustChangePassword: false,
+    discord: false,
+};
 
 const rect = (top: number, bottom: number) => ({ top, bottom }) as DOMRect;
 

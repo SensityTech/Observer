@@ -135,6 +135,7 @@ pub(crate) fn me(user: &UserRow) -> Me {
         is_owner: user.is_owner,
         permissions: account(user).effective(),
         must_change_password: user.must_change_password,
+        discord: user.discord_id.is_some(),
     }
 }
 
@@ -147,6 +148,7 @@ pub(crate) fn user_view(user: &UserRow) -> User {
         own_permissions: user.permissions,
         roles: user.manual_roles.clone(),
         discord_roles: user.discord_roles.clone(),
+        discord_id: user.discord_id.clone(),
         must_change_password: user.must_change_password,
         version: user.version,
         created_at: user.created_at,
