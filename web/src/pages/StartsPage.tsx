@@ -26,6 +26,8 @@ const LISTED = 10;
 const MEDIAN_OF = 20;
 /** A change smaller than this is the console's own noise. */
 const NOISE_MS = 100;
+/** The places the chart has at least: a few starts stay bars, not blocks. */
+const CHART_PLACES = 20;
 /** A last start this much longer than the median stands out. */
 const SLOW_SHARE = 1.2;
 
@@ -96,7 +98,8 @@ const useWhen = () => {
                 : days === 1
                   ? t.starts.yesterday
                   : format.dateTime(date, { dateStyle: 'medium', timeStyle: undefined });
-        return { day: named, time, both: `${named}, ${time}` };
+        const inline = days === 0 ? t.starts.todayInline : days === 1 ? t.starts.yesterdayInline : named;
+        return { day: named, time, both: `${named}, ${time}`, inline: `${inline}, ${time}` };
     };
 };
 
@@ -180,7 +183,9 @@ function Chart({ starts, shown }: { starts: StartSummary[]; shown: number | null
     const titleId = useId();
     const oldest = starts.toReversed();
     const top = roundTop(Math.max(1000, ...oldest.map((start) => start.tookMs ?? 0)) * 1.05);
-    const bar = 600 / Math.max(1, oldest.length);
+    const bar = 600 / Math.max(CHART_PLACES, oldest.length);
+    // The newest start stands at the right edge, whatever the count.
+    const offset = 600 - bar * oldest.length;
     const width = Math.min(bar - 1, Math.max(bar * 0.6, bar - 4));
     const [first, last] = [oldest[0], oldest.at(-1)];
     return (
@@ -228,7 +233,7 @@ function Chart({ starts, shown }: { starts: StartSummary[]; shown: number | null
                     return (
                         <rect
                             key={start.id}
-                            x={index * bar + (bar - width) / 2}
+                            x={offset + index * bar + (bar - width) / 2}
                             y={95 - height}
                             width={width}
                             height={height}
@@ -491,7 +496,7 @@ function Heading({
         <div className="flex flex-wrap items-end justify-between gap-x-4 gap-y-2 pt-1">
             <div className="flex flex-col gap-0.5">
                 <h2 className="text-[18px] font-semibold tracking-tight text-ink">
-                    {words.heading(when(start.startedAt).both)}
+                    {words.heading(when(start.startedAt).inline)}
                 </h2>
                 <span className="text-meta text-ink-3">{meta.join(' · ')}</span>
             </div>

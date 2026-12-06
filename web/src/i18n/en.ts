@@ -1935,6 +1935,8 @@ export const en = {
         resources: (resources: number) => count(resources, { one: 'resource', other: 'resources' }),
         today: 'Today',
         yesterday: 'Yesterday',
+        todayInline: 'today',
+        yesterdayInline: 'yesterday',
         heading: (when: string) => `Start of ${when}`,
         meta: {
             build: (build: number) => `build ${build}`,
