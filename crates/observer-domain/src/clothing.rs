@@ -9,7 +9,7 @@ use ts_rs::TS;
 /// The freemode ped a garment is made for: `mp_m_freemode_01` or `mp_f_freemode_01`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Gender {
     Male,
     Female,
@@ -45,7 +45,7 @@ impl Gender {
 /// A component is worn on the body; a prop is attached at an anchor (hats, glasses, watches).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum SlotKind {
     Component,
     Prop,
@@ -54,7 +54,7 @@ pub enum SlotKind {
 /// The twelve component slots in the order of their game ids (0 to 11), then the thirteen prop
 /// slots in the order of their anchors (0 to 12), named as the game's files name them.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Slot {
     #[serde(rename = "head")]
     Head,
@@ -223,7 +223,7 @@ impl Slot {
 
 /// `u`, universal, or `r`, a drawable that carries skin tone data.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Skin {
     #[default]
     #[serde(rename = "u")]
@@ -244,7 +244,7 @@ impl Skin {
 /// A garment, or a dummy that holds its place so that the garments after it keep their numbers.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum ItemKind {
     Drawable,
     Dummy,
@@ -252,7 +252,7 @@ pub enum ItemKind {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum TextureKind {
     File,
     /// Holds its letter: the letters after it do not move.
@@ -263,7 +263,7 @@ pub enum TextureKind {
 /// at most lightly reshaped (alt 2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum HairSwitch {
     Partial,
     Full,
@@ -273,7 +273,7 @@ pub enum HairSwitch {
 /// someone moves it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum SetAsideReason {
     /// Its place is one Rockstar keeps for the consoles in the collection the pack replaces.
     Gen9Locked,
@@ -288,7 +288,7 @@ pub enum SetAsideReason {
 /// A texture of a garment; the order of a garment's textures gives their letters, `a` to `z`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct TextureRef {
     pub id: String,
     pub kind: TextureKind,
@@ -304,7 +304,7 @@ pub struct TextureRef {
 /// pack, gender and slot, in the project's order, the places Rockstar keeps skipped.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct Item {
     pub id: String,
     pub kind: ItemKind,
@@ -371,7 +371,7 @@ impl Item {
 /// A new collection of Observer's own, or one that takes the place of a Rockstar collection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum PackMode {
     Addon,
     Replace,
@@ -379,7 +379,7 @@ pub enum PackMode {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum LockReason {
     /// No file at all on PC.
     Missing,
@@ -391,7 +391,7 @@ pub enum LockReason {
 /// consoles. No item ever takes it; the build writes the vanilla entry there as it was.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct Gen9Lock {
     pub gender: Gender,
     pub slot: Slot,
@@ -414,7 +414,7 @@ pub struct Gen9Lock {
 /// One collection of a project.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct Pack {
     pub id: String,
     /// The collection's name for an addon pack (`c_rivtech_pack_01`), a display name for a
@@ -434,7 +434,7 @@ pub struct Pack {
 /// The game a project's resource streams to.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum ClothingTarget {
     #[default]
     Legacy,
@@ -444,7 +444,7 @@ pub enum ClothingTarget {
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 #[expect(
     clippy::struct_excessive_bools,
     reason = "one switch per option of the project, as Vestium has them"
@@ -488,7 +488,7 @@ impl Default for ProjectOptions {
 /// A clothing project: its packs, built into one resource of the server.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct Project {
     pub id: String,
     /// The resource's folder name, which the generated files are named after.
@@ -512,7 +512,7 @@ pub struct Project {
 /// What a build noticed in a project that it built all the same.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "code", rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum BuildWarning {
     /// No item holds this place of the slot: an empty entry keeps the YMT in step with the files.
     #[serde(rename_all = "camelCase")]
@@ -543,7 +543,7 @@ pub enum BuildWarning {
 /// Why an incoming file did not resolve by its name alone.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "kebab-case")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum UnresolvedReason {
     UnrecognizedName,
     MissingGender,
@@ -559,7 +559,7 @@ pub enum UnresolvedReason {
 /// What the name told, to fill in the form that resolves the rest.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct ImportSuggestion {
     pub slot: Slot,
     pub skin: Option<Skin>,
@@ -568,7 +568,7 @@ pub struct ImportSuggestion {
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct Unresolved {
     pub file: String,
     pub reason: UnresolvedReason,
@@ -581,7 +581,7 @@ pub struct Unresolved {
 /// How much a finding matters: an error stops the build, a warning and a message do not.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Severity {
     Error,
     Warning,
@@ -592,7 +592,7 @@ pub enum Severity {
 /// carries the item or pack it is about, so that the panel can lead to it.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "code", rename_all = "kebab-case")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Issue {
     #[serde(rename_all = "camelCase")]
     InvalidResourceName { value: String },
@@ -751,7 +751,7 @@ pub enum Issue {
 /// metadata; a replacement none, as it takes the place of Rockstar's.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct PackYmtCost {
     pub pack_id: String,
     pub male: u16,
@@ -761,7 +761,7 @@ pub struct PackYmtCost {
 /// The project's YMT files against the room the server's game build leaves.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct YmtBudget {
     pub per_pack: Vec<PackYmtCost>,
     pub used_male: u16,
@@ -775,7 +775,7 @@ pub struct YmtBudget {
 /// The places a slot of a pack holds, against the game's limit.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct SlotUse {
     pub pack_id: String,
     pub gender: Gender,
@@ -789,7 +789,7 @@ pub struct SlotUse {
 /// A texture of a `.ytd`, as its header gives it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub struct TextureFacts {
     pub name: String,
     pub width: u32,
@@ -802,7 +802,7 @@ pub struct TextureFacts {
 /// What a file of a project is, read once when it comes in and kept beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum AssetFacts {
     #[serde(rename_all = "camelCase")]
     Model {
@@ -839,7 +839,7 @@ impl AssetFacts {
 /// Undo and Redo move between.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum Edit {
     /// Deleted, or left as dummies when the options say so.
     #[serde(rename_all = "camelCase")]
@@ -955,7 +955,7 @@ pub enum Edit {
 /// Why an edit was refused; the project is left as it was.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "reason", rename_all = "camelCase")]
-#[ts(export)]
+#[ts(export, export_to = "clothing/")]
 pub enum EditRefusal {
     /// An item, a texture or a pack the edit names is not in the project.
     NotFound,
