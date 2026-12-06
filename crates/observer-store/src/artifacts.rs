@@ -2,6 +2,7 @@ use jiff::Timestamp;
 use observer_domain::artifacts::{
     ArtifactNotice, ArtifactSettings, BuildPlatform, HealthyBuild, NoticeKind, NoticeReason, PendingBuild,
 };
+use observer_domain::edition::ServerProgram;
 use rusqlite::types::{FromSqlError, Type};
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -29,26 +30,32 @@ pub struct OpenProbation {
     pub from: Option<u32>,
 }
 
-/// A downloadable build a catalog listing named, as the catalog gave it.
+/// A downloadable build a catalog listing named, as the catalog gave it. A file of Cfx.re's CDN
+/// names neither commit nor branch.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SeenBuild {
     pub build: u32,
-    pub commit: String,
-    pub branch: String,
+    pub commit: Option<String>,
+    pub branch: Option<String>,
     pub url: String,
     pub published_at: Option<Timestamp>,
     pub size: Option<u64>,
 }
 
-/// A server's artifact state, or the empty one until something is saved.
-pub fn state(conn: &Connection, server_id: &str) -> Result<ArtifactState, StoreError> {
+/// A server's artifact state for the builds of `program`, or the empty one until something is
+/// saved.
+pub fn state(
+    conn: &Connection,
+    server_id: &str,
+    program: ServerProgram,
+) -> Result<ArtifactState, StoreError> {
     Ok(conn
         .query_row(
             "SELECT selected_build, pending_build, pending_by, pending_at, last_healthy, last_healthy_at,
                  probation_build, probation_from, highest_run, notice_kind, notice_build, notice_other,
                  notice_reason, notice_at, legacy_build_path, version
-             FROM artifact_state WHERE server_id = ?1",
-            [server_id],
+             FROM artifact_state WHERE server_id = ?1 AND program = ?2",
+            params![server_id, program.as_str()],
             read_state,
         )
         .optional()?
@@ -59,6 +66,7 @@ pub fn state(conn: &Connection, server_id: &str) -> Result<ArtifactState, StoreE
 pub fn save_state(
     conn: &Connection,
     server_id: &str,
+    program: ServerProgram,
     state: &ArtifactState,
     now: Timestamp,
 ) -> Result<ArtifactState, StoreError> {
@@ -71,9 +79,10 @@ pub fn save_state(
     conn.execute(
         "INSERT INTO artifact_state (server_id, selected_build, pending_build, pending_by, pending_at,
              last_healthy, last_healthy_at, probation_build, probation_from, highest_run, notice_kind,
-             notice_build, notice_other, notice_reason, notice_at, legacy_build_path, version, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18)
-         ON CONFLICT (server_id) DO UPDATE SET selected_build = excluded.selected_build,
+             notice_build, notice_other, notice_reason, notice_at, legacy_build_path, version, updated_at,
+             program)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19)
+         ON CONFLICT (server_id, program) DO UPDATE SET selected_build = excluded.selected_build,
              pending_build = excluded.pending_build, pending_by = excluded.pending_by,
              pending_at = excluded.pending_at, last_healthy = excluded.last_healthy,
              last_healthy_at = excluded.last_healthy_at, probation_build = excluded.probation_build,
@@ -101,6 +110,7 @@ pub fn save_state(
             saved.legacy_build_path,
             saved.version,
             Utc(now),
+            program.as_str(),
         ],
     )?;
     Ok(saved)
@@ -155,13 +165,17 @@ pub fn save_settings(
     Ok(())
 }
 
-/// Every downloadable build of `platform` a listing named, newest first.
-pub fn seen(conn: &Connection, platform: BuildPlatform) -> Result<Vec<SeenBuild>, StoreError> {
+/// Every downloadable build of `program` for `platform` a listing named, newest first.
+pub fn seen(
+    conn: &Connection,
+    program: ServerProgram,
+    platform: BuildPlatform,
+) -> Result<Vec<SeenBuild>, StoreError> {
     let mut statement = conn.prepare(
         "SELECT build, commit_sha, branch, url, published_at, size FROM artifact_builds
-         WHERE platform = ?1 ORDER BY build DESC",
+         WHERE program = ?1 AND platform = ?2 ORDER BY build DESC",
     )?;
-    let rows = statement.query_map([platform.as_str()], |row| {
+    let rows = statement.query_map([program.as_str(), platform.as_str()], |row| {
         Ok(SeenBuild {
             build: row.get(0)?,
             commit: row.get(1)?,
@@ -180,15 +194,16 @@ pub fn seen(conn: &Connection, platform: BuildPlatform) -> Result<Vec<SeenBuild>
 /// takes the date and size a later listing learnt.
 pub fn remember_seen(
     conn: &Connection,
+    program: ServerProgram,
     platform: BuildPlatform,
     builds: &[SeenBuild],
     now: Timestamp,
 ) -> Result<(), StoreError> {
     let mut statement = conn.prepare(
         "INSERT INTO artifact_builds (platform, build, commit_sha, branch, url, published_at, size,
-             first_seen_at, last_listed_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8)
-         ON CONFLICT (platform, build) DO UPDATE SET commit_sha = excluded.commit_sha,
+             first_seen_at, last_listed_at, program)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?8, ?9)
+         ON CONFLICT (program, platform, build) DO UPDATE SET commit_sha = excluded.commit_sha,
              branch = excluded.branch, url = excluded.url,
              published_at = coalesce(excluded.published_at, published_at),
              size = coalesce(excluded.size, size), last_listed_at = excluded.last_listed_at",
@@ -203,6 +218,7 @@ pub fn remember_seen(
             build.published_at.map(Utc),
             build.size.and_then(|size| i64::try_from(size).ok()),
             Utc(now),
+            program.as_str(),
         ])?;
     }
     Ok(())
@@ -211,13 +227,15 @@ pub fn remember_seen(
 /// The SHA-256 of a build's archive the first time it was installed.
 pub fn fingerprint(
     conn: &Connection,
+    program: ServerProgram,
     platform: BuildPlatform,
     build: u32,
 ) -> Result<Option<String>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT archive_sha256 FROM artifact_fingerprints WHERE platform = ?1 AND build = ?2",
-            params![platform.as_str(), build],
+            "SELECT archive_sha256 FROM artifact_fingerprints
+             WHERE program = ?1 AND platform = ?2 AND build = ?3",
+            params![program.as_str(), platform.as_str(), build],
             |row| row.get(0),
         )
         .optional()?)
@@ -226,15 +244,23 @@ pub fn fingerprint(
 /// Keeps the first fingerprint of a build: a later one never replaces it.
 pub fn remember_fingerprint(
     conn: &Connection,
+    program: ServerProgram,
     platform: BuildPlatform,
     build: u32,
     archive_sha256: &str,
     now: Timestamp,
 ) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO artifact_fingerprints (platform, build, archive_sha256, first_at) VALUES (?1, ?2, ?3, ?4)
-         ON CONFLICT (platform, build) DO NOTHING",
-        params![platform.as_str(), build, archive_sha256, Utc(now)],
+        "INSERT INTO artifact_fingerprints (program, platform, build, archive_sha256, first_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)
+         ON CONFLICT (program, platform, build) DO NOTHING",
+        params![
+            program.as_str(),
+            platform.as_str(),
+            build,
+            archive_sha256,
+            Utc(now)
+        ],
     )?;
     Ok(())
 }
@@ -333,11 +359,21 @@ mod tests {
     #[test]
     fn the_state_round_trips_and_its_version_moves_on_with_each_save() {
         let conn = memory();
-        assert_eq!(state(&conn, "default").unwrap(), ArtifactState::default());
+        assert_eq!(
+            state(&conn, "default", ServerProgram::FxServer).unwrap(),
+            ArtifactState::default()
+        );
 
-        let saved = save_state(&conn, "default", &full(), at("2026-10-28T09:00:00Z")).unwrap();
+        let saved = save_state(
+            &conn,
+            "default",
+            ServerProgram::FxServer,
+            &full(),
+            at("2026-10-28T09:00:00Z"),
+        )
+        .unwrap();
         assert_eq!(saved.version, 1);
-        assert_eq!(state(&conn, "default").unwrap(), saved);
+        assert_eq!(state(&conn, "default", ServerProgram::FxServer).unwrap(), saved);
 
         let cleared = ArtifactState {
             pending: None,
@@ -346,9 +382,16 @@ mod tests {
             legacy_build_path: None,
             ..saved
         };
-        let again = save_state(&conn, "default", &cleared, at("2026-10-28T09:01:00Z")).unwrap();
+        let again = save_state(
+            &conn,
+            "default",
+            ServerProgram::FxServer,
+            &cleared,
+            at("2026-10-28T09:01:00Z"),
+        )
+        .unwrap();
         assert_eq!(again.version, 2);
-        assert_eq!(state(&conn, "default").unwrap(), again);
+        assert_eq!(state(&conn, "default", ServerProgram::FxServer).unwrap(), again);
     }
 
     #[test]
@@ -357,15 +400,16 @@ mod tests {
         let insert = |columns: &str, values: &str| {
             conn.execute(
                 &format!(
-                    "INSERT INTO artifact_state (server_id, {columns}, updated_at)
-                     VALUES ('default', {values}, '2026-10-28T09:00:00.000Z')"
+                    "INSERT INTO artifact_state (server_id, program, {columns}, updated_at)
+                     VALUES ('default', 'fxServer', {values}, '2026-10-28T09:00:00.000Z')"
                 ),
                 [],
             )
         };
 
         assert!(insert("pending_build", "37900").is_err());
-        assert!(insert("selected_build", "12").is_err());
+        assert!(insert("selected_build", "0").is_err());
+        assert!(insert("selected_build", "10000000").is_err());
         assert!(
             insert(
                 "notice_kind, notice_build, notice_reason, notice_at",
@@ -375,6 +419,60 @@ mod tests {
         );
         assert!(insert("probation_from", "37872").is_err());
         insert("selected_build", "37900").unwrap();
+    }
+
+    #[test]
+    fn each_program_keeps_its_own_state_seen_builds_and_fingerprints() {
+        let conn = memory();
+        let now = at("2026-12-06T09:00:00Z");
+        let cfx = ServerProgram::CfxServer;
+        let enhanced = ArtifactState {
+            selected: Some(182),
+            legacy_build_path: None,
+            ..ArtifactState::default()
+        };
+
+        save_state(&conn, "default", ServerProgram::FxServer, &full(), now).unwrap();
+        let saved = save_state(&conn, "default", cfx, &enhanced, now).unwrap();
+        let cdn = SeenBuild {
+            build: 182,
+            commit: None,
+            branch: None,
+            url: "https://cfx-downloads.akamaized.net/prod/01a241fc-e1f1-7c70-9946-dd8a5dd97ba9/cfx-server_win_x64.zip"
+                .to_owned(),
+            published_at: None,
+            size: Some(83_766_130),
+        };
+        remember_seen(
+            &conn,
+            cfx,
+            BuildPlatform::Windows,
+            std::slice::from_ref(&cdn),
+            now,
+        )
+        .unwrap();
+        remember_fingerprint(&conn, cfx, BuildPlatform::Windows, 182, &"c".repeat(64), now).unwrap();
+
+        assert_eq!(state(&conn, "default", cfx).unwrap(), saved);
+        assert_eq!(
+            state(&conn, "default", ServerProgram::FxServer).unwrap().selected,
+            Some(37900)
+        );
+        assert_eq!(seen(&conn, cfx, BuildPlatform::Windows).unwrap(), [cdn]);
+        assert_eq!(
+            seen(&conn, ServerProgram::FxServer, BuildPlatform::Windows).unwrap(),
+            []
+        );
+        assert_eq!(
+            fingerprint(&conn, ServerProgram::FxServer, BuildPlatform::Windows, 182).unwrap(),
+            None
+        );
+        // Only FXServer's state keeps the folder from before builds lived in Observer's.
+        let legacy = ArtifactState {
+            legacy_build_path: Some(r"C:\FXServer\build".to_owned()),
+            ..ArtifactState::default()
+        };
+        assert!(save_state(&conn, "other", cfx, &legacy, now).is_err());
     }
 
     #[test]
@@ -398,8 +496,8 @@ mod tests {
         let build = |published_at: Option<Timestamp>| {
             SeenBuild {
             build: 37872,
-            commit: "0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607".to_owned(),
-            branch: "master".to_owned(),
+            commit: Some("0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607".to_owned()),
+            branch: Some("master".to_owned()),
             url: "https://runtime.fivem.net/artifacts/fivem/build_server_windows/master/37872-0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607/server.zip".to_owned(),
             published_at,
             size: None,
@@ -408,6 +506,7 @@ mod tests {
 
         remember_seen(
             &conn,
+            ServerProgram::FxServer,
             BuildPlatform::Windows,
             &[build(Some(at("2026-10-26T12:24:47Z")))],
             at("2026-10-28T09:00:00Z"),
@@ -415,6 +514,7 @@ mod tests {
         .unwrap();
         remember_seen(
             &conn,
+            ServerProgram::FxServer,
             BuildPlatform::Windows,
             &[build(None)],
             at("2026-10-29T09:00:00Z"),
@@ -422,10 +522,13 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            seen(&conn, BuildPlatform::Windows).unwrap(),
+            seen(&conn, ServerProgram::FxServer, BuildPlatform::Windows).unwrap(),
             [build(Some(at("2026-10-26T12:24:47Z")))]
         );
-        assert_eq!(seen(&conn, BuildPlatform::Linux).unwrap(), []);
+        assert_eq!(
+            seen(&conn, ServerProgram::FxServer, BuildPlatform::Linux).unwrap(),
+            []
+        );
         let first: String = conn
             .query_row("SELECT first_seen_at FROM artifact_builds", [], |row| row.get(0))
             .unwrap();
@@ -439,6 +542,7 @@ mod tests {
 
         remember_fingerprint(
             &conn,
+            ServerProgram::FxServer,
             BuildPlatform::Linux,
             37872,
             &first,
@@ -447,6 +551,7 @@ mod tests {
         .unwrap();
         remember_fingerprint(
             &conn,
+            ServerProgram::FxServer,
             BuildPlatform::Linux,
             37872,
             &"b".repeat(64),
@@ -455,13 +560,17 @@ mod tests {
         .unwrap();
 
         assert_eq!(
-            fingerprint(&conn, BuildPlatform::Linux, 37872).unwrap(),
+            fingerprint(&conn, ServerProgram::FxServer, BuildPlatform::Linux, 37872).unwrap(),
             Some(first)
         );
-        assert_eq!(fingerprint(&conn, BuildPlatform::Windows, 37872).unwrap(), None);
+        assert_eq!(
+            fingerprint(&conn, ServerProgram::FxServer, BuildPlatform::Windows, 37872).unwrap(),
+            None
+        );
         assert!(
             remember_fingerprint(
                 &conn,
+                ServerProgram::FxServer,
                 BuildPlatform::Linux,
                 37873,
                 "ABC",

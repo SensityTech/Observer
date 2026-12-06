@@ -181,7 +181,8 @@ impl Lab {
 
     async fn start_with(&self, cause: Cause, cancel: Arc<AtomicBool>) -> Vec<String> {
         let folder = self.folder();
-        let scan = observer_tools::resources::scan_cfg(&folder, "server.cfg", None).unwrap();
+        let scan =
+            observer_tools::resources::scan_cfg(&folder, "server.cfg", Edition::FivemLegacy, None).unwrap();
         let build = self.dir.path().join("data/artifacts/35245");
         let request = PreLaunchRequest {
             launch: ServerLaunch {
@@ -614,6 +615,7 @@ async fn fixed_copy(lab: &Lab) -> (PathBuf, ToolRun) {
     props(&copy, "ensure props\n");
     let target = Target::Cfg {
         folder: copy.clone(),
+        edition: Edition::FivemLegacy,
         cfg_file: "server.cfg".to_owned(),
         system_resources: None,
     };

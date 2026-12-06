@@ -2,11 +2,12 @@
 import type { BuildPlatform } from "./BuildPlatform";
 import type { CatalogEntry } from "./CatalogEntry";
 import type { CatalogWarning } from "./CatalogWarning";
+import type { ServerProgram } from "./ServerProgram";
 
 /**
  * `GET /api/servers/default/artifacts/catalog`: the builds of the host's platform.
  */
-export type CatalogView = { platform: BuildPlatform, fetchedAt: string, 
+export type CatalogView = { program: ServerProgram, platform: BuildPlatform, fetchedAt: string, 
 /**
  * Newest first.
  */

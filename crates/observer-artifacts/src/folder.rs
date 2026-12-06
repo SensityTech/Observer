@@ -5,7 +5,9 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use crate::archive::build_number;
+use observer_domain::edition::ServerProgram;
+
+use crate::archive::program_build_number;
 use crate::error::{Error, LayoutProblem, io};
 use crate::install::{STAGING, blocking, remove_tree, suffix, sweep};
 use crate::layout::{self, Manifest};
@@ -48,12 +50,19 @@ pub enum Broken {
     /// Its manifest names an archive other than the one first installed for this build, which
     /// only the service knows of.
     ArchiveChanged,
+    /// Nobody measured what a build of its program holds on this platform yet.
+    Unmeasured,
 }
 
-/// The manifest of the build in `build_dir`, and whether FXServer can start from it on
+/// The manifest of the build of `program` in `build_dir`, and whether it can start from it on
 /// `platform`. The signature is checked once, at install or import: what is on disk after that
 /// is the owner's host.
-pub fn inspect(build_dir: &Path, build: u32, platform: Platform) -> (Option<Manifest>, Health) {
+pub fn inspect(
+    build_dir: &Path,
+    build: u32,
+    platform: Platform,
+    program: ServerProgram,
+) -> (Option<Manifest>, Health) {
     match fs::symlink_metadata(build_dir) {
         Ok(metadata) if metadata.is_symlink() => return (None, Health::Broken(Broken::Link)),
         Ok(_) => {}
@@ -66,12 +75,13 @@ pub fn inspect(build_dir: &Path, build: u32, platform: Platform) -> (Option<Mani
         }
         Err(_) => return (None, Health::Broken(Broken::BadManifest)),
     };
-    if manifest.build != build || manifest.platform != platform {
+    if manifest.build != build || manifest.platform != platform || manifest.program != program {
         return (Some(manifest), Health::Broken(Broken::BadManifest));
     }
-    let health = match layout::validate(build_dir, platform) {
+    let health = match layout::validate(build_dir, platform, program) {
         Ok(()) => Health::Valid,
         Err(Error::Layout { path, problem }) => Health::Broken(Broken::Layout { path, problem }),
+        Err(Error::Unmeasured { .. }) => Health::Broken(Broken::Unmeasured),
         Err(_) => Health::Broken(Broken::Layout {
             path: "",
             problem: LayoutProblem::Missing,
@@ -84,14 +94,14 @@ impl Installer {
     /// Every `<build>/` folder of the artifacts folder, newest number first. Folders with other
     /// names, `.staging` and `.trash` among them, are not builds.
     pub async fn installed(&self) -> Result<Vec<Scanned>, Error> {
-        let root = self.root.clone();
-        blocking(move || scan(&root, Platform::host())).await
+        let (root, program) = (self.root.clone(), self.program);
+        blocking(move || scan(&root, Platform::host(), program)).await
     }
 
     /// Removes a build, and what earlier deletions left behind.
     pub async fn delete(&self, build: u32) -> Result<u64, Error> {
-        let root = self.root.clone();
-        blocking(move || delete(&root, build)).await
+        let (root, program) = (self.root.clone(), self.program);
+        blocking(move || delete(&root, build, program)).await
     }
 
     /// Removes what earlier jobs and deletions left: everything in `.trash`, and in `.staging`
@@ -110,7 +120,7 @@ impl Installer {
     }
 }
 
-fn scan(root: &Path, platform: Platform) -> Result<Vec<Scanned>, Error> {
+fn scan(root: &Path, platform: Platform, program: ServerProgram) -> Result<Vec<Scanned>, Error> {
     let entries = match fs::read_dir(root) {
         Ok(entries) => entries,
         Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(Vec::new()),
@@ -119,7 +129,11 @@ fn scan(root: &Path, platform: Platform) -> Result<Vec<Scanned>, Error> {
     let mut builds = Vec::new();
     for entry in entries {
         let entry = entry.map_err(io(root))?;
-        let Some(build) = entry.file_name().to_str().and_then(build_number) else {
+        let Some(build) = entry
+            .file_name()
+            .to_str()
+            .and_then(|name| program_build_number(program, name))
+        else {
             continue;
         };
         let path = entry.path();
@@ -127,10 +141,10 @@ fn scan(root: &Path, platform: Platform) -> Result<Vec<Scanned>, Error> {
         if !kind.is_dir() && !kind.is_symlink() {
             continue;
         }
-        let (manifest, health) = inspect(&path, build, platform);
+        let (manifest, health) = inspect(&path, build, platform, program);
         let bytes = match &manifest {
             Some(manifest) => manifest.bytes,
-            None if kind.is_dir() => layout::measure(&path, platform).map_or(0, |(_, bytes)| bytes),
+            None if kind.is_dir() => layout::measure(&path, platform, program).map_or(0, |(_, bytes)| bytes),
             None => 0,
         };
         builds.push(Scanned {
@@ -145,7 +159,7 @@ fn scan(root: &Path, platform: Platform) -> Result<Vec<Scanned>, Error> {
     Ok(builds)
 }
 
-fn delete(root: &Path, build: u32) -> Result<u64, Error> {
+fn delete(root: &Path, build: u32, program: ServerProgram) -> Result<u64, Error> {
     let path = root.join(build.to_string());
     let metadata = match fs::symlink_metadata(&path) {
         Ok(metadata) => metadata,
@@ -154,7 +168,9 @@ fn delete(root: &Path, build: u32) -> Result<u64, Error> {
     };
     let bytes = match Manifest::read(&path) {
         Ok(manifest) => manifest.bytes,
-        Err(_) if metadata.is_dir() => layout::measure(&path, Platform::host()).map_or(0, |(_, bytes)| bytes),
+        Err(_) if metadata.is_dir() => {
+            layout::measure(&path, Platform::host(), program).map_or(0, |(_, bytes)| bytes)
+        }
         Err(_) => 0,
     };
     let trash = root.join(TRASH);
@@ -204,6 +220,7 @@ mod tests {
         Manifest {
             format: MANIFEST_FORMAT,
             build,
+            program: ServerProgram::FxServer,
             platform: Platform::host(),
             installed_at: "2026-10-28T10:00:00Z".parse().unwrap(),
             installed_by: None,
@@ -240,7 +257,7 @@ mod tests {
         fs::create_dir_all(root.join("notes")).unwrap();
         fs::write(root.join("38000"), b"a file").unwrap();
 
-        let scanned = scan(root, Platform::host()).unwrap();
+        let scanned = scan(root, Platform::host(), ServerProgram::FxServer).unwrap();
 
         let found: Vec<(u32, Health)> = scanned.iter().map(|build| (build.build, build.health)).collect();
         assert_eq!(
@@ -265,7 +282,7 @@ mod tests {
         };
         fs::remove_file(required).unwrap();
 
-        let (_, health) = inspect(&build, 37872, Platform::host());
+        let (_, health) = inspect(&build, 37872, Platform::host(), ServerProgram::FxServer);
 
         assert!(
             matches!(
@@ -286,12 +303,15 @@ mod tests {
         place(root, 37872);
         fs::create_dir_all(root.join(".trash/37000-0badf00d/citizen")).unwrap();
 
-        let freed = delete(root, 37872).unwrap();
+        let freed = delete(root, 37872, ServerProgram::FxServer).unwrap();
 
         assert_eq!(freed, 1234);
         assert!(!root.join("37872").exists());
         assert_eq!(fs::read_dir(root.join(".trash")).unwrap().count(), 0);
-        assert!(matches!(delete(root, 37872), Err(Error::NotInstalled(37872))));
+        assert!(matches!(
+            delete(root, 37872, ServerProgram::FxServer),
+            Err(Error::NotInstalled(37872))
+        ));
     }
 
     /// Opens a file the way an antivirus scanner does, without letting it be deleted or renamed.
@@ -313,7 +333,7 @@ mod tests {
             drop(held);
         });
 
-        let freed = delete(root, 37872).unwrap();
+        let freed = delete(root, 37872, ServerProgram::FxServer).unwrap();
 
         scanner.join().unwrap();
         assert_eq!(freed, 1234);
@@ -329,7 +349,7 @@ mod tests {
         let build = place(root, 37872);
         let _held = hold(&build.join("FXServer.exe"));
 
-        let error = delete(root, 37872).unwrap_err();
+        let error = delete(root, 37872, ServerProgram::FxServer).unwrap_err();
 
         assert!(matches!(error, Error::Busy(_)), "{error}");
         assert!(build.join("FXServer.exe").exists());
@@ -372,7 +392,9 @@ mod tests {
             let target = elsewhere(dir.path());
             link_folder(&target, &root.join(holding));
 
-            Installer::new(crate::Http::new().unwrap(), root).sweep().await;
+            Installer::new(crate::Http::new().unwrap(), root, ServerProgram::FxServer)
+                .sweep()
+                .await;
 
             assert!(target.join("notes.txt").exists(), "{holding}");
             assert!(target.join("2026").exists(), "{holding}");
@@ -415,7 +437,9 @@ mod tests {
             })
         };
 
-        Installer::new(crate::Http::new().unwrap(), root).sweep().await;
+        Installer::new(crate::Http::new().unwrap(), root, ServerProgram::FxServer)
+            .sweep()
+            .await;
         let swapped = resource.join().unwrap();
 
         let kept = names

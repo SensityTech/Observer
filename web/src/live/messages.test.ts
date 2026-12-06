@@ -164,6 +164,16 @@ describe('parseServerMessage', () => {
             },
             { type: 'snapshot', topic: 'server.artifacts', data: ARTIFACTS },
             {
+                type: 'snapshot',
+                topic: 'server.artifacts',
+                data: {
+                    ...ARTIFACTS,
+                    program: 'cfxServer',
+                    installed: [{ ...ARTIFACTS.installed[0], build: 182 }],
+                    selected: 182,
+                },
+            },
+            {
                 type: 'event',
                 topic: 'server.artifacts',
                 data: {
@@ -321,8 +331,9 @@ describe('parseServerMessage', () => {
             {
                 type: 'event',
                 topic: 'server.artifacts',
-                data: { ...ARTIFACTS, installed: [{ ...ARTIFACTS.installed[0], build: 12 }] },
+                data: { ...ARTIFACTS, installed: [{ ...ARTIFACTS.installed[0], build: 0 }] },
             },
+            { type: 'snapshot', topic: 'server.artifacts', data: { ...ARTIFACTS, program: 'enhanced' } },
             { type: 'snapshot', topic: 'server.artifacts', data: { ...ARTIFACTS, disk: { free: '1 GB' } } },
             { type: 'shutdown' },
         ]) {

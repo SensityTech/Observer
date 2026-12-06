@@ -8,6 +8,7 @@ use jiff::Timestamp;
 use observer_artifacts::catalog::{Availability, Catalog, CatalogBuild, Listing, SeenBuild, Support};
 use observer_artifacts::{Branch, Platform};
 use observer_domain::artifacts::BuildPlatform;
+use observer_domain::edition::ServerProgram;
 use observer_domain::error::ErrorCode;
 use observer_store::Database;
 use observer_store::artifacts as stored;
@@ -32,6 +33,7 @@ pub(crate) struct Fetched {
     pub at: Instant,
     /// When it was fetched, as the panel shows it.
     pub taken_at: Timestamp,
+    pub program: ServerProgram,
     /// The test branches it was fetched with.
     pub branches: Vec<String>,
 }
@@ -68,11 +70,19 @@ impl CatalogCache {
         self.latest.lock().unwrap_or_else(PoisonError::into_inner).clone()
     }
 
-    /// A listing younger than ten minutes for these branches, or a new one. `refresh` fetches
-    /// again once the last listing is thirty seconds old.
-    pub async fn listing(&self, branches: &[String], refresh: bool) -> Result<Arc<Fetched>, Error> {
+    /// A listing of `program`'s builds younger than ten minutes for these branches, or a new one.
+    /// `refresh` fetches again once the last listing is thirty seconds old.
+    pub async fn listing(
+        &self,
+        program: ServerProgram,
+        branches: &[String],
+        refresh: bool,
+    ) -> Result<Arc<Fetched>, Error> {
         let _one = self.fetching.lock().await;
-        if let Some(current) = self.latest().filter(|current| current.branches == branches) {
+        if let Some(current) = self
+            .latest()
+            .filter(|current| current.program == program && current.branches == branches)
+        {
             let age = current.at.elapsed();
             let limit = if refresh {
                 self.timings.refresh_after
@@ -84,12 +94,15 @@ impl CatalogCache {
             }
         }
         let platform = BuildPlatform::host();
-        let rows = self.db.read(move |conn| stored::seen(conn, platform)).await?;
+        let rows = self
+            .db
+            .read(move |conn| stored::seen(conn, program, platform))
+            .await?;
         let seen: Vec<SeenBuild> = rows.iter().filter_map(parse_seen).collect();
         let parsed: Vec<Branch> = branches.iter().filter_map(|name| name.parse().ok()).collect();
         let listing = self
             .catalog
-            .list(Platform::host(), &parsed, &seen)
+            .list(program, Platform::host(), &parsed, &seen)
             .await
             .map_err(|error| {
                 warn!(%error, "the catalog has no source to list builds from");
@@ -103,8 +116,8 @@ impl CatalogCache {
             .filter_map(CatalogBuild::seen)
             .map(|seen| stored::SeenBuild {
                 build: seen.build,
-                commit: seen.commit.to_string(),
-                branch: seen.branch.to_string(),
+                commit: seen.commit.map(|commit| commit.to_string()),
+                branch: seen.branch.as_ref().map(ToString::to_string),
                 url: seen.url.to_string(),
                 published_at: seen.published_at,
                 size: seen.size,
@@ -112,7 +125,7 @@ impl CatalogCache {
             .collect();
         if let Err(error) = self
             .db
-            .write(move |tx| stored::remember_seen(tx, platform, &listed, now))
+            .write(move |tx| stored::remember_seen(tx, program, platform, &listed, now))
             .await
         {
             warn!(%error, "cannot remember the builds the catalog listed");
@@ -121,6 +134,7 @@ impl CatalogCache {
             listing,
             at: Instant::now(),
             taken_at: now,
+            program,
             branches: branches.to_vec(),
         });
         *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&fetched));
@@ -133,8 +147,14 @@ impl CatalogCache {
 fn parse_seen(row: &stored::SeenBuild) -> Option<SeenBuild> {
     Some(SeenBuild {
         build: row.build,
-        commit: row.commit.parse().ok()?,
-        branch: row.branch.parse().ok()?,
+        commit: match &row.commit {
+            Some(commit) => Some(commit.parse().ok()?),
+            None => None,
+        },
+        branch: match &row.branch {
+            Some(branch) => Some(branch.parse().ok()?),
+            None => None,
+        },
         url: row.url.parse().ok()?,
         published_at: row.published_at,
         size: row.size,

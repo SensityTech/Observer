@@ -412,6 +412,16 @@ const cfgFindings = {
         params.value === undefined
             ? 'Sets no gamename, so FXServer runs GTA V, not RedM.'
             : `Sets gamename to ${params.value}, another game than this server's edition runs.`,
+    noEffectOnEnhanced: (params) =>
+        `Sets ${params.name ?? ''}, which does nothing on FiveM Enhanced${params.instead === undefined ? '' : `: Cfx.re points to ${params.instead}`}.`,
+    removedOnEnhanced: (params) =>
+        `Runs ${params.name ?? ''}, which FiveM Enhanced no longer has${params.instead === undefined ? '' : `: use ${params.instead} instead`}.`,
+    poolFixedOnEnhanced: (params) =>
+        `Grows the pool ${params.name ?? ''}, which FiveM Enhanced does not grow.`,
+    endpointsOnEnhanced: (params) =>
+        `Adds a second ${params.protocol === 'udp' ? 'UDP' : 'TCP'} endpoint, ${params.address ?? ''}: FiveM Enhanced takes one of each.`,
+    gameBuildOnEnhanced: (params) =>
+        `Sets sv_enforceGameBuild to ${params.value ?? ''}: FiveM Enhanced runs the latest game build, or the base game with 1.`,
     resourceMissing: (params) =>
         `Starts ${params.name ?? ''}, which is no resource of the server folder or of the build.`,
     resourceMissingMore: (params) =>
@@ -1366,7 +1376,9 @@ export const en = {
                 unsafeEntry: 'the archive holds an entry Observer refuses.',
                 damaged: 'the archive is damaged.',
                 layout: 'the build is incomplete.',
-                signature: 'FXServer.exe is not signed by Rockstar Games.',
+                signature: "the server's executable is not signed by Rockstar Games.",
+                unmeasured:
+                    'Observer does not install cfx-server builds on Linux yet: what their archive holds was never checked.',
                 alreadyInstalled: 'the build is installed already.',
                 cancelled: 'it was cancelled.',
                 interrupted: 'Observer stopped.',

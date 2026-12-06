@@ -808,6 +808,7 @@ fn sources() -> anyhow::Result<(Catalog, Http)> {
 fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
     use observer_artifacts::catalog::{Availability, CatalogBuild, Listing, PolicyDate};
     use observer_artifacts::{Branch, Platform};
+    use observer_domain::edition::ServerProgram;
 
     const BUILD: u32 = 99001;
     const COMMIT: &str = "0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607";
@@ -836,6 +837,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
         listed: true,
     };
     let listing = Listing {
+        program: ServerProgram::FxServer,
         platform: Platform::host(),
         builds: vec![build],
         warnings: Vec::new(),

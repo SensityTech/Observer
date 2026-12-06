@@ -17,7 +17,8 @@ pub fn get(conn: &Connection, server_id: &str) -> Result<Option<StoredLaunch>, S
                  launch.hang_detection, launch.hang_timeout_seconds, launch.stop_hold_seconds,
                  launch.edition
              FROM launch_settings AS launch
-             LEFT JOIN artifact_state AS state ON state.server_id = launch.server_id
+             LEFT JOIN artifact_state AS state
+                 ON state.server_id = launch.server_id AND state.program = 'fxServer'
              WHERE launch.server_id = ?1",
             [server_id],
             read,

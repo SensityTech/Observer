@@ -21,10 +21,22 @@ pub struct Player {
 #[derive(Debug, Default)]
 pub struct Players {
     by_id: BTreeMap<u32, Player>,
+    /// How many players joined: FXServer's next id, and what a player's made-up identifiers count
+    /// from.
     next_id: u32,
+    /// Run as `cfx-server`, a player gets the lowest id free, as Cfx.re says FiveM for GTAV
+    /// Enhanced gives them: an id is released when its player leaves and taken by the next one.
+    reuse: bool,
 }
 
 impl Players {
+    pub fn new(reuse: bool) -> Self {
+        Self {
+            reuse,
+            ..Self::default()
+        }
+    }
+
     pub fn is_empty(&self) -> bool {
         self.by_id.is_empty()
     }
@@ -81,8 +93,18 @@ impl Players {
 
     pub fn admit(&mut self, player: Player) -> u32 {
         self.next_id += 1;
-        self.by_id.insert(self.next_id, player);
-        self.next_id
+        let id = if self.reuse {
+            // One of the ids up to the number of players connected is free, or the next one is.
+            (1..=u32::try_from(self.by_id.len())
+                .unwrap_or(u32::MAX)
+                .saturating_add(1))
+                .find(|id| !self.by_id.contains_key(id))
+                .unwrap_or(self.next_id)
+        } else {
+            self.next_id
+        };
+        self.by_id.insert(id, player);
+        id
     }
 
     pub fn leave(&mut self, id: u32) -> Option<Player> {
@@ -149,4 +171,24 @@ pub fn join_report(id: u32, player: &Player, t: u64) -> Value {
 pub fn drop_report(id: u32, t: u64, category: u64, resource: &str, reason: &str) -> Value {
     json!({ "type": "observer", "kind": "drop", "id": id, "t": t, "reason": reason,
             "resource": resource, "category": category, "ped": true })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fxserver_never_gives_an_id_again_and_cfx_server_gives_the_lowest_free_one() {
+        for (reuse, ids) in [(false, [1, 2, 3]), (true, [1, 2, 1])] {
+            let mut players = Players::new(reuse);
+            let (ada, _) = players.join(Some("Ada"), None, None);
+            let (grace, _) = players.join(Some("Grace"), None, None);
+            players.leave(ada);
+            let (linus, shown) = players.join(Some("Linus"), None, None);
+
+            assert_eq!([ada, grace, linus], ids, "reuse {reuse}");
+            // A made-up licence counts joins, so that a reused id never makes the same player.
+            assert!(shown.identifiers.contains(&format!("license:{:040x}", 3)));
+        }
+    }
 }

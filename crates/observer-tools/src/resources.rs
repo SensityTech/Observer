@@ -6,8 +6,8 @@
 //! small synthetic folders.
 //!
 //! The walk is bounded the way FXServer's is: `[category]` folders are opened, every other folder is
-//! a resource, and of a resource only its root, its `stream/` folder and the folders its data files
-//! name are read. A `files '**'` over `node_modules` is never expanded: a data file's candidates are
+//! a resource, and of a resource only its root, the folder it streams from (`stream/`, or on FiveM
+//! Enhanced `stream_enhanced/` when it has one) and the folders its data files name are read. A `files '**'` over `node_modules` is never expanded: a data file's candidates are
 //! the files under its literal folder, matched against the shipped patterns.
 //!
 //! What only the running server decides is predicted and said in notes: constraints such as
@@ -110,17 +110,22 @@ fn system_names(folder: &Path) -> Vec<String> {
         .collect()
 }
 
-/// Reads and scans the cfg `cfg_file` of the server folder `folder` the way a launch does, for a run
-/// outside the supervisor (the command line): its first MiB, the files it runs, the build's system
-/// resources when the build is known.
-pub fn scan_cfg(folder: &Path, cfg_file: &str, system_resources: Option<PathBuf>) -> io::Result<Scan> {
+/// Reads and scans the cfg `cfg_file` of the server folder `folder` the way a launch of `edition`
+/// does, for a run outside the supervisor (the command line): its first MiB, the files it runs, the
+/// build's system resources when the build is known.
+pub fn scan_cfg(
+    folder: &Path,
+    cfg_file: &str,
+    edition: Edition,
+    system_resources: Option<PathBuf>,
+) -> io::Result<Scan> {
     let mut bytes = Vec::new();
     File::open(folder.join(cfg_file))?
         .take(cfg::MAX_BYTES)
         .read_to_end(&mut bytes)?;
     let text = String::from_utf8_lossy(&bytes);
     let context = cfg::Context {
-        edition: Edition::FivemLegacy,
+        edition,
         panel: None,
         onesync: OneSync::On,
         probe_ports: false,
@@ -149,7 +154,8 @@ pub struct Resource {
     pub linked: bool,
     /// It never reaches clients (`server_only`).
     pub server_only: bool,
-    /// Every file of its `stream/` folder, in the order FXServer lists them.
+    /// Every file of the folder it streams from, `stream/` or on FiveM Enhanced `stream_enhanced/`,
+    /// in the order FXServer lists them.
     pub stream: Vec<StreamFile>,
     /// The lower-cased stems its `DLC_ITYP_REQUEST` data files name.
     pub ytyp_requests: Vec<String>,
@@ -284,9 +290,14 @@ pub struct ServerIndex {
 }
 
 impl ServerIndex {
-    /// Indexes the server folder `folder` for what `starts` starts, checking `cancel` between
-    /// entries.
-    pub fn build(folder: &Path, starts: &Starts, cancel: &AtomicBool) -> Result<Self, Error> {
+    /// Indexes the server folder `folder`, as the server of `edition` reads it, for what `starts`
+    /// starts, checking `cancel` between entries.
+    pub fn build(
+        folder: &Path,
+        edition: Edition,
+        starts: &Starts,
+        cancel: &AtomicBool,
+    ) -> Result<Self, Error> {
         let began = Instant::now();
         let metadata = fs::metadata(folder).map_err(|source| Error::Folder {
             path: folder.to_path_buf(),
@@ -322,7 +333,7 @@ impl ServerIndex {
         }
         let mut cache_files = Vec::new();
         for found in walk::resources(&folder.join("resources"), cancel)? {
-            let (resource, cache) = read_resource(&found, &mut index.notes, cancel)?;
+            let (resource, cache) = read_resource(&found, edition, &mut index.notes, cancel)?;
             index.resources.push(resource);
             cache_files.push(cache);
         }
@@ -705,20 +716,22 @@ impl ServerIndex {
     }
 }
 
-/// Reads a resource's root, manifest and `stream/` listing; with the name of its `_cache_y.dat`.
+/// Reads a resource's root, manifest and stream listing; with the name of its `_cache_y.dat`.
 fn read_resource(
     found: &walk::Found,
+    edition: Edition,
     notes: &mut Notes,
     cancel: &AtomicBool,
 ) -> Result<(Resource, Option<String>), Error> {
     walk::cancelled(cancel)?;
     let root = walk::root(&found.dir, &found.name);
-    let listing = walk::stream(&found.dir, &found.path, found.linked, cancel)?;
+    let folder = walk::stream_folder(&found.dir, edition);
+    let listing = walk::stream(&found.dir, &found.path, folder, found.linked, cancel)?;
     if listing.truncated {
         notes.add(
             ToolNoteKind::FolderTooLarge,
             Some(found.name.clone()),
-            Some(format!("{}/stream", found.path)),
+            Some(format!("{}/{folder}", found.path)),
             None,
             Some(format!("{} entries", walk::MAX_STREAM_ENTRIES)),
         );

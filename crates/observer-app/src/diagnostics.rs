@@ -581,9 +581,11 @@ impl Driver {
 
     async fn event(&mut self, event: Event) {
         match &event.kind {
-            EventKind::Spawned { pid, .. } => {
+            EventKind::Spawned { pid, launch, .. } => {
                 let started = Timestamp::from_millisecond(event.at_ms).unwrap_or_else(|_| self.now());
-                self.runs.insert(event.generation, Run::new(started, Some(*pid)));
+                let program = launch.edition.program();
+                self.runs
+                    .insert(event.generation, Run::new(started, Some(*pid), program));
                 self.run_starts.insert(event.generation, started);
                 // Only the runs a record may still name are kept.
                 self.run_starts

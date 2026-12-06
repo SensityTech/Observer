@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use observer_artifacts::catalog::{Availability, Catalog, CatalogBuild, Listing, PolicyDate, Support};
 use observer_artifacts::{Branch, Http, Installer, Platform, Progress};
 use observer_domain::artifacts::BuildPlatform;
+use observer_domain::edition::ServerProgram;
 use observer_store::Database;
 use observer_store::artifacts as stored;
 use tokio_util::sync::CancellationToken;
@@ -153,11 +154,13 @@ pub async fn install(
     let db = fingerprints(config).await?;
     if let Some(db) = &db {
         request.fingerprint = db
-            .read(move |conn| stored::fingerprint(conn, BuildPlatform::host(), build))
+            .read(move |conn| {
+                stored::fingerprint(conn, ServerProgram::FxServer, BuildPlatform::host(), build)
+            })
             .await?;
     }
 
-    let artifacts = Installer::new(Http::new()?, config.paths().artifacts);
+    let artifacts = Installer::new(Http::new()?, config.paths().artifacts, ServerProgram::FxServer);
     if let Some(length) = artifacts.long_path() {
         eprintln!(
             "warning: {} is {length} characters long; FXServer fails on paths over 260 characters, \
@@ -194,8 +197,17 @@ pub async fn install(
     eprintln!("installed build {build}, archive sha256 {sha256}");
     if let Some(db) = db {
         let now = Timestamp::now();
-        db.write(move |tx| stored::remember_fingerprint(tx, BuildPlatform::host(), build, &sha256, now))
-            .await?;
+        db.write(move |tx| {
+            stored::remember_fingerprint(
+                tx,
+                ServerProgram::FxServer,
+                BuildPlatform::host(),
+                build,
+                &sha256,
+                now,
+            )
+        })
+        .await?;
         db.close().await?;
     }
     println!("{}", installed.path.display());
@@ -224,7 +236,9 @@ async fn catalog(platform: Platform, branches: &[Branch]) -> anyhow::Result<List
     if branches.iter().any(Branch::is_master) {
         bail!("master needs no --branch: the docs page lists it");
     }
-    let listing = Catalog::new(Http::new()?).list(platform, branches, &[]).await?;
+    let listing = Catalog::new(Http::new()?)
+        .list(ServerProgram::FxServer, platform, branches, &[])
+        .await?;
     for warning in &listing.warnings {
         eprintln!("warning: {warning}");
     }

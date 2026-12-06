@@ -288,13 +288,13 @@ async fn build_facts(shared: &Shared, folder: PathBuf) -> (Option<u32>, Option<S
     let Some(manifest) = manifest else {
         return (None, None);
     };
-    let build = manifest.build;
+    let (build, program) = (manifest.build, manifest.program);
     if let Some(sha256) = manifest.origin.archive_sha256() {
         return (Some(build), Some(sha256.to_owned()));
     }
     let fingerprint = shared
         .db
-        .read(move |conn| observer_store::artifacts::fingerprint(conn, BuildPlatform::host(), build))
+        .read(move |conn| observer_store::artifacts::fingerprint(conn, program, BuildPlatform::host(), build))
         .await
         .ok()
         .flatten();

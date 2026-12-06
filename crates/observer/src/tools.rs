@@ -12,7 +12,8 @@ use std::sync::atomic::AtomicBool;
 
 use anyhow::{Context, anyhow, bail};
 use clap::{ArgGroup, Args, Subcommand, ValueEnum};
-use observer_app::{Clock, CommitGate, OwnPaths, Servers, Target, Tools, ToolsSetup};
+use observer_app::{Clock, CommitGate, OwnPaths, Servers, Target, Tools, ToolsSetup, builds_root};
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::StoredLaunch;
 use observer_domain::server_data::Game;
@@ -72,6 +73,10 @@ pub struct RunArgs {
     /// Read no cfg: take every resource as started, in name order.
     #[arg(long)]
     all_resources: bool,
+    /// The server's edition, which decides the folder each resource streams from: fivemLegacy,
+    /// fivemEnhanced or redm; the launch settings' by default, or fivemLegacy with --data.
+    #[arg(long, value_parser = crate::fxserver::edition)]
+    edition: Option<Edition>,
     /// Which duplicates may be fixed, for this run only; the saved setting by default.
     #[arg(long, value_enum)]
     differences: Option<DifferencesArg>,
@@ -325,6 +330,7 @@ async fn undo(config: &Config, args: &UndoArgs) -> anyhow::Result<()> {
         Some(data) => Some(Target::AllResources {
             folder: std::path::absolute(data)
                 .with_context(|| format!("cannot resolve {}", data.display()))?,
+            edition: Edition::FivemLegacy,
         }),
         None => None,
     };
@@ -474,7 +480,10 @@ async fn stored(db: &Database) -> anyhow::Result<Option<(StoredLaunch, Option<u3
     Ok(db
         .read(|conn| -> Result<_, StoreError> {
             let stored = launch::get(conn, Servers::DEFAULT)?;
-            let selected = artifacts::state(conn, Servers::DEFAULT)?.selected;
+            let program = stored.as_ref().map_or(ServerProgram::FxServer, |stored| {
+                stored.settings.edition.program()
+            });
+            let selected = artifacts::state(conn, Servers::DEFAULT, program)?.selected;
             Ok(stored.map(|stored| (stored, selected)))
         })
         .await?)
@@ -500,15 +509,23 @@ fn target(
         (None, None, Some((launch, _))) => launch.settings.cfg_file.clone(),
         _ => "server.cfg".to_owned(),
     };
+    let edition = match (args.edition, &args.data, stored) {
+        (Some(edition), _, _) => edition,
+        (None, None, Some((launch, _))) => launch.settings.edition,
+        _ => Edition::FivemLegacy,
+    };
     if args.all_resources {
         require_gta(&folder, &cfg_file)?;
-        return Ok(Target::AllResources { folder });
+        return Ok(Target::AllResources { folder, edition });
     }
-    let system_resources = stored
-        .and_then(|(_, selected)| *selected)
-        .map(|build| Layout::new(paths.artifacts.join(build.to_string()), Flavour::HOST).system_resources());
+    let system_resources = stored.and_then(|(launch, selected)| {
+        let program = launch.settings.edition.program();
+        let folder = builds_root(&paths.artifacts, program).join(selected.as_ref()?.to_string());
+        Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
+    });
     Ok(Target::Cfg {
         folder,
+        edition,
         cfg_file,
         system_resources,
     })
@@ -525,7 +542,7 @@ fn require_gta(folder: &Path, cfg_file: &str) -> anyhow::Result<()> {
         );
         return Ok(());
     }
-    let scan = observer_tools::resources::scan_cfg(folder, cfg_file, None)
+    let scan = observer_tools::resources::scan_cfg(folder, cfg_file, Edition::FivemLegacy, None)
         .with_context(|| format!("cannot read {cfg_file} for the game it runs"))?;
     if scan.facts.game == Some(Game::Rdr3) {
         bail!("this tool works on GTA V servers only: the cfg runs RedM");
@@ -1052,11 +1069,28 @@ mod tests {
         let named = parse(&["tools", "run", "duplicate-archetypes", "--data", "/srv/other"]);
         let all = parse(&["tools", "run", "duplicate-archetypes", "--all-resources"]);
         let bare = parse(&["tools", "run", "duplicate-archetypes"]);
+        let enhanced = parse(&[
+            "tools",
+            "run",
+            "duplicate-archetypes",
+            "--data",
+            "/srv/other",
+            "--edition",
+            "fivemEnhanced",
+        ]);
 
-        let Target::Cfg { cfg_file, .. } = target(&named, None, &paths).unwrap() else {
+        let Target::Cfg {
+            cfg_file, edition, ..
+        } = target(&named, None, &paths).unwrap()
+        else {
             panic!("not a cfg");
         };
         assert_eq!(cfg_file, "server.cfg");
+        assert_eq!(edition, Edition::FivemLegacy);
+        assert_eq!(
+            target(&enhanced, None, &paths).unwrap().edition(),
+            Edition::FivemEnhanced
+        );
         assert!(target(&bare, None, &paths).is_err());
         assert!(target(&all, None, &paths).is_err());
     }

@@ -197,6 +197,7 @@ impl Bans {
         if let Some((message, event)) = self.refusal(&seen, Some(net_id)).await {
             self.act(BridgeAction::Drop {
                 player: net_id,
+                license: seen.license.clone(),
                 message,
                 event,
             })
@@ -511,6 +512,7 @@ impl Bans {
             let (message, event) = self.refused(&candidate, &settings, seen, Some(*net_id));
             self.act(BridgeAction::Drop {
                 player: *net_id,
+                license: seen.license.clone(),
                 message,
                 event,
             })

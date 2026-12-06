@@ -6,11 +6,22 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::edition::ServerProgram;
+
 /// The build below which FXServer stores the server's KVP data in another format: going back
 /// under it after a newer build ran may lose that data.
 pub const KVP_BUILD: u32 = 6449;
-/// Build numbers have 4 to 7 digits.
+/// FXServer's build numbers have 4 to 7 digits.
 pub const BUILDS: std::ops::RangeInclusive<u32> = 1000..=9_999_999;
+
+/// The numbers a build of `program` can have: cfx-server counts from its own start, build 182 on
+/// 2026-12-06.
+pub const fn builds_of(program: ServerProgram) -> std::ops::RangeInclusive<u32> {
+    match program {
+        ServerProgram::FxServer => BUILDS,
+        ServerProgram::CfxServer => 1..=9_999_999,
+    }
+}
 pub const MAX_KEEP_BUILDS: u8 = 20;
 pub const MAX_BRANCHES: usize = 10;
 
@@ -40,6 +51,8 @@ impl BuildPlatform {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ArtifactsStatus {
+    /// The program of the server's edition: the builds below are of it alone.
+    pub program: ServerProgram,
     pub platform: BuildPlatform,
     /// Newest number first.
     pub installed: Vec<InstalledBuild>,
@@ -120,6 +133,8 @@ pub enum BrokenReason {
     Layout,
     /// It came from an archive other than the one first installed for this build.
     ArchiveChanged,
+    /// What a build of its program holds on this platform was never measured: cfx-server on Linux.
+    Unmeasured,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -343,8 +358,12 @@ pub enum InstallFailure {
         path: String,
         problem: String,
     },
-    /// FXServer.exe is not signed by Rockstar Games.
+    /// The program's executable, `FXServer.exe` or `cfx-server.exe`, is not signed by Rockstar
+    /// Games.
     Signature,
+    /// What a build of the program holds on this platform was never measured, so Observer installs
+    /// none: cfx-server on Linux.
+    Unmeasured,
     AlreadyInstalled,
     Cancelled,
     /// Observer stopped during the job.
@@ -363,6 +382,7 @@ pub enum InstallFailure {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct CatalogView {
+    pub program: ServerProgram,
     pub platform: BuildPlatform,
     pub fetched_at: Timestamp,
     /// Newest first.

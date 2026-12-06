@@ -40,7 +40,7 @@ const LINUX_SHELL_PREFIXES: [&str; 2] = ["python", "php"];
 pub struct TreeContext {
     pub flavour: Flavour,
     pub main_pid: u32,
-    /// `FXServer.exe`, or the Linux build's `FXServer` binary.
+    /// `FXServer.exe`, `cfx-server.exe`, or the Linux build's `FXServer` binary.
     pub fxserver: PathBuf,
     /// The Linux build's own loader, which runs FXServer.
     pub loader: Option<PathBuf>,
@@ -66,7 +66,7 @@ impl TreeContext {
             Flavour::Windows => Self {
                 flavour: Flavour::Windows,
                 main_pid,
-                fxserver: canonical(&root.join("FXServer.exe")),
+                fxserver: canonical(&layout.executable()),
                 loader: None,
                 run_sh: None,
                 alpine: None,
@@ -78,7 +78,7 @@ impl TreeContext {
             Flavour::Linux => Self {
                 flavour: Flavour::Linux,
                 main_pid,
-                fxserver: canonical(&root.join("FXServer")),
+                fxserver: canonical(&layout.executable()),
                 loader: Some(canonical(&root.join("ld-musl-x86_64.so.1"))),
                 run_sh: Some(canonical(&layout.build().join("run.sh"))),
                 // run.sh names the folders from its own resolved folder.

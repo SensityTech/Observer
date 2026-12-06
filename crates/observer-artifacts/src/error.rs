@@ -57,8 +57,20 @@ pub enum Error {
         path: &'static str,
         problem: LayoutProblem,
     },
-    #[error("FXServer.exe is not signed by Rockstar Games: {0}")]
-    Signature(String),
+    #[error("{executable} is not signed by Rockstar Games: {reason}")]
+    Signature {
+        executable: &'static str,
+        reason: String,
+    },
+    #[error("this artifacts folder holds builds of another server program than {0:?}")]
+    WrongProgram(observer_domain::edition::ServerProgram),
+    /// What a build of this program holds on this platform was never measured: Observer does not
+    /// install one it could not check.
+    #[error("what a {program:?} build holds on {platform} has not been measured on a real one yet")]
+    Unmeasured {
+        program: observer_domain::edition::ServerProgram,
+        platform: Platform,
+    },
     #[error("build {0} is already installed")]
     AlreadyInstalled(u32),
     #[error("build {0} is not installed")]

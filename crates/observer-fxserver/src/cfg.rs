@@ -11,6 +11,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 
 use observer_domain::convars::{self, CfgConvar, CfgSetCommand};
 use observer_domain::edition::Edition;
+use observer_domain::enhanced;
 use observer_domain::launch::{MAX_TEXT_CHARS, OneSync};
 use observer_domain::server_data::{
     CfgFacts, CfgFile, CfgFileState, CfgFinding, Endpoint, EndpointProtocol, FindingKind, FindingParams,
@@ -228,6 +229,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         onesync: None,
         hostname: None,
         game_build: None,
+        game_build_at: None,
         started: Vec::new(),
         started_names: HashSet::new(),
         resource_commands: Vec::new(),
@@ -301,6 +303,8 @@ struct Scanner<'a> {
     onesync: Option<OneSync>,
     hostname: Option<String>,
     game_build: Option<u32>,
+    /// The last `sv_enforceGameBuild`, as written.
+    game_build_at: Option<(String, Place)>,
     started: Vec<String>,
     started_names: HashSet<String>,
     resource_commands: Vec<ResourceCommand>,
@@ -346,6 +350,9 @@ impl Scanner<'_> {
         let command = name.to_ascii_lowercase();
         let first = args.first().map(String::as_str);
         self.resource_command(place, &command, args);
+        if self.context.edition == Edition::FivemEnhanced {
+            self.enhanced(place, &command, name, args);
+        }
         match (command.as_str(), first) {
             ("start" | "ensure" | "restart", Some(resource)) => self.start(place, resource),
             ("endpoint_add_tcp", _) => self.endpoint(place, EndpointProtocol::Tcp, args),
@@ -371,6 +378,37 @@ impl Scanner<'_> {
             self.convar(place, convar, value);
             self.collect(place, &command, convar, value);
         }
+    }
+
+    /// What cfx-server reads otherwise in a command: a convar or a command it changed, or a pool it
+    /// does not grow.
+    fn enhanced(&mut self, place: &Place, command: &str, name: &str, args: &[String]) {
+        if command == "increase_pool_size"
+            && let Some(pool) = args.first().filter(|pool| enhanced::fixed_pool(pool))
+        {
+            let params = FindingParams {
+                name: Some(pool.clone()),
+                ..FindingParams::default()
+            };
+            self.report_at(FindingKind::PoolFixedOnEnhanced, place, params);
+        }
+        let target = match command {
+            "set" | "sets" | "setr" | "seta" => args.first().map(String::as_str),
+            _ => Some(name),
+        };
+        let Some(changed) = target.and_then(enhanced::changed) else {
+            return;
+        };
+        let kind = match changed.change {
+            enhanced::EnhancedChange::NoEffect => FindingKind::NoEffectOnEnhanced,
+            enhanced::EnhancedChange::Removed => FindingKind::RemovedOnEnhanced,
+        };
+        let params = FindingParams {
+            name: Some(changed.name),
+            instead: changed.instead,
+            ..FindingParams::default()
+        };
+        self.report_at(kind, place, params);
     }
 
     fn convar(&mut self, place: &Place, convar: &str, value: &str) {
@@ -400,6 +438,7 @@ impl Scanner<'_> {
             self.database = Some(ConnectionString(value.to_owned()));
         } else if named("sv_enforceGameBuild") {
             self.game_build = value.trim().parse().ok();
+            self.game_build_at = Some((quote(value, MAX_WORD_CHARS), place.clone()));
         } else if named("txAdminServerMode") {
             self.report_at(FindingKind::SetsServerMode, place, FindingParams::default());
         } else if named("monitorMode") {
@@ -540,6 +579,12 @@ impl Scanner<'_> {
         {
             self.report_at(FindingKind::EndpointDuplicate, place, params);
             return;
+        }
+        // Cfx.re: `endpoint_add_tcp` and `endpoint_add_udp` now take a single endpoint each.
+        if self.context.edition == Edition::FivemEnhanced
+            && self.endpoints.iter().any(|written| written.protocol == protocol)
+        {
+            self.report_at(FindingKind::EndpointsOnEnhanced, place, params.clone());
         }
         if TXADMIN_PORTS.contains(&port) {
             self.report_at(FindingKind::EndpointReserved, place, params.clone());
@@ -699,6 +744,7 @@ impl Scanner<'_> {
         let licence = self.licence(cfg_file);
         let max_clients = self.max_clients();
         let game = self.game(cfg_file);
+        self.enhanced_game_build();
         self.missing_more(cfg_file);
         let facts = CfgFacts {
             game,
@@ -859,6 +905,23 @@ impl Scanner<'_> {
             self.report_at(FindingKind::GameMismatch, &place, params);
         }
         Some(game)
+    }
+
+    /// Cfx.re: cfx-server runs the latest game build, or the base game with `sv_enforceGameBuild 1`.
+    fn enhanced_game_build(&mut self) {
+        if self.context.edition != Edition::FivemEnhanced {
+            return;
+        }
+        let Some((value, place)) = self.game_build_at.take() else {
+            return;
+        };
+        if self.game_build != Some(1) {
+            let params = FindingParams {
+                value: Some(value),
+                ..FindingParams::default()
+            };
+            self.report_at(FindingKind::GameBuildOnEnhanced, &place, params);
+        }
     }
 
     /// The missing resources past the 20 named, counted.
@@ -1149,6 +1212,14 @@ mod tests {
                 "server.cfg:4",
             ),
             FindingKind::GameMismatch => (quiet("set gamename rdr3\n"), "server.cfg:4"),
+            FindingKind::NoEffectOnEnhanced
+            | FindingKind::RemovedOnEnhanced
+            | FindingKind::PoolFixedOnEnhanced
+            | FindingKind::EndpointsOnEnhanced
+            | FindingKind::GameBuildOnEnhanced => {
+                context.edition = Edition::FivemEnhanced;
+                (quiet(enhanced_line(kind)), "server.cfg:4")
+            }
         };
         Case {
             folder,
@@ -1156,6 +1227,17 @@ mod tests {
             context,
             at,
             _held: held,
+        }
+    }
+
+    /// A line that makes one of cfx-server's own kinds of finding.
+    fn enhanced_line(kind: FindingKind) -> &'static str {
+        match kind {
+            FindingKind::NoEffectOnEnhanced => "set sv_enhancedHostSupport true\n",
+            FindingKind::RemovedOnEnhanced => "sv_requestParanoia 2\n",
+            FindingKind::PoolFixedOnEnhanced => "increase_pool_size \"CMoveObject\" 100\n",
+            FindingKind::EndpointsOnEnhanced => "endpoint_add_tcp \"0.0.0.0:30141\"\n",
+            _ => "set sv_enforceGameBuild 3258\n",
         }
     }
 
@@ -1214,6 +1296,72 @@ mod tests {
         );
         // `exec @…` is never read: it may set the game.
         assert_eq!(mismatches(Edition::Redm, "exec @cfg/game.cfg\n"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_legacy_cfg_run_by_cfx_server_is_told_what_it_reads_otherwise() {
+        // Lines of the cfg a FiveM Legacy server ran on cfx-server on 2026-12-04, whose log
+        // answered each of them.
+        let cfg = format!(
+            "{QUIET}endpoint_add_tcp \"0.0.0.0:30120\"\n\
+             set sv_protectServerEntities true\n\
+             sv_requestParanoia 2\n\
+             set sv_endpointprivacy true\n\
+             increase_pool_size \"TxdStore\" 50000\n\
+             increase_pool_size \"Object\" 4000\n\
+             set moo 31337\n\
+             set sv_enforceGameBuild 1\n"
+        );
+        let found = |edition: Edition| {
+            let folder = Folder::new();
+            let scan = folder.scan_with(&cfg, &Context { edition, ..context() });
+            scan.findings
+                .iter()
+                .filter(|finding| finding.kind != FindingKind::EndpointUnpaired)
+                .map(|finding| {
+                    (
+                        finding.kind,
+                        finding.line,
+                        finding.params.name.clone(),
+                        finding.params.instead.clone(),
+                    )
+                })
+                .collect::<Vec<_>>()
+        };
+        let name = |name: &str| Some(name.to_owned());
+
+        assert_eq!(found(Edition::FivemLegacy), []);
+        assert_eq!(
+            found(Edition::FivemEnhanced),
+            [
+                (FindingKind::EndpointsOnEnhanced, Some(4), None, None),
+                (
+                    FindingKind::NoEffectOnEnhanced,
+                    Some(5),
+                    name("sv_protectServerEntities"),
+                    name("sv_entityLockdown")
+                ),
+                (
+                    FindingKind::RemovedOnEnhanced,
+                    Some(6),
+                    name("sv_requestParanoia"),
+                    None
+                ),
+                (
+                    FindingKind::RemovedOnEnhanced,
+                    Some(7),
+                    name("sv_endpointprivacy"),
+                    None
+                ),
+                (FindingKind::PoolFixedOnEnhanced, Some(9), name("Object"), None),
+                (
+                    FindingKind::RemovedOnEnhanced,
+                    Some(10),
+                    name("moo"),
+                    name("sv_devMode")
+                ),
+            ]
+        );
     }
 
     #[test]

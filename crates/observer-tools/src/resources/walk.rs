@@ -1,7 +1,7 @@
 //! The folder reads of the index, each bounded: FXServer's walk of the resource folders, a
-//! resource's `stream/` listing in the order the system gives it, the files a data file's folder
-//! holds, and the `.ytyp` stems a manifest of the streaming system names. Every loop checks the
-//! cancel flag between entries.
+//! resource's `stream/` (or `stream_enhanced/`) listing in the order the system gives it, the files
+//! a data file's folder holds, and the `.ytyp` stems a manifest of the streaming system names. Every
+//! loop checks the cancel flag between entries.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::fs::{self, DirEntry, File};
@@ -9,6 +9,7 @@ use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
+use observer_domain::edition::Edition;
 use observer_gamefiles::rsc7::{self, FileKind};
 
 use super::{Error, StreamFile};
@@ -19,6 +20,8 @@ pub(super) const MAX_DATA_FOLDER_ENTRIES: usize = 50_000;
 pub(super) const MAX_STREAM_ENTRIES: usize = 500_000;
 /// The largest manifest of the streaming system read: real ones hold kilobytes.
 const MAX_REFERENCE_BYTES: u64 = 16 * 1024 * 1024;
+const STREAM: &str = "stream";
+const ENHANCED_STREAM: &str = "stream_enhanced";
 
 /// A resource folder FXServer's walk finds.
 #[derive(Debug, Clone)]
@@ -125,23 +128,34 @@ pub(super) fn root(dir: &Path, name: &str) -> Root {
     root
 }
 
-/// Every file of `<resource>/stream/` in the order `ResourceStreamComponent`'s
+/// The folder a resource streams from: on FiveM Enhanced, `stream_enhanced/` in place of
+/// `stream/` when the resource has one, as Cfx.re's "What's Changed" says.
+pub(super) fn stream_folder(dir: &Path, edition: Edition) -> &'static str {
+    if edition == Edition::FivemEnhanced && dir.join(ENHANCED_STREAM).is_dir() {
+        ENHANCED_STREAM
+    } else {
+        STREAM
+    }
+}
+
+/// Every file of `<resource>/<folder>/` in the order `ResourceStreamComponent`'s
 /// `IterateRecursively` gives them: a folder's files in the system's listing order, then its
 /// subfolders, depth first, folders whose name starts with `.` skipped. Nothing is sorted: on
 /// Windows this is the order FXServer reads, and the first file of a name is the one it sends.
 pub(super) fn stream(
     dir: &Path,
     relative: &str,
+    folder: &str,
     linked: bool,
     cancel: &AtomicBool,
 ) -> Result<Listing, Error> {
     let mut listing = Listing::default();
-    let stream = dir.join("stream");
+    let stream = dir.join(folder);
     if stream.is_dir() {
         let link = fs::symlink_metadata(&stream).is_ok_and(|metadata| metadata.file_type().is_symlink());
         list(
             &stream,
-            &format!("{relative}/stream"),
+            &format!("{relative}/{folder}"),
             linked || link,
             &mut listing,
             cancel,

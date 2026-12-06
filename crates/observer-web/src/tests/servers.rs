@@ -5,7 +5,7 @@ use std::fs;
 
 use axum::http::{Method, StatusCode, header};
 use jiff::SignedDuration;
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::server::{LaunchReadiness, ServerState};
 use observer_store::{artifacts, launch};
@@ -45,7 +45,7 @@ impl Server {
                     selected: Some(37872),
                     ..artifacts::ArtifactState::default()
                 };
-                artifacts::save_state(tx, "default", &state, now)
+                artifacts::save_state(tx, "default", ServerProgram::FxServer, &state, now)
             })
             .await
             .unwrap();

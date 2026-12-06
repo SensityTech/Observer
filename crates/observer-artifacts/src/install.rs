@@ -6,6 +6,7 @@ use std::sync::atomic::AtomicU64;
 use std::time::Duration;
 
 use jiff::Timestamp;
+use observer_domain::edition::ServerProgram;
 use observer_platform::HeldFolder;
 use reqwest::Url;
 use tokio_util::sync::CancellationToken;
@@ -15,6 +16,7 @@ use crate::error::{Error, io};
 use crate::extract::{self, Track};
 use crate::http::{ARCHIVE_LIMIT, Head, Http, MIB, too_large};
 use crate::layout::{self, MANIFEST_FORMAT, Manifest, Origin};
+
 use crate::{Branch, CommitSha, Platform, disk};
 
 pub(crate) const STAGING: &str = ".staging";
@@ -27,16 +29,36 @@ const LINUX_SPACE: u64 = 450 * MIB;
 /// An xz archive does not say how much it unpacks to; FXServer's expand a little over four times.
 const XZ_EXPANSION: u64 = 5;
 const XZ_MAGIC: [u8; 6] = [0xFD, b'7', b'z', b'X', b'Z', 0x00];
-/// Who signs FXServer.exe. Linux builds carry no signature at all.
+/// Who signs FXServer.exe, and cfx-server.exe too, as one measured on 2026-12-06 was. Linux builds
+/// carry no signature at all.
 #[cfg(windows)]
 const SIGNER: &str = "Rockstar Games, Inc.";
+
+/// The build a job makes: its number, of which program, for which platform.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) struct Target {
+    pub build: u32,
+    pub program: ServerProgram,
+    pub platform: Platform,
+}
+
+/// Refuses a program whose builds were never measured on this platform: Observer installs nothing
+/// it could not check. Before any download.
+pub(crate) fn measured(program: ServerProgram, platform: Platform) -> Result<(), Error> {
+    match (program, platform) {
+        (ServerProgram::CfxServer, Platform::Linux) => Err(Error::Unmeasured { program, platform }),
+        _ => Ok(()),
+    }
+}
 
 /// A build to install, as the catalog describes it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct InstallRequest {
     pub build: u32,
-    pub commit: CommitSha,
-    pub branch: Branch,
+    pub program: ServerProgram,
+    /// None for a file of Cfx.re's CDN.
+    pub commit: Option<CommitSha>,
+    pub branch: Option<Branch>,
     pub platform: Platform,
     pub url: Url,
     /// The SHA-256, in hexadecimal, of the archive the first time this build was installed.
@@ -80,18 +102,23 @@ pub struct Installed {
     pub manifest: Manifest,
 }
 
-/// Installs builds under one artifacts folder. A build is downloaded and extracted under
-/// `.staging/`, verified there, and only then renamed to `<build>/`, so an interrupted install
-/// never leaves a build that looks complete.
+/// Installs the builds of one program under one artifacts folder. A build is downloaded and
+/// extracted under `.staging/`, verified there, and only then renamed to `<build>/`, so an
+/// interrupted install never leaves a build that looks complete.
 #[derive(Debug)]
 pub struct Installer {
     pub(crate) http: Http,
     pub(crate) root: PathBuf,
+    pub(crate) program: ServerProgram,
 }
 
 impl Installer {
-    pub fn new(http: Http, root: PathBuf) -> Self {
-        Self { http, root }
+    pub fn new(http: Http, root: PathBuf, program: ServerProgram) -> Self {
+        Self { http, root, program }
+    }
+
+    pub fn program(&self) -> ServerProgram {
+        self.program
     }
 
     pub fn root(&self) -> &Path {
@@ -119,6 +146,10 @@ impl Installer {
         if request.platform != Platform::host() {
             return Err(Error::WrongPlatform(request.platform));
         }
+        if request.program != self.program {
+            return Err(Error::WrongProgram(request.program));
+        }
+        measured(self.program, request.platform)?;
         let target = self.root.join(request.build.to_string());
         if tokio::fs::symlink_metadata(&target).await.is_ok() {
             return Err(Error::AlreadyInstalled(request.build));
@@ -230,7 +261,12 @@ impl Installer {
                 archive_bytes: downloaded.bytes,
                 archive_sha256: hex(&downloaded.sha256),
             };
-            validate(&tree, request.build, platform, request.installed_by, origin)
+            let target = Target {
+                build: request.build,
+                program: request.program,
+                platform,
+            };
+            validate(&tree, target, request.installed_by, origin)
         })
         .await
     }
@@ -350,24 +386,31 @@ fn prepare(platform: Platform, root: &Path, archive: &Path, archive_bytes: u64) 
 /// FXServer.exe is reported as missing rather than unsigned.
 pub(crate) fn validate(
     tree: &Path,
-    build: u32,
-    platform: Platform,
+    target: Target,
     installed_by: Option<String>,
     origin: Origin,
 ) -> Result<Manifest, Error> {
-    layout::validate(tree, platform)?;
+    let Target {
+        build,
+        program,
+        platform,
+    } = target;
+    layout::validate(tree, platform, program)?;
     // Only Windows builds are signed, and only Windows can check them; the platforms always match.
     #[cfg(windows)]
     {
-        let server = tree.join("FXServer.exe");
+        let executable = program.windows_executable();
+        let server = tree.join(executable);
         // Opened first, so that a file a scanner holds is reported as such, not as a bad signature.
         fs::File::open(&server).map_err(io(&server))?;
-        observer_platform::verify_signature(&server, SIGNER).map_err(Error::Signature)?;
+        observer_platform::verify_signature(&server, SIGNER)
+            .map_err(|reason| Error::Signature { executable, reason })?;
     }
-    let (files, bytes) = layout::measure(tree, platform)?;
+    let (files, bytes) = layout::measure(tree, platform, program)?;
     let manifest = Manifest {
         format: MANIFEST_FORMAT,
         build,
+        program,
         platform,
         installed_at: Timestamp::now(),
         installed_by,
@@ -507,7 +550,11 @@ pub(crate) mod tests {
         async fn serving(handler: impl Fn(&Request, usize) -> Reply + Send + Sync + 'static) -> Self {
             let server = TestServer::start(handler).await;
             let dir = tempfile::tempdir().unwrap();
-            let installer = Installer::new(Http::local(server.port), dir.path().join("artifacts"));
+            let installer = Installer::new(
+                Http::local(server.port),
+                dir.path().join("artifacts"),
+                ServerProgram::FxServer,
+            );
             Self {
                 _dir: dir,
                 installer,
@@ -518,8 +565,9 @@ pub(crate) mod tests {
         fn request(&self, path: &str) -> InstallRequest {
             InstallRequest {
                 build: 37872,
-                commit: COMMIT.parse().unwrap(),
-                branch: Branch::master(),
+                program: ServerProgram::FxServer,
+                commit: Some(COMMIT.parse().unwrap()),
+                branch: Some(Branch::master()),
                 platform: Platform::host(),
                 url: self.server.url(path),
                 fingerprint: None,
@@ -644,6 +692,7 @@ pub(crate) mod tests {
         let manifest = Manifest {
             format: MANIFEST_FORMAT,
             build: 37872,
+            program: ServerProgram::FxServer,
             platform: Platform::host(),
             installed_at: Timestamp::now(),
             installed_by: None,
