@@ -30,8 +30,15 @@ pub struct Manifest {
     /// `file` entries (`files {…}` included), patterns FXServer resolves against the folder.
     pub files: Vec<Entry>,
     pub client_scripts: Vec<Entry>,
+    pub server_scripts: Vec<Entry>,
     pub shared_scripts: Vec<Entry>,
     pub maps: Vec<Entry>,
+    /// The first `ui_page`, the page of the resource's NUI.
+    pub ui_page: Option<Entry>,
+    /// The first `nui_callback_strict_mode`, as written.
+    pub nui_callback_strict_mode: Option<Entry>,
+    /// `webpack_config` entries, which the `webpack` builder builds.
+    pub webpack_configs: Vec<Entry>,
     /// The `data_file` pairs the client loads, in manifest order. Empty when the client refuses
     /// them all (see [`NoteKind::DataFileCountMismatch`] and [`NoteKind::ObsoleteDataFiles`]).
     pub data_files: Vec<DataFile>,
@@ -280,9 +287,10 @@ const BUILTINS: [&str; 30] = [
 ];
 
 /// Plural keys whose table form gives a key the tool keeps.
-const PLURALS: [&str; 8] = [
+const PLURALS: [&str; 9] = [
     "files",
     "client_scripts",
+    "server_scripts",
     "shared_scripts",
     "maps",
     "data_files",
@@ -1297,8 +1305,16 @@ impl Reader {
         match key {
             "file" => manifest.files.push(entry),
             "client_script" => manifest.client_scripts.push(entry),
+            "server_script" => manifest.server_scripts.push(entry),
             "shared_script" => manifest.shared_scripts.push(entry),
             "map" => manifest.maps.push(entry),
+            "ui_page" => {
+                manifest.ui_page.get_or_insert(entry);
+            }
+            "nui_callback_strict_mode" => {
+                manifest.nui_callback_strict_mode.get_or_insert(entry);
+            }
+            "webpack_config" => manifest.webpack_configs.push(entry),
             "data_file" => self.data.kinds.push(entry),
             "data_file_extra" => {
                 let extra = match json_string(&entry.value) {
@@ -1783,6 +1799,37 @@ mod tests {
         let manifest = read("data_file 'A' 'a'\ndata_file 'B' 'data/ai/vehicleweapons_caracara.meta'\n");
         assert_eq!(manifest.data_files, Vec::new());
         assert_eq!(kinds(&manifest), [NoteKind::ObsoleteDataFiles]);
+    }
+
+    #[test]
+    fn server_scripts_the_ui_page_strict_mode_and_webpack_configs_are_kept() {
+        let manifest = read(
+            "server_scripts {
+  'a.lua',
+  'b.js'
+}
+ui_page 'html/index.html'
+ui_page 'other.html'
+             nui_callback_strict_mode 'false'
+webpack_config 'webpack.config.js'
+",
+        );
+        let values = |entries: &[Entry]| {
+            entries
+                .iter()
+                .map(|entry| entry.value.clone())
+                .collect::<Vec<_>>()
+        };
+        assert_eq!(values(&manifest.server_scripts), ["a.lua", "b.js"]);
+        assert_eq!(
+            manifest.ui_page.map(|entry| (entry.value, entry.line)),
+            Some(("html/index.html".to_owned(), 5))
+        );
+        assert_eq!(
+            manifest.nui_callback_strict_mode.map(|entry| entry.value),
+            Some("false".to_owned())
+        );
+        assert_eq!(values(&manifest.webpack_configs), ["webpack.config.js"]);
     }
 
     #[test]

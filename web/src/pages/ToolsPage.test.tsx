@@ -110,6 +110,9 @@ const shown = (page: ReactNode, answers: Answers = {}) => {
             if (route === 'GET /servers/default/start/warnings') {
                 return Response.json(WARNINGS);
             }
+            if (route === 'GET /tools/enhanced-readiness') {
+                return Response.json(null);
+            }
             if (route === 'GET /servers/default/cfg') {
                 return Response.json({
                     file: 'server.cfg',
@@ -178,9 +181,10 @@ describe('ToolsPage', () => {
         await findByText(words.archetypes.found(63, 4));
         await findByText(words.cfg.unheld(2));
 
-        fireEvent.click(getByRole('button', { name: words.filters.never(2) }));
+        fireEvent.click(getByRole('button', { name: words.filters.never(3) }));
         expect([...document.querySelectorAll('article h2')].map((each) => each.textContent)).toEqual([
             words.heavy.title,
+            en.tools.readiness.title,
             words.missing.title,
         ]);
         fireEvent.click(getByRole('button', { name: words.filters.attention(2) }));
@@ -189,6 +193,31 @@ describe('ToolsPage', () => {
             en.tools.archetypes.title,
             words.cfg.title,
         ]);
+    });
+
+    it('should read the server for Enhanced from its card, and say what it found', async () => {
+        const { findByText, getByRole, calls } = shown(<ToolsPage />, {
+            'POST /tools/enhanced-readiness/read': () => ({
+                edition: 'fivemLegacy',
+                generatedAt: '2026-12-06T14:02:00Z',
+                elapsedMs: 1109,
+                resources: [],
+                filesRead: 0,
+                counts: { blocking: 540, convert: 363, check: 207, resources: 385 },
+                findings: [],
+                total: 1110,
+                notes: [],
+                notesTotal: 0,
+            }),
+        });
+        const readiness = card(en.tools.readiness.title);
+        await findByText(words.readiness.notRead);
+        fireEvent.click(within(readiness).getByRole('button', { name: words.readiness.readNow }));
+        await findByText(words.readiness.found(540, 363, 207));
+        expect(calls.map((call) => call.route)).toContain('POST /tools/enhanced-readiness/read');
+        expect(getByRole('link', { name: words.readiness.open }).getAttribute('href')).toBe(
+            '/tools/enhanced-readiness',
+        );
     });
 
     it('should show the fix that waits for the next start, and drop it', async () => {
