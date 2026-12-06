@@ -416,7 +416,11 @@ mod tests {
         let detail = detail(3, at, "ada".to_owned(), 200, profile);
 
         let summary = &detail.summary;
-        assert_eq!((summary.id, summary.asked, summary.ticks), (3, 200, 5), "stopped before all");
+        assert_eq!(
+            (summary.id, summary.asked, summary.ticks),
+            (3, 200, 5),
+            "stopped before all"
+        );
         assert_eq!(summary.span_us, 400_000);
         assert_eq!((summary.median_tick_us, summary.longest_tick_us), (3000, 242_000));
         assert_eq!(summary.slow_ticks, 2, "past 150 ms");
