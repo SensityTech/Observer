@@ -1,8 +1,10 @@
 //! FXServer's runs as the supervisor's events tell them, written to the metrics database for the
-//! charts' markers.
+//! charts' markers, with how long each resource took as the run started.
 
-use observer_fxserver::supervisor::{Cause, Event, EventKind, State};
+use observer_fxserver::start::Times;
+use observer_fxserver::supervisor::{Cause, Event, EventKind, State, Supervisor};
 use observer_store::metrics::runs::{self, EndCause, RunKey, StartCause};
+use observer_store::metrics::starts;
 use observer_store::{MetricsDatabase, StoreError, Transaction};
 use tracing::warn;
 
@@ -79,6 +81,8 @@ pub(super) struct Runs {
     /// The start taken on last, with its generation, until its spawn.
     starting: Option<(u32, Change)>,
     failing: bool,
+    /// Where the times of a start are read once it is ready.
+    supervisor: Option<Supervisor>,
 }
 
 impl Runs {
@@ -89,7 +93,23 @@ impl Runs {
             built: None,
             starting: None,
             failing: false,
+            supervisor: None,
         }
+    }
+
+    /// Writes, as each run becomes ready, how long its start took for each resource.
+    pub(super) fn with_times(mut self, supervisor: Supervisor) -> Self {
+        self.supervisor = Some(supervisor);
+        self
+    }
+
+    /// The times of `generation`'s start, if it is still the latest.
+    fn times(&self, generation: u32) -> Option<Times> {
+        let supervisor = self.supervisor.as_ref()?;
+        if supervisor.status().borrow().generation != generation {
+            return None;
+        }
+        supervisor.start_times()
     }
 
     /// Records the build of `generation` once the supervisor knows it.
@@ -119,13 +139,26 @@ impl Runs {
             observer_started: self.observer_started,
             generation,
         };
+        let times = match change {
+            Change::Ready { at_ms } => self.times(generation).map(|times| (at_ms, times)),
+            _ => None,
+        };
         let written = self
             .db
             .write(move |tx| -> Result<(), StoreError> {
                 if let Some(started) = started {
                     record(tx, run, started)?;
                 }
-                record(tx, run, change)
+                record(tx, run, change)?;
+                if let Some((at_ms, times)) = times {
+                    let started: Vec<(String, u64)> = times
+                        .started
+                        .into_iter()
+                        .map(|slow| (slow.name, slow.ms))
+                        .collect();
+                    starts::record(tx, run, at_ms, &started, &times.failed, times.cut)?;
+                }
+                Ok(())
             })
             .await;
         match written {

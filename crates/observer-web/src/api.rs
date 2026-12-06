@@ -277,6 +277,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/metrics/frames",             dashboard,    metrics::frames),
         route(M::GET,    "/metrics/hours",              dashboard,    metrics::hours),
         route(M::GET,    "/metrics/runs",               dashboard,    metrics::runs),
+        route(M::GET,    "/metrics/starts",             dashboard,    metrics::starts),
+        route(M::GET,    "/metrics/starts/{id}",        dashboard,    metrics::start),
         route(M::GET,    "/about",                      Session,      about::about),
         route(M::GET,    "/about/licences",             Session,      about::licences),
         route(M::GET,    "/docs/integration",           Session,      docs::integration),

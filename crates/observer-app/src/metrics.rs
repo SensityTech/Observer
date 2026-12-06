@@ -4,6 +4,7 @@
 mod insights;
 pub(crate) mod runs;
 mod sampler;
+mod starts;
 mod upkeep;
 
 use std::path::PathBuf;
@@ -12,12 +13,16 @@ use std::sync::Arc;
 use jiff::tz::TimeZone;
 use observer_domain::drops::DropsRange;
 use observer_domain::error::{ApiError, ErrorCode};
-use observer_domain::metrics::{LiveSample, MetricsSeries, Range, RunGrowth, Series, ThreadShares};
+use observer_domain::metrics::{
+    LiveSample, MetricsSeries, Range, RunGrowth, Series, StartComparison, StartList, ThreadShares,
+};
 use observer_domain::settings::StatisticsKept;
 use observer_domain::statistics::{FrameDistribution, PlayerHours, RunMemory, Timeline, TimelineEvent};
 use observer_store::MetricsDatabase;
 use observer_store::metrics::series::Window;
-use observer_store::metrics::{growth, rollups, runs as stored_runs, series, threads};
+use observer_store::metrics::{
+    growth, rollups, runs as stored_runs, series, starts as stored_starts, threads,
+};
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
@@ -179,6 +184,47 @@ impl Metrics {
             .db
             .read(move |conn| insights::runs(conn, range, now))
             .await?)
+    }
+
+    /// The starts whose times are kept, newest first.
+    pub async fn starts(&self) -> Result<StartList, Error> {
+        let starts = self.inner.db.read(stored_starts::list).await?;
+        Ok(StartList {
+            starts: starts.into_iter().map(starts::summary).collect(),
+        })
+    }
+
+    /// Start `id`'s resources set beside those of `against`, or of the start before it.
+    pub async fn start_times(&self, id: i64, against: Option<i64>) -> Result<StartComparison, Error> {
+        let found = self
+            .inner
+            .db
+            .read(move |conn| -> Result<_, Error> {
+                let Some(start) = stored_starts::find(conn, id)? else {
+                    return Ok(None);
+                };
+                let times = stored_starts::times(conn, id)?;
+                let other = match against {
+                    Some(other) => Some(other),
+                    None => stored_starts::previous(conn, id)?,
+                };
+                let other = match other {
+                    Some(other) => match stored_starts::find(conn, other)? {
+                        Some(found) => Some((found, stored_starts::times(conn, other)?)),
+                        None if against.is_some() => return Ok(None),
+                        None => None,
+                    },
+                    None => None,
+                };
+                Ok(Some((start, times, other)))
+            })
+            .await?;
+        let (start, times, other) = found.ok_or(ErrorCode::NotFound)?;
+        Ok(starts::compare(
+            starts::summary(start),
+            times,
+            other.map(|(found, times)| (starts::summary(found), times)),
+        ))
     }
 
     /// The runs' starts, restarts, stops and crashes from `from_ms` to before `to_ms`.
