@@ -287,15 +287,19 @@ impl Logs {
         Ok(())
     }
 
-    /// Points each line's player at their profile, when the players run.
+    /// Points each line's player at their profile, when the players run, and names a player the
+    /// line knows by their licence alone, as an audit entry does.
     async fn link_profiles(&self, batch: &mut LogBatch) {
         if !self.inner.features.runs(Feature::Players) {
             return;
         }
-        let mut licenses: Vec<String> = batch
+        let mut licenses: Vec<(String, bool)> = batch
             .lines
             .iter()
-            .filter_map(|line| line.player.as_ref()?.license.clone())
+            .filter_map(|line| {
+                let player = line.player.as_ref()?;
+                Some((player.license.clone()?, player.name.is_none()))
+            })
             .collect();
         licenses.sort();
         licenses.dedup();
@@ -305,7 +309,25 @@ impl Logs {
         let found = match self
             .inner
             .db
-            .read(move |conn| players_store::by_license(conn, &licenses))
+            .read(
+                move |conn| -> Result<HashMap<String, (i64, Option<String>)>, StoreError> {
+                    let all: Vec<String> = licenses.iter().map(|(license, _)| license.clone()).collect();
+                    let ids = players_store::by_license(conn, &all)?;
+                    let mut found = HashMap::with_capacity(ids.len());
+                    for (license, (id, _)) in ids {
+                        let unnamed = licenses
+                            .iter()
+                            .any(|(each, unnamed)| *each == license && *unnamed);
+                        let name = if unnamed {
+                            players_store::profile(conn, id, "")?.map(|profile| profile.summary.name)
+                        } else {
+                            None
+                        };
+                        found.insert(license, (id, name));
+                    }
+                    Ok(found)
+                },
+            )
             .await
         {
             Ok(found) => found,
@@ -316,9 +338,12 @@ impl Logs {
         };
         for line in &mut batch.lines {
             if let Some(player) = line.player.as_mut()
-                && let Some(license) = &player.license
+                && let Some((id, name)) = player.license.as_ref().and_then(|license| found.get(license))
             {
-                player.profile = found.get(license).map(|&(id, _)| id);
+                player.profile = Some(*id);
+                if player.name.is_none() {
+                    player.name.clone_from(name);
+                }
             }
         }
     }

@@ -158,7 +158,8 @@ fn left(net_id: u32) -> PlayerReportKind {
         net_id,
         timer_ms: None,
         reason: "Exiting".to_owned(),
-        resource: None,
+        // The bridge, which drops the players the staff kicks, under the name drawn for the start.
+        resource: Some(observer_fxserver::bridge::draw_name().unwrap()),
         category: None,
         ped: None,
     })
@@ -253,6 +254,7 @@ fn a_player_who_leaves_is_named_as_they_joined_within_their_run() {
     assert_eq!(join.event, Some(LogEvent::Joined));
     assert_eq!(leave.event, Some(LogEvent::Left));
     assert_eq!(value(&leave, "reason"), Some("Exiting"));
+    assert_eq!(value(&leave, "resource"), None);
     let player = leave.player.unwrap();
     assert_eq!(player.name.as_deref(), Some("Ada"));
     assert_eq!(player.license.as_deref(), Some(LICENSE));
@@ -266,7 +268,10 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
         AuditAction::PlayerBanned,
         ActorKind::User,
         Some("ABCD-1234"),
-        json!({ "license": LICENSE, "reason": "cheating", "minutes": 60 }),
+        json!({
+            "license": LICENSE, "reason": "cheating", "minutes": 60, "player": 3, "identifiers": 5,
+            "tokens": 13, "dropped": false,
+        }),
     ))
     .unwrap();
     assert_eq!(ban.channel, "observer.bans");
@@ -274,7 +279,9 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
     assert_eq!(ban.player.as_ref().unwrap().license.as_deref(), Some(LICENSE));
     assert_eq!(value(&ban, "target"), Some("ABCD-1234"));
     assert_eq!(value(&ban, "minutes"), Some("60"));
-    assert_eq!(value(&ban, "license"), None);
+    for counted in ["license", "player", "identifiers", "tokens", "dropped"] {
+        assert_eq!(value(&ban, counted), None, "{counted}");
+    }
 
     let kick = observed::audit(&entry(
         AuditAction::PlayerKicked,
@@ -288,8 +295,18 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
     assert_eq!((player.name.as_deref(), player.server_id), (Some("Ada"), Some(7)));
     assert_eq!(value(&kick, "target"), None);
 
-    let command = |kind| observed::audit(&entry(AuditAction::ConsoleCommandSent, kind, None, json!({})));
-    assert_eq!(command(ActorKind::User).unwrap().channel, "observer.console");
+    let command = |kind| {
+        observed::audit(&entry(
+            AuditAction::ConsoleCommandSent,
+            kind,
+            Some("default"),
+            json!({ "command": "say hello" }),
+        ))
+    };
+    let typed = command(ActorKind::User).unwrap();
+    assert_eq!(typed.channel, "observer.console");
+    assert_eq!(value(&typed, "target"), None);
+    assert_eq!(value(&typed, "command"), Some("say hello"));
     let settings = |kind| observed::audit(&entry(AuditAction::BansSettingsChanged, kind, None, json!({})));
     assert_eq!(settings(ActorKind::User).unwrap().channel, "observer.staff");
     assert!(settings(ActorKind::System).is_none());
@@ -302,6 +319,13 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
         ))
         .is_none()
     );
+    let again = entry(
+        AuditAction::Reauthenticated,
+        ActorKind::User,
+        Some("ada"),
+        json!({}),
+    );
+    assert!(observed::audit(&again).is_none());
 }
 
 #[test]
