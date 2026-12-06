@@ -943,9 +943,20 @@ server's run; only the hosts each resource called are stored, with the time of t
   account for it, several, or many resources at once, which points at the host rather than a script.
   Runs are placed to about a second, so a run that went on during a hitch is not proof it caused
   it. `svNetwork` and `svSync` run no Lua, and a thread that never waits cannot be timed.
+- **Profiler**: a capture of FXServer's own profiler, asked from the page for 20 to 600 ticks of
+  the server (about 50 ms each, 200 by default). Observer types `profiler record <ticks>`, waits for
+  FXServer to say the recording stopped, types `profiler view`, and reads the trace FXServer then
+  serves on `/profileData.json`; nothing is written into the server's folder. The capture shows
+  each tick's length, the time each resource ran by its ticks and by its events, each Lua thread,
+  and the ten longest ticks with the resources that ran longest in them. It needs no start of
+  FXServer, times resources in every language (threads in Lua only), and costs the server a few
+  bytes each time a resource is entered or a Lua thread runs while it records. The last five captures stay in memory until Observer stops. At each
+  start Observer sets its own `sv_profileDataToken`, so that the trace cannot be read by anyone
+  who reaches the game port; a token set in the cfg is replaced.
 
-The pages are read with **View diagnostics**; turning Debug on or off and saying a host is known
-are the owner's.
+The pages are read with **View diagnostics**, and a capture of the profiler is asked with **Send
+console commands**, as it types commands into the console. Turning Debug on or off and saying a
+host is known are the owner's.
 
 **Limits.**
 

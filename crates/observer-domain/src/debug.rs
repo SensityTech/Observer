@@ -484,3 +484,178 @@ pub struct DebugThreads {
     pub hitch_totals: Vec<HitchTotal>,
     pub truncated: bool,
 }
+
+/// What a capture of FXServer's profiler may ask for, and asks when nothing is said.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfilerTicks {
+    pub min: u32,
+    pub max: u32,
+    pub default: u32,
+}
+
+/// Where the capture under way stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ProfilerStep {
+    /// FXServer records, and stops by itself after the ticks asked.
+    Recording,
+    /// FXServer turns the recording into a trace, which Observer then reads.
+    Reading,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfilerRun {
+    pub step: ProfilerStep,
+    pub ticks: u32,
+    pub started_at: Timestamp,
+    pub by: String,
+}
+
+/// Why a capture gave nothing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ProfilerFailure {
+    /// FXServer stopped or started again during the capture.
+    ServerRestarted,
+    /// FXServer served no new trace in time.
+    NoTrace,
+    /// FXServer's HTTP endpoint could not be reached, or refused Observer's token.
+    Unreachable,
+    /// What FXServer served is not a trace of its profiler, or holds no tick.
+    Unreadable,
+    /// The trace was larger than Observer reads.
+    TooLarge,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfilerFailed {
+    pub at: Timestamp,
+    pub by: String,
+    pub failure: ProfilerFailure,
+}
+
+/// One capture, as listed.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileSummary {
+    pub id: u32,
+    pub at: Timestamp,
+    pub by: String,
+    /// The ticks recorded, which may be fewer than asked when the recording was stopped.
+    pub ticks: u32,
+    /// From the first tick's start to the last one's end.
+    pub span_us: u64,
+    pub median_tick_us: u64,
+    pub longest_tick_us: u64,
+    /// The ticks longer than FXServer's 150 ms hitch threshold.
+    pub slow_ticks: u32,
+    /// The resource that ran longest, by own time.
+    pub busiest: Option<String>,
+}
+
+/// `GET /api/debug/profiler`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DebugProfiler {
+    /// Whether FXServer runs now, with its bridge up: a capture needs both.
+    pub running: bool,
+    pub ticks: ProfilerTicks,
+    pub capture: Option<ProfilerRun>,
+    /// Why the last capture gave nothing, until another one starts.
+    pub failed: Option<ProfilerFailed>,
+    /// Newest first, kept in memory: the last five.
+    pub captures: Vec<ProfileSummary>,
+}
+
+/// `POST /api/debug/profiler`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct ProfileRequest {
+    pub ticks: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileResourceRow {
+    pub resource: String,
+    /// Without the other resources it ran, through an event it triggered.
+    pub own_us: u64,
+    pub ticks_us: u64,
+    pub events_us: u64,
+    /// The longest stay in it at once.
+    pub longest_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileEventRow {
+    pub resource: String,
+    pub event: String,
+    pub count: u64,
+    pub total_us: u64,
+    pub longest_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileThreadRow {
+    pub resource: String,
+    /// As FXServer names it: `<file>[<first>..<last>]`, or the name a script gave it.
+    pub thread: String,
+    pub runs: u64,
+    pub total_us: u64,
+    pub longest_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileTickResource {
+    pub resource: String,
+    pub own_us: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileSlowTick {
+    /// Counted from 0, in the order they ran.
+    pub index: u32,
+    /// From the start of the recording.
+    pub start_us: u64,
+    pub duration_us: u64,
+    /// The resources that ran longest in it: three at most.
+    pub resources: Vec<ProfileTickResource>,
+}
+
+/// `GET /api/debug/profiler/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ProfileDetail {
+    pub summary: ProfileSummary,
+    /// Each tick's length, in the order they ran.
+    pub ticks_us: Vec<u64>,
+    /// By own time, the first five hundred.
+    pub resources: Vec<ProfileResourceRow>,
+    pub events: Vec<ProfileEventRow>,
+    pub threads: Vec<ProfileThreadRow>,
+    /// The ten longest ticks.
+    pub slowest: Vec<ProfileSlowTick>,
+    /// Spans the trace opened and never closed, or the other way round.
+    pub unmatched: u64,
+}
