@@ -487,3 +487,76 @@ async fn an_enhanced_project_streams_its_gen9_models_and_its_textures_converted(
     ));
     assert_eq!(fs::read(model).unwrap(), build::stub_ydd_gen9().unwrap());
 }
+
+#[tokio::test]
+async fn a_garment_takes_new_textures_after_its_own_and_one_in_place_of_another() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let item = lab.clothing.view(&id).await.unwrap().project.items[0].id.clone();
+
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    for (path, bytes) in [
+        ("jbib_diff_000_d_uni.ytd", &b"texture d"[..]),
+        ("jbib_diff_000_c_uni.ytd", &b"texture c"[..]),
+    ] {
+        lab.clothing
+            .upload_file(&upload, path, bytes.to_vec())
+            .await
+            .unwrap();
+    }
+    let view = lab
+        .clothing
+        .attach_textures(&caller, &id, &item, &upload, None)
+        .await
+        .unwrap();
+    let letters: Vec<Option<String>> = view.project.items[0]
+        .textures
+        .iter()
+        .map(|texture| texture.source_letter.clone())
+        .collect();
+    assert_eq!(
+        letters,
+        [Some("a"), Some("b"), Some("c"), Some("d")].map(|l| l.map(str::to_owned))
+    );
+
+    let first = view.project.items[0].textures[0].clone();
+    let two = lab.clothing.new_upload(&caller).await.unwrap().id;
+    for path in ["one_diff_000_a_uni.ytd", "two_diff_000_b_uni.ytd"] {
+        lab.clothing
+            .upload_file(&two, path, path.as_bytes().to_vec())
+            .await
+            .unwrap();
+    }
+    let refused = lab
+        .clothing
+        .attach_textures(&caller, &id, &item, &two, Some(first.id.clone()))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingUploadRefused),
+        "one texture is replaced by one file"
+    );
+
+    let one = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&one, "new.ytd", b"new texture".to_vec())
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .attach_textures(&caller, &id, &item, &one, Some(first.id.clone()))
+        .await
+        .unwrap();
+    let replaced = &view.project.items[0].textures[0];
+    assert_eq!(replaced.id, first.id);
+    assert_ne!(replaced.asset, first.asset);
+    assert_eq!(view.project.items[0].textures.len(), 4);
+    let bytes = lab
+        .clothing
+        .asset_file(&id, replaced.asset.as_deref().unwrap())
+        .await
+        .unwrap();
+    assert_eq!(bytes, b"new texture");
+}

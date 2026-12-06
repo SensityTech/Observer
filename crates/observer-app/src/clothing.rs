@@ -1182,6 +1182,11 @@ impl Clothing {
             .await
     }
 
+    /// A file of the project, as stored.
+    pub async fn asset_file(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        self.asset_bytes(id, digest).await
+    }
+
     /// A model of the project as a binary glTF.
     pub async fn model_glb(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;

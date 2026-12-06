@@ -330,3 +330,45 @@ pub(crate) async fn attach_enhanced(
             .await?,
     ))
 }
+
+/// Gives a garment the texture dictionaries of an upload, or replaces one of its textures.
+pub(crate) async fn attach_textures(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(attach): JsonBody<observer_domain::clothing::TexturesAttach>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, item, upload) = path
+        .map(|Path(triple)| triple)
+        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
+    Ok(Json(
+        state
+            .clothing()?
+            .attach_textures(&caller, &id, &item, &upload, attach.replace)
+            .await?,
+    ))
+}
+
+/// A file of the project as it is stored, to save it.
+pub(crate) async fn asset_file(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (id, digest) = path_pair(path)?;
+    let bytes = state.clothing()?.asset_file(&id, &digest).await?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".to_owned(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{digest}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}

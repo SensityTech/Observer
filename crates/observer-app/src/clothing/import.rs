@@ -413,3 +413,103 @@ fn is_other_digest(upload: &Upload, digest: &str) -> bool {
         .iter()
         .any(|(path, held)| held == digest && is_other(path))
 }
+
+impl Clothing {
+    /// Gives a garment the texture dictionaries of an upload: added after its textures, in the
+    /// order of their letters, or, when `replace` names one of its textures, that one's file
+    /// replaced by the upload's only dictionary.
+    pub async fn attach_textures(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_id: &str,
+        upload_id: &str,
+        replace: Option<String>,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, project) = self.head(id).await?;
+        let Some(index) = project
+            .items
+            .iter()
+            .position(|item| item.id == item_id && !item.is_dummy())
+        else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        let replaced = match &replace {
+            Some(texture_id) => Some(
+                project.items[index]
+                    .textures
+                    .iter()
+                    .position(|texture| texture.id == *texture_id)
+                    .ok_or_else(|| super::refused(&observer_domain::clothing::EditRefusal::NotFound))?,
+            ),
+            None => None,
+        };
+        let upload_id = upload_id.to_owned();
+        let one = replaced.is_some();
+        let dictionaries = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let not_textures =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
+                let mut dictionaries: Vec<(Option<char>, String, String)> = Vec::new();
+                for (path, digest) in &upload.files {
+                    if !path.to_ascii_lowercase().ends_with(".ytd") {
+                        return Err(not_textures());
+                    }
+                    if matches!(
+                        store.facts(digest),
+                        Some(observer_domain::clothing::AssetFacts::Model { .. })
+                    ) {
+                        return Err(not_textures());
+                    }
+                    let letter = names::parse_texture(path).map(|texture| texture.letter);
+                    dictionaries.push((letter, path.clone(), digest.clone()));
+                }
+                if dictionaries.is_empty() || (one && dictionaries.len() != 1) {
+                    return Err(not_textures());
+                }
+                dictionaries.sort();
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok(dictionaries)
+            })
+            .await?;
+        let mut next_id = ids();
+        let mut after = project.clone();
+        let item = &mut after.items[index];
+        let kind = if let Some(at) = replaced {
+            let (letter, _, digest) = &dictionaries[0];
+            let texture = &mut item.textures[at];
+            texture.kind = TextureKind::File;
+            texture.asset = Some(digest.clone());
+            texture.source_letter = letter.map(|letter| letter.to_string());
+            "replaceTexture"
+        } else {
+            for (letter, _, digest) in &dictionaries {
+                item.textures.push(TextureRef {
+                    id: next_id(),
+                    kind: TextureKind::File,
+                    asset: Some(digest.clone()),
+                    source_letter: letter.map(|letter| letter.to_string()),
+                });
+            }
+            "addTextures"
+        };
+        edit::check(&project, &after).map_err(|refusal| super::refused(&refusal))?;
+        let resource = after.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: kind.to_owned(),
+            count: count(dictionaries.len()),
+        };
+        let record = self.commit(caller, after, cause, Vec::new(), record.head).await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, kind: item_id })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}

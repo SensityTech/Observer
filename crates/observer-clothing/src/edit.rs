@@ -494,11 +494,16 @@ pub fn apply(
         Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
         _ => properties(&mut after, edit)?,
     }
-    if after == *project {
+    check(project, &after)?;
+    Ok(after)
+}
+
+/// What every change must leave: a project that differs, within Vestium's limits.
+pub fn check(before: &Project, after: &Project) -> Result<(), EditRefusal> {
+    if after == before {
         return Err(EditRefusal::NoChange);
     }
-    check_limits(project, &after)?;
-    Ok(after)
+    check_limits(before, after)
 }
 
 fn placeholder() -> Item {

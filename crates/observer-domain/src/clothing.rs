@@ -1451,6 +1451,16 @@ pub struct ImportAnalysis {
     pub unresolved: Vec<Unresolved>,
 }
 
+/// The texture dictionaries of an upload given to a garment: added after its textures, or, with
+/// `replace`, put in place of that texture's file.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TexturesAttach {
+    #[serde(default)]
+    pub replace: Option<String>,
+}
+
 /// What the owner decided for a file the names did not resolve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
