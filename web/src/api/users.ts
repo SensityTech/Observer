@@ -1,8 +1,10 @@
 import { queryOptions } from '@tanstack/react-query';
 
-import { getJson } from './client';
+import { formatPermissions } from '../auth/permissions';
+import { getJson, send } from './client';
 import type { AccountSession } from './generated/AccountSession';
 import type { PermissionInfo } from './generated/PermissionInfo';
+import type { Role } from './generated/Role';
 import type { User } from './generated/User';
 
 export const usersQuery = queryOptions({
@@ -21,3 +23,20 @@ export const sessionsQuery = queryOptions({
     queryKey: ['sessions'],
     queryFn: ({ signal }) => getJson<AccountSession[]>('/account/sessions', signal),
 });
+
+export const rolesQuery = queryOptions({
+    queryKey: ['roles'],
+    queryFn: ({ signal }) => getJson<Role[]>('/roles', signal),
+});
+
+export const createRole = (name: string, permissions: bigint) =>
+    send<Role>('POST', '/roles', { name, permissions: formatPermissions(permissions) });
+
+export const updateRole = (role: Role, name: string, permissions: bigint) =>
+    send<Role>('PATCH', `/roles/${role.id}`, {
+        name,
+        permissions: formatPermissions(permissions),
+        version: role.version,
+    });
+
+export const deleteRole = (role: Role) => send('DELETE', `/roles/${role.id}`);

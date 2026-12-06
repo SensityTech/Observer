@@ -13,6 +13,7 @@ import { BansSettings } from './Bans';
 import { BuildSettings } from './Builds';
 import { CATEGORIES, opens, type Category, type CategoryId } from './catalog';
 import { DataSettings } from './Data';
+import { DiscordSettings } from './Discord';
 import { EntitiesSettings } from './Entities';
 import { LiveMapSettings } from './LiveMap';
 import { MaintenanceSettings } from './Maintenance';
@@ -42,6 +43,7 @@ const CONTENT = {
     tools: ToolSettings,
     panel: PanelSettings,
     users: UsersSettings,
+    discord: DiscordSettings,
     files: FilesSettings,
     account: AccountSettings,
 } satisfies Record<CategoryId, () => ReactNode>;
