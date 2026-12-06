@@ -45,6 +45,10 @@ pub enum ErrorCode {
     PasswordUnchanged,
     /// Params: `permissions`, the bits the catalog does not know.
     UnknownPermissions,
+    /// A role's name is 1 to 32 characters, with no control character and no space at either end.
+    InvalidRoleName,
+    /// Params: `roles`, the ids that name no role.
+    UnknownRoles,
     /// Params: `issues`, the `LaunchIssue`s found, one per field at most.
     InvalidLaunchSettings,
     /// FXServer cannot start before the owner saves its launch settings.

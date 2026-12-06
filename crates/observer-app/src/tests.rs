@@ -99,7 +99,7 @@ impl Lab {
         let owner = self.caller(owner).await;
         let created = self
             .accounts
-            .create_user(&owner, name, permissions)
+            .create_user(&owner, name, permissions, &[])
             .await
             .unwrap();
         let browser = self
@@ -495,7 +495,7 @@ async fn revoking_sessions_or_changing_permissions_signs_the_user_out_everywhere
     let version = lab.accounts.users().await.unwrap()[1].version;
     let updated = lab
         .accounts
-        .update_user(&admin, grace_id, P::CONSOLE_WRITE, version)
+        .update_user(&admin, grace_id, P::CONSOLE_WRITE, &[], version)
         .await
         .unwrap();
     assert_eq!(updated.permissions, P::CONSOLE_WRITE | P::CONSOLE_VIEW);
@@ -522,12 +522,12 @@ async fn an_edit_from_a_stale_version_is_a_conflict() {
     let read = lab.accounts.users().await.unwrap()[1].version;
 
     lab.accounts
-        .update_user(&admin, grace_id, P::AUDIT_VIEW, read)
+        .update_user(&admin, grace_id, P::AUDIT_VIEW, &[], read)
         .await
         .unwrap();
     let stale = lab
         .accounts
-        .update_user(&admin, grace_id, P::LOGS_DOWNLOAD, read)
+        .update_user(&admin, grace_id, P::LOGS_DOWNLOAD, &[], read)
         .await;
 
     assert_eq!(code(stale), ErrorCode::Conflict);
@@ -548,7 +548,7 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
 
     let escalation = lab
         .accounts
-        .create_user(&manager, "eve", P::SETTINGS_MANAGE)
+        .create_user(&manager, "eve", P::SETTINGS_MANAGE, &[])
         .await
         .err()
         .unwrap();
@@ -573,19 +573,19 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
     assert_eq!(
         code(
             lab.accounts
-                .create_user(&manager, "eve", P::from_hex("10000000000").unwrap())
+                .create_user(&manager, "eve", P::from_hex("10000000000").unwrap(), &[])
                 .await
         ),
         ErrorCode::UnknownPermissions
     );
     assert_eq!(
-        code(lab.accounts.create_user(&owner, "LINUS", P::NONE).await),
+        code(lab.accounts.create_user(&owner, "LINUS", P::NONE, &[]).await),
         ErrorCode::NameTaken
     );
 
     let created = lab
         .accounts
-        .create_user(&manager, "eve", P::CONSOLE_VIEW)
+        .create_user(&manager, "eve", P::CONSOLE_VIEW, &[])
         .await
         .unwrap();
     lab.accounts.delete_user(&manager, created.user.id).await.unwrap();
@@ -600,7 +600,7 @@ async fn a_new_user_must_replace_the_temporary_password_within_seventy_two_hours
     let owner = lab.caller(&lab.owner().await).await;
     let created = lab
         .accounts
-        .create_user(&owner, "grace", P::AUDIT_VIEW)
+        .create_user(&owner, "grace", P::AUDIT_VIEW, &[])
         .await
         .unwrap();
     assert!(created.user.must_change_password);
@@ -975,14 +975,14 @@ async fn a_change_the_delegation_rules_refuse_is_audited_with_its_reason() {
 
     assert!(
         lab.accounts
-            .create_user(&manager, "eve", P::SETTINGS_MANAGE)
+            .create_user(&manager, "eve", P::SETTINGS_MANAGE, &[])
             .await
             .is_err()
     );
     lab.accounts.delete_user(&manager, operator_id).await.unwrap_err();
     lab.accounts.reset_password(&manager, owner_id).await.unwrap_err();
     lab.accounts
-        .update_user(&manager, manager.user_id, P::AUDIT_VIEW, 1)
+        .update_user(&manager, manager.user_id, P::AUDIT_VIEW, &[], 1)
         .await
         .unwrap_err();
 
@@ -1510,7 +1510,7 @@ async fn a_websocket_ticket_does_not_open_before_a_temporary_password_is_replace
     let owner = lab.caller(&lab.owner().await).await;
     let created = lab
         .accounts
-        .create_user(&owner, "grace", P::DASHBOARD_VIEW)
+        .create_user(&owner, "grace", P::DASHBOARD_VIEW, &[])
         .await
         .unwrap();
     let grace = lab
@@ -1540,7 +1540,7 @@ async fn a_recheck_follows_the_session_and_is_announced_when_sessions_change() {
 
     let version = lab.accounts.users().await.unwrap()[1].version;
     lab.accounts
-        .update_user(&admin, grace.user_id, P::DASHBOARD_VIEW, version)
+        .update_user(&admin, grace.user_id, P::DASHBOARD_VIEW, &[], version)
         .await
         .unwrap();
     assert!(changes.has_changed().unwrap());
@@ -2001,4 +2001,141 @@ async fn a_save_of_groups_read_before_someone_elses_change_is_a_conflict() {
         ErrorCode::Conflict
     );
     assert_eq!(lab.files.user_groups(linus).await.unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn a_role_gives_its_holders_its_permissions_from_their_next_request() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let grace = lab.user(&owner, "grace", P::DASHBOARD_VIEW).await;
+    let grace_id = lab.caller(&grace).await.user_id;
+    let admin = lab.caller(&owner).await;
+
+    let role = lab
+        .accounts
+        .create_role(&admin, "Moderators", P::PLAYERS_KICK)
+        .await
+        .unwrap();
+    let version = lab.accounts.users().await.unwrap()[1].version;
+    let updated = lab
+        .accounts
+        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, &[role.id], version)
+        .await
+        .unwrap();
+    assert_eq!(updated.own_permissions, P::DASHBOARD_VIEW);
+    assert_eq!(updated.roles, [role.id]);
+    let grace = lab
+        .sign_in("grace", &password_of("grace"), &home())
+        .await
+        .unwrap();
+    assert!(lab.caller(&grace).await.permissions.contains(P::PLAYERS_KICK));
+
+    let role = lab
+        .accounts
+        .update_role(
+            &admin,
+            role.id,
+            "Mods",
+            P::PLAYERS_KICK | P::BANS_VIEW,
+            role.version,
+        )
+        .await
+        .unwrap();
+    assert_eq!(role.holders, 1);
+    assert!(lab.caller(&grace).await.permissions.contains(P::BANS_VIEW));
+
+    lab.accounts.delete_role(&admin, role.id).await.unwrap();
+    let caller = lab.caller(&grace).await;
+    assert_eq!(caller.permissions, P::DASHBOARD_VIEW);
+    assert_eq!(lab.accounts.users().await.unwrap()[1].roles, Vec::<i64>::new());
+
+    let changed = &lab.entries(AuditAction::RoleChanged).await[0];
+    assert_eq!(changed.target.as_deref(), Some("Mods"));
+    assert_eq!(changed.details["previousName"], json!("Moderators"));
+    assert_eq!(changed.details["added"], json!(P::BANS_VIEW.to_hex()));
+    let deleted = &lab.entries(AuditAction::RoleDeleted).await[0];
+    assert_eq!(deleted.details["holders"], json!([grace_id]));
+    let given = &lab.entries(AuditAction::UserPermissionsChanged).await[0];
+    assert_eq!(given.details["rolesAdded"], json!([role.id]));
+    assert_eq!(lab.entries(AuditAction::RoleCreated).await.len(), 1);
+}
+
+#[tokio::test]
+async fn a_manager_neither_makes_nor_gives_a_role_beyond_what_they_hold() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let admin = lab.caller(&owner).await;
+    let manager = lab
+        .user(&owner, "manager", P::USERS_MANAGE | P::CONSOLE_VIEW)
+        .await;
+    let manager = lab.caller(&manager).await;
+    let grace = lab.user(&owner, "grace", P::NONE).await;
+    let grace_id = lab.caller(&grace).await.user_id;
+    let strong = lab
+        .accounts
+        .create_role(&admin, "Operators", P::SERVER_CONTROL)
+        .await
+        .unwrap();
+
+    let made = lab
+        .accounts
+        .create_role(&manager, "Mine", P::SERVER_CONTROL)
+        .await;
+    assert_eq!(code(made), ErrorCode::Escalation);
+    let widened = lab
+        .accounts
+        .update_role(
+            &manager,
+            strong.id,
+            "Operators",
+            P::SERVER_CONTROL | P::CONSOLE_VIEW,
+            1,
+        )
+        .await
+        .unwrap();
+    assert_eq!(widened.permissions, P::SERVER_CONTROL | P::CONSOLE_VIEW);
+    let deleted = lab.accounts.delete_role(&manager, strong.id).await;
+    assert_eq!(code(deleted), ErrorCode::Escalation);
+
+    let version = lab
+        .accounts
+        .users()
+        .await
+        .unwrap()
+        .into_iter()
+        .find(|user| user.id == grace_id)
+        .unwrap()
+        .version;
+    let given = lab
+        .accounts
+        .update_user(&manager, grace_id, P::NONE, &[strong.id], version)
+        .await;
+    assert_eq!(code(given), ErrorCode::Escalation);
+    let created = lab
+        .accounts
+        .create_user(&manager, "eve", P::NONE, &[strong.id])
+        .await;
+    assert_eq!(code(created), ErrorCode::Escalation);
+    let unknown = lab
+        .accounts
+        .update_user(&manager, grace_id, P::NONE, &[strong.id + 100], version)
+        .await;
+    assert_eq!(code(unknown), ErrorCode::UnknownRoles);
+
+    let denied = lab.entries(AuditAction::PermissionDenied).await;
+    assert!(
+        denied
+            .iter()
+            .any(|entry| entry.details["attempted"] == json!(AuditAction::RoleCreated))
+    );
+    assert!(
+        denied
+            .iter()
+            .any(|entry| entry.details["attempted"] == json!(AuditAction::RoleDeleted))
+    );
+    assert!(
+        denied
+            .iter()
+            .any(|entry| entry.details["attempted"] == json!(AuditAction::UserCreated))
+    );
 }

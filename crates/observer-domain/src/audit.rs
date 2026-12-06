@@ -307,10 +307,18 @@ pub enum AuditAction {
     MaintenancePassRemoved,
     /// `details` hold each changed setting with its value before and after.
     MaintenanceSettingsChanged,
+    /// The target is the role's name; `details` hold its id and permissions.
+    RoleCreated,
+    /// The target is the role's name; `details` hold its id, its name before when it changed, the
+    /// permissions added and removed, and how many accounts hold it.
+    RoleChanged,
+    /// The target is the role's name; `details` hold its id, its permissions and the accounts that
+    /// held it.
+    RoleDeleted,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 136] = [
+    pub const ALL: [Self; 139] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -447,6 +455,9 @@ impl AuditAction {
         Self::MaintenancePassAdded,
         Self::MaintenancePassRemoved,
         Self::MaintenanceSettingsChanged,
+        Self::RoleCreated,
+        Self::RoleChanged,
+        Self::RoleDeleted,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -588,6 +599,9 @@ impl AuditAction {
             Self::MaintenancePassAdded => "maintenance_pass_added",
             Self::MaintenancePassRemoved => "maintenance_pass_removed",
             Self::MaintenanceSettingsChanged => "maintenance_settings_changed",
+            Self::RoleCreated => "role_created",
+            Self::RoleChanged => "role_changed",
+            Self::RoleDeleted => "role_deleted",
         }
     }
 

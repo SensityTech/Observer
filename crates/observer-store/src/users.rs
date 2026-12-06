@@ -20,6 +20,12 @@ pub struct UserRow {
     pub version: i64,
     pub created_at: Timestamp,
     pub last_login_at: Option<Timestamp>,
+    /// The roles given by hand, by id. Read only: `roles::set_held` writes them.
+    pub manual_roles: Vec<i64>,
+    /// The roles read from the account's roles on Discord, by id. Read only.
+    pub discord_roles: Vec<i64>,
+    /// What all its roles give, masked and closed. Read only.
+    pub role_permissions: Permissions,
 }
 
 #[derive(Debug, Clone)]
@@ -34,7 +40,13 @@ pub struct NewUser<'a> {
 }
 
 const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_change_password, \
-    password_expires_at, auth_epoch, version, created_at, last_login_at";
+    password_expires_at, auth_epoch, version, created_at, last_login_at, \
+    (SELECT group_concat(role_id) FROM (SELECT role_id FROM user_roles \
+        WHERE user_id = users.id AND source = 'manual' ORDER BY role_id)), \
+    (SELECT group_concat(role_id) FROM (SELECT role_id FROM user_roles \
+        WHERE user_id = users.id AND source = 'discord' ORDER BY role_id)), \
+    (SELECT group_concat(hex(permissions)) FROM roles \
+        WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id))";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -119,7 +131,31 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
         version: row.get(8)?,
         created_at: row.get::<_, Utc>(9)?.0,
         last_login_at: row.get::<_, Option<Utc>>(10)?.map(|at| at.0),
+        manual_roles: ids(row.get::<_, Option<String>>(11)?.as_deref()),
+        discord_roles: ids(row.get::<_, Option<String>>(12)?.as_deref()),
+        role_permissions: union(row.get::<_, Option<String>>(13)?.as_deref()),
     })
+}
+
+/// Reads a `group_concat` of ids.
+fn ids(list: Option<&str>) -> Vec<i64> {
+    list.iter()
+        .flat_map(|list| list.split(','))
+        .filter_map(|id| id.parse().ok())
+        .collect()
+}
+
+/// Reads a `group_concat` of permission blobs in hexadecimal, as one set.
+fn union(list: Option<&str>) -> Permissions {
+    list.iter()
+        .flat_map(|list| list.split(','))
+        .map(|hex| {
+            let bytes: Vec<u8> = (0..hex.len() / 2)
+                .filter_map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).ok())
+                .collect();
+            Permissions::from_blob(&bytes)
+        })
+        .fold(Permissions::NONE, |all, set| all | set)
 }
 
 #[cfg(test)]

@@ -8,16 +8,20 @@ use crate::permissions::Permissions;
 pub struct Account {
     pub id: i64,
     pub is_owner: bool,
+    /// The account's own permissions.
     pub permissions: Permissions,
+    /// What its roles give it.
+    pub roles: Permissions,
 }
 
 impl Account {
-    /// What the account holds: every permission for the owner, the closed set for anyone else.
+    /// What the account holds: every permission for the owner, its own and its roles' closed set
+    /// for anyone else.
     pub fn effective(&self) -> Permissions {
         if self.is_owner {
             Permissions::all()
         } else {
-            self.permissions.closed()
+            (self.permissions | self.roles).closed()
         }
     }
 }
@@ -45,12 +49,35 @@ pub fn grant(editor: &Account, requested: Permissions) -> Result<Permissions, Re
     }
 }
 
-/// The permissions `target` ends up with, when `editor` may set them to `requested`. Only the bits
-/// that change must be held by the editor: whatever else the target has stays as it is.
-pub fn change(editor: &Account, target: &Account, requested: Permissions) -> Result<Permissions, Refusal> {
+/// The own permissions `target` ends up with, when `editor` may set them to `own` and the roles it
+/// holds to ones giving `roles`. Only the bits that change in what the target holds must be held by
+/// the editor: whatever else the target has stays as it is.
+pub fn change(
+    editor: &Account,
+    target: &Account,
+    own: Permissions,
+    roles: Permissions,
+) -> Result<Permissions, Refusal> {
     out_of_reach(editor, target)?;
-    let next = requested.closed();
-    let beyond = (target.effective() ^ next) & !editor.effective();
+    let own = own.closed();
+    let beyond = (target.effective() ^ (own | roles).closed()) & !editor.effective();
+    if beyond.is_empty() {
+        Ok(own)
+    } else {
+        Err(Refusal::Escalation(beyond))
+    }
+}
+
+/// The permissions a role ends up with, when `editor` may change them from `before` to `after`.
+/// Every holder of the role gains or loses what changes, so the editor must hold all of it;
+/// deleting a role changes it to nothing.
+pub fn change_role(
+    editor: &Account,
+    before: Permissions,
+    after: Permissions,
+) -> Result<Permissions, Refusal> {
+    let next = after.closed();
+    let beyond = (before.closed() ^ next) & !editor.effective();
     if beyond.is_empty() {
         Ok(next)
     } else {
@@ -88,6 +115,7 @@ mod tests {
         id: 1,
         is_owner: true,
         permissions: P::NONE,
+        roles: P::NONE,
     };
 
     fn user(id: i64, permissions: P) -> Account {
@@ -95,6 +123,7 @@ mod tests {
             id,
             is_owner: false,
             permissions,
+            roles: P::NONE,
         }
     }
 
@@ -214,7 +243,7 @@ mod tests {
         ];
 
         for (name, editor, target, requested, expected) in cases {
-            assert_eq!(change(&editor, &target, requested), expected, "{name}");
+            assert_eq!(change(&editor, &target, requested, P::NONE), expected, "{name}");
         }
     }
 
@@ -267,5 +296,96 @@ mod tests {
             user(3, P::ARTIFACTS_MANAGE).effective(),
             P::ARTIFACTS_MANAGE | P::ARTIFACTS_VIEW
         );
+    }
+
+    #[test]
+    fn roles_count_in_what_an_account_holds_and_in_what_changes() {
+        let operator = Account {
+            roles: P::SERVER_CONTROL,
+            ..user(3, P::CONSOLE_VIEW)
+        };
+        let cases = [
+            (
+                "a role the manager holds is given",
+                operator,
+                P::CONSOLE_VIEW,
+                P::SERVER_CONTROL | P::AUDIT_VIEW,
+                Ok(P::CONSOLE_VIEW),
+            ),
+            (
+                "a role giving what the manager lacks is refused",
+                operator,
+                P::CONSOLE_VIEW,
+                P::SERVER_CONTROL | P::LOGS_DOWNLOAD,
+                Err(Refusal::Escalation(P::LOGS_DOWNLOAD)),
+            ),
+            (
+                "taking away a role giving what the manager lacks is refused",
+                operator,
+                P::CONSOLE_VIEW,
+                P::NONE,
+                Err(Refusal::Escalation(P::SERVER_CONTROL)),
+            ),
+            (
+                "a bit held both ways stays when one way goes",
+                Account {
+                    roles: P::CONSOLE_VIEW,
+                    ..user(3, P::CONSOLE_VIEW)
+                },
+                P::NONE,
+                P::CONSOLE_VIEW,
+                Ok(P::NONE),
+            ),
+        ];
+
+        for (name, target, own, roles, expected) in cases {
+            assert_eq!(change(&manager(), &target, own, roles), expected, "{name}");
+        }
+        assert_eq!(operator.effective(), P::CONSOLE_VIEW | P::SERVER_CONTROL);
+    }
+
+    #[test]
+    fn changing_or_deleting_a_role() {
+        let cases = [
+            (
+                "the owner changes any role",
+                OWNER,
+                P::NONE,
+                P::SETTINGS_MANAGE,
+                Ok(P::SETTINGS_MANAGE | P::SETTINGS_VIEW),
+            ),
+            (
+                "a manager adds what they hold",
+                manager(),
+                P::AUDIT_VIEW,
+                P::AUDIT_VIEW | P::CONSOLE_WRITE,
+                Ok(P::AUDIT_VIEW | P::CONSOLE_WRITE | P::CONSOLE_VIEW),
+            ),
+            (
+                "a manager keeps what they lack where it is",
+                manager(),
+                P::SERVER_CONTROL,
+                P::SERVER_CONTROL | P::AUDIT_VIEW,
+                Ok(P::SERVER_CONTROL | P::AUDIT_VIEW),
+            ),
+            (
+                "a manager cannot add what they lack",
+                manager(),
+                P::NONE,
+                P::SERVER_CONTROL,
+                Err(Refusal::Escalation(P::SERVER_CONTROL)),
+            ),
+            (
+                "a manager cannot delete a role giving what they lack",
+                manager(),
+                P::SERVER_CONTROL | P::AUDIT_VIEW,
+                P::NONE,
+                Err(Refusal::Escalation(P::SERVER_CONTROL)),
+            ),
+        ];
+
+        for (name, editor, before, after, expected) in cases {
+            assert_eq!(change_role(&editor, before, after), expected, "{name}");
+        }
     }
 }

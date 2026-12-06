@@ -386,7 +386,7 @@ async fn a_socket_closes_as_soon_as_its_session_ends() {
     let kenji_id = server.user_id(&owner, "kenji").await;
     let users = server.call(Method::GET, "/api/users", Some(&owner), None).await;
     let version = users.json()[2]["version"].clone();
-    let edit = json!({ "permissions": "1", "version": version });
+    let edit = json!({ "permissions": "1", "roles": [], "version": version });
     let edited = server
         .call(
             Method::PATCH,

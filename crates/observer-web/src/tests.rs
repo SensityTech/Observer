@@ -22,6 +22,7 @@ mod moderation;
 mod players;
 mod proxy;
 mod resources;
+mod roles;
 mod schedule;
 mod servers;
 mod settings;
@@ -1000,7 +1001,8 @@ async fn accounts_are_managed_through_the_api_with_versions() {
     assert_eq!(user["permissions"], "6");
     let path = format!("/api/users/{}", user["id"]);
 
-    let edit = |permissions: &str| json!({ "permissions": permissions, "version": user["version"] });
+    let edit =
+        |permissions: &str| json!({ "permissions": permissions, "roles": [], "version": user["version"] });
     let updated = server
         .call(Method::PATCH, &path, Some(&owner), Some(edit("100")))
         .await;
@@ -1116,7 +1118,7 @@ async fn a_stale_edit_never_reaches_an_account_created_after_a_deletion() {
         .json()["user"]
         .clone();
 
-    let edit = json!({ "permissions": "180", "version": alice["version"] });
+    let edit = json!({ "permissions": "180", "roles": [], "version": alice["version"] });
     let stale = server
         .call(Method::PATCH, &alice_path, Some(&owner), Some(edit))
         .await;

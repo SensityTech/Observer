@@ -31,6 +31,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0020_allowlist.sql")),
     M::up(include_str!("../migrations/0021_maintenance.sql")),
     M::up(include_str!("../migrations/0022_stop_hold.sql")),
+    M::up(include_str!("../migrations/0023_roles.sql")),
 ];
 
 /// The schema version this build migrates to.
