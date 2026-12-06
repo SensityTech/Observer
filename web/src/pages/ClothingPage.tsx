@@ -133,7 +133,7 @@ function ProjectCard({ project }: { project: ClothingProjectSummary }) {
                 </div>
                 {project.thumbnails.length > 0 && (
                     <div className="flex gap-1.5 px-4.5 pb-3.5" aria-hidden="true">
-                        {project.thumbnails.slice(0, 8).map((digest) => (
+                        {[...new Set(project.thumbnails)].slice(0, 8).map((digest) => (
                             <span
                                 key={digest}
                                 className="relative size-13 flex-none overflow-hidden rounded-sm border border-line bg-surface-2 max-md:[&:nth-child(n+6)]:hidden"
