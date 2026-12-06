@@ -12,6 +12,7 @@ use std::path::Path;
 use std::sync::atomic::AtomicBool;
 
 use common::{MANIFEST, Server, weapons};
+use observer_domain::edition::Edition;
 use observer_domain::tools::ToolNoteKind;
 use observer_tools::resources::{Error, ServerIndex, Starts, Status};
 
@@ -221,7 +222,13 @@ fn without_a_cfg_every_resource_fxserver_accepts_starts_in_name_order() {
     server.resource("[x]/alpha", "");
     server.write("resources/bare/readme.txt", "no manifest");
 
-    let index = ServerIndex::build(server.root(), &Starts::AllResources, &AtomicBool::new(false)).unwrap();
+    let index = ServerIndex::build(
+        server.root(),
+        Edition::FivemLegacy,
+        &Starts::AllResources,
+        &AtomicBool::new(false),
+    )
+    .unwrap();
 
     let started: Vec<&str> = index
         .started()
@@ -342,6 +349,45 @@ fn stream_files_come_in_the_system_order_files_before_folders_and_the_first_of_a
 }
 
 #[test]
+fn fivem_enhanced_streams_stream_enhanced_in_place_of_stream_where_a_resource_has_one() {
+    let server = Server::new();
+    server.resource("both", "");
+    server.resource("older", "");
+    server.cfg(
+        "ensure both
+ensure older
+",
+    );
+    server.write("resources/both/stream/gen8.ytyp", b"RSC7");
+    server.write("resources/both/stream_enhanced/gen9.ytyp", b"RSC7");
+    server.write("resources/older/stream/old.ytyp", b"RSC7");
+
+    let streamed = |edition| {
+        let index =
+            ServerIndex::build(server.root(), edition, &server.starts(), &AtomicBool::new(false)).unwrap();
+        ["both", "older"].map(|name| {
+            let files = &resource(&index, name).stream;
+            files.iter().map(|file| file.path.clone()).collect::<Vec<_>>()
+        })
+    };
+
+    assert_eq!(
+        streamed(Edition::FivemEnhanced),
+        [
+            ["resources/both/stream_enhanced/gen9.ytyp"],
+            ["resources/older/stream/old.ytyp"]
+        ]
+    );
+    assert_eq!(
+        streamed(Edition::FivemLegacy),
+        [
+            ["resources/both/stream/gen8.ytyp"],
+            ["resources/older/stream/old.ytyp"]
+        ]
+    );
+}
+
+#[test]
 fn data_files_load_only_what_the_resource_ships() {
     let server = Server::new();
     server.resource(
@@ -444,7 +490,12 @@ fn a_build_stops_when_cancelled() {
     server.resource("one", "");
     server.write("resources/one/stream/a.ytyp", b"RSC7");
 
-    let built = ServerIndex::build(server.root(), &Starts::AllResources, &AtomicBool::new(true));
+    let built = ServerIndex::build(
+        server.root(),
+        Edition::FivemLegacy,
+        &Starts::AllResources,
+        &AtomicBool::new(true),
+    );
 
     assert!(matches!(built, Err(Error::Cancelled)), "{built:?}");
 }

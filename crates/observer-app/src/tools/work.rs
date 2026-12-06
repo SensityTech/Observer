@@ -10,6 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
+use observer_domain::edition::Edition;
 use observer_domain::server_data::Game;
 use observer_domain::tools::{ArchetypeReport, GroupAction, ToolRunOutcome, ToolRunSummary, ToolSettings};
 use observer_fxserver::cfg::Scan;
@@ -24,32 +25,45 @@ use observer_tools::resources::{self, ServerIndex, Starts};
 use super::journal::StoreJournal;
 use crate::OwnPaths;
 
-/// The server folder a run works on, and how it learns which resources start.
+/// The server folder a run works on, the edition that reads it, and how it learns which resources
+/// start.
 #[derive(Debug, Clone)]
 pub enum Target {
     /// The cfg `cfg_file` of the folder, read the way a launch reads it, with the system resources
     /// of the build at `system_resources` when the build is known.
     Cfg {
         folder: PathBuf,
+        edition: Edition,
         cfg_file: String,
         system_resources: Option<PathBuf>,
     },
     /// The scan a launch already made of the folder's cfg.
     Scanned {
         folder: PathBuf,
+        edition: Edition,
         scan: Box<Scan>,
         system_resources: Option<PathBuf>,
     },
     /// No cfg: every resource FXServer accepts is taken as started, in name order. A guess, which
     /// the report says.
-    AllResources { folder: PathBuf },
+    AllResources { folder: PathBuf, edition: Edition },
 }
 
 impl Target {
     /// The server folder, as the launch settings or the command line give it.
     pub fn folder(&self) -> &Path {
         match self {
-            Self::Cfg { folder, .. } | Self::Scanned { folder, .. } | Self::AllResources { folder } => folder,
+            Self::Cfg { folder, .. } | Self::Scanned { folder, .. } | Self::AllResources { folder, .. } => {
+                folder
+            }
+        }
+    }
+
+    pub fn edition(&self) -> Edition {
+        match self {
+            Self::Cfg { edition, .. }
+            | Self::Scanned { edition, .. }
+            | Self::AllResources { edition, .. } => *edition,
         }
     }
 
@@ -58,10 +72,11 @@ impl Target {
         match self {
             Self::Cfg {
                 folder,
+                edition,
                 cfg_file,
                 system_resources,
             } => {
-                let scan = resources::scan_cfg(folder, cfg_file, system_resources.clone())?;
+                let scan = resources::scan_cfg(folder, cfg_file, *edition, system_resources.clone())?;
                 let game = scan.facts.game;
                 Ok((Starts::from_scan(&scan, system_resources.as_deref()), game))
             }
@@ -82,6 +97,7 @@ impl Target {
 /// the folder and the folder's identity.
 #[derive(Debug, Clone)]
 pub(super) struct Prepared {
+    pub edition: Edition,
     pub starts: Starts,
     pub game: Option<Game>,
     pub refused: Vec<Vec<String>>,
@@ -100,6 +116,7 @@ pub(super) fn prepare(target: &Target, own: &OwnPaths) -> io::Result<Prepared> {
     let (starts, game) = target.starts()?;
     let folder = ServerFolder::open(target.folder()).map_err(io::Error::other)?;
     Ok(Prepared {
+        edition: target.edition(),
         starts,
         game,
         refused: own.inside(target.folder()),
@@ -116,8 +133,8 @@ pub fn report(
     cancel: &AtomicBool,
 ) -> Result<Analysis, ReportError> {
     let (starts, _) = target.starts().map_err(ReportError::Cfg)?;
-    let index =
-        ServerIndex::build(target.folder(), &starts, cancel)?.with_refused(own.inside(target.folder()));
+    let index = ServerIndex::build(target.folder(), target.edition(), &starts, cancel)?
+        .with_refused(own.inside(target.folder()));
     Ok(archetypes::analyse(&index, settings, cancel)?)
 }
 
@@ -372,10 +389,13 @@ fn run_steps(job: &mut Job, steps: &Steps, finished: &mut Finished) -> Result<()
 }
 
 fn index(job: &Job) -> Result<ServerIndex, Stop> {
-    Ok(
-        ServerIndex::build(&job.folder, &job.prepared.starts, &job.cancel)?
-            .with_refused(job.prepared.refused.clone()),
-    )
+    Ok(ServerIndex::build(
+        &job.folder,
+        job.prepared.edition,
+        &job.prepared.starts,
+        &job.cancel,
+    )?
+    .with_refused(job.prepared.refused.clone()))
 }
 
 /// Takes in an analysis: its report, its plan's digest and its counts.

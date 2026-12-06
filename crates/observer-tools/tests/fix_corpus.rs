@@ -17,6 +17,7 @@ use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
 use common::fixes::{MemoryJournal, sha256};
+use observer_domain::edition::Edition;
 use observer_domain::tools::{GroupAction, ToolSettings};
 use observer_tools::archetypes::{self, Analysis};
 use observer_tools::fix::{self, Backups, CloseReason, Outcome, Selection, ServerFolder};
@@ -87,9 +88,11 @@ fn fixes_on_a_scratch_copy_of_a_real_server_are_applied_healed_and_undone() {
     let cfg = std::env::var(CFG).unwrap_or_else(|_| "server.cfg".to_owned());
     let settings = ToolSettings::default();
     let cancel = AtomicBool::new(false);
-    let scan = observer_tools::resources::scan_cfg(&folder, &cfg, None).expect("the cfg reads");
+    let scan = observer_tools::resources::scan_cfg(&folder, &cfg, Edition::FivemLegacy, None)
+        .expect("the cfg reads");
     let starts = Starts::from_scan(&scan, None);
-    let index = || ServerIndex::build(&folder, &starts, &cancel).expect("the folder indexes");
+    let index =
+        || ServerIndex::build(&folder, Edition::FivemLegacy, &starts, &cancel).expect("the folder indexes");
     let data = tempfile::tempdir().unwrap();
     let backups = Backups::new(data.path().join("tools").join("backups"));
     let mut journal = MemoryJournal::default();
