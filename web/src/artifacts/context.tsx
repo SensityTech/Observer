@@ -4,6 +4,7 @@ import { createContext, use, useRef, useState, type ReactNode } from 'react';
 import { catalogQuery } from '../api/artifacts';
 import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { ServerProgram } from '../api/generated/ServerProgram';
+import { ProgramWords } from '../i18n/program';
 import { useTopic } from '../live/context';
 
 type ArtifactsState = {
@@ -17,7 +18,7 @@ const ArtifactsContext = createContext<ArtifactsState>({ status: null, refused: 
 
 /**
  * Follows `server.artifacts` once for the whole shell, as the schedule is followed. A status of
- * another server program makes the catalog of the last one stale.
+ * another server program makes the catalog of the last one stale, and the words name it.
  */
 export function ArtifactsProvider({ children }: { children: ReactNode }) {
     const queryClient = useQueryClient();
@@ -36,7 +37,11 @@ export function ArtifactsProvider({ children }: { children: ReactNode }) {
         refused: () => setState({ status: null, refused: true }),
         cleared: () => setState((current) => ({ ...current, status: null })),
     });
-    return <ArtifactsContext value={state}>{children}</ArtifactsContext>;
+    return (
+        <ArtifactsContext value={state}>
+            <ProgramWords program={state.status?.program ?? null}>{children}</ProgramWords>
+        </ArtifactsContext>
+    );
 }
 
 export const useArtifacts = () => use(ArtifactsContext);

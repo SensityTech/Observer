@@ -8,7 +8,6 @@ import { ApiError } from '../api/client';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import type { ServerProgram } from '../api/generated/ServerProgram';
 import { useArtifacts } from '../artifacts/context';
-import { forProgram } from '../artifacts/program';
 import { supportTone } from '../artifacts/support';
 import { Button, buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -47,7 +46,6 @@ export function BuildStep({
     const { status: live } = useArtifacts();
     const moving = live !== null && live.program !== program;
     const status = moving ? null : live;
-    const named = (text: string) => forProgram(text, program);
     const catalog = useQuery(catalogQuery);
     const [open, setOpen] = useState<Open | null>(null);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
@@ -106,7 +104,7 @@ export function BuildStep({
             <StepPage
                 step="build"
                 titleRef={titleRef}
-                title={named(t.serverSetup.headings.build)}
+                title={t.serverSetup.headings.build}
                 lead={cfxServer ? words.leadLatest : words.lead}
                 banner={banner}
                 actions={
@@ -146,7 +144,7 @@ export function BuildStep({
                                     label={words.selectedBuild}
                                     build={selected}
                                     entry={builds.find((entry) => entry.build === selected) ?? null}
-                                    detail={named(words.startsFromIt)}
+                                    detail={words.startsFromIt}
                                     chosen
                                 />
                             ) : offered !== null ? (
@@ -233,7 +231,7 @@ export function BuildStep({
                                     <Way
                                         icon={FolderInput}
                                         title={words.importTitle}
-                                        detail={named(words.importDetail)}
+                                        detail={words.importDetail}
                                     >
                                         <Button size="sm" onClick={() => setOpen({ kind: 'import' })}>
                                             {words.choose}
@@ -247,7 +245,7 @@ export function BuildStep({
                                             recommended !== null &&
                                             latest.build > recommended.build
                                                 ? words.latestIs(String(latest.build))
-                                                : named(words.anotherDetail)
+                                                : words.anotherDetail
                                         }
                                     >
                                         <Link to="/artifacts" className={buttonVariants({ size: 'sm' })}>

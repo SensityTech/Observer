@@ -2,7 +2,6 @@ import type { ReactNode, Ref } from 'react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { useStepName } from './program';
 import { SETUP_STEPS, type SetupStep } from './state';
 
 /**
@@ -59,12 +58,11 @@ export function StepPage({
 function Progress({ current }: { current: number }) {
     const { t } = useI18n();
     const words = t.serverSetup;
-    const stepName = useStepName();
     const step = SETUP_STEPS[current] ?? 'edition';
     return (
         <div className="flex flex-col gap-2 lg:hidden">
             <p className="text-ui font-medium text-ink-2">
-                {words.stepOf(current + 1, SETUP_STEPS.length, stepName(step))}
+                {words.stepOf(current + 1, SETUP_STEPS.length, words.stepNames[step])}
             </p>
             <div className="grid grid-cols-5 gap-1" aria-hidden="true">
                 {SETUP_STEPS.map((key, index) => (

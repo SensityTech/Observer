@@ -2,7 +2,6 @@ import { Check } from 'lucide-react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { useStepName } from './program';
 import { SETUP_STEPS, type SetupStep } from './state';
 
 /**
@@ -18,7 +17,6 @@ export function StepRail({
 }) {
     const { t, format } = useI18n();
     const words = t.serverSetup;
-    const stepName = useStepName();
     return (
         <ol aria-label={words.steps} className="flex flex-col gap-1">
             {SETUP_STEPS.map((key, index) => {
@@ -46,7 +44,7 @@ export function StepRail({
                         </span>
                         <span className="flex min-w-0 flex-col gap-0.5">
                             <span className={cn('text-body', here ? 'font-semibold text-ink' : 'text-ink-2')}>
-                                {stepName(key)}
+                                {words.stepNames[key]}
                                 {passed && <span className="sr-only"> {words.said.passed}</span>}
                             </span>
                             {passed && value !== undefined ? (

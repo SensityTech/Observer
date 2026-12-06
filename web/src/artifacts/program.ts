@@ -10,7 +10,3 @@ export const programOf = (edition: Edition): ServerProgram =>
 /** The OneSync modes the edition's server program runs, as `Edition::onesync_modes` says. */
 export const onesyncModes = (edition: Edition): OneSync[] =>
     edition === 'fivemEnhanced' ? ['on'] : ['off', 'on', 'legacy'];
-
-/** A text that names FXServer, said of the program the server runs. */
-export const forProgram = (text: string, program: ServerProgram | null | undefined) =>
-    program === 'cfxServer' ? text.replaceAll('FXServer', 'cfx-server') : text;

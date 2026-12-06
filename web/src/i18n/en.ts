@@ -595,6 +595,8 @@ export const en = {
     status: {
         label: 'Server status',
         state: 'State',
+        edition: 'Edition',
+        enhanced: 'Enhanced',
         build: 'Build',
         playerCount: (online: string, max: string | null) => (max === null ? online : `${online} / ${max}`),
         unknown: 'n/a',
@@ -1481,6 +1483,8 @@ export const en = {
             latest: 'Latest',
             supportedOnly: 'Supported only',
             showEndOfLife: 'Show end of life',
+            nothingToFilter:
+                'Cfx.re lists one cfx-server build per platform, the latest, and publishes no support status for it yet: there is nothing to filter.',
             notListed: 'Not listed any more',
             search: 'Search by number or commit',
             build: 'Build',
@@ -5804,6 +5808,10 @@ export const en = {
             build: {
                 label: 'FXServer build',
                 about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the Artifacts page.',
+            },
+            edition: {
+                label: 'Edition',
+                about: 'The game and the server program Observer runs. Only the setup changes it, while the server is stopped.',
             },
             onesync: {
                 label: 'OneSync',

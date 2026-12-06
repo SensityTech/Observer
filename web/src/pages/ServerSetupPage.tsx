@@ -20,6 +20,7 @@ import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { ProgramWords } from '../i18n/program';
 import { useArtifacts } from '../artifacts/context';
 import { onesyncModes, programOf } from '../artifacts/program';
 import { useServerStatus } from '../server/context';
@@ -29,7 +30,6 @@ import { CfgStep } from '../setup/CfgStep';
 import { EditionStep } from '../setup/EditionStep';
 import { FirstLaunch } from '../setup/FirstLaunch';
 import { FolderStep } from '../setup/FolderStep';
-import { SetupProgram } from '../setup/program';
 import { SetupLayout } from '../setup/SetupLayout';
 import { StartStep, type AfterSave } from '../setup/StartStep';
 import {
@@ -334,7 +334,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
     );
 
     return (
-        <SetupProgram value={programOf(draft.edition)}>
+        <ProgramWords program={programOf(draft.edition)}>
             <SetupLayout current={launched === null ? step : 'launch'} chosen={chosen} saved={shown !== null}>
                 {launched !== null && (
                     <FirstLaunch before={launched.before} onBack={() => setLaunched(null)} />
@@ -409,6 +409,6 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                     />
                 )}
             </SetupLayout>
-        </SetupProgram>
+        </ProgramWords>
     );
 }
