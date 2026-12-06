@@ -30,7 +30,7 @@ import { GarmentPanel } from '../clothing/GarmentPanel';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
-import { countBySeverity, lookOf, positionsOf, worstFindings } from '../clothing/project';
+import { countBySeverity, lookOf, positionsOf, trianglesOf, worstFindings } from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
 import { SetAsideZone } from '../clothing/SetAsideZone';
 import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
@@ -148,7 +148,13 @@ function Editor({
         uses: view.budgets.slots,
         changed,
         flagged: new Set(findings.keys()),
-    }).map((group) => ({ ...group, items: sortGarments(group.items, sortBy, bytesOf) }));
+    }).map((group) => ({
+        ...group,
+        items: sortGarments(group.items, sortBy, {
+            weight: bytesOf,
+            polygons: (item) => trianglesOf(view, item) ?? 0,
+        }),
+    }));
     const order = groups.flatMap((group) =>
         folded.has(group.slot) ? [] : group.items.map((item) => item.id),
     );
@@ -458,6 +464,7 @@ function Editor({
                                 position={positions[shown.id] ?? 0}
                                 picture={look(shown).thumb}
                                 facts={look(shown).facts}
+                                details={look(shown).details}
                                 textures={look(shown).textures}
                                 flags={flags}
                                 sounds={sounds}

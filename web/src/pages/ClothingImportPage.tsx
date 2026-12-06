@@ -3,9 +3,10 @@ import { Link, useNavigate, useParams } from '@tanstack/react-router';
 import { Check, CircleAlert, Copy, File as FileIcon, Folder, Layers, Shirt, Upload, X } from 'lucide-react';
 import { useRef, useState, type DragEvent } from 'react';
 
-import { analyseImport, applyImport, clothingProjectQuery } from '../api/clothing';
+import { analyseImport, applyImport, clothingProjectQuery, importPackages } from '../api/clothing';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { ImportAnalysis } from '../api/generated/clothing/ImportAnalysis';
+import type { PackagesImported } from '../api/generated/clothing/PackagesImported';
 import type { Resolution } from '../api/generated/clothing/Resolution';
 import type { Skin } from '../api/generated/clothing/Skin';
 import type { Slot } from '../api/generated/clothing/Slot';
@@ -22,6 +23,9 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 
 type Choice = { gender: Gender | null; slot: Slot | null; skin: Skin | null };
+
+/** Vestium's and DurtyClothTool's garment files, which come in whole rather than by their names. */
+const isPackage = (one: Picked) => /\.(?:vestfile|dctpackage)$/i.test(one.file.name);
 
 /**
  * Garments into a resource: dropped files, folders or a zip, read by their names; what the names
@@ -42,6 +46,7 @@ export function ClothingImportPage() {
     const [leftOut, setLeftOut] = useState<ReadonlySet<string>>(new Set());
     const [selected, setSelected] = useState<ReadonlySet<string>>(new Set());
     const [over, setOver] = useState(false);
+    const [imported, setImported] = useState<PackagesImported | null>(null);
     const files = useRef<HTMLInputElement>(null);
     const folder = useRef<HTMLInputElement>(null);
 
@@ -50,10 +55,24 @@ export function ClothingImportPage() {
             if (dropped.filter((one) => one.file.name.toLowerCase().endsWith('.zip')).length > 1) {
                 throw new Error(words.oneZip);
             }
+            const packages = dropped.filter(isPackage).length;
+            if (packages > 0 && packages < dropped.length) {
+                throw new Error(words.packagesAlone);
+            }
             const sentAs = await send(dropped, (sent, total) => setProgress({ sent, total }));
+            if (packages > 0) {
+                const done = await importPackages(id, sentAs, packId);
+                client.setQueryData(clothingProjectQuery(id).queryKey, done.view);
+                void client.invalidateQueries({ queryKey: ['clothing'], exact: true });
+                setImported(done);
+                return null;
+            }
             return analyseImport(id, sentAs);
         },
         onSuccess: (read) => {
+            if (read === null) {
+                return;
+            }
             setAnalysis(read);
             setChoices(
                 Object.fromEntries(
@@ -129,7 +148,7 @@ export function ClothingImportPage() {
                       (choices[file.file]?.gender != null && choices[file.file]?.slot != null),
               ).length;
     const waiting = analysis === null ? 0 : analysis.unresolved.length - settled;
-    const step = analysis === null ? 0 : 1;
+    const step = imported !== null ? words.stepNames.length : analysis === null ? 0 : 1;
 
     return (
         <div className="flex flex-col gap-5 max-md:gap-4">
@@ -191,7 +210,8 @@ export function ClothingImportPage() {
                 ))}
             </ol>
 
-            {analysis === null ? (
+            {imported !== null && <Imported imported={imported} id={id} onAgain={() => setImported(null)} />}
+            {imported !== null ? null : analysis === null ? (
                 <>
                     <div className="flex flex-wrap gap-3">
                         <label className="flex min-w-0 flex-[1_1_220px] flex-col gap-1.5">
@@ -286,7 +306,7 @@ export function ClothingImportPage() {
                             ref={files}
                             type="file"
                             multiple
-                            accept=".ydd,.ytd,.yld,.zip,.png,.jpg,.jpeg,.tga,.psd,.dds"
+                            accept=".ydd,.ytd,.yld,.zip,.vestfile,.dctpackage"
                             className="sr-only"
                             tabIndex={-1}
                             onChange={(event) => {
@@ -321,8 +341,10 @@ export function ClothingImportPage() {
                     </div>
                     {upload.isError && (
                         <Notice tone="danger">
-                            {upload.error instanceof Error && upload.error.message === words.oneZip
-                                ? words.oneZip
+                            {upload.error instanceof Error &&
+                            (upload.error.message === words.oneZip ||
+                                upload.error.message === words.packagesAlone)
+                                ? upload.error.message
                                 : errorMessage(t, upload.error)}
                         </Notice>
                     )}
@@ -596,5 +618,51 @@ function Tile({
             <span className="text-figure">{value}</span>
             <span className="text-meta text-ink-3">{note}</span>
         </div>
+    );
+}
+
+/** What Vestium's and DurtyClothTool's files brought in, and what they held that could not come. */
+function Imported({
+    imported,
+    id,
+    onAgain,
+}: {
+    imported: PackagesImported;
+    id: string;
+    onAgain: () => void;
+}) {
+    const { t } = useI18n();
+    const words = t.clothing.importPage;
+    const skipped = (Object.keys(words.skipped) as (keyof PackagesImported['skipped'])[]).filter(
+        (key) => imported.skipped[key] > 0,
+    );
+    return (
+        <section aria-label={words.packagesTitle} className="card flex flex-col gap-3 p-4.5">
+            <h2 className="flex items-center gap-2 card-title">
+                <Check size={18} className="text-success" aria-hidden="true" />
+                {words.packagesDone(imported.garments)}
+            </h2>
+            {skipped.length > 0 && (
+                <ul className="flex list-disc flex-col gap-1 pl-5 text-small text-ink-2">
+                    {skipped.map((key) => (
+                        <li key={key}>{words.skipped[key](imported.skipped[key])}</li>
+                    ))}
+                </ul>
+            )}
+            <div className="flex flex-wrap gap-2">
+                <Link
+                    to="/clothing/$id"
+                    params={{ id }}
+                    search={{ tab: 'garments' }}
+                    className="inline-flex h-9.5 items-center gap-1.5 rounded-control border border-transparent bg-btn px-3.5 text-body font-medium text-btn-ink shadow-btn"
+                >
+                    <Shirt size={16} aria-hidden="true" />
+                    {words.seeGarments}
+                </Link>
+                <Button tone="ghost" icon={Upload} onClick={onAgain}>
+                    {words.importMore}
+                </Button>
+            </div>
+        </section>
     );
 }

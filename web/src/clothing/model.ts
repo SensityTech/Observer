@@ -40,17 +40,22 @@ export const SLOTS = (Object.keys(RANK) as Slot[]).toSorted((a, b) => RANK[a] - 
 export const isProp = (slot: Slot) => RANK[slot] >= 12;
 
 /** How the editor's list orders a slot's garments: shown so, their places unchanged. */
-export const GARMENT_SORTS = ['place', 'name', 'weight', 'textures'] as const;
+export const GARMENT_SORTS = ['place', 'name', 'weight', 'polygons', 'textures'] as const;
 export type GarmentSort = (typeof GARMENT_SORTS)[number];
 
 /** A slot's garments in the order asked, reserved places last unless by place; ties keep their places. */
-export function sortGarments(items: readonly Item[], by: GarmentSort, weightOf: (item: Item) => number) {
+export function sortGarments(
+    items: readonly Item[],
+    by: GarmentSort,
+    measures: { weight: (item: Item) => number; polygons: (item: Item) => number },
+) {
     if (by === 'place') {
         return [...items];
     }
     const compare = {
         name: (a: Item, b: Item) => a.label.localeCompare(b.label, 'en', { numeric: true }),
-        weight: (a: Item, b: Item) => weightOf(b) - weightOf(a),
+        weight: (a: Item, b: Item) => measures.weight(b) - measures.weight(a),
+        polygons: (a: Item, b: Item) => measures.polygons(b) - measures.polygons(a),
         textures: (a: Item, b: Item) => b.textures.length - a.textures.length,
     }[by];
     return items.toSorted((a, b) => Number(a.kind === 'dummy') - Number(b.kind === 'dummy') || compare(a, b));

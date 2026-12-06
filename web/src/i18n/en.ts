@@ -53,6 +53,7 @@ import type { CompactionOptions } from '../api/generated/clothing/CompactionOpti
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
+import type { PackageSkipped } from '../api/generated/clothing/PackageSkipped';
 import type { PackMode } from '../api/generated/clothing/PackMode';
 import type { UnresolvedReason } from '../api/generated/clothing/UnresolvedReason';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
@@ -8271,6 +8272,7 @@ export const en = {
                 place: 'By place',
                 name: 'By name',
                 weight: 'Heaviest first',
+                polygons: 'Most triangles first',
                 textures: 'Most textures first',
             } satisfies Record<GarmentSort, string>,
         },
@@ -8449,6 +8451,7 @@ export const en = {
         },
         facts: {
             drawables: (value: number) => count(value, { one: 'drawable', other: 'drawables' }),
+            triangles: (value: number) => count(value, { one: 'triangle', other: 'triangles' }),
             enhanced: 'Enhanced',
             texture: (index: number) => `Texture ${'abcdefghijklmnopqrstuvwxyz'[index] ?? '?'}`,
             unread: 'Not read yet',
@@ -8483,7 +8486,28 @@ export const en = {
             allOf: (gender: string) => `All ${gender}`,
             drop: 'Drop YDD, YTD and YLD files, folders or a .zip',
             dropAbout:
-                'PNG, JPG, TGA, PSD and DDS images become textures. A FiveM resource folder works as it is.',
+                'A FiveM resource folder works as it is. Vestium’s .vestfile and DurtyClothTool’s .dctpackage files come in whole, dropped on their own.',
+            packagesAlone:
+                'Drop the .vestfile and .dctpackage files on their own: they come in whole, the other files by their names.',
+            packagesTitle: 'Garments added',
+            packagesDone: (garments: number) =>
+                `${count(garments, { one: 'garment', other: 'garments' })} added from Vestium and DurtyClothTool files`,
+            skipped: {
+                dummies: (value: number) =>
+                    `${count(value, { one: 'reserved place', other: 'reserved places' })} left out: they mean nothing once appended`,
+                invalid: (value: number) =>
+                    `${count(value, { one: 'garment', other: 'garments' })} whose slot, gender or model could not be read`,
+                decorations: (value: number) =>
+                    `${count(value, { one: 'tattoo', other: 'tattoos' })} left out: a resource holds no tattoos`,
+                facialOverlays: (value: number) =>
+                    `${count(value, { one: 'facial overlay', other: 'facial overlays' })} left out`,
+                unresolvedFiles: (value: number) =>
+                    `${count(value, { one: 'file', other: 'files' })} a garment names but the package does not carry`,
+                excessTextures: (value: number) =>
+                    `${count(value, { one: 'texture', other: 'textures' })} past the 26 letters, dropped`,
+            } satisfies Record<keyof PackageSkipped, (value: number) => string>,
+            seeGarments: 'See the garments',
+            importMore: 'Import more',
             chooseFiles: 'Choose files',
             chooseFolder: 'Choose a folder',
             limits: 'One .zip at a time. Files already in the resource are found by their content and left out.',
@@ -8832,6 +8856,18 @@ export const en = {
             hairScale: 'Hair squash',
             hairScales: { none: 'None', partly: 'Partly', fully: 'Fully' },
             alpha: 'Drawn with transparency',
+            lods: 'Levels of detail',
+            lodNames: ['High', 'Medium', 'Low', 'Very low'],
+            lodNone: (level: string) => `${level}: none`,
+            lodTriangles: (level: string, triangles: number) =>
+                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}`,
+            skinned: 'Follows the ped',
+            skinnedYes: 'Yes, it binds bones',
+            skinnedNo: 'No bone bound',
+            shaders: 'Shaders',
+            embedded: 'Embedded textures',
+            vestfile: 'Export .vestfile',
+            vestfileAbout: 'The garment as one Vestium file: its model, textures and settings.',
             flags: 'Flags',
             flagCount: (on: number) => `${formatNumber('en', on)} on`,
             shops: 'In clothing shops',

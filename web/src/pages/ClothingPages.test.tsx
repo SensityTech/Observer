@@ -70,6 +70,18 @@ const SERVED: Record<string, unknown> = {
     [`PUT ${PATH}/uploads/upload-1/files`]: { ...UPLOAD, files: 1, bytes: 4 },
     [`GET ${PATH}/${PROJECT_ID}/imports/upload-1`]: ANALYSIS,
     [`POST ${PATH}/${PROJECT_ID}/imports/upload-1/apply`]: VIEW,
+    [`POST ${PATH}/${PROJECT_ID}/packages/upload-1`]: {
+        garments: 2,
+        skipped: {
+            dummies: 0,
+            invalid: 0,
+            decorations: 3,
+            facialOverlays: 0,
+            unresolvedFiles: 0,
+            excessTextures: 0,
+        },
+        view: VIEW,
+    },
 };
 
 /** Observer's answers by method and route; every request made is kept, with its body. */
@@ -259,6 +271,43 @@ describe('ClothingImportPage', () => {
     });
 });
 
+describe('ClothingImportPage with packages', () => {
+    it('should add the garments of .vestfile files whole, and say what they held that could not come', async () => {
+        const asked = serve(SERVED);
+        const { container, findByRole } = await panel(`/clothing/${PROJECT_ID}/import`);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])');
+
+        fireEvent.change(input as HTMLInputElement, {
+            target: {
+                files: [new File(['vest'], 'feet_000_m.vestfile'), new File(['dct'], 'hats.dctpackage')],
+            },
+        });
+
+        const done = await findByRole('region', { name: 'Garments added' });
+        expect(within(done).getByText('2 garments added from Vestium and DurtyClothTool files')).toBeTruthy();
+        expect(within(done).getByText('3 tattoos left out: a resource holds no tattoos')).toBeTruthy();
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/packages/upload-1`)?.body,
+        ).toEqual({
+            packId: null,
+        });
+    });
+
+    it('should ask for the packages on their own when other files come with them', async () => {
+        serve(SERVED);
+        const { container, findByRole } = await panel(`/clothing/${PROJECT_ID}/import`);
+        const input = container.querySelector<HTMLInputElement>('input[type="file"]:not([webkitdirectory])');
+
+        fireEvent.change(input as HTMLInputElement, {
+            target: {
+                files: [new File(['vest'], 'feet_000_m.vestfile'), new File(['ydd'], 'jbib_000_u.ydd')],
+            },
+        });
+
+        expect((await findByRole('alert')).textContent).toContain('on their own');
+    });
+});
+
 describe('ClothingEditorPage', () => {
     it('should list the garments by slot as Vestium does, the heaviest first when asked', async () => {
         serve(SERVED);
@@ -294,5 +343,19 @@ describe('ClothingEditorPage', () => {
                 .getAllByRole('option')
                 .map((option) => option.textContent),
         ).toEqual(['Game default', 'shoe_trainers', 'cloth_lower_cotton']);
+    });
+
+    it('should show the triangles of each level of detail the build read', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        await settle();
+
+        expect(
+            within(getByRole('list', { name: 'Levels of detail' }))
+                .getAllByRole('listitem')
+                .map((level) => level.title),
+        ).toEqual(['High: 1,824 triangles', 'Medium: 912 triangles', 'Low: none', 'Very low: none']);
     });
 });
