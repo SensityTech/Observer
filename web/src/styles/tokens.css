@@ -204,6 +204,10 @@
     --color-accent-ink: var(--accent-ink);
     --color-accent-soft: var(--accent-soft);
     --color-on-accent: var(--on-accent);
+    --color-discord: var(--discord);
+    --color-on-discord: var(--on-discord);
+    --color-discord-ink: var(--discord-ink);
+    --color-discord-soft: var(--discord-soft);
     --color-btn: var(--btn-bg);
     --color-btn-ink: var(--btn-ink);
     --color-success: var(--success);
@@ -307,6 +311,11 @@
         --accent-ink: #8ab4ff;
         --accent-soft: rgba(77, 141, 255, 0.12);
         --on-accent: #0a0a0a;
+        /* Added: Discord's own blurple, for its sign-in button and its accounts' chip. */
+        --discord: #5865f2;
+        --on-discord: #ffffff;
+        --discord-ink: #a3abff;
+        --discord-soft: rgba(88, 101, 242, 0.16);
         --btn-bg: #f5f5f5;
         --btn-ink: #0b0b0b;
         --success: #4ade80;
@@ -372,6 +381,10 @@
         --accent-ink: #1d4fd7;
         --accent-soft: #edf2fd;
         --on-accent: #ffffff;
+        --discord: #5865f2;
+        --on-discord: #ffffff;
+        --discord-ink: #4752c4;
+        --discord-soft: #eef0fe;
         --btn-bg: #1c1d1f;
         --btn-ink: #ffffff;
         --success: #137337;

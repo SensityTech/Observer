@@ -5316,6 +5316,10 @@ export const en = {
         wait: (seconds: number) => `Try again in ${formatDuration('en', seconds)}`,
         throttled: (seconds: number) => `Too many attempts. Try again in ${formatDuration('en', seconds)}.`,
         noSignUp: 'No sign-up: the server owner, or someone they allow to manage users, creates accounts.',
+        discord: 'Sign in with Discord',
+        discordOr: 'or with a password',
+        discordElsewhere: 'Discord sign-in works at the panel’s own address.',
+        discordOpen: (address: string) => `Open ${address}`,
         guard: 'After 5 failed attempts in 15 minutes, this username is paused from your network, for longer each time, up to 15 minutes. Failed attempts are written to the audit log.',
     },
     setup: {
@@ -5358,6 +5362,11 @@ export const en = {
         body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
         password: 'Password',
         submit: 'Confirm',
+        discordTitle: 'Confirm it’s you',
+        discordBody:
+            'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes.',
+        discordSubmit: 'Continue with Discord',
+        discordFailed: 'Discord did not confirm who you are',
     },
     server: {
         loadFailed: 'The launch settings could not be loaded.',
@@ -5964,6 +5973,12 @@ export const en = {
         editDialog: {
             title: (username: string) => `Permissions of ${username}`,
             submit: 'Save the permissions',
+            discordRoles: 'Roles from Discord',
+            discordRolesHint: 'Changed on Discord only. Read again every 2 minutes.',
+            noRole: 'None',
+            rolesHere: 'Roles given here',
+            discordAccount:
+                'This account signs in with Discord and has no password here. It confirms who it is through Discord.',
         },
         resetDialog: {
             title: (username: string) => `Reset the password of ${username}?`,
@@ -5980,6 +5995,53 @@ export const en = {
             body: 'The account and its sessions are deleted. The audit log keeps what it did. This cannot be undone.',
             confirm: (username: string) => `Type ${username} to confirm`,
             submit: 'Delete the account',
+        },
+        discord: 'Discord',
+        roles: {
+            caption: 'Roles',
+            about: 'A user holds their own permissions and those of their roles.',
+            add: 'New role',
+            role: 'Role',
+            permissions: 'Permissions',
+            fromDiscord: 'Given by Discord',
+            heldBy: 'Held by',
+            none: 'None',
+            empty: 'No role yet. A role is a set of permissions you give several accounts at once, by hand or through Discord.',
+            edit: 'Edit',
+            editFor: (name: string) => `Edit ${name}`,
+            loadFailed: 'The roles could not be loaded.',
+            unknownLink: (id: string) => `Discord role ${id}`,
+            created: (name: string) => `The role ${name} was created.`,
+            saved: (name: string) => `The role ${name} was saved.`,
+            deleted: (name: string) => `The role ${name} was deleted.`,
+            dialog: {
+                createTitle: 'New role',
+                editTitle: (name: string) => `Edit ${name}`,
+                name: 'Name',
+                nameHint: '1 to 32 characters.',
+                links: 'Discord roles that give it',
+                linksHint:
+                    'Anyone holding one of these on Discord holds this role here, read again every 2 minutes. Only the owner links roles.',
+                linksOff: 'Turn Discord sign-in on in its settings to give this role through Discord.',
+                addLink: 'Add a role of your Discord server…',
+                everyone: '@everyone (every member)',
+                removeLink: (name: string) => `Remove ${name}`,
+                holders: (holders: number) =>
+                    `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
+                create: 'Create the role',
+                save: 'Save the role',
+                delete: 'Delete the role',
+            },
+            deleteDialog: {
+                title: (name: string) => `Delete ${name}?`,
+                body: (holders: number) =>
+                    holders === 0
+                        ? 'No account holds it. This cannot be undone.'
+                        : holders === 1
+                          ? 'One account holds it and loses what it gives now. This cannot be undone.'
+                          : `${count(holders, { one: 'account', other: 'accounts' })} hold it and lose what it gives them now. This cannot be undone.`,
+                submit: 'Delete the role',
+            },
         },
         saved: (username: string) => `The permissions of ${username} were saved.`,
         revoked: (username: string) => `${username} was signed out everywhere.`,
@@ -6115,6 +6177,10 @@ export const en = {
             users: {
                 name: 'Users and permissions',
                 about: 'Who signs in to this panel, and what each account may do.',
+            },
+            discord: {
+                name: 'Discord sign-in',
+                about: 'Let the staff sign in with Discord. Their roles on your community’s server decide what they hold here.',
             },
             files: {
                 name: 'File access (SFTP)',
@@ -6370,6 +6436,42 @@ export const en = {
                 label: 'Accounts and permissions',
                 about: 'Add an account, change what it may do, reset its password or sign it out everywhere.',
             },
+            roles: {
+                label: 'Roles',
+                about: 'Named sets of permissions, given to accounts by hand or through their roles on Discord.',
+            },
+            discordApplication: {
+                label: 'Application ID',
+                about: 'On Discord’s developer portal, under General Information.',
+            },
+            discordSecret: {
+                label: 'Client secret',
+                about: 'Under OAuth2. Observer keeps it to itself and never shows it again.',
+            },
+            discordBot: {
+                label: 'Bot token',
+                about: 'Under Bot. The bot reads your server’s roles and each staff member’s roles. It needs no permission on the server.',
+            },
+            discordGuild: {
+                label: 'Server ID',
+                about: 'Your community’s Discord server. Turn on Developer Mode in Discord, then right-click the server.',
+            },
+            discordAddress: {
+                label: 'Panel address',
+                about: 'The address the staff open the panel at. HTTPS, under a name listed in observer.toml.',
+            },
+            discordRedirect: {
+                label: 'Redirect to add on Discord',
+                about: 'Under OAuth2 › Redirects, exactly as written.',
+            },
+            discordStaff: {
+                label: 'Staff on Discord',
+                about: 'The accounts made by a Discord sign-in, and the roles Discord gives each.',
+            },
+            discordOff: {
+                label: 'Turn Discord sign-in off',
+                about: 'Discord accounts lose their Discord roles and are signed out now. Your own password keeps working whatever happens to Discord.',
+            },
             sftpAddress: {
                 label: 'SFTP address',
                 about: 'Where SFTP listens: the address and the port people and pipelines connect to.',
@@ -6624,6 +6726,45 @@ export const en = {
             readOnly:
                 'Your account can read these; changing them takes the permission to change settings, and the image the owner.',
             loadFailed: 'These settings could not be read.',
+        },
+        discord: {
+            on: 'On',
+            off: 'Off',
+            loadFailed: 'The Discord settings could not be loaded.',
+            application: 'Discord application',
+            savedAt: (when: string) => `Saved ${when}`,
+            saved: 'The Discord settings were saved. Discord saw the bot on the server.',
+            turnedOn: 'Discord sign-in is on. Link roles in Users and permissions.',
+            discarded: 'Your changes were discarded.',
+            secretSaved: 'Saved',
+            replace: 'Replace',
+            replaceThe: (name: string) => `Replace the ${name}`,
+            secretNames: { clientSecret: 'client secret', botToken: 'bot token' },
+            failingSince: (when: string) => `Last read at ${when}.`,
+            keptMeanwhile: 'Discord accounts keep the roles last read until Discord answers again.',
+            ownerKeeps: 'Your own password keeps working whatever happens to Discord.',
+            steps: {
+                title: 'Set it up in four steps',
+                application:
+                    'Make an application on Discord’s developer portal, and copy its application ID and client secret.',
+                redirect: 'Add this redirect under OAuth2 › Redirects:',
+                bot: 'Add its bot to your community’s server, with no permission: it only reads roles.',
+                form: 'Fill in the form below and save, then link roles in Users and permissions.',
+            },
+            staff: 'Staff on Discord',
+            readEvery: 'Roles read again every 2 minutes',
+            readAt: (when: string) => `Roles read again every 2 minutes · last at ${when}`,
+            noStaff: 'Nobody has signed in with Discord yet.',
+            noRole: 'No linked role left',
+            noAccess: 'No access',
+            turnOff: {
+                title: 'Turn Discord sign-in off',
+                button: 'Turn off…',
+                confirmTitle: 'Turn Discord sign-in off?',
+                confirmBody:
+                    'Discord accounts lose their Discord roles and are signed out now. The links between roles stay, for when you turn it on again.',
+                submit: 'Turn off',
+            },
         },
         logs: {
             openLogs: 'Open the Logs page',
@@ -7722,12 +7863,43 @@ export const en = {
         invalid_role_name: 'Use 1 to 32 characters, with no space at either end.',
         unknown_roles: 'Some of these roles no longer exist. Reload the page.',
         discord_not_configured: 'Signing in with Discord is not set up.',
-        invalid_discord_settings: 'Check this field.',
-        discord_unavailable: 'Discord did not answer as expected. Try again in a moment.',
+        invalid_discord_settings: (params) => {
+            switch (stringParam(params, 'field')) {
+                case 'clientId':
+                    return 'The application ID is a number of up to 20 digits.';
+                case 'guildId':
+                    return 'The server ID is a number of up to 20 digits.';
+                case 'panelAddress':
+                    return 'Give the panel’s address as https:// and a name listed in observer.toml, or http:// on this host.';
+                case 'clientSecret':
+                    return 'Paste the client secret, as Discord shows it.';
+                case 'botToken':
+                    return 'Paste the bot’s token, as Discord shows it.';
+                default:
+                    return 'Check the Discord settings.';
+            }
+        },
+        discord_unavailable: (params) => {
+            switch (stringParam(params, 'reason')) {
+                case 'clientSecret':
+                    return 'Discord refused the application’s ID or client secret.';
+                case 'botToken':
+                    return 'Discord refused the bot’s token.';
+                case 'guild':
+                    return 'The bot cannot see the Discord server: add it to the server, or check the server ID.';
+                case 'rateLimited':
+                    return 'Discord asked Observer to slow down. Try again in a moment.';
+                case 'unreachable':
+                    return 'Discord could not be reached. Try again in a moment.';
+                default:
+                    return 'Discord did not answer as expected. Try again in a moment.';
+            }
+        },
         discord_flow_expired: 'This Discord sign-in expired or was started in another browser. Start again.',
         discord_cancelled: 'The sign-in was cancelled on Discord.',
         discord_no_role: 'Your Discord roles do not give access to this panel.',
-        discord_wrong_address: 'Sign in with Discord from the panel’s address.',
+        discord_wrong_address: (params) =>
+            `Discord sign-in works at the panel’s own address: ${stringParam(params, 'address')}.`,
         discord_account: 'This account signs in with Discord and has no password here.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
