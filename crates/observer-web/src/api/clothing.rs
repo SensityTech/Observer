@@ -421,3 +421,15 @@ pub(crate) async fn import_packages(
             .await?,
     ))
 }
+
+/// Vestium's texture optimiser over some garments' textures.
+pub(crate) async fn optimise_textures(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::TexturesOptimise>,
+) -> Result<Json<observer_domain::clothing::TexturesOptimised>, Failure> {
+    Ok(Json(
+        state.clothing()?.optimise_textures(&caller, &id, request).await?,
+    ))
+}

@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use observer_domain::clothing::{
-    ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
+    AssetFacts, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
 };
 use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
@@ -329,6 +329,46 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
         lab.resource().join(top).is_file(),
         "the resource FXServer started is back"
     );
+}
+
+#[tokio::test]
+async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, false).await;
+
+    let asked = lab.clothing.roll_back(&caller, &id).await.unwrap();
+    assert!(
+        matches!(asked.state, ClothingState::RollingBack { .. }),
+        "{:?}",
+        asked.state
+    );
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
 }
 
 #[tokio::test]
@@ -694,4 +734,104 @@ async fn a_garment_exported_as_a_vestfile_comes_into_another_project() {
         .await
         .unwrap_err();
     assert_eq!(refused.code(), Some(ErrorCode::ClothingUploadRefused));
+}
+
+#[tokio::test]
+async fn the_live_topic_follows_a_projects_head_and_its_build() {
+    let lab = Lab::new().await;
+    let mut live = lab.clothing.live();
+    let id = lab.project_with_a_top().await;
+    assert!(live.has_changed().unwrap());
+    let seen = live.borrow_and_update().clone();
+    let project = seen.projects.iter().find(|project| project.id == id).unwrap();
+    assert_eq!(project.revision, lab.clothing.view(&id).await.unwrap().revision);
+
+    lab.clothing.build(&id).await.unwrap();
+    let seen = live.borrow_and_update().clone();
+    let project = seen.projects.iter().find(|project| project.id == id).unwrap();
+    assert!(
+        matches!(project.state, ClothingState::Ready { .. }),
+        "{:?}",
+        project.state
+    );
+}
+
+#[tokio::test]
+async fn an_image_comes_in_as_a_texture_and_the_optimiser_remakes_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let item = lab.clothing.view(&id).await.unwrap().project.items[0].id.clone();
+    let image = or_io::codec::texture::encode_png(&or_io::codec::texture::RgbaImage {
+        width: 64,
+        height: 64,
+        data: vec![200; 64 * 64 * 4],
+        is_srgb: true,
+    })
+    .unwrap();
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "jbib_diff_000_c_uni.png", image)
+        .await
+        .unwrap();
+    let view = lab
+        .clothing
+        .attach_textures(&caller, &id, &item, &upload, None)
+        .await
+        .unwrap();
+    let added = view.project.items[0].textures.last().unwrap().clone();
+    assert_eq!(added.source_letter.as_deref(), Some("c"));
+    let digest = added.asset.clone().unwrap();
+    assert!(
+        matches!(&view.facts[&digest], AssetFacts::Textures { textures, .. } if textures[0].width == 64),
+        "{:?}",
+        view.facts.get(&digest)
+    );
+
+    let optimised = lab
+        .clothing
+        .optimise_textures(
+            &caller,
+            &id,
+            observer_domain::clothing::TexturesOptimise {
+                item_ids: vec![item.clone()],
+                texture_ids: vec![added.id.clone()],
+                options: observer_domain::clothing::TextureOptimise {
+                    halve: true,
+                    ..observer_domain::clothing::TextureOptimise::default()
+                },
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((optimised.optimised, optimised.failed.len()), (1, 0));
+    let remade = optimised.view.project.items[0]
+        .textures
+        .last()
+        .unwrap()
+        .asset
+        .clone()
+        .unwrap();
+    assert!(
+        matches!(&optimised.view.facts[&remade], AssetFacts::Textures { textures, .. } if textures[0].width == 32)
+    );
+
+    let broken = lab
+        .clothing
+        .optimise_textures(
+            &caller,
+            &id,
+            observer_domain::clothing::TexturesOptimise {
+                item_ids: vec![item],
+                texture_ids: Vec::new(),
+                options: observer_domain::clothing::TextureOptimise::default(),
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        broken.failed.len(),
+        2,
+        "the two textures of the fixture are no .ytd"
+    );
 }

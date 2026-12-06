@@ -91,6 +91,7 @@ export const VIEW: ClothingProjectView = {
         ],
         items: ITEMS,
         duplicateExclusions: [],
+        rules: { disabled: [], waivers: [] },
         formats: null,
     },
     revision: 7,
@@ -104,6 +105,7 @@ export const VIEW: ClothingProjectView = {
             details: [
                 {
                     lods: [1824, 912, null, null],
+                    vertices: [1290, 655, null, null],
                     skinned: true,
                     shaders: ['ped'],
                     anySampler: true,

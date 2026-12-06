@@ -3,4 +3,4 @@
 /**
  * Where a project's resource stands, as the list and the page show it.
  */
-export type ClothingState = { "state": "new" } | { "state": "building", version: number, done: number, total: number, } | { "state": "ready", version: number, builtAt: string, } | { "state": "heldByErrors", version: number, errors: number, ready: number | null, } | { "state": "failed", version: number, at: string, } | { "state": "deployed", version: number, at: string, } | { "state": "inError", version: number, since: string, };
+export type ClothingState = { "state": "new" } | { "state": "building", version: number, done: number, total: number, } | { "state": "ready", version: number, builtAt: string, } | { "state": "heldByErrors", version: number, errors: number, ready: number | null, } | { "state": "failed", version: number, at: string, } | { "state": "deployed", version: number, at: string, } | { "state": "inError", version: number, since: string, } | { "state": "rollingBack", version: number, since: string, };

@@ -39,5 +39,7 @@ export function StateChip({ state }: { state: ClothingState }) {
                     {words.inError(format.timestamp(state.since, { seconds: false }))}
                 </Chip>
             );
+        case 'rollingBack':
+            return <Chip>{words.rollingBack}</Chip>;
     }
 }

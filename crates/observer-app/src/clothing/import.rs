@@ -415,9 +415,10 @@ fn is_other_digest(upload: &Upload, digest: &str) -> bool {
 }
 
 impl Clothing {
-    /// Gives a garment the texture dictionaries of an upload: added after its textures, in the
-    /// order of their letters, or, when `replace` names one of its textures, that one's file
-    /// replaced by the upload's only dictionary.
+    /// Gives a garment the textures of an upload, `.ytd` as they are and images (PNG, JPEG, TGA,
+    /// BMP, TIFF, DDS, PSD) made into one: added after its textures, in the order of their letters,
+    /// or, when `replace` names one of its textures, that one's file replaced by the upload's only
+    /// texture.
     pub async fn attach_textures(
         &self,
         caller: &Caller,
@@ -452,20 +453,7 @@ impl Clothing {
                 let upload = Self::upload(store, &upload_id)?;
                 let not_textures =
                     || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
-                let mut dictionaries: Vec<(Option<char>, String, String)> = Vec::new();
-                for (path, digest) in &upload.files {
-                    if !path.to_ascii_lowercase().ends_with(".ytd") {
-                        return Err(not_textures());
-                    }
-                    if matches!(
-                        store.facts(digest),
-                        Some(observer_domain::clothing::AssetFacts::Model { .. })
-                    ) {
-                        return Err(not_textures());
-                    }
-                    let letter = names::parse_texture(path).map(|texture| texture.letter);
-                    dictionaries.push((letter, path.clone(), digest.clone()));
-                }
+                let mut dictionaries = upload_textures(store, &upload)?;
                 if dictionaries.is_empty() || (one && dictionaries.len() != 1) {
                     return Err(not_textures());
                 }
@@ -669,4 +657,136 @@ fn package_items(
         skipped.excess_textures += found.excess_textures;
     }
     Ok((items, skipped))
+}
+
+impl Clothing {
+    /// Vestium's texture optimiser over some garments' textures, as one version: each file
+    /// remade, the textures it could not remake left as they were and named.
+    pub async fn optimise_textures(
+        &self,
+        caller: &Caller,
+        id: &str,
+        request: observer_domain::clothing::TexturesOptimise,
+    ) -> Result<observer_domain::clothing::TexturesOptimised, Error> {
+        use observer_clothing::facts::{self, FileKind};
+        use observer_domain::clothing::TextureNotOptimised;
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        if request
+            .item_ids
+            .iter()
+            .any(|wanted| !project.items.iter().any(|item| item.id == *wanted))
+        {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        }
+        let (project, optimised, before, after, failed) = self
+            .blocking(move |store| {
+                let mut remade: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+                let (mut optimised, mut before, mut after) = (0, 0_u64, 0_u64);
+                let mut failed = Vec::new();
+                for item in project
+                    .items
+                    .iter_mut()
+                    .filter(|item| request.item_ids.contains(&item.id))
+                {
+                    for texture in item.textures.iter_mut().filter(|texture| {
+                        request.texture_ids.is_empty() || request.texture_ids.contains(&texture.id)
+                    }) {
+                        let Some(digest) = texture.asset.clone() else {
+                            continue;
+                        };
+                        let outcome = remade
+                            .entry(digest.clone())
+                            .or_insert_with(|| {
+                                let bytes = store.read_blob(&digest).map_err(|error| error.to_string())?;
+                                let (out, _) =
+                                    observer_clothing::textures::optimise_ytd(&bytes, &request.options)
+                                        .map_err(|error| error.to_string())?;
+                                before += bytes.len() as u64;
+                                after += out.len() as u64;
+                                let made = store.add_bytes(&out).map_err(|error| error.to_string())?;
+                                let _ = store.put_facts(&made, &facts::read(FileKind::Textures, &out));
+                                Ok(made)
+                            })
+                            .clone();
+                        match outcome {
+                            Ok(made) => {
+                                texture.asset = Some(made);
+                                optimised += 1;
+                            }
+                            Err(reason) => failed.push(TextureNotOptimised {
+                                item_id: item.id.clone(),
+                                texture_id: texture.id.clone(),
+                                reason,
+                            }),
+                        }
+                    }
+                }
+                Ok((project, optimised, before, after, failed))
+            })
+            .await?;
+        let resource = project.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: "optimiseTextures".to_owned(),
+            count: optimised,
+        };
+        let changed = optimised > 0;
+        if changed {
+            let record = self
+                .commit(caller, project, cause, Vec::new(), record.head)
+                .await?;
+            self.audit(
+                Record::by(caller, AuditAction::ClothingProjectEdited)
+                    .target(resource)
+                    .details(json!({ "project": id, "version": record.head, "optimiseTextures": optimised })),
+            )
+            .await?;
+        }
+        Ok(observer_domain::clothing::TexturesOptimised {
+            optimised,
+            before,
+            after,
+            failed,
+            view: self.view(id).await?,
+        })
+    }
+}
+
+/// An upload's textures by their letters: each `.ytd` as it is, each image made into one.
+fn upload_textures(store: &Store, upload: &Upload) -> Result<Vec<(Option<char>, String, String)>, Error> {
+    let not_textures =
+        || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
+    let mut dictionaries: Vec<(Option<char>, String, String)> = Vec::new();
+    for (path, digest) in &upload.files {
+        if observer_clothing::textures::is_image(path) {
+            let stem = std::path::Path::new(path)
+                .file_stem()
+                .and_then(|stem| stem.to_str())
+                .unwrap_or("texture")
+                .to_owned();
+            let bytes = store.read_blob(digest).map_err(|_| not_textures())?;
+            let ytd =
+                observer_clothing::textures::image_to_ytd(path, &bytes, &stem).map_err(|_| not_textures())?;
+            let made = store.add_bytes(&ytd).map_err(super::store_error)?;
+            let _ = store.put_facts(
+                &made,
+                &observer_clothing::facts::read(observer_clothing::facts::FileKind::Textures, &ytd),
+            );
+            let letter = names::parse_texture(&format!("{stem}.ytd")).map(|texture| texture.letter);
+            dictionaries.push((letter, path.clone(), made));
+            continue;
+        }
+        if !path.to_ascii_lowercase().ends_with(".ytd") {
+            return Err(not_textures());
+        }
+        if matches!(
+            store.facts(digest),
+            Some(observer_domain::clothing::AssetFacts::Model { .. })
+        ) {
+            return Err(not_textures());
+        }
+        let letter = names::parse_texture(path).map(|texture| texture.letter);
+        dictionaries.push((letter, path.clone(), digest.clone()));
+    }
+    Ok(dictionaries)
 }

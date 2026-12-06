@@ -10,6 +10,10 @@ export type DrawableFacts = {
  */
 lods: Array<number | null>, 
 /**
+ * The vertices of each level of detail, in the same order.
+ */
+vertices: Array<number | null>, 
+/**
  * A geometry binds bones, so the garment follows the ped.
  */
 skinned: boolean, 

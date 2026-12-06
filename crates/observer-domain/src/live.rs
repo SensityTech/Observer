@@ -97,10 +97,14 @@ pub enum Topic {
     /// permission.
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate,
+    /// Each clothing project's head and where its resource stands: a build's progress, a
+    /// deployment. Needs the clothing permission.
+    #[serde(rename = "server.clothing")]
+    ServerClothing,
 }
 
 impl Topic {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 17] = [
         Self::Status,
         Self::Audit,
         Self::ServerStatus,
@@ -117,6 +121,7 @@ impl Topic {
         Self::ServerAdmission,
         Self::ServerLogs,
         Self::ServerLogsPrivate,
+        Self::ServerClothing,
     ];
 }
 
@@ -204,6 +209,8 @@ pub enum TopicSnapshot {
     ServerLogs(LogsLive),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogsLive),
+    #[serde(rename = "server.clothing")]
+    ServerClothing(crate::clothing::ClothingLive),
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
@@ -249,6 +256,9 @@ pub enum TopicEvent {
     ServerLogs(LogBatch),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogBatch),
+    /// Every project again, whenever one moves: during a build, at most a few times a second.
+    #[serde(rename = "server.clothing")]
+    ServerClothing(crate::clothing::ClothingLive),
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]

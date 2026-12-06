@@ -28,6 +28,7 @@ const OUTCOME_TONES = {
     started: 'success',
     failed: 'danger',
     rolledBack: 'warning',
+    rollBackAsked: 'neutral',
     notStarted: 'warning',
 } as const satisfies Record<DeployOutcome, 'neutral' | 'success' | 'danger' | 'warning'>;
 
@@ -123,7 +124,12 @@ export function ChangesView({
                                                 state.version,
                                                 format.timestamp(state.since, { seconds: false }),
                                             )
-                                          : words.new}
+                                          : state.state === 'rollingBack'
+                                            ? words.rollingBack(
+                                                  state.version,
+                                                  format.timestamp(state.since, { seconds: false }),
+                                              )
+                                            : words.new}
                         </p>
                     </div>
                     <div className="flex flex-wrap gap-2">
