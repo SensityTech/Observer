@@ -1829,6 +1829,44 @@ pub struct TexturesOptimised {
     pub view: ClothingProjectView,
 }
 
+/// The clothing feature's settings, each part of it switched on or off here.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingSettings {
+    /// The latest versions of each project kept besides its head, its deployed version and the
+    /// ones Redo reaches; every one when none. From 5 to 10 000.
+    #[serde(default)]
+    pub keep_versions: Option<u32>,
+    /// How long the trash and the deleted projects are kept, in days; forever when none. From 1
+    /// to 3 650.
+    #[serde(default)]
+    pub keep_trash_days: Option<u16>,
+}
+
+impl ClothingSettings {
+    pub fn is_valid(&self) -> bool {
+        self.keep_versions
+            .is_none_or(|count| (5..=10_000).contains(&count))
+            && self
+                .keep_trash_days
+                .is_none_or(|days| (1..=3_650).contains(&days))
+    }
+}
+
+/// What a sweep of the clothing store took away.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PruneReport {
+    pub versions: u32,
+    pub trash: u32,
+    pub projects: u32,
+    /// Files no version, trash or upload named any more.
+    pub files: u32,
+    pub bytes: u64,
+}
+
 /// What the owner decided for a file the names did not resolve.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

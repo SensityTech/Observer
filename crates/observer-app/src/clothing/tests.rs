@@ -835,3 +835,51 @@ async fn an_image_comes_in_as_a_texture_and_the_optimiser_remakes_it() {
         "the two textures of the fixture are no .ytd"
     );
 }
+
+#[tokio::test]
+async fn the_settings_keep_the_latest_versions_and_refuse_what_is_out_of_bounds() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    for label in ["one", "two", "three", "four", "five", "six"] {
+        let head = lab.clothing.view(&id).await.unwrap();
+        let item = head.project.items[0].id.clone();
+        lab.clothing
+            .edit(
+                &caller,
+                &id,
+                EditBatch {
+                    base_revision: head.revision,
+                    edits: vec![Edit::RenameItem {
+                        id: item,
+                        label: label.to_owned(),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let too_few = observer_domain::clothing::ClothingSettings {
+        keep_versions: Some(1),
+        ..Default::default()
+    };
+    let refused = lab.clothing.change_settings(&caller, too_few).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
+
+    let five = observer_domain::clothing::ClothingSettings {
+        keep_versions: Some(5),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, five.clone()).await.unwrap();
+    assert_eq!(lab.clothing.settings().await.unwrap(), five);
+    let before = lab.clothing.versions(&id).await.unwrap().len();
+    let report = lab.clothing.prune(Some(&caller)).await.unwrap();
+    let after = lab.clothing.versions(&id).await.unwrap().len();
+    assert_eq!(before, 8);
+    assert_eq!(after, 5);
+    assert_eq!(report.versions, 3);
+    assert_eq!(
+        lab.clothing.view(&id).await.unwrap().project.items[0].label,
+        "six"
+    );
+}

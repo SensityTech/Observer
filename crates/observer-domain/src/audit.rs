@@ -361,10 +361,14 @@ pub enum AuditAction {
     ClothingRollBackAsked,
     /// The resource before the latest deployment went back. The target is the resource.
     ClothingRolledBack,
+    /// The clothing settings changed; `details` hold them before and after.
+    ClothingSettingsChanged,
+    /// The clothing store was swept; `details` hold what went.
+    ClothingPruned,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 160] = [
+    pub const ALL: [Self; 162] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -525,6 +529,8 @@ impl AuditAction {
         Self::ClothingDeployFailed,
         Self::ClothingRollBackAsked,
         Self::ClothingRolledBack,
+        Self::ClothingSettingsChanged,
+        Self::ClothingPruned,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -690,6 +696,8 @@ impl AuditAction {
             Self::ClothingDeployFailed => "clothing_deploy_failed",
             Self::ClothingRollBackAsked => "clothing_roll_back_asked",
             Self::ClothingRolledBack => "clothing_rolled_back",
+            Self::ClothingSettingsChanged => "clothing_settings_changed",
+            Self::ClothingPruned => "clothing_pruned",
         }
     }
 

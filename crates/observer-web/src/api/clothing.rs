@@ -433,3 +433,25 @@ pub(crate) async fn optimise_textures(
         state.clothing()?.optimise_textures(&caller, &id, request).await?,
     ))
 }
+
+pub(crate) async fn settings(
+    State(state): State<AppState>,
+) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
+    Ok(Json(state.clothing()?.settings().await?))
+}
+
+pub(crate) async fn change_settings(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(settings): JsonBody<observer_domain::clothing::ClothingSettings>,
+) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
+    Ok(Json(state.clothing()?.change_settings(&caller, settings).await?))
+}
+
+/// Sweeps the clothing store now, as the settings say.
+pub(crate) async fn prune(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<observer_domain::clothing::PruneReport>, Failure> {
+    Ok(Json(state.clothing()?.prune(Some(&caller)).await?))
+}

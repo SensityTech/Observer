@@ -7536,6 +7536,8 @@ export const en = {
             clothing_deploy_failed: 'Clothing not started by FXServer',
             clothing_roll_back_asked: 'Clothing rollback asked',
             clothing_rolled_back: 'Clothing rolled back',
+            clothing_settings_changed: 'Clothing settings changed',
+            clothing_pruned: 'Clothing store swept',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9447,6 +9449,8 @@ export const en = {
                 ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
                 : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        invalid_clothing_settings:
+            'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

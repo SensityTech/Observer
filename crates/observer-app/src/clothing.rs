@@ -751,10 +751,20 @@ impl Clothing {
     /// stops.
     pub async fn run_builds(&self) {
         self.inner.wake.notify_one();
+        let mut swept: Option<std::time::Instant> = None;
         loop {
-            self.inner.wake.notified().await;
+            tokio::select! {
+                () = self.inner.wake.notified() => {}
+                () = tokio::time::sleep(std::time::Duration::from_hours(1)) => {}
+            }
             if self.inner.stopping.load(Ordering::Relaxed) {
                 return;
+            }
+            if swept.is_none_or(|at| at.elapsed() >= std::time::Duration::from_hours(24)) {
+                swept = Some(std::time::Instant::now());
+                if let Err(error) = self.prune(None).await {
+                    warn!(%error, "the clothing store could not be swept");
+                }
             }
             let Ok(ids) = self
                 .blocking(|store| store.project_ids().map_err(store_error))
@@ -771,6 +781,72 @@ impl Clothing {
                 }
             }
         }
+    }
+
+    pub async fn settings(&self) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        self.blocking(|store| Ok(store.settings())).await
+    }
+
+    pub async fn change_settings(
+        &self,
+        caller: &Caller,
+        settings: observer_domain::clothing::ClothingSettings,
+    ) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        if !settings.is_valid() {
+            return Err(ErrorCode::InvalidClothingSettings.into());
+        }
+        let _writer = self.inner.writer.lock().await;
+        let saved = settings.clone();
+        let before = self
+            .blocking(move |store| {
+                let before = store.settings();
+                store.save_settings(&saved).map_err(store_error)?;
+                Ok(before)
+            })
+            .await?;
+        if before != settings {
+            self.audit(
+                Record::by(caller, AuditAction::ClothingSettingsChanged)
+                    .details(json!({ "from": before, "to": settings })),
+            )
+            .await?;
+        }
+        Ok(settings)
+    }
+
+    /// Sweeps the store as the settings say: old versions, old trash, files nothing names.
+    pub async fn prune(
+        &self,
+        caller: Option<&Caller>,
+    ) -> Result<observer_domain::clothing::PruneReport, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let now = self.inner.clock.now();
+        let report = self
+            .blocking(move |store| {
+                let settings = store.settings();
+                let retention = observer_clothing::store::Retention {
+                    versions: settings.keep_versions,
+                    trash_before: settings.keep_trash_days.map(|days| {
+                        now.checked_sub(jiff::SignedDuration::from_hours(i64::from(days) * 24))
+                            .unwrap_or(now)
+                    }),
+                    files_before: std::time::SystemTime::now() - std::time::Duration::from_hours(24),
+                };
+                store.prune(&retention).map_err(store_error)
+            })
+            .await?;
+        if report != observer_domain::clothing::PruneReport::default() {
+            let record = match caller {
+                Some(caller) => Record::by(caller, AuditAction::ClothingPruned),
+                None => Record::operator(
+                    observer_domain::audit::ActorKind::System,
+                    AuditAction::ClothingPruned,
+                ),
+            };
+            self.audit(record.details(json!(report))).await?;
+        }
+        self.publish();
+        Ok(report)
     }
 
     pub fn stop(&self) {

@@ -195,6 +195,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidEntitiesSettings
         | ErrorCode::InvalidLogQuery
         | ErrorCode::InvalidLogsSettings
+        | ErrorCode::InvalidClothingSettings
         | ErrorCode::ClothingEditRefused
         | ErrorCode::ClothingResourceUnreadable
         | ErrorCode::ClothingUploadRefused
