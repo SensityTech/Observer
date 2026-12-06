@@ -1,9 +1,10 @@
 import { Layers, Lock, Shirt, TriangleAlert } from 'lucide-react';
-import { useRef, useState, type KeyboardEvent, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { pickOf, select, selectAll, stepOf, stepTo, type Pick, type Selection } from './selection';
+import type { Selection } from './selection';
+import { useCardGrid } from './useCardGrid';
 
 /** A garment, or a reserved place, as a grid card shows it. */
 export type GridGarment = {
@@ -17,10 +18,6 @@ export type GridGarment = {
     mark: 'new' | 'changed' | null;
     finding: 'error' | 'warning' | null;
 };
-
-/** How many columns the grid lays out now, read from the browser's own layout. */
-const columnsOf = (grid: HTMLElement | null) =>
-    grid === null ? 1 : Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length);
 
 /**
  * The garments of one slot as cards, the keyboard moving across them as in a file manager: the
@@ -42,37 +39,12 @@ export function GarmentGrid({
     onOpen: (id: string) => void;
 }) {
     const { t } = useI18n();
-    const grid = useRef<HTMLUListElement>(null);
-    const order = garments.map((garment) => garment.id);
-    const focusable =
-        selection.active !== null && order.includes(selection.active) ? selection.active : order[0];
-
-    const focus = (id: string) => {
-        grid.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`)?.focus();
-    };
-    const pick = (id: string, how: Pick) => onSelect(select(selection, order, id, how));
-
-    const keyDown = (event: KeyboardEvent<HTMLButtonElement>, id: string) => {
-        const at = order.indexOf(id);
-        const step = stepOf(event.key);
-        if (step !== null) {
-            event.preventDefault();
-            const next = order[stepTo(at, order.length, columnsOf(grid.current), step)];
-            if (next !== undefined) {
-                pick(next, event.shiftKey ? 'range' : 'only');
-                focus(next);
-            }
-        } else if (event.key === ' ') {
-            event.preventDefault();
-            pick(id, 'toggle');
-        } else if (event.key === 'Enter') {
-            event.preventDefault();
-            onOpen(id);
-        } else if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
-            event.preventDefault();
-            onSelect(selectAll(order, selection.active));
-        }
-    };
+    const { grid, card } = useCardGrid<HTMLUListElement>({
+        order: garments.map((garment) => garment.id),
+        selection,
+        onSelect,
+        onOpen,
+    });
 
     return (
         <ul
@@ -95,13 +67,9 @@ export function GarmentGrid({
                     <li key={garment.id} className="flex min-w-0">
                         <button
                             type="button"
-                            data-id={garment.id}
+                            {...card(garment.id)}
                             aria-pressed={selected}
                             aria-label={said}
-                            tabIndex={garment.id === focusable ? 0 : -1}
-                            onClick={(event) => pick(garment.id, pickOf(event))}
-                            onDoubleClick={() => onOpen(garment.id)}
-                            onKeyDown={(event) => keyDown(event, garment.id)}
                             className={cn(
                                 '-m-1 flex min-w-0 flex-1 cursor-default flex-col gap-1.5 rounded-[13px] p-1 text-left outline-offset-0 select-none',
                                 selected && 'bg-accent-soft',
