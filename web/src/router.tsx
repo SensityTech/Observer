@@ -119,6 +119,9 @@ const StatisticsPage = lazyCode(() =>
 const StartsPage = lazyCode(() =>
     import('./pages/StartsPage').then((page) => ({ default: page.StartsPage })),
 );
+const ConsoleFindingsPage = lazyCode(() =>
+    import('./pages/ConsoleFindingsPage').then((page) => ({ default: page.ConsoleFindingsPage })),
+);
 const SettingsPage = lazyCode(() =>
     import('./pages/SettingsPage').then((page) => ({ default: page.SettingsPage })),
 );
@@ -235,6 +238,16 @@ const startsRoute = createRoute({
     component: () => (
         <RequirePermission name="DashboardView">
             <StartsPage />
+        </RequirePermission>
+    ),
+});
+
+const findingsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/findings',
+    component: () => (
+        <RequirePermission name="ConsoleView">
+            <ConsoleFindingsPage />
         </RequirePermission>
     ),
 });
@@ -624,6 +637,7 @@ const routeTree = rootRoute.addChildren([
         overviewRoute,
         statisticsRoute,
         startsRoute,
+        findingsRoute,
         consoleRoute,
         resourcesRoute,
         scheduleRoute,
