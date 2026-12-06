@@ -73,7 +73,7 @@ async fn a_file_past_the_usual_cap_goes_only_to_the_uploads() {
         .await;
     assert_eq!(upload.status, StatusCode::OK, "{}", upload.text);
     let id = upload.json()["id"].as_str().unwrap().to_owned();
-    let large = vec![7_u8; 2 * 1024 * 1024];
+    let large = vec![7_u8; 3 * 1024 * 1024];
 
     let raw = |path: &str| {
         Request::builder()

@@ -3,8 +3,7 @@
 //! that changes a project takes Clothing manage; going back to the previous resource takes Clothing
 //! deploy.
 
-use axum::body::Bytes;
-use axum::extract::rejection::BytesRejection;
+use axum::body::Body;
 use axum::extract::{Path, State};
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -34,13 +33,17 @@ fn path_pair(
 }
 
 /// A body past the uploads' cap is refused as too large, like a file the service refuses.
-fn received(body: Result<Bytes, BytesRejection>) -> Result<Vec<u8>, Failure> {
-    body.map(|bytes| bytes.to_vec()).map_err(|_| {
-        Failure::from(observer_app::Error::from(
-            observer_domain::error::ApiError::new(ErrorCode::ClothingUploadRefused)
-                .with("reason", "tooLarge"),
-        ))
-    })
+async fn received(body: Body) -> Result<Vec<u8>, Failure> {
+    // Read whole here: axum's own extractor stops at 2 MB, and `limit_body` already caps the body.
+    axum::body::to_bytes(body, crate::MAX_UPLOAD_BYTES)
+        .await
+        .map(|bytes| bytes.to_vec())
+        .map_err(|_| {
+            Failure::from(observer_app::Error::from(
+                observer_domain::error::ApiError::new(ErrorCode::ClothingUploadRefused)
+                    .with("reason", "tooLarge"),
+            ))
+        })
 }
 
 pub(crate) async fn overview(State(state): State<AppState>) -> Result<Json<ClothingOverview>, Failure> {
@@ -188,9 +191,9 @@ pub(crate) async fn upload_file(
     State(state): State<AppState>,
     Name(upload): Name,
     QueryParams(query): QueryParams<FileQuery>,
-    body: Result<Bytes, BytesRejection>,
+    body: Body,
 ) -> Result<Json<UploadView>, Failure> {
-    let body = received(body)?;
+    let body = received(body).await?;
     Ok(Json(
         state.clothing()?.upload_file(&upload, &query.path, body).await?,
     ))
@@ -206,9 +209,9 @@ pub(crate) async fn upload_part(
     State(state): State<AppState>,
     Name(upload): Name,
     QueryParams(query): QueryParams<PartQuery>,
-    body: Result<Bytes, BytesRejection>,
+    body: Body,
 ) -> Result<Json<UploadView>, Failure> {
-    let body = received(body)?;
+    let body = received(body).await?;
     Ok(Json(
         state.clothing()?.upload_part(&upload, query.offset, body).await?,
     ))
