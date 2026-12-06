@@ -713,7 +713,11 @@ function ModelDetails({ details }: { details: readonly DrawableFacts[] }) {
                                     title={
                                         triangles === null
                                             ? words.lodNone(name)
-                                            : words.lodTriangles(name, triangles)
+                                            : words.lodTriangles(
+                                                  name,
+                                                  triangles,
+                                                  drawable.vertices[level] ?? null,
+                                              )
                                     }
                                     className={cn(
                                         'inline-flex h-6.5 items-center rounded-[7px] border px-2 font-mono text-caption',
@@ -725,7 +729,11 @@ function ModelDetails({ details }: { details: readonly DrawableFacts[] }) {
                                     <span className="sr-only">
                                         {triangles === null
                                             ? words.lodNone(name)
-                                            : words.lodTriangles(name, triangles)}
+                                            : words.lodTriangles(
+                                                  name,
+                                                  triangles,
+                                                  drawable.vertices[level] ?? null,
+                                              )}
                                     </span>
                                     <span aria-hidden="true">
                                         {triangles === null ? '—' : format.number(triangles)}

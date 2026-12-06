@@ -403,6 +403,11 @@ describe('ClothingEditorPage', () => {
             within(getByRole('list', { name: 'Levels of detail' }))
                 .getAllByRole('listitem')
                 .map((level) => level.title),
-        ).toEqual(['High: 1,824 triangles', 'Medium: 912 triangles', 'Low: none', 'Very low: none']);
+        ).toEqual([
+            'High: 1,824 triangles, 1,290 vertices',
+            'Medium: 912 triangles, 655 vertices',
+            'Low: none',
+            'Very low: none',
+        ]);
     });
 });

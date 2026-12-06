@@ -8907,8 +8907,8 @@ export const en = {
             lods: 'Levels of detail',
             lodNames: ['High', 'Medium', 'Low', 'Very low'],
             lodNone: (level: string) => `${level}: none`,
-            lodTriangles: (level: string, triangles: number) =>
-                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}`,
+            lodTriangles: (level: string, triangles: number, vertices: number | null) =>
+                `${level}: ${count(triangles, { one: 'triangle', other: 'triangles' })}${vertices === null ? '' : `, ${count(vertices, { one: 'vertex', other: 'vertices' })}`}`,
             skinned: 'Follows the ped',
             skinnedYes: 'Yes, it binds bones',
             skinnedNo: 'No bone bound',
