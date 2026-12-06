@@ -25,6 +25,8 @@ type View = (typeof VIEWS)[number];
 
 /** FXServer's main thread, the one whose tick runs the resources' Lua. */
 const LUA_THREAD = 'svMain';
+/** The hitches listed before the others are asked for. */
+const HITCHES_SHOWN = 5;
 /** FXServer's own threshold for a hitch: a run this long holds the tick up. */
 const HITCH_MS = 150;
 
@@ -271,7 +273,9 @@ function Hitches({ data, span }: { data: DebugThreads; span: string }) {
     const { t } = useI18n();
     const words = t.debug.threads;
     const titleId = useId();
+    const [all, setAll] = useState(false);
     const counted = data.hitchTotals.reduce((sum, total) => sum + total.count, 0);
+    const shown = all ? data.hitches : data.hitches.slice(0, HITCHES_SHOWN);
     return (
         <section className="card min-w-0" aria-labelledby={titleId}>
             <div className="flex flex-col gap-1 border-b border-line px-5 py-4 max-md:px-4">
@@ -293,12 +297,23 @@ function Hitches({ data, span }: { data: DebugThreads; span: string }) {
                 <p className="px-5 py-4 text-small text-ink-3 max-md:px-4">{words.hitchesNone(span)}</p>
             ) : (
                 <ol className="flex flex-col">
-                    {data.hitches.map((hitch) => (
+                    {shown.map((hitch) => (
                         <Hitch key={`${hitch.at} ${hitch.thread}`} hitch={hitch} />
                     ))}
                 </ol>
             )}
-            {counted > data.hitches.length && (
+            {shown.length < data.hitches.length && (
+                <div className="border-t border-line px-5 py-3 max-md:px-4">
+                    <button
+                        type="button"
+                        className="rounded-xs text-small font-medium text-ink-2 underline underline-offset-2 hover:text-ink"
+                        onClick={() => setAll(true)}
+                    >
+                        {words.hitchesMore(data.hitches.length - shown.length)}
+                    </button>
+                </div>
+            )}
+            {all && counted > data.hitches.length && (
                 <p className="border-t border-line px-5 py-3 text-meta text-ink-3 max-md:px-4">
                     {words.hitchesListed(data.hitches.length)}
                 </p>

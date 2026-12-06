@@ -918,6 +918,8 @@ export const en = {
             hitchTotal: (thread: string, hitches: number, floor: boolean) =>
                 `${thread} ${floor ? 'at least ' : ''}${formatNumber('en', hitches)}`,
             hitchesNone: (span: string) => `No thread of FXServer came late to its tick in the last ${span}.`,
+            hitchesMore: (hitches: number) =>
+                `Show ${count(hitches, { one: 'older hitch', other: 'older hitches' })}`,
             hitchesListed: (shown: number) =>
                 `The ${formatNumber('en', shown)} latest are listed, the main thread's first.`,
             verdicts: {

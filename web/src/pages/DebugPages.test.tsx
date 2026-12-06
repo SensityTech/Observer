@@ -686,4 +686,24 @@ describe('Debug pages', () => {
         expect(await phone.findByText(threads.msPerSecond('6.4'))).not.toBeNull();
         expect(phone.queryByRole('table')).toBeNull();
     });
+
+    it('should list the five latest hitches, and the older ones on request', async () => {
+        const hitches = Array.from({ length: 7 }, (_, index) => ({
+            at: `2026-11-10T20:4${index}:00Z`,
+            thread: 'svMain',
+            ms: 200 + index,
+            verdict: 'unexplained' as const,
+            runs: [],
+            stalled: 0,
+        })).toReversed();
+        serve({ 'GET /debug/threads': () => answer({ ...THREADS, hitches } satisfies DebugThreads) });
+        const { findByRole, getAllByText, getByText, queryByRole } = open(<DebugThreadsPage />);
+        const threads = words.threads;
+
+        fireEvent.click(await findByRole('button', { name: threads.hitchesMore(2) }));
+
+        expect(getByText(threads.ms('200'))).not.toBeNull();
+        expect(getAllByText(threads.verdicts.unexplained)).toHaveLength(7);
+        expect(queryByRole('button', { name: threads.hitchesMore(2) })).toBeNull();
+    });
 });
