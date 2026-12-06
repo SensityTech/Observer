@@ -7755,6 +7755,15 @@ export const en = {
             place: (position: string, what: string) => `Place ${position}, ${what}`,
             picked: 'selected',
         },
+        rows: {
+            heading: (name: string, code: string, count: number, cap: number) =>
+                `${name} (${code}) — ${formatNumber('en', count)}/${formatNumber('en', cap)}`,
+            left: (left: number) => (left <= 0 ? 'Full' : `${formatNumber('en', left)} left`),
+            place: (position: string) => `[R${position}]`,
+            textures: (value: number) => `${formatNumber('en', value)} tex`,
+            reservedBadge: 'reserved',
+            findingBadges: { error: 'Error', warning: 'Check' } satisfies Record<'error' | 'warning', string>,
+        },
         textureList: {
             letter: (letter: string) => `Texture ${letter}:`,
             dummy: 'Held letter, no file',
