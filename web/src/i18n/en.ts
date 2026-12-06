@@ -6501,7 +6501,7 @@ export const en = {
         privateLine: 'Private line',
         unseen: (value: number) => count(value, { one: 'new line', other: 'new lines' }),
         search: 'Search the lines',
-        searchPlaceholder: 'Search every word of the lines',
+        searchPlaceholder: 'Search the lines',
         clearSearch: 'Clear the search',
         player: 'Player',
         playerTitle: 'Lines about one player',

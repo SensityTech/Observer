@@ -27,7 +27,10 @@ export function ChannelList({ channels, current, unseen, onPick }: Props) {
         .filter(([name]) => name !== current)
         .reduce((sum, [, value]) => sum + value, 0);
     return (
-        <nav aria-label={t.logs.channels} className="card flex flex-col gap-px p-2 max-md:hidden">
+        <nav
+            aria-label={t.logs.channels}
+            className="card sticky top-5 flex max-h-[calc(100dvh-2.5rem)] flex-col gap-px overflow-y-auto p-2 max-md:hidden"
+        >
             <Entry
                 icon={<List size={15} strokeWidth={1.75} aria-hidden="true" />}
                 name={t.logs.allChannels}
