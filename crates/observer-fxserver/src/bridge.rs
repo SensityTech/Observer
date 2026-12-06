@@ -32,7 +32,7 @@ pub(crate) const REPORT_TYPE: &str = "observer";
 
 /// The version of the server events the bridge raises; it must match `CONTRACT_VERSION` in
 /// `server.lua`.
-pub const CONTRACT_VERSION: u32 = 7;
+pub const CONTRACT_VERSION: u32 = 8;
 
 /// The most resources that can hold a stop at once; it must match `HOLDS_MAX` in `server.lua`.
 pub const MAX_HOLDERS: usize = 64;
@@ -1820,6 +1820,7 @@ mod tests {
                 "getContractVersion",
                 "setPlayerLabel",
                 "clearPlayerLabel",
+                "log",
                 "holdShutdown",
                 "releaseShutdown"
             ]
@@ -1851,6 +1852,60 @@ mod tests {
         }
         for refusal in ["notConnected", "invalid", "tooLong"] {
             assert!(lua.contains(&format!("'{refusal}'")), "{refusal}");
+            assert!(section.contains(&format!("`{refusal}`")), "{refusal}");
+        }
+    }
+
+    #[test]
+    fn the_contract_gives_the_log_limits_the_bridge_and_observer_check() {
+        use observer_domain::logs::{
+            MAX_CHANNEL_CHARS, MAX_FIELD_KEY_CHARS, MAX_FIELD_VALUE_CHARS, MAX_FIELDS, MAX_TEXT_CHARS,
+        };
+        let lua = FILES[1].1;
+        let start = CONTRACT
+            .find("## Log channels")
+            .expect("CONTRACT.md documents the log channels");
+        let section = &CONTRACT[start..];
+        let section = &section[..section[1..]
+            .find(
+                "
+## ",
+            )
+            .map_or(section.len(), |end| end + 1)];
+
+        for (constant, max, words) in [
+            (
+                "LOG_CHANNEL_MAX",
+                MAX_CHANNEL_CHARS,
+                "up to {} characters. A channel",
+            ),
+            ("LOG_TEXT_MAX", MAX_TEXT_CHARS, "up to {} characters, line breaks"),
+            ("LOG_FIELDS_MAX", MAX_FIELDS, "Up to {} fields"),
+            (
+                "LOG_FIELD_KEY_MAX",
+                MAX_FIELD_KEY_CHARS,
+                "a name of up to {} characters",
+            ),
+            (
+                "LOG_FIELD_VALUE_MAX",
+                MAX_FIELD_VALUE_CHARS,
+                "a value of up to {}",
+            ),
+        ] {
+            assert!(
+                lua.contains(&format!(
+                    "local {constant} = {max}
+"
+                )),
+                "{constant}"
+            );
+            assert!(
+                section.contains(&words.replace("{}", &max.to_string())),
+                "{constant}"
+            );
+        }
+        for refusal in ["invalid", "tooFast"] {
+            assert!(lua.contains(&format!("return false, '{refusal}'")), "{refusal}");
             assert!(section.contains(&format!("`{refusal}`")), "{refusal}");
         }
     }

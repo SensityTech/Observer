@@ -63,10 +63,13 @@ pub(crate) async fn forget(
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
-    state.players()?.forget(&caller, id).await?;
+    let license = state.players()?.forget(&caller, id).await?;
     // The drops' cached statistics may hold what the player wrote.
     if let Some(drops) = &state.drops {
         drops.clear();
+    }
+    if let Some(logs) = &state.logs {
+        logs.forget(license).await?;
     }
     Ok(StatusCode::NO_CONTENT)
 }

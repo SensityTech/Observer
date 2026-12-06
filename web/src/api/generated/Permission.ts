@@ -35,4 +35,6 @@ export const Permission = {
     PlayersMessage: 1n << 31n,
     BansEdit: 1n << 32n,
     AllowlistManage: 1n << 33n,
+    LogsView: 1n << 34n,
+    LogsPrivate: 1n << 35n,
 } as const;

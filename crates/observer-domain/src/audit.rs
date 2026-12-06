@@ -315,10 +315,12 @@ pub enum AuditAction {
     /// The target is the role's name; `details` hold its id, its permissions and the accounts that
     /// held it.
     RoleDeleted,
+    /// `details` hold the log channels' settings before and after.
+    LogsSettingsChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 139] = [
+    pub const ALL: [Self; 140] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -458,6 +460,7 @@ impl AuditAction {
         Self::RoleCreated,
         Self::RoleChanged,
         Self::RoleDeleted,
+        Self::LogsSettingsChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -602,6 +605,7 @@ impl AuditAction {
             Self::RoleCreated => "role_created",
             Self::RoleChanged => "role_changed",
             Self::RoleDeleted => "role_deleted",
+            Self::LogsSettingsChanged => "logs_settings_changed",
         }
     }
 

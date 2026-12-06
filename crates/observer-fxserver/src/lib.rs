@@ -15,6 +15,7 @@ pub mod health;
 pub mod hook;
 pub mod launch;
 pub mod layout;
+pub mod logs;
 pub mod perf;
 pub mod players;
 pub mod pre_launch;

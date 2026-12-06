@@ -6,8 +6,9 @@ takes in FiveM's server list during maintenance. It tells your resources what is
 the server, with data and no text of its own, and your resources decide what players see, what gets
 saved and when. This page is that contract: the server events Observer raises, what they carry, how
 your resources hold a stop until they have saved, what they can tell Observer about players, how
-bans, maintenance mode and the allowlist keep players out, how the staff's kicks, announcements and
-messages reach your resources, and what you can rely on.
+they write to the panel's log channels, how bans, maintenance mode and the allowlist keep players
+out, how the staff's kicks, announcements and messages reach your resources, and what you can rely
+on.
 
 ## The bridge
 
@@ -36,10 +37,10 @@ local bridge = GetConvar('observer_bridge', '') -- empty when Observer did not s
 
 ## Version
 
-This is contract version **7**.
+This is contract version **8**.
 
 ```lua
-local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 7
+local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 8
 ```
 
 Within a version, fields and `reason` values are only ever added. Ignore fields you do not know, and
@@ -48,6 +49,7 @@ a `cause` you do not know as a refusal you have no details for. A field renamed 
 change of meaning, is a new version. So is a new export of the
 bridge, so that a resource can check for it before calling it.
 
+Version 8 added the log channels: `log`. A resource that never calls it sees nothing new.
 Version 7 added holding a stop: `holdShutdown` and `releaseShutdown`, and `maxDelayMs` in
 `observer:shuttingDown`. A resource that never calls them sees a stop as it was before.
 Version 6 added the allowlist and maintenance mode, with `observer:maintenance`, and changed what
@@ -270,6 +272,52 @@ What Observer does with a label:
   names. The Players page finds a player by the start of a label's name, or by a label's whole id,
   in any case.
 
+## Log channels
+
+Your resources can write lines to the panel's log channels, where the staff reads them live and
+searches them later, in place of the channels of a Discord server fed by webhooks. Players never see
+them.
+
+```lua
+local bridge = GetConvar('observer_bridge', '')
+local ok, refused = exports[bridge]:log('bank', 'Deposit', {
+    player = source,
+    fields = { { 'Amount', 500 }, { 'Account', 'main' } },
+})
+```
+
+| Argument | Type | Meaning |
+|---|---|---|
+| `channel` | string | The channel's name: lowercase letters, digits, `-` and `_`, starting with a letter or a digit, up to 32 characters. A channel exists from its first line. |
+| `text` | string, number, or nil | The line, up to 2000 characters, line breaks kept. |
+| `options.fields` | table, or nil | Up to 24 fields, each a name of up to 64 characters and a value of up to 1024: an array of `{ name, value }` pairs, kept in that order, or a table by name, sorted by name. Values may be strings, numbers or booleans. |
+| `options.player` | number, string, or nil | The player the line is about: a server id, or a licence (`license:` and hexadecimal digits) for a player who is not connected. |
+| `options.private` | boolean, or nil | Only the staff who see the private channels read this line, whatever its channel. |
+
+- Give a text, fields, or both. Spaces around a text are dropped; a text or a value past its length
+  is cut, never refused. Past 24 fields, the others are left out.
+- The export returns `true`, or `false` and why: `invalid` (a channel that is not a name, a type
+  that is not one above, nothing to write), `tooFast`.
+- Each resource writes 20 lines a second, and 100 at once; past that, its lines are dropped and
+  counted, and the export returns `tooFast`. The bridge sends the lines to Observer four times a
+  second.
+- For a connected player's server id, the bridge adds their licence and FiveM name, as FXServer
+  gives them then; the panel links the line to the player's profile. A server id nobody holds is
+  kept as it is.
+- Observer notes which resource wrote each line, and the panel shows it.
+
+What Observer does with a line:
+
+- It checks the limits again, and removes control characters but line breaks. A line to a channel
+  that is not a name is dropped.
+- It keeps the line for as long as the owner says, 30 days by default, and finds it by the start of
+  any of its words, in its text, fields, player and resource, in any case and without accents.
+- The owner can make whole channels private in the panel. Observer writes its own channels beside
+  yours, under names your resources cannot take (they hold a `.`): connections, bans, kicks,
+  announcements and messages, console commands, the server's starts and crashes, and the staff's
+  actions.
+- Forgetting a player in the panel deletes every line about them.
+
 ## Bans
 
 The staff bans players in Observer's panel. A ban holds the player's licence, their other
@@ -419,6 +467,10 @@ chat line.
 Any server resource can give a label: the exports are for your resources, which can already do
 anything on the server. Never call them with text a client sent you without checking it first.
 
+Any server resource can write to the log channels, as itself: a line names the resource that wrote
+it, and each resource has its own budget. Never write a client's text there without checking it
+first, as with a label.
+
 Any server resource can hold a stop, too. The owner's limit bounds what it can cost, and Observer
 names every resource that holds one.
 
@@ -453,7 +505,7 @@ written for txAdmin's events shows them, the events alone show nothing.
 
 txAdmin has no way to hold a stop: a resource written for it gets `delay`, and saves within it.
 
-## Not in version 7
+## Not in version 8
 
 Exports to read the next restart, the server's state or whether maintenance is on come later.
 
@@ -464,5 +516,6 @@ starts, prints each event to the server console with its fields, and marks with 
 a team plugs in its notifications, its cancellation notice, its saves and what shows the staff's
 announcements and messages. It holds each stop for as long as its convar
 `observer_example_save_ms` says, 0 by default, as a save would. Its console command
-`observer_example_label` gives a player a label, or clears it, to try the panel's side. It shows
+`observer_example_label` gives a player a label, or clears it, and `observer_example_log` writes a
+line to a log channel, to try the panel's side. It shows
 nothing to players. Copy what fits into your own resources rather than running it as is.

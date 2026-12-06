@@ -36,6 +36,9 @@ pub enum Feature {
     /// The server's vehicles, peds and objects, listed while a panel looks at them, found on the
     /// live map, and deleted on request.
     Entities,
+    /// The log channels: what the server's resources write through the bridge and what Observer
+    /// writes itself, kept, followed live and searched.
+    Logs,
 }
 
 /// When a change of a switch takes effect.
@@ -115,6 +118,10 @@ pub enum FeatureTask {
     /// Has the server list its entities while a panel looks at them, and keeps the list in
     /// memory until nobody does.
     EntityList,
+    /// Writes the lines of the channels as they come, and sends them to the panels that follow.
+    LogWriter,
+    /// The retention of the lines.
+    LogsUpkeep,
 }
 
 /// When a task of a feature runs.
@@ -155,7 +162,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 10] = [
+    pub const ALL: [Self; 11] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -166,6 +173,7 @@ impl Feature {
         Self::Updates,
         Self::Debug,
         Self::Entities,
+        Self::Logs,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -181,6 +189,7 @@ impl Feature {
             Self::Updates => "updates",
             Self::Debug => "debug",
             Self::Entities => "entities",
+            Self::Logs => "logs",
         }
     }
 
@@ -260,6 +269,7 @@ impl Feature {
             run(T::HookCounts, C::Continuous),
         ];
         const ENTITIES: &[FeatureTaskRun] = &[run(T::EntityList, C::Continuous)];
+        const LOGS: &[FeatureTaskRun] = &[run(T::LogWriter, C::Continuous), run(T::LogsUpkeep, HOURLY)];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -271,6 +281,7 @@ impl Feature {
             Self::Updates => UPDATES,
             Self::Debug => DEBUG,
             Self::Entities => ENTITIES,
+            Self::Logs => LOGS,
         }
     }
 
@@ -319,6 +330,7 @@ impl Feature {
             Self::Diagnostics => &["crashes"],
             Self::Metrics | Self::Players | Self::Drops => &["metrics.sqlite3"],
             Self::Updates => &["updates"],
+            Self::Logs => &["logs.sqlite3"],
         }
     }
 
@@ -332,7 +344,8 @@ impl Feature {
             | Self::Drops
             | Self::Updates
             | Self::Debug
-            | Self::Entities => ServerFolder::Untouched,
+            | Self::Entities
+            | Self::Logs => ServerFolder::Untouched,
         }
     }
 
@@ -349,6 +362,7 @@ impl Feature {
             Self::Updates => &["/updates"],
             Self::Debug => &["/debug"],
             Self::Entities => &["/servers/default/entities"],
+            Self::Logs => &["/servers/default/logs"],
         }
     }
 
@@ -359,6 +373,7 @@ impl Feature {
             Self::Metrics => &[Topic::MetricsLive],
             Self::Players => &[Topic::ServerMap],
             Self::Entities => &[Topic::ServerEntities],
+            Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
         }
     }

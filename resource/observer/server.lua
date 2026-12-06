@@ -7,7 +7,7 @@
 -- Bumped when a field is renamed or removed, when resources must find the bridge another way, and
 -- when the bridge gains an export, so that a resource can tell whether it is there; new fields keep
 -- the version.
-local CONTRACT_VERSION = 7
+local CONTRACT_VERSION = 8
 local HEARTBEAT_MS = 3000
 local RESOURCES_SETTLE_MS = 500
 local LABELS_SETTLE_MS = 1000
@@ -29,6 +29,21 @@ local POSITIONS_FOR_MAX_MS = 60000
 -- The most resources that can hold a stop at once.
 local HOLDS_MAX = 64
 local HOLDS_SETTLE_MS = 500
+-- The log channels: the limits of a line, in characters, and how its lines go to Observer.
+local LOG_CHANNEL_MAX = 32
+local LOG_TEXT_MAX = 2000
+local LOG_FIELDS_MAX = 24
+local LOG_FIELD_KEY_MAX = 64
+local LOG_FIELD_VALUE_MAX = 1024
+local LOG_SETTLE_MS = 250
+local LOG_PAGE = 100
+-- Well within what Observer reads of one report.
+local LOG_PAGE_BYTES = 256 * 1024
+-- What a resource writes, per second and at once; past it, its lines are counted and dropped.
+local LOG_RATE = 20
+local LOG_BURST = 100
+-- Lines waiting for the next report, past which any resource's are dropped.
+local LOG_PENDING_MAX = 2000
 
 -- The events Observer may raise, and nothing else.
 local EVENTS = {
@@ -194,6 +209,191 @@ exports('clearPlayerLabel', function(player)
         return false, 'notConnected'
     end
     labelChanged(id, false, GetInvokingResource())
+    return true
+end)
+
+-- The lines written since the last report, each with its encoded size, and those dropped by
+-- resource.
+local logLines = {}
+local logPending = false
+local logDropped = {}
+local logBudgets = {}
+
+local function reportLogs()
+    logPending = false
+    local lines = logLines
+    local dropped = next(logDropped) and logDropped or nil
+    logLines = {}
+    logDropped = {}
+    local page, bytes = {}, 0
+    for _, entry in ipairs(lines) do
+        if #page >= LOG_PAGE or (#page > 0 and bytes + entry.size > LOG_PAGE_BYTES) then
+            report('logs', { lines = page, dropped = dropped })
+            dropped = nil
+            page, bytes = {}, 0
+        end
+        page[#page + 1] = entry.line
+        bytes = bytes + entry.size
+    end
+    if #page > 0 or dropped then
+        report('logs', { lines = page, dropped = dropped })
+    end
+end
+
+local function logDrop(resource)
+    logDropped[resource] = (logDropped[resource] or 0) + 1
+end
+
+-- Whether the resource is within its budget, which fills back over time.
+local function logAllowed(resource)
+    local now = GetGameTimer()
+    local budget = logBudgets[resource]
+    if not budget then
+        budget = { tokens = LOG_BURST, at = now }
+        logBudgets[resource] = budget
+    end
+    budget.tokens = math.min(LOG_BURST, budget.tokens + (now - budget.at) * LOG_RATE / 1000)
+    budget.at = now
+    if budget.tokens < 1 then
+        return false
+    end
+    budget.tokens = budget.tokens - 1
+    return true
+end
+
+-- A text cut at `max` characters, spaces around it dropped: nil when blank, or nil and why.
+local function logText(value, max)
+    if type(value) == 'number' or type(value) == 'boolean' then
+        value = tostring(value)
+    end
+    if type(value) ~= 'string' then
+        return nil, 'invalid'
+    end
+    value = value:match('^%s*(.*%S)')
+    if not value then
+        return nil
+    end
+    local length = utf8.len(value)
+    if not length then
+        return nil, 'invalid'
+    end
+    if length > max then
+        value = value:sub(1, utf8.offset(value, max + 1) - 1)
+    end
+    return value
+end
+
+-- The fields of a line, in order: an array of `{ name, value }`, or a table by name, sorted.
+local function logFields(fields)
+    if fields == nil then
+        return {}
+    end
+    if type(fields) ~= 'table' then
+        return nil, 'invalid'
+    end
+    local pairsOf = {}
+    if #fields > 0 then
+        for _, pair in ipairs(fields) do
+            if type(pair) ~= 'table' then
+                return nil, 'invalid'
+            end
+            pairsOf[#pairsOf + 1] = { pair[1], pair[2] }
+        end
+    else
+        for key, value in pairs(fields) do
+            pairsOf[#pairsOf + 1] = { key, value }
+        end
+        table.sort(pairsOf, function(a, b)
+            return tostring(a[1]) < tostring(b[1])
+        end)
+    end
+    local kept = {}
+    for _, pair in ipairs(pairsOf) do
+        if #kept >= LOG_FIELDS_MAX then
+            break
+        end
+        local key, keyRefused = logText(pair[1], LOG_FIELD_KEY_MAX)
+        local value, valueRefused = logText(pair[2], LOG_FIELD_VALUE_MAX)
+        if keyRefused or valueRefused then
+            return nil, 'invalid'
+        end
+        if key then
+            kept[#kept + 1] = { key, value or '' }
+        end
+    end
+    return kept
+end
+
+-- The player a line is about: a connected player's server id, or a licence.
+local function logPlayer(player)
+    if player == nil then
+        return nil
+    end
+    if type(player) == 'string' and not tonumber(player) then
+        if not player:match('^license:%x+$') or #player > 64 then
+            return nil, 'invalid'
+        end
+        return { license = player }
+    end
+    local id = connected(player)
+    if not id then
+        local number = tonumber(player)
+        if number and number > 0 and number == math.floor(number) then
+            return { id = number }
+        end
+        return nil, 'invalid'
+    end
+    local license
+    for _, identifier in ipairs(GetPlayerIdentifiers(id)) do
+        if identifier:sub(1, 8) == 'license:' then
+            license = identifier
+            break
+        end
+    end
+    return { id = id, license = license, name = GetPlayerName(id) }
+end
+
+-- Writes a line to one of the panel's log channels. `options` may hold `fields`, `player` and
+-- `private`. Observer keeps the line, shows it live and finds it by any of its words.
+exports('log', function(channel, text, options)
+    local resource = GetInvokingResource()
+    if type(resource) ~= 'string' or resource == '' then
+        return false, 'invalid'
+    end
+    if type(channel) ~= 'string' or #channel > LOG_CHANNEL_MAX or not channel:match('^[a-z0-9][a-z0-9_%-]*$') then
+        return false, 'invalid'
+    end
+    if options ~= nil and type(options) ~= 'table' then
+        return false, 'invalid'
+    end
+    options = options or {}
+    local kept, textRefused = logText(text == nil and '' or text, LOG_TEXT_MAX)
+    local fields, fieldsRefused = logFields(options.fields)
+    local player, playerRefused = logPlayer(options.player)
+    local refused = textRefused or fieldsRefused or playerRefused
+    if refused then
+        return false, refused
+    end
+    if not kept and #fields == 0 then
+        return false, 'invalid'
+    end
+    if #logLines >= LOG_PENDING_MAX or not logAllowed(resource) then
+        logDrop(resource)
+        return false, 'tooFast'
+    end
+    local line = {
+        channel = channel,
+        text = kept,
+        fields = #fields > 0 and fields or nil,
+        player = player,
+        resource = resource,
+        private = options.private == true or nil,
+    }
+    logLines[#logLines + 1] = { line = line, size = #json.encode(line) }
+    if not logPending then
+        logPending = true
+        SetTimeout(LOG_SETTLE_MS, reportLogs)
+    end
     return true
 end)
 

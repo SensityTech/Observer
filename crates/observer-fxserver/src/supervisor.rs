@@ -38,6 +38,7 @@ use crate::health::{self, HangCause, Health, HealthLimits, PlayerList, Players, 
 use crate::hook;
 use crate::launch::{self, ServerLaunch};
 use crate::layout::{Flavour, Layout};
+use crate::logs::LogReport;
 use crate::perf::TickReport;
 use crate::players::{PlayerReport, PlayerReportKind};
 use crate::pre_launch::{self, PreLaunch, PreLaunchRequest, PreLaunchResult, TOOLS};
@@ -73,6 +74,8 @@ const PLAYER_REPORTS: usize = 8192;
 const HOOK_REPORTS: usize = 8192;
 /// A sweep of the entities comes in a few dozen parts.
 const ENTITY_REPORTS: usize = 256;
+/// The bridge reports the lines of the log channels four times a second at most.
+const LOG_REPORTS: usize = 1024;
 /// How often the tree's members are compared with what its notifications said.
 const RECONCILE_EVERY: Duration = Duration::from_secs(5);
 /// A member younger than this is the notifications' to report: a fork may not have run its program
@@ -669,6 +672,7 @@ pub struct Supervisor {
     processes: broadcast::Sender<TreeEvent>,
     players: broadcast::Sender<PlayerReport>,
     entities: broadcast::Sender<EntityReport>,
+    logs: broadcast::Sender<LogReport>,
     counts: broadcast::Sender<HookReport>,
     status: watch::Receiver<Status>,
     readings: watch::Receiver<Readings>,
@@ -683,6 +687,7 @@ impl Supervisor {
         let processes = broadcast::channel(PROCESS_EVENTS).0;
         let players = broadcast::channel(PLAYER_REPORTS).0;
         let entities = broadcast::channel(ENTITY_REPORTS).0;
+        let logs = broadcast::channel(LOG_REPORTS).0;
         let counts = broadcast::channel(HOOK_REPORTS).0;
         let initial = Status {
             state: State::Stopped,
@@ -722,6 +727,7 @@ impl Supervisor {
             processes: processes.clone(),
             players: players.clone(),
             entities: entities.clone(),
+            logs: logs.clone(),
             status: status_tx,
             readings: readings_tx,
             requests: requests_rx,
@@ -757,6 +763,7 @@ impl Supervisor {
                 processes,
                 players,
                 entities,
+                logs,
                 counts,
                 status,
                 readings,
@@ -964,6 +971,11 @@ impl Supervisor {
     /// parts of each sweep, and the answers to deletions.
     pub fn entity_reports(&self) -> broadcast::Receiver<EntityReport> {
         self.entities.subscribe()
+    }
+
+    /// The lines the server's resources write to their log channels, as the bridge reports them.
+    pub fn log_reports(&self) -> broadcast::Receiver<LogReport> {
+        self.logs.subscribe()
     }
 
     /// What the resources of a start that counts report, each second. Off the event bus too:
@@ -1265,6 +1277,7 @@ struct Actor {
     processes: broadcast::Sender<TreeEvent>,
     players: broadcast::Sender<PlayerReport>,
     entities: broadcast::Sender<EntityReport>,
+    logs: broadcast::Sender<LogReport>,
     counts: broadcast::Sender<HookReport>,
     status: watch::Sender<Status>,
     readings: watch::Sender<Readings>,
@@ -2257,36 +2270,61 @@ impl Actor {
         }
     }
 
-    fn trace(&mut self, trace: Trace) {
-        let Some(run) = self.run.as_mut().filter(|run| run.generation == trace.generation) else {
-            return;
-        };
+    /// Sends a report of the bridge or of the hook to the bus of its own, if the trace is one.
+    fn forwarded(&self, trace: &Trace, bridge: &str) -> bool {
         if let Some(report) = hook::Report::from_trace(&trace.kind) {
             // The bridge is Observer's own: what it counts is not the server's.
-            if report.resource != run.bridge {
+            if report.resource != bridge {
                 let _ = self.counts.send(HookReport {
                     generation: trace.generation,
                     report,
                 });
             }
-            return;
+            return true;
         }
-        if let Some(kind) = PlayerReportKind::from_trace(&trace.kind, &run.bridge) {
+        if let Some(kind) = PlayerReportKind::from_trace(&trace.kind, bridge) {
             let _ = self.players.send(PlayerReport {
                 generation: trace.generation,
                 at_ms: now_ms(),
                 received: Instant::now(),
                 kind,
             });
-            return;
+            return true;
         }
-        if let Some(kind) = EntityReportKind::from_trace(&trace.kind, &run.bridge) {
+        if let Some((lines, dropped)) = crate::logs::from_trace(&trace.kind, bridge) {
+            let _ = self.logs.send(LogReport {
+                generation: trace.generation,
+                at_ms: now_ms(),
+                lines,
+                dropped,
+            });
+            return true;
+        }
+        if let Some(kind) = EntityReportKind::from_trace(&trace.kind, bridge) {
             let _ = self.entities.send(EntityReport {
                 generation: trace.generation,
                 kind,
             });
+            return true;
+        }
+        false
+    }
+
+    fn trace(&mut self, trace: Trace) {
+        let Some(bridge) = self
+            .run
+            .as_ref()
+            .filter(|run| run.generation == trace.generation)
+            .map(|run| run.bridge.as_str())
+        else {
+            return;
+        };
+        if self.forwarded(&trace, bridge) {
             return;
         }
+        let Some(run) = self.run.as_mut() else {
+            return;
+        };
         let event = match Report::from_trace(&trace.kind, &run.bridge) {
             Some(Report::Ready { .. } | Report::Heartbeat) => {
                 run.health.heartbeat(Instant::now());

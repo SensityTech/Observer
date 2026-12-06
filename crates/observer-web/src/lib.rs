@@ -21,8 +21,8 @@ use axum::extract::Request;
 use axum::{Router, middleware};
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, DebugCounts, Diagnostics, Drops,
-    Entities, Error, Features, Files, LiveMap, Metrics, Moderation, Players, Schedule, Servers, Statistics,
-    Supervision, Tools, Updates,
+    Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
+    Statistics, Supervision, Tools, Updates,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
@@ -60,6 +60,7 @@ pub struct AppState {
     players: Option<Players>,
     map: Option<LiveMap>,
     entities: Option<Entities>,
+    logs: Option<Logs>,
     drops: Option<Drops>,
     changes: Option<Changes>,
     updates: Option<Updates>,
@@ -103,6 +104,7 @@ pub struct Services {
     pub players: Option<Players>,
     pub map: Option<LiveMap>,
     pub entities: Option<Entities>,
+    pub logs: Option<Logs>,
     pub drops: Option<Drops>,
     pub changes: Option<Changes>,
     pub updates: Option<Updates>,
@@ -137,6 +139,7 @@ impl AppState {
             players,
             map,
             entities,
+            logs,
             drops,
             changes,
             updates,
@@ -163,6 +166,7 @@ impl AppState {
             players,
             map,
             entities,
+            logs,
             drops,
             changes,
             updates,
@@ -204,6 +208,12 @@ impl AppState {
         self.map
             .as_ref()
             .ok_or_else(|| self.features.refusal(Feature::Players))
+    }
+
+    pub(crate) fn logs(&self) -> Result<&Logs, Error> {
+        self.logs
+            .as_ref()
+            .ok_or_else(|| self.features.refusal(Feature::Logs))
     }
 
     pub(crate) fn entities(&self) -> Result<&Entities, Error> {

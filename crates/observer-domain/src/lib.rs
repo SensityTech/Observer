@@ -28,6 +28,7 @@ pub mod features;
 pub mod files;
 pub mod launch;
 pub mod live;
+pub mod logs;
 pub mod maintenance;
 pub mod map;
 pub mod metrics;

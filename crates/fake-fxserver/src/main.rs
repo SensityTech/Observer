@@ -61,7 +61,8 @@
 //!   tokens, and the address `192.0.2.77`, IPv4-mapped for every other player, unless given);
 //!   `fake_drop_before_join <id>`, a resource's kick inside its own `playerJoining` handler;
 //!   `fake_label <id> [label id] [name...]`, a resource giving a player a label, or clearing it
-//!   without one; the players already there are reported once the bridge starts, and `quit` drops
+//!   without one; `fake_log <channel> <id or -> <text...>`, a resource writing a line to a log
+//!   channel, about a connected player or nobody; the players already there are reported once the bridge starts, and `quit` drops
 //!   every player with category 7 through the trace thread, as FXServer does;
 //! - on stdin: `fake_connecting [name] [identifier,...] [token,...]`, a player the bridge holds at
 //!   `playerConnecting`: it reports them and waits for Observer's verdict, `fake_verdict_ms`
@@ -657,6 +658,9 @@ impl Fake {
                 }
             }
             ("fake_label", Some(id)) => self.label(id, &args[1..]),
+            ("fake_log", Some(channel)) => {
+                self.log(channel, args.get(1).map_or("-", String::as_str), &args[2..]);
+            }
             ("fake_hold", Some(resource)) => self.hold(resource),
             ("fake_release", Some(resource)) => self.release(resource),
             ("fake_drop_before_join", Some(id)) => self.drop_before_join(id),
@@ -1224,6 +1228,27 @@ impl Fake {
         self.bridge_report(&json!({
             "type": "observer", "kind": "labels",
             "labels": [{ "id": id, "label": label, "resource": "fake" }],
+        }));
+    }
+
+    /// A resource writing `text` to `channel`, about player `id` when connected, as the bridge
+    /// reports it with their licence and name.
+    fn log(&self, channel: &str, id: &str, text: &[String]) {
+        let player = id.parse::<u32>().ok().and_then(|id| {
+            let players = self.server.players();
+            let player = players.get(id)?;
+            let license = player
+                .identifiers
+                .iter()
+                .find(|identifier| identifier.starts_with("license:"));
+            Some(json!({ "id": id, "license": license, "name": player.name }))
+        });
+        self.bridge_report(&json!({
+            "type": "observer", "kind": "logs",
+            "lines": [{
+                "channel": channel, "text": text.join(" "), "resource": "fake",
+                "fields": [["amount", "500"]], "player": player,
+            }],
         }));
     }
 
