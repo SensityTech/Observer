@@ -18,24 +18,18 @@ import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
 import type { TakenOver } from './generated/clothing/TakenOver';
 import type { TexturesAttach } from './generated/clothing/TexturesAttach';
+import type { TexturesOptimise } from './generated/clothing/TexturesOptimise';
+import type { TexturesOptimised } from './generated/clothing/TexturesOptimised';
 import type { TrashEntry } from './generated/clothing/TrashEntry';
 import type { UploadView } from './generated/clothing/UploadView';
 import type { VersionInfo } from './generated/clothing/VersionInfo';
 
 const PATH = '/servers/default/clothing';
-/** How often a page reads again while a resource builds, for its progress. */
-const BUILDING_EVERY_MS = 2000;
-
-const building = (state: { state: string } | undefined) => state?.state === 'building';
 
 /** Every project, its packs, how full they are and where its resource stands. */
 export const clothingOverviewQuery = queryOptions({
     queryKey: ['clothing'],
     queryFn: ({ signal }) => getJson<ClothingOverview>(PATH, signal),
-    refetchInterval: (query) =>
-        query.state.data?.projects.some((project) => building(project.state)) === true
-            ? BUILDING_EVERY_MS
-            : false,
 });
 
 /** What the pickers offer: the flags, the cloth sounds, Rockstar's collections, the game builds. */
@@ -50,7 +44,6 @@ export const clothingProjectQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id],
         queryFn: ({ signal }) => getJson<ClothingProjectView>(`${PATH}/${id}`, signal),
-        refetchInterval: (query) => (building(query.state.data?.state) ? BUILDING_EVERY_MS : false),
     });
 
 /** The resources of the server folder that stream clothing, to take one over. */
@@ -141,6 +134,10 @@ export const attachTextures = (id: string, item: string, upload: string, replace
     send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/textures/${upload}`, {
         replace,
     } satisfies TexturesAttach);
+
+/** Vestium's optimiser on some garments' textures: halved, capped, compressed, given mips. */
+export const optimiseTextures = (id: string, asked: TexturesOptimise) =>
+    send<TexturesOptimised>('POST', `${PATH}/${id}/textures/optimise`, asked);
 
 /** What compacting the packs, or rebalancing the props, would move: nothing changes yet. */
 export const planPacks = (id: string, plan: PacksPlanRequest) =>

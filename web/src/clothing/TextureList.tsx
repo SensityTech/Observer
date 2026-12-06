@@ -1,6 +1,7 @@
 import {
     ArrowDownAZ,
     Copy,
+    CopyPlus,
     Download,
     Ellipsis,
     FileDown,
@@ -8,6 +9,7 @@ import {
     GripVertical,
     MoveRight,
     Plus,
+    Sparkles,
     Trash2,
     TriangleAlert,
     Upload,
@@ -57,6 +59,8 @@ export function TextureList({
     onDownload,
     onSaveFile,
     onReplace,
+    onDuplicate,
+    onOptimise,
     onTransfer,
     onHold,
     onSort,
@@ -75,6 +79,9 @@ export function TextureList({
     onSaveFile?: (id: string) => void;
     /** Puts a `.ytd` in place of a texture's file, a held letter's included. */
     onReplace?: (id: string, files: File[]) => void;
+    onDuplicate?: (id: string) => void;
+    /** Opens the optimiser on one texture. */
+    onOptimise?: (id: string) => void;
     /** Gives a texture to another garment, a copy or the texture itself. */
     onTransfer?: (id: string, copy: boolean) => void;
     /** Adds a held letter at the end. */
@@ -246,6 +253,27 @@ export function TextureList({
                                                   },
                                               },
                                           ]),
+                                    ...(readOnly ||
+                                    onDuplicate === undefined ||
+                                    texture.dummy ||
+                                    textures.length >= LETTERS.length
+                                        ? []
+                                        : [
+                                              {
+                                                  label: words.duplicate,
+                                                  icon: CopyPlus,
+                                                  onSelect: () => onDuplicate(texture.id),
+                                              },
+                                          ]),
+                                    ...(readOnly || onOptimise === undefined || texture.dummy
+                                        ? []
+                                        : [
+                                              {
+                                                  label: t.clothing.optimise.openTexture,
+                                                  icon: Sparkles,
+                                                  onSelect: () => onOptimise(texture.id),
+                                              },
+                                          ]),
                                     ...(readOnly || onTransfer === undefined || texture.dummy
                                         ? []
                                         : [
@@ -280,7 +308,7 @@ export function TextureList({
                 <input
                     ref={replaceInput}
                     type="file"
-                    accept=".ytd"
+                    accept=".ytd,.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.dds,.psd"
                     aria-label={words.replace}
                     className="sr-only"
                     tabIndex={-1}
@@ -352,7 +380,7 @@ export function TextureList({
                         <input
                             type="file"
                             multiple
-                            accept=".ytd"
+                            accept=".ytd,.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.dds,.psd"
                             className="sr-only"
                             onChange={(event) => {
                                 onFiles([...(event.currentTarget.files ?? [])]);

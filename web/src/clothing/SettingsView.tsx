@@ -20,6 +20,7 @@ import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { PackTools } from './PackTools';
+import { RulesSection } from './RulesSection';
 
 const SWITCHES = [
     'replaceDeletedWithDummy',
@@ -123,6 +124,8 @@ export function SettingsView({
             </Section>
 
             <Packs view={view} catalog={catalog} manage={manage} onEdit={onEdit} />
+
+            <RulesSection view={view} manage={manage} onEdit={onEdit} />
 
             {manage && <Remove view={view} />}
 

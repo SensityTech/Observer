@@ -106,12 +106,12 @@ describe('TextureList', () => {
         // jsdom has no popover API: the menu closes itself before it acts.
         Object.defineProperty(HTMLElement.prototype, 'hidePopover', { value: () => {}, configurable: true });
         const { getByRole, container } = list({ onReplace });
-        const input = container.querySelector<HTMLInputElement>('input[aria-label="Replace with a .ytd…"]');
+        const input = container.querySelector<HTMLInputElement>('input[aria-label="Replace with a file…"]');
         const file = new File(['RSC7'], 'feet_diff_000_b_uni.ytd');
 
         expect(getByRole('button', { name: 'More for texture b' })).toBeTruthy();
         const entries = [...container.querySelectorAll<HTMLElement>('[role="menuitem"]')].filter(
-            (entry) => entry.textContent === 'Replace with a .ytd…',
+            (entry) => entry.textContent === 'Replace with a file…',
         );
         fireEvent.click(entries[1] as HTMLElement);
         fireEvent.change(input as HTMLInputElement, { target: { files: [file] } });
