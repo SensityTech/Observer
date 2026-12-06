@@ -330,3 +330,94 @@ pub(crate) async fn attach_enhanced(
             .await?,
     ))
 }
+
+/// Gives a garment the texture dictionaries of an upload, or replaces one of its textures.
+pub(crate) async fn attach_textures(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(attach): JsonBody<observer_domain::clothing::TexturesAttach>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    let (id, item, upload) = path
+        .map(|Path(triple)| triple)
+        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
+    Ok(Json(
+        state
+            .clothing()?
+            .attach_textures(&caller, &id, &item, &upload, attach.replace)
+            .await?,
+    ))
+}
+
+/// A file of the project as it is stored, to save it.
+pub(crate) async fn asset_file(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (id, digest) = path_pair(path)?;
+    let bytes = state.clothing()?.asset_file(&id, &digest).await?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".to_owned(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{digest}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// What a compaction or a rebalancing of the props would do, without doing it.
+pub(crate) async fn plan_packs(
+    State(state): State<AppState>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::PacksPlanRequest>,
+) -> Result<Json<observer_domain::clothing::PacksPlan>, Failure> {
+    Ok(Json(state.clothing()?.plan_packs(&id, request).await?))
+}
+
+/// A garment as Vestium's `.vestfile`.
+pub(crate) async fn export_vestfile(
+    State(state): State<AppState>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (id, item) = path_pair(path)?;
+    let (name, bytes) = state.clothing()?.export_vestfile(&id, &item).await?;
+    Ok((
+        [
+            (
+                axum::http::header::CONTENT_TYPE,
+                "application/octet-stream".to_owned(),
+            ),
+            (
+                axum::http::header::CONTENT_DISPOSITION,
+                format!("attachment; filename=\"{name}\""),
+            ),
+        ],
+        bytes,
+    )
+        .into_response())
+}
+
+/// Adds the garments of an upload's `.vestfile` and `.dctpackage` files.
+pub(crate) async fn import_packages(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(request): JsonBody<observer_domain::clothing::PackagesImport>,
+) -> Result<Json<observer_domain::clothing::PackagesImported>, Failure> {
+    let (id, upload) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .import_packages(&caller, &id, &upload, request)
+            .await?,
+    ))
+}

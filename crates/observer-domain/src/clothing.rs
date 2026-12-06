@@ -745,6 +745,60 @@ pub enum Issue {
     },
     #[serde(rename_all = "camelCase")]
     ModelNoDrawables { item_id: String, asset: String },
+    /// The drawable has its high level of detail alone.
+    #[serde(rename_all = "camelCase")]
+    ModelNoLod { item_id: String, asset: String },
+    /// A level of detail past Vestium's count of triangles: `high`, `med` or `low`.
+    #[serde(rename_all = "camelCase")]
+    ModelPolys {
+        item_id: String,
+        asset: String,
+        level: String,
+        polys: u32,
+        max: u32,
+    },
+    /// No geometry binds a bone: the garment will not follow the ped.
+    #[serde(rename_all = "camelCase")]
+    ModelNotSkinned { item_id: String, asset: String },
+    /// Lower levels of detail with as many triangles as the high one, which lighten nothing.
+    #[serde(rename_all = "camelCase")]
+    ModelLodSamePoly {
+        item_id: String,
+        asset: String,
+        levels: Vec<String>,
+    },
+    #[serde(rename_all = "camelCase")]
+    ModelNoSamplers { item_id: String, asset: String },
+    /// A shader of the model binds no `DiffuseSampler`, `BumpSampler` or `SpecSampler`:
+    /// `diffuse`, `normal` or `spec`.
+    #[serde(rename_all = "camelCase")]
+    ModelMissingSampler {
+        item_id: String,
+        asset: String,
+        sampler: String,
+    },
+    /// A shader that is not one of the ped's, which does not draw on a ped.
+    #[serde(rename_all = "camelCase")]
+    ModelInvalidShader {
+        item_id: String,
+        asset: String,
+        shader: String,
+    },
+    #[serde(rename_all = "camelCase")]
+    EmbeddedInvalidName { item_id: String, asset: String },
+    #[serde(rename_all = "camelCase")]
+    EmbeddedIllegalSymbols {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
+    /// A texture the model carries and no shader binds.
+    #[serde(rename_all = "camelCase")]
+    EmbeddedUnused {
+        item_id: String,
+        asset: String,
+        texture: String,
+    },
     #[serde(rename_all = "camelCase")]
     TextureNotPow2 {
         item_id: String,
@@ -874,6 +928,29 @@ pub struct TextureFacts {
     pub format: String,
 }
 
+/// A drawable of a `.ydd`: what Vestium's checks of a model read.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+#[expect(clippy::struct_excessive_bools, reason = "one fact per check of Vestium's")]
+pub struct DrawableFacts {
+    /// The triangles of each level of detail, high, medium, low and very low; none for a level
+    /// the drawable does not have.
+    pub lods: Vec<Option<u32>>,
+    /// A geometry binds bones, so the garment follows the ped.
+    pub skinned: bool,
+    /// The shaders' names, or their hashes, `0x…`, for a name outside the ped shaders.
+    pub shaders: Vec<String>,
+    pub any_sampler: bool,
+    pub diffuse_sampler: bool,
+    pub normal_sampler: bool,
+    pub spec_sampler: bool,
+    /// The textures the drawable carries.
+    pub embedded: Vec<String>,
+    /// The textures the shaders bind, by name.
+    pub used: Vec<String>,
+}
+
 /// What a file of a project is, read once when it comes in and kept beside it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase")]
@@ -884,6 +961,10 @@ pub enum AssetFacts {
         size: u64,
         drawables: u16,
         enhanced: bool,
+        /// Each drawable's levels of detail, shaders and embedded textures; none when the file
+        /// was read before they were, or is laid out for Enhanced.
+        #[serde(default)]
+        details: Option<Vec<DrawableFacts>>,
     },
     #[serde(rename_all = "camelCase")]
     Textures {
@@ -1030,9 +1111,116 @@ pub enum Edit {
     SetFormat { format: OutputFormat },
     #[serde(rename_all = "camelCase")]
     RemoveFormat { name: String },
+    /// Vestium's compaction of the packs: the places of garments move.
+    #[serde(rename_all = "camelCase")]
+    CompactPacks { options: CompactionOptions },
+    /// The highest props of each YMT past 255 sent to packs with room.
+    RebalanceProps,
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },
+}
+
+/// What a compaction of the packs does, Vestium's « Réorganiser et compacter les packs ». It moves
+/// places on purpose: whatever keys on a garment's number must be made again after it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "one switch per option of Vestium's dialog"
+)]
+pub struct CompactionOptions {
+    /// The dummies between garments.
+    pub remove_dummies: bool,
+    /// The dummies after a slot's last garment, which make its YMT longer than it needs.
+    pub remove_trailing_dummies: bool,
+    /// Every garment dealt back into the addon packs, each filled before the next.
+    pub consolidate_packs: bool,
+    /// The garments set aside placed where room is left.
+    pub place_set_aside: bool,
+    /// The dummies of replacement packs swept too, whose places mirror Rockstar's collection.
+    /// Garments never move into or out of one.
+    pub include_replace_packs: bool,
+}
+
+impl Default for CompactionOptions {
+    fn default() -> Self {
+        Self {
+            remove_dummies: true,
+            remove_trailing_dummies: true,
+            consolidate_packs: true,
+            place_set_aside: true,
+            include_replace_packs: false,
+        }
+    }
+}
+
+/// What a compaction would do, or did.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct CompactionSummary {
+    pub removed_dummies: u32,
+    /// Garments that change pack.
+    pub moved_garments: u32,
+    pub placed_set_aside: u32,
+    pub still_set_aside: u32,
+    /// Garments whose pack or number changes: what must be made again.
+    pub shifted: u32,
+    /// YMT entries the build stops writing.
+    pub reclaimed_entries: u32,
+    /// Dummies removed under a place Rockstar keeps, which the build writes back anyway.
+    pub padded_back_entries: u32,
+    /// Packs left without an item.
+    pub emptied_packs: Vec<String>,
+    /// Packs kept as they are because they hold places Rockstar keeps.
+    pub skipped_locked_packs: Vec<String>,
+    /// The packs were too full to deal again without passing a limit; only the dummies and the
+    /// garments set aside were handled.
+    pub consolidation_skipped: bool,
+}
+
+/// Props a pack's YMT of one gender has past 255 that no other pack can take.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PropsLeft {
+    pub pack_id: String,
+    pub gender: Gender,
+    pub count: u32,
+}
+
+/// What a rebalancing of the props would do: the highest props of each YMT past 255 sent to packs
+/// with room.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct RebalanceSummary {
+    pub moved: u32,
+    pub left: Vec<PropsLeft>,
+}
+
+/// A change of the packs to preview before it is made.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum PacksPlanRequest {
+    #[serde(rename_all = "camelCase")]
+    Compact {
+        options: CompactionOptions,
+    },
+    RebalanceProps,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum PacksPlan {
+    #[serde(rename_all = "camelCase")]
+    Compact { summary: CompactionSummary },
+    #[serde(rename_all = "camelCase")]
+    RebalanceProps { summary: RebalanceSummary },
 }
 
 /// Why an edit was refused; the project is left as it was.
@@ -1449,6 +1637,54 @@ pub struct ImportAnalysis {
     /// Garments no pack has room for.
     pub unplaced: u32,
     pub unresolved: Vec<Unresolved>,
+}
+
+/// The texture dictionaries of an upload given to a garment: added after its textures, or, with
+/// `replace`, put in place of that texture's file.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TexturesAttach {
+    #[serde(default)]
+    pub replace: Option<String>,
+}
+
+/// The garments of an upload's Vestium `.vestfile` and DurtyClothTool `.dctpackage` files added
+/// to a project: to the pack asked for first, else to the first addon pack, each to the next pack
+/// with room when its slot is full.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackagesImport {
+    #[serde(default)]
+    pub pack_id: Option<String>,
+}
+
+/// What the packages held that did not come in.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackageSkipped {
+    /// DurtyClothTool's reserved places, which mean nothing once appended.
+    pub dummies: u32,
+    /// Garments whose slot, gender or model could not be read.
+    pub invalid: u32,
+    /// Tattoos, which projects do not hold.
+    pub decorations: u32,
+    pub facial_overlays: u32,
+    /// Files a garment names that the package does not carry.
+    pub unresolved_files: u32,
+    /// Textures past the 26 letters, dropped.
+    pub excess_textures: u32,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PackagesImported {
+    pub garments: u32,
+    pub skipped: PackageSkipped,
+    pub view: ClothingProjectView,
 }
 
 /// What the owner decided for a file the names did not resolve.

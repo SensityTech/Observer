@@ -725,7 +725,9 @@ impl Clothing {
             return Ok(());
         }
         let store = Arc::clone(&self.inner.store);
-        let issues = rules::check(&project, &|digest| store.facts(digest));
+        let issues = rules::check(&project, &|digest| {
+            observer_clothing::facts::current(&store, digest)
+        });
         if !rules::buildable(&issues) {
             let errors = issues
                 .iter()
@@ -918,13 +920,15 @@ fn assets_of(project: &Project) -> BTreeSet<&str> {
 }
 
 fn findings(store: &Store, project: &Project) -> Vec<Finding> {
-    rules::check(project, &|digest| store.facts(digest))
-        .into_iter()
-        .map(|issue| Finding {
-            severity: rules::severity(&issue),
-            issue,
-        })
-        .collect()
+    rules::check(project, &|digest| {
+        observer_clothing::facts::current(store, digest)
+    })
+    .into_iter()
+    .map(|issue| Finding {
+        severity: rules::severity(&issue),
+        issue,
+    })
+    .collect()
 }
 
 fn finding_counts(findings: &[Finding]) -> FindingCounts {
@@ -1144,6 +1148,29 @@ impl Clothing {
     }
 
     /// A format rendered against the head, without saving it.
+    /// What a compaction or a rebalancing of the props would do to the project as it stands.
+    pub async fn plan_packs(
+        &self,
+        id: &str,
+        request: observer_domain::clothing::PacksPlanRequest,
+    ) -> Result<observer_domain::clothing::PacksPlan, Error> {
+        use observer_clothing::compaction;
+        use observer_domain::clothing::{PacksPlan, PacksPlanRequest};
+        let (_, project) = self.head(id).await?;
+        self.blocking(move |_| {
+            let cap = places::slot_cap(project.options.extended_slots);
+            Ok(match request {
+                PacksPlanRequest::Compact { options } => PacksPlan::Compact {
+                    summary: compaction::compact(&project.items, &project.packs, options, cap).1,
+                },
+                PacksPlanRequest::RebalanceProps => PacksPlan::RebalanceProps {
+                    summary: compaction::rebalance_props(&project.items, &project.packs, cap).1,
+                },
+            })
+        })
+        .await
+    }
+
     pub async fn preview_format(
         &self,
         id: &str,
@@ -1180,6 +1207,11 @@ impl Clothing {
         let digest = digest.to_owned();
         self.blocking(move |store| store.read_blob(&digest).map_err(store_error))
             .await
+    }
+
+    /// A file of the project, as stored.
+    pub async fn asset_file(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+        self.asset_bytes(id, digest).await
     }
 
     /// A model of the project as a binary glTF.

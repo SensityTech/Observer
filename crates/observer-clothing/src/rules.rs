@@ -4,8 +4,8 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 
 use observer_domain::clothing::{
-    AssetFacts, ClothingTarget, Gender, Issue, Item, ItemKind, Pack, PackMode, PackYmtCost, Project,
-    Severity, Slot, SlotUse, TextureKind, YmtBudget,
+    AssetFacts, ClothingTarget, DrawableFacts, Gender, Issue, Item, ItemKind, Pack, PackMode, PackYmtCost,
+    Project, Severity, Slot, SlotUse, TextureKind, YmtBudget,
 };
 
 use crate::places::{self, MAX_PROPS_PER_YMT, MAX_TEXTURES_PER_ITEM};
@@ -39,12 +39,22 @@ pub fn severity(issue: &Issue) -> Severity {
         | Issue::TextureDimensionsTooBig { .. }
         | Issue::TextureUltraHd { .. }
         | Issue::TextureZeroMipmaps { .. }
-        | Issue::AssetMemoryExcessive { .. } => Severity::Warning,
+        | Issue::AssetMemoryExcessive { .. }
+        | Issue::ModelPolys { .. }
+        | Issue::ModelNotSkinned { .. }
+        | Issue::ModelLodSamePoly { .. }
+        | Issue::ModelNoSamplers { .. }
+        | Issue::ModelMissingSampler { .. }
+        | Issue::ModelInvalidShader { .. }
+        | Issue::EmbeddedInvalidName { .. }
+        | Issue::EmbeddedIllegalSymbols { .. } => Severity::Warning,
         Issue::TextureBiggerThanNeeded { .. }
         | Issue::TextureBc2 { .. }
         | Issue::TextureUncompressed { .. }
         | Issue::YtdExtraTextures { .. }
-        | Issue::AssetMemoryHigh { .. } => Severity::Message,
+        | Issue::AssetMemoryHigh { .. }
+        | Issue::ModelNoLod { .. }
+        | Issue::EmbeddedUnused { .. } => Severity::Message,
         _ => Severity::Error,
     }
 }
@@ -397,6 +407,114 @@ fn check_textures(item_id: &str, asset: &str, facts: &AssetFacts, issues: &mut V
     }
 }
 
+/// Vestium's most triangles for the high, medium and low levels of detail.
+const POLYS_MAX: [(&str, u32); 3] = [("high", 60_000), ("med", 40_000), ("low", 20_000)];
+const LOD_NAMES: [&str; 4] = ["high", "med", "low", "vlow"];
+
+/// Vestium's checks of a model's drawable: its levels of detail, its skin, its shaders and the
+/// textures it carries.
+fn check_model(item_id: &str, asset: &str, drawable: &DrawableFacts, issues: &mut Vec<Issue>) {
+    let ids = || (item_id.to_owned(), asset.to_owned());
+    let level = |index: usize| drawable.lods.get(index).copied().flatten();
+    if (1..4).all(|index| level(index).is_none()) {
+        issues.push(Issue::ModelNoLod {
+            item_id: ids().0,
+            asset: ids().1,
+        });
+    }
+    for (index, (name, max)) in POLYS_MAX.iter().enumerate() {
+        if let Some(polys) = level(index).filter(|polys| polys > max) {
+            issues.push(Issue::ModelPolys {
+                item_id: ids().0,
+                asset: ids().1,
+                level: (*name).to_owned(),
+                polys,
+                max: *max,
+            });
+        }
+    }
+    if !drawable.skinned {
+        issues.push(Issue::ModelNotSkinned {
+            item_id: ids().0,
+            asset: ids().1,
+        });
+    }
+    if let Some(high) = level(0).filter(|high| *high > 0) {
+        let levels: Vec<String> = (1..4)
+            .filter(|index| level(*index) == Some(high))
+            .map(|index| LOD_NAMES[index].to_owned())
+            .collect();
+        if !levels.is_empty() {
+            issues.push(Issue::ModelLodSamePoly {
+                item_id: ids().0,
+                asset: ids().1,
+                levels,
+            });
+        }
+    }
+    if drawable.any_sampler {
+        for (bound, sampler) in [
+            (drawable.diffuse_sampler, "diffuse"),
+            (drawable.normal_sampler, "normal"),
+            (drawable.spec_sampler, "spec"),
+        ] {
+            if !bound {
+                issues.push(Issue::ModelMissingSampler {
+                    item_id: ids().0,
+                    asset: ids().1,
+                    sampler: sampler.to_owned(),
+                });
+            }
+        }
+    } else {
+        issues.push(Issue::ModelNoSamplers {
+            item_id: ids().0,
+            asset: ids().1,
+        });
+    }
+    for shader in drawable
+        .shaders
+        .iter()
+        .filter(|shader| !shader.to_ascii_lowercase().starts_with("ped"))
+    {
+        issues.push(Issue::ModelInvalidShader {
+            item_id: ids().0,
+            asset: ids().1,
+            shader: shader.clone(),
+        });
+    }
+    for embedded in &drawable.embedded {
+        if embedded.trim().is_empty() {
+            issues.push(Issue::EmbeddedInvalidName {
+                item_id: ids().0,
+                asset: ids().1,
+            });
+            continue;
+        }
+        if !embedded
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+        {
+            issues.push(Issue::EmbeddedIllegalSymbols {
+                item_id: ids().0,
+                asset: ids().1,
+                texture: embedded.clone(),
+            });
+        }
+        if !drawable
+            .used
+            .iter()
+            .any(|used| used.eq_ignore_ascii_case(embedded))
+        {
+            issues.push(Issue::EmbeddedUnused {
+                item_id: ids().0,
+                asset: ids().1,
+                texture: embedded.clone(),
+            });
+        }
+    }
+}
+
 /// The checks of the files themselves, from what was read of them when they came in.
 fn check_assets(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>, issues: &mut Vec<Issue>) {
     for item in project.items.iter().filter(|item| !item.is_dummy()) {
@@ -431,6 +549,14 @@ fn check_assets(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>, i
                         item_id: item.id.clone(),
                         asset: asset.clone(),
                     });
+                }
+                AssetFacts::Model {
+                    details: Some(drawables),
+                    ..
+                } => {
+                    for drawable in drawables {
+                        check_model(&item.id, asset, drawable, issues);
+                    }
                 }
                 _ => check_textures(&item.id, asset, &found, issues),
             }
@@ -538,4 +664,72 @@ pub fn check(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> V
 /// True when nothing stops the build.
 pub fn buildable(issues: &[Issue]) -> bool {
     issues.iter().all(|issue| severity(issue) != Severity::Error)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn sound() -> DrawableFacts {
+        DrawableFacts {
+            lods: vec![Some(3_000), Some(1_500), Some(400), None],
+            skinned: true,
+            shaders: vec!["ped".to_owned()],
+            any_sampler: true,
+            diffuse_sampler: true,
+            normal_sampler: true,
+            spec_sampler: true,
+            embedded: vec!["jbib_normal".to_owned()],
+            used: vec!["JBIB_NORMAL".to_owned()],
+        }
+    }
+
+    fn codes(drawable: &DrawableFacts) -> Vec<String> {
+        let mut issues = Vec::new();
+        check_model("item", "asset", drawable, &mut issues);
+        issues
+            .iter()
+            .map(|issue| {
+                serde_json::to_value(issue).unwrap()["code"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sound_model_raises_nothing() {
+        assert_eq!(codes(&sound()), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_model_is_checked_as_vestium_checks_it() {
+        let drawable = DrawableFacts {
+            lods: vec![Some(70_000), None, None, None],
+            skinned: false,
+            shaders: vec!["0x1234abcd".to_owned()],
+            spec_sampler: false,
+            embedded: vec!["bad name".to_owned(), "spare".to_owned()],
+            ..sound()
+        };
+        assert_eq!(
+            codes(&drawable),
+            [
+                "model-no-lod",
+                "model-polys",
+                "model-not-skinned",
+                "model-missing-sampler",
+                "model-invalid-shader",
+                "embedded-illegal-symbols",
+                "embedded-unused",
+                "embedded-unused",
+            ]
+        );
+        let flat = DrawableFacts {
+            lods: vec![Some(3_000), Some(3_000), Some(400), None],
+            ..sound()
+        };
+        assert_eq!(codes(&flat), ["model-lod-same-poly"]);
+    }
 }

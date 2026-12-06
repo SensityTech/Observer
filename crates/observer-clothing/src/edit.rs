@@ -9,7 +9,7 @@ use observer_domain::clothing::{
     Edit, EditRefusal, Gender, Item, ItemKind, Pack, PackMode, Project, Skin, Slot, TextureKind, TextureRef,
 };
 
-use crate::places::{self, MAX_TEXTURES_PER_ITEM};
+use crate::places::{self, MAX_TEXTURES_PER_ITEM, insert_after_group, same_group};
 use crate::rules;
 
 /// A garment taking a new item's place, or the new item: what an import adds.
@@ -29,14 +29,6 @@ pub fn add_items(project: &mut Project, new: Vec<Item>) {
             None => project.items.push(item),
         }
     }
-}
-
-fn same_group(a: &Item, b: &Item) -> bool {
-    a.pack_id == b.pack_id
-        && a.gender == b.gender
-        && a.slot == b.slot
-        && a.set_aside.is_none()
-        && b.set_aside.is_none()
 }
 
 /// The dummy a deleted garment leaves.
@@ -449,6 +441,8 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::AddDummyTexture { .. } => "addDummyTexture",
         Edit::TransferTexture { .. } => "transferTexture",
         Edit::SortTextures { .. } => "sortTextures",
+        Edit::CompactPacks { .. } => "compactPacks",
+        Edit::RebalanceProps => "rebalanceProps",
         Edit::AddPack { .. } => "addPack",
         Edit::UpdatePack { .. } => "updatePack",
         Edit::RemovePack { .. } => "removePack",
@@ -492,16 +486,35 @@ pub fn apply(
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
         Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
         Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
+        Edit::CompactPacks { options } => {
+            if after.options.frozen {
+                return Err(EditRefusal::Frozen);
+            }
+            let cap = places::slot_cap(after.options.extended_slots);
+            after.items = crate::compaction::compact(&after.items, &after.packs, *options, cap).0;
+        }
+        Edit::RebalanceProps => {
+            if after.options.frozen {
+                return Err(EditRefusal::Frozen);
+            }
+            let cap = places::slot_cap(after.options.extended_slots);
+            after.items = crate::compaction::rebalance_props(&after.items, &after.packs, cap).0;
+        }
         _ => properties(&mut after, edit)?,
     }
-    if after == *project {
-        return Err(EditRefusal::NoChange);
-    }
-    check_limits(project, &after)?;
+    check(project, &after)?;
     Ok(after)
 }
 
-fn placeholder() -> Item {
+/// What every change must leave: a project that differs, within Vestium's limits.
+pub fn check(before: &Project, after: &Project) -> Result<(), EditRefusal> {
+    if after == before {
+        return Err(EditRefusal::NoChange);
+    }
+    check_limits(before, after)
+}
+
+pub(crate) fn placeholder() -> Item {
     Item {
         id: String::new(),
         kind: ItemKind::Dummy,
@@ -617,14 +630,6 @@ fn move_item(project: &mut Project, id: &str, target_id: &str, after: bool) -> R
         .items
         .insert(if after { anchor + 1 } else { anchor }, source);
     Ok(())
-}
-
-/// After the last item of its slot, so that every place before keeps its number.
-fn insert_after_group(items: &mut Vec<Item>, item: Item) {
-    match items.iter().rposition(|existing| same_group(existing, &item)) {
-        Some(last) => items.insert(last + 1, item),
-        None => items.push(item),
-    }
 }
 
 fn duplicate(

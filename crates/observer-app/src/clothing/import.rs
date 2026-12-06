@@ -413,3 +413,260 @@ fn is_other_digest(upload: &Upload, digest: &str) -> bool {
         .iter()
         .any(|(path, held)| held == digest && is_other(path))
 }
+
+impl Clothing {
+    /// Gives a garment the texture dictionaries of an upload: added after its textures, in the
+    /// order of their letters, or, when `replace` names one of its textures, that one's file
+    /// replaced by the upload's only dictionary.
+    pub async fn attach_textures(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_id: &str,
+        upload_id: &str,
+        replace: Option<String>,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, project) = self.head(id).await?;
+        let Some(index) = project
+            .items
+            .iter()
+            .position(|item| item.id == item_id && !item.is_dummy())
+        else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        let replaced = match &replace {
+            Some(texture_id) => Some(
+                project.items[index]
+                    .textures
+                    .iter()
+                    .position(|texture| texture.id == *texture_id)
+                    .ok_or_else(|| super::refused(&observer_domain::clothing::EditRefusal::NotFound))?,
+            ),
+            None => None,
+        };
+        let upload_id = upload_id.to_owned();
+        let one = replaced.is_some();
+        let dictionaries = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let not_textures =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
+                let mut dictionaries: Vec<(Option<char>, String, String)> = Vec::new();
+                for (path, digest) in &upload.files {
+                    if !path.to_ascii_lowercase().ends_with(".ytd") {
+                        return Err(not_textures());
+                    }
+                    if matches!(
+                        store.facts(digest),
+                        Some(observer_domain::clothing::AssetFacts::Model { .. })
+                    ) {
+                        return Err(not_textures());
+                    }
+                    let letter = names::parse_texture(path).map(|texture| texture.letter);
+                    dictionaries.push((letter, path.clone(), digest.clone()));
+                }
+                if dictionaries.is_empty() || (one && dictionaries.len() != 1) {
+                    return Err(not_textures());
+                }
+                dictionaries.sort();
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok(dictionaries)
+            })
+            .await?;
+        let mut next_id = ids();
+        let mut after = project.clone();
+        let item = &mut after.items[index];
+        let kind = if let Some(at) = replaced {
+            let (letter, _, digest) = &dictionaries[0];
+            let texture = &mut item.textures[at];
+            texture.kind = TextureKind::File;
+            texture.asset = Some(digest.clone());
+            texture.source_letter = letter.map(|letter| letter.to_string());
+            "replaceTexture"
+        } else {
+            for (letter, _, digest) in &dictionaries {
+                item.textures.push(TextureRef {
+                    id: next_id(),
+                    kind: TextureKind::File,
+                    asset: Some(digest.clone()),
+                    source_letter: letter.map(|letter| letter.to_string()),
+                });
+            }
+            "addTextures"
+        };
+        edit::check(&project, &after).map_err(|refusal| super::refused(&refusal))?;
+        let resource = after.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: kind.to_owned(),
+            count: count(dictionaries.len()),
+        };
+        let record = self.commit(caller, after, cause, Vec::new(), record.head).await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, kind: item_id })),
+        )
+        .await?;
+        self.view(id).await
+    }
+}
+
+impl Clothing {
+    /// A garment as Vestium's `.vestfile`, and the name Vestium would give it.
+    pub async fn export_vestfile(&self, id: &str, item_id: &str) -> Result<(String, Vec<u8>), Error> {
+        use observer_clothing::vestfile;
+        let (_, project) = self.head(id).await?;
+        let Some(item) = project
+            .items
+            .into_iter()
+            .find(|item| item.id == item_id && !item.is_dummy())
+        else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        self.blocking(move |store| {
+            let bytes = vestfile::encode(&item, &mut |digest| {
+                store
+                    .read_blob(digest)
+                    .map_err(|error| std::io::Error::other(error.to_string()))
+            })
+            .map_err(|_| Error::from(observer_domain::error::ErrorCode::NotFound))?;
+            let token: String = ids()().chars().take(6).collect();
+            Ok((vestfile::file_name(&item.label, item.gender, &token), bytes))
+        })
+        .await
+    }
+
+    /// Adds the garments of an upload's Vestium `.vestfile` and DurtyClothTool `.dctpackage`
+    /// files, as one version.
+    pub async fn import_packages(
+        &self,
+        caller: &Caller,
+        id: &str,
+        upload_id: &str,
+        request: observer_domain::clothing::PackagesImport,
+    ) -> Result<observer_domain::clothing::PackagesImported, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let upload_id = upload_id.to_owned();
+        let (garments, skipped, project) = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let refused =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotAPackage));
+                let mut next_id = ids();
+                let (mut items, skipped) = package_items(store, &upload, &mut next_id)?;
+                if items.is_empty() {
+                    return Err(refused());
+                }
+                if project.packs.is_empty() {
+                    project.packs.push(Pack {
+                        id: next_id(),
+                        name: project.resource.clone(),
+                        mode: PackMode::Addon,
+                        replace_target: None,
+                        gen9_locks: Vec::new(),
+                        auto_split: false,
+                    });
+                }
+                let preferred = preferred(&project, request.pack_id.as_deref());
+                let cap = places::slot_cap(project.options.extended_slots);
+                let wanted: Vec<Incoming> = items
+                    .iter()
+                    .map(|item| Incoming {
+                        gender: item.gender,
+                        slot: item.slot,
+                    })
+                    .collect();
+                let assignment = places::assign(
+                    &project.items,
+                    &project.packs,
+                    &wanted,
+                    preferred.as_deref().unwrap_or_default(),
+                    project.options.replace_dummies_on_add,
+                    cap,
+                );
+                for (item, pack) in items.iter_mut().zip(assignment.packs) {
+                    item.set_aside = pack.is_none().then_some(SetAsideReason::SlotOverflow);
+                    item.pack_id = pack;
+                }
+                let garments = count(items.len());
+                edit::add_items(&mut project, items);
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok((garments, skipped, project))
+            })
+            .await?;
+        let resource = project.resource.clone();
+        let record = self
+            .commit(
+                caller,
+                project,
+                VersionCause::Imported { garments },
+                Vec::new(),
+                record.head,
+            )
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingImported)
+                .target(resource)
+                .details(json!({ "project": id, "version": record.head, "garments": garments, "from": "packages" })),
+        )
+        .await?;
+        Ok(observer_domain::clothing::PackagesImported {
+            garments,
+            skipped,
+            view: self.view(id).await?,
+        })
+    }
+}
+
+/// The garments of an upload's `.vestfile` and `.dctpackage` files, their files kept in the store,
+/// and what the packages held that did not come in.
+fn package_items(
+    store: &Store,
+    upload: &Upload,
+    next_id: &mut dyn FnMut() -> String,
+) -> Result<(Vec<Item>, observer_domain::clothing::PackageSkipped), Error> {
+    use observer_clothing::facts::{self, FileKind};
+    use observer_clothing::{dct, vestfile};
+    let refused = || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotAPackage));
+    let mut items = Vec::new();
+    let mut skipped = observer_domain::clothing::PackageSkipped::default();
+    let mut keep = |name: &str, bytes: &[u8]| {
+        let digest = store.add_bytes(bytes).ok()?;
+        if store.facts(&digest).is_none() {
+            let _ = store.put_facts(&digest, &facts::read(FileKind::of_name(name), bytes));
+        }
+        Some(digest)
+    };
+    for (path, digest) in &upload.files {
+        let data = store.read_blob(digest).map_err(|_| refused())?;
+        if !path
+            .to_ascii_lowercase()
+            .ends_with(&format!(".{}", dct::EXTENSION))
+        {
+            let (header, blobs) = vestfile::decode(&data).map_err(|_| refused())?;
+            items.push(vestfile::item(&header, &blobs, next_id(), &mut keep).map_err(|_| refused())?);
+            continue;
+        }
+        let package = dct::decode(&data).map_err(|_| refused())?;
+        for garment in &package.garments {
+            match dct::item(garment, &package.blobs, next_id(), &mut keep) {
+                Some(item) => items.push(item),
+                None => skipped.invalid += 1,
+            }
+        }
+        let found = package.skipped;
+        skipped.dummies += found.dummies;
+        skipped.invalid += found.invalid;
+        skipped.decorations += found.decorations;
+        skipped.facial_overlays += found.facial_overlays;
+        skipped.unresolved_files += found.unresolved_files;
+        skipped.excess_textures += found.excess_textures;
+    }
+    Ok((items, skipped))
+}

@@ -38,6 +38,12 @@ pub enum UploadRefusal {
     NoUpload,
     /// A file sent as a garment's Gen9 one is laid out for Legacy.
     NotEnhanced,
+    /// Files sent as a garment's textures that are not all texture dictionaries, or more than one
+    /// to replace a single texture.
+    NotTextures,
+    /// A file sent as a Vestium `.vestfile` or a DurtyClothTool `.dctpackage` that is not one, or
+    /// is broken.
+    NotAPackage,
 }
 
 impl UploadRefusal {
@@ -50,6 +56,8 @@ impl UploadRefusal {
             Self::NotAZip => "notAZip",
             Self::NoUpload => "noUpload",
             Self::NotEnhanced => "notEnhanced",
+            Self::NotTextures => "notTextures",
+            Self::NotAPackage => "notAPackage",
         }
     }
 }

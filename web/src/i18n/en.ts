@@ -8160,6 +8160,46 @@ export const en = {
                 about: 'FiveM does not stream a file this large: the garment shows without it.',
             },
             'model-no-drawables': { title: 'Empty model', about: 'The .ydd holds no drawable.' },
+            'model-no-lod': {
+                title: 'No lower levels of detail',
+                about: 'The model draws at full detail however far it is seen.',
+            },
+            'model-polys': {
+                title: 'Too many triangles',
+                about: 'A level of detail is heavier than a garment needs.',
+            },
+            'model-not-skinned': {
+                title: 'Model not skinned',
+                about: 'No part binds a bone: the garment will not follow the ped.',
+            },
+            'model-lod-same-poly': {
+                title: 'Levels of detail as heavy as the high one',
+                about: 'They lighten nothing at a distance.',
+            },
+            'model-no-samplers': {
+                title: 'No texture bound',
+                about: 'No shader of the model samples a texture.',
+            },
+            'model-missing-sampler': {
+                title: 'Texture slot missing',
+                about: 'A shader binds no diffuse, normal or specular texture.',
+            },
+            'model-invalid-shader': {
+                title: 'Shader not for peds',
+                about: 'Only the ped shaders draw on a ped.',
+            },
+            'embedded-invalid-name': {
+                title: 'Embedded texture without a name',
+                about: 'The game cannot bind it.',
+            },
+            'embedded-illegal-symbols': {
+                title: 'Embedded texture name',
+                about: 'Letters, digits and underscores only.',
+            },
+            'embedded-unused': {
+                title: 'Embedded texture unused',
+                about: 'The model carries a texture no shader binds.',
+            },
             'texture-not-pow2': {
                 title: 'Size not a power of two',
                 about: 'Textures must be 256, 512, 1024 or 2048 pixels wide and high.',

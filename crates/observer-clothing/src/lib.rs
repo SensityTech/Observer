@@ -5,6 +5,8 @@
 pub mod alternates;
 pub mod build;
 pub mod catalog;
+pub mod compaction;
+pub mod dct;
 pub mod deploy;
 pub mod dump;
 pub mod edit;
@@ -25,4 +27,5 @@ pub mod reopen;
 pub mod roundtrip;
 pub mod rules;
 pub mod store;
+pub mod vestfile;
 pub mod ymt;
