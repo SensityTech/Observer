@@ -526,7 +526,7 @@ async fn players(address: SocketAddr, token: &str) -> Result<PlayerList, ProbeEr
 
 /// One request on a fresh connection, as a plain client: FXServer blocks requests that carry
 /// browser or proxy headers (`Upgrade-Insecure-Requests`, `Via`) under `sv_requestParanoia`.
-async fn get(
+pub(crate) async fn get(
     address: SocketAddr,
     path: &str,
     headers: &[(&str, &str)],

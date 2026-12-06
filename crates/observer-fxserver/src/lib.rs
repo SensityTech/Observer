@@ -19,6 +19,7 @@ pub mod logs;
 pub mod perf;
 pub mod players;
 pub mod pre_launch;
+pub mod profile;
 pub mod recovery;
 pub mod resources;
 pub mod server_data;

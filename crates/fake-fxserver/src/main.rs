@@ -97,6 +97,9 @@
 //!   `fake_hold <resource>` and `fake_release <resource>` are the two calls at the moment they are
 //!   typed. A holder that is stopped holds nothing any more, and a bridge started again holds
 //!   nothing of what the one before held;
+//! - on stdin: `profiler record <ticks>`, `profiler record stop`, `profiler view` and
+//!   `profiler status`, as `Profiler.cpp` answers them, and `/profileData.json` serves the trace
+//!   of the last view, behind `sv_profileDataToken` when it is set (see `profiler.rs`);
 //! - on stdin: `fake_debug <resource> <list> <fields...>`, one row of a hook's report (`ev`, `np`,
 //!   `un`, `sb`, `sbl`, `http`, `sl`, or the threads' totals `slt`) printed as that resource;
 //! - on stdin: `fake_crash [code]`, `fake_hang`, `fake_spin` (a busy loop), `fake_print <text>`,
@@ -120,6 +123,7 @@ mod dump;
 mod entities;
 mod http;
 mod players;
+mod profiler;
 mod resources;
 #[allow(unsafe_code)]
 mod traces;
@@ -166,6 +170,8 @@ pub struct Server {
     started: Instant,
     /// Uptime in milliseconds until which stdin is left unread.
     input_stalled_until: AtomicU64,
+    /// The trace the last `profiler view` made, which `/profileData.json` serves.
+    profile: Mutex<Option<String>>,
 }
 
 impl Server {
@@ -219,6 +225,13 @@ impl Server {
         let mut observed = self.main_observed.lock().unwrap_or_else(PoisonError::into_inner);
         observed.observe(ms);
         self.main_ticks.fetch_add(1, Ordering::Relaxed);
+    }
+
+    pub fn profile(&self) -> Option<String> {
+        self.profile
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone()
     }
 
     pub fn uptime_ms(&self) -> u64 {
@@ -318,6 +331,7 @@ struct Fake {
     /// Once the bridge raised `observer:shuttingDown`: when each holder releases the stop by itself.
     stopping: Option<Vec<(Instant, String)>>,
     quit_at: Option<Instant>,
+    profiler: profiler::Profiler,
     /// What `fake_spawn` started, reaped as they end.
     children: Vec<Child>,
     connections: Vec<TcpStream>,
@@ -441,6 +455,7 @@ fn main() {
                 main_observed: Mutex::default(),
                 started: Instant::now(),
                 input_stalled_until: AtomicU64::new(0),
+                profile: Mutex::new(None),
             }),
             traces,
             waiting: Vec::new(),
@@ -461,6 +476,7 @@ fn main() {
             holds: BTreeSet::new(),
             stopping: None,
             quit_at: None,
+            profiler: profiler::Profiler::default(),
             children: Vec::new(),
             connections: Vec::new(),
             datagrams: Vec::new(),
@@ -579,8 +595,24 @@ impl Fake {
                 self.report_holds(&[]);
             }
             self.count(now);
+            self.profiler.tick();
             self.server.tick();
             thread::sleep(TICK);
+        }
+    }
+
+    /// `profiler <args>`, over the resources started but the bridge.
+    fn profiler_command(&mut self, args: &[String]) {
+        let bridge = self.bridge.as_ref().map(|bridge| bridge.name.clone());
+        let resources: Vec<String> = self
+            .started
+            .iter()
+            .filter(|name| Some(*name) != bridge.as_ref())
+            .cloned()
+            .collect();
+        let demo = self.server.flag("fake_debug_demo");
+        if let Some(trace) = self.profiler.command(args, &resources, demo) {
+            *self.server.profile.lock().unwrap_or_else(PoisonError::into_inner) = Some(trace);
         }
     }
 
@@ -604,6 +636,7 @@ impl Fake {
             ("restart", Some(resource)) => self.restart(resource),
             ("stop", Some(resource)) => self.stop(resource),
             ("refresh", None) => self.refresh(),
+            ("profiler", _) => self.profiler_command(args),
             ("quit", reason) => self.quit(reason),
             ("fake_crash", code) => self.crash(code.and_then(|code| code.parse().ok())),
             ("fake_hang", _) => hang(),

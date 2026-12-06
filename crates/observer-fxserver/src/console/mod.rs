@@ -176,6 +176,11 @@ impl ConsoleHub {
         line
     }
 
+    /// Every line pushed from now on, without the ring.
+    pub fn follow(&self) -> broadcast::Receiver<Arc<ConsoleLine>> {
+        self.live.subscribe()
+    }
+
     /// The lines after `since` still in the ring, and every line pushed from then on, with nothing
     /// missed or repeated in between. `None` asks for the whole ring. A gap is only ever lines of
     /// this hub's gone from the ring: a `since` it never gave comes from an Observer before it,

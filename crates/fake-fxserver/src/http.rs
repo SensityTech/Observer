@@ -69,6 +69,8 @@ fn respond(mut stream: TcpStream, server: &Server) -> io::Result<()> {
         ("200 OK", players(server, header("x-players-token")))
     } else if path.starts_with("/info.json") {
         ("200 OK", info(server))
+    } else if path.starts_with("/profiledata.json") {
+        profile(server, target)
     } else if path.starts_with("/perf") {
         if authorized(server, authorization) {
             ("200 OK", perf(server))
@@ -83,6 +85,21 @@ fn respond(mut stream: TcpStream, server: &Server) -> io::Result<()> {
         "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     )
+}
+
+/// `InfoHttpHandler.cpp`: the token in the query when the server set one, then the trace of the
+/// last view, or `[]` with a 404 before any.
+fn profile(server: &Server, target: &str) -> (&'static str, String) {
+    let token = server.convar("sv_profileDataToken").unwrap_or_default();
+    let asked = target
+        .split_once('?')
+        .and_then(|(_, query)| query.split('&').find_map(|pair| pair.strip_prefix("token=")));
+    if !token.is_empty() && asked != Some(token.as_str()) {
+        return ("401 Unauthorized", "Unauthorized".to_owned());
+    }
+    server
+        .profile()
+        .map_or_else(|| ("404 Not Found", "[]".to_owned()), |trace| ("200 OK", trace))
 }
 
 fn read_head(stream: &mut TcpStream) -> io::Result<String> {

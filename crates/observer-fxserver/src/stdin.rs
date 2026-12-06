@@ -14,6 +14,7 @@ use tokio::task::JoinHandle;
 use crate::bridge::{BridgeAction, BridgeEvent, StopReason};
 use crate::command;
 use crate::console::{ConsoleHub, LineFlags, LineKind, mask_command};
+use crate::profile::{MAX_TICKS, MIN_TICKS};
 
 pub const MAX_COMMAND: usize = 1024;
 const BRIDGE_COMMAND: &str = "observer_cmd";
@@ -93,9 +94,34 @@ pub enum SystemLine {
     SetPerfUser,
     SetPerfPassword(String),
     SetPlayersToken(String),
+    /// What FXServer asks of a reader of `/profileData.json`: unset, anyone reaching the game port
+    /// reads the last profile viewed.
+    SetProfileToken(String),
     Resource(ResourceVerb, ResourceName),
     /// Has FXServer read its resource folders again: new resources and changed manifests.
     Refresh,
+    Profiler(ProfilerLine),
+}
+
+/// What Observer has FXServer's profiler do (`Profiler.cpp`). Never `record start`, which records
+/// until stopped and keeps every event in memory: a recording always says how many ticks.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ProfilerLine {
+    /// Records that many ticks, held between [`MIN_TICKS`] and [`MAX_TICKS`], then stops.
+    Record(u32),
+    Stop,
+    /// Has FXServer turn what it recorded into the trace `/profileData.json` serves.
+    View,
+}
+
+impl ProfilerLine {
+    fn render(self) -> String {
+        match self {
+            Self::Record(ticks) => format!("profiler record {}", ticks.clamp(MIN_TICKS, MAX_TICKS)),
+            Self::Stop => "profiler record stop".to_owned(),
+            Self::View => "profiler view".to_owned(),
+        }
+    }
 }
 
 impl SystemLine {
@@ -107,8 +133,10 @@ impl SystemLine {
             Self::SetPerfUser => format!("set sv_prometheusBasicAuthUser {PERF_USER}"),
             Self::SetPerfPassword(password) => format!("set sv_prometheusBasicAuthPassword {password}"),
             Self::SetPlayersToken(token) => format!("set sv_playersToken {token}"),
+            Self::SetProfileToken(token) => format!("set sv_profileDataToken {token}"),
             Self::Resource(verb, name) => format!("{} {}", verb.as_str(), name.as_str()),
             Self::Refresh => REFRESH.to_owned(),
+            Self::Profiler(line) => line.render(),
         }
     }
 
@@ -116,13 +144,14 @@ impl SystemLine {
     /// connection gets.
     fn echo(&self) -> Option<String> {
         match self {
-            Self::Quit(_) | Self::Resource(..) | Self::Refresh => Some(self.render()),
+            Self::Quit(_) | Self::Resource(..) | Self::Refresh | Self::Profiler(_) => Some(self.render()),
             Self::Bridge(event) => Some(format!("observer_cmd {}", event.name())),
             // Verdicts come one per connection, and the asks for positions and entities every few
             // seconds: the console would fill with them.
             Self::SetPerfUser
             | Self::SetPerfPassword(_)
             | Self::SetPlayersToken(_)
+            | Self::SetProfileToken(_)
             | Self::Action(
                 BridgeAction::Verdict { .. } | BridgeAction::Positions { .. } | BridgeAction::Entities { .. },
             ) => None,
@@ -149,15 +178,28 @@ pub fn allowed(line: &str) -> bool {
     if let Some(password) = line.strip_prefix("set sv_prometheusBasicAuthPassword ") {
         return is_token(password);
     }
-    if let Some(token) = line.strip_prefix("set sv_playersToken ") {
+    if let Some(token) = line
+        .strip_prefix("set sv_playersToken ")
+        .or_else(|| line.strip_prefix("set sv_profileDataToken "))
+    {
         return is_token(token);
+    }
+    if let Some(ticks) = line.strip_prefix("profiler record ") {
+        return ticks == "stop"
+            || (ticks.bytes().all(|byte| byte.is_ascii_digit())
+                && !ticks.starts_with('0')
+                && ticks
+                    .parse::<u32>()
+                    .is_ok_and(|ticks| (MIN_TICKS..=MAX_TICKS).contains(&ticks)));
     }
     if let Some((verb, name)) = line.split_once(' ')
         && RESOURCE_VERBS.iter().any(|known| known.as_str() == verb)
     {
         return ResourceName::new(name).is_some();
     }
-    line == REFRESH || line == format!("set sv_prometheusBasicAuthUser {PERF_USER}")
+    line == REFRESH
+        || line == "profiler view"
+        || line == format!("set sv_prometheusBasicAuthUser {PERF_USER}")
 }
 
 fn is_token(text: &str) -> bool {
@@ -165,11 +207,12 @@ fn is_token(text: &str) -> bool {
 }
 
 /// The secrets of one launch, set through stdin so that they never show in the command line:
-/// the `/perf/` password and the `/players.json` token.
+/// the `/perf/` password, the `/players.json` token and the `/profileData.json` token.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub perf_password: String,
     pub players_token: String,
+    pub profile_token: String,
 }
 
 impl Credentials {
@@ -177,14 +220,16 @@ impl Credentials {
         Ok(Self {
             perf_password: token()?,
             players_token: token()?,
+            profile_token: token()?,
         })
     }
 
-    pub fn lines(&self) -> [SystemLine; 3] {
+    pub fn lines(&self) -> [SystemLine; 4] {
         [
             SystemLine::SetPerfUser,
             SystemLine::SetPerfPassword(self.perf_password.clone()),
             SystemLine::SetPlayersToken(self.players_token.clone()),
+            SystemLine::SetProfileToken(self.profile_token.clone()),
         ]
     }
 }
@@ -503,6 +548,11 @@ mod tests {
         }
         lines.push(SystemLine::Refresh);
         lines.push(SystemLine::Action(kick_carrying("alice")));
+        lines.extend(
+            [0, 1, MIN_TICKS, 200, MAX_TICKS, u32::MAX]
+                .map(|ticks| SystemLine::Profiler(ProfilerLine::Record(ticks))),
+        );
+        lines.extend([ProfilerLine::Stop, ProfilerLine::View].map(SystemLine::Profiler));
 
         for line in lines {
             assert!(allowed(&line.render()), "{:?} was refused", line.render());
@@ -556,6 +606,17 @@ mod tests {
             "ensure chat",
             "Stop chat",
             "exec chat",
+            "set sv_profileDataToken short",
+            "profiler record start",
+            "profiler record 0",
+            "profiler record 019",
+            "profiler record 601",
+            "profiler record 200 ",
+            "profiler record 200;quit",
+            "profiler resource chat 200",
+            "profiler saveJSON profile.json",
+            "profiler view profile.json",
+            "profiler view ",
         ] {
             assert!(!allowed(line), "{line:?} was allowed");
         }

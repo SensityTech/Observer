@@ -42,12 +42,13 @@ use crate::logs::LogReport;
 use crate::perf::TickReport;
 use crate::players::{PlayerReport, PlayerReportKind};
 use crate::pre_launch::{self, PreLaunch, PreLaunchRequest, PreLaunchResult, TOOLS};
+use crate::profile::ProfileAccess;
 use crate::recovery::{Next, Recovery, RecoveryPolicy};
 use crate::resources::Book;
 use crate::start::{self, Progress};
 use crate::stdin::{
-    CommandRefusal, Credentials, ResourceName, ResourceVerb, StdinError, StdinWriter, SystemLine,
-    UserCommand, Write,
+    CommandRefusal, Credentials, ProfilerLine, ResourceName, ResourceVerb, StdinError, StdinWriter,
+    SystemLine, UserCommand, Write,
 };
 use crate::trace::{self, Trace, TraceDecoder, TraceKind};
 use crate::tree::{self, TreeContext};
@@ -600,6 +601,14 @@ enum Request {
         by: String,
         reply: Reply<Written>,
     },
+    Profiler {
+        line: ProfilerLine,
+        by: String,
+        reply: Reply<Written>,
+    },
+    ProfileAccess {
+        reply: Reply<ProfileAccess>,
+    },
     Shutdown {
         shortened: bool,
         /// What resources hear: `shutdown`, or `scheduled` when the stop takes the place of a
@@ -851,6 +860,23 @@ impl Supervisor {
 
     /// Writes FXServer's `refresh`, which reads its resource folders again, under the conditions
     /// of [`Supervisor::resource`].
+    /// Has FXServer's profiler record, stop or view, as `by`.
+    pub async fn profiler(&self, line: ProfilerLine, by: &str) -> Result<(), ControlError> {
+        let written = self
+            .ask(|reply| Request::Profiler {
+                line,
+                by: by.to_owned(),
+                reply,
+            })
+            .await?;
+        Ok(written.await.map_err(|_| StdinError::Closed)??)
+    }
+
+    /// Where the trace of the server that runs is read, with the start it belongs to.
+    pub async fn profile_access(&self) -> Result<ProfileAccess, ControlError> {
+        self.ask(|reply| Request::ProfileAccess { reply }).await
+    }
+
     pub async fn refresh_resources(&self, by: &str) -> Result<(), ControlError> {
         let written = self
             .ask(|reply| Request::RefreshResources {
@@ -1146,6 +1172,7 @@ struct Run {
     holders: BTreeSet<String>,
     /// The wait of the stop under way, from `observer:shuttingDown` until `quit`.
     hold: Option<Hold>,
+    profile: ProfileAccess,
 }
 
 /// The wait of one stop for the resources that hold it.
@@ -1415,6 +1442,16 @@ impl Actor {
             }
             Request::RefreshResources { by, reply } => {
                 let _ = reply.send(self.asked(SystemLine::Refresh, by));
+            }
+            Request::Profiler { line, by, reply } => {
+                let _ = reply.send(self.asked(SystemLine::Profiler(line), by));
+            }
+            Request::ProfileAccess { reply } => {
+                let access = match (&self.run, self.phase) {
+                    (Some(run), Phase::Running) if run.bridge_ready => Ok(run.profile.clone()),
+                    _ => Err(ControlError::NotRunning),
+                };
+                let _ = reply.send(access);
             }
             Request::Shutdown { shortened, reason } => self.shutdown(shortened, reason),
             Request::Configure(launch) => self.configure(*launch),
@@ -2671,6 +2708,7 @@ impl Actor {
         }
 
         let probe = self.probe_of(prepared.endpoint);
+        let profile = ProfileAccess::new(generation, probe, credentials.profile_token.clone());
         let cancel = CancellationToken::new();
         let (stdin, stdin_task) = StdinWriter::start(spawned.stdin, generation, Arc::clone(&self.console));
         let progress = self.progress_of(prepared.plan);
@@ -2746,6 +2784,7 @@ impl Actor {
             killed: false,
             holders: BTreeSet::new(),
             hold: None,
+            profile,
         };
         Ok((run, probe, prepared.warnings, prepared.settings))
     }
