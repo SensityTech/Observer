@@ -61,7 +61,8 @@ jobs:
       # rust-toolchain.toml pins the version; this installs it before the cache keys on it.
       - run: rustup show active-toolchain
       - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
-      - run: cargo fmt --all --check
+      # The workspace's members only: `--all` takes path dependencies too, OpenRage's among them.
+      - run: cargo fmt --check
         if: runner.os == 'Linux'
       - run: cargo clippy --workspace --all-targets -- -D warnings
       - run: cargo clippy -p observer --features test-catalog --all-targets -- -D warnings

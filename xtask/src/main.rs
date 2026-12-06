@@ -203,7 +203,8 @@ fn pascal_case(constant: &str) -> String {
 fn check() -> anyhow::Result<()> {
     let web = root().join("web");
 
-    run(cargo().args(["fmt", "--all", "--check"]))?;
+    // The workspace's members only: `--all` takes path dependencies too, OpenRage's among them.
+    run(cargo().args(["fmt", "--check"]))?;
     icons::run(&root(), true)?;
     run(cargo().args(["clippy", "--workspace", "--all-targets", "--", "-D", "warnings"]))?;
     run(cargo().args([
