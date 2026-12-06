@@ -1,6 +1,6 @@
 import { infiniteQueryOptions } from '@tanstack/react-query';
 
-import { getJson, request } from './client';
+import { getJson, saveFile } from './client';
 import type { AuditEntry } from './generated/AuditEntry';
 import type { AuditFilter } from './generated/AuditFilter';
 import type { AuditPage } from './generated/AuditPage';
@@ -51,20 +51,6 @@ const pad = (value: number) => String(value).padStart(2, '0');
 export const exportFilename = (now: Date) =>
     `observer-audit-${now.getFullYear()}${pad(now.getMonth() + 1)}${pad(now.getDate())}-${pad(now.getHours())}${pad(now.getMinutes())}${pad(now.getSeconds())}.csv`;
 
-/**
- * Fetches the export and hands it to the browser as a file. A plain link cannot do it: the API
- * wants the session key in a header, which a navigation does not send.
- */
-export const downloadAuditExport = async (filter: AuditFilter) => {
-    const response = await request('GET', `/audit/export.csv${auditSearch(filter)}`);
-    const url = URL.createObjectURL(await response.blob());
-    try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = exportFilename(new Date());
-        link.click();
-    } finally {
-        // The click has already handed the file over; a later tick frees it.
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-};
+/** Hands the export to the browser as a file, named after the moment it was asked for. */
+export const downloadAuditExport = (filter: AuditFilter) =>
+    saveFile(`/audit/export.csv${auditSearch(filter)}`, exportFilename(new Date()));

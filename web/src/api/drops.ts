@@ -1,6 +1,6 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
-import { getJson, request, send } from './client';
+import { getJson, saveFile, send } from './client';
 import type { ChartCategory } from './generated/ChartCategory';
 import type { CrashDrops } from './generated/CrashDrops';
 import type { DropChanges } from './generated/DropChanges';
@@ -85,24 +85,6 @@ export const saveDropsSettings = (settings: DropsSettings) =>
 /** The fewest and most days sessions are kept, as Observer checks them. */
 export const SESSION_DAYS = { min: 14, max: 365 } as const;
 
-/**
- * Fetches an export and hands it to the browser as a file. A plain link cannot do it: the API wants
- * the session key in a header, which a navigation does not send.
- */
-const save = async (path: string, name: string) => {
-    const response = await request('GET', path);
-    const url = URL.createObjectURL(await response.blob());
-    try {
-        const link = document.createElement('a');
-        link.href = url;
-        link.download = name;
-        link.click();
-    } finally {
-        // The click has already handed the file over; a later tick frees it.
-        setTimeout(() => URL.revokeObjectURL(url), 0);
-    }
-};
-
 const pad = (value: number) => String(value).padStart(2, '0');
 
 /** Named after the moment of the export, so successive exports sort and never overwrite each other. */
@@ -111,8 +93,8 @@ export const exportName = (what: string, now: Date) =>
 
 /** The log under its filters, every page, as the API writes it; audited there. */
 export const downloadLog = (filters: LogFilters) =>
-    save(`${PATH}/log.csv${logSearch(filters)}`, exportName('player-drops', new Date()));
+    saveFile(`${PATH}/log.csv${logSearch(filters)}`, exportName('player-drops', new Date()));
 
 /** Drops, play and rates per day from `from` to `to`, both days of the schedule's zone; audited. */
 export const downloadRates = (from: string, to: string) =>
-    save(`${PATH}/rates.csv?from=${from}&to=${to}`, exportName('drop-rates', new Date()));
+    saveFile(`${PATH}/rates.csv?from=${from}&to=${to}`, exportName('drop-rates', new Date()));
