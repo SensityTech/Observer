@@ -374,6 +374,9 @@ impl Sessions {
         let Some(run) = self.run.as_mut() else {
             return;
         };
+        // A drop under this net id from now on is this session's, never a late one of a session
+        // Observer closed before: FiveM Enhanced reuses net ids at once.
+        run.closed_by_observer.remove(&net_id);
         let id = self.next_id;
         self.next_id += 1;
         self.writes.sessions.push(SessionWrite::Open(NewSession {
@@ -588,6 +591,9 @@ impl Sessions {
         for open in run.open.values_mut() {
             let settled = at >= open.received + LIST_LAG;
             match shown.get(&open.net_id) {
+                // FiveM Enhanced gives a net id to the next player as soon as one leaves: another
+                // licence under it means this player left and their drop was lost.
+                Some(listed) if held_by_another(&open.identity, listed) => gone.push(open.net_id),
                 Some(listed) => {
                     open.absent = 0;
                     open.last_listed_ms = Some(list_ms);
@@ -838,5 +844,16 @@ fn credit_of(identity: &Identity) -> Option<[u8; 16]> {
     }
 }
 
+/// A confirmed player whose net id FXServer's list now gives to a player of another licence.
+fn held_by_another(identity: &Identity, listed: &Listed) -> bool {
+    let Identity::Confirmed { license, .. } = identity else {
+        return false;
+    };
+    listed
+        .identifiers
+        .iter()
+        .find(|identifier| identifier.starts_with("license:"))
+        .is_some_and(|listed| listed != license)
+}
 #[cfg(test)]
 mod tests;

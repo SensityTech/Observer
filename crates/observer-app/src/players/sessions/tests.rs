@@ -350,6 +350,77 @@ fn a_join_on_a_net_id_still_open_closes_the_old_session_before_the_new_one_opens
 }
 
 #[test]
+fn a_net_id_given_again_at_once_opens_a_session_of_its_own() {
+    // FiveM Enhanced: an id passes to the next player as soon as one leaves.
+    let mut bench = Bench::new();
+    bench.join(10, 7, LICENSE, "Ada");
+    bench.list(20, &[(7, LICENSE, "Ada")]);
+    bench.drop(30, 7, Some(30_000), 2, "Exiting");
+    bench.join(30, 7, OTHER, "Grace");
+    bench.list(40, &[(7, OTHER, "Grace")]);
+    let first = bench.sessions.take_writes();
+
+    bench.drop(60, 7, Some(60_000), 2, "Exiting");
+
+    assert_eq!(opens(&first).len(), 2);
+    let closed: Vec<_> = closes(&first).iter().map(|(closure, _)| closure.id).collect();
+    assert_eq!(closed, [1]);
+    assert_eq!(first.identities.len(), 2);
+    assert_eq!(first.identities[1].license, OTHER);
+    assert_eq!(
+        bench.closes(),
+        [(2, DropCategory::Quit, Some(DropKind::Exit), Some(30_000), false)]
+    );
+}
+
+#[test]
+fn a_net_id_the_list_gives_another_licence_ends_the_session_whose_drop_was_lost() {
+    let mut bench = Bench::new();
+    bench.join(10, 7, LICENSE, "Ada");
+    bench.list(20, &[(7, LICENSE, "Ada")]);
+    bench.sessions.take_writes();
+
+    bench.list(40, &[(7, OTHER, "Grace")]);
+    let closed = bench.closes();
+    bench.list(45, &[(7, OTHER, "Grace")]);
+    bench.list(50, &[(7, OTHER, "Grace")]);
+    let followed = bench.sessions.take_writes();
+
+    assert_eq!(
+        closed,
+        [(
+            1,
+            DropCategory::Unknown,
+            Some(DropKind::Missed),
+            Some(10_000),
+            true
+        )]
+    );
+    let opened = opens(&followed);
+    assert_eq!((opened.len(), opened[0].net_id), (1, 7));
+}
+
+#[test]
+fn a_drop_under_a_net_id_given_again_never_completes_the_session_observer_closed() {
+    let mut bench = Bench::new();
+    bench.join(10, 7, LICENSE, "Ada");
+    bench.list(20, &[(7, LICENSE, "Ada")]);
+    for second in [25, 30, 35] {
+        bench.list(second, &[]);
+    }
+    bench.list(40, &[(7, OTHER, "Grace")]);
+    bench.list(45, &[(7, OTHER, "Grace")]);
+    bench.sessions.take_writes();
+
+    bench.drop(60, 7, Some(60_000), 2, "Exiting");
+
+    let writes = bench.sessions.take_writes();
+    assert_eq!(reclassified(&writes), Vec::<&Closure>::new());
+    let closed: Vec<_> = closes(&writes).iter().map(|(closure, _)| closure.id).collect();
+    assert_eq!(closed, [2]);
+}
+
+#[test]
 fn a_session_gone_from_three_lists_ends_at_its_last_sighting_and_a_late_drop_completes_it() {
     let mut bench = Bench::new();
     bench.join(10, 7, LICENSE, "Ada");
