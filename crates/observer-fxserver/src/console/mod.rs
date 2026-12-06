@@ -43,21 +43,24 @@ pub(crate) fn level(line: &str) -> Option<&str> {
     stamped(line).map(|(level, _)| level)
 }
 
-/// cfx-server's `[HH:MM:SS] [level] ` before a line's channel, split from the rest.
-fn stamped(line: &str) -> Option<(&str, &str)> {
+/// cfx-server's `[HH:MM:SS] [level] ` before a line's channel, split from the rest. Its log dates
+/// the line in full instead, `[DD-MM-YYYY HH:MM:SS]`, and writes `warning` for `warn` (measured).
+pub(crate) fn stamped(line: &str) -> Option<(&str, &str)> {
     let (time, rest) = line.strip_prefix('[')?.split_once("] [")?;
-    let clock = time.len() == 8
-        && time.bytes().enumerate().all(|(at, byte)| {
-            if at == 2 || at == 5 {
-                byte == b':'
-            } else {
-                byte.is_ascii_digit()
-            }
-        });
     let (level, rest) = rest.split_once("] ")?;
     let level = level.trim_start();
-    (clock && !level.is_empty() && level.bytes().all(|byte| byte.is_ascii_alphabetic()))
+    (is_stamp(time) && !level.is_empty() && level.bytes().all(|byte| byte.is_ascii_alphabetic()))
         .then_some((level, rest))
+}
+
+fn is_stamp(time: &str) -> bool {
+    ["00:00:00", "00-00-0000 00:00:00"].iter().any(|shape| {
+        time.len() == shape.len()
+            && time.bytes().zip(shape.bytes()).all(|(byte, want)| match want {
+                b'0' => byte.is_ascii_digit(),
+                _ => byte == want,
+            })
+    })
 }
 
 /// The text of a line FXServer printed on `channel`.
@@ -294,6 +297,11 @@ mod tests {
             Some(("c-scripting-core", "Creating script environments for chat"))
         );
         assert_eq!(level(legacy), None);
+        assert_eq!(
+            channel("[04-12-2026 09:11:19] [ warning] [         Sensity] message"),
+            Some(("Sensity", "message")),
+            "the log's full date"
+        );
         // A resource printing a stamp of its own stays under its channel.
         assert_eq!(
             channel("[ script:chat] [18:50:09] [error] [citizen-server-i] A valid license"),

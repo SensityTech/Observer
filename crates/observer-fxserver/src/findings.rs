@@ -11,6 +11,9 @@
 
 use observer_domain::findings::ConsoleRule;
 
+use crate::console::stamped;
+use crate::supervisor::CFX_SERVER_CHANNEL;
+
 /// Of a line kept as the finding's example, and of the parts taken out of it.
 const MAX_TEXT: usize = 300;
 const MAX_PART: usize = 160;
@@ -56,50 +59,23 @@ fn bracket(line: &str) -> Option<(&str, &str)> {
     Some((inside.trim(), rest))
 }
 
-/// cfx-server's own channel on its output, `citizen-server-impl` cut at sixteen characters.
-const SERVER_CHANNEL: &str = "citizen-server-i";
-
-/// `dd-mm-yyyy hh:mm:ss` as cfx-server dates its log, `hh:mm:ss` as it stamps its output.
-fn is_stamp(text: &str) -> bool {
-    ["00-00-0000 00:00:00", "00:00:00"].iter().any(|shape| {
-        text.len() == shape.len()
-            && text.bytes().zip(shape.bytes()).all(|(byte, want)| match want {
-                b'0' => byte.is_ascii_digit(),
-                _ => byte == want,
-            })
-    })
-}
-
 /// Reads a line with its colours already removed.
 pub fn parse(line: &str) -> Parsed<'_> {
-    let stamped = bracket(line)
-        .filter(|(stamp, _)| is_stamp(stamp))
-        .map(|(_, rest)| rest);
-    let rest = stamped.unwrap_or(line);
-    // Unstamped, a level is one only when it is known and a channel follows it: a Legacy channel
-    // could be named `error`.
-    if let Some((word, after)) = bracket(rest)
-        && after.starts_with('[')
-        && let Some((channel, text)) = bracket(after)
-        && (stamped.is_some() || Level::of(word).is_some())
-    {
+    let stamp = stamped(line);
+    let rest = stamp.map_or(line, |(_, rest)| rest);
+    let level = stamp.and_then(|(word, _)| Level::of(word));
+    let Some((channel, text)) = bracket(rest) else {
         return Parsed {
-            level: Level::of(word),
-            channel: (!channel.is_empty() && channel != SERVER_CHANNEL).then_some(channel),
-            text,
-        };
-    }
-    match bracket(rest) {
-        Some((channel, text)) => Parsed {
-            level: None,
-            channel: (!channel.is_empty()).then_some(channel),
-            text,
-        },
-        None => Parsed {
-            level: None,
+            level,
             channel: None,
             text: rest,
-        },
+        };
+    };
+    let server = channel.is_empty() || (stamp.is_some() && channel == CFX_SERVER_CHANNEL);
+    Parsed {
+        level,
+        channel: (!server).then_some(channel),
+        text,
     }
 }
 
@@ -377,15 +353,6 @@ mod tests {
             }
         );
         assert_eq!(
-            parse("[   error] [                ] Command kick is already registered."),
-            Parsed {
-                level: Some(Level::Error),
-                channel: None,
-                text: "Command kick is already registered."
-            },
-            "without the date"
-        );
-        assert_eq!(
             parse("[citizen-server-impl] Couldn't start resource bank."),
             Parsed {
                 level: None,
@@ -400,7 +367,7 @@ mod tests {
                 channel: Some("error"),
                 text: "a resource named error"
             },
-            "a level is one only before a channel"
+            "a level stands only after a stamp"
         );
         assert_eq!(parse("plain text").text, "plain text");
     }
@@ -460,7 +427,7 @@ mod tests {
         let (channel, text) = bracket(rest).unwrap();
         let level = if level == "warning" { "warn" } else { level };
         let channel = if channel.is_empty() {
-            SERVER_CHANNEL
+            CFX_SERVER_CHANNEL
         } else {
             channel
         };
