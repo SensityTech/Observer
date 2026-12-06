@@ -48,6 +48,8 @@ export type SettingId =
     | 'mapTiers'
     | 'mapCadence'
     | 'entitiesCadence'
+    | 'logsRetention'
+    | 'logsPrivate'
     | 'switchSftp'
     | 'switchChanges'
     | 'switchTools'
@@ -102,6 +104,7 @@ export type CategoryId =
     | 'maintenance'
     | 'map'
     | 'entities'
+    | 'logs'
     | 'features'
     | 'data'
     | 'tools'
@@ -223,6 +226,15 @@ export const CATEGORIES: readonly Category[] = [
         group: 'server',
         access: ['SettingsView'],
         settings: [{ id: 'entitiesCadence', applies: 'now' }],
+    },
+    {
+        id: 'logs',
+        group: 'server',
+        access: ['SettingsView'],
+        settings: [
+            { id: 'logsRetention', applies: 'withinHour' },
+            { id: 'logsPrivate', applies: 'now' },
+        ],
     },
     {
         id: 'features',

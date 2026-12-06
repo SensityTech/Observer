@@ -337,6 +337,7 @@ data/
 ├── observer.sqlite3       the state: accounts, sessions, audit log, settings, schedule, builds
 ├── metrics.sqlite3        the statistics, never backed up
 ├── changes.sqlite3        what each start of FXServer ran from, never backed up
+├── logs.sqlite3           the lines of the log channels, never backed up
 ├── observer.lock          held by the Observer that uses this folder
 ├── backups/               observer-<UTC time>-<kind>.sqlite3
 ├── logs/
@@ -982,8 +983,8 @@ host is known are the owner's.
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
-update checks (`updates`), Debug (`debug`) and the entities (`entities`) can each be turned off; Debug
-alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
+update checks (`updates`), Debug (`debug`), the entities (`entities`) and the log channels (`logs`) can
+each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1077,6 +1078,9 @@ Your resources can also give each connected player a label, a roleplay character
 your own, through the bridge's `setPlayerLabel` export. The panel shows it beside the player's FiveM
 name, marked as your resources' word, keeps each label on the player's profile as long as their names,
 and finds players by them. Who a player is stays their licence: a label never links or renames anyone.
+
+Your resources can write to the panel's log channels through the bridge's `log` export, in place of
+the channels of a Discord server fed by webhooks: see [Logs](#logs).
 
 Resources written for txAdmin keep working with **Send txAdmin's events too**, in the launch settings
 and the setup's last step: from the next start of FXServer, the bridge also raises txAdmin's events,
@@ -1264,6 +1268,33 @@ seconds after the last one leaves. A sweep works a millisecond at a time and giv
 back in between, and stops at 50 ms of work, its list then partial. When a sweep costs more than half
 of that, the server spaces the next ones out by itself, up to once a minute, and comes back to its
 cadence once they are cheap again. Observer keeps the list in memory only: nothing of it is written.
+
+## Logs
+
+The Logs page shows the lines of the log channels as they are written, newest first: what the server's
+resources write to their own channels through the bridge (`exports[bridge]:log('bank', 'Deposit', {
+player = source, fields = { { 'Amount', 500 } } })`, from contract 8), and Observer's own channels:
+connections and departures, bans, kicks, announcements and messages, the commands typed on the console,
+the server's starts, crashes and hangs, and what the staff does in the panel. A line shows its channel,
+its text or what Observer saw, the player it is about and its fields, and the resource that wrote it.
+
+The page narrows the lines to one channel, one player or a period (the last hour, day or week, or two
+dates), and searches them by the start of any of their words, in their text, fields, player and
+resource, in any case and without accents. New lines come at the top as they are written, while no
+search is under way; **Pause** holds them back until the staff asks for them. A channel the page does not
+show counts the lines it missed. A line's player opens their lines alone, or their profile for accounts
+that see the players. The address keeps the filters, so a link opens the page as it was.
+
+Reading the lines takes **Read the log channels**. The console's commands, the staff's actions, the
+channels the owner makes private in the settings' Log channels category, and the lines a resource marks
+private take **Read the private channels** on top. Lines are kept 30 days by default, from 7 to 365 in
+the same category, and the retention runs every hour; forgetting a player deletes every line about them
+at once.
+
+Each resource writes 20 lines a second and 100 at once at most, and Observer takes 400 a second in all:
+lines past that are dropped, and Observer's log counts them. A line holds 2,000 characters of text and 24
+fields at most; longer ones are cut. Lines live in `logs.sqlite3`, beside the state: Observer never backs
+it up, and sets it aside and starts a new one when it cannot read it.
 
 ## Updates
 

@@ -10,6 +10,7 @@ use observer_domain::logs::{
     LogEvent, LogField, LogPlayer, MAX_FIELD_KEY_CHARS, MAX_FIELD_VALUE_CHARS, MAX_FIELDS,
     MAX_PLAYER_NAME_CHARS, MAX_RESOURCE_CHARS, MAX_TEXT_CHARS, ObserverChannel, is_resource_channel,
 };
+use observer_fxserver::bridge;
 use observer_fxserver::logs::ReportedLine;
 use observer_fxserver::players::{PlayerReport, PlayerReportKind, Shown};
 use observer_fxserver::supervisor::{Event, EventKind, State};
@@ -18,6 +19,16 @@ use serde_json::Value;
 
 /// The longest licence kept: FiveM's are `license:` and 40 hexadecimal digits.
 const MAX_LICENSE_BYTES: usize = 64;
+/// What an audit entry's details hold that the line already says, or that only counts what the
+/// audit log keeps: the player's profile and licence, and the counts of a ban's identifiers.
+const LEFT_OUT: [&str; 6] = [
+    "license",
+    "serverId",
+    "player",
+    "identifiers",
+    "tokens",
+    "dropped",
+];
 
 /// The players connected in the run under way, to name who left.
 #[derive(Default)]
@@ -55,10 +66,15 @@ impl Observed {
                     server_id: Some(dropped.net_id),
                     ..LogPlayer::default()
                 });
+                // A kick by the staff names the bridge, under the name drawn for the start.
+                let resource = dropped
+                    .resource
+                    .as_deref()
+                    .filter(|resource| !bridge::is_folder(resource));
                 let fields = [("reason", dropped.reason.as_str())]
                     .into_iter()
-                    .chain(dropped.resource.as_deref().map(|resource| ("resource", resource)))
-                    .filter_map(|(key, value)| field(key, value))
+                    .chain(resource.map(|resource| ("resource", resource)))
+                    .filter_map(|(key, value)| field(key, value).filter(|field| !field.value.is_empty()))
                     .collect();
                 Some(observer_line(
                     at,
@@ -131,7 +147,8 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
         | A::ServerStopHoldSkipped
         | A::ServerCrashLoop
         | A::ObserverStopped => ObserverChannel::Server,
-        A::LoginFailed | A::FileLoginFailed => return None,
+        // A wrong password is the audit log's to show; a password typed again says nothing done.
+        A::LoginFailed | A::FileLoginFailed | A::Reauthenticated => return None,
         _ if entry.actor_kind == ActorKind::User => ObserverChannel::Staff,
         _ => return None,
     };
@@ -152,10 +169,15 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
         server_id,
         profile: None,
     });
+    // The console's and the server's entries, and the staff's on the launch or the builds, name
+    // the server, `default`, and a few name their own actor.
+    let says_nothing = matches!(channel, ObserverChannel::Console | ObserverChannel::Server)
+        || entry.target.as_deref() == Some("default")
+        || entry.target == entry.actor_name;
     let mut fields: Vec<LogField> = entry
         .target
         .as_deref()
-        .filter(|_| !named || player.is_none())
+        .filter(|_| !says_nothing && (!named || player.is_none()))
         .and_then(|target| field("target", target))
         .into_iter()
         .collect();
@@ -163,7 +185,7 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
         if fields.len() >= MAX_FIELDS {
             break;
         }
-        if (key == "license" && license.is_some()) || (key == "serverId" && server_id.is_some()) {
+        if LEFT_OUT.contains(&key.as_str()) {
             continue;
         }
         let value = match value {
