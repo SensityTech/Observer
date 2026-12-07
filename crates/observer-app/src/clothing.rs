@@ -448,6 +448,9 @@ impl Clothing {
                 })?;
                 reopened.project.id = project_id;
                 reopened.project.category = category;
+                if request.single_pack {
+                    observer_clothing::compaction::merge_addon_packs(&mut reopened.project);
+                }
                 store
                     .create(
                         &reopened.project,

@@ -1149,6 +1149,8 @@ pub enum Edit {
     CompactPacks { options: CompactionOptions },
     /// The highest props of each YMT past 255 sent to packs with room.
     RebalanceProps,
+    /// The addon packs made one, the first: every number of a garment of the others changes.
+    MergeAddonPacks,
     /// Turns checks off for the whole project, by their codes.
     #[serde(rename_all = "camelCase")]
     SetDisabledRules { codes: Vec<String> },
@@ -1618,6 +1620,10 @@ pub struct ResourceCandidate {
 #[ts(export, export_to = "clothing/")]
 pub struct TakeOver {
     pub path: String,
+    /// The resource's addon collections made one pack: every number of a garment of the others
+    /// changes.
+    #[serde(default)]
+    pub single_pack: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
