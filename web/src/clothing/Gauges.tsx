@@ -10,7 +10,7 @@ export type Gauge = {
     tone: 'ok' | 'warn' | 'over';
 };
 
-/** The budgets of a pack side by side: four a row, two on a phone. */
+/** The budgets of a pack side by side: four a row, two on a phone, one alone on its row taking the whole of it. */
 export function Gauges({ gauges }: { gauges: readonly Gauge[] }) {
     return (
         <dl className="card grid grid-cols-4 max-md:grid-cols-2">
@@ -19,9 +19,14 @@ export function Gauges({ gauges }: { gauges: readonly Gauge[] }) {
                     key={gauge.label}
                     className={cn(
                         'flex min-w-0 flex-col gap-1.5 border-line px-4 py-3.5 max-md:px-3.5 max-md:py-3',
-                        index > 0 && 'border-l',
-                        index === 2 && 'max-md:border-l-0',
+                        index % 4 > 0 && 'border-l',
+                        index >= 4 && 'border-t',
+                        index % 2 === 0 && 'max-md:border-l-0',
+                        index % 2 === 1 && 'max-md:border-l',
                         index >= 2 && 'max-md:border-t',
+                        // Alone on its row, a gauge takes the whole of it.
+                        index === gauges.length - 1 && index % 4 === 0 && index > 0 && 'col-span-4',
+                        index === gauges.length - 1 && index % 2 === 0 && index > 0 && 'max-md:col-span-2',
                     )}
                 >
                     <dt className="text-meta text-ink-3">{gauge.label}</dt>

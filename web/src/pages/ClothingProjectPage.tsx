@@ -14,7 +14,7 @@ import {
     Undo2,
     Upload,
 } from 'lucide-react';
-import { useState } from 'react';
+import { useCallback, useState } from 'react';
 
 import { clothingSettingsQuery, saveExport } from '../api/clothing';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
@@ -25,8 +25,9 @@ import { FindingsView } from '../clothing/FindingsView';
 import { FormatsView } from '../clothing/FormatsView';
 import { SettingsView } from '../clothing/SettingsView';
 import { GarmentsView } from '../clothing/GarmentsView';
-import { gaugesOf, lookOf, positionsOf, worstFindings } from '../clothing/project';
-import { TABS, type ClothingSearch, type ClothingTab } from '../clothing/search';
+import { useClothingFeatures } from '../clothing/features';
+import { gaugesOf, gen9Gauge, gen9Of, lookOf, positionsOf, worstFindings } from '../clothing/project';
+import { TABS, type ClothingSearch, type ClothingTab, type GarmentFilters } from '../clothing/search';
 import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useShortcuts } from '../clothing/keys';
@@ -55,8 +56,19 @@ export function ClothingProjectPage() {
     const id = useParams({ strict: false }).id ?? '';
     const search: ClothingSearch = useSearch({ strict: false });
     const navigate = useNavigate();
+    const keepFilters = useCallback(
+        (filters: GarmentFilters) =>
+            void navigate({
+                to: '/clothing/$id',
+                params: { id },
+                search: { tab: search.tab, ...filters },
+                replace: true,
+            }),
+        [navigate, id, search.tab],
+    );
     const { query, catalog, manage, deploy, edit, undo, redo, canUndo, canRedo, failure } = useProject(id);
     const settings = useQuery(clothingSettingsQuery);
+    const features = useClothingFeatures();
     const download = useMutation({ mutationFn: () => saveExport(id) });
     const tab: ClothingTab = search.tab ?? 'garments';
     const history = query.data?.history;
@@ -89,6 +101,7 @@ export function ClothingProjectPage() {
     const path = ['resources', project.category, project.resource].filter((part) => part !== '').join('/');
     const duplicates = duplicateGroups(project).filter((group) => !group.kept).length;
     const exports = settings.data?.exports === true;
+    const gen9 = project.target !== 'legacy' || features.isOn('gen9') ? gen9Of(view) : null;
     const open = (itemId: string) =>
         void navigate({ to: '/clothing/$id', params: { id }, search: { tab: 'garments', item: itemId } });
 
@@ -256,7 +269,12 @@ export function ClothingProjectPage() {
                         project={project}
                         positions={positionsOf(view)}
                         uses={view.budgets.slots}
-                        gauges={gaugesOf(view, t)}
+                        gauges={
+                            gen9 === null
+                                ? gaugesOf(view, t)
+                                : [...gaugesOf(view, t), gen9Gauge(gen9, view, t)]
+                        }
+                        noGen9={gen9?.missing ?? null}
                         changed={new Set(view.changed)}
                         findings={worstFindings(view)}
                         look={lookOf(view, t)}
@@ -265,6 +283,8 @@ export function ClothingProjectPage() {
                         readOnly={!manage}
                         onEdit={(edits) => edit.mutate(edits)}
                         focus={search.item ?? null}
+                        filters={search}
+                        onFilters={keepFilters}
                     />
                 )}
             </div>

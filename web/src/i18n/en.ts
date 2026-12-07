@@ -8427,7 +8427,13 @@ export const en = {
             gender: 'Gender',
             search: 'Name, number or file',
             only: 'Show',
-            filters: { all: 'All', changed: 'Changed', findings: 'Findings', reserved: 'Reserved' },
+            filters: {
+                all: 'All',
+                changed: 'Changed',
+                findings: 'Findings',
+                reserved: 'Reserved',
+                noGen9: 'Without Gen9',
+            },
             view: 'View',
             views: { grid: 'Garments', places: 'Places' },
             showAll: (shown: number) => `Show all ${formatNumber('en', shown)}`,
@@ -8580,6 +8586,10 @@ export const en = {
             dictionaries: 'Texture dictionaries',
             shared: 'Shared with vehicles and interiors',
             largest: 'Largest dictionary',
+            gen9: 'Gen9 files',
+            gen9Missing: (missing: number) =>
+                `${count(missing, { one: 'garment', other: 'garments' })} without: FiveM Enhanced cannot draw them`,
+            gen9All: 'Every garment can stream to FiveM Enhanced',
             tooLarge: 'Too large to stream',
             underLimit: 'Under the streaming limit',
         },
@@ -9073,6 +9083,10 @@ export const en = {
                 search: {
                     title: 'Find a garment in every resource',
                     about: 'A search above the resources, through every garment of each.',
+                },
+                gen9: {
+                    title: 'Show Gen9 coverage for Legacy resources too',
+                    about: 'How many garments have their FiveM Enhanced files, before a resource streams to it. Resources that stream to Enhanced always show it.',
                 },
                 batch: {
                     title: 'Change several garments at once',

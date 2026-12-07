@@ -117,6 +117,41 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
     return gauges;
 }
 
+/**
+ * Which garments FiveM for GTAV Enhanced can draw: each with a Gen9 model of its own, or one carried
+ * beside its Legacy model; reserved places and garments set aside left out, as the build does.
+ */
+export function gen9Of(view: ClothingProjectView) {
+    const garments = view.project.items.filter((item) => item.kind !== 'dummy' && item.setAside === null);
+    const missing = new Set(
+        garments
+            .filter((item) => {
+                const own = item.asset === null ? undefined : view.facts[item.asset];
+                return !(item.enhanced?.asset != null || (own?.kind === 'model' && own.enhanced));
+            })
+            .map((item) => item.id),
+    );
+    return { missing, covered: garments.length - missing.size, total: garments.length };
+}
+
+/** The Gen9 coverage as a gauge beside the budgets: over when the resource streams to Enhanced only. */
+export const gen9Gauge = (
+    coverage: ReturnType<typeof gen9Of>,
+    view: ClothingProjectView,
+    t: Messages,
+): Gauge => {
+    const words = t.clothing.gauges;
+    const missing = coverage.total - coverage.covered;
+    return {
+        label: words.gen9,
+        value: formatNumber('en', coverage.covered),
+        of: words.of(formatNumber('en', coverage.total)),
+        share: coverage.total === 0 ? 1 : coverage.covered / coverage.total,
+        note: missing === 0 ? words.gen9All : words.gen9Missing(missing),
+        tone: missing === 0 ? 'ok' : view.project.target === 'enhanced' ? 'over' : 'warn',
+    };
+};
+
 /** The triangles a garment's model draws up close: its drawables' high levels summed; none until read. */
 export const trianglesOf = (view: ClothingProjectView, item: Item) => {
     const model = item.asset === null ? undefined : view.facts[item.asset];
