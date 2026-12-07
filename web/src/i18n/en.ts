@@ -49,6 +49,7 @@ import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { ComparedField } from '../clothing/compare';
 import type { ClothingFeature } from '../clothing/features';
 import type { GarmentSort } from '../clothing/model';
+import type { ClothingTab } from '../clothing/search';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
@@ -8916,7 +8917,7 @@ export const en = {
             findings: 'Findings',
             changes: 'Changes',
             formats: 'Formats',
-            keys: 'Keys',
+            keys: 'Help',
             pages: 'Pages',
             list: 'Garments',
             preview: 'Preview',
@@ -8942,7 +8943,7 @@ export const en = {
                         [['Ctrl', 'Z'], 'Undo'],
                         [['Ctrl', 'Y'], 'Redo'],
                         [['Ctrl', 'F'], 'Find a garment'],
-                        [['?'], 'These shortcuts'],
+                        [['?'], 'These shortcuts and the help'],
                     ],
                 },
                 {
@@ -8965,6 +8966,64 @@ export const en = {
         } as {
             title: string;
             groups: { title: string; keys: [string[], string][] }[];
+        },
+        help: {
+            title: 'Help',
+            open: 'Help',
+            openAbout: 'How a clothing resource works, and its keyboard shortcuts · ?',
+            parts: 'Part of the help',
+            views: { guide: 'How it works', keys: 'Keyboard shortcuts' },
+            go: (where: string) => `Open ${where}`,
+            topics: [
+                {
+                    title: 'Packs, slots and numbers',
+                    about: 'A resource holds packs. Each pack lays its garments out by gender and slot, each at a number. A slot holds up to its limit, shown beside it: recent FiveM servers read 255, older ones and other platforms stop at 128.',
+                    tab: 'garments',
+                },
+                {
+                    title: 'Reserved places',
+                    about: 'A reserved place holds a number with no garment, so the garments after it keep theirs, and what points at them still finds them. Once players wear a garment, replace it with a reserved place rather than delete it.',
+                    tab: null,
+                },
+                {
+                    title: 'Set aside',
+                    about: 'Garments past the limit of their slot, or put back after their pack was full or gone, wait outside every pack. The build leaves them out until you move them into one.',
+                    tab: null,
+                },
+                {
+                    title: 'Findings',
+                    about: 'What each build checks. An error stops the latest changes from reaching the server; a warning does not. Each finding names its garments, and many fix in one go. A check can be turned off in the resource’s settings, except the errors.',
+                    tab: 'findings',
+                },
+                {
+                    title: 'Changes and the next start',
+                    about: 'Every change makes a version, and Undo takes it back. Observer builds it, then swaps it into the server folder before FXServer next starts, keeping the one it replaces. If FXServer reports it in error, the previous version comes back at the next start.',
+                    tab: 'changes',
+                },
+                {
+                    title: 'History and trash',
+                    about: 'Every version is kept with its files: compare two, or restore one as a new version. Deleted garments wait in the trash until someone puts them back, for the days set in Settings › Clothing.',
+                    tab: 'history',
+                },
+                {
+                    title: 'FiveM Enhanced',
+                    about: 'FiveM for GTAV Enhanced draws a garment only with a Gen9 model, its own or carried beside its Legacy one. The resource counts them, and the Without Gen9 filter shows the others.',
+                    tab: 'garments',
+                },
+                {
+                    title: 'The editor',
+                    about: 'The whole window, laid out as Vestium is: the garments by slot, the garment picked, and its preview, on the freemode ped once its files are sent. The same project and history as these pages.',
+                    tab: null,
+                },
+            ],
+        } as {
+            title: string;
+            open: string;
+            openAbout: string;
+            parts: string;
+            views: { guide: string; keys: string };
+            go: (where: string) => string;
+            topics: { title: string; about: string; tab: ClothingTab | null }[];
         },
         settings: {
             detailsTitle: 'Resource',

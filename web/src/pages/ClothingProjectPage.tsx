@@ -2,6 +2,7 @@ import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
     CircleAlert,
+    CircleHelp,
     Copy,
     Download,
     FileCode2,
@@ -28,7 +29,7 @@ import { GarmentsView } from '../clothing/GarmentsView';
 import { useClothingFeatures } from '../clothing/features';
 import { gaugesOf, gen9Gauge, gen9Of, lookOf, positionsOf, worstFindings } from '../clothing/project';
 import { TABS, type ClothingSearch, type ClothingTab, type GarmentFilters } from '../clothing/search';
-import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
+import { HelpDialog, type HelpPart } from '../clothing/HelpDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useShortcuts } from '../clothing/keys';
 import { useProject } from '../clothing/useProject';
@@ -73,8 +74,8 @@ export function ClothingProjectPage() {
     const download = useMutation({ mutationFn: () => saveExport(id) });
     const tab: ClothingTab = search.tab ?? 'garments';
     const history = query.data?.history;
-    const [keys, setKeys] = useState(false);
-    useShortcuts({ '?': () => setKeys(true) });
+    const [help, setHelp] = useState<HelpPart | null>(null);
+    useShortcuts({ '?': () => setHelp('keys') });
 
     const off = offBy(query.error);
     if (query.isPending) {
@@ -125,66 +126,73 @@ export function ClothingProjectPage() {
                                 </span>
                             </p>
                         </div>
-                        {(manage || exports) && (
-                            <div className="flex items-center gap-2">
-                                {exports && (
-                                    <Button
-                                        size="sm"
-                                        icon={Download}
-                                        title={words.exportAbout}
-                                        pending={download.isPending}
-                                        onClick={() => download.mutate()}
+                        <div className="flex items-center gap-2">
+                            <Button
+                                size="sm"
+                                tone="ghost"
+                                icon={CircleHelp}
+                                title={t.clothing.help.openAbout}
+                                onClick={() => setHelp('guide')}
+                            >
+                                <span className="max-md:sr-only">{t.clothing.help.open}</span>
+                            </Button>
+                            {exports && (
+                                <Button
+                                    size="sm"
+                                    icon={Download}
+                                    title={words.exportAbout}
+                                    pending={download.isPending}
+                                    onClick={() => download.mutate()}
+                                >
+                                    <span className="max-md:sr-only">{words.export}</span>
+                                </Button>
+                            )}
+                            {manage && (
+                                <>
+                                    <span className="flex">
+                                        <Button
+                                            size="icon-sm"
+                                            icon={Undo2}
+                                            disabled={!canUndo}
+                                            aria-label={words.undo(causeOf(t, history?.undo ?? null))}
+                                            title={words.undo(causeOf(t, history?.undo ?? null))}
+                                            aria-keyshortcuts="Control+Z"
+                                            pending={undo.isPending}
+                                            onClick={() => undo.mutate()}
+                                            className="rounded-r-none"
+                                        />
+                                        <Button
+                                            size="icon-sm"
+                                            icon={Redo2}
+                                            disabled={!canRedo}
+                                            aria-label={words.redo(causeOf(t, history?.redo ?? null))}
+                                            title={words.redo(causeOf(t, history?.redo ?? null))}
+                                            aria-keyshortcuts="Control+Y"
+                                            pending={redo.isPending}
+                                            onClick={() => redo.mutate()}
+                                            className="-ml-px rounded-l-none"
+                                        />
+                                    </span>
+                                    <Link
+                                        to="/clothing/$id/editor"
+                                        params={{ id }}
+                                        title={words.editorAbout}
+                                        className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-2.5 text-ui font-medium shadow-sm hover:bg-surface-2"
                                     >
-                                        <span className="max-md:sr-only">{words.export}</span>
-                                    </Button>
-                                )}
-                                {manage && (
-                                    <>
-                                        <span className="flex">
-                                            <Button
-                                                size="icon-sm"
-                                                icon={Undo2}
-                                                disabled={!canUndo}
-                                                aria-label={words.undo(causeOf(t, history?.undo ?? null))}
-                                                title={words.undo(causeOf(t, history?.undo ?? null))}
-                                                aria-keyshortcuts="Control+Z"
-                                                pending={undo.isPending}
-                                                onClick={() => undo.mutate()}
-                                                className="rounded-r-none"
-                                            />
-                                            <Button
-                                                size="icon-sm"
-                                                icon={Redo2}
-                                                disabled={!canRedo}
-                                                aria-label={words.redo(causeOf(t, history?.redo ?? null))}
-                                                title={words.redo(causeOf(t, history?.redo ?? null))}
-                                                aria-keyshortcuts="Control+Y"
-                                                pending={redo.isPending}
-                                                onClick={() => redo.mutate()}
-                                                className="-ml-px rounded-l-none"
-                                            />
-                                        </span>
-                                        <Link
-                                            to="/clothing/$id/editor"
-                                            params={{ id }}
-                                            title={words.editorAbout}
-                                            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-2.5 text-ui font-medium shadow-sm hover:bg-surface-2"
-                                        >
-                                            <Maximize2 size={16} aria-hidden="true" />
-                                            <span className="max-md:sr-only">{words.editor}</span>
-                                        </Link>
-                                        <Link
-                                            to="/clothing/$id/import"
-                                            params={{ id }}
-                                            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
-                                        >
-                                            <Upload size={16} aria-hidden="true" />
-                                            {words.import}
-                                        </Link>
-                                    </>
-                                )}
-                            </div>
-                        )}
+                                        <Maximize2 size={16} aria-hidden="true" />
+                                        <span className="max-md:sr-only">{words.editor}</span>
+                                    </Link>
+                                    <Link
+                                        to="/clothing/$id/import"
+                                        params={{ id }}
+                                        className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
+                                    >
+                                        <Upload size={16} aria-hidden="true" />
+                                        {words.import}
+                                    </Link>
+                                </>
+                            )}
+                        </div>
                     </div>
                 </div>
                 {download.isError && <Notice tone="danger">{errorMessage(t, download.error)}</Notice>}
@@ -291,7 +299,7 @@ export function ClothingProjectPage() {
                     />
                 )}
             </div>
-            {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
+            {help !== null && <HelpDialog id={id} start={help} onClose={() => setHelp(null)} />}
         </AssetsProject>
     );
 }

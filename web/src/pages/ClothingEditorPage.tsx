@@ -5,7 +5,7 @@ import {
     Copy,
     FileCode2,
     GitCompare,
-    Keyboard,
+    CircleHelp,
     LayoutGrid,
     Lock,
     MoveRight,
@@ -38,7 +38,7 @@ import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../c
 import { countBySeverity, lookOf, positionsOf, trianglesOf, worstFindings } from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
 import { SetAsideZone } from '../clothing/SetAsideZone';
-import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
+import { HelpDialog, type HelpPart } from '../clothing/HelpDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useProject } from '../clothing/useProject';
 import { Button } from '../components/Button';
@@ -135,7 +135,7 @@ function Editor({
     const [query, setQuery] = useState('');
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-    const [keys, setKeys] = useState(false);
+    const [help, setHelp] = useState<HelpPart | null>(null);
     const [sortBy, setSortBy] = useState<GarmentSort>('place');
     const context = useContextMenu();
 
@@ -204,7 +204,7 @@ function Editor({
         'mod+f': () => search.current?.focus(),
         j: () => step(1),
         k: () => step(-1),
-        '?': () => setKeys(true),
+        '?': () => setHelp('keys'),
         delete: () => manage && picked.length > 0 && onEdit([{ kind: 'removeItems', ids: picked }]),
         r: () => manage && picked.length > 0 && onEdit([{ kind: 'replaceWithDummies', ids: picked }]),
     });
@@ -313,7 +313,7 @@ function Editor({
                     />
                 </label>
                 <span aria-hidden="true" className="mx-1.5 my-1.5 w-px bg-line" />
-                <Tool icon={Keyboard} label={words.keys} onClick={() => setKeys(true)} />
+                <Tool icon={CircleHelp} label={words.keys} onClick={() => setHelp('guide')} />
                 <ToolLink
                     icon={LayoutGrid}
                     label={words.pages}
@@ -527,7 +527,7 @@ function Editor({
                 </Pill>
             </footer>
             {context.menu}
-            {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
+            {help !== null && <HelpDialog id={project.id} start={help} onClose={() => setHelp(null)} />}
         </div>
     );
 }
