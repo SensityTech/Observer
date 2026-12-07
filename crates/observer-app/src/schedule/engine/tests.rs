@@ -1890,3 +1890,31 @@ fn a_memory_restart_comes_in_place_of_a_later_single_restart() {
     )));
     assert_eq!(sim.next(), Some(ts("2026-10-28T09:11:00Z")));
 }
+
+#[test]
+fn resources_that_heard_of_a_single_restart_hear_that_the_memory_one_comes_in_its_place() {
+    let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+    let planned = sim.send(Input::OneOff {
+        at: ts("2026-10-28T09:20:00Z"),
+        by: "ada".to_owned(),
+    });
+    assert!(
+        planned
+            .iter()
+            .any(|effect| matches!(effect, Effect::Announce(BridgeEvent::RestartScheduled { .. }))),
+        "{planned:?}"
+    );
+
+    let log = samples(&mut sim, "2026-10-28T09:00:00Z", 60, 9 * GIB);
+
+    assert!(
+        log.iter().any(|(_, effect)| *effect
+            == Effect::Announce(BridgeEvent::RestartRescheduled {
+                at: ts("2026-10-28T09:11:00Z").as_millisecond(),
+                previous_at: ts("2026-10-28T09:20:00Z").as_millisecond(),
+                by: OBSERVER.to_owned(),
+                reason: RestartSource::OneOff,
+            })),
+        "{log:?}"
+    );
+}
