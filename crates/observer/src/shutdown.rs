@@ -1,34 +1,28 @@
 //! What asks Observer to stop: Ctrl+C everywhere; closing the console, logging off, shutting
-//! down and Quit in the status window on Windows; SIGTERM (service managers) and SIGHUP (a closed
-//! SSH session) on Unix.
+//! down and Quit in the status window on Windows, or the service control manager when Observer
+//! runs as a Windows service; SIGTERM (service managers) and SIGHUP (a closed SSH session) on Unix.
 
 use std::io;
-#[cfg(any(target_os = "linux", test))]
 use std::time::{Duration, Instant};
 
 use observer_domain::audit::StopSource;
 
 /// How long Observer asks its service manager for at a time while it stops, and how often.
-#[cfg(any(target_os = "linux", test))]
 pub const EXTEND_BY: Duration = Duration::from_secs(20);
-#[cfg(target_os = "linux")]
 pub const EXTEND_EVERY: Duration = Duration::from_secs(5);
 /// What a stop still takes once no resource holds it: `quit`, the kill of what is left, then
 /// Observer's own closing.
-#[cfg(any(target_os = "linux", test))]
 const AFTER_HOLD: Duration = Duration::from_secs(40);
 
 /// Whether Observer asks its service manager for more time to stop. A stop no resource holds fits
-/// the unit's own limit, as it always did, and asks for nothing. While resources hold the stop
+/// the service's own limit, as it always did, and asks for nothing. While resources hold the stop
 /// the wait is theirs, within the owner's limit: Observer asks for as long as it lasts, then for
 /// what the stop takes after it, and no longer, so that a stop that hangs is still ended.
-#[cfg(any(target_os = "linux", test))]
 #[derive(Debug, Default)]
 pub struct StopTime {
     until: Option<Instant>,
 }
 
-#[cfg(any(target_os = "linux", test))]
 impl StopTime {
     pub fn asks(&mut self, held: bool, now: Instant) -> bool {
         if held {
@@ -48,7 +42,7 @@ pub struct StopRequest {
 
 pub struct Signals {
     #[cfg(windows)]
-    console: observer_platform::ConsoleEvents,
+    source: Source,
     #[cfg(windows)]
     window: tokio::sync::mpsc::UnboundedReceiver<()>,
     #[cfg(windows)]
@@ -59,6 +53,13 @@ pub struct Signals {
     terminate: tokio::signal::unix::Signal,
     #[cfg(unix)]
     hangup: tokio::signal::unix::Signal,
+}
+
+/// Where Windows asks for the stop: the console and the session, or the service control manager.
+#[cfg(windows)]
+enum Source {
+    Console(observer_platform::ConsoleEvents),
+    Service(crate::windows_service::ServiceStops),
 }
 
 /// Asks for the graceful stop, as Quit in the status window does.
@@ -79,12 +80,9 @@ impl Signals {
     pub fn listen() -> io::Result<Self> {
         #[cfg(windows)]
         {
-            let (requests, window) = tokio::sync::mpsc::unbounded_channel();
-            Ok(Self {
-                console: observer_platform::ConsoleEvents::listen()?,
-                window,
-                requests: StopRequests(requests),
-            })
+            Ok(Self::from_source(Source::Console(
+                observer_platform::ConsoleEvents::listen()?,
+            )))
         }
         #[cfg(unix)]
         {
@@ -95,6 +93,23 @@ impl Signals {
                 terminate: signal(SignalKind::terminate())?,
                 hangup: signal(SignalKind::hangup())?,
             })
+        }
+    }
+
+    /// Listens to the service control manager only: a service has no console, and the end of a
+    /// session is no reason for it to stop.
+    #[cfg(windows)]
+    pub fn service(stops: crate::windows_service::ServiceStops) -> Self {
+        Self::from_source(Source::Service(stops))
+    }
+
+    #[cfg(windows)]
+    fn from_source(source: Source) -> Self {
+        let (requests, window) = tokio::sync::mpsc::unbounded_channel();
+        Self {
+            source,
+            window,
+            requests: StopRequests(requests),
         }
     }
 
@@ -112,12 +127,28 @@ impl Signals {
                 shortened,
                 from: StopSource::Console,
             };
+            let source = async {
+                match &mut self.source {
+                    Source::Console(console) => match console.next().await {
+                        Some(ConsoleEvent::Interrupt) => from_console(false),
+                        Some(ConsoleEvent::Close) => from_console(true),
+                        None => std::future::pending().await,
+                    },
+                    Source::Service(stops) => {
+                        let Some(control) = stops.controls.next().await else {
+                            return std::future::pending().await;
+                        };
+                        stops.asked.store(true, std::sync::atomic::Ordering::Relaxed);
+                        tracing::info!(?control, "the Windows service manager asks Observer to stop");
+                        StopRequest {
+                            shortened: false,
+                            from: StopSource::Signal,
+                        }
+                    }
+                }
+            };
             tokio::select! {
-                event = self.console.next() => match event {
-                    Some(ConsoleEvent::Interrupt) => from_console(false),
-                    Some(ConsoleEvent::Close) => from_console(true),
-                    None => std::future::pending().await,
-                },
+                request = source => request,
                 Some(()) = self.window.recv() => StopRequest {
                     shortened: false,
                     from: StopSource::Window,
@@ -146,7 +177,9 @@ impl Signals {
     )]
     pub fn release(&self) {
         #[cfg(windows)]
-        self.console.release();
+        if let Source::Console(console) = &self.source {
+            console.release();
+        }
     }
 }
 

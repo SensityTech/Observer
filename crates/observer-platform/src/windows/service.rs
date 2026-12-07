@@ -49,6 +49,7 @@ pub struct Service {
     pub status: ServiceStatus,
 }
 
+#[derive(Debug)]
 pub struct ServiceControls {
     requests: mpsc::UnboundedReceiver<ServiceControl>,
 }

@@ -52,6 +52,10 @@ pub use windows::confined::{ConfinedTree, Folder, TemporaryFile};
 #[cfg(windows)]
 pub use windows::console::{ConsoleEvent, ConsoleEvents};
 #[cfg(windows)]
+pub use windows::event_log::{
+    EventKind, own_message, register_event_source, remove_event_source, report_event,
+};
+#[cfg(windows)]
 pub use windows::message_loop::{MessageLoop, Waker};
 #[cfg(windows)]
 pub use windows::scm::{

@@ -2,6 +2,7 @@ pub mod acl;
 pub mod authenticode;
 pub(crate) mod confined;
 pub mod console;
+pub mod event_log;
 pub(crate) mod files;
 pub mod message_loop;
 pub(crate) mod processes;
