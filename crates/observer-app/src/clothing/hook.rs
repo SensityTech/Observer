@@ -84,6 +84,26 @@ impl ClothingHook {
 /// What a deployment did for one project: the console's line, and the audit entry.
 type Done = (String, Option<(AuditAction, String, serde_json::Value)>);
 
+/// A deployment still waiting to be judged, its start having ended before FXServer listed its
+/// resources, is judged by this start, which runs the same files.
+fn take_unjudged(
+    store: &observer_clothing::store::Store,
+    id: &str,
+    record: &observer_clothing::store::Record,
+    history: &mut [Deployment],
+    generation: u32,
+) -> Result<(), Error> {
+    if let Some(latest) = history.first_mut()
+        && latest.outcome == DeployOutcome::Placed
+        && record.deployed == Some(latest.version)
+        && latest.generation != Some(generation)
+    {
+        latest.generation = Some(generation);
+        files::save_deployments(store, id, history)?;
+    }
+    Ok(())
+}
+
 /// Puts one project's prepared build in place, or its previous resource back.
 fn deploy_project(
     store: &observer_clothing::store::Store,
@@ -136,6 +156,7 @@ fn deploy_project(
             )),
         )));
     }
+    take_unjudged(store, id, &record, &mut history, generation)?;
     let Some(prepared) = std::fs::read(prepared_path(places))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
@@ -144,6 +165,16 @@ fn deploy_project(
     };
     if record.deployed == Some(prepared.version) || !places.prepared.is_dir() {
         return Ok(None);
+    }
+    if !files::may_replace(store, &record, &project, places) {
+        return Ok(Some((
+            format!(
+                "clothing: {} is not put in place: resources/{} holds a resource this project did not put there",
+                project.resource,
+                files::joined(&project.category, &project.resource)
+            ),
+            None,
+        )));
     }
     if let Err(error) = deploy::swap(places) {
         return Ok(Some((
@@ -157,6 +188,7 @@ fn deploy_project(
     let _ = std::fs::remove_file(prepared_path(places));
     files::save_deployed_manifest(store, id, &prepared.manifest)?;
     record.deployed = Some(prepared.version);
+    record.placed = Some(files::joined(&project.category, &project.resource));
     store.save_record(&record).map_err(store_error)?;
     let deployment = Deployment {
         version: prepared.version,
@@ -180,6 +212,18 @@ fn deploy_project(
 impl Clothing {
     async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
         let _writer = self.inner.writer.lock().await;
+        if self.inner.fxserver_apart {
+            let any = self
+                .blocking(|store| store.project_ids().map_err(store_error))
+                .await?;
+            return Ok(if any.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    "clothing: nothing is put in place while FXServer runs as an account of its own, which can change the server folder".to_owned(),
+                ]
+            });
+        }
         let server = server.to_path_buf();
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();
@@ -190,6 +234,15 @@ impl Clothing {
                     let Ok((_, project)) = store.head(&id) else {
                         continue;
                     };
+                    if files::clean_category(&project.category).as_deref() != Some(project.category.as_str())
+                    {
+                        let line = format!(
+                            "clothing: {} is not put in place: its category is not a folder under resources/",
+                            project.resource
+                        );
+                        done.push((line, None));
+                        continue;
+                    }
                     let places = files::places(&server, &project);
                     if files::touches_own(&places, &own) {
                         let line = format!(

@@ -15,6 +15,7 @@ import { Find, Share, Tile, Tiles, useNumbers, useResources, useRoomy } from '..
 import { Client, useOnline, type Online } from '../debug/players';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { CODE_NAME, fold } from '../lib/fold';
 import { useWhen } from '../lib/useWhen';
 
 const VIEWS = ['events', 'resources', 'players', 'refused'] as const;
@@ -309,7 +310,7 @@ function ByEvent({
                                                 )}
                                                 aria-hidden="true"
                                             />
-                                            {row.name}
+                                            <span>{fold(row.name, CODE_NAME)}</span>
                                         </button>
                                         {!roomy && (
                                             <span className="block pl-[18px] text-meta text-ink-3">
@@ -478,7 +479,7 @@ function ByPlayer({ data, online }: { data: DebugEvents; online: Online }) {
                                     'whitespace-normal [overflow-wrap:anywhere]',
                                 )}
                             >
-                                {row.top}
+                                {fold(row.top, CODE_NAME)}
                             </td>
                         </tr>
                     ))}
@@ -524,7 +525,7 @@ function Refused({ data, online }: { data: DebugEvents; online: Online }) {
                                     'whitespace-normal [overflow-wrap:anywhere]',
                                 )}
                             >
-                                {row.name}
+                                {fold(row.name, CODE_NAME)}
                             </td>
                             <td className={table.td}>
                                 <Client netId={row.player} online={online} />
@@ -628,7 +629,9 @@ function RefusedCard({
                         key={`${row.resource} ${row.name} ${row.player}`}
                         className="flex flex-wrap items-baseline gap-x-2.5 gap-y-0.5 text-small"
                     >
-                        <span className="font-mono text-ink [overflow-wrap:anywhere]">{row.name}</span>
+                        <span className="font-mono text-ink [overflow-wrap:anywhere]">
+                            {fold(row.name, CODE_NAME)}
+                        </span>
                         <Client netId={row.player} online={online} />
                         <span className="font-mono text-meta text-ink-3 tabular-nums">
                             × {format.number(row.count)}

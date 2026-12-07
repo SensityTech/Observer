@@ -14,6 +14,9 @@ import type { FolderQuery } from './generated/FolderQuery';
 import type { FolderReport } from './generated/FolderReport';
 import type { LaunchChange } from './generated/LaunchChange';
 import type { LicenceKeyChange } from './generated/LicenceKeyChange';
+import type { NewServer } from './generated/NewServer';
+import type { NewServerCheck } from './generated/NewServerCheck';
+import type { NewServerReport } from './generated/NewServerReport';
 import type { Prerequisites } from './generated/Prerequisites';
 import type { StoredLaunch } from './generated/StoredLaunch';
 import { serverPath } from '../servers/current';
@@ -24,6 +27,11 @@ const PATH = () => serverPath('/setup');
 export const checkFolder = (check: FolderCheck) => send<FolderReport>('POST', `${PATH()}/folder`, check);
 export const checkCfg = (check: CfgCheck) => send<CfgReport>('POST', `${PATH()}/cfg`, check);
 export const listFolders = (query: FolderQuery) => send<FolderListing>('POST', `${PATH()}/folders`, query);
+export const checkNewServer = (check: NewServerCheck) =>
+    send<NewServerReport>('POST', `${PATH()}/new/check`, check);
+
+/** Writes a new server in an empty folder, and answers that folder's check: the key comes back nowhere. */
+export const createServer = (server: NewServer) => send<FolderReport>('POST', `${PATH()}/new`, server);
 
 /** Writes the key in the cfg checked, and answers its check again: the key comes back nowhere. */
 export const setLicenceKey = (change: LicenceKeyChange) =>

@@ -346,6 +346,8 @@ pub enum InstallFailure {
     Truncated,
     /// The archive differs from the one first installed for this build.
     ArchiveChanged,
+    /// The archive is not the one whose SHA-256 Cfx.re publishes.
+    ChecksumMismatch,
     DiskSpace {
         needed_mib: u64,
         available_mib: u64,
@@ -388,6 +390,8 @@ pub struct CatalogView {
     /// Newest first.
     pub builds: Vec<CatalogEntry>,
     pub warnings: Vec<CatalogWarning>,
+    /// The sources the builds come from, an answer of the last day included.
+    pub answered: Vec<CatalogSource>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -481,9 +485,13 @@ pub enum SourceFailure {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum CatalogSource {
+    /// Cfx.re's versions document on txApi.
+    TxApi,
     DocsPage,
     Changelog,
-    Branch { name: String },
+    Branch {
+        name: String,
+    },
 }
 
 /// `GET /api/servers/default/artifacts/catalog`.
@@ -628,6 +636,11 @@ pub struct ArtifactSettings {
     pub auto_rollback: bool,
     /// Test branches of runtime.fivem.net the catalog also lists, `master` aside.
     pub branches: Vec<String>,
+    /// Download the newest build Cfx.re lists, and run it from the next scheduled restart under
+    /// the probation. A build that already ran here, one that failed its probation included, is
+    /// never taken again.
+    #[serde(default)]
+    pub follow_latest: bool,
 }
 
 impl Default for ArtifactSettings {
@@ -636,6 +649,7 @@ impl Default for ArtifactSettings {
             keep_builds: 3,
             auto_rollback: true,
             branches: Vec::new(),
+            follow_latest: false,
         }
     }
 }

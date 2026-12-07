@@ -1,6 +1,6 @@
 use axum::{Extension, Json};
 use observer_app::Caller;
-use observer_domain::resources::{ResourceAck, ResourceOrder};
+use observer_domain::resources::{DiskResources, ResourceAck, ResourceOrder};
 
 use crate::error::Failure;
 use crate::extract::{JsonBody, Server};
@@ -35,6 +35,11 @@ pub(crate) async fn restart(
         .restart_resource(&caller, &order.name, order.dependants)
         .await?;
     Ok(Json(ack))
+}
+
+/// The server folder's resources, read as FXServer would at its next start.
+pub(crate) async fn disk(Server(state): Server) -> Result<Json<DiskResources>, Failure> {
+    Ok(Json(state.supervision.resources_on_disk().await?))
 }
 
 pub(crate) async fn rescan(

@@ -6,8 +6,8 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::debug::{
-    DebugBags, DebugEvents, DebugHttp, DebugProfiler, DebugQuery, DebugStatus, DebugThreads, KnownHost,
-    ProfileDetail, ProfileRequest,
+    DebugBags, DebugCosts, DebugEvents, DebugHttp, DebugProfiler, DebugQuery, DebugStatus, DebugThreads,
+    KnownHost, ProfileDetail, ProfileRequest,
 };
 use observer_domain::features::Feature;
 
@@ -47,6 +47,10 @@ pub(crate) async fn threads(
     QueryParams(query): QueryParams<DebugQuery>,
 ) -> Json<DebugThreads> {
     Json(state.debug.threads(query.window))
+}
+
+pub(crate) async fn costs(Server(state): Server) -> Json<DebugCosts> {
+    Json(state.debug.costs())
 }
 
 pub(crate) async fn profiler(Server(state): Server) -> Json<DebugProfiler> {

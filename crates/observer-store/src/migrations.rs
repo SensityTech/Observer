@@ -36,8 +36,10 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0025_program_builds.sql")),
     M::up(include_str!("../migrations/0026_discord.sql")),
     M::up(include_str!("../migrations/0027_schedule_rules.sql")),
-    M::up(include_str!("../migrations/0028_servers.sql")),
-    M::up(include_str!("../migrations/0029_server_rows.sql")),
+    M::up(include_str!("../migrations/0028_follow_latest.sql")),
+    M::up(include_str!("../migrations/0029_account_language.sql")),
+    M::up(include_str!("../migrations/0030_servers.sql")),
+    M::up(include_str!("../migrations/0031_server_rows.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -392,10 +394,10 @@ mod tests {
         .unwrap();
     }
     #[test]
-    fn a_0027_database_keeps_everything_on_the_default_server() {
+    fn a_0029_database_keeps_everything_on_the_default_server() {
         let mut conn = Connection::open_in_memory().unwrap();
         let migrations = Migrations::from_slice(MIGRATIONS);
-        migrations.to_version(&mut conn, 27).unwrap();
+        migrations.to_version(&mut conn, 29).unwrap();
         conn.execute_batch(
             "INSERT INTO launch_settings (server_id, data_path, cfg_file, onesync, auto_start,
                  txadmin_events, extra_arguments, version, updated_at)
@@ -432,10 +434,10 @@ mod tests {
         assert_eq!(schedule, 2);
     }
     #[test]
-    fn a_0028_database_keeps_its_open_sessions_crashes_and_connections_on_the_default_server() {
+    fn a_0030_database_keeps_its_open_sessions_crashes_and_connections_on_the_default_server() {
         let mut conn = Connection::open_in_memory().unwrap();
         let migrations = Migrations::from_slice(MIGRATIONS);
-        migrations.to_version(&mut conn, 28).unwrap();
+        migrations.to_version(&mut conn, 30).unwrap();
         conn.execute_batch(
             "INSERT INTO player (id, license, pseudonym, name, first_seen, last_seen)
                  VALUES (1, 'license:0000000000000000000000000000000000000001', zeroblob(16), 'Ada', '2026-12-06T09:00:00.000Z', '2026-12-06T09:00:00.000Z');

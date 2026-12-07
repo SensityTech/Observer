@@ -45,6 +45,11 @@ fn owner() -> Caller {
 
 impl Lab {
     async fn new() -> Self {
+        Self::with(false).await
+    }
+
+    /// FXServer as an account of its own when `apart`.
+    async fn with(fxserver_apart: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
@@ -79,6 +84,7 @@ impl Lab {
             data_dir: dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart,
         })
         .unwrap();
         let hook = ClothingHook::default();
@@ -266,6 +272,100 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
     assert_eq!(lab.clothing.trash(&id).await.unwrap().len(), 0);
 }
 
+/// FXServer as an account of its own may change the server folder, where Observer runs as the
+/// system: nothing is prepared, put in place or put back there.
+#[tokio::test]
+async fn nothing_is_put_in_place_while_fxserver_runs_as_an_account_of_its_own() {
+    let lab = Lab::with(true).await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("nothing is put in place"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    assert!(!lab.server().join(".observer").exists(), "nothing prepared");
+    let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingDeployUnavailable));
+}
+
+#[tokio::test]
+async fn a_deployment_leaves_a_resource_the_project_did_not_put_in_place_alone() {
+    let lab = Lab::new().await;
+    fs::create_dir_all(lab.resource()).unwrap();
+    fs::write(lab.resource().join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(lab.resource().join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
+#[tokio::test]
+async fn a_project_whose_category_leaves_resources_is_never_put_in_place() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let (_, mut project) = store.head(&id).unwrap();
+    project.category = "../..".to_owned();
+    store
+        .commit(
+            &project,
+            lab.clothing.inner.clock.now(),
+            None,
+            VersionCause::Created,
+        )
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert!(!lab.dir.path().join("clothes").exists());
+}
+
+#[tokio::test]
+async fn a_project_moved_onto_another_resource_does_not_replace_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let other = lab.server().join("resources/[core]/core_stuff");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetDetails {
+                    resource: "core_stuff".to_owned(),
+                    category: "[core]".to_owned(),
+                    target: head.project.target,
+                    description: String::new(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(other.join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
 #[tokio::test]
 async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_not_start_it() {
     let lab = Lab::new().await;
@@ -331,6 +431,22 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
         lab.resource().join(top).is_file(),
         "the resource FXServer started is back"
     );
+}
+
+#[tokio::test]
+async fn a_deployment_whose_start_ended_before_fxserver_listed_its_resources_is_judged_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let placed = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(placed.len(), 1, "{placed:?}");
+
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, true).await;
+
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments.len(), 1, "{deployments:?}");
+    assert_eq!(deployments[0].outcome, DeployOutcome::Failed);
 }
 
 #[tokio::test]
@@ -1076,6 +1192,80 @@ async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed
 }
 
 #[tokio::test]
+async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    fs::create_dir_all(lab.server().join("logs")).unwrap();
+    fs::write(lab.server().join("logs/fxserver.log"), "a line").unwrap();
+
+    for path in ["resources", "Resources/[clothes]", "cache", "logs"] {
+        let watched = observer_domain::clothing::ClothingSettings {
+            drop_folder: Some(observer_domain::clothing::DropFolder {
+                path: path.to_owned(),
+                project_id: id.clone(),
+                pack_id: None,
+            }),
+            ..Default::default()
+        };
+        let refused = lab.clothing.change_settings(&owner(), watched).await.unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings), "{path}");
+    }
+    assert!(lab.server().join("logs/fxserver.log").is_file());
+}
+
+/// FXServer may run as an account that writes the server folder, Observer as the system: a
+/// junction it plants where dropped files go never leads Observer elsewhere.
+#[tokio::test]
+async fn a_junction_planted_where_dropped_files_go_never_takes_them_elsewhere() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let file = drop.join("male/jbib_001_u.ydd");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"another model").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), drop.join("imported")).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(drop.join("imported"))
+            .arg(elsewhere.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    lab.clothing.take_drops().await;
+
+    assert_eq!(
+        fs::read_dir(elsewhere.path()).unwrap().count(),
+        0,
+        "nothing went through the junction"
+    );
+    assert!(file.is_file(), "the file waits where it was dropped");
+}
+
+#[tokio::test]
 async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
@@ -1386,6 +1576,63 @@ async fn a_build_after_an_edit_takes_the_earlier_build_and_holds_what_a_whole_bu
         let bytes = fs::read(folder.join(relative)).unwrap();
         assert_eq!(&observer_clothing::store::digest_of(&bytes), digest, "{relative}");
     }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_build_whose_earlier_build_another_program_holds_is_written_whole_and_leaves_that_one_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 1;
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let builds = store.project_folder(&id).unwrap().join("builds");
+    let earlier = fs::read_dir(&builds)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let mut inside = Vec::new();
+    files_under(&earlier, &earlier, &mut inside);
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(earlier.join(&inside[0]))
+        .unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: head.project.items[0].id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    lab.clothing.build(&id).await.unwrap();
+    drop(holder);
+
+    let view = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        matches!(view.state, ClothingState::Ready { version, .. } if version == view.revision),
+        "{:?}",
+        view.state
+    );
+    let folder = builds.join(format!("{:06}", view.revision));
+    let manifest = build::read_manifest(&folder).unwrap();
+    let mut on_disk = Vec::new();
+    files_under(&folder, &folder, &mut on_disk);
+    on_disk.sort();
+    assert_eq!(on_disk, manifest.files.keys().cloned().collect::<Vec<_>>());
 }
 
 #[tokio::test]

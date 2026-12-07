@@ -83,21 +83,24 @@ pub fn is_folder(name: &str) -> bool {
         })
 }
 
-/// The bridge each server of this Observer drew for its latest start, by the server's data folder.
-/// Servers that share a build share its `system_resources`: an install leaves the others' bridges
-/// in place.
+/// The resources each server of this Observer drew names for at its latest start, its bridge and
+/// its player views', by the server's data folder. Servers that share a build share its
+/// `system_resources`: an install leaves the others' in place.
 #[derive(Debug, Clone, Default)]
-pub struct Bridges(Arc<Mutex<HashMap<PathBuf, String>>>);
+pub struct Bridges(Arc<Mutex<HashMap<PathBuf, Vec<String>>>>);
 
 impl Bridges {
-    /// Records `name` as the bridge of the server whose data folder is `owner`, in place of its
-    /// previous one, and answers the names the other servers hold.
-    pub fn claim(&self, owner: &Path, name: &str) -> HashSet<String> {
+    /// Records `names` as those of the server whose data folder is `owner`, in place of its
+    /// previous ones, and answers the names the other servers hold.
+    pub fn claim(&self, owner: &Path, names: &[&str]) -> HashSet<String> {
         let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        held.insert(owner.to_path_buf(), name.to_owned());
+        held.insert(
+            owner.to_path_buf(),
+            names.iter().map(|&name| name.to_owned()).collect(),
+        );
         held.iter()
             .filter(|&(server, _)| server != owner)
-            .map(|(_, name)| name.clone())
+            .flat_map(|(_, names)| names.iter().cloned())
             .collect()
     }
 
@@ -1130,11 +1133,11 @@ mod tests {
         let bridges = Bridges::default();
         let (first, second) = (Path::new("data"), Path::new("data/servers/test"));
         let (running, earlier) = (draw_name().unwrap(), draw_name().unwrap());
-        install(&layout, &earlier, &bridges.claim(first, &earlier)).unwrap();
-        install(&layout, &running, &bridges.claim(first, &running)).unwrap();
+        install(&layout, &earlier, &bridges.claim(first, &[&earlier])).unwrap();
+        install(&layout, &running, &bridges.claim(first, &[&running])).unwrap();
 
         let name = draw_name().unwrap();
-        let kept = bridges.claim(second, &name);
+        let kept = bridges.claim(second, &[&name]);
         install(&layout, &name, &kept).unwrap();
 
         assert_eq!(kept, HashSet::from([running.clone()]));
@@ -1145,7 +1148,7 @@ mod tests {
 
         bridges.release(first);
         let last = draw_name().unwrap();
-        install(&layout, &last, &bridges.claim(second, &last)).unwrap();
+        install(&layout, &last, &bridges.claim(second, &[&last])).unwrap();
         assert!(!system.join(&running).exists(), "a removed server's bridge goes");
     }
 

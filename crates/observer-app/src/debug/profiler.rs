@@ -52,14 +52,31 @@ const SLOW_TICK_RESOURCES: usize = 3;
 pub(super) struct Captures {
     running: Option<ProfilerRun>,
     failed: Option<ProfilerFailed>,
-    kept: VecDeque<Arc<ProfileDetail>>,
+    kept: VecDeque<Kept>,
     last_id: u32,
 }
 
+/// A capture, with the start of FXServer it was made in.
+struct Kept {
+    generation: u32,
+    detail: Arc<ProfileDetail>,
+}
+
 impl Captures {
-    fn keep(&mut self, detail: ProfileDetail) {
-        self.kept.push_front(Arc::new(detail));
+    fn keep(&mut self, generation: u32, detail: ProfileDetail) {
+        self.kept.push_front(Kept {
+            generation,
+            detail: Arc::new(detail),
+        });
         self.kept.truncate(KEPT);
+    }
+
+    /// The latest capture made in the start `generation`.
+    pub(super) fn latest(&self, generation: u32) -> Option<Arc<ProfileDetail>> {
+        self.kept
+            .iter()
+            .find(|kept| kept.generation == generation)
+            .map(|kept| Arc::clone(&kept.detail))
     }
 }
 
@@ -156,7 +173,7 @@ const fn failure_of(error: &ProbeError) -> ProfilerFailure {
 }
 
 impl DebugCounts {
-    fn captures(&self) -> MutexGuard<'_, Captures> {
+    pub(super) fn captures(&self) -> MutexGuard<'_, Captures> {
         self.inner.profiler.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
@@ -177,7 +194,11 @@ impl DebugCounts {
             },
             capture: captures.running.clone(),
             failed: captures.failed.clone(),
-            captures: captures.kept.iter().map(|kept| kept.summary.clone()).collect(),
+            captures: captures
+                .kept
+                .iter()
+                .map(|kept| kept.detail.summary.clone())
+                .collect(),
         }
     }
 
@@ -185,8 +206,8 @@ impl DebugCounts {
         self.captures()
             .kept
             .iter()
-            .find(|kept| kept.summary.id == id)
-            .cloned()
+            .find(|kept| kept.detail.summary.id == id)
+            .map(|kept| Arc::clone(&kept.detail))
             .ok_or_else(|| ErrorCode::NotFound.into())
     }
 
@@ -272,7 +293,7 @@ impl DebugCounts {
             Ok(profile) => {
                 captures.last_id += 1;
                 let id = captures.last_id;
-                captures.keep(detail(id, started_at, by, ticks, profile));
+                captures.keep(access.generation, detail(id, started_at, by, ticks, profile));
             }
             Err(failure) => {
                 warn!(?failure, "a capture of FXServer's profiler gave nothing");
@@ -439,11 +460,15 @@ mod tests {
             ..Profile::default()
         };
         for id in 1..=7 {
-            captures.keep(detail(id, at, "ada".to_owned(), 200, profile.clone()));
+            captures.keep(id / 4, detail(id, at, "ada".to_owned(), 200, profile.clone()));
         }
 
-        let ids: Vec<u32> = captures.kept.iter().map(|kept| kept.summary.id).collect();
+        let ids: Vec<u32> = captures.kept.iter().map(|kept| kept.detail.summary.id).collect();
 
         assert_eq!(ids, [7, 6, 5, 4, 3]);
+        let latest = |generation| captures.latest(generation).map(|detail| detail.summary.id);
+        assert_eq!(latest(1), Some(7), "made in the start that runs");
+        assert_eq!(latest(0), Some(3), "an earlier start's");
+        assert_eq!(latest(2), None);
     }
 }

@@ -16,6 +16,8 @@ mod systemd;
 mod tools;
 mod update;
 mod user;
+#[cfg(windows)]
+mod windows_service;
 
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -82,6 +84,11 @@ enum Command {
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
     Service(ServiceCommand),
+    /// Run Observer as a Windows service, which starts with Windows and stops FXServer gracefully
+    /// as Windows shuts down.
+    #[cfg(windows)]
+    #[command(subcommand)]
+    Service(ServiceCommand),
 }
 
 #[cfg(target_os = "linux")]
@@ -90,6 +97,22 @@ enum ServiceCommand {
     /// Print a systemd unit that runs this binary with this configuration, as the user running
     /// the command. It writes nothing: it says where the unit goes.
     PrintUnit,
+}
+
+#[cfg(windows)]
+#[derive(Debug, Subcommand)]
+enum ServiceCommand {
+    /// Install the service for this executable and configuration, then start it. Needs a terminal
+    /// run as administrator; a service installed before is stopped and replaced.
+    Install(windows_service::InstallArgs),
+    /// Stop the service, FXServer gracefully first, and remove it with the rights it was given.
+    /// Observer's data and the server stay.
+    Uninstall(windows_service::UninstallArgs),
+    /// Whether the service is installed and runs, as which account, and where it logs.
+    Status,
+    /// What the Windows service manager starts; not for a terminal.
+    #[command(hide = true)]
+    Run(windows_service::ServiceArgs),
 }
 
 #[derive(Debug, Subcommand)]
@@ -208,6 +231,14 @@ async fn perform(
         Command::Fxserver(FxserverCommand::Run(args)) => fxserver::run(config, args).await,
         #[cfg(target_os = "linux")]
         Command::Service(ServiceCommand::PrintUnit) => systemd::print_unit(config_path),
+        #[cfg(windows)]
+        Command::Service(ServiceCommand::Run(args)) => return windows_service::run(config, args).await,
+        #[cfg(windows)]
+        Command::Service(ServiceCommand::Install(args)) => windows_service::install(&config, &args).await,
+        #[cfg(windows)]
+        Command::Service(ServiceCommand::Uninstall(args)) => windows_service::uninstall(&args).await,
+        #[cfg(windows)]
+        Command::Service(ServiceCommand::Status) => windows_service::status(&config),
     };
     done.map(|()| ExitCode::SUCCESS)
 }

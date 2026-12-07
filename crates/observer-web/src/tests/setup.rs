@@ -20,6 +20,10 @@ const FILES: &str = "/api/servers/default/setup/files";
 const CFG_TEXT: &str = "/api/servers/default/setup/cfg/text";
 const LICENCE: &str = "/api/servers/default/setup/licence";
 const SETUP: &str = "/api/servers/default/setup";
+const NEW: &str = "/api/servers/default/setup/new";
+const NEW_CHECK: &str = "/api/servers/default/setup/new/check";
+/// A test fixture, not a real key, for a new server's cfg.
+const NEW_KEY: &str = "cfxk_ObserverLabFixture_n3w";
 /// A test fixture, not a real key.
 const KEY: &str = "sv_licenseKey cfxk_ObserverLabFixture_k3y";
 
@@ -559,6 +563,166 @@ async fn only_the_owner_checks_and_saves_and_the_save_takes_the_password_again()
     assert_eq!(from_elsewhere.code(), "origin_mismatch");
 }
 
+fn new_server(data_path: &str, port: u16) -> Value {
+    json!({
+        "dataPath": data_path,
+        "edition": "fivemLegacy",
+        "port": port,
+        "maxClients": 48,
+    })
+}
+
+#[tokio::test]
+async fn a_new_server_is_written_in_an_empty_folder_takes_its_key_at_the_cfg_step_and_is_saved() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let fresh = server.dir.path().join("fresh");
+    let fresh = fresh.to_str().unwrap();
+    let port = listener().local_addr().unwrap().port();
+    let cfg =
+        json!({ "dataPath": fresh, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "on" });
+
+    let checked = server
+        .call(
+            Method::POST,
+            NEW_CHECK,
+            Some(&owner),
+            Some(json!({ "dataPath": fresh, "port": port })),
+        )
+        .await;
+    let created = server
+        .call(Method::POST, NEW, Some(&owner), Some(new_server(fresh, port)))
+        .await;
+    let keyless = server
+        .call(Method::POST, CFG, Some(&owner), Some(cfg.clone()))
+        .await;
+
+    assert_eq!(checked.status, StatusCode::OK, "{}", checked.text);
+    assert_eq!(
+        checked.json(),
+        json!({
+            "problem": null,
+            "pathProblem": null,
+            "exists": false,
+            "portProblem": null,
+            "portHolder": null,
+        })
+    );
+    assert_eq!(created.status, StatusCode::OK, "{}", created.text);
+    assert_eq!(created.json()["problem"], Value::Null);
+    assert_eq!(created.json()["detectedCfg"], "server.cfg");
+    assert_eq!(created.json()["resources"]["resources"], 1);
+    let path = server.dir.path().join("fresh/server.cfg");
+    let written = fs::read_to_string(&path).unwrap();
+    assert!(
+        written.contains(&format!("endpoint_add_udp \"0.0.0.0:{port}\"")),
+        "{written}"
+    );
+    assert!(!written.contains("sv_licenseKey"), "{written}");
+    assert_eq!(keyless.json()["facts"]["licence"], "missing");
+    let audited = server.audited("server_created").await;
+    assert_eq!(audited.len(), 1);
+    assert_eq!(audited[0]["target"], fresh);
+    assert_eq!(
+        audited[0]["details"],
+        json!({ "edition": "fivemLegacy", "port": port, "maxClients": 48 })
+    );
+
+    let keyed = server
+        .call(
+            Method::PUT,
+            LICENCE,
+            Some(&owner),
+            Some(json!({ "cfg": cfg, "key": NEW_KEY })),
+        )
+        .await;
+    let again = server
+        .call(Method::POST, NEW, Some(&owner), Some(new_server(fresh, port)))
+        .await;
+    let saved = server
+        .call(Method::PUT, SETUP, Some(&owner), Some(change(fresh, None)))
+        .await;
+
+    assert_eq!(keyed.status, StatusCode::OK, "{}", keyed.text);
+    assert_eq!(keyed.json()["facts"]["licence"], "set");
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains(&format!("sv_licenseKey \"{NEW_KEY}\""))
+    );
+    assert_eq!(
+        again.json(),
+        json!({ "code": "new_server_refused", "params": { "folder": "notEmpty", "pathProblem": null } })
+    );
+    assert_eq!(saved.status, StatusCode::OK, "{}", saved.text);
+}
+
+#[tokio::test]
+async fn a_new_server_is_refused_where_observer_does_not_write_and_nothing_is_written() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let live = server.server_folder("live", &endpoints(&free_address()));
+    let observer_data = server.dir.path().join("data");
+    fs::create_dir_all(&observer_data).unwrap();
+    let inside = observer_data.join("server-data");
+    let fresh = server.dir.path().join("fresh");
+    let fresh_path = fresh.to_str().unwrap();
+    let refused = |reply: &super::Reply| (reply.status, reply.json());
+    let call = |body: Value| server.call(Method::POST, NEW, Some(&owner), Some(body));
+
+    let not_empty = call(new_server(&live, 30120)).await;
+    let own = call(new_server(inside.to_str().unwrap(), 30120)).await;
+    let relative = call(new_server("server-data", 30120)).await;
+    let panel = call(new_server(fresh_path, 41975)).await;
+    let reserved = call(new_server(fresh_path, 40120)).await;
+    let mut crowded = new_server(fresh_path, 30120);
+    crowded["maxClients"] = json!(2049);
+    let crowded = call(crowded).await;
+    // The key is the cfg step's: creation takes none.
+    let mut keyed = new_server(fresh_path, 30120);
+    keyed["licenceKey"] = json!(NEW_KEY);
+    let keyed = call(keyed).await;
+    let checked = server
+        .call(
+            Method::POST,
+            NEW_CHECK,
+            Some(&owner),
+            Some(json!({ "dataPath": live, "port": 40125 })),
+        )
+        .await;
+
+    let unprocessable = StatusCode::UNPROCESSABLE_ENTITY;
+    assert_eq!(
+        refused(&not_empty),
+        (
+            unprocessable,
+            json!({ "code": "new_server_refused", "params": { "folder": "notEmpty", "pathProblem": null } })
+        )
+    );
+    assert_eq!(own.json()["params"]["folder"], "insideObserver");
+    assert_eq!(
+        relative.json()["params"],
+        json!({ "folder": "invalidPath", "pathProblem": "notAbsolute" })
+    );
+    assert_eq!(
+        refused(&panel),
+        (
+            unprocessable,
+            json!({ "code": "new_server_refused", "params": { "port": "panel" } })
+        )
+    );
+    assert_eq!(reserved.json()["params"], json!({ "port": "reserved" }));
+    assert_eq!(crowded.json()["params"], json!({ "maxClients": 2049 }));
+    assert_eq!(keyed.code(), "invalid_request");
+    assert!(!keyed.text.contains(NEW_KEY));
+    assert_eq!(checked.json()["problem"], "notEmpty");
+    assert_eq!(checked.json()["portProblem"], "reserved");
+    assert!(!fresh.exists());
+    assert!(!inside.exists());
+    assert_eq!(fs::read_dir(&live).unwrap().count(), 2);
+    assert_eq!(server.audited("server_created").await, Vec::<Value>::new());
+}
+
 #[tokio::test]
 async fn a_licence_key_is_written_in_the_cfg_the_setup_checks_and_goes_nowhere_else() {
     let server = Server::new().await;
@@ -660,6 +824,12 @@ fn the_route_table_declares_the_setup_routes_owner_only() {
             ),
             (Method::POST, "/servers/{server}/setup/discover", Gate::Owner),
             (Method::GET, "/servers/{server}/setup/prerequisites", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/new/check", Gate::Owner),
+            (
+                Method::POST,
+                "/servers/{server}/setup/new",
+                Gate::ReauthenticatedOwner
+            ),
             (Method::PUT, "/servers/{server}/setup", Gate::ReauthenticatedOwner),
         ]
     );

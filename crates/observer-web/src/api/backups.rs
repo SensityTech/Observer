@@ -1,5 +1,5 @@
 //! The game database's backups: the page, the settings and the destinations, a run now, the
-//! history and the downloads. Which gate guards what is in the route table.
+//! history, the downloads and a restore. Which gate guards what is in the route table.
 
 use axum::body::Body;
 use axum::http::{StatusCode, header};
@@ -7,8 +7,9 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::backups::{
-    BackupDestination, BackupRun, BackupRunsPage, BackupSettingsChange, BackupsView, DestinationChange,
-    DestinationDraft, DestinationTestRequest, DestinationTestResult, SourceTestRequest, SourceTestResult,
+    BackupDestination, BackupRun, BackupRunsPage, BackupSettingsChange, BackupsView, DatabaseRestoreView,
+    DestinationChange, DestinationDraft, DestinationTestRequest, DestinationTestResult, RestoreRequest,
+    SourceTestRequest, SourceTestResult,
 };
 use serde::Deserialize;
 use tokio_util::io::ReaderStream;
@@ -113,6 +114,29 @@ pub(crate) async fn delete_run(
     Id(id): Id,
 ) -> Result<Json<BackupRun>, Failure> {
     Ok(Json(state.backups.delete_run(&caller, id).await?))
+}
+
+/// The restore under way, or the latest that ended.
+pub(crate) async fn restore_view(Server(state): Server) -> Json<DatabaseRestoreView> {
+    Json(state.backups.restore_view())
+}
+
+/// Begins a restore: the answer comes once every check passed and the restore is under way.
+pub(crate) async fn restore(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<RestoreRequest>,
+) -> Result<(StatusCode, Json<DatabaseRestoreView>), Failure> {
+    let view = state.backups.restore(&caller, request).await?;
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
+pub(crate) async fn cancel_restore(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+) -> Result<StatusCode, Failure> {
+    state.backups.cancel_restore(&caller)?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Streams one copy of a backup, from wherever it is stored.

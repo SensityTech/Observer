@@ -4,6 +4,7 @@
 //! never race; the handle asks it, and the `server.artifacts` topic follows its status.
 
 mod catalog;
+mod follow;
 mod probation;
 mod retention;
 mod selection;
@@ -104,6 +105,8 @@ pub struct ArtifactTimings {
     pub refresh_after: Duration,
     /// How often a job's progress is published.
     pub progress_every: Duration,
+    /// How often the latest build is looked for, when the owner follows it.
+    pub follow_every: Duration,
 }
 
 impl Default for ArtifactTimings {
@@ -113,6 +116,7 @@ impl Default for ArtifactTimings {
             catalog_fresh_for: Duration::from_mins(10),
             refresh_after: Duration::from_secs(30),
             progress_every: Duration::from_millis(250),
+            follow_every: Duration::from_hours(1),
         }
     }
 }
@@ -268,6 +272,9 @@ impl Artifacts {
             rollback_after: None,
             disk: None,
             status: watch::channel(placeholder()).0,
+            // A while after Observer starts, so that the first look does not slow its start.
+            follow_at: Instant::now() + FOLLOW_FIRST.min(timings.follow_every),
+            following: None,
         };
         driver.rescan().await;
         driver.adopt().await?;
@@ -509,7 +516,8 @@ struct Slot {
     task: Option<JoinHandle<()>>,
     /// The bytes received at each publication of the last few seconds.
     rate: DownloadRate,
-    starter: Caller,
+    /// Who started it: nobody for Observer, which follows the latest build.
+    starter: Option<Caller>,
 }
 
 struct Finished {
@@ -547,6 +555,10 @@ struct Driver {
     rollback_after: Option<u32>,
     disk: Option<DiskSpace>,
     status: watch::Sender<ArtifactsStatus>,
+    /// When the latest build is next looked for.
+    follow_at: Instant,
+    /// The build downloading to follow the latest, which waits for the scheduled restart once in.
+    following: Option<u32>,
 }
 
 impl Driver {
@@ -582,6 +594,9 @@ impl Driver {
                 }
                 () = tokio::time::sleep(probation_due.unwrap_or_default()), if probation_due.is_some() => {
                     self.probation_step(Input::Tick, false).await;
+                }
+                () = tokio::time::sleep_until(self.follow_at), if self.settings.follow_latest => {
+                    self.follow(&finished_tx).await;
                 }
             }
         }
@@ -687,7 +702,13 @@ impl Driver {
         }
         self.audit(Record::by(caller, AuditAction::BuildInstallStarted).details(details))
             .await?;
-        self.start_job(caller, JobKind::Install, build, Work::Install(request), finished);
+        self.start_job(
+            Some(caller),
+            JobKind::Install,
+            build,
+            Work::Install(request),
+            finished,
+        );
         Ok(self.publish())
     }
 
@@ -704,7 +725,13 @@ impl Driver {
         let details = json!({ "build": build, "kind": JobKind::Import });
         self.audit(Record::by(caller, AuditAction::BuildInstallStarted).details(details))
             .await?;
-        self.start_job(caller, JobKind::Import, build, Work::Import(folder), finished);
+        self.start_job(
+            Some(caller),
+            JobKind::Import,
+            build,
+            Work::Import(folder),
+            finished,
+        );
         Ok(self.publish())
     }
 
@@ -720,7 +747,7 @@ impl Driver {
 
     fn start_job(
         &mut self,
-        caller: &Caller,
+        caller: Option<&Caller>,
         kind: JobKind,
         build: u32,
         work: Work,
@@ -744,7 +771,7 @@ impl Driver {
                 Arc::clone(&live),
                 finished.clone(),
             );
-            let by = Some(caller.username.clone());
+            let by = Some(starter_name(caller));
             tokio::spawn(async move {
                 let report = |progress: Progress| record(&live, &progress);
                 let result = match work {
@@ -754,7 +781,7 @@ impl Driver {
                 let _ = finished.send(Finished { id, result }).await;
             })
         };
-        info!(build, ?kind, by = %caller.username, "a build job started");
+        info!(build, ?kind, by = %starter_name(caller), "a build job started");
         self.job = Some(Slot {
             job: Job {
                 id,
@@ -762,7 +789,7 @@ impl Driver {
                 build,
                 step: JobStep::PreCheck,
                 state: JobState::Running,
-                started_by: caller.username.clone(),
+                started_by: starter_name(caller),
                 started_at: self.clock.now(),
                 finished_at: None,
                 download: None,
@@ -775,7 +802,7 @@ impl Driver {
             live,
             task: Some(task),
             rate: DownloadRate::default(),
-            starter: caller.clone(),
+            starter: caller.cloned(),
         });
     }
 
@@ -819,6 +846,10 @@ impl Driver {
         slot.job.finished_at = Some(now);
         let (build, kind) = (slot.job.build, slot.job.kind);
         let starter = slot.starter.clone();
+        let by = |action| match &starter {
+            Some(caller) => Record::by(caller, action),
+            None => system(action, self.supervision.server()),
+        };
         let record = match &done.result {
             Ok(installed) => {
                 slot.job.state = JobState::Installed;
@@ -828,7 +859,7 @@ impl Driver {
                 if let Some(sha256) = installed.manifest.origin.archive_sha256() {
                     details["archiveSha256"] = json!(sha256);
                 }
-                Record::by(&starter, AuditAction::BuildInstallFinished).details(details)
+                by(AuditAction::BuildInstallFinished).details(details)
             }
             Err(error) => {
                 warn!(build, ?kind, %error, "a build job ended without installing the build");
@@ -850,7 +881,7 @@ impl Driver {
                 let details =
                     json!({ "build": build, "kind": kind, "step": slot.job.step, "reason": reason });
                 slot.job.failure = Some(failure);
-                Record::by(&starter, AuditAction::BuildInstallFinished)
+                by(AuditAction::BuildInstallFinished)
                     .outcome(Outcome::Failure)
                     .details(details)
             }
@@ -858,9 +889,13 @@ impl Driver {
         if let Err(error) = self.audit(record).await {
             warn!(%error, "cannot audit the end of a build job");
         }
+        let followed = self.following.take() == Some(build);
         match &done.result {
             Ok(installed) if installed.manifest.program == self.program => {
                 self.installed_now(build, installed).await;
+                if followed {
+                    self.pend_followed(build).await;
+                }
             }
             // Installed for the edition the server had when the job started: its fingerprint is
             // kept when that edition's builds are scanned again.
@@ -908,9 +943,8 @@ impl Driver {
         self.rescan().await;
     }
 
-    async fn select(&mut self, caller: &Caller, request: SelectBuild) -> Result<ArtifactsStatus, Error> {
-        let build = request.build;
-        let now = self.clock.now();
+    /// What choosing `build` is decided against.
+    fn context(&self, build: u32) -> Context {
         let state = self.supervision.status().borrow().state;
         let server = match state {
             ServerState::Stopping => Server::Stopping,
@@ -919,7 +953,8 @@ impl Driver {
             }
             ServerState::Stopped | ServerState::Crashed | ServerState::CrashLoop => Server::Down,
         };
-        let context = Context {
+        let now = self.clock.now();
+        Context {
             installed: self.health(build),
             selected: self.state.selected,
             pending: self.state.pending.as_ref().map(|pending| pending.build),
@@ -931,7 +966,13 @@ impl Driver {
                 .is_some_and(|fetched| fetched.end_of_life(build, now)),
             server,
             restart_ahead: self.schedule.borrow().next.is_some(),
-        };
+        }
+    }
+
+    async fn select(&mut self, caller: &Caller, request: SelectBuild) -> Result<ArtifactsStatus, Error> {
+        let build = request.build;
+        let now = self.clock.now();
+        let context = self.context(build);
         let change = selection::decide(request, &context)?;
         let server = self.supervision.server_id();
         let caller_record = |action| Record::by(caller, action).target(&*server);
@@ -1159,9 +1200,136 @@ impl Driver {
                 Ok(())
             })
             .await?;
+        // Turned on, the latest build is looked for at once.
+        if change.settings.follow_latest && !self.settings.follow_latest {
+            self.follow_at = Instant::now();
+        }
         self.settings = change.settings;
         self.version = Some(version);
         Ok(self.publish())
+    }
+
+    /// One step towards the newest build Cfx.re lists, for an owner who follows it: its download,
+    /// then its wait for the next scheduled restart, which the probation then judges.
+    async fn follow(&mut self, finished: &mpsc::Sender<Finished>) {
+        self.follow_at = Instant::now() + self.timings.follow_every;
+        let fetched = match self
+            .catalog
+            .listing(self.program, &self.settings.branches, false)
+            .await
+        {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                warn!(%error, "the latest build could not be looked up; Observer looks again within the hour");
+                return;
+            }
+        };
+        let now = self.clock.now();
+        let latest = fetched
+            .listing
+            .builds
+            .iter()
+            .find(|entry| entry.latest && entry.listed)
+            .map(|entry| follow::Latest {
+                build: entry.build,
+                downloadable: matches!(entry.availability, Offered::Downloadable { .. }),
+                end_of_life: entry.support(now) == Support::EndOfLife,
+            });
+        let installed: Vec<u32> = self.installed.iter().map(|scanned| scanned.build).collect();
+        let facts = follow::Facts {
+            latest,
+            installed: &installed,
+            selected: self.state.selected,
+            pending: self.state.pending.as_ref().map(|pending| pending.build),
+            highest_run: self.state.highest_run,
+            job_running: self.job.as_ref().is_some_and(|slot| slot.task.is_some()),
+            probation_open: self.probation.open.is_some(),
+            restart_ahead: self.schedule.borrow().next.is_some(),
+        };
+        match follow::step(&facts) {
+            follow::Step::Nothing => {}
+            follow::Step::Pend(build) => self.pend_followed(build).await,
+            follow::Step::Install(build) => {
+                let Some(mut request) = fetched.listing.install_request(build) else {
+                    return;
+                };
+                let (program, platform) = (self.program, BuildPlatform::host());
+                request.fingerprint = match self
+                    .db
+                    .read(move |conn| stored::fingerprint(conn, program, platform, build))
+                    .await
+                {
+                    Ok(fingerprint) => fingerprint,
+                    Err(error) => {
+                        warn!(%error, build, "the latest build's fingerprint could not be read");
+                        return;
+                    }
+                };
+                request.installed_by = Some(OBSERVER.to_owned());
+                let details = json!({ "build": build, "kind": JobKind::Install, "reason": FOLLOW_REASON });
+                if let Err(error) = self
+                    .audit(
+                        system(AuditAction::BuildInstallStarted, self.supervision.server()).details(details),
+                    )
+                    .await
+                {
+                    warn!(%error, build, "the download of the latest build could not be audited");
+                    return;
+                }
+                info!(
+                    build,
+                    "Observer downloads the latest build, which the owner follows"
+                );
+                self.following = Some(build);
+                self.start_job(
+                    None,
+                    JobKind::Install,
+                    build,
+                    Work::Install(Box::new(request)),
+                    finished,
+                );
+                self.publish();
+            }
+        }
+    }
+
+    /// Makes a build Observer installed to follow the latest wait for the next scheduled restart.
+    async fn pend_followed(&mut self, build: u32) {
+        let request = SelectBuild {
+            build,
+            apply: ApplyMode::ScheduledRestart,
+            confirm_kvp_rollback: false,
+            allow_end_of_life: false,
+        };
+        match selection::decide(request, &self.context(build)) {
+            Ok(Change::Pend) => {}
+            Ok(_) => return,
+            Err(error) => {
+                info!(build, code = ?error.code, "the latest build does not wait for the scheduled restart");
+                return;
+            }
+        }
+        let now = self.clock.now();
+        let mut details = json!({ "build": build, "reason": FOLLOW_REASON });
+        if let Some(previous) = &self.state.pending {
+            details["previous"] = json!(previous.build);
+        }
+        let record = system(AuditAction::PendingBuildSet, self.supervision.server()).details(details);
+        let pended = self
+            .change(move |tx, state| {
+                state.pending = Some(PendingBuild {
+                    build,
+                    by: OBSERVER.to_owned(),
+                    at: now,
+                });
+                record.write(tx, now)?;
+                Ok(())
+            })
+            .await;
+        if let Err(error) = pended {
+            warn!(%error, build, "the latest build could not be set to wait for the scheduled restart");
+        }
+        self.publish();
     }
 
     async fn event(&mut self, event: Event) {
@@ -1758,6 +1926,17 @@ fn same_folder(one: &Path, other: &Path) -> bool {
         (Ok(one), Ok(other)) => one == other,
         _ => one == other,
     }
+}
+
+/// The name Observer starts a job, and sets a pending build, under.
+const OBSERVER: &str = "observer";
+/// Why Observer itself installed, or set pending, a build.
+const FOLLOW_REASON: &str = "followLatest";
+/// How long after Observer starts the latest build is first looked for.
+const FOLLOW_FIRST: Duration = Duration::from_mins(1);
+
+fn starter_name(caller: Option<&Caller>) -> String {
+    caller.map_or_else(|| OBSERVER.to_owned(), |caller| caller.username.clone())
 }
 
 fn system(action: AuditAction, server: &str) -> Record {

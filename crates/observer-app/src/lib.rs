@@ -44,6 +44,7 @@ mod tickets;
 mod tools;
 pub mod updates;
 mod users;
+mod views;
 mod watching;
 
 pub use accounts::Accounts;
@@ -81,4 +82,5 @@ pub use statistics::Statistics;
 pub use supervision::{ConsoleLines, LinesMissed, Running, ServerPlace, Setup, Supervision};
 pub use tools::{ReportError, RunResult, Target, Tools, ToolsHook, ToolsSetup, outcome_text, report};
 pub use updates::{Takeover, Updates, UpdatesSetup, UpdatesTask};
+pub use views::{Packet as ViewPacket, Viewer, Views, ViewsSetup};
 pub use watching::Watching;

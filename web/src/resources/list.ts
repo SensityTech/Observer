@@ -39,16 +39,32 @@ export const countByFilter = (rows: readonly ResourceRow[]): Record<Filter, numb
     return counts;
 };
 
+/** How the list goes: by folder, or every folder together with the costliest first. */
+export const ORDERS = ['folder', 'cost'] as const;
+export type ListOrder = (typeof ORDERS)[number];
+
+/** Whether a row shows under the search, `needle` already lowered. */
+const found = (row: { name: string }, needle: string) => row.name.toLowerCase().includes(needle);
+
+/** The resources the filter and the search keep, in the order they came. */
+export const keptRows = (rows: readonly ResourceRow[], filter: Filter, find: string): ResourceRow[] => {
+    const needle = find.trim().toLowerCase();
+    return rows.filter((row) => passes(row, filter) && found(row, needle));
+};
+
+/** What a list groups by folder: a resource FXServer lists, or one read from its folder. */
+type Foldered = { name: string; folder: string; origin: ResourceOrigin };
+
 /** The resources of one folder. */
-export type Group = {
+export type Group<Row extends Foldered = ResourceRow> = {
     /** What tells the group from the others, for a list's key and a remembered fold. */
     key: string;
     /** The folder as it reads on disk: `resources`, `[core]/[ox]`, `system_resources`. */
     folder: string;
     origin: ResourceOrigin;
     /** Those the filter and the search keep, in name order. */
-    rows: ResourceRow[];
-    /** Of every resource of the folder, whatever is shown. */
+    rows: Row[];
+    /** Of every resource of the folder, whatever is shown: started, or that the cfg starts. */
     started: number;
     total: number;
 };
@@ -56,7 +72,7 @@ export type Group = {
 /** The folder that holds the build's own resources, and the server's at their root. */
 const ROOTS: Record<ResourceOrigin, string> = { server: 'resources', build: 'system_resources' };
 
-const folderOf = (row: ResourceRow) =>
+const folderOf = (row: Foldered) =>
     row.origin === 'build'
         ? row.folder === ''
             ? ROOTS.build
@@ -66,13 +82,18 @@ const folderOf = (row: ResourceRow) =>
           : row.folder;
 
 /**
- * The resources by folder, as the filter and the search leave them: the root of the server's
- * `resources` first, its categories by name, then the build's own. A folder left with nothing to
- * show is left out.
+ * The rows by folder, as `keep` and the search leave them: the root of the server's `resources`
+ * first, its categories by name, then the build's own. A folder left with nothing to show is left
+ * out.
  */
-export const groupByFolder = (rows: readonly ResourceRow[], filter: Filter, find: string): Group[] => {
+export const groupRows = <Row extends Foldered>(
+    rows: readonly Row[],
+    keep: (row: Row) => boolean,
+    started: (row: Row) => boolean,
+    find: string,
+): Group<Row>[] => {
     const needle = find.trim().toLowerCase();
-    const groups = new Map<string, Group>();
+    const groups = new Map<string, Group<Row>>();
     for (const row of rows) {
         const key = `${row.origin}:${row.folder}`;
         let group = groups.get(key);
@@ -81,15 +102,25 @@ export const groupByFolder = (rows: readonly ResourceRow[], filter: Filter, find
             groups.set(key, group);
         }
         group.total += 1;
-        group.started += row.state === 'started' ? 1 : 0;
-        if (passes(row, filter) && row.name.toLowerCase().includes(needle)) {
+        group.started += started(row) ? 1 : 0;
+        if (keep(row) && found(row, needle)) {
             group.rows.push(row);
         }
     }
-    const rank = (group: Group) => (group.origin === 'build' ? 2 : group.folder === ROOTS.server ? 0 : 1);
+    const rank = (group: Group<Row>) =>
+        group.origin === 'build' ? 2 : group.folder === ROOTS.server ? 0 : 1;
     return [...groups.values()]
         .filter((group) => group.rows.length > 0)
         .toSorted(
             (a, b) => rank(a) - rank(b) || a.folder.localeCompare(b.folder, 'en', { sensitivity: 'base' }),
         );
 };
+
+/** FXServer's list by folder, as the filter and the search leave it. */
+export const groupByFolder = (rows: readonly ResourceRow[], filter: Filter, find: string): Group[] =>
+    groupRows(
+        rows,
+        (row) => passes(row, filter),
+        (row) => row.state === 'started',
+        find,
+    );

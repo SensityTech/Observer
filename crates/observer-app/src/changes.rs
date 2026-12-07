@@ -483,6 +483,7 @@ impl Changes {
         }
         let shared = Arc::clone(&self.inner.shared);
         let status = self.inner.supervision.supervisor().status();
+        let announced = status.clone();
         let cancel = CancellationToken::new();
         let generation = spawn.generation;
         let launch = spawn.launch.clone();
@@ -498,8 +499,11 @@ impl Changes {
                     cancel.clone(),
                 )
                 .await;
+                // A snapshot with nothing to hash ends while the server may still be starting:
+                // its bridge takes no event before it reports, and one sent sooner is lost.
                 if let Ok(Ended::Done(id)) = &started
                     && settings.start_event
+                    && job::online(generation, announced, &cancel).await == job::Online::Up
                 {
                     changes.announce(*id).await;
                 }

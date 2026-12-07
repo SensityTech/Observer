@@ -3844,6 +3844,7 @@ dependencies = [
 name = "observer-fxserver"
 version = "0.1.0"
 dependencies = [
+ "base64 0.22.1",
  "getrandom 0.4.3",
  "hmac",
  "http-body-util",
@@ -3881,6 +3882,7 @@ dependencies = [
 name = "observer-platform"
 version = "0.1.0"
 dependencies = [
+ "getrandom 0.4.3",
  "rustix 1.1.6",
  "tempfile",
  "thiserror 2.0.21",

@@ -25,7 +25,7 @@ use observer_app::discord::Discord;
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, DebugCounts, Diagnostics,
     Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
-    Statistics, Supervision, Tools, Updates,
+    Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
@@ -108,6 +108,8 @@ pub struct ServerServices {
     pub tools: Tools,
     pub statistics: Statistics,
     pub debug: DebugCounts,
+    /// Refused through the feature's routes while it does not run: it runs nothing until a view.
+    pub views: Views,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -134,6 +136,8 @@ pub(crate) struct Scope {
     pub tools: Tools,
     pub statistics: Statistics,
     pub debug: DebugCounts,
+    /// Refused through the feature's routes while it does not run: it runs nothing until a view.
+    pub views: Views,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -198,6 +202,7 @@ impl AppState {
             tools,
             statistics,
             debug,
+            views,
             backups,
             bans,
             moderation,
@@ -220,6 +225,7 @@ impl AppState {
             tools,
             statistics,
             debug,
+            views,
             backups,
             bans,
             moderation,

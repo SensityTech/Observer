@@ -6,6 +6,7 @@
 //! Neither ever waits on the runtime: they read the status as it stands and hand actions over,
 //! whose outcome comes back with a repaint.
 
+pub mod companion;
 mod palette;
 mod text;
 mod tray;
@@ -93,7 +94,7 @@ pub(crate) struct Controls {
 /// The panel's rules for its controls (`blocked` in `web/src/server/state.ts`).
 pub(crate) fn controls(status: &ServerStatus) -> Controls {
     if status.state == ServerState::Stopping {
-        let stopping = Some(text::SERVER_STOPPING);
+        let stopping = Some(text::words().server_stopping());
         return Controls {
             start: stopping,
             stop: stopping,
@@ -103,14 +104,22 @@ pub(crate) fn controls(status: &ServerStatus) -> Controls {
     let running = is_running(status.state);
     let launch = match status.launch {
         LaunchReadiness::Ready => None,
-        LaunchReadiness::NotConfigured => Some(text::NOT_CONFIGURED),
-        LaunchReadiness::Invalid => Some(text::INVALID),
-        LaunchReadiness::NoBuild => Some(text::NO_BUILD),
+        LaunchReadiness::NotConfigured => Some(text::words().not_configured()),
+        LaunchReadiness::Invalid => Some(text::words().invalid()),
+        LaunchReadiness::NoBuild => Some(text::words().no_build()),
     };
     Controls {
-        start: if running { Some(text::RUNNING) } else { launch },
-        stop: (status.state == ServerState::Stopped).then_some(text::NOT_RUNNING),
-        restart: if running { launch } else { Some(text::NOT_RUNNING) },
+        start: if running {
+            Some(text::words().running())
+        } else {
+            launch
+        },
+        stop: (status.state == ServerState::Stopped).then_some(text::words().not_running()),
+        restart: if running {
+            launch
+        } else {
+            Some(text::words().not_running())
+        },
     }
 }
 
@@ -309,14 +318,13 @@ impl Shared {
             };
             let refused = result.err().map(|error| {
                 // The window shows a generic sentence for these: the log keeps what happened.
-                if matches!(
-                    text::refusal(error.code()),
-                    text::INTERNAL | text::UNKNOWN_FAILURE
-                ) {
+                let words = text::words();
+                let said = words.refusal(error.code());
+                if said == words.internal() || said == words.unknown_failure() {
                     warn!(%error, ?action, "the status window's request failed");
                 }
                 Outcome {
-                    text: text::failed(word(action), error.code()),
+                    text: text::words().failed(word(action), error.code()),
                     since: shared.status.borrow().since,
                 }
             });
@@ -375,9 +383,9 @@ impl Shared {
 
 fn word(action: Action) -> &'static str {
     match action {
-        Action::Start => text::START,
-        Action::Stop => text::STOP,
-        Action::Restart => text::RESTART,
+        Action::Start => text::words().start(),
+        Action::Stop => text::words().stop(),
+        Action::Restart => text::words().restart(),
     }
 }
 
@@ -449,70 +457,82 @@ mod tests {
                 S::Stopped,
                 L::Ready,
                 None,
-                Some(text::NOT_RUNNING),
-                Some(text::NOT_RUNNING),
+                Some(text::words().not_running()),
+                Some(text::words().not_running()),
             ),
-            (S::Online, L::Ready, Some(text::RUNNING), None, None),
-            (S::Starting, L::Ready, Some(text::RUNNING), None, None),
-            (S::Degraded, L::Ready, Some(text::RUNNING), None, None),
-            (S::Hung, L::Ready, Some(text::RUNNING), None, None),
+            (S::Online, L::Ready, Some(text::words().running()), None, None),
+            (S::Starting, L::Ready, Some(text::words().running()), None, None),
+            (S::Degraded, L::Ready, Some(text::words().running()), None, None),
+            (S::Hung, L::Ready, Some(text::words().running()), None, None),
             (
                 S::Stopping,
                 L::Ready,
-                Some(text::SERVER_STOPPING),
-                Some(text::SERVER_STOPPING),
-                Some(text::SERVER_STOPPING),
+                Some(text::words().server_stopping()),
+                Some(text::words().server_stopping()),
+                Some(text::words().server_stopping()),
             ),
-            (S::Crashed, L::Ready, None, None, Some(text::NOT_RUNNING)),
-            (S::CrashLoop, L::Ready, None, None, Some(text::NOT_RUNNING)),
+            (
+                S::Crashed,
+                L::Ready,
+                None,
+                None,
+                Some(text::words().not_running()),
+            ),
+            (
+                S::CrashLoop,
+                L::Ready,
+                None,
+                None,
+                Some(text::words().not_running()),
+            ),
             (
                 S::Stopped,
                 L::NotConfigured,
-                Some(text::NOT_CONFIGURED),
-                Some(text::NOT_RUNNING),
-                Some(text::NOT_RUNNING),
+                Some(text::words().not_configured()),
+                Some(text::words().not_running()),
+                Some(text::words().not_running()),
             ),
             (
                 S::Online,
                 L::NotConfigured,
-                Some(text::RUNNING),
+                Some(text::words().running()),
                 None,
-                Some(text::NOT_CONFIGURED),
+                Some(text::words().not_configured()),
             ),
             (
                 S::Crashed,
                 L::Invalid,
-                Some(text::INVALID),
+                Some(text::words().invalid()),
                 None,
-                Some(text::NOT_RUNNING),
+                Some(text::words().not_running()),
             ),
             (
                 S::Online,
                 L::Invalid,
-                Some(text::RUNNING),
+                Some(text::words().running()),
                 None,
-                Some(text::INVALID),
+                Some(text::words().invalid()),
             ),
             (
                 S::Stopped,
                 L::NoBuild,
-                Some(text::NO_BUILD),
-                Some(text::NOT_RUNNING),
-                Some(text::NOT_RUNNING),
+                Some(text::words().no_build()),
+                Some(text::words().not_running()),
+                Some(text::words().not_running()),
             ),
             (
                 S::Crashed,
                 L::NoBuild,
-                Some(text::NO_BUILD),
+                Some(text::words().no_build()),
                 None,
-                Some(text::NOT_RUNNING),
+                Some(text::words().not_running()),
             ),
             (
                 S::Online,
                 L::NoBuild,
-                Some(text::RUNNING),
+                Some(text::words().running()),
                 None,
-                Some(text::NO_BUILD),
+                Some(text::words().no_build()),
             ),
         ];
         for (state, launch, start, stop, restart) in cases {

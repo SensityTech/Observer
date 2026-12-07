@@ -1,9 +1,16 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
+import { diagnosticsFlows } from './diagnostics';
+import { discordFlows } from './discord';
+import { logFlows } from './logs';
+import { PASSWORD, passwordIfAsked } from './panel';
+import { readinessFlows } from './readiness';
+import { scheduleFlows } from './schedule';
+import { setupFlows } from './setup';
 
-const PASSWORD = 'e2e-owner-passphrase';
 const setup = en.serverSetup;
 const artifacts = en.artifacts;
 const windows = process.platform === 'win32';
@@ -108,14 +115,7 @@ test.describe.serial('Observer in a browser', () => {
 
         await page.getByRole('button', { name: setup.start.saveAndStart }).click();
         // A sign-in a moment ago may stand for the password; otherwise the panel asks for it.
-        const reauth = page.locator('dialog[open]').filter({ hasText: en.reauth.title });
-        const starting = page.getByRole('region', { name: setup.launch.checked });
-        await expect(starting.or(reauth)).toBeVisible();
-        if (await reauth.isVisible()) {
-            await reauth.getByLabel(en.reauth.password, { exact: true }).fill(PASSWORD);
-            await reauth.getByRole('button', { name: en.reauth.submit }).click();
-        }
-        await expect(starting).toBeVisible();
+        await passwordIfAsked(page, page.getByRole('region', { name: setup.launch.checked }));
         // Ready once the fake's bridge has reported in.
         await expect(page.getByText(setup.launch.ready)).toBeVisible();
         await page.getByRole('link', { name: setup.launch.overview }).click();
@@ -151,7 +151,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('a console command reaches FXServer and its output comes back', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
 
         await command.fill('fake_print hello from the browser');
         await command.press('Enter');
@@ -226,7 +226,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('a player who joins shows online once FXServer lists them, with a profile of their own', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_join Ada');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_join Ada'))).toBeVisible();
@@ -246,7 +246,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test("a label the server's resources give shows online, finds the player and stays on their profile", async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_label 1 CHAR-1234 Mara Quinn');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_label 1 CHAR-1234 Mara Quinn'))).toBeVisible();
@@ -257,11 +257,16 @@ test.describe.serial('Observer in a browser', () => {
         await expect(mara).toBeVisible({ timeout: 15_000 });
         await expect(online.getByText(en.players.label.fivem('Ada')).first()).toBeVisible();
         // The search reads the database, where the players' flush writes the label within a second.
+        // Before its answer the list still shows every player, Ada under her label as she is online:
+        // only the answer says the label was written.
         const list = page.getByRole('region', { name: en.players.list.title, exact: true });
         await expect(async () => {
             await page.reload();
             await list.getByRole('searchbox', { name: en.players.list.search }).fill('char-1234');
+            const searched = page.waitForResponse((response) => response.url().includes('search=char-1234'));
             await list.getByRole('button', { name: en.players.list.submit, exact: true }).click();
+            const found = (await (await searched).json()) as PlayerPage;
+            expect(found.players).toHaveLength(1);
             await expect(list.getByRole('link', { name: 'Mara Quinn', exact: true }).first()).toBeVisible({
                 timeout: 2_000,
             });
@@ -275,7 +280,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('the staff writes to a player from the players column, then kicks them with the kick message', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_join Bo');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_join Bo'))).toBeVisible();
@@ -315,7 +320,7 @@ test.describe.serial('Observer in a browser', () => {
         // round, every minute.
         test.setTimeout(200_000);
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         const crash = 'fake_drop 1 2 - Game crashed: kilo-ohio-lemon (GTA5_b3095.exe+1A2B3C)';
         await command.fill(crash);
         await command.press('Enter');
@@ -350,6 +355,14 @@ test.describe.serial('Observer in a browser', () => {
         });
         await expect(status()).toContainText(en.server_state.states.online);
     });
+
+    // On the fake as the global setup installed it, before the catalog's build replaces it on Linux.
+    logFlows(() => page);
+    readinessFlows(() => page, env);
+    diagnosticsFlows(() => page, env);
+    setupFlows(() => page, env);
+    scheduleFlows(() => page, env);
+    discordFlows(() => page);
 
     test('a build from the catalog downloads, unpacks and installs', async () => {
         test.skip(windows, 'Windows refuses the unsigned fake at validation, as the next flow shows');

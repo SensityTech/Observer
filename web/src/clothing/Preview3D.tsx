@@ -4,24 +4,22 @@ import {
     AmbientLight,
     Box3,
     AnimationMixer,
-    Clock,
     DirectionalLight,
     Group,
     HemisphereLight,
-    Material,
     Mesh,
     MeshStandardMaterial,
     PerspectiveCamera,
     Scene,
     SRGBColorSpace,
     TextureLoader,
+    Timer,
     Vector3,
     WebGLRenderer,
     type Object3D,
     type Texture,
 } from 'three';
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
-import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { assetUrl, modelBytes, type PedClipChoice } from '../api/clothing';
 import type { Gender } from '../api/generated/clothing/Gender';
@@ -31,6 +29,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useMedia } from '../lib/useMedia';
 import { AssetsProject } from './AssetImage';
+import { materialsOf, meshes, readModel } from './gltf';
 
 /** What the stage holds once the model is in: kept between renders, disposed on the way out. */
 type Stage = {
@@ -44,19 +43,6 @@ type Stage = {
     mixers: AnimationMixer[];
 };
 
-const meshes = (root: Object3D) => {
-    const found: Mesh[] = [];
-    root.traverse((node) => {
-        if (node instanceof Mesh) {
-            found.push(node);
-        }
-    });
-    return found;
-};
-
-const materialsOf = (mesh: Mesh): Material[] =>
-    Array.isArray(mesh.material) ? mesh.material : [mesh.material];
-
 /**
  * A model drawn with the garment, in the same space: GTA lays every garment of the freemode ped out
  * around one origin, so another garment, or the ped itself, fits without being moved or bound.
@@ -67,18 +53,6 @@ export type PreviewLayer = {
     load: () => Promise<ArrayBuffer>;
     /** The digest of the texture it wears; none keeps the one the file carries. */
     texture: string | null;
-};
-
-/** A parsed glTF readied for the stage: GTA keeps ambient occlusion and wind in the vertex colours, not a tint. */
-const ready = async (bytes: ArrayBuffer) => {
-    const gltf = await new GLTFLoader().parseAsync(bytes, '');
-    for (const mesh of meshes(gltf.scene)) {
-        for (const material of materialsOf(mesh)) {
-            material.vertexColors = false;
-            material.needsUpdate = true;
-        }
-    }
-    return { root: gltf.scene, clips: gltf.animations };
 };
 
 /** Puts a texture on every material of a model, its own map replaced. */
@@ -195,7 +169,8 @@ export function Preview3D({
         controls.enablePan = false;
         controls.autoRotateSpeed = 1.6;
         stage.current = { renderer, camera, controls, scene, model: null, home: null, mixers: [] };
-        const clock = new Clock();
+        const timer = new Timer();
+        timer.connect(document);
         let shown = 0;
 
         const resize = () => {
@@ -208,7 +183,8 @@ export function Preview3D({
         watch.observe(at);
         resize();
         const loop = () => {
-            const delta = clock.getDelta();
+            timer.update();
+            const delta = timer.getDelta();
             const mixers = stage.current?.mixers ?? [];
             if (playingNow.current && mixers.length > 0) {
                 for (const mixer of mixers) {
@@ -232,11 +208,11 @@ export function Preview3D({
             (byLevel
                 ? modelBytes(project, model, null, null, true)
                 : modelBytes(project, model, ped, clipKey === '' ? null : latestClip.current)
-            ).then(ready),
+            ).then(readModel),
             ...latestLayers.current
                 .filter((layer) => !byLevel && layersKey.split('|').includes(layer.key))
                 .map(async (layer) => {
-                    const loaded = await ready(await layer.load());
+                    const loaded = await readModel(await layer.load());
                     if (layer.texture !== null) {
                         wear(
                             loaded.root,
@@ -297,6 +273,7 @@ export function Preview3D({
         return () => {
             live = false;
             cancelAnimationFrame(frame);
+            timer.dispose();
             watch.disconnect();
             controls.dispose();
             scene.traverse((node) => {

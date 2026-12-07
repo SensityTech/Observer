@@ -47,6 +47,7 @@ import { KickDialog, MessageDialog } from '../moderation/dialogs';
 import { TILE_STYLES, isTileStyle, type TileStyle } from '../map/tiles';
 import { extend, type Trails } from '../map/trails';
 import { useServerStatus } from '../server/context';
+import { useCanWatch, WatchButton } from '../views/WatchButton';
 
 /** Until the settings are read: the grid, so that nothing is asked of Rockstar's servers unasked. */
 const DEFAULTS: MapSettings = {
@@ -166,6 +167,7 @@ export function MapPage() {
     const canBan = allows(me, Permission.PlayersBan);
     const canKick = allows(me, Permission.PlayersKick);
     const canMessage = allows(me, Permission.PlayersMessage);
+    const canWatch = useCanWatch();
     const act = (action: 'kick' | 'message', player: MapPlayer) =>
         setActing({
             action,
@@ -272,8 +274,15 @@ export function MapPage() {
                         {following ? words.following : words.follow}
                     </Button>
                 </div>
-                {(chosen.player !== null || canMessage || canKick) && (
+                {(chosen.player !== null || canMessage || canKick || canWatch) && (
                     <div className="flex flex-wrap gap-2 [&>*]:flex-[1_1_40%]">
+                        <WatchButton
+                            size="sm"
+                            watched={{
+                                netId: chosen.netId,
+                                name: chosen.name ?? words.unnamed(chosen.netId),
+                            }}
+                        />
                         {chosen.player !== null && (
                             <Link
                                 to="/players/$id"

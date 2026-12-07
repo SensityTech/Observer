@@ -1,6 +1,6 @@
 //! The backups service against `fake-dump`, copied in as `mariadb-dump` and `mariadb`: the runs and
 //! their records, the restart that waits for its dump and the one that does not wait past its
-//! limit, the retention, the downloads, and the secrets that never come back out.
+//! limit, the retention, the downloads, the secrets that never come back out, and the restores.
 // The helpers below are test code too, though not inside a `#[test]` function.
 #![allow(clippy::unwrap_used)]
 
@@ -20,12 +20,14 @@ use observer_app::{
 use observer_domain::audit::{ActorKind, AuditAction, AuditFilter};
 use observer_domain::backups::{
     BackupError, BackupOutcome, BackupRun, BackupSettings, BackupSettingsChange, BackupTrigger,
-    BeforeRestarts, CopyState, DatabaseEngine, DeleteReason, DestinationDraft, DestinationTarget,
-    ManualSource, Retention, Secret, SourceKind,
+    BeforeRestarts, CopyState, DatabaseEngine, DatabaseRestore, DeleteReason, DestinationDraft,
+    DestinationTarget, ManualSource, RestoreOutcome, RestorePhase, RestoreRequest, Retention, Secret,
+    SourceKind,
 };
 use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{LaunchSettings, OneSync};
+use observer_domain::server::{LaunchReadiness, ServerState, ServerStatus};
 use observer_fxserver::cfg;
 use observer_fxserver::launch::ServerLaunch;
 use observer_fxserver::layout::{Flavour, Layout};
@@ -36,15 +38,18 @@ use observer_store::Database;
 use observer_store::backups::{self as store, NewRun};
 use tempfile::TempDir;
 use tokio::io::AsyncReadExt;
+use tokio::sync::watch;
 
 const PASSWORD: &str = "hunter2-db";
 
 struct Lab {
     dir: TempDir,
+    db: Database,
     audit: AuditLog,
     owner: Caller,
     backups: Backups,
     task: Option<BackupsTask>,
+    status: watch::Sender<ServerStatus>,
 }
 
 impl Lab {
@@ -84,6 +89,7 @@ impl Lab {
             .change_launch_settings(&owner, Servers::DEFAULT, launch(&data), None)
             .await
             .unwrap();
+        let status = watch::Sender::new(server_status(ServerState::Stopped));
         let (backups, task) = Backups::start(
             BackupsSetup {
                 server: "default".to_owned(),
@@ -91,6 +97,8 @@ impl Lab {
                 clock: clock.clone(),
                 data_dir: dir.path().join("observer-data"),
                 schedule: None,
+                status: Some(status.subscribe()),
+                features: None,
             },
             |timings| timings.longest_sleep = Duration::from_millis(50),
         )
@@ -98,10 +106,12 @@ impl Lab {
         .unwrap();
         let lab = Self {
             dir,
+            db: db.clone(),
             audit: AuditLog::new(db, clock),
             owner,
             backups,
             task: Some(task),
+            status,
         };
         lab.settings(|settings| {
             settings.client_folder = Some(bin.to_string_lossy().into_owned());
@@ -197,6 +207,98 @@ impl Lab {
 
     async fn close(mut self) {
         self.task.take().unwrap().close().await;
+    }
+
+    fn marker(&self) -> PathBuf {
+        self.dir
+            .path()
+            .join("observer-data")
+            .join("database-backups")
+            .join("restore.json")
+    }
+
+    /// What the fake client took in as the SQL of a restore into `database`.
+    fn restored_sql(&self, database: &str) -> Option<String> {
+        fs::read_to_string(
+            self.dir
+                .path()
+                .join("bin")
+                .join(format!("restored-{database}.sql")),
+        )
+        .ok()
+    }
+
+    async fn restore(&self, copy: i64, confirm: &str) -> Result<(), observer_app::Error> {
+        self.backups
+            .restore(
+                &self.owner,
+                RestoreRequest {
+                    copy,
+                    confirm: confirm.to_owned(),
+                },
+            )
+            .await
+            .map(|_| ())
+    }
+
+    /// The restore once it ended.
+    async fn restored(&self) -> DatabaseRestore {
+        let started = Instant::now();
+        loop {
+            if let Some(restore) = self.backups.restore_view().restore
+                && restore.outcome.is_some()
+            {
+                return restore;
+            }
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the restore did not end"
+            );
+            tokio::time::sleep(Duration::from_millis(25)).await;
+        }
+    }
+
+    async fn phase(&self, phase: RestorePhase) {
+        let started = Instant::now();
+        while self
+            .backups
+            .restore_view()
+            .restore
+            .is_none_or(|restore| restore.phase != phase)
+        {
+            assert!(
+                started.elapsed() < Duration::from_secs(30),
+                "the restore never reached {phase:?}"
+            );
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    }
+}
+
+fn server_status(state: ServerState) -> ServerStatus {
+    ServerStatus {
+        state,
+        cause: None,
+        since: Timestamp::now(),
+        started_at: None,
+        generation: 0,
+        problems: Vec::new(),
+        build: None,
+        players: None,
+        restart_at: None,
+        launch: LaunchReadiness::Ready,
+        name: None,
+        port: None,
+        start: None,
+        stop_holders: Vec::new(),
+        stop: None,
+    }
+}
+
+fn refusal(error: &observer_app::Error) -> Option<ErrorCode> {
+    match error {
+        observer_app::Error::Refused(refusal) => Some(refusal.code),
+        _ => None,
     }
 }
 
@@ -749,6 +851,8 @@ async fn runs_an_earlier_observer_left_are_ended_as_interrupted() {
             clock: Clock::system(),
             data_dir: dir.path().join("observer-data"),
             schedule: None,
+            status: None,
+            features: None,
         },
         |_| {},
     )
@@ -792,5 +896,292 @@ async fn a_backup_starts_at_its_time() {
 
     assert_eq!(run.trigger, BackupTrigger::Schedule);
     assert_eq!(lab.ended(run.id).await.outcome, Some(BackupOutcome::Succeeded));
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_restore_backs_the_database_up_first_then_puts_the_copy_back() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    let run = lab.backup().await;
+    let copy = &run.copies[0];
+
+    lab.restore(copy.id, "es_extended").await.unwrap();
+    let restore = lab.restored().await;
+
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Succeeded), "{restore:?}");
+    assert_eq!((restore.run, restore.copy), (run.id, copy.id));
+    assert_eq!(restore.database, "es_extended");
+    assert_eq!(restore.by, "ada");
+    assert_eq!(restore.phase, RestorePhase::Restoring);
+    assert!(!restore.left_partial());
+    assert_eq!(
+        lab.restored_sql("es_extended").unwrap(),
+        unpacked(Path::new(&copy.location))
+    );
+    assert_eq!(Some(restore.fetched_bytes), run.file_bytes);
+    assert_eq!(Some(restore.restored_bytes), run.sql_bytes);
+    let safety = lab.backups.run(restore.safety_run.unwrap()).await.unwrap();
+    assert_eq!(safety.outcome, Some(BackupOutcome::Succeeded));
+    assert_eq!(
+        (safety.trigger, safety.actor.as_deref()),
+        (BackupTrigger::Manual, Some("ada"))
+    );
+    assert!(safety.id > run.id);
+    assert_eq!(
+        fs::read_dir(lab.work()).unwrap().count(),
+        0,
+        "the copy read is removed"
+    );
+    assert!(!lab.marker().exists());
+
+    let started = lab.audited(AuditAction::BackupRestoreStarted).await;
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].target.as_deref(), Some(run.id.to_string().as_str()));
+    assert_eq!(started[0].details["database"], "es_extended");
+    let finished = lab.audited(AuditAction::BackupRestoreFinished).await;
+    assert_eq!(finished.len(), 1);
+    assert_eq!(finished[0].actor_name.as_deref(), Some("ada"));
+    assert_eq!(finished[0].details["outcome"], "succeeded");
+    assert_eq!(finished[0].details["safetyRun"], safety.id);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_restore_is_refused_until_everything_it_needs_holds_and_leaves_no_trace_then() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    let run = lab.backup().await;
+    let copy = run.copies[0].id;
+
+    let wrong_name = lab.restore(copy, "ES_EXTENDED").await.unwrap_err();
+    assert_eq!(refusal(&wrong_name), Some(ErrorCode::RestoreNotConfirmed));
+    let unknown = lab.restore(copy + 100, "es_extended").await.unwrap_err();
+    assert_eq!(refusal(&unknown), Some(ErrorCode::NotFound));
+    for state in [ServerState::Online, ServerState::Starting, ServerState::Crashed] {
+        lab.status.send_replace(server_status(state));
+        let running = lab.restore(copy, "es_extended").await.unwrap_err();
+        assert_eq!(refusal(&running), Some(ErrorCode::RestoreNeedsStop), "{state:?}");
+    }
+    lab.status.send_replace(server_status(ServerState::Stopped));
+    let no_client = lab.dir.path().join("dump-only");
+    fs::create_dir_all(&no_client).unwrap();
+    fs::copy(
+        env!("CARGO_BIN_EXE_fake-dump"),
+        no_client.join(format!("mariadb-dump{}", std::env::consts::EXE_SUFFIX)),
+    )
+    .unwrap();
+    let bin = lab.dir.path().join("bin");
+    lab.settings(|settings| settings.client_folder = Some(no_client.to_string_lossy().into_owned()))
+        .await;
+    let missing = lab.restore(copy, "es_extended").await.unwrap_err();
+    assert!(
+        matches!(&missing, observer_app::Error::Refused(refusal)
+            if refusal.code == ErrorCode::RestoreUnavailable && refusal.params["error"] == "clientMissing"),
+        "{missing:?}"
+    );
+    lab.settings(|settings| settings.client_folder = Some(bin.to_string_lossy().into_owned()))
+        .await;
+    lab.backups.delete_run(&lab.owner, run.id).await.unwrap();
+    let deleted = lab.restore(copy, "es_extended").await.unwrap_err();
+    assert_eq!(refusal(&deleted), Some(ErrorCode::BackupCopyUnavailable));
+
+    assert_eq!(lab.backups.restore_view().restore, None);
+    assert_eq!(
+        lab.backups.runs(None, None).await.unwrap().runs.len(),
+        1,
+        "no safety backup"
+    );
+    assert_eq!(lab.audited(AuditAction::BackupRestoreStarted).await.len(), 0);
+    assert!(lab.restored_sql("es_extended").is_none());
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_backup_and_a_restore_never_run_together() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    cfg(&lab.data(), "es_slow400");
+    let run = lab.backup().await;
+    let copy = run.copies[0].id;
+
+    let backing_up = lab.backups.run_now(&lab.owner).await.unwrap();
+    let during_backup = lab.restore(copy, "es_slow400").await.unwrap_err();
+    assert_eq!(refusal(&during_backup), Some(ErrorCode::BackupRunning));
+    lab.ended(backing_up.id).await;
+
+    lab.restore(copy, "es_slow400").await.unwrap();
+    let second = lab.restore(copy, "es_slow400").await.unwrap_err();
+    assert_eq!(refusal(&second), Some(ErrorCode::RestoreRunning));
+    lab.phase(RestorePhase::Restoring).await;
+    let backup = lab.backups.run_now(&lab.owner).await.unwrap_err();
+    assert_eq!(refusal(&backup), Some(ErrorCode::RestoreRunning));
+    let delete = lab.backups.delete_run(&lab.owner, run.id).await.unwrap_err();
+    assert_eq!(refusal(&delete), Some(ErrorCode::RestoreRunning));
+
+    assert_eq!(lab.restored().await.outcome, Some(RestoreOutcome::Succeeded));
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_copy_changed_at_its_destination_never_reaches_the_database() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    let run = lab.backup().await;
+    let location = PathBuf::from(&run.copies[0].location);
+    let mut bytes = fs::read(&location).unwrap();
+    let last = bytes.len() - 1;
+    bytes[last] ^= 0xff;
+    fs::write(&location, bytes).unwrap();
+
+    lab.restore(run.copies[0].id, "es_extended").await.unwrap();
+    let restore = lab.restored().await;
+
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Failed));
+    assert_eq!(restore.error, Some(BackupError::VerifyFailed));
+    assert_eq!(restore.phase, RestorePhase::Fetching);
+    assert!(!restore.left_partial());
+    assert!(lab.restored_sql("es_extended").is_none());
+    assert_eq!(fs::read_dir(lab.work()).unwrap().count(), 0);
+    let finished = lab.audited(AuditAction::BackupRestoreFinished).await;
+    assert_eq!(finished[0].details["error"], "verifyFailed");
+    assert_eq!(finished[0].details["leftPartial"], false);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_statement_the_database_refuses_ends_the_restore_part_way_and_says_so() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    cfg(&lab.data(), "es_badsql");
+    let run = lab.backup().await;
+
+    lab.restore(run.copies[0].id, "es_badsql").await.unwrap();
+    let restore = lab.restored().await;
+
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Failed));
+    assert_eq!(restore.error, Some(BackupError::RestoreFailed));
+    let said = restore.error_detail.clone().unwrap();
+    assert!(said.contains("at line 3") && !said.contains(PASSWORD), "{said}");
+    assert!(restore.left_partial());
+    let finished = lab.audited(AuditAction::BackupRestoreFinished).await;
+    assert_eq!(finished[0].details["leftPartial"], true);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_safety_backup_that_fails_stops_the_restore_before_it_writes() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    let run = lab.backup().await;
+    cfg(&lab.data(), "es_fail");
+
+    lab.restore(run.copies[0].id, "es_fail").await.unwrap();
+    let restore = lab.restored().await;
+
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Failed));
+    assert_eq!(restore.error, Some(BackupError::SafetyBackupFailed));
+    assert!(
+        restore
+            .error_detail
+            .as_deref()
+            .unwrap_or_default()
+            .starts_with("dumpFailed"),
+        "{restore:?}"
+    );
+    assert_eq!(restore.phase, RestorePhase::SafetyBackup);
+    assert!(lab.restored_sql("es_fail").is_none());
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_start_of_fxserver_waits_for_the_restore_under_way() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    cfg(&lab.data(), "es_slow400");
+    let run = lab.backup().await;
+    assert_eq!(lab.backups.restore_ended().await, None, "nothing to wait for");
+
+    lab.restore(run.copies[0].id, "es_slow400").await.unwrap();
+    let line = lab.backups.restore_ended().await.unwrap();
+
+    let restore = lab.backups.restore_view().restore.unwrap();
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Succeeded));
+    assert!(
+        line.contains("restore of es_slow400") && line.contains("succeeded"),
+        "{line}"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_cancelled_restore_keeps_what_it_wrote_and_says_who_cancelled_it() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    cfg(&lab.data(), "es_slow3000");
+    let run = lab.backup().await;
+    cfg(&lab.data(), "es_slow3000");
+
+    lab.restore(run.copies[0].id, "es_slow3000").await.unwrap();
+    lab.phase(RestorePhase::Restoring).await;
+    lab.backups.cancel_restore(&lab.owner).unwrap();
+    let restore = lab.restored().await;
+
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Cancelled));
+    assert!(restore.left_partial());
+    let finished = lab.audited(AuditAction::BackupRestoreFinished).await;
+    assert_eq!(finished[0].details["cancelledBy"], "ada");
+    let none = lab.backups.cancel_restore(&lab.owner).unwrap_err();
+    assert_eq!(refusal(&none), Some(ErrorCode::NotFound));
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn observer_s_stop_ends_a_restore_and_the_next_start_finds_one_it_cut_short() {
+    let lab = Lab::new().await;
+    lab.local(KEEP_ALL).await;
+    cfg(&lab.data(), "es_slow3000");
+    let run = lab.backup().await;
+
+    lab.restore(run.copies[0].id, "es_slow3000").await.unwrap();
+    lab.phase(RestorePhase::Restoring).await;
+    let marker = fs::read(lab.marker()).unwrap();
+    lab.backups.stopping();
+    let restore = lab.restored().await;
+    assert_eq!(restore.outcome, Some(RestoreOutcome::Cancelled));
+    let refused = lab.restore(run.copies[0].id, "es_slow3000").await.unwrap_err();
+    assert_eq!(refused.to_string(), "refused: ShuttingDown");
+    assert!(!lab.marker().exists());
+
+    // As if Observer had stopped before the restore could end.
+    fs::write(lab.marker(), marker).unwrap();
+    let (backups, task) = Backups::start(
+        BackupsSetup {
+            server: "default".to_owned(),
+            db: lab.db.clone(),
+            clock: Clock::system(),
+            data_dir: lab.dir.path().join("observer-data"),
+            schedule: None,
+            status: None,
+            features: None,
+        },
+        |_| {},
+    )
+    .await
+    .unwrap();
+
+    let found = backups.restore_view().restore.unwrap();
+    assert_eq!(found.outcome, Some(RestoreOutcome::Interrupted));
+    assert_eq!(found.phase, RestorePhase::Restoring);
+    assert!(found.left_partial());
+    assert!(!lab.marker().exists());
+    let finished = lab.audited(AuditAction::BackupRestoreFinished).await;
+    let interrupted = finished
+        .iter()
+        .find(|entry| entry.details["outcome"] == "interrupted")
+        .unwrap();
+    assert_eq!(interrupted.actor_kind, ActorKind::System);
+    assert_eq!(interrupted.details["by"], "ada");
+    task.close().await;
     lab.close().await;
 }

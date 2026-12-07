@@ -32,6 +32,7 @@ mod settings;
 mod setup;
 mod tools;
 mod updates;
+mod views;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
@@ -146,6 +147,7 @@ fn empty_catalog() -> Catalog {
         platform: observer_artifacts::Platform::host(),
         builds: Vec::new(),
         warnings: Vec::new(),
+        answered: Vec::new(),
     }))
 }
 
@@ -356,6 +358,8 @@ impl Server {
                 clock: clock.clone(),
                 data_dir: dir.path().join("data"),
                 schedule: Some(schedule.status()),
+                status: None,
+                features: Some(features.running()),
             },
             |_| {},
         )
@@ -387,6 +391,7 @@ impl Server {
             data_dir: dir.path().join("data"),
             servers: servers.clone(),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart: false,
         })
         .unwrap();
         let services = Services {
@@ -411,6 +416,13 @@ impl Server {
             tools,
             statistics,
             debug,
+            views: observer_app::Views::new(observer_app::ViewsSetup {
+                db: db.clone(),
+                clock: clock.clone(),
+                supervision: supervision.clone(),
+                bans: bans.clone(),
+                features: features.clone(),
+            }),
             backups,
             bans,
             moderation,
@@ -796,7 +808,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "7fffffffff");
+    assert_eq!(session["me"]["permissions"], "1ffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);
@@ -1063,7 +1075,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
         .call(Method::PATCH, &path, Some(&owner), Some(edit("800")))
         .await;
     let unknown = server
-        .call(Method::PATCH, &path, Some(&owner), Some(edit("10000000000")))
+        .call(Method::PATCH, &path, Some(&owner), Some(edit("20000000000")))
         .await;
     let reset = server
         .call(
@@ -1078,7 +1090,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
     assert_eq!(updated.json()["permissions"], "100");
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.code(), "conflict");
-    assert_eq!(unknown.json()["params"]["permissions"], "10000000000");
+    assert_eq!(unknown.json()["params"]["permissions"], "20000000000");
     assert_eq!(reset.json()["temporaryPassword"].as_str().unwrap().len(), 20);
 
     let catalog = server

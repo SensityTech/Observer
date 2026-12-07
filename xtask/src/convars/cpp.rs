@@ -1,5 +1,6 @@
 //! What the generator reads in one C++ file of FXServer: the convars it declares, those it only
-//! reads, the console types that name their values, and the `#if` blocks around them. The reading
+//! reads, the commands it registers, the console types that name their values, and the `#if`
+//! blocks around them. The reading
 //! is textual and as narrow as the forms the sources use: a form it does not know is reported and
 //! left out, never guessed.
 
@@ -30,6 +31,20 @@ pub struct Read {
     pub platform: Option<ConvarPlatform>,
 }
 
+/// A command registered on the server's console: `ConsoleCommand`, `AddCommand`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Command {
+    pub name: String,
+    pub line: u32,
+    pub platform: Option<ConvarPlatform>,
+}
+
+/// The contexts a command may be registered in that are the server's own console: the console's
+/// command manager (`Console.cpp`) and the variables' parent context (`Console.Variables.cpp`).
+/// A command registered in another, such as the profiler's own (`profiler record`), is no
+/// command of the server's console.
+const SERVER_CONSOLE: &[&str] = &["managers->commandManager.get()", "m_parentContext"];
+
 /// A `ConsoleArgumentType<T>` specialization: how FXServer prints and reads a type.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct ConsoleType {
@@ -47,6 +62,12 @@ pub struct Findings {
     pub reads: Vec<Read>,
     /// By the type's last path segment: `fx::OneSyncState` is `OneSyncState`.
     pub types: HashMap<String, ConsoleType>,
+    pub commands: Vec<Command>,
+    /// Commands registered in a console of their own, as `line: name in context`.
+    pub apart: Vec<String>,
+    /// Commands inside an `#if` the generator cannot evaluate, as `line: name`: a command that
+    /// may not be built is never offered.
+    pub unsure: Vec<String>,
     /// Declarations whose name is not a literal, as `line: text`.
     pub skipped: Vec<String>,
     /// Lines of declarations inside an `#if` the generator cannot evaluate, kept.
@@ -72,6 +93,7 @@ pub fn read(path: &str, text: &str) -> (Findings, Vec<RateLimiter>) {
     file.types(&mut findings);
     file.declarations(&mut findings);
     file.reads(&mut findings);
+    file.commands(&mut findings);
     if path.ends_with("citizen-server-main/src/ServerInstance.cpp") {
         file.set_list(&mut findings);
     }
@@ -304,6 +326,85 @@ impl<'a> File<'a> {
         let rest = &self.text[close + 1..end];
         let comment = rest.split_once("//")?.1.trim_start_matches('/').trim();
         (!comment.is_empty()).then(|| comment.to_owned())
+    }
+
+    fn commands(&self, findings: &mut Findings) {
+        let code = self.code.as_str();
+        for (at, _) in code.match_indices("ConsoleCommand") {
+            let end = at + "ConsoleCommand".len();
+            if ident_before(code, at) || code.as_bytes().get(end).is_some_and(|byte| is_ident(*byte)) {
+                continue;
+            }
+            let before = code[..at].trim_end();
+            if before.ends_with("make_shared<") || before.ends_with("make_unique<") {
+                let close = skip_blanks(code, end);
+                if !code[close..].starts_with('>') {
+                    continue;
+                }
+                let open = skip_blanks(code, close + 1);
+                if code[open..].starts_with('(') {
+                    self.command(findings, at, open);
+                }
+            } else {
+                let start = skip_blanks(code, end);
+                let name_end = start + code[start..].bytes().take_while(|b| is_ident(*b)).count();
+                if name_end == start || code.as_bytes()[start].is_ascii_digit() {
+                    continue;
+                }
+                let open = skip_blanks(code, name_end);
+                if code[open..].starts_with(['(', '{']) {
+                    self.command(findings, at, open);
+                }
+            }
+        }
+        for (at, _) in code.match_indices("AddCommand") {
+            if ident_before(code, at) {
+                continue;
+            }
+            let open = skip_blanks(code, at + "AddCommand".len());
+            if code[open..].starts_with('(') {
+                self.command(findings, at, open);
+            }
+        }
+        findings.commands.sort_by_key(|command| command.line);
+    }
+
+    /// The command whose registration starts at `at` and whose arguments open at `open`: its
+    /// name first, or after the context it is registered in.
+    fn command(&self, findings: &mut Findings, at: usize, open: usize) {
+        let code = self.code.as_str();
+        let line = self.line_of(at);
+        let Some((inside, _)) = enclosed(code, open) else {
+            return;
+        };
+        let args = split_args(inside);
+        let literal = |index: usize| args.get(index).and_then(|arg| string_literal(arg));
+        let name = match (literal(0), literal(1)) {
+            (Some(name), _) => name,
+            (None, Some(name)) => {
+                let context = collapse(args[0]);
+                if !SERVER_CONSOLE.contains(&context.as_str()) {
+                    findings.apart.push(format!("{line}: {name} in {context}"));
+                    return;
+                }
+                name
+            }
+            _ => {
+                let first = args.first().map(|arg| collapse(arg)).unwrap_or_default();
+                findings
+                    .skipped
+                    .push(format!("{line}: {}({first}, …)", collapse(&code[at..open])));
+                return;
+            }
+        };
+        let Some((platform, unknown)) = self.kept(line) else {
+            return;
+        };
+        if unknown {
+            findings.unsure.push(format!("{line}: {name}"));
+            return;
+        }
+        findings.commands.push(Command { name, line, platform });
     }
 
     fn reads(&self, findings: &mut Findings) {
@@ -1005,6 +1106,63 @@ mod tests {
 
     fn declarations(code: &str) -> Vec<Declaration> {
         read("code/components/x/src/X.cpp", code).0.declarations
+    }
+
+    #[test]
+    fn each_form_of_command_is_read_and_one_of_another_console_is_kept_apart() {
+        let code = r#"
+	managers->helpCommand = std::make_shared<ConsoleCommand>(managers->commandManager.get(), "cmdlist", [=]()
+	{
+	});
+	m_setCommand = std::make_unique<ConsoleCommand>(m_parentContext, "set", [=](const std::string& variable, const std::string& value) {
+	});
+	static ConsoleCommand addAclCmd("add_ace", [](const std::string& principal, const std::string& object, const std::string& allow)
+	{
+	});
+	static auto ensureCommandRef = instance->AddCommand("ensure", [=](const std::string& resourceName)
+	{
+	});
+	m_execCommand = AddCommand("exec", [=](const std::string& path) {
+	});
+#ifdef _WIN32
+	m_enableCmd = m_instance->AddCommand("svgui", [this]() {});
+#endif
+#if defined(_DEBUG) && defined(_WIN32)
+	static auto openCommandRef = instance->AddCommand("open", [=](const std::string& resourceName) {});
+#endif
+	static ConsoleCommand recordCmd(profilerCtx.GetRef(), "record", ExecuteOnThread<std::string>([](std::string arg) {}));
+	std::unique_ptr<ConsoleCommand> addChannelActionCommand;
+	ConsoleCommandManager* manager;
+	ConsoleCommand(const std::string& name, TFunction function)
+	inline std::shared_ptr<ConsoleCommand> AddCommand(const std::string& name, const TFunc& func)
+"#;
+
+        let findings = read("code/components/x/src/X.cpp", code).0;
+
+        let commands: Vec<(&str, u32, Option<ConvarPlatform>)> = findings
+            .commands
+            .iter()
+            .map(|command| (command.name.as_str(), command.line, command.platform))
+            .collect();
+        assert_eq!(
+            commands,
+            [
+                ("cmdlist", 2, None),
+                ("set", 5, None),
+                ("add_ace", 7, None),
+                ("ensure", 10, None),
+                ("exec", 13, None),
+                ("svgui", 16, Some(ConvarPlatform::Windows)),
+            ]
+        );
+        assert_eq!(findings.apart, ["21: record in profilerCtx.GetRef()"]);
+        assert_eq!(findings.unsure, ["19: open"], "perhaps in debug builds only");
+        assert_eq!(
+            findings.skipped.len(),
+            1,
+            "the helper names nothing: {:?}",
+            findings.skipped
+        );
     }
 
     #[test]

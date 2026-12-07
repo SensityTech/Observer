@@ -60,7 +60,7 @@ pub struct ServerEntry {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
-pub struct NewServer {
+pub struct ServerAdd {
     pub id: String,
     pub name: String,
 }

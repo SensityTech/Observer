@@ -44,7 +44,7 @@ use observer_domain::clothing::{
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
 use tokio::sync::{Mutex, Notify, watch};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::audit::Record;
 use crate::{Caller, Clock, Error, OwnPaths, Servers};
@@ -62,6 +62,9 @@ pub struct ClothingSetup {
     pub data_dir: PathBuf,
     pub servers: Servers,
     pub own_paths: OwnPaths,
+    /// FXServer runs as an account of its own, which may change the server folder while Observer
+    /// runs as the system: no resource is prepared, put in place or put back there.
+    pub fxserver_apart: bool,
 }
 
 /// Where a project's build stands, as the builder left it.
@@ -100,6 +103,7 @@ struct Inner {
     store: Arc<Store>,
     servers: Servers,
     own_paths: OwnPaths,
+    fxserver_apart: bool,
     writer: Mutex<()>,
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
@@ -167,6 +171,7 @@ impl Clothing {
                 store: Arc::new(store),
                 servers: setup.servers,
                 own_paths: setup.own_paths,
+                fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
@@ -485,6 +490,9 @@ impl Clothing {
                     .map_err(store_error)?;
                 // What the server holds now is what the first deployment compares with.
                 files::remember_deployed(store, &reopened.project.id, &folder, &assets.files)?;
+                let (mut record, project) = store.head(&reopened.project.id).map_err(store_error)?;
+                record.placed = Some(files::joined(&project.category, &project.resource));
+                store.save_record(&record).map_err(store_error)?;
                 Ok(reopened)
             })
             .await?;
@@ -816,6 +824,9 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        if self.inner.fxserver_apart {
+            return Err(ErrorCode::ClothingDeployUnavailable.into());
+        }
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
@@ -857,6 +868,12 @@ impl Clothing {
     /// Builds the head of every project whose head is not built, one at a time, until Observer
     /// stops.
     pub async fn run_builds(&self) {
+        let _ = self
+            .blocking(|store| {
+                warm(store);
+                Ok(())
+            })
+            .await;
         self.inner.wake.notify_one();
         let mut swept: Option<std::time::Instant> = None;
         loop {
@@ -1005,10 +1022,33 @@ impl Clothing {
         caller: &Caller,
         settings: observer_domain::clothing::ClothingSettings,
     ) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        let drop_refused =
+            || Error::from(ApiError::new(ErrorCode::InvalidClothingSettings).with("field", "dropFolder"));
+        if settings.drop_folder.as_ref().is_some_and(|drop| !drop.is_valid()) {
+            return Err(drop_refused());
+        }
         if !settings.is_valid() {
             return Err(ErrorCode::InvalidClothingSettings.into());
         }
         if let Some(drop) = &settings.drop_folder {
+            // Every file of the folder moves once taken: a new watch starts on a folder of its own.
+            let moved = self
+                .inner
+                .store
+                .settings()
+                .drop_folder
+                .is_none_or(|before| before.path != drop.path);
+            if moved && let Ok(server) = self.server_folder().await {
+                let folder = server.join(&drop.path);
+                let holds = self
+                    .blocking(move |_| {
+                        Ok(std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()))
+                    })
+                    .await?;
+                if holds {
+                    return Err(drop_refused());
+                }
+            }
             let (_, project) = self
                 .head(&drop.project_id)
                 .await
@@ -1146,7 +1186,11 @@ impl Clothing {
                 total,
             },
         );
-        let server = self.server_folder().await.ok();
+        let server = self
+            .server_folder()
+            .await
+            .ok()
+            .filter(|_| !self.inner.fxserver_apart);
         let version = record.head;
         let deployed = record.deployed;
         let project_id = id.to_owned();
@@ -1311,7 +1355,7 @@ fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
     fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if observer_clothing::work::is_folder(&entry) {
                 walk(&path, found);
             } else {
                 found.push(path);
@@ -1338,6 +1382,37 @@ impl Assets for StoreAssets<'_> {
             .insert(path.to_string_lossy().into_owned(), digest.clone());
         Ok(digest)
     }
+}
+
+/// Every project's items and facts in memory, and in the snapshots the next start reads, so that
+/// the first view after a start does not read them one file at a time.
+fn warm(store: &Store) {
+    let started = std::time::Instant::now();
+    let items = store.warm_items().unwrap_or_else(|error| {
+        warn!(%error, "the clothing items could not be read ahead");
+        0
+    });
+    let projects: Vec<Project> = store
+        .project_ids()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|id| store.head(id).ok().map(|(_, project)| project))
+        .collect();
+    let mut read = 0;
+    for project in &projects {
+        read += store.warm_facts(assets_of(project));
+    }
+    if read > 0
+        && let Err(error) = store.save_facts_snapshot(projects.iter().flat_map(assets_of))
+    {
+        warn!(%error, "the clothing facts snapshot could not be written");
+    }
+    info!(
+        items,
+        facts = read,
+        seconds = started.elapsed().as_secs_f32(),
+        "clothing items and facts in memory"
+    );
 }
 
 fn assets_of(project: &Project) -> BTreeSet<&str> {
@@ -1611,7 +1686,9 @@ fn summary(
         .iter()
         .filter(|item| !item.is_dummy() && item.set_aside.is_none())
         .collect();
-    let bytes = assets_of(project)
+    let assets = assets_of(project);
+    store.warm_facts(assets.iter().copied());
+    let bytes = assets
         .iter()
         .filter_map(|digest| store.facts(digest))
         .map(|facts| facts.size())
@@ -1718,7 +1795,9 @@ fn view(
         .iter()
         .map(|item| positions.get(item.id.as_str()).copied())
         .collect();
-    let facts: BTreeMap<String, AssetFacts> = assets_of(&project)
+    let assets = assets_of(&project);
+    store.warm_facts(assets.iter().copied());
+    let facts: BTreeMap<String, AssetFacts> = assets
         .into_iter()
         .filter_map(|digest| {
             observer_clothing::facts::current(store, digest).map(|facts| (digest.to_owned(), facts))

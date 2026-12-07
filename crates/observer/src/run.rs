@@ -5,8 +5,8 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Context;
 use axum::Router;
 use observer_app::{
-    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths, PasswordCost, Schedule, Servers,
-    Supervision, Takeover, Updates, UpdatesSetup,
+    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths,
+    PasswordCost, Schedule, Servers, Supervision, Takeover, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -42,6 +42,20 @@ pub struct RunArgs {
     #[cfg(windows)]
     #[arg(long)]
     no_window: bool,
+    /// Set when the Windows service manager runs Observer, which then shows no window.
+    #[cfg(windows)]
+    #[arg(skip)]
+    service: Option<crate::windows_service::Managed>,
+}
+
+#[cfg(windows)]
+impl RunArgs {
+    pub fn service(managed: crate::windows_service::Managed) -> Self {
+        Self {
+            no_window: true,
+            service: Some(managed),
+        }
+    }
 }
 
 /// How `observer run` ended.
@@ -51,10 +65,38 @@ pub enum Exit {
     Relaunch(Relaunch),
 }
 
-pub async fn run(config: Config, args: RunArgs) -> anyhow::Result<Exit> {
+pub async fn run(
+    config: Config,
+    #[cfg_attr(
+        not(windows),
+        expect(unused_mut, reason = "only a Windows service takes its stops")
+    )]
+    mut args: RunArgs,
+) -> anyhow::Result<Exit> {
+    #[cfg(windows)]
+    if args.service.is_none() && !args.no_window && crate::windows_service::runs(&config) {
+        println!(
+            "Observer runs as the Windows service; its panel is at {}",
+            setup::panel_url(config.http.listen)
+        );
+        let listen = config.http.listen;
+        tokio::task::spawn_blocking(move || crate::desktop::companion::run(listen))
+            .await
+            .context("the tray icon's thread failed")?
+            .context("cannot show the tray icon")?;
+        return Ok(Exit::Stopped);
+    }
     let paths = config.paths();
     let _lock = lock::acquire(&paths.root)?;
     let log_guard = logging::init(&config.log.level, &paths.logs)?;
+    #[cfg(windows)]
+    let stops = args.service.as_mut().and_then(|service| service.stops.take());
+    #[cfg(windows)]
+    let mut signals = match stops {
+        Some(stops) => Signals::service(stops),
+        None => Signals::listen().context("cannot listen for stop requests")?,
+    };
+    #[cfg(not(windows))]
     let mut signals = Signals::listen().context("cannot listen for stop requests")?;
 
     info!(version = BUILD.version, commit = BUILD.commit, data_dir = %paths.root.display(), "starting Observer");
@@ -131,6 +173,20 @@ async fn run_until_stopped(
     let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
     // Observer's own folders and files, which neither SFTP nor the tools reach.
     let own_paths = OwnPaths::new(&paths.root, &config.path);
+    // Before the servers' supervisions, which start FXServer as this account from its first spawn.
+    #[cfg(windows)]
+    let run_as = match args
+        .service
+        .as_ref()
+        .and_then(|service| service.fxserver_account.as_deref())
+    {
+        Some(name) => Some(std::sync::Arc::new(crate::windows_service::log_on(name)?)),
+        None => None,
+    };
+    #[cfg(windows)]
+    let fxserver_apart = run_as.is_some();
+    #[cfg(not(windows))]
+    let fxserver_apart = false;
     let shared = Shared {
         db: db.clone(),
         clock: clock.clone(),
@@ -143,6 +199,9 @@ async fn run_until_stopped(
         paths: paths.clone(),
         panel: config.http.listen,
         bridges: observer_fxserver::bridge::Bridges::default(),
+        #[cfg(windows)]
+        run_as,
+        fxserver_apart,
     };
     // Each server's services, before FXServer boots: the default server first, which the window,
     // systemd and the updates follow.
@@ -203,6 +262,21 @@ async fn run_until_stopped(
     let stop = CancellationToken::new();
     let discord =
         observer_app::discord::Discord::new(db.clone(), clock.clone(), accounts.clone(), &config.http.hosts)?;
+    // Kept until Observer stops, which stops it.
+    #[cfg(feature = "test-catalog")]
+    let (discord, _fake_discord) = match test_discord().await {
+        Some(fake) => (
+            observer_app::discord::Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &config.http.hosts,
+                fake.port,
+            ),
+            Some(fake),
+        ),
+        None => (discord, None),
+    };
     let services = observer_web::Services {
         accounts: accounts.clone(),
         audit: audit.clone(),
@@ -240,7 +314,7 @@ async fn run_until_stopped(
     // Reads the Discord accounts' roles again every two minutes; nothing while Discord is not set up.
     let discord_roles = tokio::spawn(discord.run(stop.clone()));
     let first = runs.first();
-    let host = Host::start(HostSetup {
+    let mut host = Host::start(HostSetup {
         args,
         supervision: &first.supervision,
         schedule: first.schedule.clone(),
@@ -348,10 +422,13 @@ fn current_version() -> anyhow::Result<semver::Version> {
 }
 
 /// What the host shows of Observer besides its console: the status window and the tray icon on
-/// Windows, the state of the service to systemd on Linux.
+/// Windows, or the state of the service to the service control manager; the state of the service
+/// to systemd on Linux.
 struct Host {
     #[cfg(windows)]
     desktop: Option<crate::desktop::Desktop>,
+    #[cfg(windows)]
+    service: Option<crate::windows_service::ServiceHost>,
     #[cfg(target_os = "linux")]
     readiness: crate::systemd::Readiness,
 }
@@ -380,6 +457,15 @@ impl Host {
     fn start(setup: HostSetup<'_>) -> Self {
         #[cfg(windows)]
         {
+            if let Some(managed) = setup.args.service {
+                return Self {
+                    desktop: None,
+                    service: Some(crate::windows_service::ServiceHost::start(
+                        managed.report,
+                        setup.supervision.status(),
+                    )),
+                };
+            }
             let desktop = (!setup.args.no_window).then(|| {
                 crate::desktop::Desktop::start(crate::desktop::DesktopSetup {
                     runtime: tokio::runtime::Handle::current(),
@@ -393,7 +479,10 @@ impl Host {
                     build: BUILD,
                 })
             });
-            Self { desktop }
+            Self {
+                desktop,
+                service: None,
+            }
         }
         #[cfg(not(windows))]
         {
@@ -404,10 +493,14 @@ impl Host {
         }
     }
 
-    fn stopping(&self) {
+    fn stopping(&mut self) {
         #[cfg(windows)]
         if let Some(desktop) = &self.desktop {
             desktop.stopping();
+        }
+        #[cfg(windows)]
+        if let Some(service) = &mut self.service {
+            service.stopping();
         }
         #[cfg(target_os = "linux")]
         self.readiness.stopping();
@@ -417,6 +510,10 @@ impl Host {
         #[cfg(windows)]
         if let Some(desktop) = self.desktop {
             desktop.close().await;
+        }
+        #[cfg(windows)]
+        if let Some(service) = self.service {
+            service.close().await;
         }
         #[cfg(target_os = "linux")]
         self.readiness.close().await;
@@ -520,6 +617,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
             url,
             kind,
             size: None,
+            sha256: None,
         },
         published_at: None,
         end_of_support: Some(PolicyDate::Never),
@@ -532,9 +630,33 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
         platform: Platform::host(),
         builds: vec![build],
         warnings: Vec::new(),
+        answered: Vec::new(),
     };
     warn!(port, "builds come from the test catalog, not Cfx.re");
     Ok((Catalog::fixed(Ok(listing)), Http::local(port)))
+}
+
+/// The browser tests' Discord when `OBSERVER_TEST_DISCORD` is set: the fake one, on a port of this
+/// host, whose server holds the roles Staff and Moderator, and whose consent page lets its member
+/// `e2e-mod`, a Moderator, in at once. Discord itself is never reached.
+#[cfg(feature = "test-catalog")]
+async fn test_discord() -> Option<observer_app::discord::fake::FakeDiscord> {
+    use observer_app::discord::fake::{FakeDiscord, FakeUser};
+
+    const STAFF: &str = "1400000000000000004";
+    const MODERATOR: &str = "1400000000000000005";
+
+    std::env::var_os("OBSERVER_TEST_DISCORD")?;
+    let fake = FakeDiscord::start().await;
+    fake.set_roles(&[(STAFF, "Staff"), (MODERATOR, "Moderator")]);
+    let member = FakeUser::new("1300000000000000003", "e2e-mod");
+    fake.set_member(&member, Some(&[MODERATOR]));
+    fake.consent_as(&member);
+    warn!(
+        port = fake.port,
+        "Discord is a fake one on this host, not discord.com"
+    );
+    Some(fake)
 }
 
 /// Says which optional features this Observer starts without.

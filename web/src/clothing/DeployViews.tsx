@@ -57,7 +57,7 @@ export function ChangesView({
     manage: boolean;
     deploy: boolean;
 }) {
-    const { t, format } = useI18n();
+    const { t, format, locale } = useI18n();
     const words = t.clothing.changes;
     const id = view.project.id;
     const settle = useSettle(id);
@@ -79,7 +79,7 @@ export function ChangesView({
         latest !== undefined &&
         (latest.outcome === 'placed' || latest.outcome === 'started' || latest.outcome === 'notStarted');
     const positions = positionsOf(view);
-    const look = lookOf(view, t);
+    const look = lookOf(view, t, locale);
     const changed = view.project.items.filter((item) => view.changed.includes(item.id));
     const { state } = view;
 
@@ -327,7 +327,7 @@ export function HistoryView({ view, manage }: { view: ClothingProjectView; manag
                                         {version.head && <Chip tone="accent">{words.head}</Chip>}
                                         {version.deployed && <Chip tone="success">{words.inPlace}</Chip>}
                                     </span>
-                                    <span className="truncate text-meta text-ink-3">
+                                    <span className="text-meta text-pretty text-ink-3">
                                         {words.by(
                                             version.by,
                                             t.clothing.causes(version.cause),
@@ -386,7 +386,7 @@ export function HistoryView({ view, manage }: { view: ClothingProjectView; manag
                                 </span>
                                 <span className="flex min-w-0 flex-1 flex-col">
                                     <span className="truncate text-ui font-medium">{entry.item.label}</span>
-                                    <span className="truncate text-meta text-ink-3">
+                                    <span className="text-meta text-pretty text-ink-3">
                                         {words.deleted(
                                             t.clothing.slots[entry.item.slot],
                                             format.timestamp(entry.at, { seconds: false }),

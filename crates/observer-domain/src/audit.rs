@@ -18,6 +18,8 @@ pub enum AuditAction {
     Logout,
     SessionRevoked,
     PasswordChanged,
+    /// A user picked the language they read the panel in, which `details` names.
+    LanguageChanged,
     UserCreated,
     UserDeleted,
     UserPermissionsChanged,
@@ -54,6 +56,9 @@ pub enum AuditAction {
     /// The owner put an earlier version of the cfg back. `details` holds the `version` and the
     /// lines `added` and `removed`.
     ServerCfgRestored,
+    /// The owner had Observer write a new server in an empty folder. The target is the folder;
+    /// `details` holds the `edition`, the `port` and `maxClients`, never the licence key.
+    ServerCreated,
     /// Written before the command reaches FXServer, with the `command` as the console shows it,
     /// secrets masked. `observer_cmd` is denied, with its `refusal`.
     ConsoleCommandSent,
@@ -241,6 +246,13 @@ pub enum AuditAction {
     /// A destination's retention let copies go after a run. The target is the destination;
     /// `details` hold the `run` and the copies `deleted`.
     BackupsExpired,
+    /// Someone began to write a backup back into the database. The target is the run restored;
+    /// `details` hold the `copy`, its `destination` and the `database`.
+    BackupRestoreStarted,
+    /// A restore ended. The target is the run restored; `details` hold the `outcome`, the
+    /// `database`, the `safetyRun` made before, whether the database was `leftPartial`, and the
+    /// `error` it failed with.
+    BackupRestoreFinished,
     /// Someone said a crash wave the statistics linked to a change is not related to it. The
     /// target is the link's key.
     StatisticsLinkDismissed,
@@ -377,6 +389,13 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A member of the staff began watching a player's view. The target is the player's name,
+    /// when the server gave one; `details` hold their `serverId` and their `license`.
+    PlayerViewStarted,
+    /// A member of the staff stopped watching a player's view. The target is the player's name;
+    /// `details` hold their `serverId`, their `license`, the `seconds` watched and the `reason`
+    /// the view ended for them, `closed` when they closed it.
+    PlayerViewEnded,
     /// The owner added a game server; `target` is its id, `details` hold its name.
     ServerAdded,
     /// The owner renamed a server; `details` hold the name before and after.
@@ -388,7 +407,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 171] = [
+    pub const ALL: [Self; 177] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -396,6 +415,7 @@ impl AuditAction {
         Self::Logout,
         Self::SessionRevoked,
         Self::PasswordChanged,
+        Self::LanguageChanged,
         Self::UserCreated,
         Self::UserDeleted,
         Self::UserPermissionsChanged,
@@ -413,6 +433,7 @@ impl AuditAction {
         Self::ServerStopHoldSkipped,
         Self::ServerCfgChanged,
         Self::ServerCfgRestored,
+        Self::ServerCreated,
         Self::ConsoleCommandSent,
         Self::ConsoleLogDownloaded,
         Self::ServerCrashLoop,
@@ -556,6 +577,10 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::PlayerViewStarted,
+        Self::PlayerViewEnded,
+        Self::BackupRestoreStarted,
+        Self::BackupRestoreFinished,
         Self::ServerAdded,
         Self::ServerRenamed,
         Self::ServerRemoved,
@@ -572,6 +597,7 @@ impl AuditAction {
             Self::Logout => "logout",
             Self::SessionRevoked => "session_revoked",
             Self::PasswordChanged => "password_changed",
+            Self::LanguageChanged => "language_changed",
             Self::UserCreated => "user_created",
             Self::UserDeleted => "user_deleted",
             Self::UserPermissionsChanged => "user_permissions_changed",
@@ -589,6 +615,7 @@ impl AuditAction {
             Self::ServerStopHoldSkipped => "server_stop_hold_skipped",
             Self::ServerCfgChanged => "server_cfg_changed",
             Self::ServerCfgRestored => "server_cfg_restored",
+            Self::ServerCreated => "server_created",
             Self::ConsoleCommandSent => "console_command_sent",
             Self::ConsoleLogDownloaded => "console_log_downloaded",
             Self::ServerCrashLoop => "server_crash_loop",
@@ -732,6 +759,10 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::PlayerViewStarted => "player_view_started",
+            Self::PlayerViewEnded => "player_view_ended",
+            Self::BackupRestoreStarted => "backup_restore_started",
+            Self::BackupRestoreFinished => "backup_restore_finished",
             Self::ServerAdded => "server_added",
             Self::ServerRenamed => "server_renamed",
             Self::ServerRemoved => "server_removed",

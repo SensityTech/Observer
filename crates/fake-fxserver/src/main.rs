@@ -32,6 +32,9 @@
 //!   twenty characters, and counts the warnings on the line that says the resource started;
 //! - `fake_heartbeat_ms` (3000): the bridge heartbeat period;
 //! - `fake_heap_ms` (10000): how often the bridge reports the JS heap;
+//! - `fake_log_rate <n>` (0): resources write `n` lines a second to the log channels, about the
+//!   connected players in turn, which the bridge reports every 250 ms in pages of 100 lines, as it
+//!   reports what resources write; for measuring Observer under a busy server's logs;
 //! - a build whose scheduler loads Observer's hook, which is its first line naming the bridge and
 //!   `hook.lua` in the bridge's folder: every started resource but the bridge prints the hook's
 //!   first report, as each server Lua runtime would, save those of `fake_debug_silent <names>`,
@@ -112,6 +115,11 @@
 //!   starts its crash dump server; `fake_connect <address>` and `fake_udp <address>`, which open and
 //!   hold a TCP connection or a connected UDP socket, and `fake_disconnect`, which closes them.
 //!
+//! - a started folder of `system_resources` holding the player views' resource answers Observer's
+//!   asks on `/<resource>/pull`, behind the key Observer sets in `observer_view_key`, and plays
+//!   each watched player as a test card in a loop; `fake_view silent|unsupported|stalls` (see
+//!   `views.rs`) makes the watched games never upload, report they cannot encode, or stop.
+//!
 //! The main loop runs in a thread named `UV loop: svMain`, as FXServer's does.
 //!
 //! The bridge's `observer_cmd <hex>` prints the event it decodes, which the real bridge does not, so
@@ -129,6 +137,7 @@ mod profiler;
 mod resources;
 #[allow(unsafe_code)]
 mod traces;
+mod views;
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, BufRead};
@@ -174,6 +183,8 @@ pub struct Server {
     input_stalled_until: AtomicU64,
     /// The trace the last `profiler view` made, which `/profileData.json` serves.
     profile: Mutex<Option<String>>,
+    /// The player views' resource, once started, and the views Observer asks it for.
+    views: views::Views,
 }
 
 impl Server {
@@ -209,6 +220,19 @@ impl Server {
 
     pub fn players(&self) -> std::sync::MutexGuard<'_, Players> {
         self.players.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a player who joined holds `id`, with `license` among their identifiers when one is
+    /// named, as the view resource's script checks.
+    pub fn holds(&self, id: u32, license: Option<&str>) -> bool {
+        self.players().get(id).is_some_and(|player| {
+            license.is_none_or(|license| {
+                player
+                    .identifiers
+                    .iter()
+                    .any(|identifier| identifier.eq_ignore_ascii_case(license))
+            })
+        })
     }
 
     pub fn main_ticks(&self) -> u64 {
@@ -334,6 +358,8 @@ struct Fake {
     stopping: Option<Vec<(Instant, String)>>,
     quit_at: Option<Instant>,
     profiler: profiler::Profiler,
+    /// `fake_log_rate`: when the next page of lines is due, and how many were written.
+    flood: (Option<Instant>, u64),
     /// What `fake_spawn` started, reaped as they end.
     children: Vec<Child>,
     connections: Vec<TcpStream>,
@@ -467,6 +493,7 @@ fn main() {
                 started: Instant::now(),
                 input_stalled_until: AtomicU64::new(0),
                 profile: Mutex::new(None),
+                views: views::Views::default(),
             }),
             traces,
             waiting: Vec::new(),
@@ -488,6 +515,7 @@ fn main() {
             stopping: None,
             quit_at: None,
             profiler: profiler::Profiler::default(),
+            flood: (None, 0),
             children: Vec::new(),
             connections: Vec::new(),
             datagrams: Vec::new(),
@@ -608,6 +636,7 @@ impl Fake {
                 self.report_holds(&[]);
             }
             self.count(now);
+            self.flood_logs(now);
             self.profiler.tick();
             self.server.tick();
             thread::sleep(TICK);
@@ -802,6 +831,7 @@ impl Fake {
         }
         console::line(RESOURCES, &format!("Stopping resource {resource}"));
         self.resource_event(resource, "stop");
+        self.server.views.stopped(resource);
         self.stopped(resource);
     }
 
@@ -878,6 +908,9 @@ impl Fake {
         }
         if listed("fake_holders") {
             self.hold(resource);
+        }
+        if self.view_script(resource) {
+            self.server.views.started(resource);
         }
         let script = self.bridge_script(resource);
         if let Some(contract) = script.as_deref().and_then(contract_version) {
@@ -1298,6 +1331,46 @@ impl Fake {
         }));
     }
 
+    /// `fake_log_rate`: the lines due since the last report, in the bridge's pages.
+    fn flood_logs(&mut self, now: Instant) {
+        const EVERY: Duration = Duration::from_millis(250);
+        const PAGE: usize = 100;
+        const CHANNELS: [&str; 5] = ["heist", "bank", "garage", "admin", "chat"];
+        let rate = self.server.number("fake_log_rate").unwrap_or(0);
+        if rate == 0 || self.flood.0.is_some_and(|due| now < due) {
+            return;
+        }
+        self.flood.0 = Some(now + EVERY);
+        let due = rate / 4;
+        let players = self.server.players();
+        let ids = players.ids();
+        let mut lines = Vec::new();
+        for _ in 0..due {
+            self.flood.1 += 1;
+            let line = self.flood.1;
+            let player = usize::try_from(line)
+                .ok()
+                .and_then(|line| ids.get(line % ids.len().max(1)))
+                .and_then(|&id| {
+                    let player = players.get(id)?;
+                    let license = player
+                        .identifiers
+                        .iter()
+                        .find(|identifier| identifier.starts_with("license:"));
+                    Some(json!({ "id": id, "license": license, "name": player.name }))
+                });
+            let channel = CHANNELS[usize::try_from(line % 5).unwrap_or(0)];
+            lines.push(json!({
+                "channel": channel, "text": format!("Line {line} of a busy server"), "resource": "fake",
+                "fields": [["amount", line.to_string()]], "player": player,
+            }));
+        }
+        drop(players);
+        for page in lines.chunks(PAGE) {
+            self.bridge_report(&json!({ "type": "observer", "kind": "logs", "lines": page }));
+        }
+    }
+
     /// Player `id` standing at `[x, y, z]`.
     fn place(&mut self, id: &str, coordinates: &[String]) {
         let coordinates: Vec<f64> = coordinates
@@ -1431,6 +1504,13 @@ impl Fake {
             return Some(program.parent()?.join("system_resources"));
         }
         Some(self.citizen()?.join("system_resources"))
+    }
+
+    fn view_script(&self, resource: &str) -> bool {
+        self.system_resources()
+            .map(|folder| folder.join(resource).join("server.js"))
+            .and_then(|script| std::fs::read_to_string(script).ok())
+            .is_some_and(|script| script.contains(views::KEY_CONVAR))
     }
 
     fn bridge_script(&self, resource: &str) -> Option<String> {

@@ -6,7 +6,7 @@ use crate::command;
 
 /// Convars whose value is a secret: the user's, the ones FXServer derives from the licence key,
 /// and the credentials Observer gives FXServer on each launch.
-const SECRET_CONVARS: [&str; 10] = [
+const SECRET_CONVARS: [&str; 11] = [
     "sv_licenseKey",
     "sv_tebexSecret",
     "steam_webApiKey",
@@ -17,6 +17,7 @@ const SECRET_CONVARS: [&str; 10] = [
     "adhesive_cdnKey",
     "sv_prometheusBasicAuthPassword",
     "sv_playersToken",
+    "observer_view_key",
 ];
 const SET_COMMANDS: [&str; 4] = ["set", "sets", "setr", "seta"];
 const WEBHOOKS: [&str; 2] = ["discord.com/api/webhooks/", "discordapp.com/api/webhooks/"];

@@ -2,7 +2,7 @@ use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{ExtraArgument, LaunchSettings, Platform, StoredLaunch};
 use observer_domain::servers::{
-    MAX_ID_CHARS, MAX_NAME_CHARS, NewServer, ServerEntry, ServerList, ServerOrder, ServerRename, valid_id,
+    MAX_ID_CHARS, MAX_NAME_CHARS, ServerAdd, ServerEntry, ServerList, ServerOrder, ServerRename, valid_id,
     valid_name,
 };
 use std::sync::Arc;
@@ -63,7 +63,7 @@ impl Servers {
 
     /// Adds a server after the others, audited. Its services start once the registry changed;
     /// its launch settings come from the setup, as the first server's did.
-    pub async fn add(&self, caller: &Caller, new: NewServer) -> Result<ServerEntry, Error> {
+    pub async fn add(&self, caller: &Caller, new: ServerAdd) -> Result<ServerEntry, Error> {
         if !valid_id(&new.id) {
             return Err(ApiError::new(ErrorCode::InvalidServerId)
                 .with("max", MAX_ID_CHARS)

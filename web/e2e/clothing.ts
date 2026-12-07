@@ -1,6 +1,7 @@
 // The Cloth Resource Manager from end to end, on the page the flows signed in: a resource made
 // from real garments of a Vestium build, built, put in place at the next start of the fake
-// FXServer, put back, a version restored and a garment brought back from the trash. Skipped
+// FXServer, put back, a version restored, a garment brought back from the trash and a level of detail
+// made again. Skipped
 // unless E2E_CLOTHING_RESOURCE names the folder of a resource Vestium built, whose `stream/` the
 // garments are taken from: they are not the project's to ship.
 import { appendFileSync, readdirSync, readFileSync } from 'node:fs';
@@ -11,52 +12,17 @@ import { expect, test, type Page } from '@playwright/test';
 import type { ClothingProjectView } from '../src/api/generated/clothing/ClothingProjectView';
 import type { Deployment } from '../src/api/generated/clothing/Deployment';
 import type { ImportAnalysis } from '../src/api/generated/clothing/ImportAnalysis';
+import type { LevelsPreview } from '../src/api/generated/clothing/LevelsPreview';
+import type { ModelsCleaned } from '../src/api/generated/clothing/ModelsCleaned';
 import type { TrashEntry } from '../src/api/generated/clothing/TrashEntry';
 import type { UploadView } from '../src/api/generated/clothing/UploadView';
 import type { VersionInfo } from '../src/api/generated/clothing/VersionInfo';
+import type { VersionView } from '../src/api/generated/clothing/VersionView';
 import { en } from '../src/i18n/en';
+import { api, inTurn, ok, restart } from './panel';
 
 const RESOURCE = 'e2e_clothes';
 const patience = 120_000;
-
-type Answer = { status: number; body: unknown };
-
-/** A request to the API as the panel sends it, under the page's session. */
-const api = (page: Page, method: string, path: string, body?: unknown, bytes?: number[]): Promise<Answer> =>
-    page.evaluate(
-        async (request) => {
-            const headers: Record<string, string> = { accept: 'application/json' };
-            const key = localStorage.getItem('observer.sessionKey');
-            if (key !== null) {
-                headers['x-observer-session-key'] = key;
-            }
-            if (request.method !== 'GET') {
-                headers['content-type'] =
-                    request.bytes === undefined ? 'application/json' : 'application/octet-stream';
-            }
-            let sent: BodyInit | undefined;
-            if (request.bytes !== undefined) {
-                sent = new Uint8Array(request.bytes);
-            } else if (request.body !== undefined) {
-                sent = JSON.stringify(request.body);
-            }
-            const response = await fetch(`/api${request.path}`, {
-                method: request.method,
-                headers,
-                credentials: 'same-origin',
-                body: sent,
-            });
-            const text = await response.text();
-            return { status: response.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
-        },
-        { method, path, body, bytes },
-    );
-
-/** The answer's body, once its status says it went through. */
-const ok = <T>(answer: Answer, what: string): T => {
-    expect(answer.status, `${what}: ${JSON.stringify(answer.body)}`).toBeLessThan(300);
-    return answer.body as T;
-};
 
 /** A male top of the build and its textures, by the names Vestium gave them. */
 const garmentFiles = (resource: string) => {
@@ -105,16 +71,6 @@ const deployed = (page: Page, id: string, version: number, wanted: Deployment['o
         )
         .toBe(`${version} ${wanted}`);
 
-/** Restarts FXServer, asking again while a start or a stop before it is still under way. */
-const restart = async (page: Page) => {
-    await expect
-        .poll(async () => (await api(page, 'POST', '/servers/default/restart')).status, {
-            timeout: patience,
-            intervals: [1000],
-        })
-        .toBeLessThan(300);
-};
-
 export const clothingFlows = (page: () => Page, env: (name: string) => string) => {
     const resource = process.env.E2E_CLOTHING_RESOURCE;
     const skipped = 'E2E_CLOTHING_RESOURCE names no Vestium build';
@@ -139,8 +95,7 @@ export const clothingFlows = (page: () => Page, env: (name: string) => string) =
             'an upload',
         ).id;
         // One after the other: the files of one upload are written to one list.
-        await garmentFiles(resource ?? '').reduce(async (previous, file) => {
-            await previous;
+        await inTurn(garmentFiles(resource ?? ''), async (file) => {
             const path = encodeURIComponent(`male/${file.name}`);
             ok<UploadView>(
                 await api(
@@ -152,7 +107,7 @@ export const clothingFlows = (page: () => Page, env: (name: string) => string) =
                 ),
                 file.name,
             );
-        }, Promise.resolve());
+        });
         const analysis = ok<ImportAnalysis>(
             await api(at, 'GET', `/servers/default/clothing/${id}/imports/${upload}`),
             'the analysis',
@@ -243,5 +198,50 @@ export const clothingFlows = (page: () => Page, env: (name: string) => string) =
         expect(
             back.project.items.some((garment) => garment.id === item.id && garment.kind === 'drawable'),
         ).toBe(true);
+    });
+
+    test("a garment's medium level of detail is made again from its high level, previewed first, and goes in place at the next start", async () => {
+        test.skip(resource === undefined, skipped);
+        test.setTimeout(patience * 3);
+        const at = page();
+        const head = await project(at, id);
+        // The garment the trash gave back, wherever it now stands among the project's items.
+        const item = head.project.items.find((garment) => garment.asset !== null);
+        if (item === undefined) {
+            throw new Error(`no garment of ${id} holds a model`);
+        }
+        const change = { itemIds: [item.id], change: { kind: 'decimateLod', level: 1, ratio: 0.5 } };
+
+        const preview = ok<LevelsPreview>(
+            await api(at, 'POST', `/servers/default/clothing/${id}/models/levels`, change),
+            'the preview',
+        );
+        const medium = preview.levels.find((level) => level.level === 1 && level.skipped === null);
+        expect(medium, JSON.stringify(preview)).toBeDefined();
+        expect(medium?.triangles).toBeLessThan(medium?.highTriangles ?? 0);
+        expect((await project(at, id)).revision, 'a preview changes nothing').toBe(head.revision);
+
+        const made = ok<ModelsCleaned>(
+            await api(at, 'POST', `/servers/default/clothing/${id}/models/change`, change),
+            'the level made',
+        );
+        expect(made.levels).toBeGreaterThan(0);
+        const remade = made.view.project.items.find((garment) => garment.id === item.id);
+        expect(remade?.asset).not.toBe(item.asset);
+        const versions = ok<VersionInfo[]>(
+            await api(at, 'GET', `/servers/default/clothing/${id}/versions`),
+            'the versions',
+        );
+        expect(versions.find((version) => version.head)?.touched).toContain(item.id);
+        // The version before keeps the model as it was, to restore or roll back to.
+        const before = ok<VersionView>(
+            await api(at, 'GET', `/servers/default/clothing/${id}/versions/${String(head.revision)}`),
+            'the version before',
+        );
+        expect(before.project.items.find((garment) => garment.id === item.id)?.asset).toBe(item.asset);
+
+        await ready(at, id);
+        await restart(at);
+        await deployed(at, id, made.view.revision, 'started');
     });
 };

@@ -567,6 +567,41 @@ async fn the_convar_catalog_and_what_the_cfg_sets_are_the_owners_to_read() {
 }
 
 #[tokio::test]
+async fn the_command_lines_words_are_given_to_whoever_may_type_a_command() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let writer = server.member(&owner, "grace", "6").await;
+    let reader = server.member(&owner, "kenji", "2").await;
+
+    let words = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/words",
+            Some(&writer),
+            None,
+        )
+        .await;
+    let refused = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/words",
+            Some(&reader),
+            None,
+        )
+        .await;
+
+    assert_eq!(words.status, StatusCode::OK, "{}", words.text);
+    let words = words.json();
+    let has = |list: &str, name: &str| words[list].as_array().unwrap().iter().any(|word| word == name);
+    assert!(has("commands", "ensure") && has("commands", "refresh"));
+    assert!(has("convars", "sv_hostname"), "a convar is a command too");
+    assert!(has("setOnly", "sv_licenseKey"));
+    assert!(!has("commands", "sv_hostname"));
+    assert_eq!(words["resources"], json!([]), "no server runs");
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn the_consoles_findings_are_read_with_the_console_permission() {
     let server = Server::new().await;
     let owner = server.owner().await;
@@ -721,7 +756,11 @@ async fn servers_are_added_only_once_the_owner_turns_the_feature_on() {
         .collect();
     assert_eq!(ids, [json!("default"), json!("test")]);
     assert_eq!(servers["servers"][0]["state"], "stopped");
-    assert_eq!(servers["servers"][1]["state"], Value::Null, "its services start with Observer's run");
+    assert_eq!(
+        servers["servers"][1]["state"],
+        Value::Null,
+        "its services start with Observer's run"
+    );
 }
 
 #[tokio::test]
@@ -732,19 +771,44 @@ async fn only_the_owner_manages_servers_and_ids_and_names_stay_their_own() {
     server.turn_servers(&owner, true).await;
 
     let refused = server
-        .call(Method::POST, MANAGE, Some(&operator), Some(json!({ "id": "a", "name": "A" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&operator),
+            Some(json!({ "id": "a", "name": "A" })),
+        )
         .await;
     let bad_id = server
-        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "Los Santos", "name": "A" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "id": "Los Santos", "name": "A" })),
+        )
         .await;
     let bad_name = server
-        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "a", "name": " A" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "id": "a", "name": " A" })),
+        )
         .await;
     let name_taken = server
-        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "a", "name": "server" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "id": "a", "name": "server" })),
+        )
         .await;
     let id_taken = server
-        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "default", "name": "A" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "id": "default", "name": "A" })),
+        )
         .await;
 
     assert_eq!(refused.code(), "owner_only");
@@ -762,22 +826,50 @@ async fn a_server_is_renamed_from_its_version_reordered_and_removed_but_the_firs
     server.turn_servers(&owner, true).await;
     let path = format!("{MANAGE}/test");
     server
-        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "test", "name": "Test" })))
+        .call(
+            Method::POST,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "id": "test", "name": "Test" })),
+        )
         .await;
 
     let renamed = server
-        .call(Method::PATCH, &path, Some(&owner), Some(json!({ "name": "Staging", "version": 1 })))
+        .call(
+            Method::PATCH,
+            &path,
+            Some(&owner),
+            Some(json!({ "name": "Staging", "version": 1 })),
+        )
         .await;
     let stale = server
-        .call(Method::PATCH, &path, Some(&owner), Some(json!({ "name": "Again", "version": 1 })))
+        .call(
+            Method::PATCH,
+            &path,
+            Some(&owner),
+            Some(json!({ "name": "Again", "version": 1 })),
+        )
         .await;
     let partial = server
-        .call(Method::PUT, MANAGE, Some(&owner), Some(json!({ "ids": ["test"] })))
+        .call(
+            Method::PUT,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "ids": ["test"] })),
+        )
         .await;
     let moved = server
-        .call(Method::PUT, MANAGE, Some(&owner), Some(json!({ "ids": ["test", "default"] })))
+        .call(
+            Method::PUT,
+            MANAGE,
+            Some(&owner),
+            Some(json!({ "ids": ["test", "default"] })),
+        )
         .await;
-    let listed = server.call(Method::GET, "/api/servers", Some(&owner), None).await.json();
+    let listed = server
+        .call(Method::GET, "/api/servers", Some(&owner), None)
+        .await
+        .json();
     let first = server
         .call(Method::DELETE, &format!("{MANAGE}/default"), Some(&owner), None)
         .await;
@@ -805,6 +897,10 @@ async fn a_server_is_renamed_from_its_version_reordered_and_removed_but_the_firs
         .collect();
     assert_eq!(
         actions,
-        [json!("server_removed"), json!("server_renamed"), json!("server_added")]
+        [
+            json!("server_removed"),
+            json!("server_renamed"),
+            json!("server_added")
+        ]
     );
 }

@@ -35,6 +35,7 @@ mod setup;
 mod tools;
 mod updates;
 mod users;
+mod views;
 
 use axum::extract::State;
 use axum::handler::Handler;
@@ -64,7 +65,7 @@ pub(crate) struct Route {
 #[rustfmt::skip]
 #[expect(clippy::too_many_lines, reason = "every route of the API, read best as one table")]
 pub(crate) fn routes() -> Vec<Route> {
-    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket};
+    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket, TicketPermission};
     use Method as M;
     use Permissions as P;
 
@@ -83,7 +84,7 @@ pub(crate) fn routes() -> Vec<Route> {
     // Launch settings choose what the host runs: the owner's alone, and their password again to
     // change them. The setup's checks, its folder listing and its search for servers read the
     // host's folders, which is the owner's alone too: posted, so a path never goes in an address
-    // and a refusal is audited.
+    // and a refusal is audited. Writing a new server on the host takes the password again.
     let read_launch = Owner;
     let edit_launch = ReauthenticatedOwner;
     let control = Permission(P::SERVER_CONTROL);
@@ -95,6 +96,9 @@ pub(crate) fn routes() -> Vec<Route> {
     // Starting, stopping and restarting a resource, and having FXServer read its folders again:
     // one permission of their own, less than the console's, which runs any command.
     let resources = Permission(P::RESOURCES_CONTROL);
+    // While FXServer is stopped, the Resources page reads its folder: names and versions, as the
+    // dashboard shows them while it runs.
+    let read_disk_resources = Permission(P::DASHBOARD_VIEW);
     // The schedule's settings take the password again; skipping, restoring or delaying its next
     // restart are operations, and so is a single restart, which is the server control's.
     let plan = Permission(P::SCHEDULE_MANAGE);
@@ -151,6 +155,10 @@ pub(crate) fn routes() -> Vec<Route> {
     // The server's entities are seen under one permission and deleted under another. Who owns
     // one is told only to who also sees the live map, which the service checks. How often the
     // server lists them is a setting.
+    // What a player sees, live: who may watch also sees who else does. The view itself is a
+    // websocket, whose ticket stands in for the session key.
+    let watch = Permission(P::PLAYERS_WATCH);
+    let watch_player = TicketPermission(P::PLAYERS_WATCH);
     let entities = Permission(P::ENTITIES_VIEW);
     let delete_entities = Permission(P::ENTITIES_DELETE);
     let read_entities_settings = Permission(P::SETTINGS_VIEW);
@@ -192,6 +200,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let download_backups = Reauthenticated(P::BACKUPS_DOWNLOAD);
     let test_backups = Owner;
     let change_backups = ReauthenticatedOwner;
+    // A restore writes a backup over the whole game database: the critical permission and the
+    // password again, to begin one or to stop it half-way.
+    let restore_backups = Reauthenticated(P::BACKUPS_RESTORE);
     // A release replaces the executable the host runs: the owner's alone, with the password again
     // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
     let read_updates = Owner;
@@ -220,6 +231,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/roles/{id}/discord",         change_discord, discord::set_links),
         route(M::GET,    "/ws",                         Ticket,       live::open),
         route(M::POST,   "/account/password",           Account,      account::change_password),
+        route(M::PUT,    "/account/language",           Session,      account::set_language),
         route(M::GET,    "/account/sessions",           Session,      account::sessions),
         route(M::GET,    "/account/files",              Session,      files::my_access),
         // A key added logs in as its holder: the password again first.
@@ -266,6 +278,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/servers/{server}/setup/licence", edit_launch, servers::set_licence_key),
         route(M::POST,   "/servers/{server}/setup/discover", read_launch, servers::discover),
         route(M::GET,    "/servers/{server}/setup/prerequisites", read_launch, servers::prerequisites),
+        route(M::POST,   "/servers/{server}/setup/new/check", read_launch, servers::check_new_server),
+        route(M::POST,   "/servers/{server}/setup/new",    edit_launch, servers::create_server),
         route(M::PUT,    "/servers/{server}/setup",        edit_launch, servers::save_setup),
         route(M::GET,    "/servers/{server}/cfg",          read_launch, cfg::document),
         route(M::PUT,    "/servers/{server}/cfg",          edit_launch, cfg::save),
@@ -281,6 +295,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/{server}/stop/now",   control,      servers::stop_now),
         route(M::POST,   "/servers/{server}/restart",    control,      servers::restart),
         route(M::POST,   "/servers/{server}/console",    command,      servers::command),
+        route(M::GET,    "/servers/{server}/console/words",       command, servers::console_words),
         route(M::GET,    "/servers/{server}/console/logs",        logs, servers::log_files),
         route(M::GET,    "/servers/{server}/console/findings",    read_console, servers::console_findings),
         route(M::GET,    "/servers/{server}/console/logs/{name}", logs, servers::download_log),
@@ -288,6 +303,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/{server}/resources/stop",    resources, resources::stop),
         route(M::POST,   "/servers/{server}/resources/restart", resources, resources::restart),
         route(M::POST,   "/servers/{server}/resources/rescan",  resources, resources::rescan),
+        route(M::GET,    "/servers/{server}/resources/disk",    read_disk_resources, resources::disk),
         route(M::PUT,    "/servers/{server}/schedule",       edit_schedule, schedule::change),
         route(M::POST,   "/servers/{server}/schedule/skip",  plan,          schedule::skip),
         route(M::DELETE, "/servers/{server}/schedule/skip",  plan,          schedule::restore),
@@ -332,6 +348,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/players/map/image",     map,        map::image),
         route(M::PUT,    "/servers/{server}/players/map/image",     map_image,  map::set_image),
         route(M::DELETE, "/servers/{server}/players/map/image",     map_image,  map::remove_image),
+        route(M::GET,    "/servers/{server}/views",             watch,                  views::list),
+        route(M::GET,    "/servers/{server}/views/{id}",        watch_player,           views::watch),
         route(M::GET,    "/servers/{server}/entities",          entities,               entities::page),
         route(M::GET,    "/servers/{server}/entities/map",      entities,               entities::map),
         route(M::POST,   "/servers/{server}/entities/delete",   delete_entities,        entities::delete),
@@ -466,6 +484,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/debug/bags",         read_debug,      debug::bags),
         route(M::GET,    "/servers/{server}/debug/http",         read_debug,      debug::http),
         route(M::GET,    "/servers/{server}/debug/threads",      read_debug,      debug::threads),
+        route(M::GET,    "/servers/{server}/debug/costs",        read_debug,      debug::costs),
         route(M::GET,    "/servers/{server}/debug/profiler",     read_debug,      debug::profiler),
         route(M::POST,   "/servers/{server}/debug/profiler",     profile,         debug::record),
         route(M::GET,    "/servers/{server}/debug/profiler/{id}", read_debug,     debug::profile),
@@ -483,6 +502,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/backups/runs/{id}",            read_backups,     backups::run),
         route(M::DELETE, "/servers/{server}/backups/runs/{id}",            change_backups,   backups::delete_run),
         route(M::GET,    "/servers/{server}/backups/copies/{id}/download", download_backups, backups::download),
+        route(M::GET,    "/servers/{server}/backups/restore",              read_backups,     backups::restore_view),
+        route(M::POST,   "/servers/{server}/backups/restore",              restore_backups,  backups::restore),
+        route(M::DELETE, "/servers/{server}/backups/restore",              restore_backups,  backups::cancel_restore),
         route(M::GET,    "/updates",         read_updates,   updates::view),
         route(M::POST,   "/updates/check",   read_updates,   updates::check),
         route(M::POST,   "/updates/install", install_update, updates::install),

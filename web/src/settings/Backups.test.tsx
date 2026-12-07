@@ -65,6 +65,7 @@ const VIEW: BackupsView = {
     destinations: [destination(1, 'This machine', true), destination(2, 'Storage box', false)],
     running: null,
     recent: [],
+    restores: false,
 };
 
 const serve = (view: BackupsView | null) =>

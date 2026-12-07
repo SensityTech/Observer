@@ -5,17 +5,18 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::convars::{CATALOG_JSON, CfgConvars};
-use observer_domain::findings::ConsoleFindings;
-use observer_domain::launch::{LaunchChange, StoredLaunch};
-use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
-use observer_domain::server_data::{
-    CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
-    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, Prerequisites,
-};
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
+use observer_domain::findings::ConsoleFindings;
+use observer_domain::launch::{LaunchChange, StoredLaunch};
 use observer_domain::server::ServerState;
-use observer_domain::servers::{NewServer, ServerEntry, ServerList, ServerOrder, ServerRename};
+use observer_domain::server::{CommandAck, ConsoleCommand, ConsoleWords, LogFile, StartWarnings};
+use observer_domain::server_data::{
+    CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
+    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, NewServer, NewServerCheck, NewServerReport,
+    Prerequisites,
+};
+use observer_domain::servers::{ServerAdd, ServerEntry, ServerList, ServerOrder, ServerRename};
 use tokio_util::io::ReaderStream;
 
 use crate::AppState;
@@ -38,7 +39,7 @@ pub(crate) async fn list(State(state): State<AppState>) -> Result<Json<ServerLis
 pub(crate) async fn add(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    JsonBody(new): JsonBody<NewServer>,
+    JsonBody(new): JsonBody<ServerAdd>,
 ) -> Result<(StatusCode, Json<ServerEntry>), Failure> {
     Ok((StatusCode::CREATED, Json(state.servers.add(&caller, new).await?)))
 }
@@ -159,6 +160,23 @@ pub(crate) async fn discover(Server(state): Server) -> Result<Json<Discovery>, F
     Ok(Json(state.supervision.discover().await?))
 }
 
+/// Whether Observer can write a new server in a folder. It changes nothing.
+pub(crate) async fn check_new_server(
+    Server(state): Server,
+    JsonBody(check): JsonBody<NewServerCheck>,
+) -> Result<Json<NewServerReport>, Failure> {
+    Ok(Json(state.supervision.check_new_server(check).await?))
+}
+
+/// Writes a new server in an empty folder, and answers that folder's check.
+pub(crate) async fn create_server(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+    JsonBody(server): JsonBody<NewServer>,
+) -> Result<Json<FolderReport>, Failure> {
+    Ok(Json(state.supervision.create_server(&caller, server).await?))
+}
+
 /// The setup's save checks the folder and its cfg again before it stores the settings.
 pub(crate) async fn save_setup(
     Server(state): Server,
@@ -257,6 +275,10 @@ pub(crate) async fn download_log(
 }
 
 /// What the console of the latest start showed that points at a fault.
+pub(crate) async fn console_words(Server(state): Server) -> Result<Json<ConsoleWords>, Failure> {
+    Ok(Json(state.supervision.console_words().await?))
+}
+
 pub(crate) async fn console_findings(Server(state): Server) -> Json<ConsoleFindings> {
     Json(state.supervision.console_findings())
 }

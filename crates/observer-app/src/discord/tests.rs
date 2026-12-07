@@ -65,7 +65,7 @@ impl Bench {
     /// A browser going through the whole sign-in as `user`: the location the callback sends it
     /// to, and its binding cookie.
     async fn through_discord(&self, user: &FakeUser) -> (String, String) {
-        let started = self.discord.start_login(PANEL).await.unwrap();
+        let started = self.discord.start_login(PANEL, &home()).await.unwrap();
         let back = self.fake.consent(&started.redirect.url, user);
         let location = self
             .discord
@@ -229,7 +229,7 @@ async fn a_member_without_a_linked_role_is_turned_away_and_no_account_is_made() 
 async fn a_flow_works_once_and_only_in_the_browser_that_started_it() {
     let bench = Bench::new().await;
     bench.fake.set_member(&ada(), Some(&[MODERATOR]));
-    let started = bench.discord.start_login(PANEL).await.unwrap();
+    let started = bench.discord.start_login(PANEL, &home()).await.unwrap();
     let back = callback(&bench.fake.consent(&started.redirect.url, &ada()));
 
     let stranger = bench
@@ -262,14 +262,14 @@ async fn a_flow_works_once_and_only_in_the_browser_that_started_it() {
     let late = bench.discord.finish(grant, Some(&browser), &home()).await;
     assert_eq!(code(late), ErrorCode::DiscordFlowExpired);
 
-    let wrong = bench.discord.start_login("https://203.0.113.7").await;
+    let wrong = bench.discord.start_login("https://203.0.113.7", &home()).await;
     assert_eq!(code(wrong), ErrorCode::DiscordWrongAddress);
 }
 
 #[tokio::test]
 async fn a_cancelled_consent_or_a_mixed_up_issuer_goes_no_further() {
     let bench = Bench::new().await;
-    let started = bench.discord.start_login(PANEL).await.unwrap();
+    let started = bench.discord.start_login(PANEL, &home()).await.unwrap();
     let mut back = callback(&bench.fake.consent(&started.redirect.url, &ada()));
     back.code = None;
     back.error = Some("access_denied".to_owned());
@@ -282,7 +282,7 @@ async fn a_cancelled_consent_or_a_mixed_up_issuer_goes_no_further() {
         format!("{PANEL}/login#discord-error=discord_cancelled")
     );
 
-    let started = bench.discord.start_login(PANEL).await.unwrap();
+    let started = bench.discord.start_login(PANEL, &home()).await.unwrap();
     let mut back = callback(&bench.fake.consent(&started.redirect.url, &ada()));
     back.iss = Some("https://evil.example.com".to_owned());
     let mixed_up = bench
@@ -469,7 +469,7 @@ async fn the_first_save_needs_both_secrets_and_the_bot_must_see_the_server() {
         other => panic!("{:?}", other.map(|_| ())),
     }
     assert_eq!(
-        code(discord.start_login(PANEL).await),
+        code(discord.start_login(PANEL, &home()).await),
         ErrorCode::DiscordNotConfigured
     );
 }

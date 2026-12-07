@@ -9,17 +9,17 @@ use anyhow::Context;
 use jiff::tz::TimeZone;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, ArtifactsTask, AuditLog, Backups, BackupsHook,
-    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, Changes, ChangesSetup, Clock, Clothing,
-    ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, DebugTask, Diagnostics,
+    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, Changes, ChangesSetup, Clock,
+    Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, DebugTask, Diagnostics,
     DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup,
     MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, Players,
     PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace, Servers, Setup, Sources,
-    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup,
+    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
 };
 use observer_domain::features::Feature;
-use observer_fxserver::console::{ConsoleLog, LogLimits};
 use observer_fxserver::bridge::Bridges;
-use observer_fxserver::supervisor::Counting;
+use observer_fxserver::console::{ConsoleLog, LogLimits};
+use observer_fxserver::supervisor::Switch;
 use observer_store::{ChangesDatabase, Database, LogsDatabase};
 use observer_web::{AppState, ServerServices};
 use tokio::sync::watch;
@@ -43,6 +43,10 @@ pub struct Shared {
     pub panel: SocketAddr,
     /// The bridge each server drew: servers on the same build leave each other's in place.
     pub bridges: Bridges,
+    /// The account FXServer runs as, apart from Observer's, when the Windows service says so.
+    #[cfg(windows)]
+    pub run_as: Option<Arc<observer_platform::account::Logon>>,
+    pub fxserver_apart: bool,
 }
 
 /// One server's services and the tasks they run, until its stop.
@@ -51,6 +55,8 @@ pub struct ServerRun {
     pub supervision: Supervision,
     pub schedule: Schedule,
     pub tools: Tools,
+    backups: Backups,
+    views: Views,
     metrics: Option<Metrics>,
     metrics_file: PathBuf,
     supervised: Running,
@@ -80,7 +86,10 @@ pub struct ServerRun {
 impl ServerRun {
     /// Starts the services of server `id`, FXServer left stopped: [`ServerRun::boot`] starts it
     /// once the panel serves them.
-    #[expect(clippy::too_many_lines, reason = "a server's start, each step in the order it must take")]
+    #[expect(
+        clippy::too_many_lines,
+        reason = "a server's start, each step in the order it must take"
+    )]
     pub async fn start(shared: &Shared, id: &str) -> anyhow::Result<Self> {
         let Shared {
             db,
@@ -94,6 +103,9 @@ impl ServerRun {
             paths,
             panel,
             bridges,
+            #[cfg(windows)]
+            run_as,
+            fxserver_apart,
         } = shared;
         let place = paths.server(id);
         let console_log = ConsoleLog::start(&place.console_logs, LogLimits::default(), TimeZone::system())
@@ -128,8 +140,14 @@ impl ServerRun {
                     backups: backups_hook.clone(),
                 }));
                 settings.pre_launch_limit = PRE_LAUNCH_LIMIT;
+                #[cfg(windows)]
+                {
+                    settings.run_as.clone_from(run_as);
+                }
                 let switches = features.clone();
-                settings.counting = Some(Counting::new(move || switches.runs(Feature::Debug)));
+                settings.counting = Some(Switch::new(move || switches.runs(Feature::Debug)));
+                let switches = features.clone();
+                settings.views = Some(Switch::new(move || switches.runs(Feature::Views)));
                 settings.bridges = bridges.clone();
                 // A hung server's snapshot is the diagnostics' to read.
                 if !diagnosing_at_start {
@@ -212,6 +230,8 @@ impl ServerRun {
                 server: id.to_owned(),
                 data_dir: place.dir.clone(),
                 schedule: Some(schedule.status()),
+                status: Some(supervision.status()),
+                features: Some(features.running()),
             },
             |_| {},
         )
@@ -313,6 +333,14 @@ impl ServerRun {
             supervision: supervision.clone(),
             schedule: schedule.status(),
         });
+        // Nothing of it runs before a member of the staff watches a player.
+        let views = Views::new(ViewsSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            supervision: supervision.clone(),
+            bans: bans.clone(),
+            features: features.clone(),
+        });
         // Before FXServer boots too: it answers every connecting player, the bans' verdict included.
         let (admission, admitting) = Admission::start(AdmissionSetup {
             db: db.clone(),
@@ -348,6 +376,7 @@ impl ServerRun {
                 data_dir: place.dir.clone(),
                 servers: servers.clone(),
                 own_paths: own_paths.clone(),
+                fxserver_apart: *fxserver_apart,
             })?;
             clothing_hook.bind(clothing.clone());
             let builder = tokio::spawn({
@@ -383,7 +412,8 @@ impl ServerRun {
             tools: tools.clone(),
             statistics,
             debug,
-            backups,
+            views: views.clone(),
+            backups: backups.clone(),
             bans,
             moderation,
             admission,
@@ -403,6 +433,8 @@ impl ServerRun {
             supervision,
             schedule,
             tools,
+            backups,
+            views,
             metrics,
             metrics_file: place.metrics,
             supervised,
@@ -441,7 +473,11 @@ impl ServerRun {
     }
 
     fn sample(&mut self, shared: &Shared, sockets: watch::Receiver<usize>) {
-        let Some(metrics) = self.metrics.as_ref().filter(|_| shared.features.runs(Feature::Metrics)) else {
+        let Some(metrics) = self
+            .metrics
+            .as_ref()
+            .filter(|_| shared.features.runs(Feature::Metrics))
+        else {
             return;
         };
         let sampling = metrics.start(Sources {
@@ -453,7 +489,11 @@ impl ServerRun {
                 metrics: self.metrics_file.clone(),
             },
         });
-        self.sampling = Some(shared.features.switched(Feature::Metrics, move || sampling.close()));
+        self.sampling = Some(
+            shared
+                .features
+                .switched(Feature::Metrics, move || sampling.close()),
+        );
     }
 
     /// Settles the tools' writes an earlier Observer cut short. Before the uploads' sweep, which
@@ -483,6 +523,8 @@ impl ServerRun {
     pub async fn stopping(&mut self) {
         close(self.dressing.take()).await;
         self.tools.stopping();
+        // Likewise: a start waits for a restore under way, so the restore is cancelled first.
+        self.backups.stopping();
     }
 
     /// Stops FXServer for good, shortened while `shortened` holds true. The panel keeps serving
@@ -528,6 +570,8 @@ impl ServerRun {
         // After the supervision, so that FXServer's stop closes the sessions.
         close(self.mapping.take()).await;
         close(self.listing.take()).await;
+        // After the supervision: who still watched a player is audited as FXServer stopped.
+        self.views.close().await;
         close(self.playing.take()).await;
         close(self.dropping.take()).await;
         // After the supervision: the bridge answers no one once FXServer is down.

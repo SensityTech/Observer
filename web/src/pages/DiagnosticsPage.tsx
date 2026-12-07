@@ -707,7 +707,7 @@ function ProcessRow({ process }: { process: TreeProcess }) {
                     {format.timestamp(process.lastStartedAt, { seconds: false })}
                 </time>
             </td>
-            <td className={cn(table.td, 'max-w-[480px] min-w-64 align-top')}>
+            <td className={cn(table.td, 'max-w-[480px] min-w-56 align-top')}>
                 <span className={cn(table.mono, '[overflow-wrap:anywhere] whitespace-normal')}>
                     {process.name ?? t.diagnostics.processes.unread}
                 </span>

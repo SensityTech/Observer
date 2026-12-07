@@ -1,7 +1,7 @@
 import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
-import type { NewServer } from './generated/NewServer';
+import type { ServerAdd } from './generated/ServerAdd';
 import type { ServerEntry } from './generated/ServerEntry';
 import type { ServerList } from './generated/ServerList';
 import type { ServerOrder } from './generated/ServerOrder';
@@ -18,7 +18,7 @@ export const serversQuery = queryOptions({
 
 const MANAGE = '/settings/servers';
 
-export const addServer = (server: NewServer) => send<ServerEntry>('POST', MANAGE, server);
+export const addServer = (server: ServerAdd) => send<ServerEntry>('POST', MANAGE, server);
 export const renameServer = (id: string, rename: ServerRename) =>
     send('PATCH', `${MANAGE}/${encodeURIComponent(id)}`, rename);
 export const removeServer = (id: string) => send('DELETE', `${MANAGE}/${encodeURIComponent(id)}`);

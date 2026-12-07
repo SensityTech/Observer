@@ -157,6 +157,15 @@
         overscroll-behavior: contain;
         scrollbar-width: thin;
         scrollbar-color: var(--line-strong) transparent;
+        /* A shade at an edge says more of the list hides past it: covers that scroll with the list
+           sit over each shade once that end is in view. */
+        background:
+            linear-gradient(var(--rail-bg), var(--rail-bg)) top / 100% 18px no-repeat local,
+            linear-gradient(var(--rail-bg), var(--rail-bg)) bottom / 100% 18px no-repeat local,
+            linear-gradient(color-mix(in srgb, var(--ink) 9%, transparent), transparent) top / 100% 18px
+                no-repeat scroll,
+            linear-gradient(transparent, color-mix(in srgb, var(--ink) 9%, transparent)) bottom / 100% 18px
+                no-repeat scroll;
     }
     .nav-item {
         position: relative;

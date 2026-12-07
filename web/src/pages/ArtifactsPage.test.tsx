@@ -8,6 +8,7 @@ import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import type { CatalogView } from '../api/generated/CatalogView';
 import type { InstalledBuild } from '../api/generated/InstalledBuild';
+import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import { ArtifactsProvider } from '../artifacts/context';
 import { ARTIFACTS } from '../artifacts/fixtures';
 import { MeContext } from '../auth/me';
@@ -55,7 +56,7 @@ const ONLINE = {
     stop: null,
 };
 
-const SCHEDULE = {
+const SCHEDULE: ScheduleStatus = {
     settings: {
         enabled: true,
         mode: 'fixedTimes',
@@ -64,6 +65,8 @@ const SCHEDULE = {
         timeZone: 'Europe/Paris',
         warnings: [30, 15, 10, 5, 4, 3, 2, 1],
         skipAfterStart: 120,
+        skipWhenEmpty: false,
+        memoryLimitMb: 0,
     },
     version: 1,
     zone: 'Europe/Paris',
@@ -103,6 +106,7 @@ const CATALOG: CatalogView = {
         }),
     ],
     warnings: [],
+    answered: [],
 };
 
 /** The page and the status bar, for the owner, with the builds as the topic says. */
@@ -440,6 +444,26 @@ describe('ArtifactsPage', () => {
         expect(view.queryByText(/did not answer/)).toBeNull();
     });
 
+    it('should say which sources answered when one fails', async () => {
+        const failing = {
+            ...CATALOG,
+            warnings: [
+                { kind: 'missing', source: { kind: 'txApi' }, failure: { kind: 'status', code: 502 } },
+            ] satisfies CatalogView['warnings'],
+        };
+        const view = await page(STATUS, 'fff', {
+            ...failing,
+            answered: [{ kind: 'docsPage' }, { kind: 'changelog' }],
+        });
+
+        await view.findByText(/Cfx\.re's versions document answered HTTP 502/);
+        view.getByText('The builds listed come from the docs page and the changelogs.');
+        cleanup();
+        const alone = await page(STATUS, 'fff', CATALOG);
+        await alone.findAllByText(String(CATALOG.builds[0]!.build));
+        expect(alone.queryByText(/The builds listed come from/)).toBeNull();
+    });
+
     it('should say whether a commit was copied', async () => {
         const writeText = vi.fn(async () => {});
         vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -576,7 +600,7 @@ describe('ArtifactsPage', () => {
             },
         );
 
-        expect(getByRole('heading', { level: 1 }).textContent).toContain('The cfx-server builds');
+        expect(getByRole('heading', { level: 1 }).textContent).toMatch(/^cfx-server builds/);
         getByText(en.server.editions.fivemEnhanced);
         getByText(en.artifacts.available.nothingToFilter);
         expect(queryByRole('checkbox', { name: en.artifacts.available.supportedOnly })).toBeNull();

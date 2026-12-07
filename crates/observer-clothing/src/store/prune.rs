@@ -1,7 +1,7 @@
 //! The store kept to what the projects still need: the versions past a count, the trash and the
-//! deleted projects past an age, then every file no version, trash, deleted project or upload
-//! names any more. A file younger than the grace period is never removed, so a change written
-//! while the sweep runs keeps its files.
+//! deleted projects past an age, the uploads nothing reached during the grace period, then every
+//! file no version, trash, deleted project or upload names any more. A file younger than the grace
+//! period is never removed, so a change written while the sweep runs keeps its files.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -43,7 +43,7 @@ fn json_files(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        if crate::work::is_folder(&entry) {
             json_files(&path, found);
         } else if path.extension().is_some_and(|extension| extension == "json") {
             found.push(path);
@@ -89,8 +89,29 @@ impl Store {
                 }
             }
         }
+        self.sweep_uploads(retention.files_before)?;
         self.sweep_files(retention.files_before, &mut report)?;
         Ok(report)
+    }
+
+    /// Uploads that took no file, part or import since `before`: sent and never imported, they
+    /// would keep their files for good.
+    fn sweep_uploads(&self, before: SystemTime) -> Result<()> {
+        let Ok(uploads) = fs::read_dir(self.root.join("uploads")) else {
+            return Ok(());
+        };
+        for upload in uploads.flatten() {
+            let folder = upload.path();
+            let stale = folder.is_dir()
+                && ["upload.json", "archive.zip"].iter().all(|name| {
+                    let path = folder.join(name);
+                    !path.exists() || older(&path, before)
+                });
+            if stale {
+                fs::remove_dir_all(&folder).map_err(io_error(&folder))?;
+            }
+        }
+        Ok(())
     }
 
     /// Keeps a project's head, its deployed version, what Redo reaches and its latest `keep`

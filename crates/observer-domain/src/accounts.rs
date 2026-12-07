@@ -68,6 +68,43 @@ pub struct Me {
     /// The account signs in with Discord and has no password: it confirms who it is through
     /// Discord where others enter their password again.
     pub discord: bool,
+    /// The language the account reads the panel in; `None` until it picks one, when the panel
+    /// keeps the browser's choice.
+    #[ts(optional = nullable)]
+    pub language: Option<Language>,
+}
+
+/// A language the panel and the Windows window are written in.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum Language {
+    En,
+    Fr,
+}
+
+impl Language {
+    pub const ALL: [Self; 2] = [Self::En, Self::Fr];
+
+    /// Its BCP 47 tag, as the panel and the database name it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::En => "en",
+            Self::Fr => "fr",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|language| language.as_str() == name)
+    }
+}
+
+/// `PUT /api/account/language`.
+#[derive(Debug, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct LanguageRequest {
+    pub language: Language,
 }
 
 /// `POST /api/auth/reauth`.
@@ -204,4 +241,21 @@ pub struct CreatedUser {
 #[ts(export)]
 pub struct TemporaryPassword {
     pub temporary_password: String,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_language_reads_back_from_the_name_it_is_stored_under() {
+        for language in Language::ALL {
+            assert_eq!(Language::from_name(language.as_str()), Some(language));
+            assert_eq!(
+                serde_json::to_value(language).unwrap(),
+                serde_json::Value::from(language.as_str())
+            );
+        }
+        assert_eq!(Language::from_name("de"), None);
+    }
 }

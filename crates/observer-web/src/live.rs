@@ -97,7 +97,7 @@ impl Live {
     }
 
     /// A place for one more socket of the session, unless it holds as many as it may.
-    fn place(&self, session_id: i64) -> Option<Place> {
+    pub(crate) fn place(&self, session_id: i64) -> Option<Place> {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         let count = open.entry(session_id).or_default();
         if *count >= SOCKETS_PER_SESSION {
@@ -111,10 +111,20 @@ impl Live {
             session_id,
         })
     }
+
+    /// Runs a socket of another kind than this one's, which Observer closes with the rest.
+    pub(crate) fn track<F: Future<Output = ()>>(&self, socket: F) -> impl Future<Output = ()> + use<F> {
+        self.sockets.track_future(socket)
+    }
+
+    /// Cancelled as Observer stops: every socket closes as going away.
+    pub(crate) fn stopping(&self) -> CancellationToken {
+        self.stop.clone()
+    }
 }
 
 /// A socket counted against its session until it ends, or until its upgrade fails.
-struct Place {
+pub(crate) struct Place {
     open: Arc<Mutex<HashMap<i64, usize>>>,
     count: Arc<watch::Sender<usize>>,
     session_id: i64,

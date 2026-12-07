@@ -185,6 +185,10 @@ pub enum ErrorCode {
     /// The server folder or its cfg keeps FXServer from starting under Observer. Params: `folder`,
     /// a `FolderProblem`; or `cfg`, a `CfgFileProblem`; or `findings`, the blocking `FindingKind`s.
     SetupBlocked,
+    /// Observer does not make a new server there. Params: `folder`, a `NewFolderProblem`, with
+    /// `pathProblem` for `invalidPath`; or `port`, a `PortProblem`; or `maxClients`, the count
+    /// asked, outside 1 to 2048.
+    NewServerRefused,
     /// A rule of a file group is unusable. Params: `index`, the rule's position; `field`, `folder`,
     /// `names`, `rights` or `maxFileSize`.
     InvalidRule,
@@ -315,6 +319,15 @@ pub enum ErrorCode {
     BackupNotConfigured,
     /// The copy is not stored: it failed, was deleted, or its destination was.
     BackupCopyUnavailable,
+    /// A restore of the database is under way: one at a time, and no backup meanwhile.
+    RestoreRunning,
+    /// A restore writes over the database FXServer uses: it starts only while FXServer is stopped.
+    RestoreNeedsStop,
+    /// The name typed in is not the one of the database the restore would write over.
+    RestoreNotConfirmed,
+    /// The database or its client cannot be reached as the backup settings say. Params: `error`,
+    /// a `BackupError`.
+    RestoreUnavailable,
     /// The version asked is not the newer release Observer found: check again.
     UpdateNotAvailable,
     /// An install of a release is under way or waits for a restart: one at a time.
@@ -359,6 +372,9 @@ pub enum ErrorCode {
     ClothingUploadRefused,
     /// Nothing to put back: no resource is kept from before the latest deployment.
     ClothingNothingToRollBack,
+    /// FXServer runs as an account of its own, which may change the server folder: Observer, the
+    /// system, puts no clothing resource in place there nor back.
+    ClothingDeployUnavailable,
     /// Clothing settings out of their bounds.
     InvalidClothingSettings,
     /// Nothing to download: the project has no build, or the settings turned exports off.
@@ -366,6 +382,13 @@ pub enum ErrorCode {
     /// The garments are not drawn on the ped: the settings turned it off, or the ped's files were
     /// never sent. Params: `reason`, `off` or `missing`.
     ClothingPedUnavailable,
+    /// As many players as Observer lets the staff watch at once are watched. Params: `max`.
+    TooManyViews,
+    /// As many members of the staff as may watch one player do. Params: `max`.
+    TooManyViewers,
+    /// The server under way started without the player views' resource: they were turned on
+    /// since, and work from its next start. RedM's starts never have it.
+    ViewsNotStarted,
 }
 
 /// The body of every error response.
