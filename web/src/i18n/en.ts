@@ -6493,7 +6493,7 @@ export const en = {
             },
             logs: {
                 name: 'Log channels',
-                about: "How long the lines of the Logs page are kept, and which of the resources' channels only some of the staff read.",
+                about: 'How long the lines of the Logs page are kept, who reads each channel, and the rules that raise alerts as lines come.',
             },
             restarts: {
                 name: 'Restarts',
@@ -6891,7 +6891,7 @@ export const en = {
             },
             logsRetention: {
                 label: 'Keep lines for',
-                about: "Lines older than this are deleted every hour, Observer's own included. Forgetting a player deletes theirs at once.",
+                about: "Lines older than this are deleted every hour, Observer's own included, but in the channels that keep theirs for another time. Forgetting a player deletes theirs at once.",
             },
             logsPrivate: {
                 label: 'Private channels',

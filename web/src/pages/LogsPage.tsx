@@ -247,48 +247,53 @@ export function LogsPage() {
                 <h1 className="page-title">
                     {t.logs.title} <span className="gloss max-md:hidden">{t.logs.gloss}</span>
                 </h1>
-                {canNotify() && (
-                    <Button
-                        tone="ghost"
-                        size="sm"
-                        icon={alerts.notifies ? Bell : BellOff}
-                        aria-pressed={alerts.notifies}
-                        title={t.logs.alerts.notifyHint}
-                        className="ml-auto"
-                        onClick={() => alerts.setNotifies(!alerts.notifies)}
-                    >
-                        {alerts.notifies ? t.logs.alerts.notifying : t.logs.alerts.notify}
-                    </Button>
-                )}
-                {allows(me, Permission.LogsExport) && (
-                    <Menu
-                        label={t.logs.export.label}
-                        buttonClassName={buttonVariants({ tone: 'secondary', size: 'sm' })}
-                        placement="below-end"
-                        items={[
-                            {
-                                label: t.logs.export.csv,
-                                icon: FileSpreadsheet,
-                                onSelect: () => exportAs('csv'),
-                            },
-                            { label: t.logs.export.jsonl, icon: Braces, onSelect: () => exportAs('jsonl') },
-                        ]}
-                    >
-                        <Download size={14} strokeWidth={1.75} aria-hidden="true" />
-                        {t.logs.export.label}
-                    </Menu>
-                )}
-                {follows && (
-                    <Button
-                        tone="secondary"
-                        size="sm"
-                        icon={paused ? Play : Pause}
-                        aria-pressed={paused}
-                        onClick={() => (paused ? showHeld() : setPaused(true))}
-                    >
-                        {paused ? t.logs.resume : t.logs.pause}
-                    </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {canNotify() && (
+                        <Button
+                            tone="ghost"
+                            size="sm"
+                            icon={alerts.notifies ? Bell : BellOff}
+                            aria-pressed={alerts.notifies}
+                            title={t.logs.alerts.notifyHint}
+                            onClick={() => alerts.setNotifies(!alerts.notifies)}
+                        >
+                            {alerts.notifies ? t.logs.alerts.notifying : t.logs.alerts.notify}
+                        </Button>
+                    )}
+                    {allows(me, Permission.LogsExport) && (
+                        <Menu
+                            label={t.logs.export.label}
+                            buttonClassName={buttonVariants({ tone: 'secondary', size: 'sm' })}
+                            placement="below-end"
+                            items={[
+                                {
+                                    label: t.logs.export.csv,
+                                    icon: FileSpreadsheet,
+                                    onSelect: () => exportAs('csv'),
+                                },
+                                {
+                                    label: t.logs.export.jsonl,
+                                    icon: Braces,
+                                    onSelect: () => exportAs('jsonl'),
+                                },
+                            ]}
+                        >
+                            <Download size={14} strokeWidth={1.75} aria-hidden="true" />
+                            {t.logs.export.label}
+                        </Menu>
+                    )}
+                    {follows && (
+                        <Button
+                            tone="secondary"
+                            size="sm"
+                            icon={paused ? Play : Pause}
+                            aria-pressed={paused}
+                            onClick={() => (paused ? showHeld() : setPaused(true))}
+                        >
+                            {paused ? t.logs.resume : t.logs.pause}
+                        </Button>
+                    )}
+                </div>
             </div>
 
             {exportFailed !== null && (
