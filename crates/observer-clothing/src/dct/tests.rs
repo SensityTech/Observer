@@ -334,3 +334,28 @@ fn names_give_their_label_and_letter() {
     assert_eq!(label_from(Some("a^jbib_012_u_1.ydd"), Slot::Jbib, 0), "jbib_012");
     assert_eq!(label_from(None, Slot::Feet, 7), "feet_007");
 }
+
+#[test]
+fn a_package_that_says_it_inflates_past_any_real_one_is_refused_before_it_is_read() {
+    let mut payload = vec![0xce];
+    payload.extend_from_slice(&(600_u32 * 1024 * 1024).to_be_bytes());
+    payload.push(0);
+    let mut data = vec![0xc7, u8::try_from(payload.len()).unwrap()];
+    data.push(99);
+    data.extend_from_slice(&payload);
+
+    assert_eq!(decompress(&data).unwrap_err(), DctError::Broken("declared size"));
+}
+
+#[test]
+fn a_document_of_more_values_than_any_real_package_is_refused() {
+    let count = MAX_VALUES + 1;
+    let mut data = vec![0xdd];
+    data.extend_from_slice(&u32::try_from(count).unwrap().to_be_bytes());
+    data.resize(data.len() + count, 0);
+
+    assert_eq!(
+        Reader::new(&data).read(0).unwrap_err(),
+        DctError::Broken("MessagePack values")
+    );
+}

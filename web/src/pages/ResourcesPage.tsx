@@ -1,3 +1,4 @@
+import { Link } from '@tanstack/react-router';
 import { ScanSearch, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
@@ -16,15 +17,26 @@ import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useLinkState } from '../live/context';
 import { startTotal } from '../overview/StartCard';
+import { useWhen } from '../lib/useWhen';
+import { byCost, costOf, useCosts, type Costs } from '../resources/costs';
 import { RestartDialog, StopDialog } from '../resources/Dialogs';
-import { Folder } from '../resources/Folder';
-import { countByFilter, FILTERS, groupByFolder, type Filter } from '../resources/list';
+import { Folder, Ranked } from '../resources/Folder';
+import {
+    countByFilter,
+    FILTERS,
+    groupByFolder,
+    keptRows,
+    ORDERS,
+    type Filter,
+    type ListOrder,
+} from '../resources/list';
 import { useResources, type Outcome } from '../resources/live';
 import { RESCAN, underWay } from '../resources/sent';
 import type { Order } from '../resources/words';
 import { useServerStatus } from '../server/context';
 
 const FOLDED_KEY = 'observer.resources.folded';
+const ORDER_KEY = 'observer.resources.order';
 /** What happened to a resource reads to the minute: the page counts again this often. */
 const NOW_EVERY = 15_000;
 /** What a rescan found stays on the page this long. */
@@ -48,6 +60,63 @@ const keepFolded = (folded: ReadonlySet<string>) => {
         // Private browsing: the folds last for this page only.
     }
 };
+
+const readOrder = (): ListOrder => {
+    try {
+        return localStorage.getItem(ORDER_KEY) === 'cost' ? 'cost' : 'folder';
+    } catch {
+        return 'folder';
+    }
+};
+
+const keepOrder = (order: ListOrder) => {
+    try {
+        localStorage.setItem(ORDER_KEY, order);
+    } catch {
+        // Private browsing: the order lasts for this page only.
+    }
+};
+
+/**
+ * Where the server time beside each resource comes from, with the page that tells more, and the
+ * order of the list it allows.
+ */
+function CostsBar({
+    costs,
+    rows,
+    order,
+    onOrder,
+}: {
+    costs: Costs;
+    rows: readonly ResourceRow[];
+    order: ListOrder;
+    onOrder: (order: ListOrder) => void;
+}) {
+    const { t, format } = useI18n();
+    const words = t.resources;
+    const when = useWhen();
+    const { capture, seconds } = costs.data;
+    const fromCapture = rows.some((row) => costOf(row, costs)?.source === 'capture');
+    return (
+        <div className="-mt-1 flex items-start gap-4 max-md:flex-col max-md:gap-2.5">
+            <p className="flex-1 text-small text-pretty text-ink-3">
+                {words.cost.about(format.elapsed(seconds))}
+                {fromCapture && capture !== null && words.cost.aboutCapture(when(capture.at).inline)}{' '}
+                <Link to="/debug/threads" className="text-ink-2 underline underline-offset-2">
+                    {words.cost.threadsPage}
+                </Link>
+            </p>
+            <Segmented
+                label={words.orderLabel}
+                choices={ORDERS}
+                value={order}
+                words={words.orders}
+                onChange={onOrder}
+                className="flex-none"
+            />
+        </div>
+    );
+}
 
 /** What stands in the list's place while the server has none to give. */
 function Empty({ led, title, text }: { led: string; title: string; text: string }) {
@@ -140,10 +209,13 @@ export function ResourcesPage() {
     const [filter, setFilter] = useState<Filter>('all');
     const [find, setFind] = useState('');
     const [folded, setFolded] = useState(readFolded);
+    const [listOrder, setListOrder] = useState(readOrder);
     const [confirming, setConfirming] = useState<{ verb: 'restart' | 'stop'; name: string } | null>(null);
 
     const listed = view !== null && view.stage === 'listed' ? view : null;
     const rows = listed?.resources ?? [];
+    const costs = useCosts(listed !== null);
+    const ranked = costs !== null && listOrder === 'cost';
     const target = confirming === null ? undefined : rows.find((row) => row.name === confirming.name);
     // The resource went down or away, or took another order, while the question stood.
     if (
@@ -179,7 +251,9 @@ export function ResourcesPage() {
     };
 
     const counts = countByFilter(rows);
-    const groups = groupByFolder(rows, filter, find);
+    const groups = ranked ? [] : groupByFolder(rows, filter, find);
+    const rankedRows = ranked ? byCost(keptRows(rows, filter, find), costs) : [];
+    const shown = ranked ? rankedRows.length : groups.length;
     const start = status?.start ?? null;
     const rescanned =
         listed !== null && listed.rescan !== null && now - Date.parse(listed.rescan.at) < RESCAN_SHOWN
@@ -251,10 +325,31 @@ export function ResourcesPage() {
                         />
                         <Find label={words.find} value={find} onChange={setFind} />
                     </div>
-                    {groups.length === 0 ? (
+                    {costs !== null && (
+                        <CostsBar
+                            costs={costs}
+                            rows={rows}
+                            order={listOrder}
+                            onOrder={(next) => {
+                                setListOrder(next);
+                                keepOrder(next);
+                            }}
+                        />
+                    )}
+                    {shown === 0 ? (
                         <p className="card px-6 py-8 text-center text-ui text-ink-3">
                             {rows.length === 0 ? words.none : words.noMatch}
                         </p>
+                    ) : ranked && costs !== null ? (
+                        <Ranked
+                            rows={rankedRows}
+                            started={counts.started}
+                            total={counts.all}
+                            now={now}
+                            costs={costs}
+                            orderOf={orderOf}
+                            onAsk={canAct ? ask : null}
+                        />
                     ) : (
                         <div className="flex flex-col gap-3">
                             {groups.map((group) => (
@@ -262,6 +357,7 @@ export function ResourcesPage() {
                                     key={group.key}
                                     group={group}
                                     now={now}
+                                    costs={costs}
                                     folded={folded.has(group.key)}
                                     onFold={(on) => fold(group.key, on)}
                                     orderOf={orderOf}

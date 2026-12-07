@@ -8,6 +8,7 @@ import type { ScheduleSettings } from '../api/generated/ScheduleSettings';
 import type { Timeline } from '../api/generated/Timeline';
 import type { TimelineEvent } from '../api/generated/TimelineEvent';
 import { en } from '../i18n/en';
+import { formatBytes } from '../i18n/format';
 import { restartAdvice } from './advice';
 import { eventsAround, eventWords, linksIn, startOf } from './events';
 import { intervalLabels, p99Change } from './insights/FramesCard';
@@ -15,7 +16,7 @@ import { survivalPath } from './insights/SessionsCard';
 import { calendar } from './insights/StabilityCard';
 import { bucketAt, cpuStack, forecast, frameLine, seriesOf } from './lanes';
 import { parseStatisticsSearch, timelineWindow } from './search';
-import { labelSpots } from './TimelineChart';
+import { distinctTicks, labelSpots } from './TimelineChart';
 
 const timeline = (
     series: Partial<Record<string, (number | null)[]>>,
@@ -233,8 +234,25 @@ describe('the events', () => {
     });
 
     it('should leave a label out where the next event is too close', () => {
-        expect(labelSpots([0, 40, 400, 700])).toEqual([false, true, true, true]);
-        expect(labelSpots([0, 200, 260])).toEqual([true, false, true]);
+        expect(labelSpots([0, 40, 400, 700], 1000)).toEqual([null, 'right', 'right', 'right']);
+        expect(labelSpots([0, 200, 260], 1000)).toEqual(['right', null, 'right']);
+    });
+
+    it('should give a narrow scale of memory the decimals its marks need to read apart', () => {
+        const ticks = distinctTicks((bytes, digits) => formatBytes('en', bytes, { digits }));
+        const mib = 1024 * 1024;
+        expect(ticks([1.1, 1.13, 1.16, 1.19].map((value) => value * mib))).toEqual([
+            '1.10 MB',
+            '1.13 MB',
+            '1.16 MB',
+            '1.19 MB',
+        ]);
+        expect(ticks([1, 2, 3].map((value) => value * mib))).toEqual(['1 MB', '2 MB', '3 MB']);
+    });
+
+    it("should put a label left of its instant where the plot's end leaves it no room on the right", () => {
+        expect(labelSpots([100, 790], 800)).toEqual(['right', 'left']);
+        expect(labelSpots([700, 790], 800)).toEqual(['left', null]);
     });
 });
 

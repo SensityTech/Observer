@@ -204,8 +204,8 @@ describe('formatCalendarDay', () => {
 });
 
 describe('French', () => {
-    const nbsp = ' ';
-    const narrow = ' ';
+    const nbsp = '\u00a0';
+    const narrow = '\u202f';
 
     it('should write spans with a space before each unit, and days as j', () => {
         expect(formatDuration('fr', 12)).toBe(`12${nbsp}s`);

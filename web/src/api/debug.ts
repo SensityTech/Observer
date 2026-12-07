@@ -2,6 +2,7 @@ import { queryOptions, type Query } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
 import type { DebugBags } from './generated/DebugBags';
+import type { DebugCosts } from './generated/DebugCosts';
 import type { DebugEvents } from './generated/DebugEvents';
 import type { DebugHttp } from './generated/DebugHttp';
 import type { DebugProfiler } from './generated/DebugProfiler';
@@ -20,6 +21,8 @@ const every =
     (live: boolean) =>
     ({ state }: Pick<Query, 'state'>) =>
         live && state.status !== 'error' ? EVERY_MS : false;
+
+const COSTS_EVERY_MS = 5_000;
 
 /** While Debug is off, how often a page asks again whether someone turned it on. */
 const OFF_EVERY_MS = 10_000;
@@ -58,6 +61,13 @@ export const debugThreadsQuery = (window: DebugWindow, live: boolean) =>
         queryFn: ({ signal }) => getJson<DebugThreads>(`/debug/threads?window=${window}`, signal),
         refetchInterval: every(live),
     });
+
+/** What each resource costs, beside the Resources page's list: once a slice of five seconds closes. */
+export const debugCostsQuery = queryOptions({
+    queryKey: ['debug', 'costs'],
+    queryFn: ({ signal }) => getJson<DebugCosts>('/debug/costs', signal),
+    refetchInterval: ({ state }) => (state.status === 'error' ? false : COSTS_EVERY_MS),
+});
 
 /** A capture under way is followed closely; otherwise new captures, someone else's too, show soon. */
 export const debugProfilerQuery = queryOptions({

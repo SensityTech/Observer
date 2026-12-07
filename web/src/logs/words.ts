@@ -1,5 +1,7 @@
+import type { LogField } from '../api/generated/LogField';
 import type { LogLine } from '../api/generated/LogLine';
 import type { LogPlayer } from '../api/generated/LogPlayer';
+import { auditDetail, type DetailFormat } from '../audit/details';
 import type { Messages } from '../i18n/en';
 
 /** Observer's own channels, in the order the API lists them. */
@@ -76,6 +78,32 @@ export const sentenceOf = (t: Messages, line: LogLine): Sentence => {
     }
 };
 
-/** A field's name: Observer's in words, a resource's as it wrote it. */
-export const fieldName = (t: Messages, line: LogLine, key: string) =>
-    line.event === null ? key : (t.logs.fieldNames[key] ?? key);
+/** What the log stores of an audit detail that is not text: its JSON. */
+const JSON_TEXT = /^(?:[[{].*|true|false|-?\d+(?:\.\d+)?)$/s;
+
+const detailOf = (text: string): unknown => {
+    if (!JSON_TEXT.test(text)) {
+        return text;
+    }
+    try {
+        return JSON.parse(text) as unknown;
+    } catch {
+        return text;
+    }
+};
+
+/**
+ * A field as the line shows it: a resource's as it wrote it, Observer's in words, and an audit
+ * entry's details as the audit log words them. The target is the entry's own, always text.
+ */
+export const fieldOf = (t: Messages, format: DetailFormat, line: LogLine, field: LogField) => {
+    if (line.event === null) {
+        return { label: field.key, value: field.value };
+    }
+    const label = t.logs.fieldNames[field.key];
+    if (line.event.kind !== 'audit' || field.key === 'target') {
+        return { label: label ?? field.key, value: field.value };
+    }
+    const detail = auditDetail(t, format, field.key, detailOf(field.value));
+    return { label: label ?? detail.label, value: detail.value };
+};

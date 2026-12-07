@@ -43,7 +43,7 @@ const ENGLISH_BYTES = [' KB', ' MB', ' GB', ' TB'];
 /** Each language's units, after the number: French counts octets, `Ko` to `To`. */
 const BYTE_UNITS: Record<string, readonly string[]> = {
     en: ENGLISH_BYTES,
-    fr: [' Ko', ' Mo', ' Go', ' To'],
+    fr: ['\u00a0Ko', '\u00a0Mo', '\u00a0Go', '\u00a0To'],
 };
 
 const byteUnits = (locale: string) => BYTE_UNITS[languageOf(locale)] ?? ENGLISH_BYTES;
@@ -58,7 +58,7 @@ const ENGLISH_SPANS: Spans = { second: ' s', minute: ' min', hour: 'h', day: 'd'
  */
 const SPANS: Record<string, Spans> = {
     en: ENGLISH_SPANS,
-    fr: { second: ' s', minute: ' min', hour: ' h', day: ' j', hourMinute: ' min' },
+    fr: { second: '\u00a0s', minute: '\u00a0min', hour: '\u00a0h', day: '\u00a0j', hourMinute: '\u00a0min' },
 };
 
 const spans = (locale: string) => SPANS[languageOf(locale)] ?? ENGLISH_SPANS;
@@ -66,9 +66,14 @@ const spans = (locale: string) => SPANS[languageOf(locale)] ?? ENGLISH_SPANS;
 /**
  * Memory and disk in multiples of 1024 labelled `KB` to `TB`, as Windows' Task Manager shows them,
  * so a host of 64 GiB reads `64 GB`. Whole bytes take Intl's long name: `512 bytes`. A `signed`
- * growth reads `+180 MB`, and `0 bytes` once it rounds to nothing either way.
+ * growth reads `+180 MB`, and `0 bytes` once it rounds to nothing either way. `digits` fixes the
+ * decimals, for a scale whose marks would read alike: `1.13 MB`.
  */
-export const formatBytes = (locale: string, bytes: number, { signed = false } = {}) => {
+export const formatBytes = (
+    locale: string,
+    bytes: number,
+    { signed = false, digits }: { signed?: boolean; digits?: number } = {},
+) => {
     const signDisplay = signed ? 'exceptZero' : 'auto';
     // Rates come with decimals: 1023.6 bytes a second would read `1,024 bytes` once rounded.
     if (Math.round(Math.abs(bytes)) < 1024) {
@@ -87,7 +92,9 @@ export const formatBytes = (locale: string, bytes: number, { signed = false } = 
         value /= 1024;
         unit += 1;
     }
-    return `${formatNumber(locale, value, { ...FIGURE, signDisplay })}${units[unit] ?? ''}`;
+    const decimals =
+        digits === undefined ? FIGURE : { minimumFractionDigits: digits, maximumFractionDigits: digits };
+    return `${formatNumber(locale, value, { ...decimals, signDisplay })}${units[unit] ?? ''}`;
 };
 
 const BIT_RATE_UNITS = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s'] as const;

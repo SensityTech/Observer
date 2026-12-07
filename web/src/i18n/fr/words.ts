@@ -3,7 +3,7 @@
 import { formatNumber, plural } from '../format';
 
 export const count = (value: number, forms: { one: string; other: string }) =>
-    `${formatNumber('fr', value)} ${plural('fr', value, forms)}`;
+    `${formatNumber('fr', value)}\u00a0${plural('fr', value, forms)}`;
 
 export const number = (value: number) => formatNumber('fr', value);
 

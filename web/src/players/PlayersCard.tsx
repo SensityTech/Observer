@@ -246,11 +246,10 @@ function Name({ player }: { player: PlayerSummary }) {
 
 function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {
     const { t, format } = useI18n();
-    const visit = useVisit(zone);
     const number = cn(table.td, 'text-right whitespace-nowrap');
     return (
         <tr className={table.row}>
-            <td className={cn(table.td, 'min-w-40')}>
+            <td className={cn(table.td, 'min-w-32')}>
                 <Name player={player} />
             </td>
             <td className={table.td}>
@@ -270,12 +269,26 @@ function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {
             </td>
             <td className={number}>{format.playTime(player.recentMs + player.inProgressMs)}</td>
             <td className={number}>{format.number(player.sessions)}</td>
-            <td className={cn(table.td, table.mono)}>{visit(player.firstSeen)}</td>
-            <td className={cn(table.td, table.mono)}>{visit(player.lastSeen)}</td>
+            <td className={cn(table.td, table.mono)}>
+                <Visit instant={player.firstSeen} zone={zone} />
+            </td>
+            <td className={cn(table.td, table.mono)}>
+                <Visit instant={player.lastSeen} zone={zone} />
+            </td>
             <td className={table.td}>
                 <OnlineState online={player.online} />
             </td>
         </tr>
+    );
+}
+
+/** The day alone, as on a phone, for the list to fit beside the column of who plays now; the time in its tip. */
+function Visit({ instant, zone }: { instant: string; zone: string }) {
+    const visit = useVisit(zone);
+    return (
+        <time dateTime={instant} title={visit(instant)}>
+            {zoneDate(instant, zone)}
+        </time>
     );
 }
 
