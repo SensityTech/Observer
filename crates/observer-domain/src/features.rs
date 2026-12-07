@@ -334,8 +334,7 @@ impl Feature {
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
             Self::Views => VIEWS,
-            Self::Restore => &[],
-            Self::CrashKnowledge => &[],
+            Self::Restore | Self::CrashKnowledge => &[],
         }
     }
 
