@@ -286,6 +286,15 @@ describe('PlayersPage', () => {
         expect(within(ruby!).getByText(en.players.online)).not.toBeNull();
     });
 
+    it('should give the list its visits by day, with the time in their tip', async () => {
+        await open('/players', MODERATOR);
+
+        const [ruby] = rows('players-list');
+        const first = within(ruby!).getByText('2024-03-02');
+        expect(first.getAttribute('title')).toBe('2024-03-02 20:20');
+        expect(within(ruby!).getByText('2026-10-30').getAttribute('title')).toBe('2026-10-30 19:02');
+    });
+
     it('should say a player has no name rather than show an empty link', async () => {
         await open(
             '/players',

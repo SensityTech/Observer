@@ -142,7 +142,7 @@ type Formats = {
     whole: (value: number) => string;
     ms: (value: number) => string;
     percent: (value: number) => string;
-    bytes: (value: number) => string;
+    bytes: (value: number, digits?: number) => string;
     bitRate: (value: number) => string;
 };
 
@@ -183,8 +183,22 @@ const timelineOptions = (element: HTMLElement, locale: string) => {
     };
 };
 
-const custom = (formatter: (value: number) => string, minMove = 0.01) =>
-    ({ type: 'custom', formatter, minMove }) as const;
+const custom = (
+    formatter: (value: number) => string,
+    minMove = 0.01,
+    tickmarksFormatter?: (values: number[]) => string[],
+) => ({ type: 'custom', formatter, minMove, tickmarksFormatter }) as const;
+
+/** A scale's marks that read apart: a decimal more while two would read alike, up to three. */
+export const distinctTicks =
+    (formatter: (value: number, digits?: number) => string) =>
+    (values: readonly number[]): string[] => {
+        let labels = values.map((value) => formatter(value));
+        for (let digits = 2; digits <= 3 && new Set(labels).size < labels.length; digits += 1) {
+            labels = values.map((value) => formatter(value, digits));
+        }
+        return labels;
+    };
 
 const quiet = {
     priceScaleId: 'left',
@@ -241,10 +255,19 @@ function buildLanes(
                 },
                 pane,
             );
-        const area = (formatter: (value: number) => string, width: 1 | 2 = 2) =>
+        const area = (
+            formatter: (value: number) => string,
+            width: 1 | 2 = 2,
+            ticks?: (values: number[]) => string[],
+        ) =>
             api.addSeries(
                 AreaSeries,
-                { ...quiet, lineWidth: width, crosshairMarkerRadius: 4, priceFormat: custom(formatter) },
+                {
+                    ...quiet,
+                    lineWidth: width,
+                    crosshairMarkerRadius: 4,
+                    priceFormat: custom(formatter, 0.01, ticks),
+                },
                 pane,
             );
         let last: LaneData | null = null;
@@ -450,7 +473,8 @@ function buildLanes(
             }
             case 'memory': {
                 let extent = { low: Number.POSITIVE_INFINITY, high: 0 };
-                const used = area(format.bytes);
+                // Its scale fits what FXServer holds, often a narrow band: marks may need decimals.
+                const used = area((value) => format.bytes(value), 2, distinctTicks(format.bytes));
                 used.applyOptions({
                     autoscaleInfoProvider: (original: () => AutoscaleInfo | null) => {
                         const range = original()?.priceRange ?? null;
@@ -549,6 +573,8 @@ function buildLanes(
 type Placed = {
     /** The plot's left edge inside the host: the price scale's width. */
     left: number;
+    /** The plot's width, the price scale left out. */
+    width: number;
     panes: { key: LaneKey; top: number }[];
     events: { event: TimelineEvent; x: number; until: number | null }[];
     now: number | null;
@@ -597,7 +623,14 @@ export default function TimelineChart(props: TimelineChartProps) {
     const chart = useRef<IChartApi | null>(null);
     const views = useRef<LaneView[]>([]);
     const hovering = useRef(false);
-    const [placed, setPlaced] = useState<Placed>({ left: 0, panes: [], events: [], now: null, cursor: null });
+    const [placed, setPlaced] = useState<Placed>({
+        left: 0,
+        width: 0,
+        panes: [],
+        events: [],
+        now: null,
+        cursor: null,
+    });
     const [drag, setDrag] = useState<{ from: number; to: number } | null>(null);
     const shape = `${lanes.join(',')}:${compare !== null}:${phone}:${locale}`;
     const heights = useMemo(
@@ -610,7 +643,7 @@ export default function TimelineChart(props: TimelineChartProps) {
             whole: (value) => format.number(Math.round(value)),
             ms: (value) => format.milliseconds(value),
             percent: (value) => format.percent(value),
-            bytes: (value) => format.bytes(value),
+            bytes: (value, digits) => format.bytes(value, { digits }),
             bitRate: (value) => format.bitRate(value),
         }),
         [format],
@@ -645,6 +678,7 @@ export default function TimelineChart(props: TimelineChartProps) {
         });
         setPlaced({
             left,
+            width: scale.width(),
             panes,
             events: events.flatMap((event) => {
                 const at = x(event.at);
@@ -932,18 +966,24 @@ function LaneLegend({
 const LABEL_ROOM = 150;
 
 /**
- * Which events, oldest first at `xs`, have room for their label right of their instant: the next
- * event is far enough and no label before it reaches it.
+ * Where each event, oldest first at `xs` on a plot `width` wide, has room for its label: right of
+ * its instant when the next event and the plot's end are far enough, else left of it when the
+ * event before and the label before it are; none when neither side is free.
  */
-export const labelSpots = (xs: readonly number[]) => {
+export const labelSpots = (xs: readonly number[], width: number) => {
     let free = Number.NEGATIVE_INFINITY;
-    return xs.map((x, index) => {
+    return xs.map((x, index): 'right' | 'left' | null => {
         const next = xs[index + 1] ?? Number.POSITIVE_INFINITY;
-        const fits = x >= free && next - x > LABEL_ROOM;
-        if (fits) {
+        const previous = xs[index - 1] ?? Number.NEGATIVE_INFINITY;
+        if (x >= free && next - x > LABEL_ROOM && x + LABEL_ROOM <= width) {
             free = x + LABEL_ROOM;
+            return 'right';
         }
-        return fits;
+        if (x - LABEL_ROOM >= Math.max(0, free) && x - LABEL_ROOM > previous) {
+            free = x;
+            return 'left';
+        }
+        return null;
     });
 };
 
@@ -959,7 +999,12 @@ function EventStrip({
     label: (event: TimelineEvent) => string;
     narrow: boolean;
 }) {
-    const labelled = narrow ? [] : labelSpots(placed.events.map(({ x }) => x));
+    const labelled = narrow
+        ? []
+        : labelSpots(
+              placed.events.map(({ x }) => x),
+              placed.width,
+          );
     return (
         <div className="relative h-7 border-b border-line" aria-hidden="true">
             {placed.events.map(({ event, x, until }, index) => {
@@ -986,12 +1031,16 @@ function EventStrip({
                             className={cn(
                                 'absolute top-1 flex h-5 -translate-x-1/2 items-center gap-1 rounded-pill bg-surface px-1 text-caption whitespace-nowrap',
                                 trouble ? 'text-danger-ink' : 'text-ink-2',
-                                labelled[index] && 'translate-x-[-10px]',
+                                labelled[index] === 'right' && 'translate-x-[-10px]',
+                                labelled[index] === 'left' &&
+                                    'flex-row-reverse translate-x-[calc(-100%+10px)]',
                             )}
                             style={{ left }}
                         >
                             <Icon size={12} strokeWidth={2} />
-                            {labelled[index] && <span>{label(event)}</span>}
+                            {labelled[index] !== undefined && labelled[index] !== null && (
+                                <span>{label(event)}</span>
+                            )}
                         </button>
                     </span>
                 );
