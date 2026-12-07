@@ -138,6 +138,14 @@ pub struct RelayBody {
 }
 
 impl RelayBody {
+    /// The body, when it came whole in its first piece.
+    pub fn whole(&mut self) -> Option<Vec<u8>> {
+        if self.rest.is_some() {
+            return None;
+        }
+        Some(self.first.take().unwrap_or_default())
+    }
+
     /// The next piece; `None` once the body is whole, an error when the node is gone halfway.
     pub async fn next(&mut self) -> Option<Result<Vec<u8>, Error>> {
         if let Some(first) = self.first.take() {

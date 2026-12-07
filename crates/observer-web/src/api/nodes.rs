@@ -77,8 +77,11 @@ pub(crate) async fn relay(
     let hub = state.hub()?.clone();
     let (parts, body) = request.into_parts();
     let full = parts.uri.path();
+    // Under the API's nest, the path comes without `/api`.
     let Some((node, path)) = full
-        .strip_prefix("/api/nodes/")
+        .strip_prefix("/api")
+        .unwrap_or(full)
+        .strip_prefix("/nodes/")
         .and_then(|rest| rest.split_once('/'))
         .map(|(node, rest)| (node, format!("/{rest}")))
     else {
@@ -115,7 +118,13 @@ pub(crate) async fn relay(
             },
         )
         .await?;
-    let mut response = Response::new(Body::from_stream(pieces(answer.body)));
+    let mut body = answer.body;
+    // A body that came whole goes with its length; a longer one in pieces as the node sends them.
+    let body = match body.whole() {
+        Some(whole) => Body::from(whole),
+        None => Body::from_stream(pieces(body)),
+    };
+    let mut response = Response::new(body);
     *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
     for (name, value) in [
         (header::CONTENT_TYPE, answer.content_type),
