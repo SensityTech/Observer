@@ -1,6 +1,7 @@
 //! `observer fxserver run`: the supervisor in the foreground, for driving a real server by hand.
-//! It reads no database; the launch comes from the command line. The server tools do not run
-//! before its start: neither their heal nor their fix, which only Observer itself runs.
+//! The launch comes from the command line; the database is read only to check a `--server` other
+//! than the first. The server tools do not run before its start: neither their heal nor their fix,
+//! which only Observer itself runs.
 
 use std::io::{self, BufRead, IsTerminal, Write};
 use std::net::{Ipv4Addr, SocketAddr};
@@ -28,7 +29,7 @@ use tracing::{debug, info, warn};
 
 use crate::config::Config;
 use crate::shutdown::Signals;
-use crate::{lock, logging};
+use crate::{db, lock, logging};
 
 /// Who the console shows for commands typed here.
 const LOCAL: &str = "local";
@@ -138,23 +139,24 @@ fn full_path(path: &std::path::Path) -> anyhow::Result<String> {
         .map_err(|path| anyhow::anyhow!("{} is not valid Unicode", path.display()))
 }
 
-pub async fn run(config: Config, args: RunArgs) -> anyhow::Result<()> {
+/// Runs FXServer as `server`: its crash dumps and its console log go where Observer keeps that
+/// server's.
+pub async fn run(config: Config, server: &str, args: RunArgs) -> anyhow::Result<()> {
     let paths = config.paths();
     let _lock = lock::acquire(&paths.root)?;
+    db::require_server(&paths, server).await?;
+    let place = paths.server(server);
+    std::fs::create_dir_all(&place.dir).with_context(|| format!("cannot create {}", place.dir.display()))?;
     let log_guard = logging::init(&config.log.level, &paths.logs)?;
     let mut signals = Signals::listen().context("cannot listen for stop requests")?;
 
-    let console_log = ConsoleLog::start(
-        paths.logs.join("console"),
-        LogLimits::default(),
-        TimeZone::system(),
-    )
-    .context("cannot open the console log")?;
+    let console_log = ConsoleLog::start(&place.console_logs, LogLimits::default(), TimeZone::system())
+        .context("cannot open the console log")?;
     let console = Arc::new(ConsoleHub::new(Some(&console_log)));
     let probe = args
         .port
         .map(|port| SocketAddr::from((Ipv4Addr::LOCALHOST, port)));
-    let mut settings = Settings::new(Some(server_launch(args)?), &paths.root);
+    let mut settings = Settings::new(Some(server_launch(args)?), &place.dir);
     settings.probe = probe;
     let (supervisor, mut task) = Supervisor::spawn(settings, Arc::clone(&console));
 

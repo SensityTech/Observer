@@ -667,7 +667,9 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer tools config duplicate-archetypes` | Print the tool's settings, or change them: `--at-start`, `--differences`, `--escrowed`, `--exclude <name>`, `--include <name>`. |
 
 The `user`, `setup-link` and `artifacts` commands, `tools run` without `--fix` and `tools config` work
-while Observer runs. `--version` names the commit a release was built from.
+while Observer runs. `--version` names the commit a release was built from. `fxserver run` and the
+`tools` commands work on the first server unless `--server <id>` names another, by the id
+**Settings › Servers** shows; an id Observer does not have is refused.
 
 ## HTTPS
 
