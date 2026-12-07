@@ -817,7 +817,7 @@ impl Driver {
                 match self.shared.keeper.record(&kept).await {
                     Ok(()) => self.replace(kept),
                     Err(error) => {
-                        warn!(%error, build = kept.build, "the build archive cannot update a kept build's record")
+                        warn!(%error, build = kept.build, "the build archive cannot update a kept build's record");
                     }
                 }
             }
