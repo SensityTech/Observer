@@ -13,15 +13,15 @@ use serde_json::{Value, json};
 
 use super::{OWNER_PASSWORD, Server, Session};
 
-const TOOLS: &str = "/api/tools";
-const SCAN: &str = "/api/tools/duplicate-archetypes/scan";
-const FIX: &str = "/api/tools/duplicate-archetypes/fix";
-const UNDO: &str = "/api/tools/duplicate-archetypes/undo";
-const STAGE: &str = "/api/tools/duplicate-archetypes/stage";
+const TOOLS: &str = "/api/servers/default/tools";
+const SCAN: &str = "/api/servers/default/tools/duplicate-archetypes/scan";
+const FIX: &str = "/api/servers/default/tools/duplicate-archetypes/fix";
+const UNDO: &str = "/api/servers/default/tools/duplicate-archetypes/undo";
+const STAGE: &str = "/api/servers/default/tools/duplicate-archetypes/stage";
 const WARNINGS: &str = "/api/servers/default/start/warnings";
-const SETTINGS: &str = "/api/tools/duplicate-archetypes/settings";
-const READINESS: &str = "/api/tools/enhanced-readiness";
-const READ_READINESS: &str = "/api/tools/enhanced-readiness/read";
+const SETTINGS: &str = "/api/servers/default/tools/duplicate-archetypes/settings";
+const READINESS: &str = "/api/servers/default/tools/enhanced-readiness";
+const READ_READINESS: &str = "/api/servers/default/tools/enhanced-readiness/read";
 
 impl Server {
     /// A server folder whose `props` resource holds a marshmallow twice in one `.ytyp`, with the

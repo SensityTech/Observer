@@ -15,39 +15,40 @@ import type { JobKind } from './generated/JobKind';
 import type { JobStep } from './generated/JobStep';
 import type { Protection } from './generated/Protection';
 import type { SelectBuild } from './generated/SelectBuild';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/artifacts';
+const PATH = () => serverPath('/artifacts');
 
 // Every change answers the whole status, which the `server.artifacts` topic carries too.
 
 /** The catalog of the host's platform, which Observer answers from memory while it is fresh. */
 export const catalogQuery = queryOptions({
     queryKey: ['artifacts', 'catalog'],
-    queryFn: ({ signal }) => getJson<CatalogView>(`${PATH}/catalog`, signal),
+    queryFn: ({ signal }) => getJson<CatalogView>(`${PATH()}/catalog`, signal),
     staleTime: 60_000,
 });
 
-export const refreshCatalog = () => getJson<CatalogView>(`${PATH}/catalog?refresh=true`);
+export const refreshCatalog = () => getJson<CatalogView>(`${PATH()}/catalog?refresh=true`);
 
 export const cleanupQuery = queryOptions({
     queryKey: ['artifacts', 'cleanup'],
-    queryFn: ({ signal }) => getJson<CleanupPreview>(`${PATH}/cleanup`, signal),
+    queryFn: ({ signal }) => getJson<CleanupPreview>(`${PATH()}/cleanup`, signal),
     staleTime: 0,
 });
 
 export const installBuild = (build: number, allowEndOfLife: boolean) =>
-    send<ArtifactsStatus>('POST', `${PATH}/install`, { build, allowEndOfLife });
+    send<ArtifactsStatus>('POST', `${PATH()}/install`, { build, allowEndOfLife });
 export const importBuild = (folder: string, build: number) =>
-    send<ArtifactsStatus>('POST', `${PATH}/import`, { folder, build });
-export const cancelJob = () => send<ArtifactsStatus>('DELETE', `${PATH}/job`);
+    send<ArtifactsStatus>('POST', `${PATH()}/import`, { folder, build });
+export const cancelJob = () => send<ArtifactsStatus>('DELETE', `${PATH()}/job`);
 export const selectBuild = (request: SelectBuild) =>
-    send<ArtifactsStatus>('PUT', `${PATH}/selection`, request);
-export const cancelPending = () => send<ArtifactsStatus>('DELETE', `${PATH}/pending`);
-export const deleteBuild = (build: number) => send<ArtifactsStatus>('DELETE', `${PATH}/builds/${build}`);
-export const cleanUp = (builds: number[]) => send<CleanupResult>('POST', `${PATH}/cleanup`, { builds });
+    send<ArtifactsStatus>('PUT', `${PATH()}/selection`, request);
+export const cancelPending = () => send<ArtifactsStatus>('DELETE', `${PATH()}/pending`);
+export const deleteBuild = (build: number) => send<ArtifactsStatus>('DELETE', `${PATH()}/builds/${build}`);
+export const cleanUp = (builds: number[]) => send<CleanupResult>('POST', `${PATH()}/cleanup`, { builds });
 /** Refused with `conflict` when the settings changed since the version the change was made from. */
 export const saveArtifactSettings = (change: ArtifactSettingsChange) =>
-    send<ArtifactsStatus>('PUT', `${PATH}/settings`, change);
+    send<ArtifactsStatus>('PUT', `${PATH()}/settings`, change);
 
 /** The build below which FXServer kept its KVP data in another format. */
 export const KVP_BUILD = 6449;

@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 
 use super::{Supervision, control_error};
 use crate::audit::Record;
-use crate::{Caller, Error, Servers};
+use crate::{Caller, Error};
 
 /// An order FXServer has not answered within this is given up: a resource that takes minutes to
 /// start answers late, and what happens to it after is no longer put down to who asked.
@@ -468,7 +468,7 @@ impl Supervision {
         let resources = self.listed()?;
         self.throttle(caller)?;
         let record = Record::by(caller, AuditAction::ResourcesRescanned)
-            .target(Servers::DEFAULT)
+            .target(self.server())
             .details(json!({ "command": "refresh" }));
         self.audit(record).await?;
         self.orders().ask_rescan(&resources, &caller.username);

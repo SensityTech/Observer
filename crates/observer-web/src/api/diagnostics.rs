@@ -1,5 +1,4 @@
 use axum::body::Body;
-use axum::extract::State;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -8,13 +7,12 @@ use observer_domain::diagnostics::Crash;
 use observer_domain::error::ErrorCode;
 use tokio_util::io::ReaderStream;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, Params};
+use crate::extract::{Id, Params, Server};
 
 /// Streams one of a crash's files, by the name its record lists: never a path.
 pub(crate) async fn download_file(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, name)): Params<(String, String)>,
 ) -> Result<Response, Failure> {
@@ -34,7 +32,7 @@ pub(crate) async fn download_file(
 
 /// Deletes a crash's files from the host; the record and its analysis stay.
 pub(crate) async fn delete_files(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<Json<Crash>, Failure> {

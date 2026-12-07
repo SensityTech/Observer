@@ -56,6 +56,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::OwnerOnly
         | ErrorCode::SelfEdit
         | ErrorCode::OwnerProtected
+        | ErrorCode::DefaultServerKept
         | ErrorCode::Escalation
         | ErrorCode::Hierarchy
         | ErrorCode::InvalidSetupToken
@@ -84,6 +85,8 @@ fn status(code: ErrorCode) -> StatusCode {
         ErrorCode::ContentNotKept => StatusCode::GONE,
         ErrorCode::Conflict
         | ErrorCode::NameTaken
+        | ErrorCode::ServerIdTaken
+        | ErrorCode::ServerNameTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
@@ -204,7 +207,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ClothingResourceUnreadable
         | ErrorCode::ClothingUploadRefused
         | ErrorCode::InvalidBackupSettings
-        | ErrorCode::InvalidBackupDestination => StatusCode::BAD_REQUEST,
+        | ErrorCode::InvalidBackupDestination
+        | ErrorCode::InvalidServerId
+        | ErrorCode::InvalidServerName => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
         | ErrorCode::TooManyCommands

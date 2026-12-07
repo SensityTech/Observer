@@ -14,7 +14,11 @@ pub(crate) async fn integration(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<IntegrationDocs>, Failure> {
+    // The contract is the same for every server; the state it shows is the first one's.
+    let server = state
+        .server(observer_domain::servers::DEFAULT)
+        .ok_or(observer_domain::error::ErrorCode::ServerNotFound)?;
     Ok(Json(
-        observer_app::integration_docs(&caller, &state.supervision, &state.servers).await?,
+        observer_app::integration_docs(&caller, &server.supervision, &state.servers).await?,
     ))
 }

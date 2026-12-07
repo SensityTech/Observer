@@ -1,4 +1,3 @@
-use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::{Caller, ComparedTo, DiffOptions, Error};
@@ -9,9 +8,9 @@ use observer_domain::changes::{
 use observer_domain::error::{ApiError, ErrorCode};
 use serde::Deserialize;
 
-use crate::AppState;
+use crate::Scope;
 use crate::error::Failure;
-use crate::extract::QueryParams;
+use crate::extract::{QueryParams, Server};
 
 /// The most unchanged lines shown around a change, once "Show more lines" asked for them.
 const MAX_CONTEXT: usize = 10_000;
@@ -107,7 +106,7 @@ fn path(path: String) -> Result<String, Failure> {
 }
 
 pub(crate) async fn starts(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<StartsQuery>,
 ) -> Result<Json<StartList>, Failure> {
     let before = id("before", query.before.as_deref())?;
@@ -115,7 +114,7 @@ pub(crate) async fn starts(
 }
 
 pub(crate) async fn compare(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<PairQuery>,
 ) -> Result<Json<Comparison>, Failure> {
@@ -124,7 +123,7 @@ pub(crate) async fn compare(
 }
 
 pub(crate) async fn resource(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<ResourceQuery>,
 ) -> Result<Json<ResourceDetail>, Failure> {
@@ -134,7 +133,7 @@ pub(crate) async fn resource(
 }
 
 pub(crate) async fn history(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<HistoryQuery>,
 ) -> Result<Json<Vec<ResourceVersion>>, Failure> {
     if query.name.is_empty() || query.name.len() > 256 {
@@ -145,7 +144,7 @@ pub(crate) async fn history(
 
 /// Lists and hashes the disk now; the result comes as the latest check, under way at once.
 pub(crate) async fn check(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.changes()?.check(&caller).await?;
@@ -153,7 +152,7 @@ pub(crate) async fn check(
 }
 
 pub(crate) async fn diff(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<DiffQuery>,
 ) -> Result<Json<FileDiff>, Failure> {
@@ -177,7 +176,7 @@ pub(crate) async fn diff(
         owner_only(
             &state,
             &caller,
-            &crate::gate::audited("/servers/{server}/changes/diff", observer_app::Servers::DEFAULT),
+            &crate::gate::audited("/servers/{server}/changes/diff", &state.id),
             diff,
         )
         .await?,
@@ -185,7 +184,7 @@ pub(crate) async fn diff(
 }
 
 pub(crate) async fn file(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<FileQuery>,
 ) -> Result<Json<FileText>, Failure> {
@@ -197,7 +196,7 @@ pub(crate) async fn file(
         owner_only(
             &state,
             &caller,
-            &crate::gate::audited("/servers/{server}/changes/file", observer_app::Servers::DEFAULT),
+            &crate::gate::audited("/servers/{server}/changes/file", &state.id),
             file,
         )
         .await?,
@@ -207,7 +206,7 @@ pub(crate) async fn file(
 /// A read of the cfg exec chain refused to anyone but the owner is audited as the owner's routes'
 /// refused reads are: the chain holds the server's secrets.
 async fn owner_only<T>(
-    state: &AppState,
+    state: &Scope,
     caller: &Caller,
     route: &str,
     read: Result<T, Error>,
@@ -221,12 +220,12 @@ async fn owner_only<T>(
     }
 }
 
-pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<ChangesSettingsView>, Failure> {
+pub(crate) async fn settings(Server(state): Server) -> Result<Json<ChangesSettingsView>, Failure> {
     Ok(Json(state.changes()?.settings_view().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Json(changed): Json<ChangesSettings>,
 ) -> Result<Json<ChangesSettingsView>, Failure> {
@@ -235,7 +234,7 @@ pub(crate) async fn change_settings(
 }
 
 pub(crate) async fn verify(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.changes()?.verify(&caller).await?;
@@ -243,7 +242,7 @@ pub(crate) async fn verify(
 }
 
 pub(crate) async fn purge(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<PurgeQuery>,
 ) -> Result<Json<Purged>, Failure> {

@@ -7,17 +7,18 @@ import type { LaunchIssue } from './generated/LaunchIssue';
 import type { LaunchProblem } from './generated/LaunchProblem';
 import type { LaunchSettings } from './generated/LaunchSettings';
 import type { StoredLaunch } from './generated/StoredLaunch';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/launch';
+const PATH = () => serverPath('/launch');
 
 /** The stored settings and their version, or null until the owner first saves them. */
 export const launchQuery = queryOptions({
     queryKey: ['launch'],
-    queryFn: ({ signal }) => getJson<StoredLaunch | null>(PATH, signal),
+    queryFn: ({ signal }) => getJson<StoredLaunch | null>(PATH(), signal),
 });
 
 /** Refused with `conflict` when the settings changed since the version the change was made from. */
-export const saveLaunch = (change: LaunchChange) => send<StoredLaunch>('PUT', PATH, change);
+export const saveLaunch = (change: LaunchChange) => send<StoredLaunch>('PUT', PATH(), change);
 
 /** What the form starts from before anything is saved. */
 export const DEFAULT_LAUNCH: LaunchSettings = {

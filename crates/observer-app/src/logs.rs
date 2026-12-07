@@ -61,6 +61,7 @@ pub struct Logs {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     logs: LogsDatabase,
     clock: Clock,
@@ -85,8 +86,14 @@ impl LogsTask {
 }
 
 impl Logs {
+    /// The id of the server it works for.
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub async fn start(setup: LogsSetup) -> Result<(Self, LogsTask), Error> {
-        let settings = setup.db.read(stored::settings).await?;
+        let server = setup.supervision.server_id();
+        let settings = setup.db.read(move |conn| stored::settings(conn, &server)).await?;
         let supervisor = setup.supervision.supervisor().clone();
         let sources = Sources {
             lines: supervisor.log_reports(),
@@ -96,6 +103,7 @@ impl Logs {
         };
         let logs = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 logs: setup.logs,
                 clock: setup.clock,
@@ -251,10 +259,11 @@ impl Logs {
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
         let saved = settings.clone();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                stored::save_settings(tx, &saved)?;
+                stored::save_settings(tx, &server, &saved)?;
                 Ok(record.write(tx, now)?)
             })
             .await?;

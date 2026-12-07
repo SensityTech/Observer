@@ -56,6 +56,7 @@ pub struct LiveMap {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
@@ -88,11 +89,17 @@ struct Gathering {
 }
 
 impl LiveMap {
+    /// The id of the server it works for.
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn start(setup: MapSetup) -> (Self, MapTask) {
         let supervisor = setup.supervision.supervisor().clone();
         let reports = supervisor.player_reports();
         let map = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,
@@ -251,14 +258,22 @@ impl LiveMap {
     }
 
     pub async fn settings(&self) -> Result<MapSettings, Error> {
-        Ok(self.inner.db.read(stored::settings).await?)
+        let server = self.server();
+        Ok(self
+            .inner
+            .db
+            .read(move |conn| stored::settings(conn, &server))
+            .await?)
     }
 
     pub async fn view(&self) -> Result<MapView, Error> {
+        let server = self.server();
         let (settings, image) = self
             .inner
             .db
-            .read(|conn| -> Result<_, Error> { Ok((stored::settings(conn)?, stored::image(conn)?)) })
+            .read(move |conn| -> Result<_, Error> {
+                Ok((stored::settings(conn, &server)?, stored::image(conn, &server)?))
+            })
             .await?;
         Ok(MapView {
             settings,
@@ -278,10 +293,11 @@ impl LiveMap {
         let record = Record::by(caller, AuditAction::MapSettingsChanged)
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                stored::save_settings(tx, &settings)?;
+                stored::save_settings(tx, &server, &settings)?;
                 Ok(record.write(tx, now)?)
             })
             .await?;
@@ -322,12 +338,13 @@ impl LiveMap {
         }));
         let now = image.added_at;
         let kept = (image.clone(), file.clone());
+        let server = self.server();
         let previous = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
-                let previous = stored::image(tx)?;
-                stored::save_image(tx, Some((&kept.0, &kept.1)))?;
+                let previous = stored::image(tx, &server)?;
+                stored::save_image(tx, &server, Some((&kept.0, &kept.1)))?;
                 record.write(tx, now)?;
                 Ok(previous)
             })
@@ -341,12 +358,13 @@ impl LiveMap {
     pub async fn remove_image(&self, caller: &Caller) -> Result<(), Error> {
         let record = Record::by(caller, AuditAction::MapImageChanged).details(json!({ "removed": true }));
         let now = self.inner.clock.now();
+        let server = self.server();
         let previous = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
-                let previous = stored::image(tx)?.ok_or(ErrorCode::NoMapImage)?;
-                stored::save_image(tx, None)?;
+                let previous = stored::image(tx, &server)?.ok_or(ErrorCode::NoMapImage)?;
+                stored::save_image(tx, &server, None)?;
                 record.write(tx, now)?;
                 Ok(previous)
             })
@@ -357,10 +375,11 @@ impl LiveMap {
 
     /// The image's file and its type, to serve to the panel.
     pub async fn image_file(&self) -> Result<(PathBuf, ImageKind), Error> {
+        let server = self.server();
         let (_, file) = self
             .inner
             .db
-            .read(stored::image)
+            .read(move |conn| stored::image(conn, &server))
             .await?
             .ok_or(ErrorCode::NoMapImage)?;
         let kind = ImageKind::from_file(&file).ok_or(ErrorCode::NoMapImage)?;

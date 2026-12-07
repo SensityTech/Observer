@@ -207,8 +207,8 @@ impl Features {
     }
 
     /// Turns `feature` on or off for the owner, and audits it. Off applies at once, to the
-    /// features that require it too, and answers once their tasks closed; on, as the feature's
-    /// switch says. `observer.toml` refuses to let a feature it holds off be turned on, and that
+    /// features that require it too, and answers once their tasks closed, unless the switch waits
+    /// for Observer's next start; on, as the feature's switch says. `observer.toml` refuses to let a feature it holds off be turned on, and that
     /// refusal is audited.
     pub async fn set(&self, caller: &Caller, feature: Feature, enabled: bool) -> Result<FeatureList, Error> {
         let _changing = self.inner.changing.lock().await;
@@ -257,6 +257,8 @@ impl Features {
                 applies != Applies::ObserverRestart
                     && self.inner.hold(feature, running).is_none()
                     && running.insert(feature)
+            } else if applies == Applies::ObserverRestart {
+                false
             } else {
                 stopped = running
                     .iter()

@@ -30,7 +30,7 @@ use tempfile::TempDir;
 use tokio::sync::watch;
 
 use super::*;
-use crate::{Client, FeaturesSetup};
+use crate::{Client, FeaturesSetup, Servers};
 
 const CAMP: &str = "resources/props/stream/camp.ytyp";
 const GIFT: &str = "resources/props/stream/gift.ytyp";
@@ -99,6 +99,7 @@ impl Lab {
             stop: None,
         });
         let tools = Tools::new(ToolsSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock,
             data_dir: dir.path().join("data"),

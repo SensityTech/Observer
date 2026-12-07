@@ -1,3 +1,5 @@
+use std::sync::Arc;
+
 use axum::Extension;
 use axum::RequestExt;
 use axum::extract::{RawPathParams, Request, State};
@@ -9,11 +11,11 @@ use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::permissions::Permissions;
 
-use crate::AppState;
 use crate::error::Failure;
 use crate::extract::RemoteClient;
 use crate::proxy::Remote;
 use crate::security;
+use crate::{AppState, Scope};
 
 /// The second half of a session, which only the panel's origin can read from `localStorage`.
 pub const SESSION_KEY_HEADER: &str = "x-observer-session-key";
@@ -86,7 +88,11 @@ pub(crate) async fn enforce(
     // exist.
     let admitted = admitted.and_then(|caller| match server {
         Some(Served::Unknown) => Err(ErrorCode::ServerNotFound.into()),
-        Some(Served::Known(_)) | None => Ok(caller),
+        Some(Served::Known(server)) => {
+            request.extensions_mut().insert(server);
+            Ok(caller)
+        }
+        None => Ok(caller),
     });
     // After the caller's own gate, so that only who may use the route learns that it is off.
     let admitted = admitted.and_then(|caller| match guard.feature {
@@ -106,7 +112,7 @@ pub(crate) async fn enforce(
 
 /// The server a route of one server names.
 enum Served {
-    Known(String),
+    Known(Arc<Scope>),
     /// One this Observer does not run, or no server at all.
     Unknown,
 }
@@ -114,7 +120,7 @@ enum Served {
 impl Served {
     fn known(&self) -> Option<&str> {
         match self {
-            Self::Known(id) => Some(id),
+            Self::Known(server) => Some(&server.id),
             Self::Unknown => None,
         }
     }
@@ -131,10 +137,11 @@ async fn server_of(guard: &Guard, request: &mut Request) -> Option<Served> {
     let server = params
         .iter()
         .find_map(|(key, value)| (key == "server").then_some(value));
-    Some(match server {
-        Some(server) if guard.state.serves(server) => Served::Known(server.to_owned()),
-        _ => Served::Unknown,
-    })
+    Some(
+        server
+            .and_then(|server| guard.state.server(server))
+            .map_or(Served::Unknown, Served::Known),
+    )
 }
 
 /// The route a refusal in a handler is audited as, as the gate audits its own.

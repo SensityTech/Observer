@@ -18,7 +18,7 @@ async fn the_series_take_the_dashboard_permission() {
     let owner = server.owner().await;
     let console = server.member(&owner, "grace", "2").await;
     let viewer = server.member(&owner, "kenji", "1").await;
-    let path = "/api/metrics/series?range=1h&series=players,mainTick";
+    let path = "/api/servers/default/metrics/series?range=1h&series=players,mainTick";
 
     let refused = server.call(Method::GET, path, Some(&console), None).await;
     let answered = server.call(Method::GET, path, Some(&viewer), None).await;
@@ -87,7 +87,7 @@ async fn the_series_refuse_anything_but_a_fixed_range_and_one_to_sixteen_known_s
         let reply = server
             .call(
                 Method::GET,
-                &format!("/api/metrics/series?{query}"),
+                &format!("/api/servers/default/metrics/series?{query}"),
                 Some(&owner),
                 None,
             )
@@ -109,17 +109,30 @@ async fn thread_shares_and_growth_take_the_dashboard_permission() {
     let console = server.member(&owner, "grace", "2").await;
     let viewer = server.member(&owner, "kenji", "1").await;
 
-    for path in ["/api/metrics/threads", "/api/metrics/growth"] {
+    for path in [
+        "/api/servers/default/metrics/threads",
+        "/api/servers/default/metrics/growth",
+    ] {
         let refused = server.call(Method::GET, path, Some(&console), None).await;
         let signed_out = server.call(Method::GET, path, None, None).await;
         assert_eq!(refused.status, StatusCode::FORBIDDEN, "{path}");
         assert_eq!(signed_out.status, StatusCode::UNAUTHORIZED, "{path}");
     }
     let threads = server
-        .call(Method::GET, "/api/metrics/threads", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/threads",
+            Some(&viewer),
+            None,
+        )
         .await;
     let growth = server
-        .call(Method::GET, "/api/metrics/growth", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/growth",
+            Some(&viewer),
+            None,
+        )
         .await;
 
     assert_eq!(threads.status, StatusCode::OK, "{}", threads.text);
@@ -140,7 +153,7 @@ async fn the_series_say_how_many_samples_each_bucket_holds() {
     let reply = server
         .call(
             Method::GET,
-            "/api/metrics/series?range=6h&series=players",
+            "/api/servers/default/metrics/series?range=6h&series=players",
             Some(&owner),
             None,
         )
@@ -228,7 +241,7 @@ async fn the_timeline_reads_any_window_with_its_percentiles_and_usual_range() {
     let console = server.member(&owner, "grace", "2").await;
     let viewer = server.member(&owner, "kenji", DASHBOARD).await;
     let path = format!(
-        "/api/metrics/timeline?from={}&to={NOW}&series=players,mainTick,mainThreadCpu",
+        "/api/servers/default/metrics/timeline?from={}&to={NOW}&series=players,mainTick,mainThreadCpu",
         NOW - 86_400
     );
 
@@ -248,7 +261,7 @@ async fn the_timeline_reads_any_window_with_its_percentiles_and_usual_range() {
         .call(
             Method::GET,
             &format!(
-                "/api/metrics/timeline?from={}&to={NOW}&series=fxsCpu&points=48",
+                "/api/servers/default/metrics/timeline?from={}&to={NOW}&series=fxsCpu&points=48",
                 NOW - 86_400
             ),
             Some(&viewer),
@@ -296,7 +309,7 @@ async fn the_timeline_refuses_a_window_it_cannot_read() {
         let reply = server
             .call(
                 Method::GET,
-                &format!("/api/metrics/timeline?{query}"),
+                &format!("/api/servers/default/metrics/timeline?{query}"),
                 Some(&owner),
                 None,
             )
@@ -318,7 +331,10 @@ async fn events_leave_out_what_the_caller_may_not_see_and_say_so() {
     let console = server.member(&owner, "grace", "2").await;
     let viewer = server.member(&owner, "kenji", DASHBOARD).await;
     let everything = server.member(&owner, "noor", DROPS_AND_CHANGES).await;
-    let path = format!("/api/metrics/events?from={}&to={NOW}", NOW - 86_400);
+    let path = format!(
+        "/api/servers/default/metrics/events?from={}&to={NOW}",
+        NOW - 86_400
+    );
 
     let refused = server.call(Method::GET, &path, Some(&console), None).await;
     let runs_only = server.call(Method::GET, &path, Some(&viewer), None).await;
@@ -326,7 +342,7 @@ async fn events_leave_out_what_the_caller_may_not_see_and_say_so() {
     let reversed = server
         .call(
             Method::GET,
-            &format!("/api/metrics/events?from={NOW}&to={}", NOW - 60),
+            &format!("/api/servers/default/metrics/events?from={NOW}&to={}", NOW - 60),
             Some(&viewer),
             None,
         )
@@ -355,7 +371,7 @@ async fn saying_a_link_is_not_related_takes_both_views_and_is_audited() {
     let without_drops = server
         .call(
             Method::PUT,
-            "/api/metrics/links",
+            "/api/servers/default/metrics/links",
             Some(&viewer),
             Some(body.clone()),
         )
@@ -363,18 +379,23 @@ async fn saying_a_link_is_not_related_takes_both_views_and_is_audited() {
     let without_changes = server
         .call(
             Method::PUT,
-            "/api/metrics/links",
+            "/api/servers/default/metrics/links",
             Some(&drops),
             Some(body.clone()),
         )
         .await;
     let dismissed = server
-        .call(Method::PUT, "/api/metrics/links", Some(&both), Some(body))
+        .call(
+            Method::PUT,
+            "/api/servers/default/metrics/links",
+            Some(&both),
+            Some(body),
+        )
         .await;
     let malformed = server
         .call(
             Method::PUT,
-            "/api/metrics/links",
+            "/api/servers/default/metrics/links",
             Some(&both),
             Some(json!({ "link": "wave", "dismissed": true })),
         )
@@ -402,7 +423,10 @@ async fn saying_a_link_is_not_related_takes_both_views_and_is_audited() {
 async fn a_feature_turned_off_is_left_out_of_the_events_and_refuses_what_needs_it() {
     let server = Server::new().await;
     let owner = server.owner().await;
-    let path = format!("/api/metrics/events?from={}&to={NOW}", NOW - 86_400);
+    let path = format!(
+        "/api/servers/default/metrics/events?from={}&to={NOW}",
+        NOW - 86_400
+    );
     let off = Some(json!({ "enabled": false }));
 
     let changes_off = server
@@ -432,7 +456,7 @@ async fn a_feature_turned_off_is_left_out_of_the_events_and_refuses_what_needs_i
     let dismissed = server
         .call(
             Method::PUT,
-            "/api/metrics/links",
+            "/api/servers/default/metrics/links",
             Some(&owner),
             Some(json!({ "link": "start:4>wave:9:120", "dismissed": true })),
         )
@@ -465,9 +489,9 @@ async fn the_insights_take_the_dashboard_or_the_drops_permission() {
     let both = server.member(&owner, "noor", DROPS_AND_CHANGES).await;
 
     for path in [
-        "/api/metrics/frames?range=7d",
-        "/api/metrics/hours",
-        "/api/metrics/runs?range=30d",
+        "/api/servers/default/metrics/frames?range=7d",
+        "/api/servers/default/metrics/hours",
+        "/api/servers/default/metrics/runs?range=30d",
     ] {
         let answered = server.call(Method::GET, path, Some(&viewer), None).await;
         assert_eq!(answered.status, StatusCode::OK, "{path}: {}", answered.text);
@@ -482,13 +506,23 @@ async fn the_insights_take_the_dashboard_or_the_drops_permission() {
         assert_eq!(answered.status, StatusCode::OK, "{path}: {}", answered.text);
     }
     let hours = server
-        .call(Method::GET, "/api/metrics/hours", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/hours",
+            Some(&viewer),
+            None,
+        )
         .await
         .json();
     assert_eq!(hours["players"].as_array().unwrap().len(), 168);
     assert_eq!(hours["quietest"], Value::Null, "nobody played yet");
     let frames = server
-        .call(Method::GET, "/api/metrics/frames?range=24h", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/frames?range=24h",
+            Some(&viewer),
+            None,
+        )
         .await
         .json();
     assert_eq!(
@@ -496,7 +530,12 @@ async fn the_insights_take_the_dashboard_or_the_drops_permission() {
         (&json!("24h"), &json!(0))
     );
     let bad = server
-        .call(Method::GET, "/api/metrics/frames?range=2d", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/frames?range=2d",
+            Some(&viewer),
+            None,
+        )
         .await;
     assert_eq!(bad.status, StatusCode::BAD_REQUEST);
     let builds_only = server
@@ -531,21 +570,36 @@ async fn the_starts_are_read_with_the_dashboard_permission_and_an_unknown_one_is
     let diagnostics = server.member(&owner, "grace", "1000").await;
 
     let starts = server
-        .call(Method::GET, "/api/metrics/starts", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/starts",
+            Some(&viewer),
+            None,
+        )
         .await;
     let refused = server
-        .call(Method::GET, "/api/metrics/starts", Some(&diagnostics), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/starts",
+            Some(&diagnostics),
+            None,
+        )
         .await;
     let unknown = server
         .call(
             Method::GET,
-            "/api/metrics/starts/7?against=6",
+            "/api/servers/default/metrics/starts/7?against=6",
             Some(&viewer),
             None,
         )
         .await;
     let odd = server
-        .call(Method::GET, "/api/metrics/starts/7?before=6", Some(&viewer), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/starts/7?before=6",
+            Some(&viewer),
+            None,
+        )
         .await;
 
     assert_eq!(starts.status, StatusCode::OK, "{}", starts.text);

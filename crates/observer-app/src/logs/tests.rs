@@ -458,7 +458,13 @@ async fn settings_are_checked_audited_and_applied_at_once() {
         .unwrap();
     assert_eq!(saved.private_channels, ["admin", "money"]);
     assert_eq!(lab.logs.settings(), saved);
-    assert_eq!(lab.db.read(stored::settings).await.unwrap(), saved);
+    assert_eq!(
+        lab.db
+            .read(|conn| stored::settings(conn, "default"))
+            .await
+            .unwrap(),
+        saved
+    );
     lab.audit.publish_new().await.unwrap();
     let entries = lab
         .audit

@@ -29,7 +29,7 @@ use serde_json::json;
 use super::setup::blocking;
 use super::{Supervision, read_launch};
 use crate::audit::Record;
-use crate::{Caller, Error, Servers, secrets};
+use crate::{Caller, Error, secrets};
 
 /// Antivirus scanners hold a freshly written file for a moment on Windows, which makes the rename
 /// over the cfg fail; the same call a little later succeeds.
@@ -155,9 +155,10 @@ impl Supervision {
     /// The versions kept of the cfg, the latest first.
     pub async fn cfg_versions(&self) -> Result<Vec<CfgVersion>, Error> {
         let file = self.cfg_file().await?;
+        let server = self.server_id();
         self.inner
             .db
-            .read(move |conn| Ok::<_, Error>(cfg_versions::list(conn, Servers::DEFAULT, &file)?))
+            .read(move |conn| Ok::<_, Error>(cfg_versions::list(conn, &server, &file)?))
             .await
     }
 
@@ -187,7 +188,7 @@ impl Supervision {
     }
 
     async fn cfg_file(&self) -> Result<String, Error> {
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         stored
             .map(|stored| stored.settings.cfg_file)
             .ok_or_else(|| refusal(CfgRefusal::NotConfigured))
@@ -195,15 +196,16 @@ impl Supervision {
 
     async fn version(&self, file: &str, id: i64) -> Result<Vec<u8>, Error> {
         let file = file.to_owned();
+        let server = self.server_id();
         self.inner
             .db
-            .read(move |conn| Ok::<_, Error>(cfg_versions::content(conn, Servers::DEFAULT, &file, id)?))
+            .read(move |conn| Ok::<_, Error>(cfg_versions::content(conn, &server, &file, id)?))
             .await?
             .ok_or_else(|| ErrorCode::CfgVersionNotFound.into())
     }
 
     async fn read_cfg(&self) -> Result<Read, Error> {
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         let Some(stored) = stored else {
             return Err(refusal(CfgRefusal::NotConfigured));
         };
@@ -219,10 +221,11 @@ impl Supervision {
 
     async fn document(&self, read: Read) -> Result<CfgDocument, Error> {
         let file = read.file.clone();
+        let server = self.server_id();
         let versions = self
             .inner
             .db
-            .read(move |conn| Ok::<_, Error>(cfg_versions::count(conn, Servers::DEFAULT, &file)?))
+            .read(move |conn| Ok::<_, Error>(cfg_versions::count(conn, &server, &file)?))
             .await?;
         let shown = read.editable.text.clone();
         let whole = read.editable.revealed(&shown);
@@ -270,11 +273,12 @@ impl Supervision {
         }
         let now = self.inner.clock.now();
         let (file, by, kept) = (read.file.clone(), caller.username.clone(), read.bytes.clone());
+        let server = self.server_id();
         self.inner
             .db
             .write(move |tx| {
                 let replaced = Replaced {
-                    server: Servers::DEFAULT,
+                    server: &server,
                     file: &file,
                     content: &kept,
                     lines: lines(&kept),

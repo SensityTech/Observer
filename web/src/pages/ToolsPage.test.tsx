@@ -104,13 +104,13 @@ const shown = (page: ReactNode, answers: Answers = {}) => {
             if (answer !== undefined) {
                 return Response.json(answer(body));
             }
-            if (route === 'GET /tools') {
+            if (route === 'GET /servers/default/tools') {
                 return Response.json(tools(false));
             }
             if (route === 'GET /servers/default/start/warnings') {
                 return Response.json(WARNINGS);
             }
-            if (route === 'GET /tools/enhanced-readiness') {
+            if (route === 'GET /servers/default/tools/enhanced-readiness') {
                 return Response.json(null);
             }
             if (route === 'GET /servers/default/cfg') {
@@ -197,7 +197,7 @@ describe('ToolsPage', () => {
 
     it('should read the server for Enhanced from its card, and say what it found', async () => {
         const { findByText, getByRole, calls } = shown(<ToolsPage />, {
-            'POST /tools/enhanced-readiness/read': () => ({
+            'POST /servers/default/tools/enhanced-readiness/read': () => ({
                 edition: 'fivemLegacy',
                 generatedAt: '2026-12-06T14:02:00Z',
                 elapsedMs: 1109,
@@ -214,7 +214,9 @@ describe('ToolsPage', () => {
         await findByText(words.readiness.notRead);
         fireEvent.click(within(readiness).getByRole('button', { name: words.readiness.readNow }));
         await findByText(words.readiness.found(540, 363, 207));
-        expect(calls.map((call) => call.route)).toContain('POST /tools/enhanced-readiness/read');
+        expect(calls.map((call) => call.route)).toContain(
+            'POST /servers/default/tools/enhanced-readiness/read',
+        );
         expect(getByRole('link', { name: words.readiness.open }).getAttribute('href')).toBe(
             '/tools/enhanced-readiness',
         );
@@ -223,8 +225,8 @@ describe('ToolsPage', () => {
     it('should show the fix that waits for the next start, and drop it', async () => {
         let staged = true;
         const { findByText, getByRole, calls } = shown(<ToolsPage />, {
-            'GET /tools': () => tools(staged),
-            'DELETE /tools/duplicate-archetypes/stage': () => {
+            'GET /servers/default/tools': () => tools(staged),
+            'DELETE /servers/default/tools/duplicate-archetypes/stage': () => {
                 staged = false;
                 return tools(false);
             },
@@ -234,12 +236,14 @@ describe('ToolsPage', () => {
         fireEvent.click(getByRole('button', { name: words.staged.drop }));
 
         expect(await findByText(words.staged.none)).not.toBeNull();
-        expect(calls.some((call) => call.route === 'DELETE /tools/duplicate-archetypes/stage')).toBe(true);
+        expect(
+            calls.some((call) => call.route === 'DELETE /servers/default/tools/duplicate-archetypes/stage'),
+        ).toBe(true);
     });
 
     it('should set what a tool does before each start from the hub', async () => {
         const { findByText, getByRole, calls } = shown(<ToolsPage />, {
-            'PUT /tools/duplicate-archetypes/settings': () => tools(false),
+            'PUT /servers/default/tools/duplicate-archetypes/settings': () => tools(false),
         });
         await findByText(words.archetypes.found(63, 4));
 
@@ -247,7 +251,9 @@ describe('ToolsPage', () => {
 
         await waitFor(() =>
             expect(
-                calls.find((call) => call.route === 'PUT /tools/duplicate-archetypes/settings')?.body,
+                calls.find(
+                    (call) => call.route === 'PUT /servers/default/tools/duplicate-archetypes/settings',
+                )?.body,
             ).toEqual({
                 settings: { atStart: 'report', differences: 'identical', escrowed: 'skip', excluded: [] },
                 version: 2,

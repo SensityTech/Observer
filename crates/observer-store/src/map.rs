@@ -9,8 +9,8 @@ use crate::settings;
 const SETTINGS: &str = "map.settings";
 const IMAGE: &str = "map.image";
 
-pub fn settings(conn: &Connection) -> Result<MapSettings, StoreError> {
-    Ok(settings::get(conn, SETTINGS)?
+pub fn settings(conn: &Connection, server: &str) -> Result<MapSettings, StoreError> {
+    Ok(settings::get(conn, &settings::of_server(server, SETTINGS))?
         .and_then(|text| read(&text))
         // A value edited by hand that the panel could not have saved falls back to the defaults.
         .filter(MapSettings::is_valid)
@@ -28,22 +28,31 @@ fn read(text: &str) -> Option<MapSettings> {
     serde_json::from_value(value).ok()
 }
 
-pub fn save_settings(conn: &Connection, saved: &MapSettings) -> Result<(), StoreError> {
+pub fn save_settings(conn: &Connection, server: &str, saved: &MapSettings) -> Result<(), StoreError> {
     let text = serde_json::to_string(saved).expect("numbers always serialise");
-    settings::set(conn, SETTINGS, &text)
+    settings::set(conn, &settings::of_server(server, SETTINGS), &text)
 }
 
 /// The image the owner added, and the file it was kept as, in the map folder.
-pub fn image(conn: &Connection) -> Result<Option<(MapImage, String)>, StoreError> {
-    Ok(settings::get(conn, IMAGE)?.and_then(|text| {
-        let stored: Stored = serde_json::from_str(&text).ok()?;
-        Some((stored.image, stored.file))
-    }))
+pub fn image(conn: &Connection, server: &str) -> Result<Option<(MapImage, String)>, StoreError> {
+    Ok(
+        settings::get(conn, &settings::of_server(server, IMAGE))?.and_then(|text| {
+            let stored: Stored = serde_json::from_str(&text).ok()?;
+            Some((stored.image, stored.file))
+        }),
+    )
 }
 
-pub fn save_image(conn: &Connection, image: Option<(&MapImage, &str)>) -> Result<(), StoreError> {
+pub fn save_image(
+    conn: &Connection,
+    server: &str,
+    image: Option<(&MapImage, &str)>,
+) -> Result<(), StoreError> {
     let Some((image, file)) = image else {
-        conn.execute("DELETE FROM settings WHERE key = ?1", [IMAGE])?;
+        conn.execute(
+            "DELETE FROM settings WHERE key = ?1",
+            [settings::of_server(server, IMAGE)],
+        )?;
         return Ok(());
     };
     let stored = Stored {
@@ -51,7 +60,7 @@ pub fn save_image(conn: &Connection, image: Option<(&MapImage, &str)>) -> Result
         file: file.to_owned(),
     };
     let text = serde_json::to_string(&stored).expect("strings and numbers always serialise");
-    settings::set(conn, IMAGE, &text)
+    settings::set(conn, &settings::of_server(server, IMAGE), &text)
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -77,7 +86,7 @@ mod tests {
             r#"{"bounds":{"west":-5640.0,"east":6470.0,"south":-4140.0,"north":7970.0},"newHours":5,"veteranHours":50,"everySeconds":1}"#,
         )
         .unwrap();
-        let placed = settings(&conn).unwrap();
+        let placed = settings(&conn, "default").unwrap();
         assert_eq!(placed.imagery, MapImagery::Image);
         assert_eq!(placed.new_hours, 5);
 
@@ -87,15 +96,15 @@ mod tests {
             r#"{"bounds":null,"newHours":5,"veteranHours":50,"everySeconds":1}"#,
         )
         .unwrap();
-        assert_eq!(settings(&conn).unwrap().imagery, MapImagery::Atlas);
+        assert_eq!(settings(&conn, "default").unwrap().imagery, MapImagery::Atlas);
 
         // What the owner chose since is kept as chosen, bounds or not.
         let chosen = MapSettings {
             imagery: MapImagery::Roads,
             ..placed
         };
-        save_settings(&conn, &chosen).unwrap();
-        assert_eq!(settings(&conn).unwrap(), chosen);
+        save_settings(&conn, "default", &chosen).unwrap();
+        assert_eq!(settings(&conn, "default").unwrap(), chosen);
     }
 
     #[test]
@@ -121,22 +130,25 @@ mod tests {
             added_by: "ada".to_owned(),
             version: "1a2b".to_owned(),
         };
-        assert_eq!(settings(&conn).unwrap(), MapSettings::default());
-        assert_eq!(image(&conn).unwrap(), None);
+        assert_eq!(settings(&conn, "default").unwrap(), MapSettings::default());
+        assert_eq!(image(&conn, "default").unwrap(), None);
 
-        save_settings(&conn, &saved).unwrap();
-        save_image(&conn, Some((&kept, "map.webp"))).unwrap();
+        save_settings(&conn, "default", &saved).unwrap();
+        save_image(&conn, "default", Some((&kept, "map.webp"))).unwrap();
 
-        assert_eq!(settings(&conn).unwrap(), saved);
-        assert_eq!(image(&conn).unwrap(), Some((kept, "map.webp".to_owned())));
+        assert_eq!(settings(&conn, "default").unwrap(), saved);
+        assert_eq!(
+            image(&conn, "default").unwrap(),
+            Some((kept, "map.webp".to_owned()))
+        );
         settings::set(
             &conn,
             SETTINGS,
             r#"{"bounds":null,"newHours":9,"veteranHours":3,"everySeconds":2}"#,
         )
         .unwrap();
-        assert_eq!(settings(&conn).unwrap(), MapSettings::default());
-        save_image(&conn, None).unwrap();
-        assert_eq!(image(&conn).unwrap(), None);
+        assert_eq!(settings(&conn, "default").unwrap(), MapSettings::default());
+        save_image(&conn, "default", None).unwrap();
+        assert_eq!(image(&conn, "default").unwrap(), None);
     }
 }

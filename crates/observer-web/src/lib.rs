@@ -13,9 +13,10 @@ mod security;
 #[cfg(test)]
 mod tests;
 
+use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError, RwLock};
 
 use axum::extract::Request;
 use axum::response::IntoResponse;
@@ -61,32 +62,15 @@ pub struct AppState {
     pub accounts: Accounts,
     pub audit: AuditLog,
     pub servers: Servers,
-    pub supervision: Supervision,
-    pub schedule: Schedule,
-    pub artifacts: Artifacts,
     pub files: Files,
-    pub tools: Tools,
-    pub statistics: Statistics,
     pub features: Features,
-    pub debug: DebugCounts,
-    /// The services of the features Observer started without are absent. Their routes and topics
-    /// are refused before anything reaches for them, through the accessors below.
-    diagnostics: Option<Diagnostics>,
-    metrics: Option<Metrics>,
-    players: Option<Players>,
-    map: Option<LiveMap>,
-    entities: Option<Entities>,
-    logs: Option<Logs>,
-    drops: Option<Drops>,
-    changes: Option<Changes>,
-    updates: Option<Updates>,
-    clothing: Option<Clothing>,
-    pub backups: Backups,
-    pub bans: Bans,
-    pub moderation: Moderation,
-    pub admission: Admission,
     pub discord: Discord,
     pub live: Live,
+    /// Absent when Observer started without the feature: its routes are refused before anything
+    /// reaches for it, through the accessor below.
+    updates: Option<Updates>,
+    /// The servers that run, each with its services.
+    running: Arc<RwLock<BTreeMap<String, Arc<Scope>>>>,
     /// Cookies ignore ports, so the name carries the instance id: two Observers on one host never
     /// read each other's sessions.
     cookie: String,
@@ -103,20 +87,32 @@ pub struct Bootstrap {
     pub listen: SocketAddr,
 }
 
-/// The services the API stands on.
+/// Observer's own services, which every server shares.
 pub struct Services {
     pub accounts: Accounts,
     pub audit: AuditLog,
     pub servers: Servers,
+    pub files: Files,
+    pub features: Features,
+    /// `None` when updates do not run at Observer's start.
+    pub updates: Option<Updates>,
+    pub discord: Discord,
+}
+
+/// The services of one server, from its start: its FXServer, its schedule, its players and the
+/// rest.
+pub struct ServerServices {
     pub supervision: Supervision,
     pub schedule: Schedule,
     pub artifacts: Artifacts,
-    pub files: Files,
     pub tools: Tools,
     pub statistics: Statistics,
-    pub features: Features,
     pub debug: DebugCounts,
-    /// `None` for each feature that does not run at Observer's start.
+    pub backups: Backups,
+    pub bans: Bans,
+    pub moderation: Moderation,
+    pub admission: Admission,
+    /// `None` for each feature that does not run at the server's start.
     pub diagnostics: Option<Diagnostics>,
     pub metrics: Option<Metrics>,
     pub players: Option<Players>,
@@ -125,13 +121,36 @@ pub struct Services {
     pub logs: Option<Logs>,
     pub drops: Option<Drops>,
     pub changes: Option<Changes>,
-    pub updates: Option<Updates>,
     pub clothing: Option<Clothing>,
+}
+
+/// One server's services as the handlers of its routes reach them, beside Observer's own that
+/// they use too.
+pub(crate) struct Scope {
+    pub id: String,
+    pub supervision: Supervision,
+    pub schedule: Schedule,
+    pub artifacts: Artifacts,
+    pub tools: Tools,
+    pub statistics: Statistics,
+    pub debug: DebugCounts,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
     pub admission: Admission,
-    pub discord: Discord,
+    diagnostics: Option<Diagnostics>,
+    metrics: Option<Metrics>,
+    players: Option<Players>,
+    map: Option<LiveMap>,
+    entities: Option<Entities>,
+    logs: Option<Logs>,
+    drops: Option<Drops>,
+    changes: Option<Changes>,
+    clothing: Option<Clothing>,
+    pub servers: Servers,
+    pub accounts: Accounts,
+    pub features: Features,
+    pub files: Files,
 }
 
 impl AppState {
@@ -147,28 +166,9 @@ impl AppState {
             accounts,
             audit,
             servers,
-            supervision,
-            schedule,
-            artifacts,
             files,
-            tools,
             features,
-            debug,
-            diagnostics,
-            metrics,
-            players,
-            map,
-            entities,
-            logs,
-            drops,
-            changes,
             updates,
-            clothing,
-            backups,
-            bans,
-            moderation,
-            admission,
-            statistics,
             discord,
         } = services;
         Self {
@@ -176,13 +176,32 @@ impl AppState {
             accounts,
             audit,
             servers,
+            files,
+            features,
+            discord,
+            updates,
+            live: Live::new(),
+            running: Arc::default(),
+            cookie: format!("observer_session_{instance_id}"),
+            hosts: hosts.into(),
+            proxies: proxies.into(),
+            bootstrap: Arc::new(bootstrap),
+        }
+    }
+
+    /// Serves the routes of server `id` from now on, with its services.
+    pub fn add_server(&self, id: &str, services: ServerServices) {
+        let ServerServices {
             supervision,
             schedule,
             artifacts,
-            files,
             tools,
-            features,
+            statistics,
             debug,
+            backups,
+            bans,
+            moderation,
+            admission,
             diagnostics,
             metrics,
             players,
@@ -191,31 +210,55 @@ impl AppState {
             logs,
             drops,
             changes,
-            updates,
             clothing,
+        } = services;
+        let server = Scope {
+            id: id.to_owned(),
+            supervision,
+            schedule,
+            artifacts,
+            tools,
+            statistics,
+            debug,
             backups,
             bans,
             moderation,
             admission,
-            statistics,
-            discord,
-            live: Live::new(),
-            cookie: format!("observer_session_{instance_id}"),
-            hosts: hosts.into(),
-            proxies: proxies.into(),
-            bootstrap: Arc::new(bootstrap),
-        }
+            diagnostics,
+            metrics,
+            players,
+            map,
+            entities,
+            logs,
+            drops,
+            changes,
+            clothing,
+            servers: self.servers.clone(),
+            accounts: self.accounts.clone(),
+            features: self.features.clone(),
+            files: self.files.clone(),
+        };
+        self.running
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id.to_owned(), Arc::new(server));
     }
-}
 
-impl AppState {
-    /// Whether this Observer runs the server `id`, whose routes then answer.
-    #[expect(
-        clippy::unused_self,
-        reason = "the default server alone runs until each server has services of its own"
-    )]
-    pub(crate) fn serves(&self, id: &str) -> bool {
-        id == observer_domain::servers::DEFAULT
+    /// Stops serving the routes of server `id`, whose services are about to close.
+    pub fn remove_server(&self, id: &str) {
+        self.running
+            .write()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(id);
+    }
+
+    /// The server `id` and its services, while it runs.
+    pub(crate) fn server(&self, id: &str) -> Option<Arc<Scope>> {
+        self.running
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .get(id)
+            .cloned()
     }
 
     /// The cookie binding a Discord sign-in to its browser, named after the session's.
@@ -223,6 +266,14 @@ impl AppState {
         format!("{}_discord", self.cookie)
     }
 
+    pub(crate) fn updates(&self) -> Result<&Updates, Error> {
+        self.updates
+            .as_ref()
+            .ok_or_else(|| self.features.refusal(Feature::Updates))
+    }
+}
+
+impl Scope {
     pub(crate) fn diagnostics(&self) -> Result<&Diagnostics, Error> {
         self.diagnostics
             .as_ref()
@@ -270,12 +321,6 @@ impl AppState {
         self.changes
             .as_ref()
             .ok_or_else(|| self.features.refusal(Feature::Changes))
-    }
-
-    pub(crate) fn updates(&self) -> Result<&Updates, Error> {
-        self.updates
-            .as_ref()
-            .ok_or_else(|| self.features.refusal(Feature::Updates))
     }
 
     pub(crate) fn clothing(&self) -> Result<&Clothing, Error> {

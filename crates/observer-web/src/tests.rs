@@ -64,7 +64,7 @@ use tower::ServiceExt;
 
 use crate::api::routes;
 use crate::gate::Gate;
-use crate::{AppState, Bootstrap, Live, SESSION_KEY_HEADER, Services, TrustedProxy, router};
+use crate::{AppState, Bootstrap, Live, SESSION_KEY_HEADER, ServerServices, Services, TrustedProxy, router};
 use observer_app::discord::Discord;
 use observer_app::discord::fake::FakeDiscord;
 
@@ -340,6 +340,7 @@ impl Server {
         .unwrap();
         let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
         let tools = Tools::new(ToolsSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),
@@ -350,6 +351,7 @@ impl Server {
         });
         let (backups, backing_up) = Backups::start(
             BackupsSetup {
+                server: "default".to_owned(),
                 db: db.clone(),
                 clock: clock.clone(),
                 data_dir: dir.path().join("data"),
@@ -379,6 +381,7 @@ impl Server {
             clock.clone(),
         );
         let clothing = observer_app::Clothing::new(observer_app::ClothingSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),
@@ -390,13 +393,28 @@ impl Server {
             accounts: accounts.clone(),
             audit: audit.clone(),
             servers,
+            files: files.clone(),
+            features: features.clone(),
+            updates: Some(updates),
+            discord: Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &["observer.test".to_owned()],
+                discord.port,
+            ),
+        };
+        let server_services = ServerServices {
             supervision: supervision.clone(),
             schedule,
             artifacts,
-            files,
             tools,
-            features,
+            statistics,
             debug,
+            backups,
+            bans,
+            moderation,
+            admission,
             diagnostics: Some(diagnostics),
             metrics: Some(metrics.clone()),
             players: Some(players.clone()),
@@ -405,20 +423,7 @@ impl Server {
             logs: Some(logs),
             drops: Some(drops),
             changes: Some(changes),
-            updates: Some(updates),
             clothing: Some(clothing),
-            backups,
-            bans,
-            moderation,
-            admission,
-            statistics,
-            discord: Discord::local(
-                db.clone(),
-                clock.clone(),
-                accounts.clone(),
-                &["observer.test".to_owned()],
-                discord.port,
-            ),
         };
         let state = AppState::new(
             BUILD,
@@ -431,6 +436,7 @@ impl Server {
                 listen: SocketAddr::from(([0, 0, 0, 0], 40125)),
             },
         );
+        state.add_server(observer_domain::servers::DEFAULT, server_services);
         let live = state.live.clone();
         let app = router(state).layer(MockConnectInfo(peer));
         Self {

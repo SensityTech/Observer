@@ -13,6 +13,7 @@ import type { StartHistory } from './generated/StartHistory';
 import type { StabilityEffects } from './generated/StabilityEffects';
 import type { Timeline } from './generated/Timeline';
 import type { TimelineEvents } from './generated/TimelineEvents';
+import { serverPath } from '../servers/current';
 
 /** What the server answers for a route of a feature that does not run: the statistics or the drops. */
 export const FEATURE_DISABLED = 'feature_disabled';
@@ -85,7 +86,9 @@ export const timelineQuery = (
         queryKey: ['metrics', 'timeline', from, to, series.join(','), points],
         queryFn: ({ signal }) =>
             checked(
-                `/metrics/timeline?from=${from}&to=${to}&series=${series.join(',')}&points=${points}`,
+                serverPath(
+                    `/metrics/timeline?from=${from}&to=${to}&series=${series.join(',')}&points=${points}`,
+                ),
                 signal,
                 isTimeline,
             ),
@@ -95,34 +98,36 @@ export const timelineQuery = (
 export const eventsQuery = (from: number, to: number, live = false) =>
     queryOptions({
         queryKey: ['metrics', 'events', from, to],
-        queryFn: ({ signal }) => getJson<TimelineEvents>(`/metrics/events?from=${from}&to=${to}`, signal),
+        queryFn: ({ signal }) =>
+            getJson<TimelineEvents>(serverPath(`/metrics/events?from=${from}&to=${to}`), signal),
         refetchInterval: live ? LIVE_EVERY : false,
     });
 
 export const framesQuery = (range: DropsRange) =>
     queryOptions({
         queryKey: ['metrics', 'frames', range],
-        queryFn: ({ signal }) => getJson<FrameDistribution>(`/metrics/frames?range=${range}`, signal),
+        queryFn: ({ signal }) =>
+            getJson<FrameDistribution>(serverPath(`/metrics/frames?range=${range}`), signal),
         refetchInterval: INSIGHTS_EVERY,
     });
 
 export const hoursQuery = queryOptions({
     queryKey: ['metrics', 'hours'],
-    queryFn: ({ signal }) => getJson<PlayerHours>('/metrics/hours', signal),
+    queryFn: ({ signal }) => getJson<PlayerHours>(serverPath('/metrics/hours'), signal),
     refetchInterval: INSIGHTS_EVERY,
 });
 
 export const runsQuery = (range: DropsRange) =>
     queryOptions({
         queryKey: ['metrics', 'runs', range],
-        queryFn: ({ signal }) => getJson<RunMemory>(`/metrics/runs?range=${range}`, signal),
+        queryFn: ({ signal }) => getJson<RunMemory>(serverPath(`/metrics/runs?range=${range}`), signal),
         refetchInterval: INSIGHTS_EVERY,
     });
 
 /** A start is written once the server is ready: the list changes a few times a day at most. */
 export const startHistoryQuery = queryOptions({
     queryKey: ['metrics', 'starts'],
-    queryFn: ({ signal }) => getJson<StartHistory>('/metrics/starts', signal),
+    queryFn: ({ signal }) => getJson<StartHistory>(serverPath('/metrics/starts'), signal),
     refetchInterval: 60_000,
 });
 
@@ -132,7 +137,9 @@ export const startQuery = (id: number, against: number | null) =>
         queryKey: ['metrics', 'starts', id, against],
         queryFn: ({ signal }) =>
             getJson<StartComparison>(
-                against === null ? `/metrics/starts/${id}` : `/metrics/starts/${id}?against=${against}`,
+                against === null
+                    ? serverPath(`/metrics/starts/${id}`)
+                    : serverPath(`/metrics/starts/${id}?against=${against}`),
                 signal,
             ),
         staleTime: Infinity,
@@ -142,15 +149,15 @@ export const sessionsQuery = (range: DropsRange) =>
     queryOptions({
         queryKey: ['drops', 'sessions', range],
         queryFn: ({ signal }) =>
-            getJson<SessionSurvival>(`/servers/default/drops/sessions?range=${range}`, signal),
+            getJson<SessionSurvival>(serverPath(`/drops/sessions?range=${range}`), signal),
         refetchInterval: INSIGHTS_EVERY,
     });
 
 export const effectsQuery = queryOptions({
     queryKey: ['drops', 'effects'],
-    queryFn: ({ signal }) => getJson<StabilityEffects>('/servers/default/drops/effects', signal),
+    queryFn: ({ signal }) => getJson<StabilityEffects>(serverPath('/drops/effects'), signal),
     refetchInterval: INSIGHTS_EVERY,
 });
 
 /** Says a link between a crash wave and a change is not related, or takes it back. */
-export const dismissLink = (dismissal: LinkDismissal) => send('PUT', '/metrics/links', dismissal);
+export const dismissLink = (dismissal: LinkDismissal) => send('PUT', serverPath('/metrics/links'), dismissal);

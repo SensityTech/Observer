@@ -124,7 +124,7 @@ impl Supervision {
     /// What the saved launch's cfg sets, which wins over the launch's own `+set`; `None` until the
     /// launch settings are saved. It changes nothing.
     pub async fn cfg_convars(&self) -> Result<Option<CfgConvars>, Error> {
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         let Some(stored) = stored else {
             return Ok(None);
         };
@@ -134,7 +134,7 @@ impl Supervision {
     /// What a first start needs from the host that Observer can check: the Visual C++ runtime the
     /// registry records, and whether Observer can write in the folder of the saved edition's builds.
     pub async fn prerequisites(&self) -> Result<Prerequisites, Error> {
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         let root = builds_root(&self.inner.artifacts, program_of(stored.as_ref()));
         blocking(move || Prerequisites {
             vc_runtime: observer_platform::vc_runtime_x64()
@@ -150,7 +150,7 @@ impl Supervision {
     /// program it has.
     pub async fn save_setup(&self, caller: &Caller, change: LaunchChange) -> Result<StoredLaunch, Error> {
         follow_rules(&change.settings)?;
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         let running = self.inner.supervisor.status().borrow().pid.is_some();
         if running && program_of(stored.as_ref()) != change.settings.edition.program() {
             return Err(ErrorCode::ServerRunning.into());
@@ -185,12 +185,12 @@ impl Supervision {
         }
         self.inner
             .servers
-            .save_from_setup(caller, change.settings, change.version)
+            .save_from_setup(caller, self.server(), change.settings, change.version)
             .await
     }
 
     pub(super) async fn cfg_context(&self, edition: Edition, onesync: OneSync) -> Result<Context, Error> {
-        let (stored, state) = read_launch(&self.inner.db).await?;
+        let (stored, state) = read_launch(&self.inner.db, &self.inner.server).await?;
         // The selected build is of the saved edition's program: a cfg checked for another has none.
         let program = edition.program();
         let system_resources = state

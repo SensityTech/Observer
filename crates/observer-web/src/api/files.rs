@@ -11,15 +11,15 @@ use observer_domain::files::{
 
 use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, JsonBody};
+use crate::extract::{Id, JsonBody, Server};
 
-pub(crate) async fn groups(State(state): State<AppState>) -> Result<Json<Vec<FileGroup>>, Failure> {
+pub(crate) async fn groups(Server(state): Server) -> Result<Json<Vec<FileGroup>>, Failure> {
     let groups = state.files.groups().await?;
     Ok(Json(groups.into_iter().map(file_group).collect()))
 }
 
 pub(crate) async fn create_group(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<FileGroupRequest>,
 ) -> Result<(StatusCode, Json<FileGroup>), Failure> {
@@ -31,7 +31,7 @@ pub(crate) async fn create_group(
 }
 
 pub(crate) async fn update_group(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
     JsonBody(request): JsonBody<FileGroupRequest>,
@@ -52,7 +52,7 @@ pub(crate) async fn update_group(
 }
 
 pub(crate) async fn delete_group(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {

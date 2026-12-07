@@ -3,7 +3,7 @@ use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use observer_app::{Caller, Servers};
+use observer_app::Caller;
 use observer_domain::convars::{CATALOG_JSON, CfgConvars};
 use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{LaunchChange, StoredLaunch};
@@ -12,41 +12,91 @@ use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
     FolderListing, FolderQuery, FolderReport, LicenceKeyChange, Prerequisites,
 };
-use observer_domain::servers::ServerList;
+use observer_domain::error::ErrorCode;
+use observer_domain::features::Feature;
+use observer_domain::server::ServerState;
+use observer_domain::servers::{NewServer, ServerEntry, ServerList, ServerOrder, ServerRename};
 use tokio_util::io::ReaderStream;
 
 use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{JsonBody, Name};
+use crate::extract::{JsonBody, Name, Server};
 
 /// The console route as the table declares it, which a refused `SERVER_CONTROL` is audited as.
 const CONSOLE_ROUTE: &str = "/servers/{server}/console";
 
 pub(crate) async fn list(State(state): State<AppState>) -> Result<Json<ServerList>, Failure> {
-    Ok(Json(state.servers.list().await?))
+    let mut list = state.servers.list(state.features.runs(Feature::Servers)).await?;
+    for entry in &mut list.servers {
+        entry.state = state
+            .server(&entry.id)
+            .map(|server| server.supervision.status().borrow().state);
+    }
+    Ok(Json(list))
+}
+
+pub(crate) async fn add(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(new): JsonBody<NewServer>,
+) -> Result<(StatusCode, Json<ServerEntry>), Failure> {
+    Ok((StatusCode::CREATED, Json(state.servers.add(&caller, new).await?)))
+}
+
+pub(crate) async fn rename(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+    JsonBody(rename): JsonBody<ServerRename>,
+) -> Result<StatusCode, Failure> {
+    state.servers.rename(&caller, &id, rename).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// A server whose FXServer runs keeps running: its players are not dropped by a removal.
+pub(crate) async fn remove(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<StatusCode, Failure> {
+    if let Some(server) = state.server(&id) {
+        let running = server.supervision.status().borrow().state;
+        if !matches!(running, ServerState::Stopped | ServerState::CrashLoop) {
+            return Err(ErrorCode::ServerRunning.into());
+        }
+    }
+    state.servers.remove(&caller, &id).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+pub(crate) async fn reorder(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(order): JsonBody<ServerOrder>,
+) -> Result<StatusCode, Failure> {
+    state.servers.reorder(&caller, order).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 /// Null until the owner first saves them.
-pub(crate) async fn launch_settings(
-    State(state): State<AppState>,
-) -> Result<Json<Option<StoredLaunch>>, Failure> {
-    Ok(Json(state.servers.launch_settings(Servers::DEFAULT).await?))
+pub(crate) async fn launch_settings(Server(state): Server) -> Result<Json<Option<StoredLaunch>>, Failure> {
+    Ok(Json(state.servers.launch_settings(&state.id).await?))
 }
 
 pub(crate) async fn change_launch_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<LaunchChange>,
 ) -> Result<Json<StoredLaunch>, Failure> {
     let saved = state
         .servers
-        .change_launch_settings(&caller, Servers::DEFAULT, change.settings, change.version)
+        .change_launch_settings(&caller, &state.id, change.settings, change.version)
         .await?;
     Ok(Json(saved))
 }
 
 /// What the saved launch's cfg sets; null until the launch settings are saved.
-pub(crate) async fn cfg_convars(State(state): State<AppState>) -> Result<Json<Option<CfgConvars>>, Failure> {
+pub(crate) async fn cfg_convars(Server(state): Server) -> Result<Json<Option<CfgConvars>>, Failure> {
     Ok(Json(state.supervision.cfg_convars().await?))
 }
 
@@ -58,21 +108,21 @@ pub(crate) async fn convar_catalog() -> Response {
 /// A refused folder is what the report says, not a failed request. A path never goes in a URL, so
 /// the checks are posted; they change nothing.
 pub(crate) async fn check_folder(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(check): JsonBody<FolderCheck>,
 ) -> Result<Json<FolderReport>, Failure> {
     Ok(Json(state.supervision.check_folder(check).await?))
 }
 
 pub(crate) async fn check_cfg(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(check): JsonBody<CfgCheck>,
 ) -> Result<Json<CfgReport>, Failure> {
     Ok(Json(state.supervision.check_cfg(check).await?))
 }
 
 pub(crate) async fn set_licence_key(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<LicenceKeyChange>,
 ) -> Result<Json<CfgReport>, Failure> {
@@ -80,38 +130,38 @@ pub(crate) async fn set_licence_key(
 }
 
 pub(crate) async fn list_folders(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(query): JsonBody<FolderQuery>,
 ) -> Result<Json<FolderListing>, Failure> {
     Ok(Json(state.supervision.list_folders(query).await?))
 }
 
 pub(crate) async fn list_files(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(query): JsonBody<FilesQuery>,
 ) -> Result<Json<FileListing>, Failure> {
     Ok(Json(state.supervision.list_files(query).await?))
 }
 
 pub(crate) async fn cfg_text(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(query): JsonBody<CfgTextQuery>,
 ) -> Result<Json<CfgText>, Failure> {
     Ok(Json(state.supervision.cfg_text(query).await?))
 }
 
-pub(crate) async fn prerequisites(State(state): State<AppState>) -> Result<Json<Prerequisites>, Failure> {
+pub(crate) async fn prerequisites(Server(state): Server) -> Result<Json<Prerequisites>, Failure> {
     Ok(Json(state.supervision.prerequisites().await?))
 }
 
 /// The search takes a few seconds: the panel asks for it once and when the owner asks again.
-pub(crate) async fn discover(State(state): State<AppState>) -> Result<Json<Discovery>, Failure> {
+pub(crate) async fn discover(Server(state): Server) -> Result<Json<Discovery>, Failure> {
     Ok(Json(state.supervision.discover().await?))
 }
 
 /// The setup's save checks the folder and its cfg again before it stores the settings.
 pub(crate) async fn save_setup(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<LaunchChange>,
 ) -> Result<Json<StoredLaunch>, Failure> {
@@ -121,7 +171,7 @@ pub(crate) async fn save_setup(
 /// Start, stop and restart answer once the supervisor took the request on; the `server.status`
 /// topic follows what FXServer does next.
 pub(crate) async fn start(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.supervision.start_server(&caller).await?;
@@ -129,13 +179,13 @@ pub(crate) async fn start(
 }
 
 /// What FXServer warned about as it last started its resources, which the tools list.
-pub(crate) async fn start_warnings(State(state): State<AppState>) -> Json<StartWarnings> {
+pub(crate) async fn start_warnings(Server(state): Server) -> Json<StartWarnings> {
     Json(state.supervision.start_warnings())
 }
 
 /// Gives the start under way more time before Observer takes it for stuck.
 pub(crate) async fn extend_start(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.supervision.extend_start(&caller).await?;
@@ -143,7 +193,7 @@ pub(crate) async fn extend_start(
 }
 
 pub(crate) async fn stop(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.supervision.stop_server(&caller).await?;
@@ -152,7 +202,7 @@ pub(crate) async fn stop(
 
 /// Has the stop under way go on without the resources that still hold it.
 pub(crate) async fn stop_now(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.supervision.stop_now(&caller).await?;
@@ -160,7 +210,7 @@ pub(crate) async fn stop_now(
 }
 
 pub(crate) async fn restart(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.supervision.restart_server(&caller).await?;
@@ -168,7 +218,7 @@ pub(crate) async fn restart(
 }
 
 pub(crate) async fn command(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(command): JsonBody<ConsoleCommand>,
 ) -> Result<Json<CommandAck>, Failure> {
@@ -178,19 +228,19 @@ pub(crate) async fn command(
             &caller,
             &command.line,
             "POST",
-            &crate::gate::audited(CONSOLE_ROUTE, Servers::DEFAULT),
+            &crate::gate::audited(CONSOLE_ROUTE, &state.id),
         )
         .await?;
     Ok(Json(ack))
 }
 
-pub(crate) async fn log_files(State(state): State<AppState>) -> Result<Json<Vec<LogFile>>, Failure> {
+pub(crate) async fn log_files(Server(state): Server) -> Result<Json<Vec<LogFile>>, Failure> {
     Ok(Json(state.supervision.log_files().await?))
 }
 
 /// Streams one file of the list, read as the client takes it.
 pub(crate) async fn download_log(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(name): Name,
 ) -> Result<Response, Failure> {
@@ -207,6 +257,6 @@ pub(crate) async fn download_log(
 }
 
 /// What the console of the latest start showed that points at a fault.
-pub(crate) async fn console_findings(State(state): State<AppState>) -> Json<ConsoleFindings> {
+pub(crate) async fn console_findings(Server(state): Server) -> Json<ConsoleFindings> {
     Json(state.supervision.console_findings())
 }

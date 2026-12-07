@@ -28,6 +28,7 @@ import { cn } from '../lib/cn';
 import { anchorOf } from './catalog';
 import { CategoryHead } from './Row';
 import { SftpAddress, sftpNotListening } from './SftpAddress';
+import { serverPath } from '../servers/current';
 
 type Open =
     | { dialog: 'group'; group: FileGroup | null }
@@ -270,7 +271,7 @@ export function FilesSettings() {
                     action={t.files.delete}
                     onClose={close}
                     onConfirm={async () => {
-                        await send('DELETE', `/servers/default/files/groups/${open.group.id}`);
+                        await send('DELETE', serverPath(`/files/groups/${open.group.id}`));
                         changed();
                     }}
                 />

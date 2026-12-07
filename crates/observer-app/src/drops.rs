@@ -35,7 +35,7 @@ use tracing::warn;
 pub use self::compute::DayRates;
 pub(crate) use self::compute::insights::{EffectChange, Wave};
 use crate::audit::Record;
-use crate::{Caller, Clock, Error, Metrics, Players, Servers};
+use crate::{Caller, Clock, Error, Metrics, Players};
 
 const CACHED_FOR: Duration = Duration::from_secs(30);
 const LOG_PAGE: u32 = 100;
@@ -59,6 +59,7 @@ pub struct Drops {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     metrics: MetricsDatabase,
     clock: Clock,
@@ -124,6 +125,11 @@ impl LogQuery {
 }
 
 impl Drops {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn start(setup: DropsSetup) -> (Self, DropsTask) {
         let DropsSetup {
             db,
@@ -133,6 +139,7 @@ impl Drops {
             players,
         } = setup;
         let inner = Arc::new(Inner {
+            server: players.server(),
             db,
             metrics: metrics.database().clone(),
             clock,
@@ -437,8 +444,9 @@ impl Drops {
             .read(move |conn| stored::log(conn, &filter, EXPORT_ROWS))
             .await?;
         let rows = self.rows(rows).await?;
+        let server = self.server();
         let record = Record::by(caller, AuditAction::PlayerDropsExported)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "filters": query.kinds(), "rows": rows.len() }));
         let now = self.inner.clock.now();
         self.inner.db.write(move |tx| record.write(tx, now)).await?;
@@ -478,8 +486,9 @@ impl Drops {
                 Ok(days)
             })
             .await?;
+        let server = self.server();
         let record = Record::by(caller, AuditAction::DropRatesExported)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "from": from.to_string(), "to": to.to_string(), "days": days.len() }));
         let now = self.inner.clock.now();
         self.inner.db.write(move |tx| record.write(tx, now)).await?;
@@ -513,11 +522,12 @@ impl Drops {
                 .into());
         }
         let before = self.settings().await?;
+        let server = self.server();
         if before == settings {
             return Ok(());
         }
         let record = Record::by(caller, AuditAction::DropsRetentionChanged)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
         self.inner

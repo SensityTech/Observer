@@ -63,6 +63,30 @@ pub fn state(
 }
 
 /// Stores the state with its version moved on, and returns it as saved.
+/// The builds the other servers' states hold, selected, waiting, last healthy or on probation:
+/// servers of one Observer share the installed builds.
+pub fn held_elsewhere(conn: &Connection, server_id: &str, program: ServerProgram) -> Result<Vec<u32>, StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT selected_build, pending_build, last_healthy, probation_build FROM artifact_state
+         WHERE server_id != ?1 AND program = ?2",
+    )?;
+    let rows = statement.query_map(params![server_id, program.as_str()], |row| {
+        Ok([
+            row.get::<_, Option<u32>>(0)?,
+            row.get::<_, Option<u32>>(1)?,
+            row.get::<_, Option<u32>>(2)?,
+            row.get::<_, Option<u32>>(3)?,
+        ])
+    })?;
+    let mut held = Vec::new();
+    for row in rows {
+        held.extend(row?.into_iter().flatten());
+    }
+    held.sort_unstable();
+    held.dedup();
+    Ok(held)
+}
+
 pub fn save_state(
     conn: &Connection,
     server_id: &str,
@@ -578,5 +602,22 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn the_builds_another_server_holds_are_read_without_its_own() {
+        let conn = memory();
+        let now = at("2026-12-07T08:00:00Z");
+        let fx = ServerProgram::FxServer;
+        save_state(&conn, "default", fx, &full(), now).unwrap();
+        let other = ArtifactState {
+            selected: Some(38000),
+            ..ArtifactState::default()
+        };
+        save_state(&conn, "test", fx, &other, now).unwrap();
+
+        assert_eq!(held_elsewhere(&conn, "test", fx).unwrap(), [37872, 37900, 37950]);
+        assert_eq!(held_elsewhere(&conn, "default", fx).unwrap(), [38000]);
+        assert_eq!(held_elsewhere(&conn, "test", ServerProgram::CfxServer).unwrap(), Vec::<u32>::new());
     }
 }

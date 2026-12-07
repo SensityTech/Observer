@@ -43,7 +43,7 @@ use tracing::{debug, info, warn};
 use self::job::Job;
 use crate::audit::Record;
 use crate::schedule::fixed_occurrences;
-use crate::{Caller, Clock, Error, Servers, ToolsHook};
+use crate::{Caller, Clock, Error, ToolsHook};
 
 const RECENT_RUNS: u32 = 5;
 const DEFAULT_PAGE: u32 = 50;
@@ -63,6 +63,8 @@ pub const PRE_LAUNCH_LIMIT: Duration = Duration::from_secs(MAX_RESTART_WAIT_SECO
 pub struct BackupsSetup {
     pub db: Database,
     pub clock: Clock,
+    /// The id of the server it works for.
+    pub server: String,
     /// Observer's data folder: runs work in its `database-backups/.work`.
     pub data_dir: PathBuf,
     /// The restart schedule, whose zone the times are in; the host's zone without it.
@@ -91,6 +93,7 @@ pub struct Backups {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     work: PathBuf,
@@ -225,6 +228,11 @@ impl fmt::Debug for Download {
 }
 
 impl Backups {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Ends the runs an earlier Observer left unfinished, empties the work folder, then follows the
     /// clock for the timed runs. `tune` adjusts the timings, for tests.
     pub async fn start(
@@ -235,6 +243,7 @@ impl Backups {
         tune(&mut timings);
         let work = setup.data_dir.join("database-backups").join(".work");
         let inner = Arc::new(Inner {
+            server: setup.server.as_str().into(),
             db: setup.db,
             clock: setup.clock,
             work,
@@ -294,10 +303,11 @@ impl Backups {
     }
 
     async fn stored_settings(&self) -> Result<(BackupSettings, Option<i64>), Error> {
+        let server = self.server();
         let stored = self
             .inner
             .db
-            .read(|conn| store::settings(conn, Servers::DEFAULT))
+            .read(move |conn| store::settings(conn, &server))
             .await?;
         Ok(stored.map_or_else(
             || (BackupSettings::default(), None),
@@ -310,15 +320,16 @@ impl Backups {
     pub async fn view(&self) -> Result<observer_domain::backups::BackupsView, Error> {
         let (settings, version) = self.stored_settings().await?;
         let month = self.inner.clock.now() - SignedDuration::from_hours(30 * 24);
+        let server = self.server();
         let (has_password, destinations, recent, runs_last_30_days) = self
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
                 Ok((
-                    store::has_password(conn, Servers::DEFAULT)?,
-                    store::destinations(conn, Servers::DEFAULT)?,
-                    store::runs(conn, Servers::DEFAULT, None, RECENT_RUNS)?,
-                    store::runs_since(conn, Servers::DEFAULT, month)?,
+                    store::has_password(conn, &server)?,
+                    store::destinations(conn, &server)?,
+                    store::runs(conn, &server, None, RECENT_RUNS)?,
+                    store::runs_since(conn, &server, month)?,
                 ))
             })
             .await?;
@@ -388,10 +399,11 @@ impl Backups {
         change: BackupSettingsChange,
     ) -> Result<observer_domain::backups::BackupsView, Error> {
         let (before, _) = self.stored_settings().await?;
+        let server = self.server();
         let stored_password = self
             .inner
             .db
-            .read(|conn| store::has_password(conn, Servers::DEFAULT))
+            .read(move |conn| store::has_password(conn, &server))
             .await?;
         let password = change.password.filter(|password| !password.expose().is_empty());
         let issues = change.settings.issues(stored_password || password.is_some());
@@ -406,17 +418,18 @@ impl Backups {
             details["passwordChanged"] = json!(true);
         }
         let now = self.inner.clock.now();
+        let server = self.server();
         let record = Record::by(caller, AuditAction::BackupSettingsChanged)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(details);
         let version = change.version;
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                store::save_settings(tx, Servers::DEFAULT, &settings, version, now)?
-                    .ok_or(ErrorCode::Conflict)?;
+                store::save_settings(tx, &server, &settings, version, now)?.ok_or(ErrorCode::Conflict)?;
                 if let Some(password) = &password {
-                    store::set_password(tx, Servers::DEFAULT, password)?;
+                    store::set_password(tx, &server, password)?;
                 }
                 record.write(tx, now)?;
                 Ok(())
@@ -473,11 +486,8 @@ impl Backups {
 
     /// The server's folder, from the launch settings, when there are some.
     async fn server_folder(&self) -> Result<Option<PathBuf>, Error> {
-        let launch = self
-            .inner
-            .db
-            .read(|conn| launch::get(conn, Servers::DEFAULT))
-            .await?;
+        let server = self.server();
+        let launch = self.inner.db.read(move |conn| launch::get(conn, &server)).await?;
         Ok(launch.map(|launch| PathBuf::from(launch.settings.data_path)))
     }
 
@@ -502,12 +512,13 @@ impl Backups {
         let mut details = destination_details(&draft.name, &draft.target, draft.enabled, draft.retention);
         details["secretSet"] = json!(draft.secret.is_some());
         let caller = caller.clone();
+        let server = self.server();
         let id = self
             .inner
             .db
             .write(move |tx| -> Result<i64, Error> {
                 let row = DestinationRow {
-                    server_id: Servers::DEFAULT,
+                    server_id: &server,
                     name: &draft.name,
                     enabled: draft.enabled,
                     target: &draft.target,
@@ -530,9 +541,10 @@ impl Backups {
     }
 
     async fn destination(&self, id: i64) -> Result<BackupDestination, Error> {
+        let server = self.server();
         self.inner
             .db
-            .read(move |conn| store::destination(conn, Servers::DEFAULT, id))
+            .read(move |conn| store::destination(conn, &server, id))
             .await?
             .ok_or_else(|| ErrorCode::NotFound.into())
     }
@@ -574,11 +586,12 @@ impl Backups {
         let now = self.inner.clock.now();
         let caller = caller.clone();
         let version = change.version;
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
                 let row = DestinationRow {
-                    server_id: Servers::DEFAULT,
+                    server_id: &server,
                     name: &draft.name,
                     enabled: draft.enabled,
                     target: &draft.target,
@@ -617,10 +630,11 @@ impl Backups {
                 "kind": before.target.kind().as_str(),
                 "stored": before.stored,
             }));
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if !store::delete_destination(tx, Servers::DEFAULT, id)? {
+                if !store::delete_destination(tx, &server, id)? {
                     return Err(ErrorCode::NotFound.into());
                 }
                 record.write(tx, now)?;
@@ -693,14 +707,14 @@ impl Backups {
             Some(settings) => settings,
             None => self.stored_settings().await?.0,
         };
-        let password = match request.password {
-            Some(password) => Some(password),
-            None => {
-                self.inner
-                    .db
-                    .read(|conn| store::password(conn, Servers::DEFAULT))
-                    .await?
-            }
+        let password = if let Some(password) = request.password {
+            Some(password)
+        } else {
+            let server = self.server();
+            self.inner
+                .db
+                .read(move |conn| store::password(conn, &server))
+                .await?
         };
         let connection = self.connection(&settings, password, None).await?;
         let source = source_view(&settings, connection.as_ref());
@@ -768,12 +782,8 @@ impl Backups {
         let text = if let Some(text) = scanned {
             Some(text)
         } else {
-            let Some(launch) = self
-                .inner
-                .db
-                .read(|conn| launch::get(conn, Servers::DEFAULT))
-                .await?
-            else {
+            let server = self.server();
+            let Some(launch) = self.inner.db.read(move |conn| launch::get(conn, &server)).await? else {
                 return Ok(Err(Failure::new(BackupError::LaunchNotConfigured)));
             };
             let (folder, cfg, edition) = (
@@ -848,10 +858,11 @@ impl Backups {
 
     pub async fn runs(&self, before: Option<i64>, limit: Option<u32>) -> Result<BackupRunsPage, Error> {
         let limit = limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+        let server = self.server();
         let runs = self
             .inner
             .db
-            .read(move |conn| store::runs(conn, Servers::DEFAULT, before, limit))
+            .read(move |conn| store::runs(conn, &server, before, limit))
             .await?;
         let next_before = (runs.len() == limit as usize)
             .then(|| runs.last().map(|run| run.id))
@@ -860,9 +871,10 @@ impl Backups {
     }
 
     pub async fn run(&self, id: i64) -> Result<BackupRun, Error> {
+        let server = self.server();
         self.inner
             .db
-            .read(move |conn| store::run(conn, Servers::DEFAULT, id))
+            .read(move |conn| store::run(conn, &server, id))
             .await?
             .ok_or_else(|| ErrorCode::NotFound.into())
     }
@@ -931,10 +943,11 @@ impl Backups {
 
     /// Opens a stored copy for whoever downloads it, audited before the first byte.
     pub async fn download(&self, caller: &Caller, copy: i64) -> Result<Download, Error> {
+        let server = self.server();
         let row = self
             .inner
             .db
-            .read(move |conn| store::copy(conn, Servers::DEFAULT, copy))
+            .read(move |conn| store::copy(conn, &server, copy))
             .await?
             .ok_or(ErrorCode::NotFound)?;
         if row.state != CopyState::Stored {
@@ -976,11 +989,12 @@ impl Backups {
             return Err(ErrorCode::ShuttingDown.into());
         }
         let (settings, _) = self.stored_settings().await?;
+        let server = self.server();
         let (password, destinations) = self
             .inner
             .db
-            .read(|conn| -> Result<_, Error> {
-                let destinations = store::destinations(conn, Servers::DEFAULT)?
+            .read(move |conn| -> Result<_, Error> {
+                let destinations = store::destinations(conn, &server)?
                     .into_iter()
                     .filter(|destination| destination.enabled)
                     .map(|destination| {
@@ -988,7 +1002,7 @@ impl Backups {
                         Ok((destination, secret))
                     })
                     .collect::<Result<Vec<_>, Error>>()?;
-                Ok((store::password(conn, Servers::DEFAULT)?, destinations))
+                Ok((store::password(conn, &server)?, destinations))
             })
             .await?;
         if destinations.is_empty() {
@@ -1002,6 +1016,7 @@ impl Backups {
         let server_folder = self.server_folder().await?;
         let started_at = self.inner.clock.now();
         let (trigger, engine, actor) = (asker.trigger(), settings.engine, asker.actor());
+        let server = self.server();
         let run = self
             .inner
             .db
@@ -1009,7 +1024,7 @@ impl Backups {
                 store::insert_run(
                     tx,
                     &NewRun {
-                        server_id: Servers::DEFAULT,
+                        server_id: &server,
                         trigger,
                         actor: actor.as_deref(),
                         engine,
@@ -1029,6 +1044,7 @@ impl Backups {
         *slot = Some(running.clone());
         drop(slot);
         let job = Job {
+            server: self.server(),
             db: self.inner.db.clone(),
             clock: self.inner.clock.clone(),
             work: self.inner.work.clone(),

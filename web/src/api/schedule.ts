@@ -6,18 +6,19 @@ import type { ScheduleIssue } from './generated/ScheduleIssue';
 import type { ScheduleProblem } from './generated/ScheduleProblem';
 import type { ScheduleSettings } from './generated/ScheduleSettings';
 import type { ScheduleStatus } from './generated/ScheduleStatus';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/schedule';
+const PATH = () => serverPath('/schedule');
 
 // Every route answers the whole status, which the `server.schedule` topic carries too.
 
 /** Refused with `conflict` when the settings changed since the version the change was made from. */
-export const saveSchedule = (change: ScheduleChange) => send<ScheduleStatus>('PUT', PATH, change);
-export const skipNext = () => send<ScheduleStatus>('POST', `${PATH}/skip`);
-export const restoreSkipped = () => send<ScheduleStatus>('DELETE', `${PATH}/skip`);
-export const delayNext = (minutes: number) => send<ScheduleStatus>('POST', `${PATH}/delay`, { minutes });
-export const restartOnce = (request: OneOffRequest) => send<ScheduleStatus>('PUT', `${PATH}/once`, request);
-export const cancelOnce = () => send<ScheduleStatus>('DELETE', `${PATH}/once`);
+export const saveSchedule = (change: ScheduleChange) => send<ScheduleStatus>('PUT', PATH(), change);
+export const skipNext = () => send<ScheduleStatus>('POST', `${PATH()}/skip`);
+export const restoreSkipped = () => send<ScheduleStatus>('DELETE', `${PATH()}/skip`);
+export const delayNext = (minutes: number) => send<ScheduleStatus>('POST', `${PATH()}/delay`, { minutes });
+export const restartOnce = (request: OneOffRequest) => send<ScheduleStatus>('PUT', `${PATH()}/once`, request);
+export const cancelOnce = () => send<ScheduleStatus>('DELETE', `${PATH()}/once`);
 
 /** txAdmin's warnings, which Observer starts from. */
 export const DEFAULT_WARNINGS = [30, 15, 10, 5, 4, 3, 2, 1];

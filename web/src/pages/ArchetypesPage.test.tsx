@@ -374,7 +374,7 @@ describe('ArchetypesPage', () => {
     });
 
     it('should explain the tool, then show the last run, its counts and what the report found', async () => {
-        serve({ 'GET /tools': viewOf() });
+        serve({ 'GET /servers/default/tools': viewOf() });
         const { getByText, getByRole, getAllByText } = await page('stopped');
 
         const lastRun = getByRole('region', { name: words.archetypes.lastRun });
@@ -410,7 +410,7 @@ describe('ArchetypesPage', () => {
     });
 
     it('should narrow the groups to an action, a reason and a search', async () => {
-        serve({ 'GET /tools': viewOf() });
+        serve({ 'GET /servers/default/tools': viewOf() });
         const { getByRole, getByLabelText, queryByText, getByText } = await page('stopped');
         const table = () => getByRole('table', { name: words.groups.caption });
         const names = () =>
@@ -444,8 +444,8 @@ describe('ArchetypesPage', () => {
         });
         let current = viewOf();
         const asked = serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/fix': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/fix': () => {
                 current = viewOf({ lastRun: fixed, open: [...viewOf().tools[0]!.open, tentOut(13, 8)] });
                 return fixed;
             },
@@ -467,7 +467,8 @@ describe('ArchetypesPage', () => {
 
         expect(await findByText(words.archetypes.fixed(1, 1))).not.toBeNull();
         expect(
-            asked.find((request) => request.route === 'POST /tools/duplicate-archetypes/fix')?.body,
+            asked.find((request) => request.route === 'POST /servers/default/tools/duplicate-archetypes/fix')
+                ?.body,
         ).toEqual({
             plan: PLAN,
         });
@@ -486,12 +487,12 @@ describe('ArchetypesPage', () => {
         };
         let current = viewOf();
         const asked = serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/stage': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/stage': () => {
                 current = viewOf({ staged });
                 return current;
             },
-            'DELETE /tools/duplicate-archetypes/stage': () => {
+            'DELETE /servers/default/tools/duplicate-archetypes/stage': () => {
                 current = viewOf();
                 return current;
             },
@@ -503,7 +504,9 @@ describe('ArchetypesPage', () => {
 
         expect(await findByText(words.archetypes.stagedBy(1, 'ada'))).not.toBeNull();
         expect(
-            asked.find((request) => request.route === 'POST /tools/duplicate-archetypes/stage')?.body,
+            asked.find(
+                (request) => request.route === 'POST /servers/default/tools/duplicate-archetypes/stage',
+            )?.body,
         ).toEqual({ plan: PLAN });
         // Staged, there is nothing more to stage: the fix shows again, for a server that stops.
         expect(within(card).queryByRole('button', { name: words.archetypes.stage(1) })).toBeNull();
@@ -530,8 +533,8 @@ describe('ArchetypesPage', () => {
         });
         let current = viewOf();
         const asked = serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/fix': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/fix': () => {
                 current = viewOf({ lastRun: fresh });
                 return answer(409, { code: 'plan_changed', params: { run: fresh } });
             },
@@ -547,7 +550,9 @@ describe('ArchetypesPage', () => {
         expect(getByText('0000BEEF')).not.toBeNull();
         expect(getByText(words.archetypes.nothingToFix)).not.toBeNull();
         expect(
-            asked.filter((request) => request.route === 'POST /tools/duplicate-archetypes/fix'),
+            asked.filter(
+                (request) => request.route === 'POST /servers/default/tools/duplicate-archetypes/fix',
+            ),
         ).toHaveLength(1);
     });
 
@@ -563,8 +568,8 @@ describe('ArchetypesPage', () => {
             answer(200, fixed),
         ];
         const asked = serve({
-            'GET /tools': viewOf(),
-            'POST /tools/duplicate-archetypes/fix': () => replies.shift(),
+            'GET /servers/default/tools': viewOf(),
+            'POST /servers/default/tools/duplicate-archetypes/fix': () => replies.shift(),
             'POST /auth/reauth': () => replies.shift(),
         });
         const { getByRole, findByLabelText, findByText } = await page('stopped');
@@ -579,9 +584,9 @@ describe('ArchetypesPage', () => {
 
         expect(await findByText(words.archetypes.fixed(1, 1))).not.toBeNull();
         expect(asked.map((request) => request.route).filter((route) => route.startsWith('POST'))).toEqual([
-            'POST /tools/duplicate-archetypes/fix',
+            'POST /servers/default/tools/duplicate-archetypes/fix',
             'POST /auth/reauth',
-            'POST /tools/duplicate-archetypes/fix',
+            'POST /servers/default/tools/duplicate-archetypes/fix',
         ]);
     });
 
@@ -596,8 +601,8 @@ describe('ArchetypesPage', () => {
         });
         let current = viewOf();
         const asked = serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/undo': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/undo': () => {
                 current = viewOf({ lastRun: undone, lastReport: report });
                 return undone;
             },
@@ -606,7 +611,9 @@ describe('ArchetypesPage', () => {
         const card = getByRole('region', { name: words.changes.title });
         const undos = () =>
             asked
-                .filter((request) => request.route === 'POST /tools/duplicate-archetypes/undo')
+                .filter(
+                    (request) => request.route === 'POST /servers/default/tools/duplicate-archetypes/undo',
+                )
                 .map((request) => request.body);
 
         expect(button(words.changes.undoAll)(within(card)).disabled).toBe(true);
@@ -650,12 +657,12 @@ describe('ArchetypesPage', () => {
         });
         let current = viewOf({ lastRun: runOf({ id: 7 }), open: [tentOut(13, 6)] });
         serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/scan': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/scan': () => {
                 current = viewOf({ lastRun: scanned, open: [tentOut(13, 6)] });
                 return scanned;
             },
-            'POST /tools/duplicate-archetypes/undo': () => {
+            'POST /servers/default/tools/duplicate-archetypes/undo': () => {
                 current = viewOf({
                     lastRun: undone,
                     lastReport: scanned,
@@ -698,7 +705,7 @@ describe('ArchetypesPage', () => {
             summary: { ...runOf({ id: 8 }).summary!, fixed: 1, filesChanged: 1, removals: 1 },
         });
         // Its file was put back by hand: the change closed without an undo of Observer's.
-        serve({ 'GET /tools': viewOf({ lastRun: fixed }) });
+        serve({ 'GET /servers/default/tools': viewOf({ lastRun: fixed }) });
         const { getByRole, getByText, queryByText } = await page('stopped');
         const card = getByRole('region', { name: words.archetypes.title });
         const tent = within(getByRole('table', { name: words.groups.caption })).getAllByRole('row')[1]!;
@@ -718,7 +725,7 @@ describe('ArchetypesPage', () => {
             report: null,
             summary: { ...runOf({ id: 10 }).summary!, groups: 0, fixable: 0, left: 0, filesRestored: 4 },
         });
-        serve({ 'GET /tools': viewOf({ lastRun: undone, lastReport: runOf({ id: 7 }) }) });
+        serve({ 'GET /servers/default/tools': viewOf({ lastRun: undone, lastReport: runOf({ id: 7 }) }) });
         const { getByRole } = await page('stopped');
 
         const lastRun = getByRole('region', { name: words.archetypes.lastRun });
@@ -732,9 +739,9 @@ describe('ArchetypesPage', () => {
     });
 
     it('should read the page again as FXServer starts and stops, the tool having run before the start', async () => {
-        const asked = serve({ 'GET /tools': viewOf() });
+        const asked = serve({ 'GET /servers/default/tools': viewOf() });
         const { becomes } = await page('stopped');
-        const reads = () => asked.filter((request) => request.route === 'GET /tools').length;
+        const reads = () => asked.filter((request) => request.route === 'GET /servers/default/tools').length;
         const before = reads();
 
         becomes('starting');
@@ -747,9 +754,9 @@ describe('ArchetypesPage', () => {
     });
 
     it('should read the page again when an undo is refused, its change gone', async () => {
-        const asked = serve({ 'GET /tools': viewOf() });
+        const asked = serve({ 'GET /servers/default/tools': viewOf() });
         const { getByRole, findByText } = await page('stopped');
-        const reads = () => asked.filter((request) => request.route === 'GET /tools').length;
+        const reads = () => asked.filter((request) => request.route === 'GET /servers/default/tools').length;
         const before = reads();
 
         fireEvent.click(
@@ -764,7 +771,7 @@ describe('ArchetypesPage', () => {
 
     it('should undo the changes of another folder by file or by run, and none whose folder is gone', async () => {
         const asked = serve({
-            'GET /tools': viewOf({
+            'GET /servers/default/tools': viewOf({
                 open: [
                     changeOf(11, 'resources/props_a/stream/a.ytyp', 3),
                     { ...changeOf(12, 'resources/props_b/stream/b.ytyp', 5), folder: 'E:\\copy' },
@@ -773,7 +780,7 @@ describe('ArchetypesPage', () => {
                 elsewhere: [12, 14],
                 unreachable: [14],
             }),
-            'POST /tools/duplicate-archetypes/undo': runOf({
+            'POST /servers/default/tools/duplicate-archetypes/undo': runOf({
                 id: 20,
                 mode: 'undo',
                 plan: null,
@@ -797,7 +804,10 @@ describe('ArchetypesPage', () => {
         await waitFor(() =>
             expect(
                 asked
-                    .filter((request) => request.route === 'POST /tools/duplicate-archetypes/undo')
+                    .filter(
+                        (request) =>
+                            request.route === 'POST /servers/default/tools/duplicate-archetypes/undo',
+                    )
                     .map((request) => request.body),
             ).toEqual([{ scope: { run: 5 } }]),
         );
@@ -807,8 +817,8 @@ describe('ArchetypesPage', () => {
         const scanned = runOf({ id: 1 });
         let current = viewOf({ lastRun: null, open: [], closed: [], backupBytes: 0 });
         serve({
-            'GET /tools': () => current,
-            'POST /tools/duplicate-archetypes/scan': () => {
+            'GET /servers/default/tools': () => current,
+            'POST /servers/default/tools/duplicate-archetypes/scan': () => {
                 current = viewOf({ lastRun: scanned, open: [], closed: [], backupBytes: 0 });
                 return scanned;
             },

@@ -2,8 +2,10 @@
 //! the name the panel shows, and their order.
 
 use jiff::Timestamp;
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use ts_rs::TS;
+
+use crate::server::ServerState;
 
 /// The first server of every Observer, which keeps everything kept before there could be another.
 pub const DEFAULT: &str = "default";
@@ -30,11 +32,15 @@ pub fn valid_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// `GET /api/servers`: every server, in the panel's order.
+/// `GET /api/servers`: every server this Observer runs, in the panel's order, and whether it can
+/// run more than one.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ServerList {
     pub servers: Vec<ServerEntry>,
+    /// The `servers` feature runs: the owner may add servers.
+    pub several: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -46,6 +52,35 @@ pub struct ServerEntry {
     /// The version a rename is made from.
     pub version: i64,
     pub created_at: Timestamp,
+    /// What its FXServer does; null while its services are not running in this Observer.
+    pub state: Option<ServerState>,
+}
+
+/// `POST /api/settings/servers`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct NewServer {
+    pub id: String,
+    pub name: String,
+}
+
+/// `PATCH /api/settings/servers/{id}`.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ServerRename {
+    pub name: String,
+    /// The version the rename was made from.
+    pub version: i64,
+}
+
+/// `PUT /api/settings/servers/order`: every server's id, once, in the new order.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ServerOrder {
+    pub ids: Vec<String>,
 }
 
 #[cfg(test)]

@@ -2,7 +2,6 @@
 //! often the server lists them. The state of the list comes over the websocket, and following it
 //! there is what keeps the server listing.
 
-use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::entities::{
@@ -13,9 +12,8 @@ use observer_domain::error::ErrorCode;
 use observer_domain::map::MapBounds;
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{JsonBody, QueryParams};
+use crate::extract::{JsonBody, QueryParams, Server};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -58,7 +56,7 @@ fn filters(query: &EntityFilterQuery) -> Result<EntityFilters, Failure> {
 }
 
 pub(crate) async fn page(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<PageQuery>,
 ) -> Result<Json<EntityPage>, Failure> {
@@ -78,7 +76,7 @@ pub(crate) async fn page(
 }
 
 pub(crate) async fn map(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<MapQuery>,
 ) -> Result<Json<EntityMap>, Failure> {
@@ -108,19 +106,19 @@ pub(crate) async fn map(
 }
 
 pub(crate) async fn delete(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<EntityDeleteRequest>,
 ) -> Result<Json<EntityDeletion>, Failure> {
     Ok(Json(state.entities()?.delete(&caller, request).await?))
 }
 
-pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<EntitiesSettings>, Failure> {
+pub(crate) async fn settings(Server(state): Server) -> Result<Json<EntitiesSettings>, Failure> {
     Ok(Json(state.entities()?.settings().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<EntitiesSettings>,
 ) -> Result<Json<EntitiesSettings>, Failure> {

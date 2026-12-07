@@ -6,27 +6,28 @@ import type { MapImage } from './generated/MapImage';
 import type { MapImageRequest } from './generated/MapImageRequest';
 import type { MapSettings } from './generated/MapSettings';
 import type { MapView } from './generated/MapView';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/players/map';
+const PATH = () => serverPath('/players/map');
 
 export const mapQuery = queryOptions({
     queryKey: ['map'],
-    queryFn: ({ signal }) => getJson<MapView>(PATH, signal),
+    queryFn: ({ signal }) => getJson<MapView>(PATH(), signal),
 });
 
 export const setMapImage = (path: string) =>
-    send<MapImage>('PUT', `${PATH}/image`, { path } satisfies MapImageRequest);
+    send<MapImage>('PUT', `${PATH()}/image`, { path } satisfies MapImageRequest);
 
-export const removeMapImage = () => send('DELETE', `${PATH}/image`);
+export const removeMapImage = () => send('DELETE', `${PATH()}/image`);
 
 export const saveMapSettings = (settings: MapSettings) =>
-    send<MapSettings>('PUT', `${PATH}/settings`, settings);
+    send<MapSettings>('PUT', `${PATH()}/settings`, settings);
 
 export const CADENCES = [1, 2, 5] as const;
 
 /** The image of `version` as a `blob:` address: an `<img>` alone would not send the session key. */
 export const fetchMapImage = async (version: string, signal?: AbortSignal) => {
-    const response = await request('GET', `${PATH}/image?v=${encodeURIComponent(version)}`, { signal });
+    const response = await request('GET', `${PATH()}/image?v=${encodeURIComponent(version)}`, { signal });
     return URL.createObjectURL(await response.blob());
 };
 

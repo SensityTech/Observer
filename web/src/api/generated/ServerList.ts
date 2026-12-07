@@ -2,6 +2,11 @@
 import type { ServerEntry } from "./ServerEntry";
 
 /**
- * `GET /api/servers`: every server, in the panel's order.
+ * `GET /api/servers`: every server this Observer runs, in the panel's order, and whether it can
+ * run more than one.
  */
-export type ServerList = { servers: Array<ServerEntry>, };
+export type ServerList = { servers: Array<ServerEntry>, 
+/**
+ * The `servers` feature runs: the owner may add servers.
+ */
+several: boolean, };

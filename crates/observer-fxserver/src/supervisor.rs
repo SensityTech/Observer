@@ -195,6 +195,8 @@ pub struct Settings {
     pub pre_launch_limit: Duration,
     /// Whether a start counts what its resources send and receive; `None` never does.
     pub counting: Option<Counting>,
+    /// The bridges of the other servers of this Observer, which may share the build.
+    pub bridges: bridge::Bridges,
 }
 
 impl Settings {
@@ -213,6 +215,7 @@ impl Settings {
             pre_launch: None,
             pre_launch_limit: pre_launch::DEFAULT_LIMIT,
             counting: None,
+            bridges: bridge::Bridges::default(),
         }
     }
 }
@@ -2881,6 +2884,7 @@ impl Actor {
         let hookable = edition != Edition::FivemEnhanced;
         let counting = asked && hookable;
         let installing = layout.clone();
+        let kept = self.settings.bridges.claim(&self.settings.data_dir, bridge);
         let bridge = bridge.to_owned();
         let dumps = (
             layout.crashes(),
@@ -2888,7 +2892,7 @@ impl Actor {
             self.settings.dumps,
         );
         let (installed, moved) = tokio::task::spawn_blocking(move || {
-            let installed = bridge::install(&installing, &bridge)
+            let installed = bridge::install(&installing, &bridge, &kept)
                 .map(|()| hook::install(&installing, &bridge, counting).err());
             (installed, crashes::collect(&dumps.0, &dumps.1, dumps.2))
         })

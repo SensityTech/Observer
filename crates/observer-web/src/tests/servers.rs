@@ -679,3 +679,132 @@ async fn a_refusal_names_the_server_it_runs_and_only_that() {
         ]
     );
 }
+
+const MANAGE: &str = "/api/settings/servers";
+
+impl Server {
+    async fn turn_servers(&self, owner: &Session, enabled: bool) -> super::Reply {
+        self.call(
+            Method::PUT,
+            "/api/features/servers",
+            Some(owner),
+            Some(json!({ "enabled": enabled })),
+        )
+        .await
+    }
+}
+
+#[tokio::test]
+async fn servers_are_added_only_once_the_owner_turns_the_feature_on() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let added = json!({ "id": "test", "name": "Test" });
+
+    let off = server
+        .call(Method::POST, MANAGE, Some(&owner), Some(added.clone()))
+        .await;
+    let turned = server.turn_servers(&owner, true).await;
+    let on = server.call(Method::POST, MANAGE, Some(&owner), Some(added)).await;
+    let listed = server.call(Method::GET, "/api/servers", Some(&owner), None).await;
+
+    assert_eq!(off.code(), "feature_disabled");
+    assert_eq!(turned.status, StatusCode::OK, "{}", turned.text);
+    assert_eq!(on.status, StatusCode::CREATED, "{}", on.text);
+    assert_eq!(on.json()["id"], "test");
+    let servers = listed.json();
+    assert_eq!(servers["several"], true);
+    let ids: Vec<Value> = servers["servers"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["id"].clone())
+        .collect();
+    assert_eq!(ids, [json!("default"), json!("test")]);
+    assert_eq!(servers["servers"][0]["state"], "stopped");
+    assert_eq!(servers["servers"][1]["state"], Value::Null, "its services start with Observer's run");
+}
+
+#[tokio::test]
+async fn only_the_owner_manages_servers_and_ids_and_names_stay_their_own() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let operator = server.member(&owner, "grace", "f").await;
+    server.turn_servers(&owner, true).await;
+
+    let refused = server
+        .call(Method::POST, MANAGE, Some(&operator), Some(json!({ "id": "a", "name": "A" })))
+        .await;
+    let bad_id = server
+        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "Los Santos", "name": "A" })))
+        .await;
+    let bad_name = server
+        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "a", "name": " A" })))
+        .await;
+    let name_taken = server
+        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "a", "name": "server" })))
+        .await;
+    let id_taken = server
+        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "default", "name": "A" })))
+        .await;
+
+    assert_eq!(refused.code(), "owner_only");
+    assert_eq!(bad_id.code(), "invalid_server_id");
+    assert_eq!(bad_id.json()["params"]["max"], 32);
+    assert_eq!(bad_name.code(), "invalid_server_name");
+    assert_eq!(name_taken.code(), "server_name_taken");
+    assert_eq!(id_taken.code(), "server_id_taken");
+}
+
+#[tokio::test]
+async fn a_server_is_renamed_from_its_version_reordered_and_removed_but_the_first_stays() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.turn_servers(&owner, true).await;
+    let path = format!("{MANAGE}/test");
+    server
+        .call(Method::POST, MANAGE, Some(&owner), Some(json!({ "id": "test", "name": "Test" })))
+        .await;
+
+    let renamed = server
+        .call(Method::PATCH, &path, Some(&owner), Some(json!({ "name": "Staging", "version": 1 })))
+        .await;
+    let stale = server
+        .call(Method::PATCH, &path, Some(&owner), Some(json!({ "name": "Again", "version": 1 })))
+        .await;
+    let partial = server
+        .call(Method::PUT, MANAGE, Some(&owner), Some(json!({ "ids": ["test"] })))
+        .await;
+    let moved = server
+        .call(Method::PUT, MANAGE, Some(&owner), Some(json!({ "ids": ["test", "default"] })))
+        .await;
+    let listed = server.call(Method::GET, "/api/servers", Some(&owner), None).await.json();
+    let first = server
+        .call(Method::DELETE, &format!("{MANAGE}/default"), Some(&owner), None)
+        .await;
+    let removed = server.call(Method::DELETE, &path, Some(&owner), None).await;
+    let gone = server.call(Method::DELETE, &path, Some(&owner), None).await;
+
+    assert_eq!(renamed.status, StatusCode::NO_CONTENT, "{}", renamed.text);
+    assert_eq!(stale.code(), "conflict");
+    assert_eq!(partial.code(), "conflict");
+    assert_eq!(moved.status, StatusCode::NO_CONTENT, "{}", moved.text);
+    assert_eq!(listed["servers"][0]["name"], "Staging");
+    assert_eq!(listed["servers"][0]["version"], 2);
+    assert_eq!(first.code(), "default_server_kept");
+    assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.text);
+    assert_eq!(gone.code(), "server_not_found");
+    let actions: Vec<Value> = server
+        .call(Method::GET, "/api/audit", Some(&owner), None)
+        .await
+        .json()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter(|entry| entry["target"] == "test")
+        .map(|entry| entry["action"].clone())
+        .collect();
+    assert_eq!(
+        actions,
+        [json!("server_removed"), json!("server_renamed"), json!("server_added")]
+    );
+}

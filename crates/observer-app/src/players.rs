@@ -45,7 +45,7 @@ use self::identity::{Fingerprints, Keys, hex, split_days};
 use self::sessions::{Identity, IdentityWrite, LabelWrite, SessionWrite, Sessions};
 use crate::audit::Record;
 use crate::metrics::runs::Change;
-use crate::{Caller, Clock, Error, Metrics, Servers, Supervision};
+use crate::{Caller, Clock, Error, Metrics, Supervision};
 
 const FLUSH_EVERY: Duration = Duration::from_secs(1);
 /// Sessions wait this long for their run before they are set aside.
@@ -85,6 +85,7 @@ pub struct Players {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     metrics: MetricsDatabase,
     clock: Clock,
@@ -138,6 +139,11 @@ struct Connected {
 }
 
 impl Players {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Opens the service: closes the sessions an earlier Observer left open, crediting each once,
     /// applies the forgotten licences again, and starts the task.
     pub async fn start(setup: PlayersSetup) -> Result<(Self, PlayersTask), Error> {
@@ -154,7 +160,14 @@ impl Players {
         let metrics_db = metrics.database().clone();
         let zone = zone_of(&schedule.borrow());
 
-        recover(&db, &metrics_db, &zone, metrics.observer_started()).await?;
+        recover(
+            &db,
+            supervision.server_id(),
+            &metrics_db,
+            &zone,
+            metrics.observer_started(),
+        )
+        .await?;
         apply_forgotten(&db, &metrics_db, &fingerprints, &forgotten_file).await?;
         let next_id = metrics_db.read(stored_sessions::next_id).await?;
 
@@ -163,6 +176,7 @@ impl Players {
         let supervisor = supervision.supervisor();
         let stop = CancellationToken::new();
         let worker = Worker {
+            server: supervision.server_id(),
             db: db.clone(),
             metrics: metrics_db.clone(),
             clock: clock.clone(),
@@ -195,6 +209,7 @@ impl Players {
         ));
         let players = Self {
             inner: Arc::new(Inner {
+                server: supervision.server_id(),
                 db,
                 metrics: metrics_db,
                 clock,
@@ -590,11 +605,12 @@ impl Players {
             return Err(ErrorCode::InvalidPlayersSettings.into());
         }
         let before = self.settings().await?;
+        let server = self.server();
         if before == settings {
             return Ok(());
         }
         let record = Record::by(caller, AuditAction::PlayersRetentionChanged)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
         self.inner
@@ -743,6 +759,7 @@ impl Later {
 }
 
 struct Worker {
+    server: Arc<str>,
     db: Database,
     metrics: MetricsDatabase,
     clock: Clock,
@@ -774,6 +791,10 @@ struct Importing {
 }
 
 impl Worker {
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.server)
+    }
+
     async fn run(
         mut self,
         stop: CancellationToken,
@@ -1040,8 +1061,9 @@ impl Worker {
         importing.status.finished_at = Some(now);
         self.publish_import(&importing.status);
         let status = &importing.status;
+        let server = self.server();
         let record = Record::by(&importing.caller, AuditAction::PlayersImported)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .outcome(if finished {
                 Outcome::Success
             } else {
@@ -1142,6 +1164,7 @@ impl Worker {
             let labels = self.labels.clone();
             let credits = self.credits.clone();
             let pseudonyms: Vec<[u8; 16]> = identities.iter().map(|_| self.pseudonyms.next()).collect();
+            let server = self.server();
             let written = self
                 .db
                 .write(move |tx| -> Result<_, StoreError> {
@@ -1159,7 +1182,7 @@ impl Worker {
                                 pseudonym,
                             },
                         )?;
-                        stored::open_credit(tx, identity.credit, player, at, identity.session)?;
+                        stored::open_credit(tx, &server, identity.credit, player, at, identity.session)?;
                         identified.push((identity.session, player, pseudonym, identity.credit));
                     }
                     for label in &labels {
@@ -1399,12 +1422,13 @@ fn stop_kind(cause: &Cause) -> Option<DropKind> {
 /// whether it was or not.
 async fn recover(
     db: &Database,
+    server: Arc<str>,
     metrics: &MetricsDatabase,
     zone: &TimeZone,
     observer_started: i64,
 ) -> Result<(), Error> {
     let left = metrics.read(stored_sessions::left_open).await?;
-    let records = db.read(stored::open_records).await?;
+    let records = db.read(move |conn| stored::open_records(conn, &server)).await?;
     if left.is_empty() && records.is_empty() {
         return Ok(());
     }

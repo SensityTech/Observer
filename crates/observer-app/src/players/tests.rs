@@ -7,7 +7,7 @@ use observer_store::metrics::sessions::NewSession;
 use tempfile::TempDir;
 
 use super::*;
-use crate::{Accounts, MetricsSetup, PasswordCost, Running, Setup};
+use crate::{Accounts, MetricsSetup, PasswordCost, Running, Servers, Setup};
 
 const ADA: &str = "license:0123456789abcdef0123456789abcdef01234567";
 /// A run of an earlier Observer, and when its last sample was taken.
@@ -106,7 +106,7 @@ impl Lab {
                         pseudonym: [7; 16],
                     },
                 )?;
-                stored::open_credit(tx, [9; 16], player, at, 1)?;
+                stored::open_credit(tx, "default", [9; 16], player, at, 1)?;
                 Ok(player)
             })
             .await
@@ -190,7 +190,13 @@ async fn a_session_a_dead_observer_left_open_is_credited_once_and_closed_as_lost
             true
         )
     );
-    assert_eq!(lab.db.read(stored::open_records).await.unwrap(), []);
+    assert_eq!(
+        lab.db
+            .read(|conn| stored::open_records(conn, "default"))
+            .await
+            .unwrap(),
+        []
+    );
 }
 
 #[tokio::test]
@@ -235,7 +241,13 @@ async fn a_record_is_not_credited_to_a_session_that_carries_another_key() {
     playing.close().await;
 
     assert_eq!(lab.play_ms(player).await, Some(0));
-    assert_eq!(lab.db.read(stored::open_records).await.unwrap(), []);
+    assert_eq!(
+        lab.db
+            .read(|conn| stored::open_records(conn, "default"))
+            .await
+            .unwrap(),
+        []
+    );
 }
 
 #[test]

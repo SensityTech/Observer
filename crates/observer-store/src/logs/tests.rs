@@ -241,15 +241,15 @@ fn channels_count_their_lines_until_the_retention_or_a_forgotten_player_takes_th
 fn settings_come_back_as_saved_and_fall_back_to_the_default() {
     let conn = memory();
 
-    assert_eq!(settings(&conn).unwrap(), LogsSettings::default());
+    assert_eq!(settings(&conn, "default").unwrap(), LogsSettings::default());
     let saved = LogsSettings {
         retention_days: 90,
         private_channels: vec!["admin".to_owned()],
     };
-    save_settings(&conn, &saved).unwrap();
-    assert_eq!(settings(&conn).unwrap(), saved);
+    save_settings(&conn, "default", &saved).unwrap();
+    assert_eq!(settings(&conn, "default").unwrap(), saved);
     settings::set(&conn, SETTINGS, r#"{"retentionDays":3,"privateChannels":[]}"#).unwrap();
-    assert_eq!(settings(&conn).unwrap(), LogsSettings::default());
+    assert_eq!(settings(&conn, "default").unwrap(), LogsSettings::default());
 }
 
 #[tokio::test]

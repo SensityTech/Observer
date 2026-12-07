@@ -347,6 +347,10 @@ const AUDIT_ACTIONS = {
     clothing_store_checked: true,
     clothing_ped_set: true,
     clothing_ped_clips_set: true,
+    server_added: true,
+    server_renamed: true,
+    server_removed: true,
+    servers_reordered: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

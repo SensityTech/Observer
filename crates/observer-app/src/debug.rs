@@ -68,6 +68,7 @@ pub struct DebugCounts {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
@@ -716,6 +717,11 @@ impl Hosts {
 }
 
 impl DebugCounts {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Reads the hosts stored and starts following the reports. Nothing is counted while the
     /// feature is off: the reports of a server started when it was on are dropped.
     pub async fn start(setup: DebugSetup) -> Result<(Self, DebugTask), Error> {
@@ -742,6 +748,7 @@ impl DebugCounts {
         let events = supervisor.events();
         let counts = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,

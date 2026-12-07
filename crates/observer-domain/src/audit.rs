@@ -377,10 +377,18 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// The owner added a game server; `target` is its id, `details` hold its name.
+    ServerAdded,
+    /// The owner renamed a server; `details` hold the name before and after.
+    ServerRenamed,
+    /// The owner removed a server and everything Observer kept for it but its folder, set aside.
+    ServerRemoved,
+    /// The owner put the servers in another order; `details` hold the ids in their new order.
+    ServersReordered,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 167] = [
+    pub const ALL: [Self; 171] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -548,6 +556,10 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::ServerAdded,
+        Self::ServerRenamed,
+        Self::ServerRemoved,
+        Self::ServersReordered,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -720,6 +732,10 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::ServerAdded => "server_added",
+            Self::ServerRenamed => "server_renamed",
+            Self::ServerRemoved => "server_removed",
+            Self::ServersReordered => "servers_reordered",
         }
     }
 

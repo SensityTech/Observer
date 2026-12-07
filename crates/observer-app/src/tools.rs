@@ -63,7 +63,7 @@ use tracing::warn;
 use crate::artifacts::{builds_root, program_of};
 use crate::audit::Record;
 use crate::files::CommitGate;
-use crate::{Caller, Clock, Error, Features, OwnPaths, Servers};
+use crate::{Caller, Clock, Error, Features, OwnPaths};
 use journal::StoreJournal;
 use work::{Finished, Job, Prepared, Steps};
 
@@ -89,6 +89,8 @@ const UNFINISHED_LOOKED: u32 = 100;
 pub struct ToolsSetup {
     pub db: Database,
     pub clock: Clock,
+    /// The id of the server it works for.
+    pub server: String,
     /// Observer's data folder: the backups go to its `tools/backups`.
     pub data_dir: PathBuf,
     /// Where the builds are installed, one folder per build number: the selected build's system
@@ -110,6 +112,7 @@ pub struct Tools {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     backups: Backups,
@@ -194,9 +197,15 @@ impl Asker {
 }
 
 impl Tools {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn new(setup: ToolsSetup) -> Self {
         Self {
             inner: Arc::new(Inner {
+                server: setup.server.as_str().into(),
                 db: setup.db,
                 clock: setup.clock,
                 backups: Backups::new(setup.data_dir.join("tools").join("backups")),
@@ -216,19 +225,20 @@ impl Tools {
     /// what their backups take.
     pub async fn view(&self) -> Result<ToolsView, Error> {
         let since = self.inner.clock.now() - CLOSED_KEPT;
+        let server = self.server();
         let (settings, version, last_run, last_report, changes, staged) = self
             .inner
             .db
             .read(move |conn| -> Result<_, StoreError> {
-                let (settings, version) = stored::settings(conn, Servers::DEFAULT, TOOL)?;
-                let staged = stored::staged(conn, Servers::DEFAULT, TOOL)?;
-                let last_run = match stored::runs(conn, Servers::DEFAULT, TOOL, 1)?.first() {
+                let (settings, version) = stored::settings(conn, &server, TOOL)?;
+                let staged = stored::staged(conn, &server, TOOL)?;
+                let last_run = match stored::runs(conn, &server, TOOL, 1)?.first() {
                     Some(latest) => stored::run(conn, latest.id)?,
                     None => None,
                 };
-                let last_report = stored::last_report(conn, Servers::DEFAULT, TOOL)?
+                let last_report = stored::last_report(conn, &server, TOOL)?
                     .filter(|report| last_run.as_ref().is_none_or(|last| last.id != report.id));
-                let changes = stored::changes(conn, Servers::DEFAULT, TOOL, since, CLOSED_LISTED)?;
+                let changes = stored::changes(conn, &server, TOOL, since, CLOSED_LISTED)?;
                 Ok((settings, version, last_run, last_report, changes, staged))
             })
             .await?;
@@ -299,10 +309,11 @@ impl Tools {
 
     /// The tool's settings and their version, `None` until first saved.
     pub async fn settings(&self) -> Result<(ToolSettings, Option<i64>), Error> {
+        let server = self.server();
         Ok(self
             .inner
             .db
-            .read(|conn| stored::settings(conn, Servers::DEFAULT, TOOL))
+            .read(move |conn| stored::settings(conn, &server, TOOL))
             .await?)
     }
 
@@ -336,17 +347,18 @@ impl Tools {
         check_settings(&settings)?;
         let record = asker.record(AuditAction::ToolSettingsChanged);
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<_, Error> {
-                let (before, stored_version) = stored::settings(tx, Servers::DEFAULT, TOOL)?;
+                let (before, stored_version) = stored::settings(tx, &server, TOOL)?;
                 if stored_version != version {
                     return Err(ErrorCode::Conflict.into());
                 }
                 if before == settings {
                     return Ok((before, stored_version));
                 }
-                let saved = stored::save_settings(tx, Servers::DEFAULT, TOOL, &settings, version, now)?
+                let saved = stored::save_settings(tx, &server, TOOL, &settings, version, now)?
                     .ok_or(ErrorCode::Conflict)?;
                 record
                     .details(setting_changes(&before, &settings))
@@ -363,10 +375,11 @@ impl Tools {
         observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
         let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixStaged);
         let (plan, by, now) = (plan.to_owned(), caller.username.clone(), self.inner.clock.now());
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                let report = stored::last_report(tx, Servers::DEFAULT, TOOL)?;
+                let report = stored::last_report(tx, &server, TOOL)?;
                 let fixes = report
                     .as_ref()
                     .filter(|report| report.plan.as_deref() == Some(plan.as_str()))
@@ -383,7 +396,7 @@ impl Tools {
                     staged_at: now,
                     staged_by: by,
                 };
-                stored::stage(tx, Servers::DEFAULT, TOOL, &fix)?;
+                stored::stage(tx, &server, TOOL, &fix)?;
                 record.details(json!({ "fixes": fixes })).write(tx, now)?;
                 Ok(())
             })
@@ -395,10 +408,11 @@ impl Tools {
     pub async fn unstage(&self, caller: &Caller) -> Result<ToolsView, Error> {
         let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixUnstaged);
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if stored::unstage(tx, Servers::DEFAULT, TOOL)? {
+                if stored::unstage(tx, &server, TOOL)? {
                     record.write(tx, now)?;
                 }
                 Ok(())
@@ -548,6 +562,7 @@ impl Tools {
     async fn before_start(&self, request: PreLaunchRequest, on: bool) -> PreLaunchResult {
         // Awaited whatever the cancel flag says: FXServer must not start while another run writes.
         let _writer = Arc::clone(&self.inner.writer).lock_owned().await;
+        let server = self.server();
         if request.cancel.load(Ordering::Relaxed) {
             return Ok(Vec::new());
         }
@@ -557,7 +572,7 @@ impl Tools {
             && !self
                 .inner
                 .db
-                .read(|conn| stored::any_open(conn, Servers::DEFAULT, TOOL))
+                .read(move |conn| stored::any_open(conn, &server, TOOL))
                 .await?
         {
             return Ok(Vec::new());
@@ -572,9 +587,10 @@ impl Tools {
         let staged = if request.cause == Cause::Recovery || !on || mode == ToolMode::Fix {
             None
         } else {
+            let server = self.server();
             self.inner
                 .db
-                .read(|conn| stored::staged(conn, Servers::DEFAULT, TOOL))
+                .read(move |conn| stored::staged(conn, &server, TOOL))
                 .await?
         };
         let target = Target::Scanned {
@@ -599,9 +615,10 @@ impl Tools {
         let previous = if mode == ToolMode::Off {
             None
         } else {
+            let server = self.server();
             self.inner
                 .db
-                .read(|conn| stored::last_report(conn, Servers::DEFAULT, TOOL))
+                .read(move |conn| stored::last_report(conn, &server, TOOL))
                 .await?
         };
         let run = self.insert_run(&Asker::Start, run_mode).await?;
@@ -639,10 +656,11 @@ impl Tools {
             .record(AuditAction::ToolFixUnstaged)
             .details(json!({ "planChanged": true }));
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if stored::unstage(tx, Servers::DEFAULT, TOOL)? && plan_changed {
+                if stored::unstage(tx, &server, TOOL)? && plan_changed {
                     record.write(tx, now)?;
                 }
                 Ok(())
@@ -666,17 +684,18 @@ impl Tools {
     /// entries are written. The journal names the run behind every write that landed.
     async fn end_unfinished(&self, observer_started: Timestamp) -> Result<(), Error> {
         let now = self.inner.clock.now();
+        let server = self.server();
         let ended = self
             .inner
             .db
             .write(move |tx| -> Result<usize, StoreError> {
-                let unfinished: Vec<ToolRun> = stored::runs(tx, Servers::DEFAULT, TOOL, UNFINISHED_LOOKED)?
+                let unfinished: Vec<ToolRun> = stored::runs(tx, &server, TOOL, UNFINISHED_LOOKED)?
                     .into_iter()
                     .filter(|run| run.finished_at.is_none() && run.started_at < observer_started)
                     .collect();
                 let ended = stored::end_unfinished_runs(tx, observer_started, now)?;
                 if let Some(since) = unfinished.iter().map(|run| run.started_at).min() {
-                    let changes = stored::changes(tx, Servers::DEFAULT, TOOL, since, u32::MAX)?;
+                    let changes = stored::changes(tx, &server, TOOL, since, u32::MAX)?;
                     for record in interrupted_records(&unfinished, &changes) {
                         record.write(tx, now)?;
                     }
@@ -707,10 +726,11 @@ impl Tools {
             // A folder that cannot be opened has nothing to settle now; the next run says why.
             return Ok(());
         };
+        let server = self.server();
         let pending = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, Servers::DEFAULT, TOOL, &identity.id))
+            .read(move |conn| stored::open_changes(conn, &server, TOOL, &identity.id))
             .await?
             .iter()
             .any(|row| row.pending.is_some());
@@ -721,6 +741,7 @@ impl Tools {
         let run = self.insert_run(&Asker::Start, ToolRunMode::Heal).await?;
         let root = target.folder().to_string_lossy().into_owned();
         let mut journal = StoreJournal::new(
+            self.server(),
             self.inner.db.clone(),
             self.inner.clock.clone(),
             root,
@@ -784,12 +805,13 @@ impl Tools {
     /// The folder and cfg of the stored launch settings, with the selected build's system
     /// resources.
     async fn launch_target(&self) -> Result<Target, Error> {
+        let server = self.server();
         let (stored, state) = self
             .inner
             .db
-            .read(|conn| -> Result<_, StoreError> {
-                let stored = launch::get(conn, Servers::DEFAULT)?;
-                let state = stored_artifacts::state(conn, Servers::DEFAULT, program_of(stored.as_ref()))?;
+            .read(move |conn| -> Result<_, StoreError> {
+                let stored = launch::get(conn, &server)?;
+                let state = stored_artifacts::state(conn, &server, program_of(stored.as_ref()))?;
                 Ok((stored, state))
             })
             .await?;
@@ -813,10 +835,11 @@ impl Tools {
     /// which the launch settings may no longer give, opened only while it still is that folder.
     async fn undo_target(&self, scope: &ToolUndoScope) -> Result<Target, Error> {
         let now = self.inner.clock.now();
+        let server = self.server();
         let open = self
             .inner
             .db
-            .read(move |conn| stored::changes(conn, Servers::DEFAULT, TOOL, now, 0))
+            .read(move |conn| stored::changes(conn, &server, TOOL, now, 0))
             .await?
             .open;
         let rows: Vec<&ToolChangeRow> = match scope {
@@ -867,10 +890,11 @@ impl Tools {
 
     async fn open_count(&self, folder: &FolderId) -> Result<u32, Error> {
         let id = folder.id.clone();
+        let server = self.server();
         let rows = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, Servers::DEFAULT, TOOL, &id))
+            .read(move |conn| stored::open_changes(conn, &server, TOOL, &id))
             .await?;
         Ok(u32::try_from(rows.len()).unwrap_or(u32::MAX))
     }
@@ -883,10 +907,11 @@ impl Tools {
             ToolUndoScope::Changes(ids) => ids,
         };
         let folder = folder.id.clone();
+        let server = self.server();
         let rows = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, Servers::DEFAULT, TOOL, &folder))
+            .read(move |conn| stored::open_changes(conn, &server, TOOL, &folder))
             .await?;
         let paths = ids
             .iter()
@@ -904,6 +929,7 @@ impl Tools {
         let trigger = asker.trigger();
         let actor = asker.actor();
         let started_at = self.inner.clock.now();
+        let server = self.server();
         Ok(self
             .inner
             .db
@@ -911,7 +937,7 @@ impl Tools {
                 stored::insert_run(
                     tx,
                     &NewRun {
-                        server_id: Servers::DEFAULT,
+                        server_id: &server,
                         tool: TOOL,
                         trigger,
                         actor: actor.as_deref(),
@@ -936,6 +962,7 @@ impl Tools {
         Job {
             folder: target.folder().to_path_buf(),
             journal: StoreJournal::new(
+                self.server(),
                 self.inner.db.clone(),
                 self.inner.clock.clone(),
                 root,
@@ -991,6 +1018,7 @@ impl Tools {
             undone,
             ..
         } = finished;
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), StoreError> {
@@ -1010,7 +1038,7 @@ impl Tools {
                 }
                 // Files changed: a plan staged before is no longer the one a scan would make.
                 if wrote {
-                    stored::unstage(tx, Servers::DEFAULT, TOOL)?;
+                    stored::unstage(tx, &server, TOOL)?;
                 }
                 Ok(())
             })

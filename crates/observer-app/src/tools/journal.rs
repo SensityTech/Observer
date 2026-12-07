@@ -8,6 +8,7 @@
 //! finds the records.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 
 use observer_domain::tools::{
     ArchetypeReport, ToolCloseReason, ToolFileFormat, ToolKeeper, ToolRemoval, sha256_hex,
@@ -21,10 +22,11 @@ use observer_tools::fix::{
 use tokio::runtime::Handle;
 
 use super::TOOL;
-use crate::{Clock, Servers};
+use crate::Clock;
 
 /// The journal of one run, over the store.
 pub(super) struct StoreJournal {
+    server: Arc<str>,
     db: Database,
     runtime: Handle,
     clock: Clock,
@@ -48,8 +50,15 @@ enum Refusal {
 
 impl StoreJournal {
     /// Must be made on the runtime the database serves, and used from a blocking thread only.
-    pub(super) fn new(db: Database, clock: Clock, root: String, names: HashMap<u32, String>) -> Self {
+    pub(super) fn new(
+        server: Arc<str>,
+        db: Database,
+        clock: Clock,
+        root: String,
+        names: HashMap<u32, String>,
+    ) -> Self {
         Self {
+            server,
             db,
             runtime: Handle::current(),
             clock,
@@ -87,11 +96,12 @@ impl StoreJournal {
 impl Journal for StoreJournal {
     fn open(&mut self, folder: &FolderId) -> Result<Vec<Record>, JournalError> {
         let id = folder.id.clone();
+        let server = Arc::clone(&self.server);
         let rows = self
             .runtime
             .block_on(
                 self.db
-                    .read(move |conn| stored::open_changes(conn, Servers::DEFAULT, TOOL, &id)),
+                    .read(move |conn| stored::open_changes(conn, &server, TOOL, &id)),
             )
             .map_err(JournalError::new)?;
         for row in &rows {
@@ -124,11 +134,12 @@ impl Journal for StoreJournal {
         let temporary = pending.temporary.clone();
         let sha256 = pending.expected_sha256;
         let at = self.clock.now();
+        let server = Arc::clone(&self.server);
         let id = self.write(move |tx| {
             stored::begin(
                 tx,
                 &BeginWrite {
-                    server_id: Servers::DEFAULT,
+                    server_id: &server,
                     tool: TOOL,
                     run,
                     folder_path: &root,

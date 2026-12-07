@@ -56,6 +56,8 @@ pub use ped::ClipRef;
 pub struct ClothingSetup {
     pub db: observer_store::Database,
     pub clock: Clock,
+    /// The id of the server it works for.
+    pub server: String,
     /// Observer's data folder: the projects go to its `clothing`.
     pub data_dir: PathBuf,
     pub servers: Servers,
@@ -92,6 +94,7 @@ pub struct Clothing {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: observer_store::Database,
     clock: Clock,
     store: Arc<Store>,
@@ -149,10 +152,16 @@ fn count(length: usize) -> u32 {
 }
 
 impl Clothing {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn new(setup: ClothingSetup) -> Result<Self, Error> {
         let store = Store::open(&setup.data_dir.join("clothing")).map_err(store_error)?;
         Ok(Self {
             inner: Arc::new(Inner {
+                server: setup.server.as_str().into(),
                 db: setup.db,
                 clock: setup.clock,
                 store: Arc::new(store),
@@ -385,7 +394,8 @@ impl Clothing {
 
     /// The server's data folder, from the launch settings; never one of Observer's own.
     pub(crate) async fn server_folder(&self) -> Result<PathBuf, Error> {
-        let launch = self.inner.servers.launch_settings(Servers::DEFAULT).await?;
+        let server = self.server();
+        let launch = self.inner.servers.launch_settings(&server).await?;
         let Some(launch) = launch else {
             return Err(ErrorCode::LaunchNotConfigured.into());
         };

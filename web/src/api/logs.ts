@@ -6,8 +6,9 @@ import type { LogLine } from './generated/LogLine';
 import type { LogPage } from './generated/LogPage';
 import type { LogQuery } from './generated/LogQuery';
 import type { LogsSettings } from './generated/LogsSettings';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/logs';
+const PATH = () => serverPath('/logs');
 const PAGE_SIZE = 100;
 
 /** How long lines can be kept, in days, as the API takes it. */
@@ -33,7 +34,7 @@ export const logsQuery = (filter: LogFilter) =>
         queryKey: ['logs', 'lines', filter],
         queryFn: ({ pageParam, signal }) =>
             getJson<LogPage>(
-                `${PATH}${logSearch({ ...filter, before: pageParam, limit: PAGE_SIZE })}`,
+                `${PATH()}${logSearch({ ...filter, before: pageParam, limit: PAGE_SIZE })}`,
                 signal,
             ),
         initialPageParam: undefined as number | undefined,
@@ -42,18 +43,18 @@ export const logsQuery = (filter: LogFilter) =>
 
 export const logChannelsQuery = queryOptions({
     queryKey: ['logs', 'channels'],
-    queryFn: ({ signal }) => getJson<LogChannels>(`${PATH}/channels`, signal),
+    queryFn: ({ signal }) => getJson<LogChannels>(`${PATH()}/channels`, signal),
     // The counts move with every line: read again now and then rather than on each one.
     refetchInterval: 30_000,
 });
 
 export const logsSettingsQuery = queryOptions({
     queryKey: ['logs', 'settings'],
-    queryFn: ({ signal }) => getJson<LogsSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<LogsSettings>(`${PATH()}/settings`, signal),
 });
 
 export const saveLogsSettings = (settings: LogsSettings) =>
-    send<LogsSettings>('PUT', `${PATH}/settings`, settings);
+    send<LogsSettings>('PUT', `${PATH()}/settings`, settings);
 
 /**
  * Whether the API would list a line that came live under the filter. A search is the database's to

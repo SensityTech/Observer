@@ -38,6 +38,14 @@ pub enum ErrorCode {
     NotFound,
     /// The path names a server this Observer does not run.
     ServerNotFound,
+    /// Params: `max`, in characters. Lowercase letters, digits and inner hyphens only.
+    InvalidServerId,
+    /// Params: `max`, in characters.
+    InvalidServerName,
+    ServerIdTaken,
+    ServerNameTaken,
+    /// The first server keeps everything kept before there could be another: it stays.
+    DefaultServerKept,
     NameTaken,
     InvalidUsername,
     /// Params: `min`, in characters.

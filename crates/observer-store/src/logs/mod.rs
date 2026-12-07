@@ -344,16 +344,16 @@ pub fn shrink(conn: &Connection) -> Result<(), StoreError> {
 }
 
 /// The settings, in the state database.
-pub fn settings(conn: &Connection) -> Result<LogsSettings, StoreError> {
-    Ok(settings::get(conn, SETTINGS)?
+pub fn settings(conn: &Connection, server: &str) -> Result<LogsSettings, StoreError> {
+    Ok(settings::get(conn, &settings::of_server(server, SETTINGS))?
         .and_then(|text| serde_json::from_str::<LogsSettings>(&text).ok())
         // A value edited by hand that the panel could not have saved falls back to the default.
         .filter(LogsSettings::is_valid)
         .unwrap_or_default())
 }
 
-pub fn save_settings(conn: &Connection, saved: &LogsSettings) -> Result<(), StoreError> {
-    settings::set(conn, SETTINGS, &json(saved))
+pub fn save_settings(conn: &Connection, server: &str, saved: &LogsSettings) -> Result<(), StoreError> {
+    settings::set(conn, &settings::of_server(server, SETTINGS), &json(saved))
 }
 
 /// A stored setting or value that has no reason to fail to serialise.

@@ -2,6 +2,7 @@
 
 use axum::Extension;
 use std::str::FromStr;
+use std::sync::Arc;
 
 use axum::extract::{FromRequest, FromRequestParts, Query, RawPathParams, Request};
 use axum::http::header;
@@ -10,6 +11,7 @@ use observer_app::Client;
 use observer_domain::error::ErrorCode;
 use serde::de::DeserializeOwned;
 
+use crate::Scope;
 use crate::error::Failure;
 use crate::proxy::Remote;
 
@@ -125,6 +127,27 @@ impl<S: Send + Sync, T: FromParams> FromRequestParts<S> for Params<T> {
         T::from_params(&params(parts, state).await?)
             .map(Self)
             .ok_or_else(|| ErrorCode::NotFound.into())
+    }
+}
+
+/// The services of the server the route names, which the gate found running.
+pub(crate) struct Server(pub Arc<Scope>);
+
+impl<S: Send + Sync> FromRequestParts<S> for Server {
+    type Rejection = Failure;
+
+    fn from_request_parts(
+        parts: &mut Parts,
+        _state: &S,
+    ) -> impl Future<Output = Result<Self, Failure>> + Send {
+        std::future::ready(
+            parts
+                .extensions
+                .get::<Arc<Scope>>()
+                .cloned()
+                .map(Self)
+                .ok_or_else(|| ErrorCode::ServerNotFound.into()),
+        )
     }
 }
 

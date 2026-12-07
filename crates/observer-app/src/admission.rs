@@ -40,6 +40,7 @@ pub struct Admission {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
@@ -71,6 +72,7 @@ impl Admission {
         let (reports, events) = (supervisor.player_reports(), supervisor.events());
         let admission = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,
@@ -83,6 +85,11 @@ impl Admission {
         let stop = CancellationToken::new();
         let task = tokio::spawn(admission.clone().run(stop.clone(), reports, events));
         Ok((admission, AdmissionTask { stop, task }))
+    }
+
+    /// The id of the server it answers for.
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
     }
 
     async fn run(
@@ -150,18 +157,19 @@ impl Admission {
 
     /// Reads the status again and publishes it when it moved.
     async fn refresh(&self) -> Result<(), Error> {
+        let server = self.server();
         let status = self
             .inner
             .db
-            .read(|conn| -> Result<_, Error> {
+            .read(move |conn| -> Result<_, Error> {
                 let (waiting, approved) = observer_store::allowlist::counts(conn)?;
                 Ok(AdmissionStatus {
                     allowlist: AllowlistStatus {
-                        enabled: observer_store::allowlist::settings(conn)?.enabled,
+                        enabled: observer_store::allowlist::settings(conn, &server)?.enabled,
                         waiting,
                         approved,
                     },
-                    maintenance: observer_store::maintenance::status(conn)?,
+                    maintenance: observer_store::maintenance::status(conn, &server)?,
                 })
             })
             .await?;

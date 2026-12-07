@@ -471,6 +471,7 @@ async fn readable(paths: &DataPaths) -> anyhow::Result<Option<Database>> {
 
 fn service(config: &Config, paths: &DataPaths, db: Database) -> Tools {
     Tools::new(ToolsSetup {
+        server: Servers::DEFAULT.to_owned(),
         db,
         clock: Clock::system(),
         data_dir: paths.root.clone(),

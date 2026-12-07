@@ -14,7 +14,7 @@ use observer_tools::enhanced::{self, Input};
 use observer_tools::resources;
 
 use super::{Target, Tools, blocking, detached, not_available};
-use crate::{Error, Servers};
+use crate::Error;
 
 impl Tools {
     /// The latest report since Observer started, if one was read.
@@ -31,10 +31,11 @@ impl Tools {
         let tools = self.clone();
         detached(async move {
             let _one = tools.inner.reading.lock().await;
+            let server = tools.server();
             let settings = tools
                 .inner
                 .db
-                .read(|conn| launch::get(conn, Servers::DEFAULT))
+                .read(move |conn| launch::get(conn, &server))
                 .await?
                 .ok_or(ErrorCode::LaunchNotConfigured)?
                 .settings;

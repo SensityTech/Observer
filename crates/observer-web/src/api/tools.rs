@@ -2,35 +2,33 @@
 //! Reading and scanning are the owner's; anything that writes into the server folder or changes
 //! what runs at every start takes the password again.
 
-use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::readiness::ReadinessReport;
 use observer_domain::tools::{ToolFixRequest, ToolRun, ToolSettingsChange, ToolUndoRequest, ToolsView};
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::JsonBody;
+use crate::extract::{JsonBody, Server};
 
-pub(crate) async fn view(State(state): State<AppState>) -> Result<Json<ToolsView>, Failure> {
+pub(crate) async fn view(Server(state): Server) -> Result<Json<ToolsView>, Failure> {
     Ok(Json(state.tools.view().await?))
 }
 
 /// The latest report on FiveM for GTAV Enhanced since Observer started, null before the first.
-pub(crate) async fn readiness(State(state): State<AppState>) -> Json<Option<ReadinessReport>> {
+pub(crate) async fn readiness(Server(state): Server) -> Json<Option<ReadinessReport>> {
     Json(state.tools.last_readiness())
 }
 
 /// Reads the server folder afresh for what will not pass as is on FiveM for GTAV Enhanced. Nothing
 /// is written.
-pub(crate) async fn read_readiness(State(state): State<AppState>) -> Result<Json<ReadinessReport>, Failure> {
+pub(crate) async fn read_readiness(Server(state): Server) -> Result<Json<ReadinessReport>, Failure> {
     Ok(Json(state.tools.readiness().await?))
 }
 
 /// Keeps the plan whose digest the request names for the next start of FXServer, which writes it
 /// before FXServer starts if a fresh scan plans exactly that.
 pub(crate) async fn stage(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ToolFixRequest>,
 ) -> Result<Json<ToolsView>, Failure> {
@@ -38,7 +36,7 @@ pub(crate) async fn stage(
 }
 
 pub(crate) async fn unstage(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<ToolsView>, Failure> {
     Ok(Json(state.tools.unstage(&caller).await?))
@@ -46,7 +44,7 @@ pub(crate) async fn unstage(
 
 /// Scans the server folder and records the report: nothing is written.
 pub(crate) async fn scan(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<ToolRun>, Failure> {
     Ok(Json(state.tools.scan(&caller).await?))
@@ -55,7 +53,7 @@ pub(crate) async fn scan(
 /// Applies the plan whose digest the request names, once a fresh scan plans exactly that, with
 /// FXServer stopped.
 pub(crate) async fn fix(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ToolFixRequest>,
 ) -> Result<Json<ToolRun>, Failure> {
@@ -63,7 +61,7 @@ pub(crate) async fn fix(
 }
 
 pub(crate) async fn undo(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ToolUndoRequest>,
 ) -> Result<Json<ToolRun>, Failure> {
@@ -71,7 +69,7 @@ pub(crate) async fn undo(
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<ToolSettingsChange>,
 ) -> Result<Json<ToolsView>, Failure> {

@@ -10,8 +10,9 @@ import type { EntityPage } from './generated/EntityPage';
 import type { EntitySort } from './generated/EntitySort';
 import type { MapBounds } from './generated/MapBounds';
 import type { VehicleClass } from './generated/VehicleClass';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/entities';
+const PATH = () => serverPath('/entities');
 
 /** Every query about the list: what a sweep or a deletion changes. */
 export const allEntities = { queryKey: ['entities', 'list'] };
@@ -88,7 +89,7 @@ export const entitiesSearch = (listing: EntityListing) => {
 export const entitiesQuery = (listing: EntityListing) =>
     queryOptions({
         queryKey: ['entities', 'list', 'page', listing],
-        queryFn: ({ signal }) => getJson<EntityPage>(`${PATH}${entitiesSearch(listing)}`, signal),
+        queryFn: ({ signal }) => getJson<EntityPage>(`${PATH()}${entitiesSearch(listing)}`, signal),
     });
 
 /** One entity as the last sweep saw it, by its net id alone. */
@@ -110,19 +111,19 @@ export const entitiesMapQuery = (filters: EntityFilters, cell: number, bounds: M
     queryOptions({
         queryKey: ['entities', 'list', 'map', filters, cell, bounds],
         queryFn: ({ signal }) =>
-            getJson<EntityMap>(`${PATH}/map${entitiesMapSearch(filters, cell, bounds)}`, signal),
+            getJson<EntityMap>(`${PATH()}/map${entitiesMapSearch(filters, cell, bounds)}`, signal),
     });
 
 export const deleteEntities = (request: EntityDeleteRequest) =>
-    send<EntityDeletion>('POST', `${PATH}/delete`, request);
+    send<EntityDeletion>('POST', `${PATH()}/delete`, request);
 
 export const entitiesSettingsQuery = queryOptions({
     queryKey: ['entities', 'settings'],
-    queryFn: ({ signal }) => getJson<EntitiesSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<EntitiesSettings>(`${PATH()}/settings`, signal),
 });
 
 export const saveEntitiesSettings = (settings: EntitiesSettings) =>
-    send<EntitiesSettings>('PUT', `${PATH}/settings`, settings);
+    send<EntitiesSettings>('PUT', `${PATH()}/settings`, settings);
 
 /** How often the server may list its entities, in seconds, as the API takes it. */
 export const CADENCES = [5, 10, 15, 30, 60] as const;

@@ -4,7 +4,6 @@
 //! deploy.
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -15,9 +14,9 @@ use observer_domain::clothing::{
 use observer_domain::error::ErrorCode;
 use serde::Deserialize;
 
-use crate::AppState;
+use crate::Scope;
 use crate::error::Failure;
-use crate::extract::{JsonBody, Name, Params, QueryParams};
+use crate::extract::{JsonBody, Name, Params, QueryParams, Server};
 
 /// A body past the uploads' cap is refused as too large, like a file the service refuses.
 async fn received(body: Body) -> Result<Vec<u8>, Failure> {
@@ -33,17 +32,17 @@ async fn received(body: Body) -> Result<Vec<u8>, Failure> {
         })
 }
 
-pub(crate) async fn overview(State(state): State<AppState>) -> Result<Json<ClothingOverview>, Failure> {
+pub(crate) async fn overview(Server(state): Server) -> Result<Json<ClothingOverview>, Failure> {
     Ok(Json(state.clothing()?.overview().await?))
 }
 
-pub(crate) async fn catalog(State(state): State<AppState>) -> Result<Json<ClothingCatalog>, Failure> {
+pub(crate) async fn catalog(Server(state): Server) -> Result<Json<ClothingCatalog>, Failure> {
     state.clothing()?;
     Ok(Json(observer_clothing::catalog::catalog()))
 }
 
 pub(crate) async fn create(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<NewProject>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
@@ -51,14 +50,12 @@ pub(crate) async fn create(
 }
 
 /// The resources of the server folder that stream clothing of the freemode peds.
-pub(crate) async fn candidates(
-    State(state): State<AppState>,
-) -> Result<Json<Vec<ResourceCandidate>>, Failure> {
+pub(crate) async fn candidates(Server(state): Server) -> Result<Json<Vec<ResourceCandidate>>, Failure> {
     Ok(Json(state.clothing()?.candidates().await?))
 }
 
 pub(crate) async fn take_over(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<TakeOver>,
 ) -> Result<Json<TakenOver>, Failure> {
@@ -66,14 +63,14 @@ pub(crate) async fn take_over(
 }
 
 pub(crate) async fn project(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
 ) -> Result<Json<ClothingProjectView>, Failure> {
     Ok(Json(state.clothing()?.view(&id).await?))
 }
 
 pub(crate) async fn delete(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
 ) -> Result<Json<()>, Failure> {
@@ -95,7 +92,7 @@ impl DeltaQuery {
 }
 
 pub(crate) async fn edits(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     QueryParams(query): QueryParams<DeltaQuery>,
@@ -110,7 +107,7 @@ pub(crate) async fn edits(
 }
 
 async fn step(
-    state: &AppState,
+    state: &Scope,
     caller: &Caller,
     id: &str,
     back: bool,
@@ -127,7 +124,7 @@ async fn step(
 }
 
 pub(crate) async fn undo(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     QueryParams(query): QueryParams<DeltaQuery>,
@@ -136,7 +133,7 @@ pub(crate) async fn undo(
 }
 
 pub(crate) async fn redo(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     QueryParams(query): QueryParams<DeltaQuery>,
@@ -145,14 +142,14 @@ pub(crate) async fn redo(
 }
 
 pub(crate) async fn versions(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
 ) -> Result<Json<Vec<VersionInfo>>, Failure> {
     Ok(Json(state.clothing()?.versions(&id).await?))
 }
 
 pub(crate) async fn restore_version(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, version)): Params<(String, u32)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
@@ -161,15 +158,12 @@ pub(crate) async fn restore_version(
     ))
 }
 
-pub(crate) async fn trash(
-    State(state): State<AppState>,
-    Name(id): Name,
-) -> Result<Json<Vec<TrashEntry>>, Failure> {
+pub(crate) async fn trash(Server(state): Server, Name(id): Name) -> Result<Json<Vec<TrashEntry>>, Failure> {
     Ok(Json(state.clothing()?.trash(&id).await?))
 }
 
 pub(crate) async fn restore_from_trash(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, entry)): Params<(String, String)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
@@ -182,7 +176,7 @@ pub(crate) async fn restore_from_trash(
 }
 
 pub(crate) async fn deployments(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
 ) -> Result<Json<Vec<Deployment>>, Failure> {
     Ok(Json(state.clothing()?.deployments(&id).await?))
@@ -190,7 +184,7 @@ pub(crate) async fn deployments(
 
 /// Puts the resource before the latest deployment back, at the next start of FXServer.
 pub(crate) async fn rollback(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
 ) -> Result<Json<ClothingProjectView>, Failure> {
@@ -198,7 +192,7 @@ pub(crate) async fn rollback(
 }
 
 pub(crate) async fn new_upload(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<UploadView>, Failure> {
     Ok(Json(state.clothing()?.new_upload(&caller).await?))
@@ -211,7 +205,7 @@ pub(crate) struct FileQuery {
 
 /// One file of an upload, its bytes the body, its path in the query.
 pub(crate) async fn upload_file(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(upload): Name,
     QueryParams(query): QueryParams<FileQuery>,
     body: Body,
@@ -229,7 +223,7 @@ pub(crate) struct PartQuery {
 
 /// A part of a zip, appended where the parts so far end.
 pub(crate) async fn upload_part(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(upload): Name,
     QueryParams(query): QueryParams<PartQuery>,
     body: Body,
@@ -241,7 +235,7 @@ pub(crate) async fn upload_part(
 }
 
 pub(crate) async fn open_archive(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(upload): Name,
 ) -> Result<Json<UploadView>, Failure> {
     Ok(Json(state.clothing()?.open_archive(&upload).await?))
@@ -250,14 +244,14 @@ pub(crate) async fn open_archive(
 /// What an upload would add to a project: the garments the names resolve, where they would go,
 /// and the files that need a decision.
 pub(crate) async fn analyse_import(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, upload)): Params<(String, String)>,
 ) -> Result<Json<ImportAnalysis>, Failure> {
     Ok(Json(state.clothing()?.analyse_import(&id, &upload).await?))
 }
 
 pub(crate) async fn apply_import(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, upload)): Params<(String, String)>,
     JsonBody(apply): JsonBody<ImportApply>,
@@ -271,7 +265,7 @@ pub(crate) async fn apply_import(
 }
 
 pub(crate) async fn formats(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
 ) -> Result<Json<Vec<observer_domain::clothing::OutputFormat>>, Failure> {
     Ok(Json(state.clothing()?.formats(&id).await?))
@@ -279,7 +273,7 @@ pub(crate) async fn formats(
 
 /// Renders a format against the project as it stands, without saving it.
 pub(crate) async fn preview_format(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
     JsonBody(format): JsonBody<observer_domain::clothing::OutputFormat>,
 ) -> Result<Json<observer_domain::clothing::FormatPreview>, Failure> {
@@ -313,7 +307,7 @@ fn clip_of(file: Option<String>, name: Option<String>) -> Option<observer_app::c
 }
 
 pub(crate) async fn model(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, digest)): Params<(String, String)>,
     QueryParams(query): QueryParams<ModelQuery>,
 ) -> Result<axum::response::Response, Failure> {
@@ -346,7 +340,7 @@ pub(crate) struct SizeQuery {
 
 /// A texture as PNG; `size` caps its sides, 2048 when not given.
 pub(crate) async fn texture(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, digest)): Params<(String, String)>,
     QueryParams(query): QueryParams<SizeQuery>,
 ) -> Result<axum::response::Response, Failure> {
@@ -359,7 +353,7 @@ pub(crate) async fn texture(
 
 /// A texture's thumbnail, made once and kept.
 pub(crate) async fn thumbnail(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, digest)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
     let most = observer_clothing::preview::THUMBNAIL;
@@ -371,7 +365,7 @@ pub(crate) async fn thumbnail(
 
 /// Gives a garment its Gen9 files, sent as an upload of their own.
 pub(crate) async fn attach_enhanced(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, item, upload)): Params<(String, String, String)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
@@ -385,7 +379,7 @@ pub(crate) async fn attach_enhanced(
 
 /// Gives a garment the texture dictionaries of an upload, or replaces one of its textures.
 pub(crate) async fn attach_textures(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, item, upload)): Params<(String, String, String)>,
     JsonBody(attach): JsonBody<observer_domain::clothing::TexturesAttach>,
@@ -400,7 +394,7 @@ pub(crate) async fn attach_textures(
 
 /// A file of the project as it is stored, to save it.
 pub(crate) async fn asset_file(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, digest)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
     let bytes = state.clothing()?.asset_file(&id, &digest).await?;
@@ -422,7 +416,7 @@ pub(crate) async fn asset_file(
 
 /// What a compaction or a rebalancing of the props would do, without doing it.
 pub(crate) async fn plan_packs(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
     JsonBody(request): JsonBody<observer_domain::clothing::PacksPlanRequest>,
 ) -> Result<Json<observer_domain::clothing::PacksPlan>, Failure> {
@@ -431,7 +425,7 @@ pub(crate) async fn plan_packs(
 
 /// A garment as Vestium's `.vestfile`.
 pub(crate) async fn export_vestfile(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, item)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
     let (name, bytes) = state.clothing()?.export_vestfile(&id, &item).await?;
@@ -453,7 +447,7 @@ pub(crate) async fn export_vestfile(
 
 /// Adds the garments of an upload's `.vestfile` and `.dctpackage` files.
 pub(crate) async fn import_packages(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, upload)): Params<(String, String)>,
     JsonBody(request): JsonBody<observer_domain::clothing::PackagesImport>,
@@ -468,7 +462,7 @@ pub(crate) async fn import_packages(
 
 /// Vestium's texture optimiser over some garments' textures.
 pub(crate) async fn optimise_textures(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     JsonBody(request): JsonBody<observer_domain::clothing::TexturesOptimise>,
@@ -479,13 +473,13 @@ pub(crate) async fn optimise_textures(
 }
 
 pub(crate) async fn settings(
-    State(state): State<AppState>,
+    Server(state): Server,
 ) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
     Ok(Json(state.clothing()?.settings().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<observer_domain::clothing::ClothingSettings>,
 ) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
@@ -494,7 +488,7 @@ pub(crate) async fn change_settings(
 
 /// Sweeps the clothing store now, as the settings say.
 pub(crate) async fn prune(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<observer_domain::clothing::PruneReport>, Failure> {
     Ok(Json(state.clothing()?.prune(Some(&caller)).await?))
@@ -510,7 +504,7 @@ pub(crate) struct SearchQuery {
 
 /// The garments of every project a query matches; `limit` from 1 to 500, 100 when not given.
 pub(crate) async fn search(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<SearchQuery>,
 ) -> Result<Json<observer_domain::clothing::SearchResults>, Failure> {
     let limit = query.limit.unwrap_or(100).clamp(1, 500);
@@ -519,7 +513,7 @@ pub(crate) async fn search(
 
 /// The project's latest build as a zip, streamed.
 pub(crate) async fn export_zip(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
 ) -> Result<axum::response::Response, Failure> {
@@ -541,7 +535,7 @@ pub(crate) async fn export_zip(
 
 /// Takes the embedded textures no shader binds out of some garments' models.
 pub(crate) async fn clean_models(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     JsonBody(request): JsonBody<observer_domain::clothing::ModelsClean>,
@@ -551,7 +545,7 @@ pub(crate) async fn clean_models(
 
 /// The project as one of its versions holds it.
 pub(crate) async fn version(
-    State(state): State<AppState>,
+    Server(state): Server,
     Params((id, version)): Params<(String, u32)>,
 ) -> Result<Json<observer_domain::clothing::VersionView>, Failure> {
     Ok(Json(state.clothing()?.version(&id, version).await?))
@@ -559,7 +553,7 @@ pub(crate) async fn version(
 
 /// Checks the clothing store, and repairs it when asked.
 pub(crate) async fn check_store(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(check): JsonBody<observer_domain::clothing::StoreCheck>,
 ) -> Result<Json<observer_domain::clothing::StoreHealth>, Failure> {
@@ -576,7 +570,7 @@ fn gender_of(name: &str) -> Result<observer_domain::clothing::Gender, Failure> {
 
 /// What Observer holds of the freemode ped of a gender.
 pub(crate) async fn ped(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(gender): Name,
 ) -> Result<Json<observer_domain::clothing::PedView>, Failure> {
     Ok(Json(state.clothing()?.ped(gender_of(&gender)?).await?))
@@ -584,7 +578,7 @@ pub(crate) async fn ped(
 
 /// The files of an upload as the freemode ped of a gender.
 pub(crate) async fn set_ped(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((gender, upload)): Params<(String, String)>,
 ) -> Result<Json<observer_domain::clothing::PedView>, Failure> {
@@ -598,7 +592,7 @@ pub(crate) async fn set_ped(
 
 /// The `.ycd` files of an upload as the clips the ped plays.
 pub(crate) async fn set_ped_clips(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(upload): Name,
 ) -> Result<Json<Vec<String>>, Failure> {
@@ -618,7 +612,7 @@ pub(crate) struct BodyQuery {
 
 /// The freemode ped of a gender as a binary glTF, wearing the parts asked for.
 pub(crate) async fn ped_body(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(gender): Name,
     QueryParams(query): QueryParams<BodyQuery>,
 ) -> Result<axum::response::Response, Failure> {
@@ -647,7 +641,7 @@ pub(crate) async fn ped_body(
 
 /// Changes some garments' models: their levels of detail's distances, an embedded texture.
 pub(crate) async fn change_models(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
     JsonBody(request): JsonBody<observer_domain::clothing::ModelsChange>,
@@ -659,7 +653,7 @@ pub(crate) async fn change_models(
 
 /// What making levels of detail would come to for some garments, nothing changed.
 pub(crate) async fn preview_levels(
-    State(state): State<AppState>,
+    Server(state): Server,
     Name(id): Name,
     JsonBody(request): JsonBody<observer_domain::clothing::ModelsChange>,
 ) -> Result<Json<observer_domain::clothing::LevelsPreview>, Failure> {
@@ -668,7 +662,7 @@ pub(crate) async fn preview_levels(
 
 /// Makes an embedded texture of some garments' models again from an upload's image.
 pub(crate) async fn replace_embedded(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Params((id, upload)): Params<(String, String)>,
     JsonBody(request): JsonBody<observer_domain::clothing::EmbeddedReplace>,

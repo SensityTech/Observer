@@ -13,8 +13,9 @@ import type { DropUptime } from './generated/DropUptime';
 import type { ResourceTable } from './generated/ResourceTable';
 import type { SignatureTable } from './generated/SignatureTable';
 import { logSearch, type LogFilters } from '../drops/search';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/drops';
+const PATH = () => serverPath('/drops');
 
 /** Every figure of the page is read again this often while it is open. */
 export const REFRESH = 30_000;
@@ -25,7 +26,7 @@ export const allDrops = { queryKey: ['drops'] };
 const ranged = <T>(name: string, range: DropsRange) =>
     queryOptions({
         queryKey: ['drops', name, range],
-        queryFn: ({ signal }) => getJson<T>(`${PATH}/${name}?range=${range}`, signal),
+        queryFn: ({ signal }) => getJson<T>(`${PATH()}/${name}?range=${range}`, signal),
         refetchInterval: REFRESH,
     });
 
@@ -35,7 +36,7 @@ export const seriesQuery = (range: DropsRange, category: ChartCategory) =>
     queryOptions({
         queryKey: ['drops', 'series', range, category],
         queryFn: ({ signal }) =>
-            getJson<DropSeries>(`${PATH}/series?range=${range}&category=${category}`, signal),
+            getJson<DropSeries>(`${PATH()}/series?range=${range}&category=${category}`, signal),
         refetchInterval: REFRESH,
     });
 
@@ -56,7 +57,7 @@ export const logQuery = (filters: LogFilters) =>
     infiniteQueryOptions({
         queryKey: ['drops', 'log', logSearch(filters)],
         queryFn: ({ pageParam, signal }) =>
-            getJson<DropLog>(`${PATH}/log${logSearch(filters, pageParam)}`, signal),
+            getJson<DropLog>(`${PATH()}/log${logSearch(filters, pageParam)}`, signal),
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (page) => page.next ?? undefined,
         refetchInterval: (query) => ((query.state.data?.pages.length ?? 0) > 1 ? false : REFRESH),
@@ -68,19 +69,19 @@ export const crashDropsQuery = (started: string, generation: number) =>
         queryKey: ['drops', 'crash', started, generation],
         queryFn: ({ signal }) =>
             getJson<CrashDrops | null>(
-                `${PATH}/crash?started=${encodeURIComponent(started)}&generation=${generation}`,
+                `${PATH()}/crash?started=${encodeURIComponent(started)}&generation=${generation}`,
                 signal,
             ),
     });
 
 export const dropsSettingsQuery = queryOptions({
     queryKey: ['drops', 'settings'],
-    queryFn: ({ signal }) => getJson<DropsSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<DropsSettings>(`${PATH()}/settings`, signal),
 });
 
 /** The owner's alone, with the password again: the client asks for it when the API wants it. */
 export const saveDropsSettings = (settings: DropsSettings) =>
-    send<DropsSettings>('PUT', `${PATH}/settings`, settings);
+    send<DropsSettings>('PUT', `${PATH()}/settings`, settings);
 
 /** The fewest and most days sessions are kept, as Observer checks them. */
 export const SESSION_DAYS = { min: 14, max: 365 } as const;
@@ -93,8 +94,8 @@ export const exportName = (what: string, now: Date) =>
 
 /** The log under its filters, every page, as the API writes it; audited there. */
 export const downloadLog = (filters: LogFilters) =>
-    saveFile(`${PATH}/log.csv${logSearch(filters)}`, exportName('player-drops', new Date()));
+    saveFile(`${PATH()}/log.csv${logSearch(filters)}`, exportName('player-drops', new Date()));
 
 /** Drops, play and rates per day from `from` to `to`, both days of the schedule's zone; audited. */
 export const downloadRates = (from: string, to: string) =>
-    saveFile(`${PATH}/rates.csv?from=${from}&to=${to}`, exportName('drop-rates', new Date()));
+    saveFile(`${PATH()}/rates.csv?from=${from}&to=${to}`, exportName('drop-rates', new Date()));

@@ -2,7 +2,6 @@
 //! settings' changes. The positions come over the websocket.
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::http::{HeaderValue, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -11,17 +10,16 @@ use observer_domain::error::ErrorCode;
 use observer_domain::map::{MapImage, MapImageRequest, MapSettings, MapView};
 use tokio_util::io::ReaderStream;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::JsonBody;
+use crate::extract::{JsonBody, Server};
 
-pub(crate) async fn view(State(state): State<AppState>) -> Result<Json<MapView>, Failure> {
+pub(crate) async fn view(Server(state): Server) -> Result<Json<MapView>, Failure> {
     Ok(Json(state.map()?.view().await?))
 }
 
 /// The image, which the panel asks for under its version: kept by the browser, for this account
 /// alone, until a new one comes.
-pub(crate) async fn image(State(state): State<AppState>) -> Result<Response, Failure> {
+pub(crate) async fn image(Server(state): Server) -> Result<Response, Failure> {
     let (path, kind) = state.map()?.image_file().await?;
     let file = tokio::fs::File::open(&path)
         .await
@@ -40,7 +38,7 @@ pub(crate) async fn image(State(state): State<AppState>) -> Result<Response, Fai
 }
 
 pub(crate) async fn set_image(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<MapImageRequest>,
 ) -> Result<Json<MapImage>, Failure> {
@@ -48,7 +46,7 @@ pub(crate) async fn set_image(
 }
 
 pub(crate) async fn remove_image(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.map()?.remove_image(&caller).await?;
@@ -56,7 +54,7 @@ pub(crate) async fn remove_image(
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<MapSettings>,
 ) -> Result<Json<MapSettings>, Failure> {

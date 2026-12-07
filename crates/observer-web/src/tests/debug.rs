@@ -6,7 +6,7 @@ use serde_json::json;
 
 use super::{Reply, Server, Session};
 
-const STATUS: &str = "/api/debug/status";
+const STATUS: &str = "/api/servers/default/debug/status";
 
 impl Server {
     async fn turn_debug(&self, owner: &Session, enabled: bool) -> Reply {
@@ -27,7 +27,12 @@ async fn debug_is_off_until_the_owner_turns_it_on_and_then_waits_for_a_start() {
 
     let said_off = server.call(Method::GET, STATUS, Some(&owner), None).await;
     let off = server
-        .call(Method::GET, "/api/debug/threads", Some(&owner), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/threads",
+            Some(&owner),
+            None,
+        )
         .await;
     let switches = server
         .call(Method::GET, "/api/features", Some(&owner), None)
@@ -48,7 +53,7 @@ async fn debug_is_off_until_the_owner_turns_it_on_and_then_waits_for_a_start() {
         (&json!(false), &json!(false))
     );
     assert_eq!(debug["turnOn"], "nextServerStart");
-    assert_eq!(debug["reach"]["routes"], json!(["/debug"]));
+    assert_eq!(debug["reach"]["routes"], json!(["/servers/{server}/debug"]));
     assert_eq!(turned_on.status, StatusCode::OK, "{}", turned_on.text);
     let debug = &turned_on.json()["features"][8];
     assert_eq!(
@@ -80,22 +85,52 @@ async fn the_debug_pages_are_read_with_the_diagnostics_permission_over_a_window(
     let stranger = server.member(&owner, "kenji", "200").await;
 
     let events = server
-        .call(Method::GET, "/api/debug/events?window=1m", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/events?window=1m",
+            Some(&reader),
+            None,
+        )
         .await;
     let bags = server
-        .call(Method::GET, "/api/debug/bags", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/bags",
+            Some(&reader),
+            None,
+        )
         .await;
     let http = server
-        .call(Method::GET, "/api/debug/http?window=15m", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/http?window=15m",
+            Some(&reader),
+            None,
+        )
         .await;
     let threads = server
-        .call(Method::GET, "/api/debug/threads?window=1m", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/threads?window=1m",
+            Some(&reader),
+            None,
+        )
         .await;
     let odd = server
-        .call(Method::GET, "/api/debug/events?window=2h", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/events?window=2h",
+            Some(&reader),
+            None,
+        )
         .await;
     let refused = server
-        .call(Method::GET, "/api/debug/events", Some(&stranger), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/events",
+            Some(&stranger),
+            None,
+        )
         .await;
 
     assert_eq!(events.status, StatusCode::OK, "{}", events.text);
@@ -155,17 +190,22 @@ async fn only_the_owner_says_a_host_is_known_and_only_of_a_host_a_resource_calle
     let by_reader = server
         .call(
             Method::POST,
-            "/api/debug/http/known",
+            "/api/servers/default/debug/http/known",
             Some(&reader),
             Some(known.clone()),
         )
         .await;
     let never_called = server
-        .call(Method::POST, "/api/debug/http/known", Some(&owner), Some(known))
+        .call(
+            Method::POST,
+            "/api/servers/default/debug/http/known",
+            Some(&owner),
+            Some(known),
+        )
         .await;
     server.turn_debug(&owner, false).await;
     let off = server
-        .call(Method::GET, "/api/debug/http", Some(&owner), None)
+        .call(Method::GET, "/api/servers/default/debug/http", Some(&owner), None)
         .await;
     let said_off = server.call(Method::GET, STATUS, Some(&owner), None).await;
 
@@ -184,12 +224,17 @@ async fn a_capture_of_the_profiler_is_read_with_diagnostics_and_asked_with_the_c
     let console = server.member(&owner, "linus", "1004").await;
 
     let read = server
-        .call(Method::GET, "/api/debug/profiler", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/profiler",
+            Some(&reader),
+            None,
+        )
         .await;
     let refused = server
         .call(
             Method::POST,
-            "/api/debug/profiler",
+            "/api/servers/default/debug/profiler",
             Some(&reader),
             Some(json!({ "ticks": 200 })),
         )
@@ -197,7 +242,7 @@ async fn a_capture_of_the_profiler_is_read_with_diagnostics_and_asked_with_the_c
     let stopped = server
         .call(
             Method::POST,
-            "/api/debug/profiler",
+            "/api/servers/default/debug/profiler",
             Some(&console),
             Some(json!({ "ticks": 200 })),
         )
@@ -205,13 +250,18 @@ async fn a_capture_of_the_profiler_is_read_with_diagnostics_and_asked_with_the_c
     let odd = server
         .call(
             Method::POST,
-            "/api/debug/profiler",
+            "/api/servers/default/debug/profiler",
             Some(&console),
             Some(json!({ "ticks": 200, "resource": "chat" })),
         )
         .await;
     let unknown = server
-        .call(Method::GET, "/api/debug/profiler/1", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/profiler/1",
+            Some(&reader),
+            None,
+        )
         .await;
 
     assert_eq!(read.status, StatusCode::OK, "{}", read.text);

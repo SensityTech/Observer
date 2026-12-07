@@ -10,8 +10,9 @@ import type { Purged } from './generated/Purged';
 import type { ResourceDetail } from './generated/ResourceDetail';
 import type { ResourceVersion } from './generated/ResourceVersion';
 import type { StartList } from './generated/StartList';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/changes';
+const PATH = () => serverPath('/changes');
 
 /** A start by its id, or `disk` for the latest check of the disk. */
 export type ComparedTo = number | 'disk';
@@ -34,7 +35,7 @@ const query = (values: Record<string, string | number | undefined>) => {
  */
 export const startsQuery = queryOptions({
     queryKey: ['changes', 'starts'],
-    queryFn: ({ signal }) => getJson<StartList>(`${PATH}/starts`, signal),
+    queryFn: ({ signal }) => getJson<StartList>(`${PATH()}/starts`, signal),
 });
 
 /** The starts older than `before`, the newest page's `next`, a page at a time. */
@@ -42,7 +43,7 @@ export const olderStartsQuery = (before: number) =>
     infiniteQueryOptions({
         queryKey: ['changes', 'starts', 'older', before],
         queryFn: ({ pageParam, signal }) =>
-            getJson<StartList>(`${PATH}/starts${query({ before: pageParam })}`, signal),
+            getJson<StartList>(`${PATH()}/starts${query({ before: pageParam })}`, signal),
         initialPageParam: before,
         getNextPageParam: (page) => page.next ?? undefined,
     });
@@ -51,20 +52,20 @@ export const olderStartsQuery = (before: number) =>
 export const comparisonQuery = (from: number | undefined, to: ComparedTo | undefined) =>
     queryOptions({
         queryKey: ['changes', 'comparison', from ?? null, to ?? null],
-        queryFn: ({ signal }) => getJson<Comparison>(`${PATH}${query({ from, to })}`, signal),
+        queryFn: ({ signal }) => getJson<Comparison>(`${PATH()}${query({ from, to })}`, signal),
     });
 
 export const resourceQuery = (from: number | undefined, to: ComparedTo | undefined, path: string) =>
     queryOptions({
         queryKey: ['changes', 'resource', from ?? null, to ?? null, path],
         queryFn: ({ signal }) =>
-            getJson<ResourceDetail>(`${PATH}/resource${query({ from, to, path })}`, signal),
+            getJson<ResourceDetail>(`${PATH()}/resource${query({ from, to, path })}`, signal),
     });
 
 export const historyQuery = (name: string) =>
     queryOptions({
         queryKey: ['changes', 'history', name],
-        queryFn: ({ signal }) => getJson<ResourceVersion[]>(`${PATH}/history${query({ name })}`, signal),
+        queryFn: ({ signal }) => getJson<ResourceVersion[]>(`${PATH()}/history${query({ name })}`, signal),
     });
 
 export type DiffRequest = {
@@ -88,7 +89,7 @@ export const diffQuery = (request: DiffRequest) =>
         queryKey: ['changes', 'diff', request],
         queryFn: ({ signal }) =>
             getJson<FileDiff>(
-                `${PATH}/diff${query({
+                `${PATH()}/diff${query({
                     from: request.from,
                     to: request.to,
                     path: request.path,
@@ -106,20 +107,20 @@ export const diffQuery = (request: DiffRequest) =>
 export const fileQuery = (start: number, path: string, page: number) =>
     queryOptions({
         queryKey: ['changes', 'file', start, path, page],
-        queryFn: ({ signal }) => getJson<FileText>(`${PATH}/file${query({ start, path, page })}`, signal),
+        queryFn: ({ signal }) => getJson<FileText>(`${PATH()}/file${query({ start, path, page })}`, signal),
         staleTime: Infinity,
         retry: false,
     });
 
 export const changesSettingsQuery = queryOptions({
     queryKey: ['changes', 'settings'],
-    queryFn: ({ signal }) => getJson<ChangesSettingsView>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<ChangesSettingsView>(`${PATH()}/settings`, signal),
 });
 
 /** Lists and hashes the disk now; refused with `check_running` or `check_too_soon`. */
-export const checkDisk = () => send('POST', `${PATH}/check`);
+export const checkDisk = () => send('POST', `${PATH()}/check`);
 export const saveChangesSettings = (settings: ChangesSettings) =>
-    send<ChangesSettingsView>('PUT', `${PATH}/settings`, settings);
-export const verifyFiles = () => send('POST', `${PATH}/verify`);
+    send<ChangesSettingsView>('PUT', `${PATH()}/settings`, settings);
+export const verifyFiles = () => send('POST', `${PATH()}/verify`);
 /** Clears the kept contents of every version the path had, in any start or check. */
-export const purgeContents = (path: string) => send<Purged>('DELETE', `${PATH}/contents${query({ path })}`);
+export const purgeContents = (path: string) => send<Purged>('DELETE', `${PATH()}/contents${query({ path })}`);

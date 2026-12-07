@@ -581,6 +581,8 @@ pub enum Protection {
     Running,
     LastHealthy,
     Probation,
+    /// Another server of this Observer chose it, waits for it, or falls back to it.
+    OtherServer,
 }
 
 /// `POST /api/servers/default/artifacts/cleanup`: the builds of the preview the user saw.

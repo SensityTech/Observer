@@ -73,6 +73,7 @@ impl Lab {
             .await
             .unwrap();
         let clothing = Clothing::new(ClothingSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),

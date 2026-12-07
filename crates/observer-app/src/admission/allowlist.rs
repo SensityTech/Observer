@@ -69,13 +69,14 @@ impl Admission {
     /// failing disk never locks everyone out.
     pub(super) async fn unapproved(&self, seen: &Seen) -> Option<Refusal> {
         let license = seen.license.clone();
+        let server = self.server();
         let found = self
             .inner
             .db
             .read({
                 let license = license.clone();
                 move |conn| -> Result<_, Error> {
-                    let settings = stored::settings(conn)?;
+                    let settings = stored::settings(conn, &server)?;
                     if !settings.enabled {
                         return Ok(None);
                     }
@@ -358,7 +359,12 @@ impl Admission {
     }
 
     pub async fn allowlist_settings(&self) -> Result<AllowlistSettings, Error> {
-        Ok(self.inner.db.read(stored::settings).await?)
+        let server = self.server();
+        Ok(self
+            .inner
+            .db
+            .read(move |conn| stored::settings(conn, &server))
+            .await?)
     }
 
     /// Turns the allowlist on or off, or changes its message, from the next connection.
@@ -379,10 +385,11 @@ impl Admission {
         let record = Record::by(caller, AuditAction::AllowlistSettingsChanged)
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                stored::save_settings(tx, &settings)?;
+                stored::save_settings(tx, &server, &settings)?;
                 Ok(record.write(tx, now)?)
             })
             .await?;

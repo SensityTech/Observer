@@ -86,6 +86,7 @@ impl Lab {
             .unwrap();
         let (backups, task) = Backups::start(
             BackupsSetup {
+                server: "default".to_owned(),
                 db: db.clone(),
                 clock: clock.clone(),
                 data_dir: dir.path().join("observer-data"),
@@ -743,6 +744,7 @@ async fn runs_an_earlier_observer_left_are_ended_as_interrupted() {
 
     let (backups, task) = Backups::start(
         BackupsSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: Clock::system(),
             data_dir: dir.path().join("observer-data"),

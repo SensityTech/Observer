@@ -72,8 +72,8 @@ describe('Server tools settings', () => {
         });
         const replies = [saved, answer(409, { code: 'conflict', params: {} })];
         const asked = serve({
-            'GET /tools': () => (replies.length === 2 ? viewOf() : saved),
-            'PUT /tools/duplicate-archetypes/settings': () => replies.shift(),
+            'GET /servers/default/tools': () => (replies.length === 2 ? viewOf() : saved),
+            'PUT /servers/default/tools/duplicate-archetypes/settings': () => replies.shift(),
         });
         const { getByLabelText, getByRole, findByText, getByText } = await openSettings('/settings/tools');
 
@@ -105,7 +105,7 @@ describe('Server tools settings', () => {
     });
 
     it('should refuse an excluded name holding a slash before sending it', async () => {
-        const asked = serve({ 'GET /tools': viewOf() });
+        const asked = serve({ 'GET /servers/default/tools': viewOf() });
         const { getByLabelText, getByRole, getByText } = await openSettings('/settings/tools');
 
         fireEvent.change(getByLabelText(items.toolExcluded.label), { target: { value: '[qb]/qb-props' } });
@@ -116,7 +116,7 @@ describe('Server tools settings', () => {
     });
 
     it('should name each choice by its setting, and explain it', async () => {
-        serve({ 'GET /tools': viewOf() });
+        serve({ 'GET /servers/default/tools': viewOf() });
         const { getByRole } = await openSettings('/settings/tools');
 
         const atStart = getByRole('radiogroup', { name: items.toolAtStart.label });

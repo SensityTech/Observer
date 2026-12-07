@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import { DEFAULT_SERVER, setCurrentServer } from '../servers/current';
 import { Realtime, type SocketEvents } from './realtime';
 
 /** A socket Observer would have opened, driven by hand. */
@@ -136,10 +137,29 @@ describe('Realtime', () => {
         last().hello();
 
         expect(sockets[0]?.sent).toEqual([
-            { type: 'sub', topic: 'console' },
-            { type: 'sub', topic: 'console', since: 41 },
+            { type: 'sub', topic: 'console', server: 'default' },
+            { type: 'sub', topic: 'console', since: 41, server: 'default' },
         ]);
-        expect(last().sent).toEqual([{ type: 'sub', topic: 'console', since: 57 }]);
+        expect(last().sent).toEqual([{ type: 'sub', topic: 'console', since: 57, server: 'default' }]);
+    });
+
+    it("should follow a server's topics from the server shown, and Observer's own from none", async () => {
+        const { live, last } = setup();
+        live.watch('server.status', {});
+        live.watch('audit', {});
+        live.start();
+        await after(0);
+        last().hello();
+
+        setCurrentServer('test');
+        setCurrentServer(DEFAULT_SERVER);
+
+        expect(last().sent).toEqual([
+            { type: 'sub', topic: 'server.status', server: 'default' },
+            { type: 'sub', topic: 'audit' },
+            { type: 'sub', topic: 'server.status', server: 'test' },
+            { type: 'sub', topic: 'server.status', server: 'default' },
+        ]);
     });
 
     it('should share a topic between watchers and leave it with the last one', async () => {

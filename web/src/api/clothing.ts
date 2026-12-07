@@ -38,19 +38,20 @@ import type { TrashEntry } from './generated/clothing/TrashEntry';
 import type { UploadView } from './generated/clothing/UploadView';
 import type { VersionInfo } from './generated/clothing/VersionInfo';
 import type { VersionView } from './generated/clothing/VersionView';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/clothing';
+const PATH = () => serverPath('/clothing');
 
 /** Every project, its packs, how full they are and where its resource stands. */
 export const clothingOverviewQuery = queryOptions({
     queryKey: ['clothing'],
-    queryFn: ({ signal }) => getJson<ClothingOverview>(PATH, signal),
+    queryFn: ({ signal }) => getJson<ClothingOverview>(PATH(), signal),
 });
 
 /** What the pickers offer: the flags, the cloth sounds, Rockstar's collections, the game builds. */
 export const clothingCatalogQuery = queryOptions({
     queryKey: ['clothing', 'catalog'],
-    queryFn: ({ signal }) => getJson<ClothingCatalog>(`${PATH}/catalog`, signal),
+    queryFn: ({ signal }) => getJson<ClothingCatalog>(`${PATH()}/catalog`, signal),
     staleTime: Infinity,
 });
 
@@ -58,45 +59,45 @@ export const clothingCatalogQuery = queryOptions({
 export const clothingProjectQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id],
-        queryFn: ({ signal }) => getJson<ClothingProjectView>(`${PATH}/${id}`, signal),
+        queryFn: ({ signal }) => getJson<ClothingProjectView>(`${PATH()}/${id}`, signal),
     });
 
 /** The clothing feature's settings: what is kept, what is offered, the budgets warned about. */
 export const clothingSettingsQuery = queryOptions({
     queryKey: ['clothing', 'settings'],
-    queryFn: ({ signal }) => getJson<ClothingSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<ClothingSettings>(`${PATH()}/settings`, signal),
 });
 
 export const saveClothingSettings = (settings: ClothingSettings) =>
-    send<ClothingSettings>('PUT', `${PATH}/settings`, settings);
+    send<ClothingSettings>('PUT', `${PATH()}/settings`, settings);
 
 /** Takes away the versions, trash and files the settings no longer keep. */
-export const pruneClothing = () => send<PruneReport>('POST', `${PATH}/prune`);
+export const pruneClothing = () => send<PruneReport>('POST', `${PATH()}/prune`);
 
 /** The garments every word matches, in every project. */
 export const searchClothing = (query: string, limit: number, signal?: AbortSignal) =>
-    getJson<SearchResults>(`${PATH}/search?q=${encodeURIComponent(query)}&limit=${limit}`, signal);
+    getJson<SearchResults>(`${PATH()}/search?q=${encodeURIComponent(query)}&limit=${limit}`, signal);
 
 /** A project's built resource as a zip, when the settings offer it. */
-export const saveExport = (id: string) => saveFile(`${PATH}/${id}/export.zip`);
+export const saveExport = (id: string) => saveFile(`${PATH()}/${id}/export.zip`);
 
 /** The resources of the server folder that stream clothing, to take one over. */
 export const clothingCandidatesQuery = queryOptions({
     queryKey: ['clothing', 'candidates'],
-    queryFn: ({ signal }) => getJson<ResourceCandidate[]>(`${PATH}/candidates`, signal),
+    queryFn: ({ signal }) => getJson<ResourceCandidate[]>(`${PATH()}/candidates`, signal),
 });
 
 export const clothingVersionsQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id, 'versions'],
-        queryFn: ({ signal }) => getJson<VersionInfo[]>(`${PATH}/${id}/versions`, signal),
+        queryFn: ({ signal }) => getJson<VersionInfo[]>(`${PATH()}/${id}/versions`, signal),
     });
 
 /** The project as one of its versions holds it. */
 export const clothingVersionQuery = (id: string, version: number) =>
     queryOptions({
         queryKey: ['clothing', 'project', id, 'versions', version],
-        queryFn: ({ signal }) => getJson<VersionView>(`${PATH}/${id}/versions/${version}`, signal),
+        queryFn: ({ signal }) => getJson<VersionView>(`${PATH()}/${id}/versions/${version}`, signal),
         staleTime: Infinity,
     });
 
@@ -104,18 +105,18 @@ export const clothingVersionQuery = (id: string, version: number) =>
 export const pedQuery = (gender: Gender) =>
     queryOptions({
         queryKey: ['clothing', 'ped', gender],
-        queryFn: ({ signal }) => getJson<PedView>(`${PATH}/ped/${gender}`, signal),
+        queryFn: ({ signal }) => getJson<PedView>(`${PATH()}/ped/${gender}`, signal),
     });
 
 /** The files of an upload made the freemode ped of a gender. */
 export const setPed = (gender: Gender, upload: string) =>
-    send<PedView>('POST', `${PATH}/ped/${gender}/${upload}`);
+    send<PedView>('POST', `${PATH()}/ped/${gender}/${upload}`);
 
 const bodies = new Map<string, Promise<ArrayBuffer>>();
 
 /** The freemode ped as glTF bytes, wearing the body parts named, `uppr_000`; its first of each slot when none. */
 export const pedBody = (gender: Gender, parts: readonly string[], clip: PedClipChoice | null = null) => {
-    const path = `${PATH}/ped/${gender}/body.glb?parts=${parts.join(',')}${clipQuery(clip)}`;
+    const path = `${PATH()}/ped/${gender}/body.glb?parts=${parts.join(',')}${clipQuery(clip)}`;
     const known = bodies.get(path);
     if (known !== undefined) {
         return known;
@@ -127,132 +128,132 @@ export const pedBody = (gender: Gender, parts: readonly string[], clip: PedClipC
 };
 
 /** The `.ycd` files of an upload made the clips the ped plays, those sent before replaced. */
-export const setPedClips = (upload: string) => send<string[]>('POST', `${PATH}/ped-clips/${upload}`);
+export const setPedClips = (upload: string) => send<string[]>('POST', `${PATH()}/ped-clips/${upload}`);
 
 /** A change Vestium makes to some garments' models without Blender: LOD distances, an embedded texture renamed or taken out. */
 export const changeModels = (id: string, change: ModelsChange) =>
-    send<ModelsCleaned>('POST', `${PATH}/${id}/models/change`, change);
+    send<ModelsCleaned>('POST', `${PATH()}/${id}/models/change`, change);
 
 /** What making levels of detail would come to for some garments, nothing changed. */
 export const previewLevels = (id: string, change: ModelsChange) =>
-    send<LevelsPreview>('POST', `${PATH}/${id}/models/levels`, change);
+    send<LevelsPreview>('POST', `${PATH()}/${id}/models/levels`, change);
 
 /** An embedded texture of some garments' models made again from the one image an upload holds. */
 export const replaceEmbedded = (id: string, upload: string, replace: EmbeddedReplace) =>
-    send<ModelsCleaned>('POST', `${PATH}/${id}/models/embedded/${upload}`, replace);
+    send<ModelsCleaned>('POST', `${PATH()}/${id}/models/embedded/${upload}`, replace);
 
 /** Some garments' models remade without the embedded textures no shader binds. */
 export const cleanModels = (id: string, itemIds: string[]) =>
-    send<ModelsCleaned>('POST', `${PATH}/${id}/models/clean`, { itemIds } satisfies ModelsClean);
+    send<ModelsCleaned>('POST', `${PATH()}/${id}/models/clean`, { itemIds } satisfies ModelsClean);
 
 export const clothingTrashQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id, 'trash'],
-        queryFn: ({ signal }) => getJson<TrashEntry[]>(`${PATH}/${id}/trash`, signal),
+        queryFn: ({ signal }) => getJson<TrashEntry[]>(`${PATH()}/${id}/trash`, signal),
     });
 
 export const clothingDeploymentsQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id, 'deployments'],
-        queryFn: ({ signal }) => getJson<Deployment[]>(`${PATH}/${id}/deployments`, signal),
+        queryFn: ({ signal }) => getJson<Deployment[]>(`${PATH()}/${id}/deployments`, signal),
     });
 
 export const clothingFormatsQuery = (id: string) =>
     queryOptions({
         queryKey: ['clothing', 'project', id, 'formats'],
-        queryFn: ({ signal }) => getJson<OutputFormat[]>(`${PATH}/${id}/formats`, signal),
+        queryFn: ({ signal }) => getJson<OutputFormat[]>(`${PATH()}/${id}/formats`, signal),
     });
 
 export const createClothingProject = (project: NewProject) =>
-    send<ClothingProjectView>('POST', PATH, project);
+    send<ClothingProjectView>('POST', PATH(), project);
 
 export const takeOverResource = (path: string, singlePack: boolean) =>
-    send<TakenOver>('POST', `${PATH}/take-over`, { path, singlePack } satisfies TakeOver);
+    send<TakenOver>('POST', `${PATH()}/take-over`, { path, singlePack } satisfies TakeOver);
 
 /** Every file of the store read again against its digest, and, with `repair`, put back from a copy. */
 export const checkClothingStore = (repair: boolean) =>
-    send<StoreHealth>('POST', `${PATH}/store/check`, { repair } satisfies StoreCheck);
+    send<StoreHealth>('POST', `${PATH()}/store/check`, { repair } satisfies StoreCheck);
 
-export const deleteClothingProject = (id: string) => send('DELETE', `${PATH}/${id}`);
+export const deleteClothingProject = (id: string) => send('DELETE', `${PATH()}/${id}`);
 
 /** Refused with `conflict` when the head moved since `baseRevision`: read the project again. */
 export const editClothing = (id: string, baseRevision: number, edits: Edit[]) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/edits`, { baseRevision, edits });
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/edits`, { baseRevision, edits });
 
-export const undoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/undo`);
+export const undoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH()}/${id}/undo`);
 
-export const redoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/redo`);
+export const redoClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH()}/${id}/redo`);
 
 /** An edit answered with what it changed of the view rather than the whole view. */
 export const editClothingDelta = (id: string, baseRevision: number, edits: Edit[]) =>
-    send<ClothingProjectDelta>('POST', `${PATH}/${id}/edits?delta=1`, { baseRevision, edits });
+    send<ClothingProjectDelta>('POST', `${PATH()}/${id}/edits?delta=1`, { baseRevision, edits });
 
 /** An Undo, or a Redo when `back` is false, answered with what it changed of the view. */
 export const stepClothingDelta = (id: string, back: boolean) =>
-    send<ClothingProjectDelta>('POST', `${PATH}/${id}/${back ? 'undo' : 'redo'}?delta=1`);
+    send<ClothingProjectDelta>('POST', `${PATH()}/${id}/${back ? 'undo' : 'redo'}?delta=1`);
 
 export const restoreClothingVersion = (id: string, version: number) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/versions/${version}/restore`);
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/versions/${version}/restore`);
 
 export const restoreFromTrash = (id: string, entry: string) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/trash/${entry}/restore`);
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/trash/${entry}/restore`);
 
-export const rollBackClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH}/${id}/rollback`);
+export const rollBackClothing = (id: string) => send<ClothingProjectView>('POST', `${PATH()}/${id}/rollback`);
 
 export const previewFormat = (id: string, format: OutputFormat) =>
-    send<FormatPreview>('POST', `${PATH}/${id}/formats/preview`, format);
+    send<FormatPreview>('POST', `${PATH()}/${id}/formats/preview`, format);
 
 /** A new upload, which files and zip parts fill before an import reads it. */
-export const newUpload = () => send<UploadView>('POST', `${PATH}/uploads`);
+export const newUpload = () => send<UploadView>('POST', `${PATH()}/uploads`);
 
 export const uploadFile = async (upload: string, path: string, file: Blob) =>
     (await (
-        await request('PUT', `${PATH}/uploads/${upload}/files?path=${encodeURIComponent(path)}`, {
+        await request('PUT', `${PATH()}/uploads/${upload}/files?path=${encodeURIComponent(path)}`, {
             bytes: file,
         })
     ).json()) as UploadView;
 
 export const uploadArchivePart = async (upload: string, offset: number, part: Blob) =>
     (await (
-        await request('PUT', `${PATH}/uploads/${upload}/archive?offset=${offset}`, { bytes: part })
+        await request('PUT', `${PATH()}/uploads/${upload}/archive?offset=${offset}`, { bytes: part })
     ).json()) as UploadView;
 
 export const openArchive = (upload: string) =>
-    send<UploadView>('POST', `${PATH}/uploads/${upload}/archive/open`);
+    send<UploadView>('POST', `${PATH()}/uploads/${upload}/archive/open`);
 
 export const analyseImport = (id: string, upload: string) =>
-    getJson<ImportAnalysis>(`${PATH}/${id}/imports/${upload}`);
+    getJson<ImportAnalysis>(`${PATH()}/${id}/imports/${upload}`);
 
 export const applyImport = (id: string, upload: string, apply: ImportApply) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/imports/${upload}/apply`, apply);
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/imports/${upload}/apply`, apply);
 
 export const attachEnhanced = (id: string, item: string, upload: string) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/enhanced/${upload}`);
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/items/${item}/enhanced/${upload}`);
 
 /** An upload's texture dictionaries given to a garment: after its textures, or in place of `replace`. */
 export const attachTextures = (id: string, item: string, upload: string, replace: string | null) =>
-    send<ClothingProjectView>('POST', `${PATH}/${id}/items/${item}/textures/${upload}`, {
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/items/${item}/textures/${upload}`, {
         replace,
     } satisfies TexturesAttach);
 
 /** Vestium's optimiser on some garments' textures: halved, capped, compressed, given mips. */
 export const optimiseTextures = (id: string, asked: TexturesOptimise) =>
-    send<TexturesOptimised>('POST', `${PATH}/${id}/textures/optimise`, asked);
+    send<TexturesOptimised>('POST', `${PATH()}/${id}/textures/optimise`, asked);
 
 /** What compacting the packs, or rebalancing the props, would move: nothing changes yet. */
 export const planPacks = (id: string, plan: PacksPlanRequest) =>
-    send<PacksPlan>('POST', `${PATH}/${id}/packs/plan`, plan);
+    send<PacksPlan>('POST', `${PATH()}/${id}/packs/plan`, plan);
 
 /** The garments of an upload's `.vestfile` and `.dctpackage` files added to a project. */
 export const importPackages = (id: string, upload: string, packId: string | null) =>
-    send<PackagesImported>('POST', `${PATH}/${id}/packages/${upload}`, { packId } satisfies PackagesImport);
+    send<PackagesImported>('POST', `${PATH()}/${id}/packages/${upload}`, { packId } satisfies PackagesImport);
 
 /** A project's file as it was imported, a `.ydd` or a `.ytd`. */
 export const saveAssetFile = (id: string, digest: string, name: string) =>
-    saveFile(`${PATH}/${id}/assets/${digest}/file`, name);
+    saveFile(`${PATH()}/${id}/assets/${digest}/file`, name);
 
 /** A garment as Vestium's `.vestfile`, named by the server. */
-export const saveVestfile = (id: string, item: string) => saveFile(`${PATH}/${id}/items/${item}/vestfile`);
+export const saveVestfile = (id: string, item: string) => saveFile(`${PATH()}/${id}/items/${item}/vestfile`);
 
 export type AssetFile = 'thumb.png' | 'texture.png' | 'model.glb';
 
@@ -266,7 +267,7 @@ const waiting: (() => void)[] = [];
 const MOST_AT_ONCE = 6;
 
 export const assetUrl = (id: string, digest: string, file: AssetFile, size?: number) => {
-    const path = `${PATH}/${id}/assets/${digest}/${file}${size === undefined ? '' : `?size=${size}`}`;
+    const path = `${PATH()}/${id}/assets/${digest}/${file}${size === undefined ? '' : `?size=${size}`}`;
     const known = assets.get(path);
     if (known !== undefined) {
         return known;
@@ -308,7 +309,7 @@ export const modelBytes = (
     levels = false,
 ) => {
     const query = levels ? '?lods=all' : ped === null ? '' : `?ped=${ped}${clipQuery(clip)}`;
-    const path = `${PATH}/${id}/assets/${digest}/model.glb${query}`;
+    const path = `${PATH()}/${id}/assets/${digest}/model.glb${query}`;
     const known = models.get(path);
     if (known !== undefined) {
         return known;

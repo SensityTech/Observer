@@ -398,6 +398,7 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    servers: 'Several servers',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -1684,6 +1685,7 @@ export const en = {
                 running: 'It is the build FXServer runs.',
                 lastHealthy: 'It is the last healthy build, which a failed switch goes back to.',
                 probation: 'It is on probation.',
+                otherServer: 'Another server of this Observer uses it, waits for it or falls back to it.',
             } satisfies Record<Protection, string>,
             current: 'It is the build FXServer starts next already.',
             brokenReason: 'It is broken: delete it, then install it again.',
@@ -6640,6 +6642,10 @@ export const en = {
                 label: 'Log channels',
                 about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
             },
+            switchServers: {
+                label: 'Several servers',
+                about: 'More than one game server in this Observer, each with its own folder, FXServer, schedule and records, chosen at the top of the rail. The first server keeps everything it had. Turned off, the other servers keep running until Observer starts again, then only the first one runs.',
+            },
             switchClothing: {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
@@ -7746,6 +7752,10 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            server_added: 'Server added',
+            server_renamed: 'Server renamed',
+            server_removed: 'Server removed',
+            servers_reordered: 'Servers reordered',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9634,6 +9644,14 @@ export const en = {
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',
         server_not_found: 'This server no longer exists. Someone may have removed it.',
+        invalid_server_id: (params) =>
+            `A server's id is ${numberParam(params, 'max')} characters at most: lowercase letters, digits and hyphens, not first or last.`,
+        invalid_server_name: (params) =>
+            `A server's name is ${numberParam(params, 'max')} characters at most, without spaces around it.`,
+        server_id_taken: 'Another server already has this id.',
+        server_name_taken: 'Another server already has this name.',
+        default_server_kept:
+            'The first server keeps everything Observer had before there were others: it cannot be removed.',
         name_taken: 'This username is taken.',
         invalid_username: 'Use 3 to 32 letters, digits, dots, dashes or underscores.',
         password_too_short: (params) =>

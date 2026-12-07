@@ -79,7 +79,40 @@ pub fn set_order(conn: &Connection, ids: &[String]) -> Result<(), StoreError> {
     Ok(())
 }
 
+/// The tables that keep rows per server, those that others point at last.
+const SERVER_TABLES: [&str; 20] = [
+    "tool_changes",
+    "tool_staged",
+    "tool_runs",
+    "tool_settings",
+    "backup_runs",
+    "backup_destinations",
+    "backup_source_secrets",
+    "backup_settings",
+    "file_uploads",
+    "file_groups",
+    "schedule_plan",
+    "schedule_settings",
+    "artifact_state",
+    "artifact_settings",
+    "cfg_version",
+    "launch_settings",
+    "player_open_session",
+    "tree_process",
+    "crash",
+    "connection_seen",
+];
+
+/// Removes the server and everything the state database kept for it alone, its settings included.
+/// Returns whether there was such a server.
 pub fn delete(conn: &Connection, id: &str) -> Result<bool, StoreError> {
+    for table in SERVER_TABLES {
+        conn.execute(&format!("DELETE FROM {table} WHERE server_id = ?1"), [id])?;
+    }
+    conn.execute(
+        "DELETE FROM settings WHERE key >= ?1 AND key < ?2",
+        [format!("server:{id}:"), format!("server:{id};")],
+    )?;
     Ok(conn.execute("DELETE FROM servers WHERE id = ?1", [id])? == 1)
 }
 
@@ -169,8 +202,63 @@ mod tests {
         set_order(&conn, &["b".to_owned(), "default".to_owned(), "a".to_owned()]).unwrap();
 
         assert_eq!(ids(&conn), ["b", "default", "a"]);
-        assert!(delete(&conn, "b").unwrap());
-        assert!(!delete(&conn, "b").unwrap());
+    }
+
+    #[test]
+    fn a_removal_reaches_every_table_that_keeps_rows_per_server() {
+        let conn = memory();
+        let mut statement = conn
+            .prepare(
+                "SELECT m.name FROM sqlite_master AS m, pragma_table_info(m.name) AS c
+                 WHERE m.type = 'table' AND c.name = 'server_id' ORDER BY m.name",
+            )
+            .unwrap();
+        let mut found: Vec<String> = statement
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        found.sort();
+        let mut listed: Vec<String> = SERVER_TABLES.iter().map(|&table| table.to_owned()).collect();
+        listed.sort();
+        assert_eq!(found, listed);
+    }
+
+    #[test]
+    fn a_removed_server_takes_its_rows_and_settings_and_leaves_the_others() {
+        let conn = memory();
+        insert(&conn, "test", "Test", at()).unwrap().unwrap();
+        for server in ["default", "test"] {
+            conn.execute(
+                "INSERT INTO launch_settings (server_id, data_path, cfg_file, onesync, auto_start,
+                     txadmin_events, extra_arguments, version, updated_at)
+                 VALUES (?1, 'x', 'server.cfg', 'on', 0, 0, '[]', 1, 'a')",
+                [server],
+            )
+            .unwrap();
+            crate::settings::set(&conn, &crate::settings::of_server(server, "map.settings"), "{}").unwrap();
+        }
+        crate::settings::set(&conn, "server:test-2:map.settings", "{}").unwrap();
+
+        assert!(delete(&conn, "test").unwrap());
+
+        let launches: Vec<String> = conn
+            .prepare("SELECT server_id FROM launch_settings")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(launches, ["default"]);
+        let keys: Vec<String> = conn
+            .prepare("SELECT key FROM settings WHERE key LIKE '%map.settings' ORDER BY key")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(keys, ["map.settings", "server:test-2:map.settings"]);
+        assert_eq!(ids(&conn), ["default"]);
     }
 
     #[test]

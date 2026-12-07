@@ -905,7 +905,7 @@ async fn a_pending_build_deleted_since_is_dropped_at_the_scheduled_restart_with_
 
     let promotion = lab
         .db
-        .write(move |tx| promote_pending(tx, &root, now))
+        .write(move |tx| promote_pending(tx, "default", &root, now))
         .await
         .unwrap();
 

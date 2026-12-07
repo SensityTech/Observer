@@ -42,6 +42,9 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// More than one game server in this Observer, each with its folder, its FXServer and its
+    /// records. Off until the owner turns it on: off, the default server alone runs.
+    Servers,
 }
 
 /// When a change of a switch takes effect.
@@ -169,7 +172,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -182,6 +185,7 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::Servers,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -199,13 +203,14 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::Servers => "servers",
         }
     }
 
-    /// Whether it is on until the owner says otherwise. Debug alone waits to be asked for: it
-    /// changes a file of the build.
+    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, as it changes
+    /// a file of the build, and so do the servers, while running several is new.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug)
+        !matches!(self, Self::Debug | Self::Servers)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -221,20 +226,24 @@ impl Feature {
         }
     }
 
-    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs; the
-    /// tools' hook reads the switch before every start; the others follow FXServer from
-    /// Observer's start.
+    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs, and the
+    /// servers start as they are added; the tools' hook reads the switch before every start; the
+    /// others follow FXServer from Observer's start.
     pub const fn turn_on(self) -> Applies {
         match self {
-            Self::Sftp => Applies::Now,
+            Self::Sftp | Self::Servers => Applies::Now,
             Self::Tools | Self::Debug => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
     }
 
-    /// When turning it off takes effect: at once, for every feature.
+    /// When turning it off takes effect: at once, but for the servers, which keep running until
+    /// Observer starts again rather than stop under their players.
     pub const fn turn_off(self) -> Applies {
-        Applies::Now
+        match self {
+            Self::Servers => Applies::ObserverRestart,
+            _ => Applies::Now,
+        }
     }
 
     pub const fn tasks(self) -> &'static [FeatureTaskRun] {
@@ -296,6 +305,7 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::Servers => &[],
         }
     }
 
@@ -346,6 +356,7 @@ impl Feature {
             Self::Updates => &["updates"],
             Self::Logs => &["logs.sqlite3"],
             Self::Clothing => &["clothing"],
+            Self::Servers => &["servers"],
         }
     }
 
@@ -353,7 +364,8 @@ impl Feature {
         match self {
             Self::Sftp | Self::Tools | Self::Clothing => ServerFolder::Writes,
             Self::Changes => ServerFolder::Reads,
-            Self::Diagnostics
+            Self::Servers
+            | Self::Diagnostics
             | Self::Metrics
             | Self::Players
             | Self::Drops
@@ -369,23 +381,24 @@ impl Feature {
         match self {
             Self::Sftp => &["/files", "/account/files", "/servers/{server}/files"],
             Self::Changes => &["/servers/{server}/changes"],
-            Self::Tools => &["/tools"],
+            Self::Tools => &["/servers/{server}/tools"],
             Self::Diagnostics => &["/servers/{server}/crashes"],
-            Self::Metrics => &["/metrics"],
+            Self::Metrics => &["/servers/{server}/metrics"],
             Self::Players => &["/servers/{server}/players"],
             Self::Drops => &["/servers/{server}/drops"],
             Self::Updates => &["/updates"],
-            Self::Debug => &["/debug"],
+            Self::Debug => &["/servers/{server}/debug"],
             Self::Entities => &["/servers/{server}/entities"],
             Self::Logs => &["/servers/{server}/logs"],
             Self::Clothing => &["/servers/{server}/clothing"],
+            Self::Servers => &["/settings/servers"],
         }
     }
 
     /// Routes under its paths that answer while it is off, to say so without an error.
     pub const fn open_routes(self) -> &'static [&'static str] {
         match self {
-            Self::Debug => &["/debug/status"],
+            Self::Debug => &["/servers/{server}/debug/status"],
             Self::Sftp => &["/account/files"],
             _ => &[],
         }
@@ -400,7 +413,7 @@ impl Feature {
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
+            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::Servers => &[],
         }
     }
 
@@ -544,9 +557,9 @@ mod tests {
 
     #[test]
     fn a_route_belongs_to_the_feature_whose_prefix_it_extends_by_whole_segments() {
-        assert_eq!(Feature::of_route("/tools"), Some(Feature::Tools));
+        assert_eq!(Feature::of_route("/servers/{server}/tools"), Some(Feature::Tools));
         assert_eq!(
-            Feature::of_route("/tools/duplicate-archetypes/fix"),
+            Feature::of_route("/servers/{server}/tools/duplicate-archetypes/fix"),
             Some(Feature::Tools)
         );
         assert_eq!(Feature::of_route("/account/files/keys/{id}"), Some(Feature::Sftp));
@@ -554,9 +567,9 @@ mod tests {
             Feature::of_route("/servers/{server}/drops/log.csv"),
             Some(Feature::Drops)
         );
-        assert_eq!(Feature::of_route("/toolsets"), None);
-        assert_eq!(Feature::of_route("/debug/threads"), Some(Feature::Debug));
-        assert_eq!(Feature::of_route("/debug/status"), None, "it says Debug is off");
+        assert_eq!(Feature::of_route("/servers/{server}/toolsets"), None);
+        assert_eq!(Feature::of_route("/servers/{server}/debug/threads"), Some(Feature::Debug));
+        assert_eq!(Feature::of_route("/servers/{server}/debug/status"), None, "it says Debug is off");
         assert_eq!(Feature::of_route("/account/sessions"), None);
         assert_eq!(Feature::of_route("/servers/{server}/launch"), None);
     }

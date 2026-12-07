@@ -142,14 +142,16 @@ pub fn record_label(
 /// and not credited yet.
 pub fn open_credit(
     tx: &Transaction<'_>,
+    server: &str,
     key: [u8; 16],
     player: i64,
     started: Timestamp,
     session: i64,
 ) -> Result<(), StoreError> {
     tx.execute(
-        "INSERT OR IGNORE INTO player_open_session (key, player, started, session) VALUES (?1, ?2, ?3, ?4)",
-        params![key, player, Utc(started), session],
+        "INSERT OR IGNORE INTO player_open_session (key, player, started, session, server_id)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![key, player, Utc(started), session, server],
     )?;
     Ok(())
 }
@@ -215,9 +217,10 @@ pub struct OpenRecord {
     pub session: i64,
 }
 
-pub fn open_records(conn: &Connection) -> Result<Vec<OpenRecord>, StoreError> {
-    let mut statement = conn.prepare("SELECT key, session FROM player_open_session")?;
-    let rows = statement.query_map([], |row| {
+/// The server's own: another server's sessions are its to close.
+pub fn open_records(conn: &Connection, server: &str) -> Result<Vec<OpenRecord>, StoreError> {
+    let mut statement = conn.prepare("SELECT key, session FROM player_open_session WHERE server_id = ?1")?;
+    let rows = statement.query_map([server], |row| {
         Ok(OpenRecord {
             key: row.get(0)?,
             session: row.get(1)?,
