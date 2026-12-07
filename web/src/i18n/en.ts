@@ -10024,7 +10024,7 @@ export const en = {
             mode: 'What to make',
             modes: { missing: 'The missing levels', again: 'One level again' },
             missingAbout:
-                'Each level a drawable lacks, or that only copies its high level, at 50, 25 and 10 % of its triangles.',
+                'Each level a drawable lacks, or that only copies its high level, at 50, 25 and 10 % of its triangles. A level never draws more than the one above it: where that one is lighter than the cut can go, the level copies it.',
             level: 'Level',
             keep: 'Triangles kept',
             keepValue: (percent: number) => `${formatNumber('en', percent)} %`,
@@ -10035,6 +10035,7 @@ export const en = {
             from: (high: number, made: number) => `${formatNumber('en', high)} → ${formatNumber('en', made)}`,
             error: 'Moves at most',
             metres: (value: number) => `${formatNumber('en', value * 1000, { maximumFractionDigits: 1 })} mm`,
+            copied: (level: string) => `Copies the ${level} level, which is lighter`,
             skipped: 'Not made',
             nothing: 'No level to make: each drawable has its levels already.',
             more: (rows: number) => `And ${count(rows, { one: 'level', other: 'levels' })} more`,

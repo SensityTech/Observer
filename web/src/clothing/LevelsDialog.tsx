@@ -188,9 +188,17 @@ export function LevelsDialog({
                                                     <td className="py-1.5 pr-3 font-mono text-ink-2">
                                                         {words.from(row.highTriangles, row.triangles)}
                                                     </td>
-                                                    <td className="py-1.5 font-mono text-ink-2">
-                                                        {words.metres(row.error)}
-                                                    </td>
+                                                    {row.copiedFrom === null ? (
+                                                        <td className="py-1.5 font-mono text-ink-2">
+                                                            {words.metres(row.error)}
+                                                        </td>
+                                                    ) : (
+                                                        <td className="py-1.5 text-ink-2">
+                                                            {words.copied(
+                                                                levelName(row.copiedFrom).toLowerCase(),
+                                                            )}
+                                                        </td>
+                                                    )}
                                                 </>
                                             ) : (
                                                 <td colSpan={2} className="py-1.5 text-ink-3">

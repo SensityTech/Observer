@@ -19,4 +19,9 @@ error: number,
 /**
  * Why the level is not made.
  */
-skipped: string | null, };
+skipped: string | null, 
+/**
+ * The level it is a copy of, 1 medium or 2 low: one above it that draws no more triangles
+ * than the decimator could leave, so that a level never draws more than the one above it.
+ */
+copiedFrom: number | null, };

@@ -935,6 +935,7 @@ impl Clothing {
                         triangles: u32::try_from(level.triangles).unwrap_or(u32::MAX),
                         error: level.error,
                         skipped: level.skipped,
+                        copied_from: level.copied_from.and_then(|above| u8::try_from(above).ok()),
                     })),
                     Err(error) => preview.failed.push(ModelNotCleaned {
                         item_id,
