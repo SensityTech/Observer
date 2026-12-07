@@ -185,6 +185,16 @@ function BuildsForm({ status }: { status: ArtifactsStatus }) {
                         />
                     )}
                 </SettingRow>
+                <SettingRow id="followLatest" field changed={is('followLatest')}>
+                    {(ids) => (
+                        <Switch
+                            id={ids.control}
+                            aria-describedby={ids.about}
+                            checked={draft.followLatest}
+                            onChange={(event) => setDraft({ ...draft, followLatest: event.target.checked })}
+                        />
+                    )}
+                </SettingRow>
                 <SettingRow id="branches" changed={is('branches')}>
                     {(ids) => (
                         <fieldset aria-labelledby={ids.label} className="min-w-0 flex flex-col gap-2">

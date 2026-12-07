@@ -24,7 +24,7 @@ server events, and your own resources decide what to do with them.
   is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
   ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
-  probation, and a return to the last healthy build.
+  probation, and a return to the last healthy build. Optionally, the latest build is followed.
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
   FXServer's threads and connections, crash dumps and hangs.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
@@ -215,6 +215,12 @@ stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the la
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
 hang that began within them fails the probation however long the [hang delay](#hang-detection). With
 hang detection off, only a crash fails it, and a silent server still waits to answer before it passes.
+
+**Follow the latest build** (Settings → FXServer builds, off by default) has Observer look for the
+newest build Cfx.re lists every hour. It downloads it, as Observer in the audit log, and sets it to wait
+for the next scheduled restart, where it starts on probation as any new build. A build that already ran
+here, one that failed its probation included, is never taken again. Without a scheduled restart ahead,
+nothing is downloaded.
 
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
@@ -640,6 +646,11 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
   would no longer open in that browser.
 - The setup link names the `listen` address. Behind the proxy, open the same path and fragment on the
   public name: `https://panel.example.com/setup#<token>`.
+- Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
+  on under **Settings → My account → Browser notifications**, for the browser they use: while the
+  panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
+  not start again, stopped answering, or that a new build failed its trial. Over HTTPS, a phone can
+  add the panel to its home screen from the browser's menu.
 
 ### Traefik
 

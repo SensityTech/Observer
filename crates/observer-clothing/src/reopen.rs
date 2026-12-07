@@ -54,8 +54,9 @@ fn walk(folder: &Path, root: &Path, found: &mut Vec<String>) -> Result<(), Reope
         source,
     };
     for entry in std::fs::read_dir(folder).map_err(read)? {
-        let path = entry.map_err(read)?.path();
-        if path.is_dir() {
+        let entry = entry.map_err(read)?;
+        let path = entry.path();
+        if crate::work::is_folder(&entry) {
             walk(&path, root, found)?;
         } else if let Ok(relative) = path.strip_prefix(root) {
             found.push(relative.to_string_lossy().replace('\\', "/"));

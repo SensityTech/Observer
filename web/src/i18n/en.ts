@@ -150,6 +150,7 @@ import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
 import type { DiskFilter } from '../resources/disk';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
+import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
 import { formatBytes, formatDuration, formatNumber, plural } from './format';
@@ -2632,6 +2633,29 @@ export const en = {
             times: 'At most 48 times.',
             warnings: 'At most 16 warnings.',
         },
+    },
+    notify: {
+        titles: {
+            crash: 'FXServer crashed',
+            hang: 'FXServer stopped responding',
+            restartFailed: 'FXServer did not start again',
+            unreachable: 'FXServer is not answering',
+            probationFailed: 'A new build failed its trial',
+        } satisfies Record<NotifyKind, string>,
+        bodies: {
+            crash: (event) => `${event.server ?? 'The server'} stopped by itself. Observer starts it again.`,
+            hang: (event) =>
+                `${event.server ?? 'The server'} stopped responding. Observer stops it and starts it again.`,
+            restartFailed: (event) =>
+                event.failures === null
+                    ? `${event.server ?? 'The server'} could not start.`
+                    : `${event.server ?? 'The server'} crashed ${count(event.failures, { one: 'time', other: 'times' })} in a row: Observer stopped starting it.`,
+            unreachable: (event) => `${event.server ?? 'The server'} does not answer Observer's checks.`,
+            probationFailed: (event) =>
+                event.other === null
+                    ? `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes.`
+                    : `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes: FXServer went back to build ${event.other}.`,
+        } satisfies Record<NotifyKind, (event: NotifyEvent) => string>,
     },
     alerts: {
         title: 'Alerts',
@@ -6593,6 +6617,12 @@ export const en = {
         },
     },
     myAccount: {
+        language: {
+            title: 'Language',
+            label: 'The language of the panel',
+            about: 'The panel speaks it wherever you sign in. Server resources, convars and commands keep their own names.',
+            failed: 'The language could not be saved for your account. It stays in this browser.',
+        },
         files: {
             title: 'File access (SFTP)',
             login: 'Login',
@@ -6730,7 +6760,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -6821,6 +6851,10 @@ export const en = {
             autoRollback: {
                 label: 'Go back to the last healthy build',
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
+            },
+            followLatest: {
+                label: 'Follow the latest build',
+                about: 'Observer looks for the newest build Cfx.re lists every hour, downloads it, and runs it from the next scheduled restart, on trial as any new build. A build that already ran here, one that failed its trial included, is never taken again. Needs restarts on a schedule.',
             },
             branches: {
                 label: 'Test branches',
@@ -7050,6 +7084,10 @@ export const en = {
                 label: 'Pipelines',
                 about: 'Uploads from CI/CD, each with a key of its own.',
             },
+            language: {
+                label: 'Language',
+                about: 'The language the panel speaks to you, wherever you sign in.',
+            },
             password: {
                 label: 'Password',
                 about: 'Change your password. Your other sessions are signed out.',
@@ -7061,6 +7099,10 @@ export const en = {
             sshKeys: {
                 label: 'My SSH keys',
                 about: 'The keys you log in with over SFTP.',
+            },
+            notifications: {
+                label: 'Browser notifications',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, or a new build failed its trial. Only what your account can see.',
             },
             refusalMessage: {
                 label: 'Refusal message',
@@ -7215,7 +7257,8 @@ export const en = {
         movedAbout: {
             schedule:
                 'Restart times or interval, time zone, warnings, and when a restart is skipped or added: after a start, with no one online, past a memory limit.',
-            artifacts: 'Builds to keep, going back to the last healthy build, test branches.',
+            artifacts:
+                'Builds to keep, going back to the last healthy build, following the latest, test branches.',
             changes: 'What a snapshot looks at, what it keeps, and how long starts stay.',
             drops: 'How long player sessions and their crash and kick texts stay.',
             players: "How long player data stays, and taking in txAdmin's players.",
@@ -7297,6 +7340,15 @@ export const en = {
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
+        },
+        notifications: {
+            group: 'This browser',
+            blocked: {
+                insecure:
+                    'Browsers show notifications only to a panel reached over HTTPS, or opened on the machine Observer runs on.',
+                unsupported: 'This browser shows no notifications.',
+                denied: "This browser blocks the panel's notifications: allow them in the site's settings, then turn this on.",
+            },
         },
         builds: {
             openArtifacts: 'Open the FXServer builds page',
@@ -7837,6 +7889,7 @@ export const en = {
             logout: 'Signed out',
             session_revoked: 'Session ended',
             password_changed: 'Password changed',
+            language_changed: 'Language changed',
             user_created: 'User created',
             user_deleted: 'User deleted',
             user_permissions_changed: 'Permissions changed',
@@ -8079,6 +8132,7 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
@@ -8136,6 +8190,7 @@ export const en = {
             keepBuilds: 'Builds kept',
             autoRollback: 'Automatic return',
             branches: 'Test branches',
+            followLatest: 'Follow the latest build',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
             edition: 'Edition',

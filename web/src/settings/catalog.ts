@@ -29,9 +29,11 @@ export type SettingId =
     | 'skipAfterStart'
     | 'skipWhenEmpty'
     | 'memoryLimit'
+    | 'notifications'
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
+    | 'followLatest'
     | 'backupsBeforeRestarts'
     | 'backupsTimes'
     | 'backupsDestinations'
@@ -105,6 +107,7 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'language'
     | 'password'
     | 'sessions'
     | 'sshKeys'
@@ -198,6 +201,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'keepBuilds', applies: 'cleanup' },
             { id: 'autoRollback', applies: 'now' },
+            { id: 'followLatest', applies: 'now' },
             { id: 'branches', applies: 'now' },
         ],
     },
@@ -391,7 +395,13 @@ export const CATEGORIES: readonly Category[] = [
         id: 'account',
         group: 'people',
         access: 'everyone',
-        settings: [{ id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
+        settings: [
+            { id: 'language' },
+            { id: 'password' },
+            { id: 'sessions' },
+            { id: 'sshKeys' },
+            { id: 'notifications', applies: 'now' },
+        ],
     },
 ];
 
