@@ -22,7 +22,7 @@ import { cfgTextQuery, filesQuery } from '../api/serverSetup';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { fold } from '../lib/fold';
+import { CODE_NAME, fold } from '../lib/fold';
 import { keyedTokens, type TokenKind } from './cfgSyntax';
 
 /** The folders that hold the cfg files a folder check found, the root among them, for the tree to open on. */
@@ -349,7 +349,7 @@ export function CfgPreview({
                                             </span>
                                         ) : (
                                             <span key={key} className={TOKEN_CLASS[token.kind]}>
-                                                {token.text}
+                                                {fold(token.text, CODE_NAME)}
                                             </span>
                                         ),
                                     )}
