@@ -19,6 +19,8 @@ use observer_store::Database;
 use observer_store::artifacts::{self, ArtifactState};
 use serde_json::{Value, json};
 use tempfile::TempDir;
+use tokio_tungstenite::tungstenite;
+use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const WAIT: Duration = Duration::from_secs(30);
 const PASSWORD: &str = "correct horse battery staple";
@@ -280,25 +282,7 @@ impl Observer {
     }
 
     fn save(&self, session: &(String, String), data: &Path, cfg: &str) {
-        let stored = call(self.port, "GET", "/servers/default/launch", Some(session), None);
-        let settings = json!({
-            "dataPath": data.to_str().unwrap(),
-            "cfgFile": cfg,
-            "edition": "fivemLegacy",
-            "onesync": "on",
-            "autoStart": false,
-            "txadminEvents": false,
-            "extraArguments": [{ "name": "fake_heartbeat_ms", "value": "200" }],
-        });
-        let change = json!({ "settings": settings, "version": stored.body["version"] });
-        let saved = call(
-            self.port,
-            "PUT",
-            "/servers/default/launch",
-            Some(session),
-            Some(change),
-        );
-        assert_eq!(saved.status, 200, "{}", saved.body);
+        save_launch(self.port, "", session, data, cfg);
     }
 
     /// What the console log files hold so far.
@@ -346,6 +330,26 @@ impl Observer {
             "{log}"
         );
     }
+}
+
+/// Saves the launch settings of the default server reached at `base`, the empty string for this
+/// Observer's own, `/nodes/<id>` for a node's through its hub.
+fn save_launch(port: u16, base: &str, session: &(String, String), data: &Path, cfg: &str) {
+    let launch = format!("{base}/servers/default/launch");
+    let stored = call(port, "GET", &launch, Some(session), None);
+    assert_eq!(stored.status, 200, "{}", stored.body);
+    let settings = json!({
+        "dataPath": data.to_str().unwrap(),
+        "cfgFile": cfg,
+        "edition": "fivemLegacy",
+        "onesync": "on",
+        "autoStart": false,
+        "txadminEvents": false,
+        "extraArguments": [{ "name": "fake_heartbeat_ms", "value": "200" }],
+    });
+    let change = json!({ "settings": settings, "version": stored.body["version"] });
+    let saved = call(port, "PUT", &launch, Some(session), Some(change));
+    assert_eq!(saved.status, 200, "{}", saved.body);
 }
 
 impl Drop for Observer {
@@ -716,4 +720,282 @@ ensure clothes
         (&json!("toAll"), &json!(["chat"]), &json!(4), &json!(1240))
     );
     assert_eq!(page["totals"]["toClients"], json!({ "count": 4, "bytes": 1240 }));
+}
+
+impl Observer {
+    fn answering(&self) {
+        let port = self.port;
+        wait_for("the panel answering", || {
+            TcpStream::connect(("127.0.0.1", port)).is_ok()
+        });
+    }
+
+    /// Ends this Observer at once, as a power cut or a crash would.
+    fn kill(&mut self) {
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+
+    /// Turns a feature on from the panel, then starts Observer again: such a feature runs from
+    /// Observer's next start.
+    fn turn_on(&mut self, session: &(String, String), feature: &str) {
+        let path = format!("/features/{feature}");
+        let reply = call(
+            self.port,
+            "PUT",
+            &path,
+            Some(session),
+            Some(json!({ "enabled": true })),
+        );
+        assert_eq!(reply.status, 200, "{}", reply.body);
+        self.respawn();
+        self.answering();
+    }
+
+    /// The hub's audit copies of node `paris`: each entry's action and actor.
+    fn copied(&self) -> Vec<(String, Option<String>)> {
+        let runtime = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let data = self.dir.path().join("data");
+        runtime.block_on(async move {
+            let db = Database::open(data.join("observer.sqlite3"), data.join("backups"))
+                .await
+                .unwrap();
+            let copies = db
+                .read(|conn| observer_store::nodes::copies(conn, "paris"))
+                .await
+                .unwrap();
+            db.close().await.unwrap();
+            copies
+                .into_iter()
+                .map(|entry| (entry.action, entry.actor_name))
+                .collect()
+        })
+    }
+}
+
+/// The hub's one node, as `GET /api/nodes` gives it.
+fn node_at(hub: &Observer, session: &(String, String)) -> Value {
+    let reply = call(hub.port, "GET", "/nodes", Some(session), None);
+    assert_eq!(reply.status, 200, "{}", reply.body);
+    reply.body["nodes"][0].clone()
+}
+
+type LiveSocket = tungstenite::WebSocket<TcpStream>;
+
+/// The panel's websocket on `port`, past its `hello`.
+fn live(port: u16, session: &(String, String)) -> LiveSocket {
+    let ticket = call(port, "POST", "/auth/ws-ticket", Some(session), None);
+    assert_eq!(ticket.status, 200, "{}", ticket.body);
+    let url = format!(
+        "ws://127.0.0.1:{port}/api/ws?ticket={}",
+        ticket.body["ticket"].as_str().unwrap()
+    );
+    let mut request = url.into_client_request().unwrap();
+    let headers = request.headers_mut();
+    let header = |value: &str| tungstenite::http::HeaderValue::from_str(value).unwrap();
+    headers.insert("origin", header(&format!("http://127.0.0.1:{port}")));
+    headers.insert("cookie", header(&session.0));
+    headers.insert("sec-websocket-protocol", header("observer.v1"));
+    let (mut socket, _) =
+        tungstenite::client(request, TcpStream::connect(("127.0.0.1", port)).unwrap()).unwrap();
+    socket
+        .get_ref()
+        .set_read_timeout(Some(Duration::from_millis(200)))
+        .unwrap();
+    next(&mut socket, "hello", |message| message["type"] == "hello");
+    socket
+}
+
+/// The next message `wanted` takes, skipping the others.
+fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        assert!(Instant::now() < deadline, "the socket never said {what}");
+        match socket.read() {
+            Ok(tungstenite::Message::Text(text)) => {
+                let message: Value = serde_json::from_str(text.as_str()).unwrap();
+                if wanted(&message) {
+                    return message;
+                }
+            }
+            Ok(_) => {}
+            Err(tungstenite::Error::Io(error))
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) => {}
+            Err(error) => panic!("the socket failed before {what}: {error}"),
+        }
+    }
+}
+
+#[test]
+fn a_hub_runs_a_node_s_server_through_the_node_s_own_gates_and_keeps_its_audit_log() {
+    let nodes_port = free_port();
+    let (mut hub, hub_owner) = Observer::start_with(&format!(
+        "[hub]\nlisten = \"127.0.0.1:{nodes_port}\"\nurl = \"wss://127.0.0.1:{nodes_port}\"\n"
+    ));
+    hub.turn_on(&hub_owner, "hub");
+    let (mut node, node_owner) = Observer::start();
+    node.turn_on(&node_owner, "node");
+    let (_, data) = node.lay_out_fake();
+    node.select(35245);
+
+    // The string the hub shows once, pasted into the node, which pins the hub's own certificate.
+    let new = json!({ "id": "paris", "name": "Paris" });
+    let added = call(hub.port, "POST", "/nodes", Some(&hub_owner), Some(new));
+    assert_eq!(added.status, 201, "{}", added.body);
+    let pairing = added.body["pairing"].as_str().unwrap().to_owned();
+    let pair = json!({ "pairing": pairing });
+    let paired = call(
+        node.port,
+        "POST",
+        "/settings/node/pair",
+        Some(&node_owner),
+        Some(pair),
+    );
+    assert_eq!(paired.status, 200, "{}", paired.body);
+    assert_eq!(paired.body["hub"]["pinnedCertificate"], true);
+    wait_for("the node online at the hub, with its server", || {
+        let entry = node_at(&hub, &hub_owner);
+        entry["state"] == "online" && entry["servers"][0]["id"] == "default"
+    });
+
+    // A change made through the hub is the node's, behind its own gate, audited as the hub's user.
+    save_launch(hub.port, "/nodes/paris", &hub_owner, &data, "a.cfg");
+    let own = call(
+        node.port,
+        "GET",
+        "/servers/default/launch",
+        Some(&node_owner),
+        None,
+    );
+    assert_eq!(own.body["settings"]["cfgFile"], "a.cfg", "{}", own.body);
+    let changes = call(
+        node.port,
+        "GET",
+        "/audit?action=launch_settings_changed",
+        Some(&node_owner),
+        None,
+    );
+    assert_eq!(changes.body["entries"][0]["actorKind"], "hub", "{}", changes.body);
+    assert_eq!(changes.body["entries"][0]["actorName"], "hub:ada");
+
+    // The node's live topic, followed on the hub, shows a start asked through the hub.
+    let mut socket = live(hub.port, &hub_owner);
+    let sub = json!({ "type": "sub", "topic": "server.status", "server": "default", "node": "paris" });
+    socket
+        .send(tungstenite::Message::Text(sub.to_string().into()))
+        .unwrap();
+    let snapshot = next(&mut socket, "the node's status", |message| {
+        message["type"] == "snapshot"
+    });
+    assert_eq!(snapshot["topic"], "server.status", "{snapshot}");
+    let start = call(
+        hub.port,
+        "POST",
+        "/nodes/paris/servers/default/start",
+        Some(&hub_owner),
+        None,
+    );
+    assert_eq!(start.status, 204, "{}", start.body);
+    next(&mut socket, "the start, from the node", |message| {
+        message["type"] == "event" && message["data"]["state"] == "starting"
+    });
+    wait_for("a.cfg running on the node", || {
+        node.console_log().contains("] running a.cfg")
+    });
+    let stop = call(
+        hub.port,
+        "POST",
+        "/nodes/paris/servers/default/stop",
+        Some(&hub_owner),
+        None,
+    );
+    assert!(stop.status < 300, "{}", stop.body);
+    next(&mut socket, "the stop, from the node", |message| {
+        message["type"] == "event" && message["data"]["state"] == "stopped"
+    });
+
+    // The node's owner keeps from the hub what runs code on the host.
+    let limits = json!({ "hostCode": false, "loopbackPanel": false });
+    let limited = call(
+        node.port,
+        "PUT",
+        "/settings/node",
+        Some(&node_owner),
+        Some(limits),
+    );
+    assert_eq!(limited.status, 200, "{}", limited.body);
+    let capped = call(
+        hub.port,
+        "GET",
+        "/nodes/paris/servers/default/launch",
+        Some(&hub_owner),
+        None,
+    );
+    assert_eq!(capped.status, 403, "{}", capped.body);
+    assert_eq!(capped.body["code"], "node_capped");
+
+    // The node goes away: the hub says so, refuses, and ends the topic; then it comes back.
+    node.kill();
+    wait_for("the node offline at the hub", || {
+        node_at(&hub, &hub_owner)["state"] == "offline"
+    });
+    let refused = call(
+        hub.port,
+        "GET",
+        "/nodes/paris/servers/default/console/findings",
+        Some(&hub_owner),
+        None,
+    );
+    assert_eq!(refused.status, 503, "{}", refused.body);
+    assert_eq!(refused.body["code"], "node_offline");
+    next(&mut socket, "the topic ending with the node", |message| {
+        message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
+    });
+    assert_eq!(
+        node_at(&hub, &hub_owner)["servers"][0]["id"],
+        "default",
+        "the last values stay"
+    );
+    node.respawn();
+    node.answering();
+    wait_for("the node online again", || {
+        node_at(&hub, &hub_owner)["state"] == "online"
+    });
+
+    // The hub goes away: the node goes on alone, and its audit log reaches the hub on its return.
+    hub.kill();
+    wait_for("the node seeing its hub gone", || {
+        let link = call(node.port, "GET", "/settings/node", Some(&node_owner), None);
+        link.body["hub"]["link"] != "online"
+    });
+    let open = json!({ "hostCode": true, "loopbackPanel": false });
+    let reopened = call(node.port, "PUT", "/settings/node", Some(&node_owner), Some(open));
+    assert_eq!(reopened.status, 200, "{}", reopened.body);
+    hub.respawn();
+    hub.answering();
+    wait_for("the node back at the hub", || {
+        node_at(&hub, &hub_owner)["state"] == "online"
+    });
+    wait_for("the node's audit copied to the hub", || {
+        hub.copied()
+            .iter()
+            .any(|(action, _)| action == "node_settings_changed")
+    });
+    let copied = hub.copied();
+    let by_hub = |wanted: &str| {
+        copied
+            .iter()
+            .any(|(action, actor)| action == wanted && actor.as_deref() == Some("hub:ada"))
+    };
+    assert!(by_hub("launch_settings_changed"), "{copied:?}");
+    assert!(
+        by_hub("permission_denied"),
+        "the refusal of the hub's limits too: {copied:?}"
+    );
 }

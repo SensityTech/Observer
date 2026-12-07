@@ -54,6 +54,7 @@ winresource.workspace = true
 [dev-dependencies]
 observer-gamefiles = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
+tokio-tungstenite.workspace = true
 
 [lints]
 workspace = true
