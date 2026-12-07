@@ -286,6 +286,7 @@ impl Clothing {
                         replace_target: None,
                         gen9_locks: Vec::new(),
                         auto_split: false,
+                        kept_suites: Vec::new(),
                     });
                 }
                 let preferred = preferred(&project, apply.pack_id.as_deref());
@@ -579,6 +580,7 @@ impl Clothing {
                         replace_target: None,
                         gen9_locks: Vec::new(),
                         auto_split: false,
+                        kept_suites: Vec::new(),
                     });
                 }
                 let preferred = preferred(&project, request.pack_id.as_deref());

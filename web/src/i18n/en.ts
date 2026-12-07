@@ -219,6 +219,7 @@ const EDIT_NAMES: Record<string, string> = {
     setDisabledRules: 'the checks turned off',
     setWaiver: 'a check let pass',
     mergeAddonPacks: 'the addon packs merged',
+    keepSuiteNames: 'the names of further collections already built kept',
 };
 
 const list = (items: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(items);

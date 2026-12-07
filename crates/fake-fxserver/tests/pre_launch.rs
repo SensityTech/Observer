@@ -51,6 +51,8 @@ enum Act {
     UntilReleased,
     Fail,
     Panic,
+    /// Puts a resource of this name in place, as a clothing deployment does.
+    Puts(&'static str),
 }
 
 /// What one run was asked, and how it ended.
@@ -120,6 +122,20 @@ impl PreLaunch for Work {
                     Ok(vec!["released".to_owned()])
                 }
                 Act::Fail | Act::Panic => Err("the resource index is unreadable".into()),
+                Act::Puts(name) => {
+                    let folder = Path::new(&request.launch.settings.data_path)
+                        .join("resources")
+                        .join("[clothes]")
+                        .join(name);
+                    fs::create_dir_all(&folder).unwrap();
+                    fs::write(
+                        folder.join("fxmanifest.lua"),
+                        "fx_version 'cerulean'
+",
+                    )
+                    .unwrap();
+                    Ok(vec![format!("{name} put in place")])
+                }
             };
             self.seen.lock().unwrap().push(Seen {
                 launch: request.launch.clone(),
@@ -389,6 +405,39 @@ async fn the_work_runs_before_the_spawn_and_its_lines_carry_the_coming_generatio
     );
     assert_eq!(lab.generation(), 1);
     assert!(lab.console_index("healed 2 files").unwrap() < lab.console_index("FXServer started").unwrap());
+    lab.shut_down(false).await;
+}
+
+#[tokio::test]
+async fn a_resource_the_work_puts_in_place_is_not_reported_missing_from_the_cfg() {
+    let work = Work::new([Act::Puts("dressed")]);
+    let mut lab = Lab::new(&work).await;
+    let cfg = Path::new(&lab.launch.settings.data_path).join("server.cfg");
+    let mut text = fs::read_to_string(&cfg).unwrap();
+    text.push_str(
+        "ensure dressed
+ensure ghost
+",
+    );
+    fs::write(&cfg, text).unwrap();
+
+    lab.supervisor.start("test").await.unwrap();
+    lab.event(spawned).await;
+    lab.state(State::Online).await;
+
+    let missing: Vec<String> = lab
+        .seen
+        .iter()
+        .filter_map(|kind| match kind {
+            EventKind::CfgWarning { finding, .. }
+                if finding.kind == observer_domain::server_data::FindingKind::ResourceMissing =>
+            {
+                finding.params.name.clone()
+            }
+            _ => None,
+        })
+        .collect();
+    assert_eq!(missing, ["ghost"], "{:#?}", lab.seen);
     lab.shut_down(false).await;
 }
 
