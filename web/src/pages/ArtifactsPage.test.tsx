@@ -8,6 +8,7 @@ import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import type { CatalogView } from '../api/generated/CatalogView';
 import type { InstalledBuild } from '../api/generated/InstalledBuild';
+import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import { ArtifactsProvider } from '../artifacts/context';
 import { ARTIFACTS } from '../artifacts/fixtures';
 import { MeContext } from '../auth/me';
@@ -55,7 +56,7 @@ const ONLINE = {
     stop: null,
 };
 
-const SCHEDULE = {
+const SCHEDULE: ScheduleStatus = {
     settings: {
         enabled: true,
         mode: 'fixedTimes',
@@ -64,6 +65,8 @@ const SCHEDULE = {
         timeZone: 'Europe/Paris',
         warnings: [30, 15, 10, 5, 4, 3, 2, 1],
         skipAfterStart: 120,
+        skipWhenEmpty: false,
+        memoryLimitMb: 0,
     },
     version: 1,
     zone: 'Europe/Paris',

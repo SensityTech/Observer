@@ -588,7 +588,12 @@ const isScheduleSettings = (value: unknown) =>
     isCount(value.intervalMinutes) &&
     orNull(isText)(value.timeZone) &&
     isCounts(value.warnings) &&
-    isCount(value.skipAfterStart);
+    isCount(value.skipAfterStart) &&
+    typeof value.skipWhenEmpty === 'boolean' &&
+    isCount(value.memoryLimitMb);
+
+const isMemoryRestart = (value: unknown) =>
+    value === null || (isRecord(value) && isCount(value.bytes) && isCount(value.limitMb));
 
 const isSkipped = (value: unknown) =>
     value === null ||
@@ -620,7 +625,10 @@ export const isScheduleStatus = (value: unknown): value is ScheduleStatus =>
     Array.isArray(value.upcoming) &&
     value.upcoming.every(isOccurrence) &&
     (value.oneOff === null ||
-        (isRecord(value.oneOff) && isTimestamp(value.oneOff.at) && isText(value.oneOff.by)));
+        (isRecord(value.oneOff) &&
+            isTimestamp(value.oneOff.at) &&
+            isText(value.oneOff.by) &&
+            isMemoryRestart(value.oneOff.memory)));
 
 export const isConsoleLine = (value: unknown): value is ConsoleLine =>
     Array.isArray(value) &&
