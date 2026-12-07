@@ -212,6 +212,13 @@ const panel = async (path: string, me: Me = OWNER) => {
 };
 
 beforeEach(() => {
+    // jsdom has the element but not its modal methods.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+        this.open = false;
+    };
     vi.stubGlobal(
         'IntersectionObserver',
         class {
@@ -468,6 +475,37 @@ describe('Gen9 and model cleaning', () => {
             asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/models/clean`)?.body,
         ).toEqual({
             itemIds: ['feet_000'],
+        });
+    });
+});
+
+describe('merging the addon packs', () => {
+    it('should preview the garments that change number before it merges them', async () => {
+        const twoPacks = {
+            ...VIEW,
+            project: {
+                ...VIEW.project,
+                packs: [...VIEW.project.packs, { ...VIEW.project.packs[0]!, id: 'pack-two', name: 'second' }],
+                items: VIEW.project.items.map((item) =>
+                    item.id === 'lowr_000' || item.id === 'reserved' ? { ...item, packId: 'pack-two' } : item,
+                ),
+            },
+        };
+        const asked = serve({ ...SERVED, [`GET ${PATH}/${PROJECT_ID}`]: twoPacks });
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}?tab=settings`);
+
+        fireEvent.click(await findByRole('button', { name: 'Merge the addon packs…' }));
+        const dialog = getByRole('dialog');
+        expect(
+            within(dialog).getByText(
+                'second: 1 garment goes after those of sensity_lab, 1 reserved place dropped',
+            ),
+        ).toBeTruthy();
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 garment' }));
+        await settle();
+        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+            baseRevision: 7,
+            edits: [{ kind: 'mergeAddonPacks' }],
         });
     });
 });

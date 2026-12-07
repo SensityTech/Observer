@@ -22,6 +22,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
 import { CompareVersions } from './CompareVersions';
+import { Growth } from './Growth';
 import { lookOf, positionsOf } from './project';
 
 const OUTCOME_TONES = {
@@ -297,6 +298,7 @@ export function HistoryView({ view, manage }: { view: ClothingProjectView; manag
     return (
         <div className="flex flex-col gap-4">
             {failure !== null && <Notice tone="danger">{errorMessage(t, failure)}</Notice>}
+            {versions.data !== undefined && <Growth versions={versions.data} />}
             {versions.data !== undefined && <CompareVersions project={id} versions={versions.data} />}
             <section className="card">
                 <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 border-b border-line px-4.5 py-3.5">

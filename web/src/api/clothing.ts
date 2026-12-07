@@ -21,6 +21,9 @@ import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
 import type { PruneReport } from './generated/clothing/PruneReport';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
 import type { SearchResults } from './generated/clothing/SearchResults';
+import type { StoreCheck } from './generated/clothing/StoreCheck';
+import type { StoreHealth } from './generated/clothing/StoreHealth';
+import type { TakeOver } from './generated/clothing/TakeOver';
 import type { TakenOver } from './generated/clothing/TakenOver';
 import type { TexturesAttach } from './generated/clothing/TexturesAttach';
 import type { TexturesOptimise } from './generated/clothing/TexturesOptimise';
@@ -116,7 +119,12 @@ export const clothingFormatsQuery = (id: string) =>
 export const createClothingProject = (project: NewProject) =>
     send<ClothingProjectView>('POST', PATH, project);
 
-export const takeOverResource = (path: string) => send<TakenOver>('POST', `${PATH}/take-over`, { path });
+export const takeOverResource = (path: string, singlePack: boolean) =>
+    send<TakenOver>('POST', `${PATH}/take-over`, { path, singlePack } satisfies TakeOver);
+
+/** Every file of the store read again against its digest, and, with `repair`, put back from a copy. */
+export const checkClothingStore = (repair: boolean) =>
+    send<StoreHealth>('POST', `${PATH}/store/check`, { repair } satisfies StoreCheck);
 
 export const deleteClothingProject = (id: string) => send('DELETE', `${PATH}/${id}`);
 

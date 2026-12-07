@@ -15,6 +15,7 @@ import { Fact } from './Fact';
 import { startAction } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import { fold } from '../lib/fold';
 
 /** What follows the save: a start, a restart, or nothing. */
 export type AfterSave = 'start' | 'restart' | null;
@@ -117,10 +118,10 @@ export function StartStep({
                     <h2 className="text-ui font-medium text-ink">{words.summary}</h2>
                     <dl className="flex flex-col">
                         <Fact label={words.folder}>
-                            <span className="font-mono text-ui">{draft.dataPath.trim()}</span>
+                            <span className="font-mono text-ui">{fold(draft.dataPath.trim())}</span>
                         </Fact>
                         <Fact label={words.cfg}>
-                            <span className="font-mono text-ui">{draft.cfgFile.trim()}</span>
+                            <span className="font-mono text-ui">{fold(draft.cfgFile.trim())}</span>
                         </Fact>
                         <Fact label={words.build}>
                             {selected === null ? (

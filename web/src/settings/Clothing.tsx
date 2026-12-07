@@ -1,8 +1,9 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Brush } from 'lucide-react';
+import { Brush, ShieldCheck, Wrench } from 'lucide-react';
 import { useState } from 'react';
 
 import {
+    checkClothingStore,
     clothingOverviewQuery,
     clothingSettingsQuery,
     pruneClothing,
@@ -169,6 +170,7 @@ function ClothingForm({ stored }: { stored: Settings }) {
                         />
                     )}
                 </SettingRow>
+                <SettingRow id="clothingStore">{() => <StoreCheck />}</SettingRow>
                 <SettingRow id="clothingPrune">
                     {() => (
                         <div className="flex flex-col items-start gap-2">
@@ -282,6 +284,52 @@ function DropFolderField({
                     </label>
                 </>
             )}
+        </div>
+    );
+}
+
+/** The store read again against its digests, and repaired from a kept build or the server's resource. */
+function StoreCheck() {
+    const { t, format } = useI18n();
+    const words = t.settings.clothing;
+    const check = useMutation({ mutationFn: (repair: boolean) => checkClothingStore(repair) });
+    const health = check.data;
+    const repairing = check.isPending && check.variables === true;
+    const broken = health === undefined ? 0 : health.damaged.length + health.missing.length;
+    return (
+        <div className="flex flex-col items-start gap-2">
+            <div className="flex flex-wrap gap-2">
+                <Button
+                    icon={ShieldCheck}
+                    pending={check.isPending && check.variables === false}
+                    disabled={check.isPending}
+                    onClick={() => check.mutate(false)}
+                >
+                    {words.check}
+                </Button>
+                {health !== undefined && broken > 0 && (
+                    <Button
+                        icon={Wrench}
+                        pending={repairing}
+                        disabled={check.isPending}
+                        onClick={() => check.mutate(true)}
+                    >
+                        {words.repair}
+                    </Button>
+                )}
+            </div>
+            {health !== undefined && (
+                <Notice tone={broken === 0 ? 'success' : 'warning'}>
+                    <span className="flex flex-col gap-1">
+                        {words.checked(health.files, format.bytes(health.bytes))}
+                        {health.repaired.length > 0 && <span>{words.repaired(health.repaired.length)}</span>}
+                        {health.damaged.length > 0 && <span>{words.damaged(health.damaged.length)}</span>}
+                        {health.missing.length > 0 && <span>{words.missing(health.missing.length)}</span>}
+                        {broken === 0 && <span>{words.healthy}</span>}
+                    </span>
+                </Notice>
+            )}
+            {check.isError && <Notice tone="danger">{errorMessage(t, check.error)}</Notice>}
         </div>
     );
 }

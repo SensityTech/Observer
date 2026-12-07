@@ -352,15 +352,20 @@ async fn the_readings_hold_what_the_probes_read_of_the_running_server_only() {
 
     let run = timeout(
         WAIT,
+        // Until the stdin line that sets the token is read, the list is the public one, without ids.
         readings.wait_for(|readings| {
-            readings
-                .run
-                .as_ref()
-                .is_some_and(|run| run.dynamic.is_some() && run.perf.is_some() && run.players.is_some())
+            readings.run.as_ref().is_some_and(|run| {
+                run.dynamic.is_some()
+                    && run.perf.is_some()
+                    && run
+                        .players
+                        .as_ref()
+                        .is_some_and(|players| !players.value.players.is_empty())
+            })
         }),
     )
     .await
-    .expect("the probes never filled the readings")
+    .expect("the probes never read the players with the token Observer set")
     .unwrap()
     .run
     .clone()

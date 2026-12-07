@@ -13,6 +13,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { FolderVerdict } from './FolderVerdict';
 import { crumbs, folderName, intoFolder } from './paths';
 
@@ -341,7 +342,7 @@ function Preview({
         >
             <div className="flex flex-col gap-1">
                 <span className="eyebrow">{words.browser.selected}</span>
-                <span className="font-mono text-small text-ink [overflow-wrap:anywhere]">{path}</span>
+                <span className="font-mono text-small text-ink [overflow-wrap:anywhere]">{fold(path)}</span>
             </div>
             <div aria-live="polite" className="flex flex-col gap-4">
                 {check.isPending && (

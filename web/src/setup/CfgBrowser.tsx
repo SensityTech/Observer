@@ -22,6 +22,7 @@ import { cfgTextQuery, filesQuery } from '../api/serverSetup';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { CODE_NAME, fold } from '../lib/fold';
 import { keyedTokens, type TokenKind } from './cfgSyntax';
 
 /** The folders that hold the cfg files a folder check found, the root among them, for the tree to open on. */
@@ -273,7 +274,7 @@ export function CfgPreview({
         <div className="flex min-h-0 flex-1 flex-col">
             <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 border-b border-line px-4 py-3">
                 <span className="min-w-0 font-mono text-ui font-medium text-ink [overflow-wrap:anywhere]">
-                    {path}
+                    {fold(path)}
                 </span>
                 {text.data?.problem === null && (
                     <span className="text-meta text-ink-3">{words.lines(lines.length)}</span>
@@ -341,14 +342,14 @@ export function CfgPreview({
                                         token.kind === 'secret' ? (
                                             <span
                                                 key={key}
-                                                className="mx-px rounded-xs bg-surface-3 px-1.5 text-ink-3"
+                                                className="mx-px rounded-xs bg-surface-3 px-1.5 text-ink-2"
                                                 title={words.secret}
                                             >
                                                 ••••••••<span className="sr-only">{words.secret}</span>
                                             </span>
                                         ) : (
                                             <span key={key} className={TOKEN_CLASS[token.kind]}>
-                                                {token.text}
+                                                {fold(token.text, CODE_NAME)}
                                             </span>
                                         ),
                                     )}

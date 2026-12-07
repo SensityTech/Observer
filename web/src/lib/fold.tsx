@@ -20,3 +20,6 @@ export const fold = (text: string, after: RegExp = SEPARATORS) => {
         );
     });
 };
+
+/** A name in code: between the words of a camelCase name, and after its separators or underscores. */
+export const CODE_NAME = /(?<=[a-z])(?=[A-Z])|(?<=[/\\:.?&=_])(?=[^/\\:.?&=_])/;

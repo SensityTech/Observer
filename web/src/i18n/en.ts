@@ -196,6 +196,7 @@ const EDIT_NAMES: Record<string, string> = {
     cleanModels: 'models cleaned',
     setDisabledRules: 'the checks turned off',
     setWaiver: 'a check let pass',
+    mergeAddonPacks: 'the addon packs merged',
 };
 
 const list = (items: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
@@ -6850,6 +6851,10 @@ export const en = {
                 label: 'Drop folder',
                 about: 'A folder under the server data folder, which SFTP reaches: files left there go into a resource once they stop changing, then move to imported/ or refused/.',
             },
+            clothingStore: {
+                label: 'Check the store',
+                about: 'Reads every file of the clothing store again against its digest and looks for every file a garment names. Repair puts back what it can from a kept build or the server’s resource.',
+            },
             clothingPrune: {
                 label: 'Sweep the store',
                 about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
@@ -7108,6 +7113,16 @@ export const en = {
             kept: 'Kept and warned about',
             none: 'No limit',
             prune: 'Sweep now',
+            check: 'Check',
+            repair: 'Repair',
+            checked: (files: number, bytes: string) =>
+                `${count(files, { one: 'file', other: 'files' })} read again, ${bytes}.`,
+            healthy: 'Every file matches its digest, and none a garment names is missing.',
+            damaged: (files: number) =>
+                `${count(files, { one: 'file no longer matches', other: 'files no longer match' })} its digest.`,
+            missing: (files: number) =>
+                `${count(files, { one: 'file a garment names is', other: 'files garments name are' })} missing.`,
+            repaired: (files: number) => `${count(files, { one: 'file', other: 'files' })} put back.`,
             dropOn: 'Watch a drop folder',
             dropPath: 'Folder under the server data folder',
             dropProject: 'Into the resource',
@@ -8506,6 +8521,9 @@ export const en = {
             candidate: (models: string, textures: string, ymts: string) =>
                 `${models} models · ${textures} textures · ${ymts} YMT files`,
             take: 'Take over',
+            singlePack: 'Make its addon collections one pack',
+            singlePackAbout:
+                'Every garment of the collections after the first takes another number: shops, saved outfits and scripts that name one must be made again.',
             newTitle: 'New clothing resource',
             resourceName: 'Resource name',
             resourceHint: 'Lower-case letters, digits and _, as the folder will be named.',
@@ -9074,6 +9092,13 @@ export const en = {
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
         },
+        growth: {
+            title: 'Garments over time',
+            span: (from: number, to: number, since: string, versions: number) =>
+                `From ${formatNumber('en', from)} to ${formatNumber('en', to)} garments since ${since}, over the ${formatNumber('en', versions)} versions kept.`,
+            label: (from: number, to: number) =>
+                `Garments of each version kept, from ${formatNumber('en', from)} to ${formatNumber('en', to)}`,
+        },
         compare: {
             title: 'Compare two versions',
             about: 'What changed between them, garment by garment.',
@@ -9248,6 +9273,14 @@ export const en = {
             consolidationSkipped:
                 'The packs are too full to deal again without passing a limit: only the reserved places and the garments set aside are handled.',
             compactConfirm: 'Compact',
+            merge: 'Merge the addon packs…',
+            mergeTitle: (pack: string) => `Merge the addon packs into ${pack}`,
+            mergeWarning:
+                'Every garment moved takes another number: shops, saved outfits and scripts that name one must be made again. Undo takes it back.',
+            mergeLine: (from: string, into: string, garments: number, reserved: number) =>
+                `${from}: ${count(garments, { one: 'garment goes', other: 'garments go' })} after those of ${into}${reserved > 0 ? `, ${count(reserved, { one: 'reserved place', other: 'reserved places' })} dropped` : ''}`,
+            mergeConfirm: (garments: number) =>
+                `Move ${count(garments, { one: 'garment', other: 'garments' })}`,
             rebalanceTitle: 'Rebalance the props',
             rebalanceAbout:
                 'A pack’s YMT holds 255 props of a gender at most. The highest props past that go to the packs with room.',

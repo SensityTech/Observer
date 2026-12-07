@@ -7,6 +7,7 @@ import { Chip } from '../components/Chip';
 import { TextField } from '../components/Field';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { choosable, intoFolder, suggestionsOf, typedFolder, type Suggestion } from './paths';
 
 /** How long typing pauses before the folder typed is listed. */
@@ -264,8 +265,8 @@ function Option({
                 aria-hidden="true"
             />
             <span className="min-w-0 font-mono text-ui [overflow-wrap:anywhere]">
-                <b className="font-semibold">{option.head}</b>
-                {option.tail}
+                <b className="font-semibold">{fold(option.head)}</b>
+                {fold(option.tail)}
             </span>
             {entry.link && <span className="text-small text-ink-3">{words.link}</span>}
             <span className="ml-auto flex flex-wrap items-center justify-end gap-x-2 gap-y-0.5">
