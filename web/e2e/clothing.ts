@@ -15,48 +15,10 @@ import type { TrashEntry } from '../src/api/generated/clothing/TrashEntry';
 import type { UploadView } from '../src/api/generated/clothing/UploadView';
 import type { VersionInfo } from '../src/api/generated/clothing/VersionInfo';
 import { en } from '../src/i18n/en';
+import { api, inTurn, ok, restart } from './panel';
 
 const RESOURCE = 'e2e_clothes';
 const patience = 120_000;
-
-type Answer = { status: number; body: unknown };
-
-/** A request to the API as the panel sends it, under the page's session. */
-const api = (page: Page, method: string, path: string, body?: unknown, bytes?: number[]): Promise<Answer> =>
-    page.evaluate(
-        async (request) => {
-            const headers: Record<string, string> = { accept: 'application/json' };
-            const key = localStorage.getItem('observer.sessionKey');
-            if (key !== null) {
-                headers['x-observer-session-key'] = key;
-            }
-            if (request.method !== 'GET') {
-                headers['content-type'] =
-                    request.bytes === undefined ? 'application/json' : 'application/octet-stream';
-            }
-            let sent: BodyInit | undefined;
-            if (request.bytes !== undefined) {
-                sent = new Uint8Array(request.bytes);
-            } else if (request.body !== undefined) {
-                sent = JSON.stringify(request.body);
-            }
-            const response = await fetch(`/api${request.path}`, {
-                method: request.method,
-                headers,
-                credentials: 'same-origin',
-                body: sent,
-            });
-            const text = await response.text();
-            return { status: response.status, body: text === '' ? null : (JSON.parse(text) as unknown) };
-        },
-        { method, path, body, bytes },
-    );
-
-/** The answer's body, once its status says it went through. */
-const ok = <T>(answer: Answer, what: string): T => {
-    expect(answer.status, `${what}: ${JSON.stringify(answer.body)}`).toBeLessThan(300);
-    return answer.body as T;
-};
 
 /** A male top of the build and its textures, by the names Vestium gave them. */
 const garmentFiles = (resource: string) => {
@@ -105,16 +67,6 @@ const deployed = (page: Page, id: string, version: number, wanted: Deployment['o
         )
         .toBe(`${version} ${wanted}`);
 
-/** Restarts FXServer, asking again while a start or a stop before it is still under way. */
-const restart = async (page: Page) => {
-    await expect
-        .poll(async () => (await api(page, 'POST', '/servers/default/restart')).status, {
-            timeout: patience,
-            intervals: [1000],
-        })
-        .toBeLessThan(300);
-};
-
 export const clothingFlows = (page: () => Page, env: (name: string) => string) => {
     const resource = process.env.E2E_CLOTHING_RESOURCE;
     const skipped = 'E2E_CLOTHING_RESOURCE names no Vestium build';
@@ -139,8 +91,7 @@ export const clothingFlows = (page: () => Page, env: (name: string) => string) =
             'an upload',
         ).id;
         // One after the other: the files of one upload are written to one list.
-        await garmentFiles(resource ?? '').reduce(async (previous, file) => {
-            await previous;
+        await inTurn(garmentFiles(resource ?? ''), async (file) => {
             const path = encodeURIComponent(`male/${file.name}`);
             ok<UploadView>(
                 await api(
@@ -152,7 +103,7 @@ export const clothingFlows = (page: () => Page, env: (name: string) => string) =
                 ),
                 file.name,
             );
-        }, Promise.resolve());
+        });
         const analysis = ok<ImportAnalysis>(
             await api(at, 'GET', `/servers/default/clothing/${id}/imports/${upload}`),
             'the analysis',

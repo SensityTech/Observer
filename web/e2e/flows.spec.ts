@@ -3,8 +3,8 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
+import { PASSWORD, passwordIfAsked } from './panel';
 
-const PASSWORD = 'e2e-owner-passphrase';
 const setup = en.serverSetup;
 const artifacts = en.artifacts;
 const windows = process.platform === 'win32';
@@ -109,14 +109,7 @@ test.describe.serial('Observer in a browser', () => {
 
         await page.getByRole('button', { name: setup.start.saveAndStart }).click();
         // A sign-in a moment ago may stand for the password; otherwise the panel asks for it.
-        const reauth = page.locator('dialog[open]').filter({ hasText: en.reauth.title });
-        const starting = page.getByRole('region', { name: setup.launch.checked });
-        await expect(starting.or(reauth)).toBeVisible();
-        if (await reauth.isVisible()) {
-            await reauth.getByLabel(en.reauth.password, { exact: true }).fill(PASSWORD);
-            await reauth.getByRole('button', { name: en.reauth.submit }).click();
-        }
-        await expect(starting).toBeVisible();
+        await passwordIfAsked(page, page.getByRole('region', { name: setup.launch.checked }));
         // Ready once the fake's bridge has reported in.
         await expect(page.getByText(setup.launch.ready)).toBeVisible();
         await page.getByRole('link', { name: setup.launch.overview }).click();
