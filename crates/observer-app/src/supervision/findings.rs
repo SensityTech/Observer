@@ -45,13 +45,18 @@ impl Findings {
         let Some(hit) = findings::read(&text) else {
             return;
         };
-        if line.generation != self.generation {
+        self.of_start(line.generation);
+        self.add(hit, line.ts_ms, &text);
+    }
+
+    /// Starts over for the start `generation`, unless it is the one counted.
+    fn of_start(&mut self, generation: u32) {
+        if generation != self.generation {
             *self = Self {
-                generation: line.generation,
+                generation,
                 ..Self::default()
             };
         }
-        self.add(hit, line.ts_ms, &text);
     }
 
     fn add(&mut self, hit: Hit, at_ms: i64, text: &str) {
@@ -85,13 +90,25 @@ impl Findings {
         );
     }
 
-    /// An alert rule of the log channels, `rule`, matched a line of `resource` in `channel`.
-    pub(crate) fn note_log_alert(&mut self, rule: &str, resource: Option<&str>, channel: &str, at_ms: i64) {
+    /// An alert rule of the log channels, `rule`, matched a line of `resource` in `channel` during
+    /// the start `generation`; a line of no resource is one of Observer's own.
+    pub(crate) fn note_log_alert(
+        &mut self,
+        generation: u32,
+        rule: &str,
+        resource: Option<&str>,
+        channel: &str,
+        at_ms: i64,
+    ) {
+        self.of_start(generation);
         let hit = Hit {
             rule: ConsoleRule::LogAlert,
-            resource: resource
-                .filter(|resource| !resource.is_empty())
-                .map(str::to_owned),
+            resource: Some(
+                resource
+                    .filter(|resource| !resource.is_empty())
+                    .unwrap_or("observer")
+                    .to_owned(),
+            ),
             subject: Some(rule.to_owned()),
             detail: Some(channel.to_owned()),
         };
@@ -337,5 +354,34 @@ mod tests {
         let full = findings.snapshot();
         assert_eq!(full.findings.len(), MAX_FINDINGS);
         assert!(full.truncated);
+    }
+
+    #[test]
+    fn a_log_alert_counts_in_the_start_under_way_even_before_any_console_finding() {
+        let mut findings = Findings::default();
+
+        findings.note_log_alert(3, "Aimbot", Some("sensity"), "anticheat", T);
+        findings.note_log_alert(3, "Aimbot", None, "observer.bans", T + 1);
+        findings.note_log_alert(3, "Aimbot", Some("sensity"), "anticheat", T + 2);
+
+        let snapshot = findings.snapshot();
+        assert_eq!(
+            snapshot.generation, 3,
+            "the page shows them for the start under way"
+        );
+        let counted: Vec<(Option<&str>, u64)> = snapshot
+            .findings
+            .iter()
+            .map(|finding| (finding.resource.as_deref(), finding.count))
+            .collect();
+        assert_eq!(counted, [(Some("sensity"), 2), (Some("observer"), 1)]);
+        assert!(snapshot.findings.iter().all(|finding| finding.line.is_empty()));
+
+        findings.note_log_alert(4, "Aimbot", Some("sensity"), "anticheat", T + 3);
+        assert_eq!(
+            findings.snapshot().findings.len(),
+            1,
+            "a new start forgets the one before"
+        );
     }
 }
