@@ -40,7 +40,7 @@ export function CompareVersions({
         <label className="flex min-w-0 flex-col gap-1.5">
             <span className="text-small font-medium">{label}</span>
             <select
-                className={cn(inputClass, 'max-w-72')}
+                className={cn(inputClass, 'max-w-full')}
                 value={value}
                 onChange={(event) => onChange(Number(event.currentTarget.value))}
             >

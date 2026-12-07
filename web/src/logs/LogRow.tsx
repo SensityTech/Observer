@@ -130,7 +130,9 @@ function PlayerChip({ player, onPlayer }: { player: LogPlayer; onPlayer: (licens
             >
                 {[...name][0]?.toUpperCase() ?? '?'}
             </span>
-            <span className="truncate">{name}</span>
+            <span className="truncate" title={name}>
+                {name}
+            </span>
             {id !== null && <span className="text-ink-3 tabular-nums">{id}</span>}
         </>
     );

@@ -50,6 +50,7 @@ export function Gauges({ gauges }: { gauges: readonly Gauge[] }) {
                             gauge.tone === 'warn' && 'text-warning',
                             gauge.tone === 'over' && 'text-danger-ink',
                         )}
+                        title={gauge.note}
                     >
                         {gauge.note}
                     </dd>
