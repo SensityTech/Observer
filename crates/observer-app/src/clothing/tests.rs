@@ -1387,6 +1387,63 @@ async fn a_build_after_an_edit_takes_the_earlier_build_and_holds_what_a_whole_bu
     }
 }
 
+#[cfg(windows)]
+#[tokio::test]
+async fn a_build_whose_earlier_build_another_program_holds_is_written_whole_and_leaves_that_one_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 1;
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let builds = store.project_folder(&id).unwrap().join("builds");
+    let earlier = fs::read_dir(&builds)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let mut inside = Vec::new();
+    files_under(&earlier, &earlier, &mut inside);
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(earlier.join(&inside[0]))
+        .unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: head.project.items[0].id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    lab.clothing.build(&id).await.unwrap();
+    drop(held);
+
+    let view = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        matches!(view.state, ClothingState::Ready { version, .. } if version == view.revision),
+        "{:?}",
+        view.state
+    );
+    let folder = builds.join(format!("{:06}", view.revision));
+    let manifest = build::read_manifest(&folder).unwrap();
+    let mut on_disk = Vec::new();
+    files_under(&folder, &folder, &mut on_disk);
+    on_disk.sort();
+    assert_eq!(on_disk, manifest.files.keys().cloned().collect::<Vec<_>>());
+}
+
 #[tokio::test]
 async fn levels_of_detail_are_refused_for_a_level_or_a_ratio_that_makes_no_sense_and_named_for_a_model_that_does_not_read()
  {
