@@ -152,6 +152,14 @@ export function FindingsView({
                         const targets = [
                             ...new Set(group.findings.flatMap((finding) => itemsOf(finding.issue))),
                         ];
+                        const cleanable = targets.filter((itemId) => {
+                            const asset = items.get(itemId)?.asset;
+                            const model = asset == null ? undefined : view.facts[asset];
+                            return !(
+                                model?.kind === 'model' &&
+                                model.details?.some((drawable) => drawable.keyedAlike)
+                            );
+                        });
                         return (
                             <article
                                 key={group.code}
@@ -216,15 +224,15 @@ export function FindingsView({
                                                     {words.fix(group.code, group.findings.length)}
                                                 </Button>
                                             )}
-                                            {group.code === 'embedded-unused' && targets.length > 0 && (
+                                            {group.code === 'embedded-unused' && cleanable.length > 0 && (
                                                 <Button
                                                     size="sm"
                                                     icon={Wrench}
                                                     title={words.cleanAbout}
                                                     pending={clean.isPending}
-                                                    onClick={() => clean.mutate(targets)}
+                                                    onClick={() => clean.mutate(cleanable)}
                                                 >
-                                                    {words.clean(targets.length)}
+                                                    {words.clean(cleanable.length)}
                                                 </Button>
                                             )}
                                             {group.severity !== 'error' && (

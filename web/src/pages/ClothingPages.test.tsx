@@ -510,6 +510,85 @@ describe('merging the addon packs', () => {
     });
 });
 
+describe('models and the ped', () => {
+    const keyed = {
+        ...VIEW,
+        facts: {
+            ...VIEW.facts,
+            'model-feet_000': {
+                ...(VIEW.facts['model-feet_000'] as Extract<(typeof VIEW.facts)[string], { kind: 'model' }>),
+                details: (
+                    VIEW.facts['model-feet_000'] as Extract<(typeof VIEW.facts)[string], { kind: 'model' }>
+                ).details!.map((drawable) => ({ ...drawable, keyedAlike: true })),
+            },
+        },
+        findings: [
+            ...VIEW.findings,
+            {
+                severity: 'message' as const,
+                issue: {
+                    code: 'embedded-unused' as const,
+                    itemId: 'feet_000',
+                    asset: 'model-feet_000',
+                    texture: 'x',
+                },
+            },
+        ],
+    };
+
+    it('should leave a model whose embedded textures share a code as it is, and say so', async () => {
+        serve({ ...SERVED, [`GET ${PATH}/${PROJECT_ID}`]: keyed });
+        const { findByRole, queryByRole, findByText, router } = await panel(
+            `/clothing/${PROJECT_ID}?tab=findings`,
+        );
+
+        await findByRole('heading', { name: /Embedded texture unused/ });
+        expect(queryByRole('button', { name: /^Clean / })).toBeNull();
+        await router.navigate({ to: '/clothing/$id/editor', params: { id: PROJECT_ID } });
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        expect(await findByText(/share a code/)).toBeTruthy();
+        expect(queryByRole('button', { name: 'LOD distances…' })).toBeNull();
+    });
+
+    it("should set a model's LOD distances, and offer the ped once its files are in", async () => {
+        const asked = serve({
+            ...SERVED,
+            [`GET ${PATH}/settings`]: { ...(SERVED[`GET ${PATH}/settings`] as object), pedPreview: true },
+            [`GET ${PATH}/ped/male`]: {
+                gender: 'male',
+                enabled: true,
+                skeleton: true,
+                parts: [{ slot: 'uppr', number: 0, textured: true }],
+            },
+            [`POST ${PATH}/${PROJECT_ID}/models/change`]: {
+                models: 1,
+                textures: 0,
+                before: 10,
+                after: 10,
+                failed: [],
+                view: VIEW,
+            },
+        });
+        const { findByRole, findAllByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        expect((await findAllByRole('button', { name: 'On the ped' })).length).toBeGreaterThan(0);
+        fireEvent.click(getByRole('button', { name: 'LOD distances…' }));
+        const dialog = getByRole('dialog');
+        for (const [index, input] of within(dialog).getAllByRole('spinbutton').entries()) {
+            fireEvent.change(input, { target: { value: String([10, 30, 60, 120][index]) } });
+        }
+        fireEvent.click(within(dialog).getByRole('button', { name: 'Apply' }));
+        await settle();
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/models/change`)?.body,
+        ).toEqual({
+            itemIds: ['feet_000'],
+            change: { kind: 'lodDistances', distances: [10, 30, 60, 120] },
+        });
+    });
+});
+
 describe('garment filters in the address', () => {
     it('should read the narrowing from the address and write each change back to it', async () => {
         serve(SERVED);

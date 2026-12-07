@@ -7,9 +7,12 @@ import type { ClothingProjectView } from './generated/clothing/ClothingProjectVi
 import type { ClothingSettings } from './generated/clothing/ClothingSettings';
 import type { Deployment } from './generated/clothing/Deployment';
 import type { Edit } from './generated/clothing/Edit';
+import type { EmbeddedReplace } from './generated/clothing/EmbeddedReplace';
 import type { FormatPreview } from './generated/clothing/FormatPreview';
 import type { ImportAnalysis } from './generated/clothing/ImportAnalysis';
 import type { ImportApply } from './generated/clothing/ImportApply';
+import type { Gender } from './generated/clothing/Gender';
+import type { ModelsChange } from './generated/clothing/ModelsChange';
 import type { ModelsClean } from './generated/clothing/ModelsClean';
 import type { ModelsCleaned } from './generated/clothing/ModelsCleaned';
 import type { NewProject } from './generated/clothing/NewProject';
@@ -18,6 +21,7 @@ import type { PackagesImport } from './generated/clothing/PackagesImport';
 import type { PackagesImported } from './generated/clothing/PackagesImported';
 import type { PacksPlan } from './generated/clothing/PacksPlan';
 import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
+import type { PedView } from './generated/clothing/PedView';
 import type { PruneReport } from './generated/clothing/PruneReport';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
 import type { SearchResults } from './generated/clothing/SearchResults';
@@ -93,6 +97,40 @@ export const clothingVersionQuery = (id: string, version: number) =>
         queryFn: ({ signal }) => getJson<VersionView>(`${PATH}/${id}/versions/${version}`, signal),
         staleTime: Infinity,
     });
+
+/** What Observer holds of the freemode ped of a gender, sent once from the owner's game. */
+export const pedQuery = (gender: Gender) =>
+    queryOptions({
+        queryKey: ['clothing', 'ped', gender],
+        queryFn: ({ signal }) => getJson<PedView>(`${PATH}/ped/${gender}`, signal),
+    });
+
+/** The files of an upload made the freemode ped of a gender. */
+export const setPed = (gender: Gender, upload: string) =>
+    send<PedView>('POST', `${PATH}/ped/${gender}/${upload}`);
+
+const bodies = new Map<string, Promise<ArrayBuffer>>();
+
+/** The freemode ped as glTF bytes, wearing the body parts named, `uppr_000`; its first of each slot when none. */
+export const pedBody = (gender: Gender, parts: readonly string[]) => {
+    const path = `${PATH}/ped/${gender}/body.glb?parts=${parts.join(',')}`;
+    const known = bodies.get(path);
+    if (known !== undefined) {
+        return known;
+    }
+    const loaded = request('GET', path).then((response) => response.arrayBuffer());
+    loaded.catch(() => bodies.delete(path));
+    bodies.set(path, loaded);
+    return loaded;
+};
+
+/** A change Vestium makes to some garments' models without Blender: LOD distances, an embedded texture renamed or taken out. */
+export const changeModels = (id: string, change: ModelsChange) =>
+    send<ModelsCleaned>('POST', `${PATH}/${id}/models/change`, change);
+
+/** An embedded texture of some garments' models made again from the one image an upload holds. */
+export const replaceEmbedded = (id: string, upload: string, replace: EmbeddedReplace) =>
+    send<ModelsCleaned>('POST', `${PATH}/${id}/models/embedded/${upload}`, replace);
 
 /** Some garments' models remade without the embedded textures no shader binds. */
 export const cleanModels = (id: string, itemIds: string[]) =>
@@ -239,8 +277,8 @@ const models = new Map<string, Promise<ArrayBuffer>>();
  * A garment's model as glTF bytes: read with the session key and handed to the loader as they are,
  * since the panel's content policy lets no script fetch a `blob:` address.
  */
-export const modelBytes = (id: string, digest: string) => {
-    const path = `${PATH}/${id}/assets/${digest}/model.glb`;
+export const modelBytes = (id: string, digest: string, ped: Gender | null = null) => {
+    const path = `${PATH}/${id}/assets/${digest}/model.glb${ped === null ? '' : `?ped=${ped}`}`;
     const known = models.get(path);
     if (known !== undefined) {
         return known;

@@ -31,6 +31,7 @@ import { BatchMore } from '../clothing/BatchMore';
 import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
+import { PedToggle, usePedLayers } from '../clothing/ped';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
@@ -531,6 +532,7 @@ function Editor({
 function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
     const { t } = useI18n();
     const look = lookOf(view, t)(item);
+    const ped = usePedLayers(item.gender, item.slot);
     const flat = (
         <span className="absolute inset-0 grid place-items-center">
             {look.thumb === null ? (
@@ -549,14 +551,26 @@ function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
         return flat;
     }
     return (
-        <Suspense fallback={flat}>
-            <Preview3D
-                key={item.asset}
-                model={item.asset}
-                texture={look.textures[0]?.thumb ?? null}
-                fallback={flat}
-            />
-        </Suspense>
+        <>
+            <Suspense fallback={flat}>
+                <Preview3D
+                    key={item.asset}
+                    model={item.asset}
+                    texture={look.textures[0]?.thumb ?? null}
+                    layers={ped.layers}
+                    ped={ped.gender}
+                    fallback={flat}
+                />
+            </Suspense>
+            {(ped.available || ped.missing) && (
+                <PedToggle
+                    on={ped.on}
+                    missing={ped.missing}
+                    onToggle={ped.toggle}
+                    className="absolute top-2.5 left-2.5"
+                />
+            )}
+        </>
     );
 }
 
