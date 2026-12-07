@@ -150,9 +150,9 @@ export function CategoryWord({ category }: { category: DropCategory }) {
 }
 
 /** A share of a ranking as a bar: the first row's in the accent, the others grey. */
-export function ShareBar({ share, first }: { share: number; first: boolean }) {
+export function ShareBar({ share, first, className }: { share: number; first: boolean; className?: string }) {
     return (
-        <div className="h-1 min-w-16 rounded-[2px] bg-surface-3" aria-hidden="true">
+        <div className={cn('h-1 min-w-16 rounded-[2px] bg-surface-3', className)} aria-hidden="true">
             <span
                 className={cn('block h-full rounded-[2px]', first ? 'bg-accent' : 'bg-chart-muted')}
                 style={{ width: `${Math.max(0, Math.min(1, share)) * 100}%` }}

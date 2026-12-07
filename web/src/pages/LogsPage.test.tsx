@@ -191,6 +191,7 @@ describe('LogsPage', () => {
                 { key: 'autoStart', value: '{"after":true,"before":false}' },
                 { key: 'cfgFile', value: 'true' },
                 { key: 'target', value: '1440' },
+                { key: 'minutes', value: '1440' },
             ],
             actor: 'ada',
             resource: null,
@@ -202,6 +203,7 @@ describe('LogsPage', () => {
         expect(staff?.textContent).toContain(`${audit.detail.autoStart}${audit.no} → ${audit.yes}`);
         expect(staff?.textContent).toContain(`${audit.detail.cfgFile}${audit.changed}`);
         expect(staff?.textContent).toContain(`${words.fieldNames.target ?? ''}1440`);
+        expect(staff?.textContent).toContain(`${audit.detail.minutes}1 day`);
         expect(staff?.textContent).not.toContain('"after"');
     });
 
