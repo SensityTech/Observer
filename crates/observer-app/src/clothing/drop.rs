@@ -6,6 +6,7 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
 use observer_domain::clothing::{DropFolder, ImportApply};
+use observer_domain::files::UPLOAD_PREFIX;
 use tracing::{info, warn};
 
 use super::{Clothing, new_id, uploads};
@@ -15,6 +16,11 @@ use crate::Error;
 const SETTLED: Duration = Duration::from_secs(30);
 const IMPORTED: &str = "imported";
 const REFUSED: &str = "refused";
+
+/// SFTP's upload under way, which takes its name by a rename once whole.
+fn uploading(name: &str) -> bool {
+    name.starts_with(UPLOAD_PREFIX)
+}
 
 /// The files of the folder that stopped changing, by their paths below it, outside `imported/`
 /// and `refused/`.
@@ -39,9 +45,10 @@ fn settled(folder: &Path, now: SystemTime) -> Vec<(String, PathBuf)> {
             };
             if metadata.is_dir() {
                 pending.push(path);
-            } else if metadata
-                .modified()
-                .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED))
+            } else if !uploading(&entry.file_name().to_string_lossy())
+                && metadata
+                    .modified()
+                    .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED))
             {
                 found.push((relative, path));
             }
@@ -203,5 +210,20 @@ mod tests {
             0,
             "a file just written waits"
         );
+    }
+
+    #[test]
+    fn an_sftp_upload_still_open_is_left_to_sftp_however_long_it_waits() {
+        let folder = tempfile::tempdir().unwrap();
+        std::fs::write(folder.path().join(".observer-upload-ABCDEFGH"), b"half a model").unwrap();
+        std::fs::write(folder.path().join("jbib_000_u.ydd"), b"model").unwrap();
+        let later = SystemTime::now() + Duration::from_secs(600);
+
+        let found: Vec<String> = settled(folder.path(), later)
+            .into_iter()
+            .map(|(relative, _)| relative)
+            .collect();
+
+        assert_eq!(found, ["jbib_000_u.ydd"]);
     }
 }
