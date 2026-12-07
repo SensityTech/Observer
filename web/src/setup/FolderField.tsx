@@ -36,12 +36,17 @@ const next = (options: Suggestion[], from: number, step: 1 | -1) => {
  * when none is, and has it checked.
  */
 export function FolderField({
+    label,
+    hint,
     value,
     error,
     beside,
     onChange,
     onChoose,
 }: {
+    /** The server folder's, unless given. */
+    label?: string;
+    hint?: string;
     value: string;
     error: string | undefined;
     beside?: ReactNode;
@@ -120,8 +125,8 @@ export function FolderField({
 
     return (
         <TextField
-            label={words.label}
-            hint={words.hint}
+            label={label ?? words.label}
+            hint={hint ?? words.hint}
             value={value}
             error={error}
             placeholder={words.placeholder}
