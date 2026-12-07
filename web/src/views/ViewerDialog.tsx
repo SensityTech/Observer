@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Maximize, Radio } from 'lucide-react';
-import { useRef, type ReactNode } from 'react';
+import { useEffect, useRef, type ReactNode } from 'react';
 
 import { ApiError } from '../api/client';
 import { viewsQuery } from '../api/views';
@@ -33,6 +33,13 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
     const frame = useRef<HTMLElement>(null);
     const stream = useViewStream(watched.netId, canvas);
     const views = useQuery(viewsQuery);
+    const client = useQueryClient();
+    // Who watches is read again as soon as their count changes, rather than at the next refetch.
+    useEffect(() => {
+        if (stream.viewers !== null) {
+            void client.invalidateQueries({ queryKey: viewsQuery.queryKey });
+        }
+    }, [client, stream.viewers]);
     const others =
         views.data?.views.find((view) => view.netId === watched.netId)?.viewers.filter(Boolean) ?? [];
 

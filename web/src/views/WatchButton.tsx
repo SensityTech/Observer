@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { MonitorPlay } from 'lucide-react';
 import { useState } from 'react';
+import { createPortal } from 'react-dom';
 
 import { Permission } from '../api/generated/Permission';
 import { viewsQuery } from '../api/views';
@@ -50,7 +51,13 @@ export function WatchButton({ watched, size, className, iconOnly = false }: Watc
                     {t.views.watch}
                 </Button>
             )}
-            {open && <ViewerDialog watched={watched} onClose={() => setOpen(false)} />}
+            {/* Under the page rather than the button: a table cell or a card would pass its text
+                alignment and sizes on to the dialog. */}
+            {open &&
+                createPortal(
+                    <ViewerDialog watched={watched} onClose={() => setOpen(false)} />,
+                    document.body,
+                )}
         </>
     );
 }
