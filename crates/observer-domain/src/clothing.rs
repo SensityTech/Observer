@@ -1972,6 +1972,10 @@ pub struct Gen9Coverage {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "clothing/")]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each switch turns one part of the feature on"
+)]
 pub struct ClothingSettings {
     /// The latest versions of each project kept besides its head, its deployed version and the
     /// ones Redo reaches; every one when none. From 5 to 10 000.
@@ -2002,6 +2006,10 @@ pub struct ClothingSettings {
     /// Observer ships none.
     #[serde(default)]
     pub ped_preview: bool,
+    /// The ped plays the clips of the `.ycd` files the owner sends, garments included; only with
+    /// `pedPreview`.
+    #[serde(default)]
+    pub ped_animations: bool,
 }
 
 const fn on() -> bool {
@@ -2051,6 +2059,7 @@ impl Default for ClothingSettings {
             stream_budget_mb: None,
             drop_folder: None,
             ped_preview: false,
+            ped_animations: false,
         }
     }
 }
@@ -2128,6 +2137,23 @@ pub struct PedView {
     /// Its `.yft` was sent and its skeleton reads.
     pub skeleton: bool,
     pub parts: Vec<PedPart>,
+    /// The clips the ped plays, once the settings play them and its skeleton reads.
+    #[serde(default)]
+    pub clips: Vec<PedClip>,
+}
+
+/// A clip of a `.ycd` the owner sent, as it binds on the ped's skeleton.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PedClip {
+    /// The `.ycd` it comes from, as sent, lowercase.
+    pub file: String,
+    pub name: String,
+    pub milliseconds: u32,
+    /// The share of the bones it moves that the ped carries, from 0 to 100: a clip made for
+    /// another skeleton moves few of them.
+    pub bound_percent: u8,
 }
 
 /// What a sweep of the clothing store took away.

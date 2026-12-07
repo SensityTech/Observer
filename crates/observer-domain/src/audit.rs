@@ -375,10 +375,12 @@ pub enum AuditAction {
     /// The files of a freemode ped were sent for the preview; `details` hold the gender and the
     /// parts.
     ClothingPedSet,
+    /// The `.ycd` files the ped plays were sent; `details` hold their names.
+    ClothingPedClipsSet,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 166] = [
+    pub const ALL: [Self; 167] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -545,6 +547,7 @@ impl AuditAction {
         Self::ClothingBuilt,
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
+        Self::ClothingPedClipsSet,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -716,6 +719,7 @@ impl AuditAction {
             Self::ClothingBuilt => "clothing_built",
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
+            Self::ClothingPedClipsSet => "clothing_ped_clips_set",
         }
     }
 

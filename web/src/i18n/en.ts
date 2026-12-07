@@ -7698,6 +7698,7 @@ export const en = {
             clothing_built: 'Clothing built',
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
+            clothing_ped_clips_set: 'Clothing ped clips sent',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9835,6 +9836,7 @@ export const en = {
                     'These files are not Vestium .vestfile or DurtyClothTool .dctpackage files Observer reads.',
                 notAPed:
                     'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
+                notClips: 'These files hold no .ycd clip dictionary Observer reads.',
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',

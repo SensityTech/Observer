@@ -41,4 +41,9 @@ dropFolder: DropFolder | null,
  * The garments drawn on the freemode ped, from the files of the ped the owner sends once:
  * Observer ships none.
  */
-pedPreview: boolean, };
+pedPreview: boolean, 
+/**
+ * The ped plays the clips of the `.ycd` files the owner sends, garments included; only with
+ * `pedPreview`.
+ */
+pedAnimations: boolean, };

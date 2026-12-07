@@ -275,6 +275,18 @@ pub(crate) struct ModelQuery {
     /// `male` or `female`: the model skinned on that ped, when the settings draw on it.
     #[serde(default)]
     ped: Option<String>,
+    /// With `clipFile`, the clip of the ped's `.ycd` it plays, when the settings play clips.
+    #[serde(default)]
+    clip: Option<String>,
+    #[serde(default, rename = "clipFile")]
+    clip_file: Option<String>,
+}
+
+fn clip_of(file: Option<String>, name: Option<String>) -> Option<observer_app::clothing::ClipRef> {
+    Some(observer_app::clothing::ClipRef {
+        file: file?,
+        name: name?,
+    })
 }
 
 pub(crate) async fn model(
@@ -285,7 +297,16 @@ pub(crate) async fn model(
     let (id, digest) = path_pair(path)?;
     let clothing = state.clothing()?;
     let glb = match query.ped.as_deref() {
-        Some(gender) => clothing.model_on_ped(&id, &digest, gender_of(gender)?).await?,
+        Some(gender) => {
+            clothing
+                .model_on_ped(
+                    &id,
+                    &digest,
+                    gender_of(gender)?,
+                    clip_of(query.clip_file.clone(), query.clip.clone()),
+                )
+                .await?
+        }
         None => clothing.model_glb(&id, &digest).await?,
     };
     Ok(file(glb, "model/gltf-binary"))
@@ -565,11 +586,24 @@ pub(crate) async fn set_ped(
     ))
 }
 
+/// The `.ycd` files of an upload as the clips the ped plays.
+pub(crate) async fn set_ped_clips(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(upload): Name,
+) -> Result<Json<Vec<String>>, Failure> {
+    Ok(Json(state.clothing()?.set_ped_clips(&caller, &upload).await?))
+}
+
 #[derive(Deserialize)]
 pub(crate) struct BodyQuery {
     /// `head_000,uppr_002`: the parts the body wears; its first part of each slot when none.
     #[serde(default)]
     parts: String,
+    #[serde(default)]
+    clip: Option<String>,
+    #[serde(default, rename = "clipFile")]
+    clip_file: Option<String>,
 }
 
 /// The freemode ped of a gender as a binary glTF, wearing the parts asked for.
@@ -593,7 +627,10 @@ pub(crate) async fn ped_body(
         })
         .collect::<Result<Vec<_>, ErrorCode>>()?;
     Ok(file(
-        state.clothing()?.ped_glb(gender_of(&gender)?, parts).await?,
+        state
+            .clothing()?
+            .ped_glb(gender_of(&gender)?, parts, clip_of(query.clip_file, query.clip))
+            .await?,
         "model/gltf-binary",
     ))
 }

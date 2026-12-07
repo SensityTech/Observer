@@ -50,6 +50,7 @@ use crate::audit::Record;
 use crate::{Caller, Clock, Error, OwnPaths, Servers};
 
 pub use hook::ClothingHook;
+pub use ped::ClipRef;
 
 /// What [`Clothing::new`] works with.
 pub struct ClothingSetup {

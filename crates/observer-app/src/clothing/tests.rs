@@ -1225,7 +1225,7 @@ async fn the_ped_is_drawn_only_once_turned_on_and_sent() {
     let lab = Lab::new().await;
     let caller = owner();
     let male = observer_domain::clothing::Gender::Male;
-    let off = lab.clothing.ped_glb(male, Vec::new()).await.unwrap_err();
+    let off = lab.clothing.ped_glb(male, Vec::new(), None).await.unwrap_err();
     assert_eq!(
         off.code(),
         Some(ErrorCode::ClothingPedUnavailable),
@@ -1237,7 +1237,7 @@ async fn the_ped_is_drawn_only_once_turned_on_and_sent() {
         ..Default::default()
     };
     lab.clothing.change_settings(&caller, on).await.unwrap();
-    let missing = lab.clothing.ped_glb(male, Vec::new()).await.unwrap_err();
+    let missing = lab.clothing.ped_glb(male, Vec::new(), None).await.unwrap_err();
     assert_eq!(
         missing.code(),
         Some(ErrorCode::ClothingPedUnavailable),
@@ -1256,6 +1256,57 @@ async fn the_ped_is_drawn_only_once_turned_on_and_sent() {
         refused.code(),
         Some(ErrorCode::ClothingUploadRefused),
         "a ped needs its .yft"
+    );
+}
+
+#[tokio::test]
+async fn the_ped_plays_clips_only_once_turned_on_and_refuses_files_that_are_not_clips() {
+    let lab = Lab::new().await;
+    let caller = owner();
+    let male = observer_domain::clothing::Gender::Male;
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "dance.ycd", b"not a clip dictionary".to_vec())
+        .await
+        .unwrap();
+    let off = lab.clothing.set_ped_clips(&caller, &upload).await.unwrap_err();
+    assert_eq!(
+        off.code(),
+        Some(ErrorCode::ClothingPedUnavailable),
+        "off by default"
+    );
+
+    let preview_only = observer_domain::clothing::ClothingSettings {
+        ped_preview: true,
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, preview_only).await.unwrap();
+    let clip = ClipRef {
+        file: "dance.ycd".into(),
+        name: "dance".into(),
+    };
+    let still_off = lab
+        .clothing
+        .ped_glb(male, Vec::new(), Some(clip))
+        .await
+        .unwrap_err();
+    assert_eq!(still_off.code(), Some(ErrorCode::ClothingPedUnavailable));
+
+    let on = observer_domain::clothing::ClothingSettings {
+        ped_preview: true,
+        ped_animations: true,
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, on).await.unwrap();
+    let refused = lab.clothing.set_ped_clips(&caller, &upload).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingUploadRefused),
+        "no .ycd that reads"
+    );
+    assert!(
+        lab.clothing.ped(male).await.unwrap().clips.is_empty(),
+        "no skeleton yet"
     );
 }
 

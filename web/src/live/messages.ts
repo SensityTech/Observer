@@ -346,6 +346,7 @@ const AUDIT_ACTIONS = {
     clothing_built: true,
     clothing_store_checked: true,
     clothing_ped_set: true,
+    clothing_ped_clips_set: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

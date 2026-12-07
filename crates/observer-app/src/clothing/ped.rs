@@ -4,10 +4,11 @@
 
 use std::path::{Path, PathBuf};
 
+use observer_clothing::animation;
 use observer_clothing::preview::{self, Part};
 use observer_clothing::store::Store;
 use observer_domain::audit::AuditAction;
-use observer_domain::clothing::{Gender, PedPart, PedView, Slot};
+use observer_domain::clothing::{Gender, PedClip, PedPart, PedView, Slot};
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
 
@@ -77,6 +78,98 @@ fn unavailable(reason: &str) -> Error {
         .into()
 }
 
+fn clips_folder(store: &Store) -> PathBuf {
+    store.root().join("ped").join("clips")
+}
+
+/// A clip the ped plays: the `.ycd` it comes from and its name there.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ClipRef {
+    pub file: String,
+    pub name: String,
+}
+
+/// `dance.ycd`: a plain lowercase file name ending in `.ycd`.
+fn clip_file_name(path: &str) -> Option<String> {
+    let name = Path::new(path)
+        .file_name()?
+        .to_string_lossy()
+        .to_ascii_lowercase();
+    let stem = name.strip_suffix(".ycd")?;
+    (!stem.is_empty()
+        && name.len() <= 128
+        && stem
+            .chars()
+            .all(|character| character.is_ascii_alphanumeric() || matches!(character, '_' | '-' | '@' | '.')))
+    .then_some(name)
+}
+
+fn clips_of(store: &Store, gender: Gender) -> Vec<PedClip> {
+    if !store.settings().ped_animations {
+        return Vec::new();
+    }
+    let Ok(bytes) = std::fs::read(folder(store, gender).join(SKELETON)) else {
+        return Vec::new();
+    };
+    let Ok(skeleton) = animation::skeleton(&bytes) else {
+        return Vec::new();
+    };
+    let mut files: Vec<String> = std::fs::read_dir(clips_folder(store))
+        .into_iter()
+        .flatten()
+        .flatten()
+        .filter_map(|entry| clip_file_name(&entry.file_name().to_string_lossy()))
+        .collect();
+    files.sort();
+    let mut clips = Vec::new();
+    for file in files {
+        let Some(ycd) = read(&clips_folder(store).join(&file)) else {
+            continue;
+        };
+        let Ok(found) = animation::clips(&skeleton, &ycd) else {
+            continue;
+        };
+        clips.extend(found.into_iter().map(|clip| PedClip {
+            file: file.clone(),
+            name: clip.name,
+            milliseconds: duration_ms(clip.seconds),
+            bound_percent: percent(clip.bound),
+        }));
+    }
+    clips
+}
+
+fn duration_ms(seconds: f32) -> u32 {
+    std::time::Duration::try_from_secs_f32(seconds.max(0.0)).map_or(0, |duration| {
+        u32::try_from(duration.as_millis()).unwrap_or(u32::MAX)
+    })
+}
+
+fn percent(share: f32) -> u8 {
+    (0..=100_u8)
+        .rev()
+        .find(|step| f32::from(*step) <= share.clamp(0.0, 1.0) * 100.0)
+        .unwrap_or(0)
+}
+
+/// `glb` playing `clip` on the ped of `gender`, once the settings play clips.
+fn animate(store: &Store, gender: Gender, glb: Vec<u8>, clip: Option<&ClipRef>) -> Result<Vec<u8>, Error> {
+    let Some(clip) = clip else {
+        return Ok(glb);
+    };
+    if !store.settings().ped_animations {
+        return Err(unavailable("off"));
+    }
+    let file = clip_file_name(&clip.file).ok_or_else(|| unavailable("missing"))?;
+    let ycd = read(&clips_folder(store).join(file)).ok_or_else(|| unavailable("missing"))?;
+    let bytes = std::fs::read(folder(store, gender).join(SKELETON)).map_err(|_| unavailable("missing"))?;
+    let skeleton = animation::skeleton(&bytes).map_err(|_| unavailable("missing"))?;
+    animation::animated_glb(&glb, &skeleton, &ycd, &clip.name).map_err(|error| {
+        tracing::warn!(%error, "a clip could not be played on the ped");
+        unavailable("clip")
+    })
+}
+
 fn view(store: &Store, gender: Gender) -> PedView {
     let folder = folder(store, gender);
     let mut parts: Vec<PedPart> = std::fs::read_dir(&folder)
@@ -100,6 +193,7 @@ fn view(store: &Store, gender: Gender) -> PedView {
         enabled: store.settings().ped_preview,
         skeleton: folder.join(SKELETON).is_file(),
         parts,
+        clips: clips_of(store, gender),
     }
 }
 
@@ -189,9 +283,63 @@ impl Clothing {
         self.ped(gender).await
     }
 
+    /// The `.ycd` files of an upload as the clips the ped plays, in the place of the ones sent
+    /// before; whatever else it holds, and a dictionary that does not read, are left out.
+    pub async fn set_ped_clips(&self, caller: &Caller, upload_id: &str) -> Result<Vec<String>, Error> {
+        let upload_id = upload_id.to_owned();
+        let sent = self
+            .blocking(move |store| {
+                if !(store.settings().ped_preview && store.settings().ped_animations) {
+                    return Err(unavailable("off"));
+                }
+                let upload = uploads::Uploads::of(store)
+                    .load(&upload_id)
+                    .map_err(uploads::to_error)?;
+                let target = clips_folder(store);
+                let fresh = target.with_extension(format!("new-{}", new_id()?));
+                std::fs::create_dir_all(&fresh)?;
+                let mut files = Vec::new();
+                for (path, digest) in &upload.files {
+                    let Some(name) = clip_file_name(path) else {
+                        continue;
+                    };
+                    let Ok(bytes) = store.read_blob(digest) else {
+                        continue;
+                    };
+                    if animation::clip_names(&bytes).is_err() {
+                        continue;
+                    }
+                    std::fs::write(fresh.join(&name), bytes)?;
+                    files.push(name);
+                }
+                if files.is_empty() {
+                    let _ = std::fs::remove_dir_all(&fresh);
+                    return Err(uploads::to_error(UploadError::Refused(UploadRefusal::NotClips)));
+                }
+                if target.exists() {
+                    std::fs::remove_dir_all(&target)?;
+                }
+                std::fs::rename(&fresh, &target)?;
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                files.sort();
+                Ok(files)
+            })
+            .await?;
+        self.audit(Record::by(caller, AuditAction::ClothingPedClipsSet).details(json!({ "files": sent })))
+            .await?;
+        Ok(sent)
+    }
+
     /// The ped of `gender` as one `.glb`, wearing `parts`, or its first part of each slot of the
-    /// body when none are named.
-    pub async fn ped_glb(&self, gender: Gender, parts: Vec<(Slot, u16)>) -> Result<Vec<u8>, Error> {
+    /// body when none are named, playing `clip` when one is.
+    pub async fn ped_glb(
+        &self,
+        gender: Gender,
+        parts: Vec<(Slot, u16)>,
+        clip: Option<ClipRef>,
+    ) -> Result<Vec<u8>, Error> {
         self.blocking(move |store| {
             let bones = skeleton(store, gender)?;
             let held = view(store, gender).parts;
@@ -223,13 +371,21 @@ impl Clothing {
                     diffuse: diffuse.as_deref(),
                 })
                 .collect();
-            preview::dressed_glb(&bones, &parts).map_err(|error| glb_error(&error))
+            let glb = preview::dressed_glb(&bones, &parts).map_err(|error| glb_error(&error))?;
+            animate(store, gender, glb, clip.as_ref())
         })
         .await
     }
 
-    /// A garment's model skinned on the ped of `gender`, to dress the body with.
-    pub async fn model_on_ped(&self, id: &str, digest: &str, gender: Gender) -> Result<Vec<u8>, Error> {
+    /// A garment's model skinned on the ped of `gender`, to dress the body with, playing `clip`
+    /// when one is.
+    pub async fn model_on_ped(
+        &self,
+        id: &str,
+        digest: &str,
+        gender: Gender,
+        clip: Option<ClipRef>,
+    ) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;
         self.blocking(move |store| {
             let bones = skeleton(store, gender)?;
@@ -238,7 +394,8 @@ impl Clothing {
                 model: &bytes,
                 diffuse: None,
             };
-            preview::dressed_glb(&bones, &[part]).map_err(|error| glb_error(&error))
+            let glb = preview::dressed_glb(&bones, &[part]).map_err(|error| glb_error(&error))?;
+            animate(store, gender, glb, clip.as_ref())
         })
         .await
     }

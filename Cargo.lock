@@ -3815,10 +3815,12 @@ dependencies = [
 name = "observer-clothing"
 version = "0.1.0"
 dependencies = [
+ "glam",
  "image",
  "jiff",
  "minijinja",
  "observer-domain",
+ "or-anim",
  "or-interchange",
  "or-io",
  "serde",
@@ -4001,6 +4003,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7e036b411754132fd6b74e94b74e9a13c5cf606fa93d1885c35860d3060820b1"
 
 [[package]]
+name = "or-anim"
+version = "0.2.0"
+dependencies = [
+ "glam",
+ "or-io",
+ "or-transport",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "or-interchange"
 version = "0.2.0"
 dependencies = [
@@ -4052,6 +4064,10 @@ version = "0.2.0"
 dependencies = [
  "oozextract",
 ]
+
+[[package]]
+name = "or-transport"
+version = "0.2.0"
 
 [[package]]
 name = "orbclient"

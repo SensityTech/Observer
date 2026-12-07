@@ -46,6 +46,8 @@ pub enum UploadRefusal {
     NotAPackage,
     /// Files sent as a freemode ped's that hold no `.yft`, more than one, or one with no skeleton.
     NotAPed,
+    /// Files sent as the clips the ped plays that hold no `.ycd` that reads.
+    NotClips,
 }
 
 impl UploadRefusal {
@@ -61,6 +63,7 @@ impl UploadRefusal {
             Self::NotTextures => "notTextures",
             Self::NotAPackage => "notAPackage",
             Self::NotAPed => "notAPed",
+            Self::NotClips => "notClips",
         }
     }
 }

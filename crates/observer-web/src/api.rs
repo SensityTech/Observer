@@ -344,6 +344,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/clothing/ped/{gender}",                     read_clothing,   clothing::ped),
         route(M::GET,    "/servers/default/clothing/ped/{gender}/body.glb",            read_clothing,   clothing::ped_body),
         route(M::POST,   "/servers/default/clothing/ped/{gender}/{upload}",            change_clothing, clothing::set_ped),
+    route(M::POST,   "/servers/default/clothing/ped-clips/{upload}",               change_clothing, clothing::set_ped_clips),
         route(M::GET,    "/servers/default/clothing/candidates",                       change_clothing, clothing::candidates),
         route(M::POST,   "/servers/default/clothing/take-over",                        change_clothing, clothing::take_over),
         route(M::POST,   "/servers/default/clothing/uploads",                          change_clothing, clothing::new_upload),
