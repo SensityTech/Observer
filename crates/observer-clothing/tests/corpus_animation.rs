@@ -55,7 +55,10 @@ fn real_clips_play_on_a_real_ped() {
         read += 1;
         for clip in found {
             clips_seen += 1;
-            let quarter = [0.25, 0.5, 0.75, 1.0].iter().filter(|step| clip.bound >= **step).count();
+            let quarter = [0.25, 0.5, 0.75, 1.0]
+                .iter()
+                .filter(|step| clip.bound >= **step)
+                .count();
             shares[quarter] += 1;
             most_bound += usize::from(clip.bound >= 0.9);
             match animation::animated_glb(&glb, &skeleton, &ycd, &clip.name) {
