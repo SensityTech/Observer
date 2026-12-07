@@ -2,7 +2,7 @@ import { section } from '../translation';
 import { count, number, ordinal } from './words';
 
 export const schedule = section('schedule', {
-    title: 'Planning',
+    title: 'Redémarrages',
     gloss: 'Quand FXServer redémarre de lui-même.',
     zone: (zone, offset) => `Heures en ${zone} (${offset})`,
     zoneUnknown: (zone) => `Heures en UTC\u00a0: ce navigateur ne connaît pas ${zone}`,

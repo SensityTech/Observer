@@ -344,6 +344,7 @@ export const audit = section('audit', {
         badLength: 'mauvaise taille',
         truncated: 'interrompu',
         archiveChanged: 'archive changée',
+        checksumMismatch: 'somme de contrôle différente',
         diskSpace: 'disque plein',
         unsafeEntry: 'entrée dangereuse',
         damaged: 'archive endommagée',

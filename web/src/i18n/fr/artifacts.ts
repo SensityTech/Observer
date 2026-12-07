@@ -1,9 +1,9 @@
 import { section } from '../translation';
-import { count, number } from './words';
+import { count, list, number } from './words';
 
 export const artifacts = section('artifacts', {
-    title: 'Artifacts',
-    gloss: 'Les builds FXServer qu’Observer installe et lance.',
+    title: 'Builds FXServer',
+    gloss: 'Ce qu’Observer installe et lance.',
     zone: (times) => `${times} · dates en UTC`,
     utcTimes: 'Heures en UTC',
     loading: 'Lecture des builds',
@@ -41,6 +41,9 @@ export const artifacts = section('artifacts', {
         },
         commitMismatch: (build) =>
             `La page de documentation et les changelogs nomment des commits différents pour le build ${build}.`,
+        txApi: 'le document des versions de Cfx.re',
+        answered: (sources) => `Les builds listés viennent de ${list(sources)}.`,
+        noneAnswered: 'Aucune source de builds n’a répondu.',
         docsPage: 'la page de documentation',
         changelog: 'les changelogs',
         branch: (name) => `branche ${name}`,
@@ -113,6 +116,7 @@ export const artifacts = section('artifacts', {
             archiveTooLarge: 'l’archive dépasse ce qu’Observer accepte.',
             badLength: 'l’archive n’avait pas la taille annoncée par Cfx.re.',
             truncated: 'le téléchargement a été interrompu.',
+            checksumMismatch: 'l’archive n’est pas celle dont Cfx.re publie la somme de contrôle.',
             archiveChanged:
                 'l’archive diffère de celle installée la première fois pour ce build\u00a0: elle n’est pas considérée comme sûre.',
             diskSpace: 'le disque est trop plein.',

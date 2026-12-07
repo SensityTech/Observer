@@ -80,7 +80,8 @@ export const controls = section('controls', {
     unknown: 'L’état de FXServer n’est pas encore connu.',
     notConfigured: 'FXServer n’a pas encore de réglages de lancement.',
     invalid: 'Les réglages de lancement sont à corriger dans Paramètres, sous Lancement.',
-    noBuild: 'Aucun build n’est sélectionné\u00a0: installez-en ou importez-en un sur la page Artifacts.',
+    noBuild:
+        'Aucun build n’est sélectionné\u00a0: installez-en ou importez-en un sur la page Builds FXServer.',
     running: 'FXServer tourne déjà.',
     notRunning: 'FXServer ne tourne pas.',
     stopping: 'FXServer s’arrête.',

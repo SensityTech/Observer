@@ -161,11 +161,11 @@ export const server = section('server', {
     unsaved: 'Rien n’est encore enregistré\u00a0: Observer a besoin de ces réglages pour démarrer FXServer.',
     changedElsewhere:
         'Ces réglages ont été modifiés dans une autre session depuis leur ouverture. Abandonnez vos changements pour voir les siens, puis refaites les vôtres.',
-    buildSelected: (build) => `FXServer démarre le build ${build}, choisi sur la page Artifacts.`,
+    buildSelected: (build) => `FXServer démarre le build ${build}, choisi sur la page Builds FXServer.`,
     buildNone: 'Aucun build n’est encore sélectionné.',
     buildUnknown: 'Le build sélectionné n’est pas connu tant que le lien en direct est coupé.',
     legacyBuild:
-        'Jusqu’à cette version, FXServer tournait depuis un dossier à vous. Observer lance désormais les builds depuis son dossier de données\u00a0: importez-le sur la page Artifacts pour continuer à l’utiliser.',
+        'Jusqu’à cette version, FXServer tournait depuis un dossier à vous. Observer lance désormais les builds depuis son dossier de données\u00a0: importez-le sur la page Builds FXServer pour continuer à l’utiliser.',
     onesync: 'OneSync',
     onesyncModes: { off: 'Désactivé', on: 'Activé', legacy: 'Legacy' },
     editions: {

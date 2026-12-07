@@ -474,7 +474,7 @@ export const clothingBase = piece<Clothing>()({
             garments: 'Vêtements',
             findings: 'Constats',
             duplicates: 'Doublons',
-            changes: 'Changements',
+            changes: 'Fichiers modifiés',
             history: 'Historique',
             formats: 'Formats de sortie',
             settings: 'Réglages',

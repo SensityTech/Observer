@@ -38,7 +38,7 @@ export const clothingEditor = piece<Clothing>()({
         tools: 'Outils',
         import: 'Ajouter',
         findings: 'Constats',
-        changes: 'Changements',
+        changes: 'Fichiers modifiés',
         formats: 'Formats',
         keys: 'Aide',
         pages: 'Pages',

@@ -61,9 +61,11 @@ pub struct InstallRequest {
     pub branch: Option<Branch>,
     pub platform: Platform,
     pub url: Url,
-    /// The SHA-256, in hexadecimal, of the archive the first time this build was installed.
-    /// Cfx.re publishes no checksum, so a later download that differs is refused rather than
-    /// trusted.
+    /// The SHA-256 Cfx.re publishes for the archive, in lower-case hexadecimal: the versions
+    /// document gives cfx-server's. A download that differs is refused.
+    pub sha256: Option<String>,
+    /// The SHA-256, in hexadecimal, of the archive the first time this build was installed. A
+    /// later download that differs is refused rather than trusted.
     pub fingerprint: Option<String>,
     /// The user the manifest names; none for the command line.
     pub installed_by: Option<String>,
@@ -322,6 +324,15 @@ pub(crate) async fn finish(
 
 fn check_fingerprint(request: &InstallRequest, downloaded: &Downloaded) -> Result<(), Error> {
     let now = hex(&downloaded.sha256);
+    if let Some(published) = &request.sha256
+        && *published != now
+    {
+        return Err(Error::PublishedChecksum {
+            build: request.build,
+            published: published.clone(),
+            now,
+        });
+    }
     match &request.fingerprint {
         Some(first) if *first != now => Err(Error::ArchiveChanged {
             build: request.build,
@@ -570,6 +581,7 @@ pub(crate) mod tests {
                 branch: Some(Branch::master()),
                 platform: Platform::host(),
                 url: self.server.url(path),
+                sha256: None,
                 fingerprint: None,
                 installed_by: Some("ada".to_owned()),
             }
@@ -801,6 +813,46 @@ pub(crate) mod tests {
             ),
             "{error}"
         );
+    }
+
+    #[tokio::test]
+    async fn an_archive_that_is_not_the_one_cfx_re_publishes_is_refused() {
+        let lab = Lab::new(vec![host_build()]).await;
+        let mut published = hex(&Sha256::digest(host_build()));
+        published.replace_range(..1, if published.starts_with('0') { "1" } else { "0" });
+        let request = InstallRequest {
+            sha256: Some(published),
+            ..lab.request("/archive")
+        };
+
+        let error = lab.install(&request).await.unwrap_err();
+
+        assert!(
+            matches!(error, Error::PublishedChecksum { build: 37872, .. }),
+            "{error}"
+        );
+        assert!(!lab.installer.root().join("37872").exists());
+        assert!(lab.staging_is_empty());
+    }
+
+    #[tokio::test]
+    async fn an_archive_that_matches_the_published_checksum_goes_on_to_extraction() {
+        let lab = Lab::new(vec![host_build()]).await;
+        let request = InstallRequest {
+            sha256: Some(hex(&Sha256::digest(host_build()))),
+            ..lab.request("/archive")
+        };
+        let mut seen = Vec::new();
+
+        // On Windows the sample's FXServer.exe then fails its signature check.
+        let _ = lab
+            .installer
+            .install(&request, &CancellationToken::new(), |progress| {
+                seen.push(progress);
+            })
+            .await;
+
+        assert!(steps(&seen).contains(&"extracting"), "{:?}", steps(&seen));
     }
 
     #[tokio::test]

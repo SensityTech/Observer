@@ -62,11 +62,11 @@ export const settings = section('settings', {
         },
         restarts: {
             name: 'Redémarrages',
-            about: 'Quand FXServer redémarre de lui-même, et combien de temps avant vos ressources en sont prévenues. Sauter ou décaler un redémarrage se fait sur la page Planning.',
+            about: 'Quand FXServer redémarre de lui-même, et combien de temps avant vos ressources en sont prévenues. Sauter ou décaler un redémarrage se fait sur la page Redémarrages.',
         },
         builds: {
             name: 'Builds FXServer',
-            about: 'Quels builds Observer liste, garde et utilise en repli. Installer et choisir un build se fait sur la page Artifacts.',
+            about: 'Quels builds Observer liste, garde et utilise en repli. Installer et choisir un build se fait sur la page Builds FXServer.',
         },
         backups: {
             name: 'Sauvegardes',
@@ -116,7 +116,7 @@ export const settings = section('settings', {
         },
         build: {
             label: 'Build FXServer',
-            about: 'Le build de FXServer qui démarre. Il s’installe, se choisit et se restaure sur la page Artifacts.',
+            about: 'Le build de FXServer qui démarre. Il s’installe, se choisit et se restaure sur la page Builds FXServer.',
         },
         edition: {
             label: 'Édition',
@@ -188,7 +188,7 @@ export const settings = section('settings', {
         },
         keepBuilds: {
             label: 'Builds à garder',
-            about: 'Utilisé seulement quand vous appuyez sur Faire le ménage sur la page Artifacts\u00a0: il supprime les builds les plus anciens au-delà de ce nombre, en plus de ceux utilisés. Observer ne supprime jamais un build de lui-même.',
+            about: 'Utilisé seulement quand vous appuyez sur Faire le ménage sur la page Builds FXServer\u00a0: il supprime les builds les plus anciens au-delà de ce nombre, en plus de ceux utilisés. Observer ne supprime jamais un build de lui-même.',
         },
         autoRollback: {
             label: 'Revenir au dernier build sain',
@@ -196,7 +196,7 @@ export const settings = section('settings', {
         },
         branches: {
             label: 'Branches de test',
-            about: 'Les builds de ces branches de runtime.fivem.net sont listés à côté de ceux de master sur la page Artifacts, pour en essayer un avant sa sortie. 10 au plus.',
+            about: 'Les builds de ces branches de runtime.fivem.net sont listés à côté de ceux de master sur la page Builds FXServer, pour en essayer un avant sa sortie. 10 au plus.',
         },
         backupsBeforeRestarts: {
             label: 'Avant les redémarrages',
@@ -590,7 +590,7 @@ export const settings = section('settings', {
     },
     launch: {
         runSetup: 'Lancer la configuration',
-        openArtifacts: 'Ouvrir la page Artifacts',
+        openArtifacts: 'Ouvrir la page Builds FXServer',
         groups: { files: 'Fichiers', game: 'Jeu', hang: 'Détection de blocage', stop: 'Arrêt' },
         stopHoldRange: 'Un nombre entier de secondes, de 5 à 600.',
         heldBy: (resources) =>
@@ -659,14 +659,14 @@ export const settings = section('settings', {
         },
     },
     restarts: {
-        openSchedule: 'Ouvrir la page Planning',
+        openSchedule: 'Ouvrir la page Redémarrages',
         groups: { when: 'Quand', around: 'Autour de chaque redémarrage' },
         memoryGigabytes: 'Limite en Go',
         memoryNeedsStatistics:
             'Les statistiques sont désactivées\u00a0: Observer ne lit pas la mémoire de FXServer et cette limite ne fait rien.',
     },
     builds: {
-        openArtifacts: 'Ouvrir la page Artifacts',
+        openArtifacts: 'Ouvrir la page Builds FXServer',
     },
     map: {
         openMap: 'Ouvrir la carte en direct',

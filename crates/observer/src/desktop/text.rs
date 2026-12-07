@@ -196,8 +196,8 @@ impl Words {
     }
     pub const fn no_build(self) -> &'static str {
         self.pick(
-            "No build is selected: install or import one on the Artifacts page.",
-            "Aucun build n’est sélectionné\u{a0}: installez-en ou importez-en un sur la page Artifacts.",
+            "No build is selected: install or import one on the FXServer builds page.",
+            "Aucun build n’est sélectionné\u{a0}: installez-en ou importez-en un sur la page Builds FXServer.",
         )
     }
     pub const fn running(self) -> &'static str {
@@ -227,8 +227,8 @@ impl Words {
     }
     pub const fn no_build_selected(self) -> &'static str {
         self.pick(
-            "No build is selected yet. Install or import one on the Artifacts page.",
-            "Aucun build n’est encore sélectionné. Installez-en ou importez-en un sur la page Artifacts.",
+            "No build is selected yet. Install or import one on the FXServer builds page.",
+            "Aucun build n’est encore sélectionné. Installez-en ou importez-en un sur la page Builds FXServer.",
         )
     }
     pub const fn stopping_refusal(self) -> &'static str {
@@ -646,7 +646,7 @@ mod tests {
             ),
             (
                 ErrorCode::NoBuildSelected,
-                "No build is selected yet. Install or import one on the Artifacts page.",
+                "No build is selected yet. Install or import one on the FXServer builds page.",
             ),
             (ErrorCode::ServerRunning, "FXServer is already running."),
             (ErrorCode::ServerNotRunning, "FXServer is not running."),
@@ -689,7 +689,7 @@ mod tests {
         );
         assert_eq!(
             EN.unavailable(EN.start(), EN.no_build()),
-            "Start is not available. No build is selected: install or import one on the Artifacts page."
+            "Start is not available. No build is selected: install or import one on the FXServer builds page."
         );
         assert_eq!(
             EN.unavailable(EN.quit(), EN.observer_stopping()),

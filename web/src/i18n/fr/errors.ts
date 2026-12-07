@@ -252,8 +252,8 @@ export const permissionAreas = section('permissionAreas', {
     dashboard: 'Tableau de bord',
     console: 'Console',
     server: 'Serveur',
-    schedule: 'Planning',
-    artifacts: 'Builds',
+    schedule: 'Redémarrages',
+    artifacts: 'Builds FXServer',
     users: 'Utilisateurs',
     audit: 'Journal d’audit',
     settings: 'Paramètres',
@@ -262,7 +262,7 @@ export const permissionAreas = section('permissionAreas', {
     files: 'Fichiers',
     players: 'Joueurs',
     drops: 'Déconnexions',
-    changes: 'Changements',
+    changes: 'Fichiers modifiés',
     backups: 'Sauvegardes',
     entities: 'Entités',
     clothing: 'Vêtements',
@@ -443,7 +443,7 @@ export const errors = section('errors', {
     invalid_import_folder:
         'Ce dossier ne peut pas contenir un build que FXServer fait tourner\u00a0: le champ dit pourquoi.',
     no_build_selected:
-        'Aucun build n’est encore sélectionné. Installez-en ou importez-en un sur la page Artifacts.',
+        'Aucun build n’est encore sélectionné. Installez-en ou importez-en un sur la page Builds FXServer.',
     crash_not_found: 'Ce crash n’est plus enregistré.',
     crash_file_not_found: 'Ce fichier n’est plus sur l’hôte.',
     crash_file_too_large: (params) =>
