@@ -179,7 +179,12 @@ async fn a_feature_turned_off_refuses_its_routes_to_whoever_may_use_them_and_not
         )
         .await;
     let statistics = server
-        .call(Method::GET, "/api/metrics/growth", Some(&owner), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/metrics/growth",
+            Some(&owner),
+            None,
+        )
         .await;
 
     assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);

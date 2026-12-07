@@ -10,15 +10,18 @@ import {
 import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { LogAlerts } from '../api/generated/LogAlerts';
 import type { LogBatch } from '../api/generated/LogBatch';
 import type { LogChannels } from '../api/generated/LogChannels';
 import type { LogLine } from '../api/generated/LogLine';
+import type { LogSearches } from '../api/generated/LogSearches';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
+import { LogAlertsProvider } from '../logs/alerts';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { parseLogsSearch } from '../logs/search';
 import { LogsPage } from './LogsPage';
@@ -46,7 +49,9 @@ const line = (id: number, changes: Partial<LogLine> = {}): LogLine => ({
     event: null,
     text: `Line ${String(id)}`,
     fields: [],
+    level: 'info',
     player: null,
+    target: null,
     actor: null,
     resource: 'sensity',
     private: false,
@@ -56,13 +61,13 @@ const line = (id: number, changes: Partial<LogLine> = {}): LogLine => ({
 const DEPOSIT = line(3, {
     text: 'Deposit',
     fields: [{ key: 'Amount', value: '$500' }],
-    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41 },
+    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: null },
 });
 const JOINED = line(2, {
     channel: 'observer.connections',
     event: { kind: 'joined' },
     text: '',
-    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41 },
+    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: null },
     resource: null,
 });
 const BANNED = line(1, {
@@ -70,7 +75,7 @@ const BANNED = line(1, {
     event: { kind: 'audit', action: 'player_banned', outcome: 'success' },
     text: '',
     fields: [{ key: 'reason', value: 'Money exploit' }],
-    player: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null },
+    player: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null, label: null },
     actor: 'ada',
     resource: null,
 });
@@ -86,11 +91,20 @@ const CHANNELS: LogChannels = {
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
-const api = (lines: LogLine[] = [DEPOSIT, JOINED, BANNED]) =>
-    vi.fn(async (input: string) => {
+const api = (lines: LogLine[] = [DEPOSIT, JOINED, BANNED], searches: LogSearches = { searches: [] }) =>
+    vi.fn(async (input: string, init?: RequestInit) => {
         const url = new URL(String(input), 'http://localhost');
         if (url.pathname === `${PATH}/channels`) {
             return json(CHANNELS);
+        }
+        if (url.pathname === `${PATH}/searches`) {
+            if (init?.method === 'POST') {
+                return json(
+                    { ...JSON.parse(String(init.body)), id: 9, by: 'grace', mine: true, createdAt: at(0) },
+                    201,
+                );
+            }
+            return json(searches);
         }
         if (url.pathname === PATH) {
             return json({ lines, next: null });
@@ -113,7 +127,13 @@ const open = async (who: Me, fetch = api(), address = '/logs') => {
         },
         refetch: () => {},
     });
-    const root = createRootRoute({ component: Outlet });
+    const root = createRootRoute({
+        component: () => (
+            <LogAlertsProvider>
+                <Outlet />
+            </LogAlertsProvider>
+        ),
+    });
     const router = createRouter({
         routeTree: root.addChildren([
             createRoute({
@@ -143,8 +163,10 @@ const open = async (who: Me, fetch = api(), address = '/logs') => {
     await settle();
     act(() => socket?.message(JSON.stringify({ type: 'hello', connectionId: 1, contract: 1 })));
     await settle();
-    const say = (topic: 'server.logs' | 'server.logs.private', data: LogBatch) =>
-        act(() => socket?.message(JSON.stringify({ type: 'event', topic, data })));
+    const say = (
+        topic: 'server.logs' | 'server.logs.private' | 'server.logs.alerts',
+        data: LogBatch | LogAlerts,
+    ) => act(() => socket?.message(JSON.stringify({ type: 'event', topic, data })));
     return { fetch, router, say, sent };
 };
 
@@ -159,6 +181,12 @@ describe('LogsPage', () => {
     beforeEach(() => {
         vi.stubGlobal('scrollTo', () => {});
         HTMLElement.prototype.hidePopover ??= () => {};
+        HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+            this.open = true;
+        };
+        HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+            this.open = false;
+        };
     });
 
     afterEach(() => {
@@ -180,6 +208,111 @@ describe('LogsPage', () => {
         expect(banned?.textContent).toContain(`ada${words.verbs.player_banned ?? ''}`);
         expect(banned?.textContent).toContain(`${words.fieldNames.reason ?? ''}Money exploit`);
         expect(screen.getByText(words.live)).toBeTruthy();
+    });
+
+    it('should say a level in a word, and name the target with what each player is to the line', async () => {
+        const kill = line(4, {
+            channel: 'deaths',
+            text: 'Killed',
+            level: 'warning',
+            player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: 'Killer' },
+            target: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null, label: null },
+        });
+        await open(READER, api([kill]));
+
+        const row = screen.getByText('Killed').closest('li');
+        expect(row).not.toBeNull();
+        const shown = within(row as HTMLElement);
+        expect(shown.getByText(words.levels.warning)).toBeTruthy();
+        expect(shown.getByText('Killer')).toBeTruthy();
+        expect(shown.getByText(words.target)).toBeTruthy();
+        expect(shown.getByText('Rex Halden')).toBeTruthy();
+    });
+
+    it('should list the alerts that came, and open the lines a rule matched', async () => {
+        const { router, say, sent } = await open(READER);
+        expect(sent.some((text) => text.includes('server.logs.alerts'))).toBe(true);
+
+        say('server.logs.alerts', {
+            alerts: [
+                {
+                    rule: 2,
+                    name: 'Aimbot',
+                    search: 'aimbot',
+                    level: 'warning',
+                    count: 3,
+                    line: line(8, { channel: 'anticheat', text: 'Aimbot suspected', level: 'warning' }),
+                },
+            ],
+        });
+        await settle();
+
+        const alerts = within(screen.getByRole('region', { name: words.alerts.title }));
+        expect(alerts.getByText('Aimbot')).toBeTruthy();
+        expect(alerts.getByText(/3 lines/)).toBeTruthy();
+        fireEvent.click(alerts.getByRole('button', { name: words.alerts.show('Aimbot') }));
+        await settle();
+
+        expect(router.state.location.search).toEqual({
+            channel: 'anticheat',
+            search: 'aimbot',
+            level: 'warning',
+        });
+    });
+
+    it('should offer the export only to an account that may export', async () => {
+        await open(READER);
+        expect(screen.queryByRole('button', { name: words.export.label })).toBeNull();
+        cleanup();
+
+        await open(me(Permission.LogsExport | Permission.LogsView));
+        expect(screen.getByRole('button', { name: words.export.label })).toBeTruthy();
+    });
+
+    it('should open a saved search, and save the one shown', async () => {
+        const fetch = api(undefined, {
+            searches: [
+                {
+                    id: 4,
+                    name: 'Team view',
+                    view: { channel: 'bank', level: 'error' },
+                    shared: true,
+                    by: 'ada',
+                    mine: false,
+                    createdAt: at(100),
+                },
+            ],
+        });
+        const { router } = await open(READER, fetch);
+
+        fireEvent.click(screen.getByRole('button', { name: /Team view/ }));
+        await settle();
+        expect(router.state.location.search).toEqual({ channel: 'bank', level: 'error' });
+        expect(screen.queryByRole('button', { name: words.saved.remove('Team view') })).toBeNull();
+
+        fireEvent.change(screen.getByLabelText(words.level), { target: { value: 'warning' } });
+        await settle();
+        fireEvent.click(screen.getByRole('button', { name: words.saved.save }));
+        fireEvent.change(screen.getByLabelText(words.saved.name), { target: { value: 'Bank warnings' } });
+        fireEvent.click(screen.getByRole('button', { name: words.saved.saveSubmit }));
+        await settle();
+
+        const posted = fetch.mock.calls.find(([, init]) => init?.method === 'POST');
+        expect(JSON.parse(String(posted?.[1]?.body))).toEqual({
+            name: 'Bank warnings',
+            view: { channel: 'bank', level: 'warning' },
+            shared: false,
+        });
+    });
+
+    it('should narrow the lines to a level and keep it in the address', async () => {
+        const { fetch, router } = await open(READER);
+
+        fireEvent.change(screen.getByLabelText(words.level), { target: { value: 'error' } });
+        await settle();
+
+        expect(router.state.location.search).toEqual({ level: 'error' });
+        expect(asked(fetch).at(-1)?.get('level')).toBe('error');
     });
 
     it("should word a staff action's details as the audit log does, never as the JSON they are kept in", async () => {

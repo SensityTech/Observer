@@ -3,6 +3,7 @@ import type { Topic } from '../api/generated/Topic';
 import type { TopicEvent } from '../api/generated/TopicEvent';
 import type { TopicSnapshot } from '../api/generated/TopicSnapshot';
 import { parseServerMessage } from './messages';
+import { currentServer, onServerChange } from '../servers/current';
 
 /** The subprotocol and contract this panel speaks; Observer's `hello` says which it speaks. */
 export const PROTOCOL = 'observer.v1';
@@ -65,6 +66,9 @@ export type RealtimeOptions = {
 
 type Timer = ReturnType<typeof setTimeout>;
 
+/** The topics of Observer itself; every other one follows one server. */
+const OBSERVER_TOPICS = new Set<Topic>(['status', 'audit']);
+
 /**
  * The panel's websocket, and the topics followed on it. It lives outside React: components read its
  * state with `useSyncExternalStore` and follow topics with `useTopic`, so no render ever opens a
@@ -98,6 +102,7 @@ export class Realtime {
 
     constructor(options: RealtimeOptions) {
         this.#options = options;
+        onServerChange(this.#serverChanged);
     }
 
     getState = (): LinkState => this.#state;
@@ -339,14 +344,30 @@ export class Realtime {
         }
     };
 
-    /** Subscribes to a topic, from where its watchers stand when its events are numbered. */
+    /** Subscribes to a topic, from where its watchers stand when its events are numbered, of the server shown when it is one server's. */
     #follow(topic: Topic) {
         let since: number | null = null;
         for (const watcher of this.#watchers.get(topic) ?? []) {
             since ??= watcher.since?.() ?? null;
         }
-        this.#send(since === null ? { type: 'sub', topic } : { type: 'sub', topic, since });
+        const server = OBSERVER_TOPICS.has(topic) ? {} : { server: currentServer() };
+        this.#send(
+            since === null ? { type: 'sub', topic, ...server } : { type: 'sub', topic, since, ...server },
+        );
     }
+
+    /** Follows the topics of one server from the server now shown: their snapshots start over. */
+    readonly #serverChanged = () => {
+        for (const topic of this.#watchers.keys()) {
+            if (OBSERVER_TOPICS.has(topic)) {
+                continue;
+            }
+            this.#snapshots.delete(topic);
+            if (this.#live) {
+                this.#follow(topic);
+            }
+        }
+    };
 
     #send(message: ClientMessage) {
         this.#socket?.send(JSON.stringify(message));

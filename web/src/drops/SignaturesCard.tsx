@@ -12,6 +12,7 @@ import { Chip } from '../components/Chip';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
+import { ExplainCrash, Explained, useKnowledge } from '../crashKnowledge/KnowledgeProvider';
 import { zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -60,6 +61,8 @@ export function SignaturesCard({
 }) {
     const { t, locale } = useI18n();
     const words = t.drops.signatures;
+    const knowledge = useKnowledge();
+    const explained = knowledge?.explanations;
     const [tab, setTab] = useState<Tab>('signatures');
     const since = signatures === undefined ? null : keptSince(locale, signatures.keptFrom, rangeFrom, zone);
     let body: ReactNode;
@@ -100,7 +103,15 @@ export function SignaturesCard({
             meta={
                 signatures === undefined
                     ? undefined
-                    : [words.meta(signatures.crashes), since === null ? null : t.drops.playersSince(since)]
+                    : [
+                          words.meta(signatures.crashes),
+                          explained === undefined || explained.crashes === 0
+                              ? null
+                              : t.crashKnowledge.explainedMeta(
+                                    formatShare(locale, explained.explained / explained.crashes),
+                                ),
+                          since === null ? null : t.drops.playersSince(since),
+                      ]
                           .filter((part) => part !== null)
                           .join(' · ')
             }
@@ -164,6 +175,7 @@ function SignatureCell({
             </span>
             {entry.label !== null && <span className="font-mono text-meta text-ink-2">{entry.label}</span>}
             <div className={table.sub}>{facts.join(' · ')}</div>
+            <Explained signature={entry.id} player={null} />
             {entry.examples.length === 0 && (
                 <div className={table.sub}>{seesPlayers ? words.noExamples : words.noSharedExample}</div>
             )}
@@ -199,11 +211,19 @@ function SignatureList({
 }) {
     const { t, locale, format } = useI18n();
     const words = t.drops.signatures;
+    const knowledge = useKnowledge();
     const [open, setOpen] = useState<number | null>(null);
     const ranked = entries.toSorted((a, b) => b.drops - a.drops);
     const actions = (entry: SignatureEntry) => {
         const examples = entry.signature !== null && entry.examples.length > 0;
-        if (!examples && onShowInLog === undefined) {
+        const explain =
+            entry.signature !== null && knowledge?.canWrite === true ? (
+                <ExplainCrash
+                    signature={entry.signature}
+                    explained={knowledge.notesFor(entry.id).length > 0}
+                />
+            ) : null;
+        if (!examples && onShowInLog === undefined && explain === null) {
             return null;
         }
         return (
@@ -230,6 +250,7 @@ function SignatureList({
                         {words.showInLog}
                     </Button>
                 )}
+                {explain}
             </div>
         );
     };

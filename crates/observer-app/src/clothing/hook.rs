@@ -84,6 +84,54 @@ impl ClothingHook {
 /// What a deployment did for one project: the console's line, and the audit entry.
 type Done = (String, Option<(AuditAction, String, serde_json::Value)>);
 
+/// Whether the server's resource holds every file of `manifest` at its size, as a swap leaves it.
+fn landed(places: &deploy::Places, manifest: &Manifest) -> bool {
+    places.resource.is_dir()
+        && manifest.files.iter().all(|(relative, (_, size))| {
+            std::fs::metadata(places.resource.join(relative))
+                .is_ok_and(|found| found.is_file() && found.len() == *size)
+        })
+}
+
+/// Puts the previous resource back where FXServer did not start the latest one, or was asked to
+/// go back.
+fn roll_back_project(
+    store: &observer_clothing::store::Store,
+    id: &str,
+    places: &deploy::Places,
+    mut record: observer_clothing::store::Record,
+    resource: &str,
+    mut history: Vec<Deployment>,
+) -> Result<Option<Done>, Error> {
+    if let Err(error) = deploy::roll_back(places) {
+        warn!(%error, project = %id, "a clothing resource could not go back");
+        return Ok(Some((
+            format!("clothing: {resource} could not go back to the resource before: {error}"),
+            None,
+        )));
+    }
+    let back = history
+        .iter()
+        .skip(1)
+        .find(|old| old.outcome == DeployOutcome::Started)
+        .map(|old| old.version);
+    if let Some(latest) = history.first_mut() {
+        latest.outcome = DeployOutcome::RolledBack;
+    }
+    record.deployed = back;
+    store.save_record(&record).map_err(store_error)?;
+    files::save_deployments(store, id, &history)?;
+    let line = format!("clothing: {resource} went back to the resource before, which FXServer started");
+    Ok(Some((
+        line,
+        Some((
+            AuditAction::ClothingRolledBack,
+            resource.to_owned(),
+            json!({ "project": id }),
+        )),
+    )))
+}
+
 /// A deployment still waiting to be judged, its start having ended before FXServer listed its
 /// resources, is judged by this start, which runs the same files.
 fn take_unjudged(
@@ -137,39 +185,7 @@ fn deploy_project(
             DeployOutcome::Failed | DeployOutcome::RollBackAsked
         )
     }) {
-        if let Err(error) = deploy::roll_back(places) {
-            warn!(%error, project = %id, "a clothing resource could not go back");
-            return Ok(Some((
-                format!(
-                    "clothing: {} could not go back to the resource before: {error}",
-                    project.resource
-                ),
-                None,
-            )));
-        }
-        let back = history
-            .iter()
-            .skip(1)
-            .find(|old| old.outcome == DeployOutcome::Started)
-            .map(|old| old.version);
-        if let Some(latest) = history.first_mut() {
-            latest.outcome = DeployOutcome::RolledBack;
-        }
-        record.deployed = back;
-        store.save_record(&record).map_err(store_error)?;
-        files::save_deployments(store, id, &history)?;
-        let line = format!(
-            "clothing: {} went back to the resource before, which FXServer started",
-            project.resource
-        );
-        return Ok(Some((
-            line,
-            Some((
-                AuditAction::ClothingRolledBack,
-                project.resource,
-                json!({ "project": id }),
-            )),
-        )));
+        return roll_back_project(store, id, places, record, &project.resource, history);
     }
     take_unjudged(store, id, &record, &mut history, generation)?;
     let Some(prepared) = std::fs::read(prepared_path(places))
@@ -178,10 +194,24 @@ fn deploy_project(
     else {
         return Ok(None);
     };
-    if record.deployed == Some(prepared.version) || !places.prepared.is_dir() {
+    if record.deployed == Some(prepared.version) {
+        let _ = std::fs::remove_file(prepared_path(places));
         return Ok(None);
     }
-    if !files::may_replace(store, &record, &project, places) {
+    if !places.prepared.is_dir() {
+        // The prepared folder went with its record left: a swap Observer stopped after, before
+        // writing it down, or a folder taken away by hand.
+        if !landed(places, &prepared.manifest) {
+            let _ = std::fs::remove_file(prepared_path(places));
+            return Ok(Some((
+                format!(
+                    "clothing: {} is not put in place: its prepared folder is gone",
+                    project.resource
+                ),
+                None,
+            )));
+        }
+    } else if !files::may_replace(store, &record, &project, places) {
         return Ok(Some((
             format!(
                 "clothing: {} is not put in place: resources/{} holds a resource this project did not put there",
@@ -190,8 +220,7 @@ fn deploy_project(
             ),
             None,
         )));
-    }
-    if let Err(error) = deploy::swap(places) {
+    } else if let Err(error) = deploy::swap(places) {
         return Ok(Some((
             format!(
                 "clothing: {} could not be put in place: {error}",
@@ -200,11 +229,8 @@ fn deploy_project(
             None,
         )));
     }
-    let _ = std::fs::remove_file(prepared_path(places));
+    // The prepared record goes last: a stop before then is written down at the next start.
     files::save_deployed_manifest(store, id, &prepared.manifest)?;
-    record.deployed = Some(prepared.version);
-    record.placed = Some(files::joined(&project.category, &project.resource));
-    store.save_record(&record).map_err(store_error)?;
     let deployment = Deployment {
         version: prepared.version,
         at: now,
@@ -213,6 +239,10 @@ fn deploy_project(
     };
     history.insert(0, deployment);
     files::save_deployments(store, id, &history)?;
+    record.deployed = Some(prepared.version);
+    record.placed = Some(files::joined(&project.category, &project.resource));
+    store.save_record(&record).map_err(store_error)?;
+    let _ = std::fs::remove_file(prepared_path(places));
     let line = placed_line(&project.resource, prepared.version, places, &prepared.manifest);
     let details = json!({ "project": id, "version": prepared.version, "generation": generation });
     Ok(Some((
@@ -224,6 +254,18 @@ fn deploy_project(
 impl Clothing {
     async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
         let _writer = self.inner.writer.lock().await;
+        if self.inner.fxserver_apart {
+            let any = self
+                .blocking(|store| store.project_ids().map_err(store_error))
+                .await?;
+            return Ok(if any.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    "clothing: nothing is put in place while FXServer runs as an account of its own, which can change the server folder".to_owned(),
+                ]
+            });
+        }
         let server = server.to_path_buf();
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();

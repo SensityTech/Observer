@@ -6,19 +6,21 @@ use std::sync::Arc;
 
 use futures_util::Stream;
 use futures_util::stream;
-use observer_app::{ConsoleLines, Error, Features, Watching};
+use observer_app::{Caller, ConsoleLines, Error, Features, Followed, LogFollower, Watching};
 use observer_domain::audit::AuditEntry;
 use observer_domain::diagnostics::DiagnosticsEvent;
 use observer_domain::features::Feature;
 use observer_domain::live::{AuditSnapshot, ObserverStatus, Topic, TopicEvent, TopicSnapshot};
-use observer_domain::logs::LogBatch;
+use observer_domain::logs::LogAlerts;
 use observer_domain::metrics::{LiveSample, MetricsSnapshot};
 use observer_domain::permissions::Permissions;
 use observer_domain::server::ConsoleBatch;
 use tokio::sync::broadcast::{self, error::RecvError};
 use tokio::sync::watch;
 
-use crate::AppState;
+use observer_domain::error::ErrorCode;
+
+use crate::{AppState, Scope};
 
 pub(super) type Events = Pin<Box<dyn Stream<Item = Delivery> + Send>>;
 
@@ -62,7 +64,8 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
         // Names, versions and states: what the dashboard's start already shows one by one.
         Topic::ServerResources => any(&[Permissions::DASHBOARD_VIEW, Permissions::RESOURCES_CONTROL]),
         Topic::ServerEntities => any(&[Permissions::ENTITIES_VIEW]),
-        Topic::ServerLogs => any(&[Permissions::LOGS_VIEW]),
+        // An alert carries a line the account reads, as the lines' own topic would.
+        Topic::ServerLogs | Topic::ServerLogAlerts => any(&[Permissions::LOGS_VIEW]),
         Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
         Topic::ServerClothing => any(&[Permissions::CLOTHING_VIEW]),
         // Counts and a switch, no player: the rail and the status card show them everywhere.
@@ -74,6 +77,11 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
     }
 }
 
+/// Whether `topic` follows one server rather than Observer itself.
+pub(super) fn of_server(topic: Topic) -> bool {
+    !matches!(topic, Topic::Status | Topic::Audit)
+}
+
 /// Whether the feature `topic` belongs to runs; the topics of no feature always do.
 pub(super) fn runs(topic: Topic, features: &Features) -> bool {
     Feature::of_topic(topic).is_none_or(|feature| features.runs(feature))
@@ -81,7 +89,14 @@ pub(super) fn runs(topic: Topic, features: &Features) -> bool {
 
 /// Opens a topic for one socket. Its events are subscribed to before its snapshot is taken, so
 /// that nothing falls between the two. `since` resumes the console after the line of that number.
-pub(super) async fn open(topic: Topic, since: Option<u64>, state: &AppState) -> Result<Feed, Error> {
+pub(super) async fn open(
+    topic: Topic,
+    since: Option<u64>,
+    state: &AppState,
+    server: Option<&Scope>,
+    caller: &Caller,
+) -> Result<Feed, Error> {
+    let scope = || server.ok_or_else(|| Error::from(ErrorCode::ServerNotFound));
     match topic {
         Topic::Status => Ok(Feed {
             snapshot: TopicSnapshot::Status(ObserverStatus {
@@ -99,79 +114,80 @@ pub(super) async fn open(topic: Topic, since: Option<u64>, state: &AppState) -> 
             })
         }
         Topic::ServerStatus => Ok(followed(
-            state.supervision.status(),
+            scope()?.supervision.status(),
             TopicSnapshot::ServerStatus,
             TopicEvent::ServerStatus,
         )),
         Topic::ServerSchedule => Ok(followed(
-            state.schedule.status(),
+            scope()?.schedule.status(),
             TopicSnapshot::ServerSchedule,
             TopicEvent::ServerSchedule,
         )),
         Topic::ServerArtifacts => Ok(followed(
-            state.artifacts.status(),
+            scope()?.artifacts.status(),
             |status| TopicSnapshot::ServerArtifacts(Box::new(status)),
             |status| TopicEvent::ServerArtifacts(Box::new(status)),
         )),
         Topic::Console => {
-            let (snapshot, lines) = state.supervision.console(since);
+            let (snapshot, lines) = scope()?.supervision.console(since);
             Ok(Feed {
                 snapshot: TopicSnapshot::Console(snapshot),
                 events: Some(console_events(lines)),
             })
         }
         Topic::MetricsLive => {
-            let (latest, samples) = state.metrics()?.live();
+            let (latest, samples) = scope()?.metrics()?.live();
             Ok(Feed {
                 snapshot: TopicSnapshot::MetricsLive(MetricsSnapshot { latest }),
                 events: Some(metrics_events(samples)),
             })
         }
         Topic::ServerAlerts => Ok(followed(
-            state.diagnostics()?.alerts(),
+            scope()?.diagnostics()?.alerts(),
             TopicSnapshot::ServerAlerts,
             TopicEvent::ServerAlerts,
         )),
         Topic::ServerDiagnostics => {
-            let (snapshot, events) = state.diagnostics()?.follow().await?;
+            let (snapshot, events) = scope()?.diagnostics()?.follow().await?;
             Ok(Feed {
                 snapshot: TopicSnapshot::ServerDiagnostics(snapshot),
                 events: Some(diagnostics_events(events)),
             })
         }
         Topic::ServerMap => {
-            let (snapshot, live, watching) = state.map()?.watch();
+            let (snapshot, live, watching) = scope()?.map()?.watch();
             Ok(Feed {
                 snapshot: TopicSnapshot::ServerMap(snapshot),
                 events: Some(watched_events(live, watching, TopicEvent::ServerMap)),
             })
         }
         Topic::ServerAdmission => Ok(followed(
-            state.admission.status(),
+            scope()?.admission.status(),
             TopicSnapshot::ServerAdmission,
             TopicEvent::ServerAdmission,
         )),
-        Topic::ServerLogs => log_feed(state, false).await,
-        Topic::ServerLogsPrivate => log_feed(state, true).await,
+        Topic::ServerLogs => log_feed(scope()?, false, caller).await,
+        Topic::ServerLogsPrivate => log_feed(scope()?, true, caller).await,
+        Topic::ServerLogAlerts => log_alerts(scope()?, caller).await,
         Topic::ServerEntities => {
-            let (snapshot, live, watching) = state.entities()?.watch();
+            let (snapshot, live, watching) = scope()?.entities()?.watch();
             Ok(Feed {
                 snapshot: TopicSnapshot::ServerEntities(snapshot),
                 events: Some(watched_events(live, watching, TopicEvent::ServerEntities)),
             })
         }
         Topic::ServerChanges => Ok(followed(
-            state.changes()?.live(),
+            scope()?.changes()?.live(),
             TopicSnapshot::ServerChanges,
             TopicEvent::ServerChanges,
         )),
         Topic::ServerResources => Ok(followed(
-            state.supervision.resources(),
+            scope()?.supervision.resources(),
             TopicSnapshot::ServerResources,
             TopicEvent::ServerResources,
         )),
         Topic::ServerClothing => Ok(followed(
-            state.clothing()?.live(),
+            scope()?.clothing()?.live(),
             TopicSnapshot::ServerClothing,
             TopicEvent::ServerClothing,
         )),
@@ -191,10 +207,18 @@ fn diagnostics_events(events: broadcast::Receiver<DiagnosticsEvent>) -> Events {
     }))
 }
 
+/// The alerts of the channels `caller` reads, from now on.
+async fn log_alerts(server: &Scope, caller: &Caller) -> Result<Feed, Error> {
+    Ok(Feed {
+        snapshot: TopicSnapshot::ServerLogAlerts(LogAlerts::default()),
+        events: Some(log_events(server.logs()?.follow_alerts(caller).await?, false)),
+    })
+}
+
 /// The newest line, then the lines of the private channels when `private`, of the others
-/// otherwise.
-async fn log_feed(state: &AppState, private: bool) -> Result<Feed, Error> {
-    let (snapshot, batches) = state.logs()?.follow(private).await?;
+/// otherwise, as far as `caller` reads them.
+async fn log_feed(server: &Scope, private: bool, caller: &Caller) -> Result<Feed, Error> {
+    let (snapshot, batches) = server.logs()?.follow(private, caller).await?;
     Ok(Feed {
         snapshot: if private {
             TopicSnapshot::ServerLogsPrivate(snapshot)
@@ -206,21 +230,18 @@ async fn log_feed(state: &AppState, private: bool) -> Result<Feed, Error> {
 }
 
 /// Each batch of lines as it is written. A socket that falls behind starts over from a page.
-fn log_events(batches: broadcast::Receiver<Arc<LogBatch>>, private: bool) -> Events {
-    Box::pin(stream::unfold(batches, move |mut batches| async move {
-        let delivery = match batches.recv().await {
-            Ok(batch) => {
-                let batch = Arc::unwrap_or_clone(batch);
-                Delivery::Event(Box::new(if private {
-                    TopicEvent::ServerLogsPrivate(batch)
-                } else {
-                    TopicEvent::ServerLogs(batch)
-                }))
-            }
-            Err(RecvError::Lagged(_)) => Delivery::Missed,
-            Err(RecvError::Closed) => return None,
+fn log_events(follower: LogFollower, private: bool) -> Events {
+    Box::pin(stream::unfold(follower, move |mut follower| async move {
+        let delivery = match follower.next().await? {
+            Followed::Lines(batch) => Delivery::Event(Box::new(if private {
+                TopicEvent::ServerLogsPrivate(batch)
+            } else {
+                TopicEvent::ServerLogs(batch)
+            })),
+            Followed::Alerts(alerts) => Delivery::Event(Box::new(TopicEvent::ServerLogAlerts(alerts))),
+            Followed::Missed => Delivery::Missed,
         };
-        Some((delivery, batches))
+        Some((delivery, follower))
     }))
 }
 

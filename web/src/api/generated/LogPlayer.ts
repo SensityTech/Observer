@@ -11,4 +11,8 @@ serverId: number | null,
 /**
  * Their profile among the players, when Observer knows them.
  */
-profile: number | null, };
+profile: number | null, 
+/**
+ * What they are to the line, as the resource wrote it: `Staff`, `Suspect`.
+ */
+label: string | null, };

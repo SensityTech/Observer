@@ -52,7 +52,7 @@ const TAB_ICONS = {
 
 /** A clothing resource: its garments, what the checks found, its versions and its output formats. */
 export function ClothingProjectPage() {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const words = t.clothing.project;
     const id = useParams({ strict: false }).id ?? '';
     const search: ClothingSearch = useSearch({ strict: false });
@@ -282,13 +282,13 @@ export function ClothingProjectPage() {
                         uses={view.budgets.slots}
                         gauges={
                             gen9 === null
-                                ? gaugesOf(view, t)
-                                : [...gaugesOf(view, t), gen9Gauge(gen9, view, t)]
+                                ? gaugesOf(view, t, locale)
+                                : [...gaugesOf(view, t, locale), gen9Gauge(gen9, view, t, locale)]
                         }
                         noGen9={gen9?.missing ?? null}
                         changed={new Set(view.changed)}
                         findings={worstFindings(view)}
-                        look={lookOf(view, t)}
+                        look={lookOf(view, t, locale)}
                         flags={catalog.data?.behaviourFlags ?? []}
                         sounds={catalog.data?.audioPresets ?? []}
                         readOnly={!manage}

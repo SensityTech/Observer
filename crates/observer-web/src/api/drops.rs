@@ -1,7 +1,6 @@
 //! Players' drops: the statistics, which name nobody, the drop log and its export behind
 //! `PLAYERS_VIEW`, and the owner's retention.
 
-use axum::extract::State;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -15,16 +14,21 @@ use observer_domain::drops::{
 use observer_domain::statistics::{SessionSurvival, StabilityEffects};
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::csv;
 use crate::error::Failure;
-use crate::extract::{JsonBody, QueryParams};
+use crate::extract::{JsonBody, QueryParams, Server};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct RangeQuery {
     #[serde(default = "week")]
     range: DropsRange,
+}
+
+impl RangeQuery {
+    pub(crate) fn range(&self) -> DropsRange {
+        self.range
+    }
 }
 
 fn week() -> DropsRange {
@@ -45,7 +49,7 @@ fn unexpected() -> ChartCategory {
 }
 
 pub(crate) async fn summary(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<DropsSummary>, Failure> {
@@ -55,14 +59,14 @@ pub(crate) async fn summary(
 }
 
 pub(crate) async fn series(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<SeriesQuery>,
 ) -> Result<Json<DropSeries>, Failure> {
     Ok(Json(state.drops()?.series(query.range, query.category).await?))
 }
 
 pub(crate) async fn signatures(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<SignatureTable>, Failure> {
@@ -72,7 +76,7 @@ pub(crate) async fn signatures(
 }
 
 pub(crate) async fn resources(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<ResourceTable>, Failure> {
@@ -82,21 +86,21 @@ pub(crate) async fn resources(
 }
 
 pub(crate) async fn changes(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<DropChanges>, Failure> {
     Ok(Json(state.drops()?.changes(query.range).await?))
 }
 
 pub(crate) async fn uptime(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<DropUptime>, Failure> {
     Ok(Json(state.drops()?.uptime(query.range).await?))
 }
 
 pub(crate) async fn sessions(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<RangeQuery>,
 ) -> Result<Json<SessionSurvival>, Failure> {
     Ok(Json(state.drops()?.sessions(query.range).await?))
@@ -104,7 +108,7 @@ pub(crate) async fn sessions(
 
 /// What each recorded change did to stability; resources and the cfg only for `CHANGES_VIEW`.
 pub(crate) async fn effects(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<StabilityEffects>, Failure> {
     Ok(Json(state.statistics.effects(&caller).await?))
@@ -143,7 +147,7 @@ impl From<LogParams> for LogQuery {
 }
 
 pub(crate) async fn log(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(params): QueryParams<LogParams>,
 ) -> Result<Json<DropLog>, Failure> {
@@ -153,7 +157,7 @@ pub(crate) async fn log(
 
 /// The filtered log as CSV, audited before it is sent.
 pub(crate) async fn export_log(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(params): QueryParams<LogParams>,
 ) -> Result<Response, Failure> {
@@ -175,7 +179,7 @@ pub(crate) struct RatesQuery {
 
 /// Daily drops and play per category, audited before it is sent.
 pub(crate) async fn export_rates(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<RatesQuery>,
 ) -> Result<Response, Failure> {
@@ -191,18 +195,18 @@ pub(crate) struct CrashQuery {
 }
 
 pub(crate) async fn crash(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<CrashQuery>,
 ) -> Result<Json<Option<CrashDrops>>, Failure> {
     Ok(Json(state.drops()?.crash(query.started, query.generation).await?))
 }
 
-pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<DropsSettings>, Failure> {
+pub(crate) async fn settings(Server(state): Server) -> Result<Json<DropsSettings>, Failure> {
     Ok(Json(state.drops()?.settings().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<DropsSettings>,
 ) -> Result<Json<DropsSettings>, Failure> {

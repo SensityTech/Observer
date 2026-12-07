@@ -1,6 +1,24 @@
-# Observer
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/observer-dark.svg">
+    <img src=".github/assets/observer-light.svg" alt="Observer" width="440">
+  </picture>
+</h1>
 
-A server manager for FiveM and RedM, written in Rust.
+<p align="center"><strong>A server manager for FiveM and RedM, written in Rust.</strong></p>
+
+<p align="center">
+  <a href="#install-on-windows">Install</a> ·
+  <a href="#first-run">First run</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#reference">Reference</a> ·
+  <a href="resource/CONTRACT.md">Integration contract</a> ·
+  <a href="#building-from-source">Building from source</a>
+</p>
+
+<p align="center">
+  Windows and Linux · FiveM Legacy, Enhanced and RedM · One executable · English and French
+</p>
 
 Observer starts and supervises FXServer, installs its builds and serves a web panel for your staff,
 from one executable that keeps its state in SQLite. It never shows anything to players, but for what
@@ -10,6 +28,10 @@ server events, and your own resources decide what to do with them.
 
 > **Status: proof of concept.** Settings, the panel and the integration contract may still change
 > between versions.
+
+## What it does
+
+### Run the server
 
 - **Supervision.** Start, stop and restart with a graceful stop, which waits for the resources that
   ask it to until they have saved. Crashes and hangs are detected and recovered from, a crash loop
@@ -24,17 +46,38 @@ server events, and your own resources decide what to do with them.
   is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
   ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
-  probation, and a return to the last healthy build.
+  probation, and a return to the last healthy build. Optionally, the latest build is followed.
+- **Three editions.** The setup picks FiveM Legacy, FiveM for GTAV Enhanced or RedM, finds a server
+  folder or writes a new one, and checks the cfg and the build for that edition. **Enhanced readiness**
+  lists, resource by resource, what a Legacy server must change to run on Enhanced.
+- **Windows service.** Observer starts with Windows, whether or not anyone signs in, and can run FXServer
+  as an account of its own.
+
+### See what happens
+
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
   FXServer's threads and connections, crash dumps and hangs.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
+- **Player views.** What a connected player sees, live, opened from their profile, the players list
+  or the live map. Their game sends its view to FXServer's own port: no streaming server, nothing to
+  install, no port to open. Off until the owner turns it on.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
   thread that was running when the server's tick came late. Off until the owner turns it on.
+- **Logs.** What the server's resources write through the bridge and what Observer sees, by channel,
+  live and searchable, with channels by role, retention, alert rules and export: the place of the
+  Discord webhooks.
+- **Crash knowledge.** What a crash signature means, written by the staff and shown on every crash of
+  it, shared between servers as a JSON file. Off until the owner turns it on.
+- **Notifications.** A crash, a hang, a restart that failed or an alert rule, in the browser of each
+  member of the staff who asks for it.
+
+### Moderate
+
 - **Bans.** A ban holds a player's licence, other identifiers and hardware tokens, for a time or for
   good. The server refuses a banned player at connection with your message, and drops one banned while
   playing.
@@ -45,11 +88,30 @@ server events, and your own resources decide what to do with them.
   the ID of their request, which the staff approves or denies in the panel.
 - **Maintenance mode.** One switch closes the server to everyone but the players you list, with your
   message, through restarts, until someone ends it.
+
+### Build and keep
+
+- **Clothing.** Clothing resources for the freemode peds, managed in the panel the way Vestium does on a
+  desktop: imports, packs, checks, versions, a 3D preview and levels of detail, and a build swapped in
+  before the next start, with a way back if FXServer cannot start it.
+- **Server tools.** Problems FXServer does not report, such as duplicate archetypes, found in the
+  resources and repaired where they can be.
+- **Database backups.** The game server's MariaDB or MySQL database dumped before restarts or at fixed
+  times, kept in a folder, on SFTP or on S3, and restored from the panel.
+
+### Run it your way
+
 - **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
   action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
+- **Discord.** The staff signs in with Discord, and Discord roles give panel roles, read again every
+  2 minutes.
+- **English and French.** Each account picks the panel's language; English is the default. The status
+  window follows Windows' language.
+- **Features off.** Every optional part can be turned off by the owner, or kept off by the host in
+  `observer.toml`: off, it runs no code, opens no port and keeps no database.
 
 ## Install on Windows
 
@@ -212,6 +274,12 @@ stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the la
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
 hang that began within them fails the probation however long the [hang delay](#hang-detection). With
 hang detection off, only a crash fails it, and a silent server still waits to answer before it passes.
+
+**Follow the latest build** (Settings → FXServer builds, off by default) has Observer look for the
+newest build Cfx.re lists every hour. It downloads it, as Observer in the audit log, and sets it to wait
+for the next scheduled restart, where it starts on probation as any new build. A build that already ran
+here, one that failed its probation included, is never taken again. Without a scheduled restart ahead,
+nothing is downloaded.
 
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
@@ -432,6 +500,11 @@ its configuration, or change its executable:
 - The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
   writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
   folder or `observer.toml`.
+- Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
+  follow, [clothing](#clothing) resources are neither put in place nor put back in this mode: the
+  projects still build, and their resources can be downloaded and installed by hand. The drop folder
+  still works: Observer reaches it without following any link or junction. Crash dumps are not taken
+  from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
@@ -513,7 +586,8 @@ data/
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
 ├── map/                   the live map's image, as the owner gave it
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
-├── database-backups/.work/ the game database's backup under way, emptied at every start
+├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
+├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
 ├── updates/               the release being installed (staging/), how the last install ended
 │                          (last.json), and while one restarts Observer, handover.json
 ├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
@@ -539,7 +613,7 @@ The backups are complete snapshots of the state database:
 |---|---|
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
-| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. |
+| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The [player views](#player-views) go through the same endpoint. |
 
 ### Outbound connections
 
@@ -636,6 +710,12 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
   would no longer open in that browser.
 - The setup link names the `listen` address. Behind the proxy, open the same path and fragment on the
   public name: `https://panel.example.com/setup#<token>`.
+- Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
+  on under **Settings → My account → Browser notifications**, for the browser they use: while the
+  panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
+  not start again, stopped answering, that a new build failed its trial, or that an alert rule of the
+  log channels matched a line they read. Over HTTPS, a phone can
+  add the panel to its home screen from the browser's menu.
 
 ### Traefik
 
@@ -741,8 +821,18 @@ counts what it has started, which the browser remembers, and the page follows th
 nothing to reload.
 
 The list is FXServer's own. The bridge reports it once the cfg has run, and again after each rescan:
-while the server starts, the page says how many resources are up so far, and a stopped server lists
-nothing.
+while the server starts, the page says how many resources are up so far.
+
+While FXServer is stopped, the page reads the server folder instead, as FXServer would at its next
+start: the `[category]` folders opened in turn and every other folder a resource, as
+`ServerResourceList::ScanResources` walks `resources/`, then the cfg's `start`, `ensure`, `stop` and
+`restart` replayed with each manifest's dependencies, as `ServerResources.cpp` runs them. Every
+resource there is marked **Not running**, with what the next start makes of it: it starts with the cfg,
+the cfg does not start it, FXServer refuses its manifest, it has no `fxmanifest.lua` or
+`__resource.lua`, or another folder has its name and FXServer loads the one it finds first. The page
+also names what the cfg starts that no folder holds, once a build is selected, and says when the cfg
+runs a file Observer could not read. **Read again** reads the folder anew. The build's own
+`system_resources` show once FXServer runs, and RedM's folders are not read.
 
 With **Start and stop resources**, each row gets **Start**, or **Restart** and **Stop**, and the page
 gets **Rescan**. Each is FXServer's own console command, `start`, `stop`, `restart` or `refresh`,
@@ -762,7 +852,8 @@ says who asked for it, to everyone who has the page open, and takes no other.
 - **Until the next restart.** What is started or stopped here lasts as long as the run: the cfg
   decides what starts with the server (see [Editing server.cfg](#editing-servercfg)).
 
-Whoever has **View the dashboard** or **Start and stop resources** reads the page. Its buttons take
+Whoever has **View the dashboard** or **Start and stop resources** reads the page; the folder read
+while FXServer is stopped takes the first. Its buttons take
 the second, a permission of its own, and sensitive: a stopped resource is gone for every player.
 
 **Limits.**
@@ -914,8 +1005,13 @@ is in the audit log.
   are not, since converting one without the game's shader data drops its shader parameters: each
   garment takes its Gen9 model beside the Legacy one, and the findings name those missing.
 - **Previews.** Each garment's model as a binary glTF and each texture as PNG, both read from the
-  game files by OpenRage, without a game install; the model comes on its own, without the freemode
-  ped.
+  game files by OpenRage, without a game install. With **pedPreview**, off by default, the garment is
+  worn by the freemode ped, built from the ped's files the owner sends once from their own install;
+  with **pedAnimations** too, it moves with the `.ycd` clips they send.
+- **Textures and levels of detail.** A texture comes from a `.ytd` or from an image (PNG, JPEG, TGA,
+  BMP, TIFF, DDS or PSD), converted on the server. A model's missing levels of detail, or one level
+  again, are made from its high level by OpenRage's decimator, with the triangles before and after
+  shown first; every change is a version.
 
 The game files are read and written by OpenRage's `or-io` and `or-interchange` (MIT), a submodule
 pinned on a commit. The rules that number, check and build a project are ported from Vestium.
@@ -1271,12 +1367,79 @@ host is known are the owner's.
   on, a FiveM Enhanced server starts as usual, its build is left alone, and the pages say that
   nothing counts. The profiler has not been tried on FiveM Enhanced.
 
+## Crash knowledge
+
+The Player drops page groups players' crashes into signatures, such as
+`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
+causes it, what the player can do and what the server can do, and notes what they found on a player's
+crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
+staff and other communities wrote.
+
+- **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
+  signature, and each must match: its form, code name, module (without the game build), game build, a
+  range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
+  narrowest explanation comes first.
+- **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
+  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
+- **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
+  only who sees players sees the name. Forgetting the player deletes their findings.
+- **Sharing.** Export downloads the server's explanations as a JSON file, without the findings. Import
+  reads such a file, 1 MB and 1,000 entries at most, and shows what it would add; where an entry
+  differs from one here, or matches the same signatures, both are shown and the server's stays unless
+  the writer takes the file's. Entries that do not read are left out and counted.
+- **Permissions.** **View player drops** reads the base. **Write the crash knowledge** writes, edits and
+  deletes explanations and findings, and imports and exports files. Every change is in the audit log.
+
+Everything an explanation says was typed by a person: the panel shows it as plain text, and opens a
+link only when it is an `http` or `https` address. Observer ships no explanation of its own yet: one
+it ships must cite where its cause comes from, a file of FiveM's sources, a Cfx.re page or a forum
+thread.
+
+The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
+
+```json
+{
+  "format": "observer.crash-knowledge",
+  "version": 1,
+  "exported": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "key": "0123456789abcdef0123456789abcdef",
+      "author": "ada",
+      "written": "2026-12-07T10:00:00Z",
+      "updated": null,
+      "note": {
+        "match": { "signature": null, "form": "hash", "label": null, "module": "GTA5.exe",
+                   "gameBuild": 3095, "offsetFrom": "1A0000", "offsetTo": "1AFFFF",
+                   "resource": null, "code": null },
+        "title": "One line the staff would search for",
+        "cause": "",
+        "playerFix": "",
+        "serverFix": "",
+        "resource": null,
+        "links": [],
+        "confidence": "suspected"
+      }
+    }
+  ]
+}
+```
+
+`key` is 32 lowercase hex digits, the same on every server the entry travels to. `match` gives either
+`signature` alone or one part at least. `title` is one line of 120 characters at most; `cause`,
+`playerFix` and `serverFix` are plain text of 4,000 characters at most each, one at least not empty.
+`links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
+`confirmed`. A newer `version` is refused, not guessed at.
+
 ## Turning features off
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
-update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`) and the
-clothing projects (`clothing`) can each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
+update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
+clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
+(`restore`) and the crash knowledge (`crashKnowledge`) can each be turned off; Debug, the player views,
+the restores and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1288,8 +1451,10 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
 - **Off applies at once.** By the time the API answers, the port is closed, the SFTP sessions have
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
   off too: they are drawn from the players' sessions and from the runs the statistics record.
-- **On applies at the next start of Observer,** which restarts FXServer, with three exceptions: the
-  server tools and Debug apply from the next start of FXServer, and SFTP opens its port at once.
+- **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
+  server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
+  at once, the restores are offered at once, and the crash knowledge, which runs no task, answers at
+  once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1338,11 +1503,32 @@ Observer can back up the game server's database, the one oxmysql or mysql-async 
   S3-compatible store (AWS, Cloudflare R2, Backblaze B2, MinIO, Garage...), over HTTPS. Each keeps the
   last copies or those of the last days, as you set it, and never loses its newest: older copies go
   only after a new one arrived. Observer deletes only the files it wrote.
-- **Restoring** is by hand: download a copy from the panel, then `gunzip -c <file>.sql.gz | mariadb -u
-  <user> -p <database>`, into an empty database or one you mean to overwrite. Stop FXServer first.
+- **Restoring** from the panel is off until the owner turns **Database restores** on, in Settings,
+  under Features. Then each backup with a stored copy gets **Restore** in the history. A restore writes
+  over the database the settings name now, the one the next backup would dump:
+  - it starts only while FXServer is stopped, once the database's name is typed in, with the password
+    asked again;
+  - it first backs the database up as it is, to the destinations, like any backup: that backup is in
+    the history, by whoever restored, and restoring it undoes the restore. If it reaches no
+    destination, nothing is restored;
+  - it reads the copy into Observer's data folder and checks it is the file Observer wrote, by its size
+    and SHA-256, so that a copy changed at its destination never reaches the database;
+  - it sends the SQL to the database's own client, `mariadb` or `mysql` next to the dump tool, with
+    the password in a temporary option file, as for a dump. The client stops at the first statement
+    the database refuses, and the page shows what it said.
 
-Seeing the backups, starting one and downloading one are three permissions; the settings and the
-destinations are the owner's, with the password asked again. Passwords and keys are kept in
+  Every table the backup holds goes back to how it was; tables made since stay as they are. One restore
+  at a time, and no backup meanwhile. A start of FXServer asked for meanwhile waits for the restore to
+  end. The page shows the phase and how far it got; cancelling once the SQL goes in, or a failure then,
+  leaves the database partly restored, and the page says so. Observer's stop cancels a restore, and
+  the next start of Observer says one was cut short. Each restore is in the audit log, as it starts and
+  as it ends.
+- **By hand**, download a copy from the panel, then `gunzip -c <file>.sql.gz | mariadb -u <user> -p
+  <database>`, into an empty database or one you mean to overwrite. Stop FXServer first.
+
+Seeing the backups, starting one, downloading one and restoring one are four permissions; downloading
+and restoring take the password again. The settings and the destinations are the owner's, with the
+password asked again. Passwords and keys are kept in
 `observer.sqlite3`, apart, and never shown again.
 
 ## Integrations
@@ -1561,6 +1747,41 @@ back in between, and stops at 50 ms of work, its list then partial. When a sweep
 of that, the server spaces the next ones out by itself, up to once a minute, and comes back to its
 cadence once they are cheap again. Observer keeps the list in memory only: nothing of it is written.
 
+## Player views
+
+**Watch** shows what a connected player sees in their game, live, in a window of the panel: on their
+profile, beside them in the players list, and on the [live map](#live-map) once they are selected.
+The window says where the view stands, its picture size, frame rate and data rate, who else of the
+staff watches, and goes full screen. Watching takes **Watch a player's view**, a permission of its own.
+
+While the feature is on, Observer writes a second resource into FXServer's build at each start, beside
+the bridge, under a name drawn for that start. It has a client script and a page, which every player
+loads and which does nothing until a view is asked. A watched player's page reads the game's picture,
+the way FiveM lets a page read it in GTA V, encodes it to VP8 with the browser of the game, 960 × 540 at
+20 frames a second and about a megabit a second, and sends it to that resource on FXServer's own port,
+the one the player reached the server through, four times a second. Observer takes it there through
+loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
+streaming server, no relay outside the host.
+
+- **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
+  the view, which can cost them a few frames a second. Filming what a player sees is processing their
+  personal data: say so in your server's rules.
+- **Every view is in the audit log,** twice: who began watching whom, and when they stopped, with how
+  long they watched and why it ended. The audit log's entries reach the `observer.staff` log channel.
+- **Limits.** Three players watched at once, ten members of the staff watching one player, and 30
+  minutes for a view, after which the staff watch again for a new one. A view lasts as long as
+  someone watches it, and ten seconds more, so that a reload finds it running.
+- **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the
+  feature off, and when the watcher's account loses the permission. Observer asks FXServer for the
+  views four times a second; without an ask for 15 seconds, the resource stops every view.
+- **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
+  picture in GTA V only. In the panel, a browser with WebCodecs: a recent Chrome, Edge, Firefox or Safari.
+  The feature applies from the next start of FXServer.
+
+Not measured yet on a real server with a real player: the game's picture read by the page, the encode
+in FiveM's browser, and the cost to the player's frame rate. FiveM for GTAV Enhanced is not known to
+give a page the game's picture.
+
 ## Logs
 
 The Logs page shows the lines of the log channels as they are written, newest first: what the server's
@@ -1568,22 +1789,42 @@ resources write to their own channels through the bridge (`exports[bridge]:log('
 player = source, fields = { { 'Amount', 500 } } })`, from contract 8), and Observer's own channels:
 connections and departures, bans, kicks, announcements and messages, the commands typed on the console,
 the server's starts, crashes and hangs, and what the staff does in the panel. A line shows its channel,
-its text or what Observer saw, the player it is about and its fields, and the resource that wrote it.
+its level when it is more than an information, its text or what Observer saw, the player it is about and
+a second one (from contract 10, each with what they are to the line: `Staff`, `Victim`), its fields, and
+the resource that wrote it. The bridge takes Discord's form of fields as they are, so a resource that
+posted to Discord webhooks moves with a change to its helper: see
+[Moving from Discord webhooks](resource/CONTRACT.md#moving-from-discord-webhooks).
 
-The page narrows the lines to one channel, one player or a period (the last hour, day or week, or two
-dates), and searches them by the start of any of their words, in their text, fields, player and
-resource, in any case and without accents. New lines come at the top as they are written, while no
-search is under way; **Pause** holds them back until the staff asks for them. A channel the page does not
-show counts the lines it missed. A line's player opens their lines alone, or their profile for accounts
-that see the players. The address keeps the filters, so a link opens the page as it was.
+The page narrows the lines to one channel, one player (as the line's player or its second one), a least
+level or a period (the last hour, day or week, or two dates), and searches them by the start of any of
+their words, in their text, fields, players and resource, in any case and without accents. New lines come
+at the top as they are written, while no search is under way; **Pause** holds them back until the staff
+asks for them. A channel the page does not show counts the lines it missed. A line's player opens their
+lines alone, or their profile for accounts that see the players. The address keeps the filters, so a link
+opens the page as it was.
 
 Reading the lines takes **Read the log channels**. The console's commands, the staff's actions, the
 channels the owner makes private in the settings' Log channels category, and the lines a resource marks
-private take **Read the private channels** on top. Lines are kept 30 days by default, from 7 to 365 in
-the same category, and the retention runs every hour; forgetting a player deletes every line about them
+private take **Read the private channels** on top. The same category gives a channel to some roles: only
+the accounts holding one of them, by hand or through Discord, read it, and the owner, on top of those
+permissions. Lines are kept 30 days by default, from 3 days to 2 years, and each channel can keep its own
+for longer or shorter; the retention runs every hour. Forgetting a player deletes every line about them
 at once.
 
-Each resource writes 20 lines a second and 100 at once at most, and Observer takes 400 a second in all:
+Alert rules, in the same category, read each line as it comes: a rule names channels, words that start
+words of the line, or a least level. A rule that matches tells the staff who read the line: the Logs entry
+of the rail counts the alerts, the Logs page lists the latest, and an account that turned on its
+browser notifications gets each as one while the panel is open in a tab it is not looking at. A rule
+can also note its matches on the Findings page, by rule, resource and channel, without the line's
+text.
+
+**Export** downloads what the page's filter shows, of the channels the account reads, as CSV for a
+spreadsheet or as JSON lines, newest first and 100,000 lines at most; it takes **Export the log
+channels**, and each export is in the audit log. A search the page shows can be kept under a name,
+for the account alone or shown to the whole staff: a shared search shows each account the lines it
+reads. An account keeps 50 searches at most; it deletes its own, and the owner a shared one.
+
+Each resource writes 50 lines a second and 250 at once at most, and Observer takes 400 a second in all:
 lines past that are dropped, and Observer's log counts them. A line holds 2,000 characters of text and 24
 fields at most; longer ones are cut. Lines live in `logs.sqlite3`, beside the state: Observer never backs
 it up, and sets it aside and starts a new one when it cannot read it.
@@ -1670,7 +1911,6 @@ with npm, and a C compiler: the Visual Studio Build Tools on Windows, gcc or cla
 
 ```sh
 git submodule update --init           # once per clone: OpenRage, which reads the clothing's game files
-git config core.hooksPath .githooks   # once per clone: main only moves through pull requests
 cargo xtask web                       # build the panel into web/dist
 cargo run -p observer                 # Observer, with the panel on http://localhost:40125
 cargo xtask check                     # everything CI checks
@@ -1708,18 +1948,21 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on
   Windows 10 and Windows Server 2016 to 2022, prints the log's colour codes as text. Windows Terminal
   renders them, and `NO_COLOR=1` turns them off.
-- **English only.** The panel, the command line and the logs are in English.
+- **Two languages, in the panel only.** The panel and the status window are in English and French; the
+  command line and the logs are in English. A text added after the translation shows in English until
+  it is translated.
 - **SFTP: folders are not renamed or moved,** files are; every `*.cfg` file is refused until Observer
   reads which ones the server executes; a file FXServer holds open on Windows cannot be replaced until
   it lets go of it.
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
-  Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; no restore from the panel.
+  Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; a restore keeps the tables made since
+  the backup, and has been tried on MariaDB alone, never on MySQL.
 - **File changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.
-- **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; textures are imported as
-  `.ytd` only, not from PNG or DDS; a model is previewed alone, without the freemode ped; the places
+- **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; the freemode ped in the preview,
+  and its animations, come only from files the owner sends from their own game install; the places
   Rockstar keeps for the consoles come only from a resource's own `gen9_reserved.json`; Observer does
   not write the server folder's other resources, so a shop reads the hidden places through the exports
   rather than a file of its own.

@@ -48,7 +48,15 @@ fn see(
 
 fn credit_session(conn: &mut Connection, player: i64, key: u8, length_ms: i64, days: &[(&str, i64)]) -> bool {
     let tx = conn.transaction().unwrap();
-    open_credit(&tx, [key; 16], player, at("2026-10-30T20:00:00Z"), i64::from(key)).unwrap();
+    open_credit(
+        &tx,
+        "default",
+        [key; 16],
+        player,
+        at("2026-10-30T20:00:00Z"),
+        i64::from(key),
+    )
+    .unwrap();
     let credited = credit(
         &tx,
         &Credit {
@@ -187,7 +195,7 @@ fn a_session_is_credited_once_across_its_days() {
         .collect::<Result<_, _>>()
         .unwrap();
     assert_eq!(sessions_per_day, [0, 1]);
-    assert_eq!(open_records(&conn).unwrap(), []);
+    assert_eq!(open_records(&conn, "default").unwrap(), []);
 }
 
 #[test]
@@ -320,7 +328,7 @@ fn a_profile_goes_after_its_retention_unless_the_player_is_online() {
     let gone = see(&mut conn, ADA, "Ada", &[], "2024-01-01T00:00:00Z").0;
     let online = see(&mut conn, GRACE, "Grace", &[], "2024-01-01T00:00:00Z").0;
     let tx = conn.transaction().unwrap();
-    open_credit(&tx, [7; 16], online, at("2024-01-01T00:00:00Z"), 1).unwrap();
+    open_credit(&tx, "default", [7; 16], online, at("2024-01-01T00:00:00Z"), 1).unwrap();
     let expired = expire(
         &tx,
         at("2026-10-31T00:00:00Z"),
@@ -666,4 +674,24 @@ fn every_sort_pages_through_every_player_once() {
         seen.sort_unstable();
         assert_eq!(seen, (1..=7).collect::<Vec<i64>>(), "{sort:?}");
     }
+}
+
+#[test]
+fn a_server_settles_only_the_sessions_it_opened() {
+    let mut conn = memory();
+    let (player, _) = see(&mut conn, GRACE, "Grace", &[], "2026-10-30T20:00:00Z");
+    let tx = conn.transaction().unwrap();
+    open_credit(&tx, "default", [1; 16], player, at("2026-10-30T20:00:00Z"), 1).unwrap();
+    open_credit(&tx, "test", [2; 16], player, at("2026-10-30T20:00:00Z"), 1).unwrap();
+    tx.commit().unwrap();
+
+    let keys = |server| {
+        open_records(&conn, server)
+            .unwrap()
+            .into_iter()
+            .map(|record| record.key)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(keys("default"), [[1; 16]]);
+    assert_eq!(keys("test"), [[2; 16]]);
 }

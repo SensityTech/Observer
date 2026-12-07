@@ -229,7 +229,7 @@ describe('ConsolePage command line', () => {
         screenIs(false);
         Element.prototype.scrollIntoView = () => {};
         vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
-            if (url.endsWith('/console/words')) {
+            if (url === '/api/servers/default/console/words') {
                 return Response.json({
                     commands: ['ensure', 'restart', 'start', 'stop'],
                     convars: ['sv_hostname'],

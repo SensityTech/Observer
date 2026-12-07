@@ -94,10 +94,10 @@ const shown = (last: ReadinessReport | null) => {
         vi.fn(async (url: string, init?: RequestInit) => {
             const route = `${init?.method ?? 'GET'} ${url.replace('/api', '')}`;
             calls.push(route);
-            if (route === 'GET /tools/enhanced-readiness') {
+            if (route === 'GET /servers/default/tools/enhanced-readiness') {
                 return Response.json(last);
             }
-            if (route === 'POST /tools/enhanced-readiness/read') {
+            if (route === 'POST /servers/default/tools/enhanced-readiness/read') {
                 return Response.json(REPORT);
             }
             return Response.json({ code: 'not_found' }, { status: 404 });
@@ -122,15 +122,17 @@ describe('ReadinessPage', () => {
     it('reads the folder by itself when no report was read since Observer started', async () => {
         const view = shown(null);
         await view.findByText(words.rules.kvpDatabase.title);
-        expect(view.calls).toContain('POST /tools/enhanced-readiness/read');
+        expect(view.calls).toContain('POST /servers/default/tools/enhanced-readiness/read');
     });
 
     it('shows the latest report without reading again until asked', async () => {
         const view = shown(REPORT);
         await view.findByText(words.rules.kvpDatabase.title);
-        expect(view.calls).not.toContain('POST /tools/enhanced-readiness/read');
+        expect(view.calls).not.toContain('POST /servers/default/tools/enhanced-readiness/read');
         fireEvent.click(view.getByRole('button', { name: words.readAgain }));
-        await waitFor(() => expect(view.calls).toContain('POST /tools/enhanced-readiness/read'));
+        await waitFor(() =>
+            expect(view.calls).toContain('POST /servers/default/tools/enhanced-readiness/read'),
+        );
     });
 
     it('groups the cfg findings of one rule, with their lines and a way to the rest', async () => {

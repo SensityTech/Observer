@@ -1,5 +1,8 @@
+use std::sync::Arc;
+
 use axum::Extension;
-use axum::extract::{Request, State};
+use axum::RequestExt;
+use axum::extract::{RawPathParams, Request, State};
 use axum::http::{HeaderMap, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
@@ -8,14 +11,17 @@ use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::permissions::Permissions;
 
-use crate::AppState;
 use crate::error::Failure;
 use crate::extract::RemoteClient;
 use crate::proxy::Remote;
 use crate::security;
+use crate::{AppState, Scope};
 
 /// The second half of a session, which only the panel's origin can read from `localStorage`.
 pub const SESSION_KEY_HEADER: &str = "x-observer-session-key";
+
+/// Where the routes of one server begin, relative to `/api`.
+pub(crate) const SERVER_ROUTES: &str = "/servers/{server}/";
 
 /// What a route requires before its handler runs. Every route declares one in the route table.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +48,8 @@ pub(crate) enum Gate {
     /// panel's own origin. A browser sends no header of its choosing with a websocket request, so
     /// the ticket stands in for the session key.
     Ticket,
+    /// A websocket ticket, as [`Gate::Ticket`], and the permission.
+    TicketPermission(Permissions),
 }
 
 #[derive(Clone)]
@@ -66,14 +74,38 @@ pub(crate) async fn enforce(
         return next.run(request).await;
     }
     let method = request.method().to_string();
+    let server = server_of(&guard, &mut request).await;
     // The route rather than the path asked for: a refusal is audited, and the audit log must not
-    // take whatever a client puts in a URL.
-    let path = format!("/api{}", guard.path);
-    let admitted = if guard.gate == Gate::Ticket {
-        admit_ticket(&guard, remote, client, request.uri(), request.headers()).await
+    // take whatever a client puts in a URL. A server it runs is named, which no client chooses.
+    let path = format!(
+        "/api{}",
+        route_of(guard.path, server.as_ref().and_then(Served::known))
+    );
+    let admitted = if let Gate::Ticket | Gate::TicketPermission(_) = guard.gate {
+        let admitted = admit_ticket(&guard, remote, client, request.uri(), request.headers()).await;
+        match (admitted, guard.gate) {
+            (Ok(caller), Gate::TicketPermission(permission)) => guard
+                .state
+                .accounts
+                .authorize(&caller, permission, &method, &path)
+                .await
+                .map(|()| caller)
+                .map_err(Failure::from),
+            (admitted, _) => admitted,
+        }
     } else {
         admit(&guard, client, request.headers(), &method, &path).await
     };
+    // After the caller's own gate too, so that only who may use the route learns which servers
+    // exist.
+    let admitted = admitted.and_then(|caller| match server {
+        Some(Served::Unknown) => Err(ErrorCode::ServerNotFound.into()),
+        Some(Served::Known(server)) => {
+            request.extensions_mut().insert(server);
+            Ok(caller)
+        }
+        None => Ok(caller),
+    });
     // After the caller's own gate, so that only who may use the route learns that it is off.
     let admitted = admitted.and_then(|caller| match guard.feature {
         Some(feature) if !guard.state.features.runs(feature) => {
@@ -87,6 +119,53 @@ pub(crate) async fn enforce(
             next.run(request).await
         }
         Err(failure) => failure.into_response(),
+    }
+}
+
+/// The server a route of one server names.
+enum Served {
+    Known(Arc<Scope>),
+    /// One this Observer does not run, or no server at all.
+    Unknown,
+}
+
+impl Served {
+    fn known(&self) -> Option<&str> {
+        match self {
+            Self::Known(server) => Some(&server.id),
+            Self::Unknown => None,
+        }
+    }
+}
+
+/// `None` for a route outside the servers'.
+async fn server_of(guard: &Guard, request: &mut Request) -> Option<Served> {
+    if !guard.path.starts_with(SERVER_ROUTES) {
+        return None;
+    }
+    let Ok(params) = request.extract_parts::<RawPathParams>().await else {
+        return Some(Served::Unknown);
+    };
+    let server = params
+        .iter()
+        .find_map(|(key, value)| (key == "server").then_some(value));
+    Some(
+        server
+            .and_then(|server| guard.state.server(server))
+            .map_or(Served::Unknown, Served::Known),
+    )
+}
+
+/// The route a refusal in a handler is audited as, as the gate audits its own.
+pub(crate) fn audited(route: &str, server: &str) -> String {
+    format!("/api{}", route_of(route, Some(server)))
+}
+
+/// The route as the table declares it, with the server it names when Observer runs it.
+fn route_of(route: &str, server: Option<&str>) -> String {
+    match (route.strip_prefix(SERVER_ROUTES), server) {
+        (Some(rest), Some(server)) => format!("/servers/{server}/{rest}"),
+        _ => route.to_owned(),
     }
 }
 
@@ -121,7 +200,7 @@ async fn admit(
         }
         Gate::Owner => accounts.authorize_owner(&caller, method, path, false).await?,
         Gate::ReauthenticatedOwner => accounts.authorize_owner(&caller, method, path, true).await?,
-        Gate::Public | Gate::Account | Gate::Session | Gate::Ticket => {}
+        Gate::Public | Gate::Account | Gate::Session | Gate::Ticket | Gate::TicketPermission(_) => {}
     }
     if let Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner = guard.gate {
         accounts.require_reauthentication(&caller)?;

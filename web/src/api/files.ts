@@ -4,10 +4,11 @@ import { getJson } from './client';
 import type { FileAccesses } from './generated/FileAccesses';
 import type { FileGroup } from './generated/FileGroup';
 import type { MyFileAccess } from './generated/MyFileAccess';
+import { serverPath } from '../servers/current';
 
 export const fileGroupsQuery = queryOptions({
     queryKey: ['files', 'groups'],
-    queryFn: ({ signal }) => getJson<FileGroup[]>('/servers/default/files/groups', signal),
+    queryFn: ({ signal }) => getJson<FileGroup[]>(serverPath('/files/groups'), signal),
 });
 
 export const fileAccessesQuery = queryOptions({

@@ -3,6 +3,7 @@
 
 mod engine;
 
+use std::sync::Arc;
 use std::time::Duration;
 
 use jiff::Timestamp;
@@ -28,7 +29,7 @@ pub(crate) use self::engine::fixed_occurrences;
 use self::engine::{Applied, DropReason, Effect, Input, Miss, ServerView, Settings, State, Target};
 use crate::audit::Record;
 use crate::supervision::{ScheduledRefusal, ScheduledRestart};
-use crate::{Caller, Clock, Error, Servers, Supervision};
+use crate::{Caller, Clock, Error, Supervision};
 
 const COMMANDS: usize = 16;
 
@@ -100,13 +101,11 @@ impl Schedule {
     ) -> Result<(Self, ScheduleTask), Error> {
         let mut timings = ScheduleTimings::default();
         tune(&mut timings);
+        let server = setup.supervision.server_id();
         let (stored, plan) = setup
             .db
-            .read(|conn| {
-                Ok::<_, Error>((
-                    schedule::settings(conn, Servers::DEFAULT)?,
-                    schedule::plan(conn, Servers::DEFAULT)?,
-                ))
+            .read(move |conn| {
+                Ok::<_, Error>((schedule::settings(conn, &server)?, schedule::plan(conn, &server)?))
             })
             .await?;
         let settings = resolve(stored);
@@ -348,6 +347,7 @@ impl Driver {
         let mut input = input;
         let mut caller = caller;
         let mut new_settings = new_settings;
+        let server = self.supervision.server_id();
         loop {
             let now = self.clock.now();
             let settings = new_settings.as_ref().unwrap_or(&self.settings);
@@ -358,7 +358,7 @@ impl Driver {
 
             let mut records: Vec<Record> = effects
                 .iter()
-                .filter_map(|effect| record(effect, caller))
+                .filter_map(|effect| record(effect, caller, &server))
                 .collect();
             let stored = new_settings.as_ref().map(|settings| StoredSchedule {
                 settings: settings.stored.clone(),
@@ -373,19 +373,20 @@ impl Driver {
                 records.insert(
                     0,
                     Record::by(caller, AuditAction::ScheduleChanged)
-                        .target(Servers::DEFAULT)
+                        .target(&*server)
                         .details(details),
                 );
             }
             let plan = effects.contains(&Effect::Persist).then(|| state.plan.clone());
             if plan.is_some() || stored.is_some() || !records.is_empty() {
+                let server = Arc::clone(&server);
                 self.db
                     .write(move |tx| -> Result<(), Error> {
                         if let Some(stored) = &stored {
-                            schedule::save_settings(tx, Servers::DEFAULT, stored, now)?;
+                            schedule::save_settings(tx, &server, stored, now)?;
                         }
                         if let Some(plan) = &plan {
-                            schedule::save_plan(tx, Servers::DEFAULT, plan, now)?;
+                            schedule::save_plan(tx, &server, plan, now)?;
                         }
                         for record in records {
                             record.write(tx, now)?;
@@ -567,8 +568,8 @@ fn dropped(skip: Option<&PlannedRestart>, delay: Option<&PlannedDelay>) -> Value
 
 /// The audit entry an effect calls for, if any: a user's action, or what the schedule did by
 /// itself.
-fn record(effect: &Effect, caller: Option<&Caller>) -> Option<Record> {
-    let system = |action| Record::operator(ActorKind::System, action).target(Servers::DEFAULT);
+fn record(effect: &Effect, caller: Option<&Caller>, server: &str) -> Option<Record> {
+    let system = |action| Record::operator(ActorKind::System, action).target(server);
     match effect {
         Effect::Applied(applied) => {
             let (action, details) = match applied {
@@ -591,11 +592,7 @@ fn record(effect: &Effect, caller: Option<&Caller>) -> Option<Record> {
                 }
                 Applied::Cancelled { at } => (AuditAction::OneOffRestartCancelled, json!({ "at": at })),
             };
-            Some(
-                Record::by(caller?, action)
-                    .target(Servers::DEFAULT)
-                    .details(details),
-            )
+            Some(Record::by(caller?, action).target(server).details(details))
         }
         Effect::Missed { target, reason } => {
             let mut details = json!({ "at": target.at, "source": target.source });

@@ -15,6 +15,7 @@ use crate::bridge::{BridgeAction, BridgeEvent, StopReason};
 use crate::command;
 use crate::console::{ConsoleHub, LineFlags, LineKind, mask_command};
 use crate::profile::{MAX_TICKS, MIN_TICKS};
+use crate::views;
 
 pub const MAX_COMMAND: usize = 1024;
 const BRIDGE_COMMAND: &str = "observer_cmd";
@@ -97,6 +98,8 @@ pub enum SystemLine {
     /// What FXServer asks of a reader of `/profileData.json`: unset, anyone reaching the game port
     /// reads the last profile viewed.
     SetProfileToken(String),
+    /// What the player views' resource asks of Observer's asks for the views it wants.
+    SetViewKey(String),
     Resource(ResourceVerb, ResourceName),
     /// Has FXServer read its resource folders again: new resources and changed manifests.
     Refresh,
@@ -134,6 +137,7 @@ impl SystemLine {
             Self::SetPerfPassword(password) => format!("set sv_prometheusBasicAuthPassword {password}"),
             Self::SetPlayersToken(token) => format!("set sv_playersToken {token}"),
             Self::SetProfileToken(token) => format!("set sv_profileDataToken {token}"),
+            Self::SetViewKey(key) => format!("set {} {key}", views::KEY_CONVAR),
             Self::Resource(verb, name) => format!("{} {}", verb.as_str(), name.as_str()),
             Self::Refresh => REFRESH.to_owned(),
             Self::Profiler(line) => line.render(),
@@ -152,6 +156,7 @@ impl SystemLine {
             | Self::SetPerfPassword(_)
             | Self::SetPlayersToken(_)
             | Self::SetProfileToken(_)
+            | Self::SetViewKey(_)
             | Self::Action(
                 BridgeAction::Verdict { .. } | BridgeAction::Positions { .. } | BridgeAction::Entities { .. },
             ) => None,
@@ -181,6 +186,11 @@ pub fn allowed(line: &str) -> bool {
     if let Some(token) = line
         .strip_prefix("set sv_playersToken ")
         .or_else(|| line.strip_prefix("set sv_profileDataToken "))
+        .or_else(|| {
+            line.strip_prefix("set ")
+                .and_then(|rest| rest.strip_prefix(views::KEY_CONVAR))
+                .and_then(|rest| rest.strip_prefix(' '))
+        })
     {
         return is_token(token);
     }
@@ -207,12 +217,14 @@ fn is_token(text: &str) -> bool {
 }
 
 /// The secrets of one launch, set through stdin so that they never show in the command line:
-/// the `/perf/` password, the `/players.json` token and the `/profileData.json` token.
+/// the `/perf/` password, the `/players.json` token and the `/profileData.json` token, and the key
+/// of the player views, set only for a start that has their resource.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Credentials {
     pub perf_password: String,
     pub players_token: String,
     pub profile_token: String,
+    pub view_key: String,
 }
 
 impl Credentials {
@@ -221,6 +233,7 @@ impl Credentials {
             perf_password: token()?,
             players_token: token()?,
             profile_token: token()?,
+            view_key: token()?,
         })
     }
 
@@ -672,6 +685,29 @@ mod tests {
         assert!(is_token(&first.perf_password));
         assert_eq!(format!("{first:?}"), "Credentials { .. }");
         assert_eq!(SystemLine::SetPerfPassword(first.perf_password).echo(), None);
+    }
+
+    #[test]
+    fn the_key_of_the_player_views_is_written_as_a_token_and_never_shown() {
+        let credentials = Credentials::generate().unwrap();
+        let line = SystemLine::SetViewKey(credentials.view_key.clone());
+
+        assert_eq!(
+            line.render(),
+            format!("set observer_view_key {}", credentials.view_key)
+        );
+        assert!(allowed(&line.render()));
+        assert_eq!(line.echo(), None);
+        assert_ne!(credentials.view_key, credentials.players_token);
+        assert!(!allowed("set observer_view_key short"));
+        assert!(!allowed(&format!(
+            "set observer_view_key {};quit",
+            credentials.view_key
+        )));
+        assert!(!allowed(&format!(
+            "set observer_view_keys {}",
+            credentials.view_key
+        )));
     }
 
     #[test]

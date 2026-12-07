@@ -54,6 +54,7 @@ import { FIGURE, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { KickDialog, MessageDialog } from '../moderation/dialogs';
+import { WatchButton } from '../views/WatchButton';
 import { Tile, type Fact } from '../overview/Tiles';
 import { DROP_ICONS, LabelChip, OnlineState, PlayerName, useVisit, ZoneNote } from '../players/words';
 
@@ -126,6 +127,12 @@ function Profile({ profile }: { profile: PlayerProfile }) {
                 </h1>
                 <div className="flex flex-wrap items-center gap-3 max-md:w-full">
                     <ZoneNote zone={profile.zone} />
+                    {target !== null && (
+                        <WatchButton
+                            watched={{ netId: target.netId, name: profile.name }}
+                            className="max-md:flex-1"
+                        />
+                    )}
                     {target !== null && allows(me, Permission.PlayersMessage) && (
                         <Button
                             icon={MessageSquare}

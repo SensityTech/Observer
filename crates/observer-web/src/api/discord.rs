@@ -31,6 +31,7 @@ pub(crate) async fn sign_in(State(state): State<AppState>) -> Result<Json<Discor
 pub(crate) async fn start(
     State(state): State<AppState>,
     Extension(remote): Extension<Remote>,
+    RemoteClient(client): RemoteClient,
     headers: HeaderMap,
 ) -> Result<Response, Failure> {
     let host = headers
@@ -39,7 +40,7 @@ pub(crate) async fn start(
         .unwrap_or_default();
     let started = state
         .discord
-        .start_login(&format!("{}://{host}", remote.scheme()))
+        .start_login(&format!("{}://{host}", remote.scheme()), &client)
         .await?;
     Ok(redirect(&state, remote, started))
 }

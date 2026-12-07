@@ -37,10 +37,10 @@ local bridge = GetConvar('observer_bridge', '') -- empty when Observer did not s
 
 ## Version
 
-This is contract version **9**.
+This is contract version **10**.
 
 ```lua
-local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 9
+local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 10
 ```
 
 Within a version, fields and `reason` values are only ever added. Ignore fields you do not know, and
@@ -49,6 +49,10 @@ a `cause` you do not know as a refusal you have no details for. A field renamed 
 change of meaning, is a new version. So is a new export of the
 bridge, so that a resource can check for it before calling it.
 
+Version 10 gave the log channels' lines a level, a second player and what each player is to the
+line (`level`, `target`, and a player as `{ id = , label = }`), took fields in Discord's form
+(`{ name = , value = }`), and raised each resource's budget to 50 lines a second. A call written for
+version 8 or 9 works as it did.
 Version 9 changed whom a kick, the drop of a banned player and a direct message reach: the player
 under the server id the staff saw, while they still hold the licence the staff saw. FiveM for GTAV
 Enhanced gives a server id to the next player as soon as one leaves. `observer:directMessage`
@@ -288,39 +292,157 @@ local ok, refused = exports[bridge]:log('bank', 'Deposit', {
     player = source,
     fields = { { 'Amount', 500 }, { 'Account', 'main' } },
 })
+
+exports[bridge]:log('deaths', 'Killed in a shootout', {
+    level = 'warning',
+    player = { id = killer, label = 'Killer' },
+    target = { id = victim, label = 'Victim' },
+    fields = { { name = 'Weapon', value = 'WEAPON_PISTOL', inline = true } },
+})
 ```
 
 | Argument | Type | Meaning |
 |---|---|---|
 | `channel` | string | The channel's name: lowercase letters, digits, `-` and `_`, starting with a letter or a digit, up to 32 characters. A channel exists from its first line. |
 | `text` | string, number, or nil | The line, up to 2000 characters, line breaks kept. |
-| `options.fields` | table, or nil | Up to 24 fields, each a name of up to 64 characters and a value of up to 1024: an array of `{ name, value }` pairs, kept in that order, or a table by name, sorted by name. Values may be strings, numbers or booleans. |
-| `options.player` | number, string, or nil | The player the line is about: a server id, or a licence (`license:` and hexadecimal digits) for a player who is not connected. |
+| `options.fields` | table, or nil | Up to 24 fields, each a name of up to 64 characters and a value of up to 1024: an array of `{ name, value }` pairs or of Discord's `{ name = , value = , inline = }` (`inline` is not used), kept in that order, or a table by name, sorted by name. Values may be strings, numbers or booleans. |
+| `options.level` | string, or nil | How much the line matters: `info` (the default), `success`, `warning` or `error`. The panel shows it in a word and an icon, and the staff can look for the lines at least as serious. |
+| `options.player` | number, string, table, or nil | The player the line is about: a server id, or a licence (`license:` and hexadecimal digits) for a player who is not connected. As a table, `{ id = , label = }` or `{ license = , label = }`, where `label` (up to 32 characters) says what they are to the line: `Staff`, `Suspect`, `Buyer`. |
+| `options.target` | number, string, table, or nil | A second player the line is about, as `player`: who was killed, whose car was searched. |
 | `options.private` | boolean, or nil | Only the staff who see the private channels read this line, whatever its channel. |
 
 - Give a text, fields, or both. Spaces around a text are dropped; a text or a value past its length
   is cut, never refused. Past 24 fields, the others are left out.
 - The export returns `true`, or `false` and why: `invalid` (a channel that is not a name, a type
   that is not one above, nothing to write), `tooFast`.
-- Each resource writes 20 lines a second, and 100 at once; past that, its lines are dropped and
+- Each resource writes 50 lines a second, and 250 at once; past that, its lines are dropped and
   counted, and the export returns `tooFast`. The bridge sends the lines to Observer four times a
   second.
-- For a connected player's server id, the bridge adds their licence and FiveM name, as FXServer
-  gives them then; the panel links the line to the player's profile. A server id nobody holds is
-  kept as it is.
+- For a connected player's server id, the player's or the target's, the bridge adds their licence
+  and FiveM name, as FXServer gives them then; the panel links the line to the player's profile. A
+  server id nobody holds is kept as it is.
 - Observer notes which resource wrote each line, and the panel shows it.
 
 What Observer does with a line:
 
 - It checks the limits again, and removes control characters but line breaks. A line to a channel
   that is not a name is dropped.
-- It keeps the line for as long as the owner says, 30 days by default, and finds it by the start of
-  any of its words, in its text, fields, player and resource, in any case and without accents.
-- The owner can make whole channels private in the panel. Observer writes its own channels beside
+- It keeps the line for as long as the owner says, 30 days by default, or as long as its channel
+  says, from 3 days to 2 years. It finds the line by the start of any of its words, in its text,
+  fields, player, target and resource, in any case and without accents. Looking for a player finds
+  the lines where they are the player or the target.
+- A level Observer does not know reads as `info`.
+- The owner can make whole channels private in the panel, or give a channel to some roles: only the
+  accounts holding one of them read it, and the owner. Observer writes its own channels beside
   yours, under names your resources cannot take (they hold a `.`): connections, bans, kicks,
   announcements and messages, console commands, the server's starts and crashes, and the staff's
   actions.
+- The owner's alert rules read each line as it comes: a rule that matches tells the staff who read
+  the line in their panel, and can note it on the Findings page.
 - Forgetting a player in the panel deletes every line about them.
+
+### Moving from Discord webhooks
+
+Each webhook a resource posts to becomes a channel, and each post one call to `log`. Nothing leaves
+the server: no URL to keep secret, no rate limit of Discord's, no message lost to a `429`.
+
+| What the webhook sent | What `log` takes |
+|---|---|
+| The webhook's URL | `channel`: one name per webhook, as `bank` or `anticheat` |
+| `content`, or the embed's `title` | `text` |
+| The embed's `description` | more `text`, after a line break |
+| The embed's `color` | `level`: red reads as `error`, orange and yellow as `warning`, green as `success`, any other as `info` |
+| The embed's `fields` | `fields`, as they are: `{ name = , value = , inline = }` |
+| A player written into a field: their id, name, Discord mention | `player = { id = source, label = 'Staff' }`: the panel links the line to their profile and finds it by their name or licence |
+| A second player: the victim, the account searched | `target = { id = targetSource, label = 'Victim' }` |
+| The embed's `image` | a field holding its address |
+| The footer's time | nothing: Observer times each line |
+| `username`, `avatar_url` | nothing: Observer notes the resource that wrote the line |
+| A webhook to a Discord server the staff does not read | `private = true`, or the channel given to some roles in the panel |
+
+A helper that posted embeds to Discord:
+
+```lua
+local function sendToDiscord(webhook, title, color, fields)
+    PerformHttpRequest(webhook, function() end, 'POST', json.encode({
+        username = 'Server',
+        embeds = { { title = title, color = color, fields = fields } },
+    }), { ['Content-Type'] = 'application/json' })
+end
+
+sendToDiscord(WEBHOOKS.bank, 'Transfer', 3066993, {
+    { name = 'From', value = GetPlayerName(source), inline = true },
+    { name = 'To', value = GetPlayerName(receiver), inline = true },
+    { name = 'Amount', value = '$' .. amount, inline = true },
+})
+```
+
+writes to the panel instead:
+
+```lua
+-- Discord's colours, as levels: any other reads as info.
+local LEVELS = { [15158332] = 'error', [15105570] = 'warning', [16776960] = 'warning', [3066993] = 'success' }
+
+local function log(channel, title, color, fields, player, target)
+    local bridge = GetConvar('observer_bridge', '')
+    if bridge == '' then
+        return -- Observer did not start this server
+    end
+    local ok, refused = exports[bridge]:log(channel, title, {
+        level = LEVELS[color] or 'info',
+        fields = fields,
+        player = player,
+        target = target,
+    })
+    if not ok then
+        print(('log to %s refused: %s'):format(channel, refused))
+    end
+end
+
+log('bank', 'Transfer', 3066993, {
+    { name = 'Amount', value = '$' .. amount, inline = true },
+}, { id = source, label = 'Sender' }, { id = receiver, label = 'Receiver' })
+```
+
+- Change the helper, not each call: a resource that sends every webhook through one function moves at
+  once. Keep both for a while if you like, and remove the webhook once the panel shows what you need.
+- A value must be a string, a number or a boolean: encode a table with `json.encode` first, or the
+  export refuses the line as `invalid`.
+- A text, a field's name or its value past its length is cut, never refused: Discord's limits (256
+  for a title, 1024 for a field) fit within them.
+- Write one line per event. A webhook that gathered lines and sent them every 30 seconds to stay
+  under Discord's rate limit can write each line as it comes: 50 a second per resource.
+- Before contract 10, the bridge ignores `level` and `target` and refuses Discord's form of fields.
+  A resource that may run on an older Observer checks first:
+
+```lua
+local bridge = GetConvar('observer_bridge', '')
+local modern = bridge ~= '' and exports[bridge]:getContractVersion() >= 10
+```
+
+- Observer has no message edited in place, as a board a webhook edits every few seconds, and does
+  not post to a Discord server the players read: those stay webhooks.
+
+A resource that already logs to several services, as lb-phone does with `Config.Logs.Service`, takes
+one more branch in its log function, and the service's name in its config
+(`Config.Logs.Service = 'observer-logs'`):
+
+```lua
+elseif Config.Logs.Service == 'observer-logs' then
+    local fields = {}
+    if type(metadata) == 'table' then
+        for name, value in pairs(metadata) do
+            fields[#fields + 1] = { name, type(value) == 'table' and json.encode(value) or value }
+        end
+    elseif metadata then
+        fields[1] = { 'Details', metadata }
+    end
+    exports[GetConvar('observer_bridge', '')]:log('phone-' .. action:lower(), title, {
+        level = level, -- info, success, warning or error, as lb-phone names them
+        player = source,
+        fields = fields,
+    })
+```
 
 ## Bans
 
@@ -515,7 +637,7 @@ written for txAdmin's events shows them, the events alone show nothing.
 
 txAdmin has no way to hold a stop: a resource written for it gets `delay`, and saves within it.
 
-## Not in version 9
+## Not in version 10
 
 Exports to read the next restart, the server's state or whether maintenance is on come later.
 

@@ -891,11 +891,12 @@ impl Changes {
 
     async fn crashed_runs(&self) -> Result<HashSet<(Timestamp, u32)>, Error> {
         let since = self.inner.shared.clock.now() - SignedDuration::from_hours(24 * 400);
+        let server = self.server();
         Ok(self
             .inner
             .shared
             .db
-            .read(move |conn| diagnostics::crashed_runs(conn, since))
+            .read(move |conn| diagnostics::crashed_runs(conn, &server, since))
             .await?
             .into_iter()
             .collect())

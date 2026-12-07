@@ -9,8 +9,9 @@ import type { PlayerSort } from './generated/PlayerSort';
 import type { PlayersImport } from './generated/PlayersImport';
 import type { PlayersImportRequest } from './generated/PlayersImportRequest';
 import type { PlayersSettings } from './generated/PlayersSettings';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/players';
+const PATH = () => serverPath('/players');
 
 /** Every players query: what an import or a forgotten player changes. */
 export const allPlayers = { queryKey: ['players'] };
@@ -18,13 +19,13 @@ export const allPlayers = { queryKey: ['players'] };
 /** Who is connected, read again every 10 s while someone looks. */
 export const onlineQuery = queryOptions({
     queryKey: ['players', 'online'],
-    queryFn: ({ signal }) => getJson<OnlinePlayers>(`${PATH}/online`, signal),
+    queryFn: ({ signal }) => getJson<OnlinePlayers>(`${PATH()}/online`, signal),
     refetchInterval: 10_000,
 });
 
 export const communityQuery = queryOptions({
     queryKey: ['players', 'community'],
-    queryFn: ({ signal }) => getJson<Community>(`${PATH}/community`, signal),
+    queryFn: ({ signal }) => getJson<Community>(`${PATH()}/community`, signal),
 });
 
 /** The list's query string, without an empty search or the default sort. */
@@ -47,7 +48,7 @@ export const playersQuery = (search: string, sort: PlayerSort) =>
     infiniteQueryOptions({
         queryKey: ['players', 'list', search, sort],
         queryFn: ({ pageParam, signal }) =>
-            getJson<PlayerPage>(`${PATH}${playersSearch(search, sort, pageParam)}`, signal),
+            getJson<PlayerPage>(`${PATH()}${playersSearch(search, sort, pageParam)}`, signal),
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (page) => page.next ?? undefined,
     });
@@ -56,36 +57,36 @@ export const playersQuery = (search: string, sort: PlayerSort) =>
 export const playersFoundQuery = (search: string) =>
     queryOptions({
         queryKey: ['players', 'found', search],
-        queryFn: ({ signal }) => getJson<PlayerPage>(`${PATH}${playersSearch(search, 'lastSeen')}`, signal),
+        queryFn: ({ signal }) => getJson<PlayerPage>(`${PATH()}${playersSearch(search, 'lastSeen')}`, signal),
         staleTime: 10_000,
     });
 
 export const profileQuery = (id: number) =>
     queryOptions({
         queryKey: ['players', 'profile', id],
-        queryFn: ({ signal }) => getJson<PlayerProfile>(`${PATH}/${id}`, signal),
+        queryFn: ({ signal }) => getJson<PlayerProfile>(`${PATH()}/${id}`, signal),
     });
 
 /** Forgets the player for an erasure request: the owner's alone, with the password again. */
-export const forgetPlayer = (id: number) => send('DELETE', `${PATH}/${id}`);
+export const forgetPlayer = (id: number) => send('DELETE', `${PATH()}/${id}`);
 
 export const playersSettingsQuery = queryOptions({
     queryKey: ['players', 'settings'],
-    queryFn: ({ signal }) => getJson<PlayersSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<PlayersSettings>(`${PATH()}/settings`, signal),
 });
 
 export const savePlayersSettings = (settings: PlayersSettings) =>
-    send<PlayersSettings>('PUT', `${PATH}/settings`, settings);
+    send<PlayersSettings>('PUT', `${PATH()}/settings`, settings);
 
 /** The txAdmin import under way, read every 2 s while it writes; or the last one, or none. */
 export const importQuery = queryOptions({
     queryKey: ['players', 'import'],
-    queryFn: ({ signal }) => getJson<PlayersImport | null>(`${PATH}/import`, signal),
+    queryFn: ({ signal }) => getJson<PlayersImport | null>(`${PATH()}/import`, signal),
     refetchInterval: (query) => (query.state.data?.state === 'writing' ? 2_000 : false),
 });
 
 export const startImport = (path: string) =>
-    send<PlayersImport>('POST', `${PATH}/import`, { path } satisfies PlayersImportRequest);
+    send<PlayersImport>('POST', `${PATH()}/import`, { path } satisfies PlayersImportRequest);
 
 /** The longest retention Observer takes, a hundred years: what "kept for good" stands for in the ranges. */
 export const MOST_DAYS = 36_500;

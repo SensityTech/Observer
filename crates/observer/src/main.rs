@@ -7,6 +7,7 @@ mod fxserver;
 mod lock;
 mod logging;
 mod run;
+mod server_run;
 mod setup;
 mod sftp;
 mod shutdown;

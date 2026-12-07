@@ -23,6 +23,7 @@ import { FilesSettings } from './Files';
 import { LaunchSettings } from './Launch';
 import { PanelSettings } from './Panel';
 import { RestartSettings } from './Restarts';
+import { ServersSettings } from './Servers';
 import { CategoryHead } from './Row';
 import { LogsSettings } from './Logs';
 import { ToolSettings } from './Tools';
@@ -41,6 +42,7 @@ const CONTENT = {
     clothing: ClothingSettings,
     logs: LogsSettings,
     features: FeatureSettings,
+    servers: ServersSettings,
     data: DataSettings,
     tools: ToolSettings,
     panel: PanelSettings,

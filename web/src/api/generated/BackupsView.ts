@@ -37,4 +37,8 @@ runsLast30Days: number, source: SourceView, client: ClientView, destinations: Ar
 /**
  * The latest runs, newest first, the one under way included.
  */
-recent: Array<BackupRun>, };
+recent: Array<BackupRun>, 
+/**
+ * Whether restores are on: a backup can be put back from the page.
+ */
+restores: boolean, };

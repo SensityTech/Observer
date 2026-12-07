@@ -158,6 +158,27 @@ impl Lab {
         }
     }
 
+    /// The latest restart's start snapshot, once its job is over.
+    async fn settled_restart(&self) -> Snapshot {
+        let deadline = Instant::now() + WAIT;
+        loop {
+            let starts = self
+                .store
+                .read(|conn| snapshots::starts(conn, Servers::DEFAULT, None, 50))
+                .await
+                .unwrap();
+            if let Some(restart) = starts
+                .iter()
+                .find(|start| start.cause == Some(StartCause::Restart))
+                .filter(|restart| restart.settled())
+            {
+                return restart.clone();
+            }
+            assert!(Instant::now() < deadline, "no settled restart: {starts:#?}");
+            tokio::time::sleep(Duration::from_millis(50)).await;
+        }
+    }
+
     async fn rows(&self, snapshot: &Snapshot) -> Vec<resources::ResourceRow> {
         let holder = snapshot.holder();
         self.store
@@ -206,21 +227,30 @@ impl Lab {
         bodies
     }
 
-    /// The first console line of `generation` holding `needle`, once there is one.
+    /// The first console line holding `needle` of run `generation` or of a run after it, once
+    /// there is one: a run the restart started may have been replaced by a recovery.
     async fn console_until(&self, generation: u32, needle: &str) -> String {
         let deadline = Instant::now() + WAIT;
         loop {
-            let found = self
-                .supervision
-                .console(None)
-                .0
-                .lines
-                .into_iter()
-                .find(|line| line.2 == generation && plain(&line.5).contains(needle));
+            let lines = self.supervision.console(None).0.lines;
+            let found = lines
+                .iter()
+                .find(|line| line.2 >= generation && plain(&line.5).contains(needle));
             if let Some(line) = found {
                 return plain(&line.5);
             }
-            assert!(Instant::now() < deadline, "no {needle:?} in run {generation}");
+            if Instant::now() >= deadline {
+                let runs: Vec<u32> = lines
+                    .iter()
+                    .filter(|line| plain(&line.5).contains(needle))
+                    .map(|line| line.2)
+                    .collect();
+                let status = self.supervision.status().borrow().clone();
+                panic!(
+                    "no {needle:?} in run {generation} or after; seen in runs {runs:?};                      run {} is {:?} ({:?})",
+                    status.generation, status.state, status.cause
+                );
+            }
             tokio::time::sleep(Duration::from_millis(50)).await;
         }
     }
@@ -403,7 +433,7 @@ impl Lab {
             "version '0.1.0'\n",
         );
         self.supervision.restart_server(&self.owner).await.unwrap();
-        let second = self.settled_start(2).await;
+        let second = self.settled_restart().await;
         (first, second)
     }
 }
@@ -438,6 +468,39 @@ async fn a_restart_after_an_edit_records_the_new_files_with_their_secrets_hidden
     for text in lab.every_text().await {
         assert!(!text.contains("PlantedTokenThatMustNeverBeStored"), "{text}");
     }
+    lab.stop().await;
+}
+
+#[tokio::test]
+async fn a_restart_with_nothing_to_hash_tells_resources_what_changed_once_its_bridge_is_up() {
+    let mut lab = Lab::new().await;
+    // Text only, read as it is listed: no start waits to hash anything.
+    fs::remove_file(lab.data().join("resources/[qb]/qb-core/stream/car.ytd")).unwrap();
+    lab.supervision.start_server(&lab.owner).await.unwrap();
+    lab.settled_start(1).await;
+    lab.until(|status| status.state == ServerState::Online).await;
+    let data = lab.data();
+    // The bridge reports in after the cfg, which `chat` holds a second and a half, within the
+    // lab's boot grace: long after the listing of a few small files, the whole snapshot.
+    let cfg = fs::read_to_string(data.join("server.cfg")).unwrap();
+    file(
+        &data,
+        "server.cfg",
+        &format!("set fake_start_ms:chat 1500\n{cfg}"),
+    );
+    file(
+        &data,
+        "resources/[qb]/qb-core/fxmanifest.lua",
+        "version '1.3.0'\n",
+    );
+    lab.supervision.restart_server(&lab.owner).await.unwrap();
+
+    let raised = lab.console_until(2, "observer:startChanges").await;
+
+    assert!(
+        raised.contains(r#""from":"1.2.0""#) && raised.contains(r#""to":"1.3.0""#),
+        "{raised}"
+    );
     lab.stop().await;
 }
 
@@ -488,7 +551,9 @@ async fn the_restart_compares_with_the_start_before_and_tells_resources_what_cha
         .await
         .unwrap();
     assert_eq!(cfg.file.change, FileChangeKind::Unchanged);
-    let raised = lab.console_until(2, "observer:startChanges").await;
+    let raised = lab
+        .console_until(second.generation.unwrap(), "observer:startChanges")
+        .await;
     assert!(raised.contains(r#""name":"qb-housing""#), "{raised}");
     assert!(raised.contains(r#""sameVersion":1"#), "{raised}");
     assert!(

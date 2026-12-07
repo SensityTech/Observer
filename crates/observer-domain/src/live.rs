@@ -13,7 +13,7 @@ use crate::changes::ChangesLive;
 use crate::diagnostics::{AlertList, DiagnosticsEvent, DiagnosticsSnapshot};
 use crate::entities::EntitiesLive;
 use crate::error::ErrorCode;
-use crate::logs::{LogBatch, LogsLive};
+use crate::logs::{LogAlerts, LogBatch, LogsLive};
 use crate::map::MapLive;
 use crate::metrics::{LiveSample, MetricsSnapshot};
 use crate::resources::ResourcesView;
@@ -97,6 +97,10 @@ pub enum Topic {
     /// permission.
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate,
+    /// What the log channels' alert rules matched, as far as the account reads the lines. Needs
+    /// the logs permission.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts,
     /// Each clothing project's head and where its resource stands: a build's progress, a
     /// deployment. Needs the clothing permission.
     #[serde(rename = "server.clothing")]
@@ -104,7 +108,7 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Status,
         Self::Audit,
         Self::ServerStatus,
@@ -121,6 +125,7 @@ impl Topic {
         Self::ServerAdmission,
         Self::ServerLogs,
         Self::ServerLogsPrivate,
+        Self::ServerLogAlerts,
         Self::ServerClothing,
     ];
 }
@@ -131,11 +136,16 @@ impl Topic {
 #[ts(export)]
 pub enum ClientMessage {
     /// Follows a topic, or starts it over. `since` resumes a topic whose events are numbered.
+    /// `server` names the server a topic of one server follows, the default one without it; a
+    /// topic follows one server at a time.
     Sub {
         topic: Topic,
         #[serde(default)]
         #[ts(optional)]
         since: Option<u64>,
+        #[serde(default)]
+        #[ts(optional)]
+        server: Option<String>,
     },
     Unsub {
         topic: Topic,
@@ -209,6 +219,9 @@ pub enum TopicSnapshot {
     ServerLogs(LogsLive),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogsLive),
+    /// None: the alerts raised before the topic started are gone.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts(LogAlerts),
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),
 }
@@ -256,6 +269,9 @@ pub enum TopicEvent {
     ServerLogs(LogBatch),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogBatch),
+    /// The alerts of the lines written in the last moment, oldest first.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts(LogAlerts),
     /// Every project again, whenever one moves: during a build, at most a few times a second.
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),
@@ -341,14 +357,16 @@ mod tests {
             parse(r#"{"type":"sub","topic":"audit"}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::Audit,
-                since: None
+                since: None,
+                server: None
             })
         );
         assert_eq!(
             parse(r#"{"type":"sub","topic":"status","since":120344}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::Status,
-                since: Some(120_344)
+                since: Some(120_344),
+                server: None
             })
         );
         assert_eq!(
@@ -359,28 +377,40 @@ mod tests {
             parse(r#"{"type":"sub","topic":"console","since":1761642000000001}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::Console,
-                since: Some(1_761_642_000_000_001)
+                since: Some(1_761_642_000_000_001),
+                server: None
             })
         );
         assert_eq!(
             parse(r#"{"type":"sub","topic":"server.status"}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::ServerStatus,
-                since: None
+                since: None,
+                server: None
             })
         );
         assert_eq!(
             parse(r#"{"type":"sub","topic":"metrics.live"}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::MetricsLive,
-                since: None
+                since: None,
+                server: None
             })
         );
         assert_eq!(
             parse(r#"{"type":"sub","topic":"server.schedule"}"#),
             Some(ClientMessage::Sub {
                 topic: Topic::ServerSchedule,
-                since: None
+                since: None,
+                server: None
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"sub","topic":"console","server":"test"}"#),
+            Some(ClientMessage::Sub {
+                topic: Topic::Console,
+                since: None,
+                server: Some("test".to_owned())
             })
         );
         assert_eq!(parse(r#"{"type":"ping"}"#), Some(ClientMessage::Ping));

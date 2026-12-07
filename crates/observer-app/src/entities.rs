@@ -63,6 +63,7 @@ pub struct Entities {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
@@ -123,6 +124,11 @@ impl EntitiesTask {
 }
 
 impl Entities {
+    /// The id of the server it works for.
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn start(setup: EntitiesSetup) -> (Self, EntitiesTask) {
         let supervisor = setup.supervision.supervisor().clone();
         let reports = supervisor.entity_reports();
@@ -130,6 +136,7 @@ impl Entities {
         let status = supervisor.status();
         let entities = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,
@@ -619,7 +626,12 @@ impl Entities {
     }
 
     pub async fn settings(&self) -> Result<EntitiesSettings, Error> {
-        Ok(self.inner.db.read(stored::settings).await?)
+        let server = self.server();
+        Ok(self
+            .inner
+            .db
+            .read(move |conn| stored::settings(conn, &server))
+            .await?)
     }
 
     /// Changes how often the server lists its entities, which applies at the next ask.
@@ -634,10 +646,11 @@ impl Entities {
         let record = Record::by(caller, AuditAction::EntitiesSettingsChanged)
             .details(json!({ "from": before, "to": settings }));
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                stored::save_settings(tx, &settings)?;
+                stored::save_settings(tx, &server, &settings)?;
                 Ok(record.write(tx, now)?)
             })
             .await?;

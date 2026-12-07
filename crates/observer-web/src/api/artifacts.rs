@@ -1,7 +1,6 @@
 //! FXServer's builds. Every change answers the whole status, which the `server.artifacts` topic
 //! also carries; the cleanup answers what it did, the catalog its view.
 
-use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::artifacts::{
@@ -10,15 +9,14 @@ use observer_domain::artifacts::{
 };
 use observer_domain::error::ErrorCode;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, JsonBody, QueryParams};
+use crate::extract::{Id, JsonBody, QueryParams, Server};
 
 /// The selection route as the table declares it, which a refused `SERVER_CONTROL` is audited as.
-const SELECTION_ROUTE: &str = "/api/servers/default/artifacts/selection";
+const SELECTION_ROUTE: &str = "/servers/{server}/artifacts/selection";
 
 pub(crate) async fn catalog(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<CatalogQuery>,
 ) -> Result<Json<CatalogView>, Failure> {
     Ok(Json(
@@ -27,7 +25,7 @@ pub(crate) async fn catalog(
 }
 
 pub(crate) async fn install(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<InstallBuild>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
@@ -39,7 +37,7 @@ pub(crate) async fn install(
 }
 
 pub(crate) async fn import(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ImportBuild>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
@@ -51,26 +49,31 @@ pub(crate) async fn import(
 }
 
 pub(crate) async fn cancel_job(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
     Ok(Json(state.artifacts.cancel_job(&caller).await?))
 }
 
 pub(crate) async fn select(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<SelectBuild>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
     let status = state
         .artifacts
-        .select(&caller, request, "PUT", SELECTION_ROUTE)
+        .select(
+            &caller,
+            request,
+            "PUT",
+            &crate::gate::audited(SELECTION_ROUTE, &state.id),
+        )
         .await?;
     Ok(Json(status))
 }
 
 pub(crate) async fn cancel_pending(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
     Ok(Json(state.artifacts.cancel_pending(&caller).await?))
@@ -78,7 +81,7 @@ pub(crate) async fn cancel_pending(
 
 /// A number no build can have names nothing installed.
 pub(crate) async fn delete(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(build): Id,
 ) -> Result<Json<ArtifactsStatus>, Failure> {
@@ -86,12 +89,12 @@ pub(crate) async fn delete(
     Ok(Json(state.artifacts.delete(&caller, build).await?))
 }
 
-pub(crate) async fn cleanup_preview(State(state): State<AppState>) -> Result<Json<CleanupPreview>, Failure> {
+pub(crate) async fn cleanup_preview(Server(state): Server) -> Result<Json<CleanupPreview>, Failure> {
     Ok(Json(state.artifacts.cleanup_preview().await?))
 }
 
 pub(crate) async fn cleanup(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<CleanupRequest>,
 ) -> Result<Json<CleanupResult>, Failure> {
@@ -99,7 +102,7 @@ pub(crate) async fn cleanup(
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<ArtifactSettingsChange>,
 ) -> Result<Json<ArtifactsStatus>, Failure> {

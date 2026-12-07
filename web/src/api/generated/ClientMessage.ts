@@ -4,4 +4,4 @@ import type { Topic } from "./Topic";
 /**
  * What the panel sends.
  */
-export type ClientMessage = { "type": "sub", topic: Topic, since?: number, } | { "type": "unsub", topic: Topic, } | { "type": "ping" };
+export type ClientMessage = { "type": "sub", topic: Topic, since?: number, server?: string, } | { "type": "unsub", topic: Topic, } | { "type": "ping" };

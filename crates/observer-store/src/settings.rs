@@ -34,3 +34,13 @@ pub fn get(conn: &Connection, key: &str) -> Result<Option<String>, StoreError> {
         })
         .optional()?)
 }
+
+/// The key under which `server` keeps the setting `key`. The default server keeps the keys it
+/// had before there could be another.
+pub fn of_server(server: &str, key: &str) -> String {
+    if server == observer_domain::servers::DEFAULT {
+        key.to_owned()
+    } else {
+        format!("server:{server}:{key}")
+    }
+}

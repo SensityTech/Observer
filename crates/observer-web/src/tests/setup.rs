@@ -805,32 +805,32 @@ async fn a_licence_key_is_written_in_the_cfg_the_setup_checks_and_goes_nowhere_e
 fn the_route_table_declares_the_setup_routes_owner_only() {
     let gates: Vec<_> = routes()
         .into_iter()
-        .filter(|route| route.path.starts_with("/servers/default/setup"))
+        .filter(|route| route.path.starts_with("/servers/{server}/setup"))
         .map(|route| (route.method, route.path, route.gate))
         .collect();
 
     assert_eq!(
         gates,
         [
-            (Method::POST, "/servers/default/setup/folder", Gate::Owner),
-            (Method::POST, "/servers/default/setup/cfg", Gate::Owner),
-            (Method::POST, "/servers/default/setup/folders", Gate::Owner),
-            (Method::POST, "/servers/default/setup/files", Gate::Owner),
-            (Method::POST, "/servers/default/setup/cfg/text", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/folder", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/cfg", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/folders", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/files", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/cfg/text", Gate::Owner),
             (
                 Method::PUT,
-                "/servers/default/setup/licence",
+                "/servers/{server}/setup/licence",
                 Gate::ReauthenticatedOwner
             ),
-            (Method::POST, "/servers/default/setup/discover", Gate::Owner),
-            (Method::GET, "/servers/default/setup/prerequisites", Gate::Owner),
-            (Method::POST, "/servers/default/setup/new/check", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/discover", Gate::Owner),
+            (Method::GET, "/servers/{server}/setup/prerequisites", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/new/check", Gate::Owner),
             (
                 Method::POST,
-                "/servers/default/setup/new",
+                "/servers/{server}/setup/new",
                 Gate::ReauthenticatedOwner
             ),
-            (Method::PUT, "/servers/default/setup", Gate::ReauthenticatedOwner),
+            (Method::PUT, "/servers/{server}/setup", Gate::ReauthenticatedOwner),
         ]
     );
 }

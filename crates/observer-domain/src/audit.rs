@@ -18,6 +18,8 @@ pub enum AuditAction {
     Logout,
     SessionRevoked,
     PasswordChanged,
+    /// A user picked the language they read the panel in, which `details` names.
+    LanguageChanged,
     UserCreated,
     UserDeleted,
     UserPermissionsChanged,
@@ -244,6 +246,13 @@ pub enum AuditAction {
     /// A destination's retention let copies go after a run. The target is the destination;
     /// `details` hold the `run` and the copies `deleted`.
     BackupsExpired,
+    /// Someone began to write a backup back into the database. The target is the run restored;
+    /// `details` hold the `copy`, its `destination` and the `database`.
+    BackupRestoreStarted,
+    /// A restore ended. The target is the run restored; `details` hold the `outcome`, the
+    /// `database`, the `safetyRun` made before, whether the database was `leftPartial`, and the
+    /// `error` it failed with.
+    BackupRestoreFinished,
     /// Someone said a crash wave the statistics linked to a change is not related to it. The
     /// target is the link's key.
     StatisticsLinkDismissed,
@@ -380,10 +389,46 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A member of the staff began watching a player's view. The target is the player's name,
+    /// when the server gave one; `details` hold their `serverId` and their `license`.
+    PlayerViewStarted,
+    /// A member of the staff stopped watching a player's view. The target is the player's name;
+    /// `details` hold their `serverId`, their `license`, the `seconds` watched and the `reason`
+    /// the view ended for them, `closed` when they closed it.
+    PlayerViewEnded,
+    /// A crash knowledge entry was written. The target is its key; `details` hold its title.
+    CrashNoteCreated,
+    /// An entry was changed. The target is its key; `details` hold its title and version.
+    CrashNoteEdited,
+    /// An entry was deleted, with what the staff found for it. The target is its key.
+    CrashNoteDeleted,
+    /// What the staff found of a crash was added to an entry. The target is the entry's key;
+    /// `details` hold the player's profile, if one was named.
+    CrashFindingAdded,
+    CrashFindingDeleted,
+    /// A knowledge file was imported; `details` hold the counts.
+    CrashKnowledgeImported,
+    /// The base was downloaded as a file; `details` hold how many entries.
+    CrashKnowledgeExported,
+    /// Lines of the log channels were exported. `details` hold the format and the filter.
+    LogsExported,
+    /// A search of the Logs page was kept or changed. The target is its name; `details` hold its
+    /// id and whether everyone sees it.
+    LogSearchSaved,
+    /// The target is the search's name; `details` hold its id and whose it was.
+    LogSearchDeleted,
+    /// The owner added a game server; `target` is its id, `details` hold its name.
+    ServerAdded,
+    /// The owner renamed a server; `details` hold the name before and after.
+    ServerRenamed,
+    /// The owner removed a server and everything Observer kept for it but its folder, set aside.
+    ServerRemoved,
+    /// The owner put the servers in another order; `details` hold the ids in their new order.
+    ServersReordered,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 168] = [
+    pub const ALL: [Self; 187] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -391,6 +436,7 @@ impl AuditAction {
         Self::Logout,
         Self::SessionRevoked,
         Self::PasswordChanged,
+        Self::LanguageChanged,
         Self::UserCreated,
         Self::UserDeleted,
         Self::UserPermissionsChanged,
@@ -552,6 +598,24 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::PlayerViewStarted,
+        Self::PlayerViewEnded,
+        Self::BackupRestoreStarted,
+        Self::BackupRestoreFinished,
+        Self::CrashNoteCreated,
+        Self::CrashNoteEdited,
+        Self::CrashNoteDeleted,
+        Self::CrashFindingAdded,
+        Self::CrashFindingDeleted,
+        Self::CrashKnowledgeImported,
+        Self::CrashKnowledgeExported,
+        Self::LogsExported,
+        Self::LogSearchSaved,
+        Self::LogSearchDeleted,
+        Self::ServerAdded,
+        Self::ServerRenamed,
+        Self::ServerRemoved,
+        Self::ServersReordered,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -564,6 +628,7 @@ impl AuditAction {
             Self::Logout => "logout",
             Self::SessionRevoked => "session_revoked",
             Self::PasswordChanged => "password_changed",
+            Self::LanguageChanged => "language_changed",
             Self::UserCreated => "user_created",
             Self::UserDeleted => "user_deleted",
             Self::UserPermissionsChanged => "user_permissions_changed",
@@ -725,6 +790,24 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::PlayerViewStarted => "player_view_started",
+            Self::PlayerViewEnded => "player_view_ended",
+            Self::BackupRestoreStarted => "backup_restore_started",
+            Self::BackupRestoreFinished => "backup_restore_finished",
+            Self::CrashNoteCreated => "crash_note_created",
+            Self::CrashNoteEdited => "crash_note_edited",
+            Self::CrashNoteDeleted => "crash_note_deleted",
+            Self::CrashFindingAdded => "crash_finding_added",
+            Self::CrashFindingDeleted => "crash_finding_deleted",
+            Self::CrashKnowledgeImported => "crash_knowledge_imported",
+            Self::CrashKnowledgeExported => "crash_knowledge_exported",
+            Self::LogsExported => "logs_exported",
+            Self::LogSearchSaved => "log_search_saved",
+            Self::LogSearchDeleted => "log_search_deleted",
+            Self::ServerAdded => "server_added",
+            Self::ServerRenamed => "server_renamed",
+            Self::ServerRemoved => "server_removed",
+            Self::ServersReordered => "servers_reordered",
         }
     }
 

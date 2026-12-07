@@ -1,35 +1,182 @@
 use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{ExtraArgument, LaunchSettings, Platform, StoredLaunch};
+use observer_domain::servers::{
+    MAX_ID_CHARS, MAX_NAME_CHARS, ServerAdd, ServerEntry, ServerList, ServerOrder, ServerRename, valid_id,
+    valid_name,
+};
 use std::sync::Arc;
 
-use observer_store::{Database, launch};
+use observer_store::{Database, launch, servers};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 use crate::audit::Record;
 use crate::{Caller, Clock, Error};
 
-/// The game servers Observer runs. For now there is one, and what it keeps is how FXServer is
-/// launched.
+/// The game servers Observer runs: which there are, and how FXServer is launched for each.
 #[derive(Clone)]
 pub struct Servers {
     db: Database,
     clock: Clock,
     changes: Arc<watch::Sender<()>>,
+    registry: Arc<watch::Sender<()>>,
 }
 
 impl Servers {
-    /// The server of a single-server Observer. Routes already name it, so a second one changes
-    /// no path.
-    pub const DEFAULT: &str = "default";
+    /// The first server of every Observer, and its only one while the `servers` feature is off.
+    pub const DEFAULT: &str = observer_domain::servers::DEFAULT;
 
     pub fn new(db: Database, clock: Clock) -> Self {
         Self {
             db,
             clock,
             changes: Arc::new(watch::Sender::new(())),
+            registry: Arc::new(watch::Sender::new(())),
         }
+    }
+
+    /// Every server this Observer runs, in the panel's order: the default one alone unless `all`.
+    /// The states are the web's to fill, from the services that run.
+    pub async fn list(&self, all: bool) -> Result<ServerList, Error> {
+        let rows = self.db.read(servers::list).await?;
+        Ok(ServerList {
+            servers: rows
+                .into_iter()
+                .filter(|row| all || row.id == Self::DEFAULT)
+                .map(|row| ServerEntry {
+                    id: row.id,
+                    name: row.name,
+                    version: row.version,
+                    created_at: row.created_at,
+                    state: None,
+                })
+                .collect(),
+            several: all,
+        })
+    }
+
+    /// Changes after each server added, renamed, moved or removed.
+    pub fn registry_changes(&self) -> watch::Receiver<()> {
+        self.registry.subscribe()
+    }
+
+    /// Adds a server after the others, audited. Its services start once the registry changed;
+    /// its launch settings come from the setup, as the first server's did.
+    pub async fn add(&self, caller: &Caller, new: ServerAdd) -> Result<ServerEntry, Error> {
+        if !valid_id(&new.id) {
+            return Err(ApiError::new(ErrorCode::InvalidServerId)
+                .with("max", MAX_ID_CHARS)
+                .into());
+        }
+        if !valid_name(&new.name) {
+            return Err(ApiError::new(ErrorCode::InvalidServerName)
+                .with("max", MAX_NAME_CHARS)
+                .into());
+        }
+        let record = Record::by(caller, AuditAction::ServerAdded)
+            .target(&new.id)
+            .details(json!({ "name": new.name }));
+        let now = self.clock.now();
+        let added = self
+            .db
+            .write(move |tx| -> Result<_, Error> {
+                servers::insert(tx, &new.id, &new.name, now)?.map_err(taken)?;
+                record.write(tx, now)?;
+                servers::get(tx, &new.id)?.ok_or_else(|| Error::from(ErrorCode::ServerNotFound))
+            })
+            .await?;
+        self.registry.send_replace(());
+        Ok(ServerEntry {
+            id: added.id,
+            name: added.name,
+            version: added.version,
+            created_at: added.created_at,
+            state: None,
+        })
+    }
+
+    /// Gives a server another name, audited. `version` must be the one the rename was made from.
+    pub async fn rename(&self, caller: &Caller, id: &str, rename: ServerRename) -> Result<(), Error> {
+        if !valid_name(&rename.name) {
+            return Err(ApiError::new(ErrorCode::InvalidServerName)
+                .with("max", MAX_NAME_CHARS)
+                .into());
+        }
+        let record = Record::by(caller, AuditAction::ServerRenamed).target(id);
+        let id = id.to_owned();
+        let now = self.clock.now();
+        let renamed = self
+            .db
+            .write(move |tx| -> Result<bool, Error> {
+                let before = servers::get(tx, &id)?.ok_or(ErrorCode::ServerNotFound)?;
+                if before.version != rename.version {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                if before.name == rename.name {
+                    return Ok(false);
+                }
+                servers::rename(tx, &id, &rename.name, rename.version + 1)?.map_err(taken)?;
+                record
+                    .details(json!({ "before": before.name, "after": rename.name }))
+                    .write(tx, now)?;
+                Ok(true)
+            })
+            .await?;
+        if renamed {
+            self.registry.send_replace(());
+        }
+        Ok(())
+    }
+
+    /// Removes a server and what the state database kept for it alone, audited. The default
+    /// server stays; the caller checked that the server's FXServer is stopped.
+    pub async fn remove(&self, caller: &Caller, id: &str) -> Result<(), Error> {
+        if id == Self::DEFAULT {
+            return Err(ErrorCode::DefaultServerKept.into());
+        }
+        let record = Record::by(caller, AuditAction::ServerRemoved).target(id);
+        let id = id.to_owned();
+        let now = self.clock.now();
+        self.db
+            .write(move |tx| -> Result<(), Error> {
+                let before = servers::get(tx, &id)?.ok_or(ErrorCode::ServerNotFound)?;
+                servers::delete(tx, &id)?;
+                record.details(json!({ "name": before.name })).write(tx, now)?;
+                Ok(())
+            })
+            .await?;
+        self.registry.send_replace(());
+        Ok(())
+    }
+
+    /// Puts the servers in another order, audited. `order` names each server once.
+    pub async fn reorder(&self, caller: &Caller, order: ServerOrder) -> Result<(), Error> {
+        let record = Record::by(caller, AuditAction::ServersReordered).details(json!({ "ids": order.ids }));
+        let now = self.clock.now();
+        let moved = self
+            .db
+            .write(move |tx| -> Result<bool, Error> {
+                let current: Vec<String> = servers::list(tx)?.into_iter().map(|row| row.id).collect();
+                let mut asked = order.ids.clone();
+                asked.sort();
+                let mut known = current.clone();
+                known.sort();
+                if asked != known {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                if current == order.ids {
+                    return Ok(false);
+                }
+                servers::set_order(tx, &order.ids)?;
+                record.write(tx, now)?;
+                Ok(true)
+            })
+            .await?;
+        if moved {
+            self.registry.send_replace(());
+        }
+        Ok(())
     }
 
     /// Changes after each save that changed the launch settings or the selected build.
@@ -66,11 +213,11 @@ impl Servers {
     pub(crate) async fn save_from_setup(
         &self,
         caller: &Caller,
+        server: &str,
         settings: LaunchSettings,
         version: Option<i64>,
     ) -> Result<StoredLaunch, Error> {
-        self.save_launch(caller, Self::DEFAULT, settings, version, true)
-            .await
+        self.save_launch(caller, server, settings, version, true).await
     }
 
     async fn save_launch(
@@ -120,6 +267,13 @@ impl Servers {
             .await?;
         self.changes.send_replace(());
         Ok(saved)
+    }
+}
+
+fn taken(taken: servers::Taken) -> Error {
+    match taken {
+        servers::Taken::Id => ErrorCode::ServerIdTaken.into(),
+        servers::Taken::Name => ErrorCode::ServerNameTaken.into(),
     }
 }
 

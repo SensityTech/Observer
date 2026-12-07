@@ -8,6 +8,7 @@ mod bans;
 mod cfg;
 mod changes;
 mod clothing;
+mod crash_knowledge;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -32,6 +33,7 @@ mod settings;
 mod setup;
 mod tools;
 mod updates;
+mod views;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
@@ -64,7 +66,7 @@ use tower::ServiceExt;
 
 use crate::api::routes;
 use crate::gate::Gate;
-use crate::{AppState, Bootstrap, Live, SESSION_KEY_HEADER, Services, TrustedProxy, router};
+use crate::{AppState, Bootstrap, Live, SESSION_KEY_HEADER, ServerServices, Services, TrustedProxy, router};
 use observer_app::discord::Discord;
 use observer_app::discord::fake::FakeDiscord;
 
@@ -328,6 +330,7 @@ impl Server {
             supervision: supervision.clone(),
             audit: audit.clone(),
             features: features.clone(),
+            sessions: accounts.session_changes(),
         })
         .await
         .unwrap();
@@ -341,6 +344,7 @@ impl Server {
         .unwrap();
         let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
         let tools = Tools::new(ToolsSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),
@@ -351,10 +355,13 @@ impl Server {
         });
         let (backups, backing_up) = Backups::start(
             BackupsSetup {
+                server: "default".to_owned(),
                 db: db.clone(),
                 clock: clock.clone(),
                 data_dir: dir.path().join("data"),
                 schedule: Some(schedule.status()),
+                status: None,
+                features: Some(features.running()),
             },
             |_| {},
         )
@@ -380,24 +387,49 @@ impl Server {
             clock.clone(),
         );
         let clothing = observer_app::Clothing::new(observer_app::ClothingSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),
             servers: servers.clone(),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart: false,
         })
         .unwrap();
         let services = Services {
             accounts: accounts.clone(),
             audit: audit.clone(),
             servers,
+            files: files.clone(),
+            features: features.clone(),
+            updates: Some(updates),
+            discord: Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &["observer.test".to_owned()],
+                discord.port,
+            ),
+            crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
+        };
+        let server_services = ServerServices {
             supervision: supervision.clone(),
             schedule,
             artifacts,
-            files,
             tools,
-            features,
+            statistics,
             debug,
+            views: observer_app::Views::new(observer_app::ViewsSetup {
+                db: db.clone(),
+                clock: clock.clone(),
+                supervision: supervision.clone(),
+                bans: bans.clone(),
+                features: features.clone(),
+            }),
+            backups,
+            bans,
+            moderation,
+            admission,
             diagnostics: Some(diagnostics),
             metrics: Some(metrics.clone()),
             players: Some(players.clone()),
@@ -406,20 +438,7 @@ impl Server {
             logs: Some(logs),
             drops: Some(drops),
             changes: Some(changes),
-            updates: Some(updates),
             clothing: Some(clothing),
-            backups,
-            bans,
-            moderation,
-            admission,
-            statistics,
-            discord: Discord::local(
-                db.clone(),
-                clock.clone(),
-                accounts.clone(),
-                &["observer.test".to_owned()],
-                discord.port,
-            ),
         };
         let state = AppState::new(
             BUILD,
@@ -432,6 +451,7 @@ impl Server {
                 listen: SocketAddr::from(([0, 0, 0, 0], 40125)),
             },
         );
+        state.add_server(observer_domain::servers::DEFAULT, server_services);
         let live = state.live.clone();
         let app = router(state).layer(MockConnectInfo(peer));
         Self {
@@ -593,6 +613,7 @@ async fn every_gated_route_refuses_a_request_without_a_session() {
             "/api{}",
             route
                 .path
+                .replace("{server}", "default")
                 .replace("{id}", "1")
                 .replace("{build}", "37872")
                 .replace("{name}", "console-2026-10-28.log")
@@ -627,6 +648,7 @@ async fn no_method_on_an_api_path_skips_the_gate() {
             "/api{}",
             route
                 .path
+                .replace("{server}", "default")
                 .replace("{id}", "1")
                 .replace("{build}", "37872")
                 .replace("{name}", "console-2026-10-28.log")
@@ -789,7 +811,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "7fffffffff");
+    assert_eq!(session["me"]["permissions"], "7ffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);
@@ -1056,7 +1078,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
         .call(Method::PATCH, &path, Some(&owner), Some(edit("800")))
         .await;
     let unknown = server
-        .call(Method::PATCH, &path, Some(&owner), Some(edit("10000000000")))
+        .call(Method::PATCH, &path, Some(&owner), Some(edit("80000000000")))
         .await;
     let reset = server
         .call(
@@ -1071,7 +1093,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
     assert_eq!(updated.json()["permissions"], "100");
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.code(), "conflict");
-    assert_eq!(unknown.json()["params"]["permissions"], "10000000000");
+    assert_eq!(unknown.json()["params"]["permissions"], "80000000000");
     assert_eq!(reset.json()["temporaryPassword"].as_str().unwrap().len(), 20);
 
     let catalog = server

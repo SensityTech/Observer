@@ -1,22 +1,21 @@
 //! The game database's backups: the page, the settings and the destinations, a run now, the
-//! history and the downloads. Which gate guards what is in the route table.
+//! history, the downloads and a restore. Which gate guards what is in the route table.
 
 use axum::body::Body;
-use axum::extract::State;
 use axum::http::{StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::backups::{
-    BackupDestination, BackupRun, BackupRunsPage, BackupSettingsChange, BackupsView, DestinationChange,
-    DestinationDraft, DestinationTestRequest, DestinationTestResult, SourceTestRequest, SourceTestResult,
+    BackupDestination, BackupRun, BackupRunsPage, BackupSettingsChange, BackupsView, DatabaseRestoreView,
+    DestinationChange, DestinationDraft, DestinationTestRequest, DestinationTestResult, RestoreRequest,
+    SourceTestRequest, SourceTestResult,
 };
 use serde::Deserialize;
 use tokio_util::io::ReaderStream;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, JsonBody, QueryParams};
+use crate::extract::{Id, JsonBody, QueryParams, Server};
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -25,12 +24,12 @@ pub(crate) struct RunsQuery {
     limit: Option<u32>,
 }
 
-pub(crate) async fn view(State(state): State<AppState>) -> Result<Json<BackupsView>, Failure> {
+pub(crate) async fn view(Server(state): Server) -> Result<Json<BackupsView>, Failure> {
     Ok(Json(state.backups.view().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(change): JsonBody<BackupSettingsChange>,
 ) -> Result<Json<BackupsView>, Failure> {
@@ -39,14 +38,14 @@ pub(crate) async fn change_settings(
 
 /// Connects to the database as the stored settings or a draft say, and reads what it holds.
 pub(crate) async fn test_source(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(request): JsonBody<SourceTestRequest>,
 ) -> Result<Json<SourceTestResult>, Failure> {
     Ok(Json(state.backups.test_source(request).await?))
 }
 
 pub(crate) async fn create_destination(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(draft): JsonBody<DestinationDraft>,
 ) -> Result<(StatusCode, Json<BackupDestination>), Failure> {
@@ -55,7 +54,7 @@ pub(crate) async fn create_destination(
 }
 
 pub(crate) async fn change_destination(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
     JsonBody(change): JsonBody<DestinationChange>,
@@ -65,7 +64,7 @@ pub(crate) async fn change_destination(
 
 /// Deletes a destination and forgets its copies; the files stay where they are.
 pub(crate) async fn delete_destination(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
@@ -75,14 +74,14 @@ pub(crate) async fn delete_destination(
 
 /// Tries a destination as drafted: what a run needs there, and the key an SFTP host shows.
 pub(crate) async fn test_destination(
-    State(state): State<AppState>,
+    Server(state): Server,
     JsonBody(request): JsonBody<DestinationTestRequest>,
 ) -> Result<Json<DestinationTestResult>, Failure> {
     Ok(Json(state.backups.test_destination(request).await?))
 }
 
 pub(crate) async fn run_now(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<(StatusCode, Json<BackupRun>), Failure> {
     let run = state.backups.run_now(&caller).await?;
@@ -90,7 +89,7 @@ pub(crate) async fn run_now(
 }
 
 pub(crate) async fn cancel(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
 ) -> Result<StatusCode, Failure> {
     state.backups.cancel(&caller).await?;
@@ -98,28 +97,51 @@ pub(crate) async fn cancel(
 }
 
 pub(crate) async fn runs(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<RunsQuery>,
 ) -> Result<Json<BackupRunsPage>, Failure> {
     Ok(Json(state.backups.runs(query.before, query.limit).await?))
 }
 
-pub(crate) async fn run(State(state): State<AppState>, Id(id): Id) -> Result<Json<BackupRun>, Failure> {
+pub(crate) async fn run(Server(state): Server, Id(id): Id) -> Result<Json<BackupRun>, Failure> {
     Ok(Json(state.backups.run(id).await?))
 }
 
 /// Deletes every copy of a backup, wherever it is.
 pub(crate) async fn delete_run(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<Json<BackupRun>, Failure> {
     Ok(Json(state.backups.delete_run(&caller, id).await?))
 }
 
+/// The restore under way, or the latest that ended.
+pub(crate) async fn restore_view(Server(state): Server) -> Json<DatabaseRestoreView> {
+    Json(state.backups.restore_view())
+}
+
+/// Begins a restore: the answer comes once every check passed and the restore is under way.
+pub(crate) async fn restore(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<RestoreRequest>,
+) -> Result<(StatusCode, Json<DatabaseRestoreView>), Failure> {
+    let view = state.backups.restore(&caller, request).await?;
+    Ok((StatusCode::ACCEPTED, Json(view)))
+}
+
+pub(crate) async fn cancel_restore(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+) -> Result<StatusCode, Failure> {
+    state.backups.cancel_restore(&caller)?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
 /// Streams one copy of a backup, from wherever it is stored.
 pub(crate) async fn download(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<Response, Failure> {

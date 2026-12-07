@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use observer_domain::accounts::Language;
 use observer_domain::permissions::Permissions;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
@@ -28,6 +29,8 @@ pub struct UserRow {
     pub role_permissions: Permissions,
     /// The Discord user an account made by a Discord sign-in belongs to. Set at creation only.
     pub discord_id: Option<String>,
+    /// Read only: `set_language` writes it.
+    pub language: Option<Language>,
 }
 
 #[derive(Debug, Clone)]
@@ -51,7 +54,7 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
         WHERE user_id = users.id AND source = 'discord' ORDER BY role_id)), \
     (SELECT group_concat(hex(permissions)) FROM roles \
         WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
-    discord_id";
+    discord_id, language";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -132,6 +135,14 @@ pub fn update(conn: &Connection, user: &UserRow) -> Result<(), StoreError> {
     Ok(())
 }
 
+pub fn set_language(conn: &Connection, id: i64, language: Language) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE users SET language = ?2 WHERE id = ?1",
+        params![id, language.as_str()],
+    )?;
+    Ok(())
+}
+
 /// Deletes the account and, through the foreign key, its sessions.
 pub fn delete(conn: &Connection, id: i64) -> Result<bool, StoreError> {
     Ok(conn.execute("DELETE FROM users WHERE id = ?1", [id])? == 1)
@@ -154,6 +165,10 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
         discord_roles: ids(row.get::<_, Option<String>>(12)?.as_deref()),
         role_permissions: union(row.get::<_, Option<String>>(13)?.as_deref()),
         discord_id: row.get(14)?,
+        language: row
+            .get::<_, Option<String>>(15)?
+            .as_deref()
+            .and_then(Language::from_name),
     })
 }
 

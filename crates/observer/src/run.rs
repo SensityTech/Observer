@@ -1,28 +1,19 @@
 use std::io;
 use std::net::SocketAddr;
-use std::sync::Arc;
 use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Context;
 use axum::Router;
-use jiff::tz::TimeZone;
 use observer_app::{
-    Accounts, Admission, AdmissionSetup, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Backups,
-    BackupsHook, BackupsSetup, Bans, BansSetup, BeforeSpawn, Changes, ChangesSetup, Clock, Clothing,
-    ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, Diagnostics, DiagnosticsSetup,
-    Drops, DropsSetup, Entities, EntitiesSetup, Features, FeaturesSetup, LiveMap, Logs, LogsSetup, MapSetup,
-    Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, PasswordCost, Players,
-    PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Statistics,
-    Supervision, Switched, Takeover, Tools, ToolsHook, ToolsSetup, Updates, UpdatesSetup,
+    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths,
+    PasswordCost, Schedule, Servers, Supervision, Takeover, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
 use observer_artifacts::releases::{ReleaseKey, Releases};
 use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
-use observer_fxserver::console::{ConsoleLog, LogLimits};
-use observer_fxserver::supervisor::Counting;
-use observer_store::{BackupKind, ChangesDatabase, Database, LogsDatabase};
+use observer_store::{BackupKind, Database};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
 use tokio::task::JoinHandle;
@@ -30,6 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::config::{Config, DataPaths, HttpConfig};
+use crate::server_run::{Runs, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
 use crate::update::{self, Arrival, Probation, Relaunch, Returned};
 use crate::{BUILD, lock, logging, setup, sftp};
@@ -178,138 +170,46 @@ async fn run_until_stopped(
     let audit = AuditLog::new(db.clone(), clock.clone());
     let servers = Servers::new(db.clone(), clock.clone());
     let instance_id = db.instance_id().await?;
-    let console_logs = paths.logs.join("console");
-    let console_log = ConsoleLog::start(&console_logs, LogLimits::default(), TimeZone::system())
-        .context("cannot open the console log")?;
-    // The server tools run before every spawn, and the backup a restart calls for beside them;
-    // both need the supervision's status, so they are bound to their hooks once it exists, well
-    // before FXServer first starts. The phase lasts as long as the longest wait for a backup.
-    let tools_hook = ToolsHook::switched(features.clone());
-    let clothing_hook = ClothingHook::switched(features.clone());
-    let backups_hook = BackupsHook::default();
-    let diagnosing_at_start = features.runs(Feature::Diagnostics);
-    // Before the supervision, which starts FXServer as this account from its first spawn.
+    let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
+    // Observer's own folders and files, which neither SFTP nor the tools reach.
+    let own_paths = OwnPaths::new(&paths.root, &config.path);
+    // Before the servers' supervisions, which start FXServer as this account from its first spawn.
     #[cfg(windows)]
     let run_as = match args
         .service
         .as_ref()
         .and_then(|service| service.fxserver_account.as_deref())
     {
-        Some(name) => Some(Arc::new(crate::windows_service::log_on(name)?)),
+        Some(name) => Some(std::sync::Arc::new(crate::windows_service::log_on(name)?)),
         None => None,
     };
-    let (supervision, mut supervised) = Supervision::start(
-        Setup {
-            db: db.clone(),
-            clock: clock.clone(),
-            accounts: accounts.clone(),
-            servers: servers.clone(),
-            data_dir: paths.root.clone(),
-            panel: config.http.listen,
-            artifacts: paths.artifacts.clone(),
-            console_logs,
-            log: Some(&console_log),
-        },
-        |settings| {
-            settings.pre_launch = Some(Arc::new(BeforeSpawn {
-                clothing: clothing_hook.clone(),
-                tools: tools_hook.clone(),
-                backups: backups_hook.clone(),
-            }));
-            settings.pre_launch_limit = PRE_LAUNCH_LIMIT;
-            #[cfg(windows)]
-            {
-                settings.run_as.clone_from(&run_as);
-            }
-            let switches = features.clone();
-            settings.counting = Some(Counting::new(move || switches.runs(Feature::Debug)));
-            // A hung server's snapshot is the diagnostics' to read.
-            if !diagnosing_at_start {
-                settings.hang_snapshot = None;
-            }
-        },
-    )
-    .await?;
-    // Before FXServer boots, so that the first run's tree is seen.
-    let (diagnostics, diagnosing) = if features.runs(Feature::Diagnostics) {
-        let (diagnostics, task) = Diagnostics::start(DiagnosticsSetup {
-            db: db.clone(),
-            clock: clock.clone(),
-            supervision: supervision.clone(),
-            data_dir: paths.root.clone(),
-        })
-        .await?;
-        let supervision = supervision.clone();
-        let switched = features.switched(Feature::Diagnostics, move || async move {
-            supervision.skip_hang_snapshots().await;
-            task.close().await;
-        });
-        (Some(diagnostics), Some(switched))
-    } else {
-        (None, None)
+    #[cfg(windows)]
+    let fxserver_apart = run_as.is_some();
+    #[cfg(not(windows))]
+    let fxserver_apart = false;
+    let shared = Shared {
+        db: db.clone(),
+        clock: clock.clone(),
+        features: features.clone(),
+        accounts: accounts.clone(),
+        audit: audit.clone(),
+        servers: servers.clone(),
+        files: files.clone(),
+        own_paths: own_paths.clone(),
+        paths: paths.clone(),
+        panel: config.http.listen,
+        bridges: observer_fxserver::bridge::Bridges::default(),
+        #[cfg(windows)]
+        run_as,
+        fxserver_apart,
     };
-    // Before FXServer boots, so that its first start gets a snapshot.
-    let (changes, changes_db, following) = if features.runs(Feature::Changes) {
-        let changes_db = ChangesDatabase::open(&paths.changes)
-            .await
-            .with_context(|| format!("cannot open {}", paths.changes.display()))?;
-        let (changes, task) = Changes::start(ChangesSetup {
-            db: db.clone(),
-            store: changes_db.clone(),
-            clock: clock.clone(),
-            supervision: supervision.clone(),
-            data_dir: paths.root.clone(),
-            artifacts: paths.artifacts.clone(),
-        })
-        .await?;
-        let switched = features.switched(Feature::Changes, move || task.close());
-        (Some(changes), Some(changes_db), Some(switched))
-    } else {
-        (None, None, None)
-    };
-    // The statistics' database also holds the players' sessions, which the drops are drawn from.
-    let metrics = if [Feature::Metrics, Feature::Players, Feature::Drops]
-        .into_iter()
-        .any(|feature| features.runs(feature))
-    {
-        let metrics = Metrics::open(MetricsSetup {
-            path: paths.metrics.clone(),
-            clock: Clock::system(),
-        })
-        .await
-        .with_context(|| format!("cannot open {}", paths.metrics.display()))?;
-        Some(metrics)
-    } else {
-        None
-    };
-    // Before FXServer boots, so that Observer's own start counts as one for the schedule.
-    let (schedule, scheduling) = Schedule::start(
-        ScheduleSetup {
-            db: db.clone(),
-            clock: clock.clone(),
-            supervision: supervision.clone(),
-            samples: metrics
-                .as_ref()
-                .filter(|_| features.runs(Feature::Metrics))
-                .map(|metrics| metrics.live().1),
-        },
-        |_| {},
-    )
-    .await?;
-    // After the schedule, whose zone the backups' times are in.
-    let (backups, backing_up) = Backups::start(
-        BackupsSetup {
-            db: db.clone(),
-            clock: clock.clone(),
-            data_dir: paths.root.clone(),
-            schedule: Some(schedule.status()),
-        },
-        |_| {},
-    )
-    .await?;
-    backups_hook.bind(backups.clone());
-    let (artifacts, building) =
-        builds(&db, &clock, &accounts, &servers, &supervision, &schedule, paths).await?;
+    // Each server's services, before FXServer boots: the default server first, which the window,
+    // systemd and the updates follow.
+    let mut runs = Runs::default();
+    for server in servers.list(features.runs(Feature::Servers)).await?.servers {
+        runs.start(&shared, &server.id).await?;
+    }
+    let first = runs.first();
     let (updates, updating, mut takeovers) = if features.runs(Feature::Updates) {
         let (releases, testing) = releases()?;
         let (updates, task, takeovers) = Updates::start(UpdatesSetup {
@@ -320,177 +220,21 @@ async fn run_until_stopped(
             executable: started.executable.clone(),
             current: current_version()?,
             development: BUILD.commit.is_none() && !testing,
-            supervision: supervision.clone(),
-            schedule: schedule.status(),
+            supervision: first.supervision.clone(),
+            schedule: first.schedule.status(),
         });
         let switched = features.switched(Feature::Updates, move || task.close());
         (Some(updates), Some(switched), Some(takeovers))
     } else {
         (None, None, None)
     };
-    // Before FXServer boots, so that the first run's players are followed from its start.
-    let (players, playing) = match &metrics {
-        Some(metrics) if features.runs(Feature::Players) => {
-            let (players, task) = Players::start(PlayersSetup {
-                db: db.clone(),
-                metrics: metrics.clone(),
-                clock: clock.clone(),
-                supervision: supervision.clone(),
-                schedule: schedule.status(),
-                data_dir: paths.root.clone(),
-            })
-            .await?;
-            let switched = features.switched(Feature::Players, move || task.close());
-            (Some(players), Some(switched))
-        }
-        _ => (None, None),
-    };
-    // With the players, whose sessions it places.
-    let (map, mapping) = match &players {
-        Some(players) => {
-            let (map, task) = LiveMap::start(MapSetup {
-                db: db.clone(),
-                clock: clock.clone(),
-                supervision: supervision.clone(),
-                players: players.clone(),
-                data_dir: paths.root.clone(),
-            });
-            let switched = features.switched(Feature::Players, move || task.close());
-            (Some(map), Some(switched))
-        }
-        None => (None, None),
-    };
-    // Nothing of it runs before a panel looks: the bridge lists the entities only then.
-    let (entities, listing) = if features.runs(Feature::Entities) {
-        let (entities, task) = Entities::start(EntitiesSetup {
-            db: db.clone(),
-            clock: clock.clone(),
-            supervision: supervision.clone(),
-            players: players.clone(),
-        });
-        let switched = features.switched(Feature::Entities, move || task.close());
-        (Some(entities), Some(switched))
-    } else {
-        (None, None)
-    };
-    // Before FXServer boots, so that its first start and its players are in the channels.
-    let (logs, logs_db, logging) = if features.runs(Feature::Logs) {
-        let logs_db = LogsDatabase::open(&paths.log_lines)
-            .await
-            .with_context(|| format!("cannot open {}", paths.log_lines.display()))?;
-        let (logs, task) = Logs::start(LogsSetup {
-            db: db.clone(),
-            logs: logs_db.clone(),
-            clock: clock.clone(),
-            supervision: supervision.clone(),
-            audit: audit.clone(),
-            features: features.clone(),
-        })
-        .await?;
-        let switched = features.switched(Feature::Logs, move || task.close());
-        (Some(logs), Some(logs_db), Some(switched))
-    } else {
-        (None, None, None)
-    };
-    // After the players, whose start closes what an earlier Observer left open.
-    let (drops, dropping) = match (&metrics, &players) {
-        (Some(metrics), Some(players)) if features.runs(Feature::Drops) => {
-            let (drops, task) = Drops::start(DropsSetup {
-                db: db.clone(),
-                metrics: metrics.clone(),
-                clock: clock.clone(),
-                schedule: schedule.status(),
-                players: players.clone(),
-            });
-            let switched = features.switched(Feature::Drops, move || task.close());
-            (Some(drops), Some(switched))
-        }
-        _ => (None, None),
-    };
-
-    // Before FXServer boots, so that a start that counts is read from its first report.
-    let (debug, debugging) = DebugCounts::start(DebugSetup {
-        db: db.clone(),
-        clock: clock.clone(),
-        supervision: supervision.clone(),
-        features: features.clone(),
-    })
-    .await?;
-    // Before FXServer boots, so that no player gets past the bans.
-    let (bans, banning) = Bans::start(BansSetup {
-        db: db.clone(),
-        clock: clock.clone(),
-        supervision: supervision.clone(),
-        schedule: schedule.status(),
-    });
-    // Before FXServer boots too: it answers every connecting player, the bans' verdict included.
-    let (admission, admitting) = Admission::start(AdmissionSetup {
-        db: db.clone(),
-        clock: clock.clone(),
-        supervision: supervision.clone(),
-        bans: bans.clone(),
-        schedule: schedule.status(),
-    })
-    .await?;
-    let moderation = Moderation::new(ModerationSetup {
-        db: db.clone(),
-        clock: clock.clone(),
-        supervision: supervision.clone(),
-        bans: bans.clone(),
-    });
 
     let listener = TcpListener::bind(config.http.listen)
         .await
         .with_context(|| format!("cannot listen on {}", config.http.listen))?;
     announce(&config.http);
-    let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
-    // Observer's own folders and files, which neither SFTP nor the tools reach.
-    let own_paths = OwnPaths::new(&paths.root, &config.path);
-    let tools = Tools::new(ToolsSetup {
-        db: db.clone(),
-        clock: clock.clone(),
-        data_dir: paths.root.clone(),
-        artifacts: paths.artifacts.clone(),
-        status: Some(supervision.status()),
-        gate: files.commit_gate(),
-        own_paths: own_paths.clone(),
-    });
-    tools_hook.bind(tools.clone());
-    // Clothing projects: built after every change, put in place before each spawn.
-    let (clothing, dressing) = if features.runs(Feature::Clothing) {
-        let clothing = Clothing::new(ClothingSetup {
-            db: db.clone(),
-            clock: clock.clone(),
-            data_dir: paths.root.clone(),
-            servers: servers.clone(),
-            own_paths: own_paths.clone(),
-        })?;
-        clothing_hook.bind(clothing.clone());
-        let builder = tokio::spawn({
-            let clothing = clothing.clone();
-            async move { clothing.run_builds().await }
-        });
-        let follower = tokio::spawn({
-            let clothing = clothing.clone();
-            let resources = supervision.resources();
-            async move { clothing.follow_starts(resources).await }
-        });
-        let stopping = clothing.clone();
-        let switched = features.switched(Feature::Clothing, move || async move {
-            stopping.stop();
-            follower.abort();
-            let _ = builder.await;
-        });
-        (Some(clothing), Some(switched))
-    } else {
-        (None, None)
-    };
-    // Whether the tools are on or not, an interrupted write leaves a file half Observer's. Before
-    // the uploads' sweep, which would remove a tool's temporary file all the same: the journal
-    // then tells from the file itself whether the write landed.
-    if let Err(error) = tools.recover(observer_started).await {
-        warn!(%error, "the server tools' interrupted writes could not be settled");
-    }
+    // Whether the tools are on or not, an interrupted write leaves a file half Observer's.
+    runs.recover(observer_started).await;
     // Whether or not SFTP is on now, a crash may have left uploads from when it was.
     if let Err(error) = observer_sftp::sweep_uploads(&files).await {
         warn!(%error, "the temporary SFTP uploads could not all be removed");
@@ -533,40 +277,15 @@ async fn run_until_stopped(
         ),
         None => (discord, None),
     };
-    let statistics = Statistics::new(
-        features.clone(),
-        metrics.clone(),
-        drops.clone(),
-        changes.clone(),
-        clock.clone(),
-    );
     let services = observer_web::Services {
         accounts: accounts.clone(),
         audit: audit.clone(),
-        servers,
-        supervision: supervision.clone(),
-        schedule: schedule.clone(),
-        artifacts,
+        servers: servers.clone(),
         files: files.clone(),
-        tools: tools.clone(),
-        clothing,
         features: features.clone(),
-        debug,
-        diagnostics,
-        metrics: metrics.clone(),
-        players,
-        map,
-        entities,
-        logs,
-        drops,
-        changes,
         updates: updates.clone(),
-        backups,
-        bans,
-        moderation,
-        admission,
-        statistics,
         discord: discord.clone(),
+        crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
     };
     let state = observer_web::AppState::new(
         BUILD,
@@ -582,22 +301,8 @@ async fn run_until_stopped(
     );
     let live = state.live.clone();
     // Before FXServer starts with Observer, so that the first samples show its start.
-    let sampling = match &metrics {
-        Some(metrics) if features.runs(Feature::Metrics) => {
-            let sampling = metrics.start(Sources {
-                supervision: supervision.clone(),
-                sockets: live.sockets(),
-                data_dir: paths.root.clone(),
-                databases: DatabaseFiles {
-                    state: paths.database.clone(),
-                    metrics: paths.metrics.clone(),
-                },
-            });
-            Some(features.switched(Feature::Metrics, move || sampling.close()))
-        }
-        _ => None,
-    };
-    let server = tokio::spawn(serve(listener, observer_web::router(state), stop.clone()));
+    runs.serve(&shared, &state);
+    let server = tokio::spawn(serve(listener, observer_web::router(state.clone()), stop.clone()));
     let backups = tokio::spawn(daily_backups(db.clone(), stop.clone()));
     let upkeep = tokio::spawn(upkeep(
         accounts.clone(),
@@ -609,10 +314,11 @@ async fn run_until_stopped(
     let audit_feed = tokio::spawn(publish_audit(audit.clone(), stop.clone()));
     // Reads the Discord accounts' roles again every two minutes; nothing while Discord is not set up.
     let discord_roles = tokio::spawn(discord.run(stop.clone()));
+    let first = runs.first();
     let mut host = Host::start(HostSetup {
         args,
-        supervision: &supervision,
-        schedule,
+        supervision: &first.supervision,
+        schedule: first.schedule.clone(),
         accounts,
         listen: config.http.listen,
         data_dir: &paths.root,
@@ -625,14 +331,7 @@ async fn run_until_stopped(
             .returned
             .as_ref()
             .is_some_and(|returned| returned.fxserver);
-    let booted = if after_update {
-        supervision.boot_after_update().await
-    } else {
-        supervision.boot().await
-    };
-    if let Err(error) = booted {
-        error!(%error, "cannot start FXServer with Observer");
-    }
+    runs.boot(after_update).await;
     if let Some(probation) = probation.take()
         && let Some(outcome) = probation.confirm(&db, &clock).await
         && let Some(updates) = &updates
@@ -640,54 +339,32 @@ async fn run_until_stopped(
         updates.settled(outcome);
     }
 
-    let (first, takeover) = tokio::select! {
-        request = signals.next() => (request, None),
-        Some(takeover) = next_takeover(&mut takeovers) => (
-            StopRequest { shortened: false, from: StopSource::Update },
-            Some(takeover),
-        ),
+    // Servers added or removed while Observer runs start and stop as the registry says.
+    let mut registry = servers.registry_changes();
+    let mut switches = features.running();
+    let (first, takeover) = loop {
+        tokio::select! {
+            request = signals.next() => break (request, None),
+            Some(takeover) = next_takeover(&mut takeovers) => break (
+                StopRequest { shortened: false, from: StopSource::Update },
+                Some(takeover),
+            ),
+            Ok(()) = registry.changed() => runs.follow(&shared, &state).await,
+            Ok(()) = switches.changed() => runs.follow(&shared, &state).await,
+        }
     };
     info!(shortened = first.shortened, from = ?first.from, "stopping Observer");
     host.stopping();
     // Before anything stops: an install under way must not hand over in the middle of the stop.
     close(updating).await;
-    close(dressing).await;
-    // Before FXServer's stop: a start queued behind a fix or an undo from the panel waits for it,
-    // and the stop waits for that start, so the run ends between two files rather than at its last.
-    tools.stopping();
+    runs.stopping().await;
     // Before FXServer stops, so that the log names who stopped it even if the stop goes wrong.
     if let Err(error) = audit.record_stop(first.from).await {
         warn!(%error, "cannot audit the stop of Observer");
     }
-    stop_fxserver(
-        &supervision,
-        building,
-        scheduling,
-        &mut supervised,
-        signals,
-        first,
-        takeover.as_ref().is_some_and(|takeover| takeover.scheduled),
-    )
-    .await;
-    // Once FXServer is down: waits for a fix or an undo from the panel to end between two files.
-    tools.close().await;
-    // Once FXServer is down, so that no restart waits on it: a backup under way is cancelled.
-    backing_up.close().await;
-    supervised.close().await;
-    close(diagnosing).await;
-    // After the supervision, so that FXServer's stop closes the sessions.
-    close(mapping).await;
-    close(listing).await;
-    close(playing).await;
-    close(dropping).await;
-    // After the supervision: the bridge answers no one once FXServer is down.
-    admitting.close().await;
-    banning.close().await;
-    debugging.close().await;
-    // After the supervision: a stop of FXServer ends a snapshot's job, which this joins.
-    close(following).await;
-    // After the supervision, so that FXServer's stop is in the statistics.
-    close(sampling).await;
+    let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
+    runs.stop_fxservers(signals, first, scheduled).await;
+    runs.close().await;
     stop.cancel();
     if let Err(error) = sftp.await {
         error!(%error, "the task that keeps SFTP's port failed");
@@ -696,26 +373,7 @@ async fn run_until_stopped(
 
     join(server, [backups, upkeep, audit_feed, discord_roles]).await?;
     // Once the audit's last entries went out, Observer's own stop among them.
-    close(logging).await;
-    console_log.close().await;
-    if let Some(metrics) = metrics {
-        metrics
-            .close()
-            .await
-            .context("cannot close the metrics database")?;
-    }
-    if let Some(logs_db) = logs_db {
-        logs_db
-            .close()
-            .await
-            .context("cannot close the log channels' database")?;
-    }
-    if let Some(changes_db) = changes_db {
-        changes_db
-            .close()
-            .await
-            .context("cannot close the changes database")?;
-    }
+    runs.finish().await?;
     db.close().await.context("cannot close the database")?;
     // Before the release, so that the tray icon leaves the notification area while Windows lets
     // the process run.
@@ -865,7 +523,7 @@ impl Host {
 
 /// FXServer's builds, listed and downloaded from Cfx.re. After the schedule, whose next restart a
 /// build can wait for.
-async fn builds(
+pub(crate) async fn builds(
     db: &Database,
     clock: &Clock,
     accounts: &Accounts,
@@ -1014,13 +672,6 @@ fn announce_features(features: &Features) {
     }
 }
 
-/// Closes a feature's tasks, when it started with Observer and still runs.
-async fn close(switched: Option<Switched>) {
-    if let Some(switched) = switched {
-        switched.close().await;
-    }
-}
-
 /// Waits for the tasks the stop token ends: the HTTP server, then the periodic ones.
 async fn join(server: JoinHandle<io::Result<()>>, periodic: [JoinHandle<()>; 4]) -> anyhow::Result<()> {
     if let Err(error) = server.await.context("the HTTP server task failed")? {
@@ -1039,42 +690,6 @@ async fn serve(listener: TcpListener, app: Router, stop: CancellationToken) -> i
     axum::serve(listener, app.into_make_service_with_connect_info::<SocketAddr>())
         .with_graceful_shutdown(stop.cancelled_owned())
         .await
-}
-
-/// Stops FXServer for good, as `first` asked. The panel keeps serving meanwhile, so that it shows
-/// the stop as it happens.
-async fn stop_fxserver(
-    supervision: &Supervision,
-    building: ArtifactsTask,
-    scheduling: ScheduleTask,
-    supervised: &mut Running,
-    signals: &mut Signals,
-    first: StopRequest,
-    scheduled: bool,
-) {
-    let mut shortened = first.shortened;
-    // A running job is cancelled first, then the schedule: it must not restart a server Observer
-    // is stopping.
-    building.close().await;
-    scheduling.close().await;
-    if scheduled {
-        supervision.shutdown_scheduled().await;
-    } else {
-        supervision.shutdown(shortened).await;
-    }
-    loop {
-        tokio::select! {
-            () = supervised.stopped() => return,
-            // A console closed during a graceful stop leaves Windows' few seconds only.
-            request = signals.next(), if !shortened => {
-                if request.shortened {
-                    shortened = true;
-                    info!("the console is closing; shortening the stop");
-                    supervision.shutdown(true).await;
-                }
-            }
-        }
-    }
 }
 
 fn announce(http: &HttpConfig) {

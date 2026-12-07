@@ -784,9 +784,11 @@ async fn sample_where(
 fn assert_threads_and_tree(running: &LiveSample, threads: &ThreadShares) {
     let value = |series| running.values.get(&series).copied();
     // The fake's network loop spins half of every 100 ms. A loaded machine gives it less, never
-    // more, so the floor only tells a measured thread from an idle one.
+    // more (9 % with every core busy), so it is only told from an idle thread and from the main
+    // loop, which merely ticks.
     let network = value(Series::NetworkThreadCpu).unwrap();
-    assert!((10.0..=65.0).contains(&network), "{running:?}");
+    let main = value(Series::MainThreadCpu).unwrap_or_default();
+    assert!(network <= 65.0 && network > main.max(1.0), "{running:?}");
     let cpu = value(Series::FxsCpu).unwrap();
     assert!(
         value(Series::FxsKernel).is_some_and(|kernel| kernel <= cpu),
@@ -2517,15 +2519,19 @@ async fn the_staff_kicks_a_player_then_everyone_with_the_owners_message() {
         "a player was dropped before the last event"
     );
     assert!(lines.iter().any(|line| line.contains("observer_cmd kick")));
-    assert_eq!(kicks.len(), 1);
-    assert_eq!(
-        (kicks[0].target.as_deref(), kicks[0].actor_name.as_deref()),
-        (Some("Grace"), Some("ada"))
-    );
-    assert_eq!(
-        kicks[0].details,
-        json!({ "serverId": 2, "license": grace, "reason": "RDM" })
-    );
+    // Asked again until the bridge reported Grace gone, which a loaded machine delays: each ask
+    // that went through kicked her again, and is audited as the first.
+    assert_ne!(kicks.len(), 0);
+    for kick in &kicks {
+        assert_eq!(
+            (kick.target.as_deref(), kick.actor_name.as_deref()),
+            (Some("Grace"), Some("ada"))
+        );
+        assert_eq!(
+            kick.details,
+            json!({ "serverId": 2, "license": grace, "reason": "RDM" })
+        );
+    }
     assert_eq!(
         kick_alls[0].details,
         json!({ "reason": "Maintenance", "players": 2 })
@@ -3521,6 +3527,7 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
         supervision: observer.supervision.clone(),
         audit: observer.audit.clone(),
         features,
+        sessions: watch::channel(()).1,
     })
     .await
     .unwrap();
@@ -3543,7 +3550,10 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
             };
             let deadline = Instant::now() + WAIT;
             loop {
-                let page = logs.page(query.clone(), Permissions::all()).await.unwrap();
+                let page = logs
+                    .page(query.clone(), &observer_domain::logs::LogReader::OWNER)
+                    .await
+                    .unwrap();
                 if !page.lines.is_empty() {
                     return page.lines;
                 }

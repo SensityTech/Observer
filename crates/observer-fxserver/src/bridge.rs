@@ -3,8 +3,12 @@
 //! players and the resources that hold a stop back through the structured trace channel. The resource lives in `resource/observer`;
 //! in a build it takes a name drawn for each start of FXServer.
 
+use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::BuildHasher;
 use std::io;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use observer_domain::schedule::RestartSource;
 use serde::{Deserialize, Serialize, Serializer};
@@ -32,7 +36,7 @@ pub(crate) const REPORT_TYPE: &str = "observer";
 
 /// The version of the server events the bridge raises; it must match `CONTRACT_VERSION` in
 /// `server.lua`.
-pub const CONTRACT_VERSION: u32 = 9;
+pub const CONTRACT_VERSION: u32 = 10;
 
 /// The most resources that can hold a stop at once; it must match `HOLDS_MAX` in `server.lua`.
 pub const MAX_HOLDERS: usize = 64;
@@ -80,15 +84,49 @@ pub fn is_folder(name: &str) -> bool {
         })
 }
 
+/// The resources each server of this Observer drew names for at its latest start, its bridge and
+/// its player views', by the server's data folder. Servers that share a build share its
+/// `system_resources`: an install leaves the others' in place.
+#[derive(Debug, Clone, Default)]
+pub struct Bridges(Arc<Mutex<HashMap<PathBuf, Vec<String>>>>);
+
+impl Bridges {
+    /// Records `names` as those of the server whose data folder is `owner`, in place of its
+    /// previous ones, and answers the names the other servers hold.
+    pub fn claim(&self, owner: &Path, names: &[&str]) -> HashSet<String> {
+        let mut held = self.0.lock().unwrap_or_else(PoisonError::into_inner);
+        held.insert(
+            owner.to_path_buf(),
+            names.iter().map(|&name| name.to_owned()).collect(),
+        );
+        held.iter()
+            .filter(|&(server, _)| server != owner)
+            .flat_map(|(_, names)| names.iter().cloned())
+            .collect()
+    }
+
+    /// Forgets the bridge of a server removed from this Observer: the next install takes it out.
+    pub fn release(&self, owner: &Path) {
+        self.0
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(owner);
+    }
+}
+
 /// Puts the bridge into the build's `system_resources` as `name`, where `+ensure <name>` finds it.
 /// The bridges of earlier starts are removed first, so that this one is the only one a command
-/// can start, and the folder holds exactly this version.
-pub fn install(layout: &Layout, name: &str) -> io::Result<()> {
+/// can start, and the folder holds exactly this version; those in `kept`, another server's, stay.
+pub fn install<S: BuildHasher>(layout: &Layout, name: &str, kept: &HashSet<String, S>) -> io::Result<()> {
     let system = layout.system_resources();
     fs::create_dir_all(&system)?;
     for entry in fs::read_dir(&system)? {
         let entry = entry?;
-        if entry.file_name().to_str().is_some_and(is_folder) && entry.file_type()?.is_dir() {
+        let removable = entry
+            .file_name()
+            .to_str()
+            .is_some_and(|folder| is_folder(folder) && !kept.contains(folder));
+        if removable && entry.file_type()?.is_dir() {
             fs::remove_dir_all(entry.path())?;
         }
     }
@@ -1077,7 +1115,7 @@ mod tests {
         let layout = Layout::new(dir.path(), Flavour::Windows);
         let name = draw_name().unwrap();
 
-        install(&layout, &name).unwrap();
+        install(&layout, &name, &HashSet::new()).unwrap();
 
         let installed = layout.system_resources().join(&name);
         for (file, content) in FILES {
@@ -1090,12 +1128,38 @@ mod tests {
     }
 
     #[test]
+    fn a_server_sharing_the_build_keeps_its_bridge_when_another_starts() {
+        let dir = tempfile::tempdir().unwrap();
+        let layout = Layout::new(dir.path(), Flavour::Windows);
+        let bridges = Bridges::default();
+        let (first, second) = (Path::new("data"), Path::new("data/servers/test"));
+        let (running, earlier) = (draw_name().unwrap(), draw_name().unwrap());
+        install(&layout, &earlier, &bridges.claim(first, &[&earlier])).unwrap();
+        install(&layout, &running, &bridges.claim(first, &[&running])).unwrap();
+
+        let name = draw_name().unwrap();
+        let kept = bridges.claim(second, &[&name]);
+        install(&layout, &name, &kept).unwrap();
+
+        assert_eq!(kept, HashSet::from([running.clone()]));
+        let system = layout.system_resources();
+        assert!(system.join(&running).is_dir(), "the other server's bridge stays");
+        assert!(system.join(&name).is_dir());
+        assert!(!system.join(&earlier).exists(), "a bridge no server holds goes");
+
+        bridges.release(first);
+        let last = draw_name().unwrap();
+        install(&layout, &last, &bridges.claim(second, &[&last])).unwrap();
+        assert!(!system.join(&running).exists(), "a removed server's bridge goes");
+    }
+
+    #[test]
     fn the_bridges_of_earlier_starts_are_removed_and_nothing_else() {
         let dir = tempfile::tempdir().unwrap();
         let layout = Layout::new(dir.path(), Flavour::Windows);
         let system = layout.system_resources();
         let earlier = draw_name().unwrap();
-        install(&layout, &earlier).unwrap();
+        install(&layout, &earlier, &HashSet::new()).unwrap();
         fs::write(system.join(&earlier).join("extra.lua"), "print('extra')").unwrap();
         for kept in ["monitor", "chat", "sys_not_a_bridge"] {
             fs::create_dir_all(system.join(kept)).unwrap();
@@ -1105,7 +1169,7 @@ mod tests {
         fs::write(system.join("observer/server.lua"), FILES[1].1).unwrap();
 
         let name = draw_name().unwrap();
-        install(&layout, &name).unwrap();
+        install(&layout, &name, &HashSet::new()).unwrap();
 
         let mut folders: Vec<String> = fs::read_dir(&system)
             .unwrap()

@@ -96,8 +96,8 @@ describe('StartsPage', () => {
 
     it('should show the last start beside the one before it, the biggest changes first', async () => {
         serve({
-            '/metrics/starts': () => answer(HISTORY),
-            '/metrics/starts/60': () => answer(COMPARISON),
+            '/servers/default/metrics/starts': () => answer(HISTORY),
+            '/servers/default/metrics/starts/60': () => answer(COMPARISON),
         });
         const { findByRole, getByRole, getByText, getAllByRole } = open();
 
@@ -138,8 +138,8 @@ describe('StartsPage', () => {
 
     it('should set a start beside the one chosen, and show another start when it is picked', async () => {
         const asked = serve({
-            '/metrics/starts': () => answer(HISTORY),
-            '/metrics/starts/60': (search) =>
+            '/servers/default/metrics/starts': () => answer(HISTORY),
+            '/servers/default/metrics/starts/60': (search) =>
                 answer(
                     search === 'against=57'
                         ? ({
@@ -148,7 +148,7 @@ describe('StartsPage', () => {
                           } satisfies StartComparison)
                         : COMPARISON,
                 ),
-            '/metrics/starts/59': () =>
+            '/servers/default/metrics/starts/59': () =>
                 answer({ ...COMPARISON, start: HISTORY.starts[1] as StartSummary } satisfies StartComparison),
         });
         const { findByRole, getAllByRole } = open();
@@ -157,23 +157,26 @@ describe('StartsPage', () => {
         fireEvent.change(choice, { target: { value: '57' } });
         await waitFor(() =>
             expect(
-                asked.some((call) => call.path === '/metrics/starts/60' && call.search === 'against=57'),
+                asked.some(
+                    (call) =>
+                        call.path === '/servers/default/metrics/starts/60' && call.search === 'against=57',
+                ),
             ).toBe(true),
         );
 
         fireEvent.click(getAllByRole('button', { name: /^Show the start of/ })[1] as HTMLElement);
         await findByRole('table', { name: words.cols.resource });
-        expect(asked.some((call) => call.path === '/metrics/starts/59')).toBe(true);
+        expect(asked.some((call) => call.path === '/servers/default/metrics/starts/59')).toBe(true);
     });
 
     it('should say when no start is kept, and when the statistics are off', async () => {
-        serve({ '/metrics/starts': () => answer({ starts: [] } satisfies StartHistory) });
+        serve({ '/servers/default/metrics/starts': () => answer({ starts: [] } satisfies StartHistory) });
         const empty = open();
         expect(await empty.findByText(words.none)).not.toBeNull();
         cleanup();
 
         serve({
-            '/metrics/starts': () =>
+            '/servers/default/metrics/starts': () =>
                 answer({ code: 'feature_disabled', params: { feature: 'metrics' } }, 404),
         });
         const off = open();
@@ -188,8 +191,8 @@ describe('StartsPage', () => {
             removeEventListener: vi.fn(),
         }));
         serve({
-            '/metrics/starts': () => answer(HISTORY),
-            '/metrics/starts/60': () => answer(COMPARISON),
+            '/servers/default/metrics/starts': () => answer(HISTORY),
+            '/servers/default/metrics/starts/60': () => answer(COMPARISON),
         });
         const { findByText, queryByRole } = open();
 

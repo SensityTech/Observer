@@ -26,12 +26,14 @@ use tracing::{info, warn};
 
 use super::{Asker, Dumped, Progress, blocking};
 use crate::audit::Record;
-use crate::{Clock, Error, Servers};
+use crate::{Clock, Error};
 
 /// Runs whose copies are all gone are forgotten after this.
 const FORGET_AFTER: SignedDuration = SignedDuration::from_hours(180 * 24);
 
 pub(super) struct Job {
+    /// The id of the server whose database it saves.
+    pub server: Arc<str>,
     pub db: Database,
     pub clock: Clock,
     pub work: PathBuf,
@@ -346,6 +348,7 @@ impl Job {
             written.map(|written| written.sql_bytes),
             written.map(|written| written.file_bytes),
         );
+        let server = Arc::clone(&self.server);
         self.db
             .write(move |tx| -> Result<(), Error> {
                 store::finish_run(
@@ -366,7 +369,7 @@ impl Job {
                     },
                 )?;
                 record.write(tx, now)?;
-                store::forget_runs(tx, Servers::DEFAULT, cutoff)?;
+                store::forget_runs(tx, &server, cutoff)?;
                 Ok(())
             })
             .await

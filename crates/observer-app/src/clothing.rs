@@ -56,10 +56,15 @@ pub use ped::ClipRef;
 pub struct ClothingSetup {
     pub db: observer_store::Database,
     pub clock: Clock,
+    /// The id of the server it works for.
+    pub server: String,
     /// Observer's data folder: the projects go to its `clothing`.
     pub data_dir: PathBuf,
     pub servers: Servers,
     pub own_paths: OwnPaths,
+    /// FXServer runs as an account of its own, which may change the server folder while Observer
+    /// runs as the system: no resource is prepared, put in place or put back there.
+    pub fxserver_apart: bool,
 }
 
 /// Where a project's build stands, as the builder left it.
@@ -92,11 +97,13 @@ pub struct Clothing {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: observer_store::Database,
     clock: Clock,
     store: Arc<Store>,
     servers: Servers,
     own_paths: OwnPaths,
+    fxserver_apart: bool,
     writer: Mutex<()>,
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
@@ -149,15 +156,22 @@ fn count(length: usize) -> u32 {
 }
 
 impl Clothing {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn new(setup: ClothingSetup) -> Result<Self, Error> {
         let store = Store::open(&setup.data_dir.join("clothing")).map_err(store_error)?;
         Ok(Self {
             inner: Arc::new(Inner {
+                server: setup.server.as_str().into(),
                 db: setup.db,
                 clock: setup.clock,
                 store: Arc::new(store),
                 servers: setup.servers,
                 own_paths: setup.own_paths,
+                fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
@@ -385,7 +399,8 @@ impl Clothing {
 
     /// The server's data folder, from the launch settings; never one of Observer's own.
     pub(crate) async fn server_folder(&self) -> Result<PathBuf, Error> {
-        let launch = self.inner.servers.launch_settings(Servers::DEFAULT).await?;
+        let server = self.server();
+        let launch = self.inner.servers.launch_settings(&server).await?;
         let Some(launch) = launch else {
             return Err(ErrorCode::LaunchNotConfigured.into());
         };
@@ -518,6 +533,16 @@ impl Clothing {
         id: &str,
         batch: EditBatch,
     ) -> Result<ClothingProjectView, Error> {
+        self.edit_from(caller, id, batch).await.map(|(_, view)| view)
+    }
+
+    /// [`Self::edit`], with the project as the head held it, read under the same lock.
+    async fn edit_from(
+        &self,
+        caller: &Caller,
+        id: &str,
+        batch: EditBatch,
+    ) -> Result<(Project, ClothingProjectView), Error> {
         let _writer = self.inner.writer.lock().await;
         let (record, project) = self.head(id).await?;
         if batch.base_revision != record.head {
@@ -550,7 +575,7 @@ impl Clothing {
                 .details(json!({ "project": id, "version": record.head, "edits": batch.edits })),
         )
         .await?;
-        self.view(id).await
+        Ok((project, self.view(id).await?))
     }
 
     async fn commit(
@@ -603,8 +628,8 @@ impl Clothing {
         id: &str,
         batch: EditBatch,
     ) -> Result<ClothingProjectDelta, Error> {
-        let (_, before) = self.head(id).await?;
-        Ok(delta(&before, self.edit(caller, id, batch).await?))
+        let (before, after) = self.edit_from(caller, id, batch).await?;
+        Ok(delta(&before, after))
     }
 
     /// [`Self::undo`] or [`Self::redo`], answered with what changed of the view.
@@ -613,21 +638,45 @@ impl Clothing {
         caller: &Caller,
         id: &str,
         back: bool,
+        base: Option<u32>,
     ) -> Result<ClothingProjectDelta, Error> {
-        let (_, before) = self.head(id).await?;
-        Ok(delta(&before, self.step(caller, id, back).await?))
+        let (before, after) = self.step(caller, id, back, base).await?;
+        Ok(delta(&before, after))
     }
 
-    pub async fn undo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
-        self.step(caller, id, true).await
+    /// Moves the head back; refused when `base` names a head someone else moved since.
+    pub async fn undo(
+        &self,
+        caller: &Caller,
+        id: &str,
+        base: Option<u32>,
+    ) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, true, base).await.map(|(_, view)| view)
     }
 
-    pub async fn redo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
-        self.step(caller, id, false).await
+    pub async fn redo(
+        &self,
+        caller: &Caller,
+        id: &str,
+        base: Option<u32>,
+    ) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, false, base).await.map(|(_, view)| view)
     }
 
-    async fn step(&self, caller: &Caller, id: &str, back: bool) -> Result<ClothingProjectView, Error> {
+    async fn step(
+        &self,
+        caller: &Caller,
+        id: &str,
+        back: bool,
+        base: Option<u32>,
+    ) -> Result<(Project, ClothingProjectView), Error> {
         let _writer = self.inner.writer.lock().await;
+        let (record, before) = self.head(id).await?;
+        if base.is_some_and(|base| base != record.head) {
+            return Err(ApiError::new(ErrorCode::ClothingRevisionMoved)
+                .with("revision", record.head)
+                .into());
+        }
         let project = id.to_owned();
         let moved = self
             .blocking(move |store| {
@@ -650,7 +699,7 @@ impl Clothing {
         self.audit(Record::by(caller, action).details(json!({ "project": id, "head": record.head })))
             .await?;
         self.changed();
-        self.view(id).await
+        Ok((before, self.view(id).await?))
     }
 
     pub async fn versions(&self, id: &str) -> Result<Vec<VersionInfo>, Error> {
@@ -809,6 +858,9 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        if self.inner.fxserver_apart {
+            return Err(ErrorCode::ClothingDeployUnavailable.into());
+        }
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
@@ -1168,22 +1220,21 @@ impl Clothing {
                 total,
             },
         );
-        let server = self.server_folder().await.ok();
         let version = record.head;
         let deployed = record.deployed;
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
         let builder = self.clone();
         let resource = project.resource.clone();
-        let result = self
+        let written = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
                 let extras = extras_of(&plan::plan(&project));
-                let cancel = AtomicBool::new(false);
                 let progress = |done: u32, total: u32| {
                     builder.progressed(&project_id, version, done, total);
                 };
                 let earlier = files::earlier_build(store, &project_id, version, deployed);
+                // Observer's stop ends the build at its next file, rather than wait for it whole.
                 let (built, manifest) = build::write(
                     &project,
                     version,
@@ -1191,20 +1242,21 @@ impl Clothing {
                     &extras,
                     &folder,
                     earlier.as_deref(),
-                    &cancel,
+                    &builder.inner.stopping,
                     &progress,
                 )
                 .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
-                files::sweep_builds(store, &project_id, version, deployed);
                 files::make_thumbnails(store, &project);
-                let prepared = server.as_ref().is_some_and(|server| {
-                    files::prepare(store, server, &project, version, &folder, &manifest)
-                        .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
-                        .is_ok()
-                });
-                Ok((built, prepared))
+                Ok((built, manifest, folder, project))
             })
             .await;
+        let result = match written {
+            Ok((built, manifest, folder, project)) => {
+                let prepared = self.prepare_built(project, version, folder, manifest).await;
+                prepared.map(|prepared| (built, prepared))
+            }
+            Err(error) => Err(error),
+        };
         match result {
             Ok((built, prepared)) => {
                 self.record_build(&resource, id, version, &built, prepared).await;
@@ -1224,6 +1276,34 @@ impl Clothing {
                 Err(error)
             }
         }
+    }
+
+    /// Prepares a written build beside the server's resource, and drops the builds no longer
+    /// wanted. Under the writer lock, which the deployment before a spawn holds: a prepared
+    /// folder is never changed while it is swapped in, nor against a deployment it has not read.
+    async fn prepare_built(
+        &self,
+        project: Project,
+        version: u32,
+        folder: PathBuf,
+        manifest: build::Manifest,
+    ) -> Result<bool, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let server = self
+            .server_folder()
+            .await
+            .ok()
+            .filter(|_| !self.inner.fxserver_apart);
+        self.blocking(move |store| {
+            let deployed = store.record(&project.id).map_err(store_error)?.deployed;
+            files::sweep_builds(store, &project.id, version, deployed);
+            Ok(server.as_ref().is_some_and(|server| {
+                files::prepare(store, server, &project, version, &folder, &manifest)
+                    .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
+                    .is_ok()
+            }))
+        })
+        .await
     }
 
     pub async fn new_upload(&self, caller: &Caller) -> Result<observer_domain::clothing::UploadView, Error> {
@@ -1333,7 +1413,7 @@ fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
     fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if observer_clothing::work::is_folder(&entry) {
                 walk(&path, found);
             } else {
                 found.push(path);

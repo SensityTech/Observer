@@ -14,32 +14,40 @@ const BY: &str = "maintenance.by";
 const MESSAGE: &str = "maintenance.message";
 const SERVER_NAME: &str = "maintenance.server_name";
 
-pub fn settings(conn: &Connection) -> Result<MaintenanceSettings, StoreError> {
+pub fn settings(conn: &Connection, server: &str) -> Result<MaintenanceSettings, StoreError> {
     let defaults = MaintenanceSettings::default();
     let stored = MaintenanceSettings {
-        message: settings::get(conn, MESSAGE)?.unwrap_or(defaults.message),
-        server_name: settings::get(conn, SERVER_NAME)?,
+        message: settings::get(conn, &settings::of_server(server, MESSAGE))?.unwrap_or(defaults.message),
+        server_name: settings::get(conn, &settings::of_server(server, SERVER_NAME))?,
     };
     // What was edited by hand and the panel could not have saved falls back to the defaults.
     Ok(stored.checked().unwrap_or_default())
 }
 
-pub fn save_settings(tx: &Transaction<'_>, saved: &MaintenanceSettings) -> Result<(), StoreError> {
-    settings::set(tx, MESSAGE, &saved.message)?;
-    settings::set(tx, SERVER_NAME, saved.server_name.as_deref().unwrap_or_default())
+pub fn save_settings(
+    tx: &Transaction<'_>,
+    server: &str,
+    saved: &MaintenanceSettings,
+) -> Result<(), StoreError> {
+    settings::set(tx, &settings::of_server(server, MESSAGE), &saved.message)?;
+    settings::set(
+        tx,
+        &settings::of_server(server, SERVER_NAME),
+        saved.server_name.as_deref().unwrap_or_default(),
+    )
 }
 
-pub fn is_on(conn: &Connection) -> Result<bool, StoreError> {
-    Ok(settings::get(conn, ON)?.is_some_and(|value| value == "1"))
+pub fn is_on(conn: &Connection, server: &str) -> Result<bool, StoreError> {
+    Ok(settings::get(conn, &settings::of_server(server, ON))?.is_some_and(|value| value == "1"))
 }
 
 /// Whether the server is closed, since when and by whom, and how many players still get in.
-pub fn status(conn: &Connection) -> Result<MaintenanceStatus, StoreError> {
-    let on = is_on(conn)?;
+pub fn status(conn: &Connection, server: &str) -> Result<MaintenanceStatus, StoreError> {
+    let on = is_on(conn, server)?;
     let (since, by) = if on {
         (
-            settings::get(conn, SINCE)?.and_then(|since| since.parse().ok()),
-            settings::get(conn, BY)?,
+            settings::get(conn, &settings::of_server(server, SINCE))?.and_then(|since| since.parse().ok()),
+            settings::get(conn, &settings::of_server(server, BY))?,
         )
     } else {
         (None, None)
@@ -53,14 +61,14 @@ pub fn status(conn: &Connection) -> Result<MaintenanceStatus, StoreError> {
 }
 
 /// Closes the server to players from `at`, on the word of `by`.
-pub fn turn_on(tx: &Transaction<'_>, at: Timestamp, by: &str) -> Result<(), StoreError> {
-    settings::set(tx, ON, "1")?;
-    settings::set(tx, SINCE, &at.to_string())?;
-    settings::set(tx, BY, by)
+pub fn turn_on(tx: &Transaction<'_>, server: &str, at: Timestamp, by: &str) -> Result<(), StoreError> {
+    settings::set(tx, &settings::of_server(server, ON), "1")?;
+    settings::set(tx, &settings::of_server(server, SINCE), &at.to_string())?;
+    settings::set(tx, &settings::of_server(server, BY), by)
 }
 
-pub fn turn_off(tx: &Transaction<'_>) -> Result<(), StoreError> {
-    settings::set(tx, ON, "0")
+pub fn turn_off(tx: &Transaction<'_>, server: &str) -> Result<(), StoreError> {
+    settings::set(tx, &settings::of_server(server, ON), "0")
 }
 
 pub fn has_pass(conn: &Connection, license: &str) -> Result<bool, StoreError> {
@@ -164,14 +172,14 @@ mod tests {
     #[test]
     fn maintenance_is_off_until_turned_on_and_says_since_when_and_by_whom() {
         let mut conn = memory();
-        let before = status(&conn).unwrap();
+        let before = status(&conn, "default").unwrap();
 
         let tx = conn.transaction().unwrap();
-        turn_on(&tx, at("2026-11-11T20:40:00.250Z"), "maxime").unwrap();
+        turn_on(&tx, "default", at("2026-11-11T20:40:00.250Z"), "maxime").unwrap();
         tx.commit().unwrap();
-        let on = status(&conn).unwrap();
+        let on = status(&conn, "default").unwrap();
         let tx = conn.transaction().unwrap();
-        turn_off(&tx).unwrap();
+        turn_off(&tx, "default").unwrap();
         tx.commit().unwrap();
 
         assert_eq!(before, MaintenanceStatus::default());
@@ -184,26 +192,27 @@ mod tests {
                 passes: 0,
             }
         );
-        assert!(!is_on(&conn).unwrap());
-        assert_eq!(status(&conn).unwrap(), MaintenanceStatus::default());
+        assert!(!is_on(&conn, "default").unwrap());
+        assert_eq!(status(&conn, "default").unwrap(), MaintenanceStatus::default());
     }
 
     #[test]
     fn the_message_is_kept_and_one_the_panel_could_not_save_falls_back_to_the_default() {
         let mut conn = memory();
-        let default = settings(&conn).unwrap();
+        let default = settings(&conn, "default").unwrap();
 
         let tx = conn.transaction().unwrap();
         let named = MaintenanceSettings {
             message: "Back at 8, {name}.".to_owned(),
             server_name: Some("Aperture RP | maintenance".to_owned()),
         };
-        save_settings(&tx, &named).unwrap();
+        save_settings(&tx, "default", &named).unwrap();
         tx.commit().unwrap();
-        let saved = settings(&conn).unwrap();
+        let saved = settings(&conn, "default").unwrap();
         let tx = conn.transaction().unwrap();
         save_settings(
             &tx,
+            "default",
             &MaintenanceSettings {
                 server_name: None,
                 ..named.clone()
@@ -211,13 +220,16 @@ mod tests {
         )
         .unwrap();
         tx.commit().unwrap();
-        let unnamed = settings(&conn).unwrap();
+        let unnamed = settings(&conn, "default").unwrap();
         settings::set(&conn, MESSAGE, " \n ").unwrap();
 
         assert_eq!(default, MaintenanceSettings::default());
         assert_eq!(saved, named);
         assert_eq!(unnamed.server_name, None);
-        assert_eq!(settings(&conn).unwrap(), MaintenanceSettings::default());
+        assert_eq!(
+            settings(&conn, "default").unwrap(),
+            MaintenanceSettings::default()
+        );
     }
 
     #[test]
@@ -256,6 +268,18 @@ mod tests {
         assert_eq!(missing, None);
         assert!(!has_pass(&conn, &lena).unwrap());
         assert!(has_pass(&conn, &tester).unwrap());
-        assert_eq!(status(&conn).unwrap().passes, 1);
+        assert_eq!(status(&conn, "default").unwrap().passes, 1);
+    }
+
+    #[test]
+    fn each_server_closes_on_its_own_and_shares_the_passes() {
+        let mut conn = memory();
+        let tx = conn.transaction().unwrap();
+        turn_on(&tx, "test", "2026-12-07T08:00:00Z".parse().unwrap(), "ada").unwrap();
+        tx.commit().unwrap();
+
+        assert!(!is_on(&conn, "default").unwrap());
+        assert!(is_on(&conn, "test").unwrap());
+        assert_eq!(status(&conn, "test").unwrap().by.as_deref(), Some("ada"));
     }
 }

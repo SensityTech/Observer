@@ -42,6 +42,23 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// A live view of a player's game, which the staff open from the panel: a resource of
+    /// Observer's in every start has the watched player's game encode its view and upload it to
+    /// FXServer, which Observer relays. Off until the owner turns it on: it records players'
+    /// screens.
+    Views,
+    /// Puts a backup of the game database back from the Backups page, while FXServer is stopped,
+    /// after a backup of the database as it is. Off until the owner turns it on, since it writes
+    /// over every table the backup holds.
+    Restore,
+    /// What the staff found out about crash signatures, kept here and shared as a file with other
+    /// servers. Off until the owner turns it on: it shows text the staff and other communities
+    /// wrote. Runs no task; its entries live in Observer's state, and which crashes they explain
+    /// is read from the drops while those run.
+    CrashKnowledge,
+    /// More than one game server in this Observer, each with its folder, its FXServer and its
+    /// records. Off until the owner turns it on: off, the default server alone runs.
+    Servers,
 }
 
 /// When a change of a switch takes effect.
@@ -129,6 +146,11 @@ pub enum FeatureTask {
     ClothingBuilds,
     /// Puts the prepared builds in place before a spawn, and follows whether FXServer starts them.
     ClothingDeploy,
+    /// Writes the view's resource into the build, under a name drawn for each start.
+    ViewResource,
+    /// While someone watches a player, asks FXServer for what the player's game uploaded and
+    /// sends it to the panels that watch.
+    ViewRelay,
 }
 
 /// When a task of a feature runs.
@@ -169,7 +191,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 16] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -182,6 +204,10 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::Views,
+        Self::Restore,
+        Self::CrashKnowledge,
+        Self::Servers,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -199,13 +225,22 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::Views => "views",
+            Self::Restore => "restore",
+            Self::CrashKnowledge => "crashKnowledge",
+            Self::Servers => "servers",
         }
     }
 
-    /// Whether it is on until the owner says otherwise. Debug alone waits to be asked for: it
-    /// changes a file of the build.
+    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
+    /// changes a file of the build, and so do the player views, which record players' screens,
+    /// the restores, which write over the game database, the crash knowledge, since it shows what
+    /// others wrote, and the servers, while running several is new.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug)
+        !matches!(
+            self,
+            Self::Debug | Self::Views | Self::Restore | Self::CrashKnowledge | Self::Servers
+        )
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -217,24 +252,31 @@ impl Feature {
     pub const fn requires(self) -> &'static [Self] {
         match self {
             Self::Drops => &[Self::Players, Self::Metrics],
+            // A view is of a connected player, whom the players' sessions name and see leave.
+            Self::Views => &[Self::Players],
             _ => &[],
         }
     }
 
-    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs; the
-    /// tools' hook reads the switch before every start; the others follow FXServer from
-    /// Observer's start.
+    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs, restores
+    /// run on request only and the servers start as they are added; the tools' hook reads the
+    /// switch before every start; the others follow FXServer from Observer's start.
     pub const fn turn_on(self) -> Applies {
         match self {
-            Self::Sftp => Applies::Now,
-            Self::Tools | Self::Debug => Applies::NextServerStart,
+            // The crash knowledge runs nothing: its routes are all it has.
+            Self::Sftp | Self::Restore | Self::CrashKnowledge | Self::Servers => Applies::Now,
+            Self::Tools | Self::Debug | Self::Views => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
     }
 
-    /// When turning it off takes effect: at once, for every feature.
+    /// When turning it off takes effect: at once, but for the servers, which keep running until
+    /// Observer starts again rather than stop under their players.
     pub const fn turn_off(self) -> Applies {
-        Applies::Now
+        match self {
+            Self::Servers => Applies::ObserverRestart,
+            _ => Applies::Now,
+        }
     }
 
     pub const fn tasks(self) -> &'static [FeatureTaskRun] {
@@ -283,6 +325,10 @@ impl Feature {
             run(T::ClothingBuilds, C::Continuous),
             run(T::ClothingDeploy, C::ServerStart),
         ];
+        const VIEWS: &[FeatureTaskRun] = &[
+            run(T::ViewResource, C::ServerStart),
+            run(T::ViewRelay, C::Continuous),
+        ];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -296,6 +342,8 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::Views => VIEWS,
+            Self::Restore | Self::CrashKnowledge | Self::Servers => &[],
         }
     }
 
@@ -338,7 +386,12 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities => &[],
+            Self::Sftp
+            | Self::Debug
+            | Self::Entities
+            | Self::Views
+            | Self::Restore
+            | Self::CrashKnowledge => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -346,6 +399,7 @@ impl Feature {
             Self::Updates => &["updates"],
             Self::Logs => &["logs.sqlite3"],
             Self::Clothing => &["clothing"],
+            Self::Servers => &["servers"],
         }
     }
 
@@ -353,39 +407,47 @@ impl Feature {
         match self {
             Self::Sftp | Self::Tools | Self::Clothing => ServerFolder::Writes,
             Self::Changes => ServerFolder::Reads,
-            Self::Diagnostics
+            Self::Servers
+            | Self::Diagnostics
             | Self::Metrics
             | Self::Players
             | Self::Drops
             | Self::Updates
             | Self::Debug
             | Self::Entities
-            | Self::Logs => ServerFolder::Untouched,
+            | Self::Logs
+            | Self::Views
+            | Self::Restore
+            | Self::CrashKnowledge => ServerFolder::Untouched,
         }
     }
 
     /// The API paths it answers, relative to `/api`: each route under one of them is its.
     pub const fn routes(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp => &["/files", "/account/files", "/servers/default/files"],
-            Self::Changes => &["/servers/default/changes"],
-            Self::Tools => &["/tools"],
-            Self::Diagnostics => &["/servers/default/crashes"],
-            Self::Metrics => &["/metrics"],
-            Self::Players => &["/servers/default/players"],
-            Self::Drops => &["/servers/default/drops"],
+            Self::Sftp => &["/files", "/account/files", "/servers/{server}/files"],
+            Self::Changes => &["/servers/{server}/changes"],
+            Self::Tools => &["/servers/{server}/tools"],
+            Self::Diagnostics => &["/servers/{server}/crashes"],
+            Self::Metrics => &["/servers/{server}/metrics"],
+            Self::Players => &["/servers/{server}/players"],
+            Self::Drops => &["/servers/{server}/drops"],
             Self::Updates => &["/updates"],
-            Self::Debug => &["/debug"],
-            Self::Entities => &["/servers/default/entities"],
-            Self::Logs => &["/servers/default/logs"],
-            Self::Clothing => &["/servers/default/clothing"],
+            Self::Debug => &["/servers/{server}/debug"],
+            Self::Entities => &["/servers/{server}/entities"],
+            Self::Logs => &["/servers/{server}/logs"],
+            Self::Clothing => &["/servers/{server}/clothing"],
+            Self::Views => &["/servers/{server}/views"],
+            Self::Restore => &["/servers/{server}/backups/restore"],
+            Self::CrashKnowledge => &["/servers/{server}/crash-knowledge"],
+            Self::Servers => &["/settings/servers"],
         }
     }
 
     /// Routes under its paths that answer while it is off, to say so without an error.
     pub const fn open_routes(self) -> &'static [&'static str] {
         match self {
-            Self::Debug => &["/debug/status"],
+            Self::Debug => &["/servers/{server}/debug/status"],
             Self::Sftp => &["/account/files"],
             _ => &[],
         }
@@ -398,9 +460,21 @@ impl Feature {
             Self::Metrics => &[Topic::MetricsLive],
             Self::Players => &[Topic::ServerMap],
             Self::Entities => &[Topic::ServerEntities],
-            Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
+            Self::Logs => &[
+                Topic::ServerLogs,
+                Topic::ServerLogsPrivate,
+                Topic::ServerLogAlerts,
+            ],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
+            Self::Sftp
+            | Self::Tools
+            | Self::Drops
+            | Self::Updates
+            | Self::Debug
+            | Self::Views
+            | Self::Restore
+            | Self::CrashKnowledge
+            | Self::Servers => &[],
         }
     }
 
@@ -544,21 +618,33 @@ mod tests {
 
     #[test]
     fn a_route_belongs_to_the_feature_whose_prefix_it_extends_by_whole_segments() {
-        assert_eq!(Feature::of_route("/tools"), Some(Feature::Tools));
+        assert_eq!(Feature::of_route("/servers/{server}/tools"), Some(Feature::Tools));
         assert_eq!(
-            Feature::of_route("/tools/duplicate-archetypes/fix"),
+            Feature::of_route("/servers/{server}/tools/duplicate-archetypes/fix"),
             Some(Feature::Tools)
         );
         assert_eq!(Feature::of_route("/account/files/keys/{id}"), Some(Feature::Sftp));
         assert_eq!(
-            Feature::of_route("/servers/default/drops/log.csv"),
+            Feature::of_route("/servers/{server}/drops/log.csv"),
             Some(Feature::Drops)
         );
-        assert_eq!(Feature::of_route("/toolsets"), None);
-        assert_eq!(Feature::of_route("/debug/threads"), Some(Feature::Debug));
-        assert_eq!(Feature::of_route("/debug/status"), None, "it says Debug is off");
+        assert_eq!(Feature::of_route("/servers/{server}/toolsets"), None);
+        assert_eq!(
+            Feature::of_route("/servers/{server}/debug/threads"),
+            Some(Feature::Debug)
+        );
+        assert_eq!(
+            Feature::of_route("/servers/{server}/debug/status"),
+            None,
+            "it says Debug is off"
+        );
         assert_eq!(Feature::of_route("/account/sessions"), None);
-        assert_eq!(Feature::of_route("/servers/default/launch"), None);
+        assert_eq!(Feature::of_route("/servers/{server}/launch"), None);
+        assert_eq!(
+            Feature::of_route("/servers/{server}/backups/restore"),
+            Some(Feature::Restore)
+        );
+        assert_eq!(Feature::of_route("/servers/{server}/backups/runs"), None);
     }
 
     #[test]

@@ -5,6 +5,7 @@ pub(crate) mod confined;
 pub mod console;
 pub mod event_log;
 pub(crate) mod files;
+pub(crate) mod locale;
 pub mod message_loop;
 pub(crate) mod processes;
 pub(crate) mod registry;

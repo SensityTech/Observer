@@ -10,42 +10,43 @@ import type { ToolsView } from './generated/ToolsView';
 import type { ToolUndoRequest } from './generated/ToolUndoRequest';
 import type { ToolUndoScope } from './generated/ToolUndoScope';
 import type { ToolView } from './generated/ToolView';
+import { serverPath } from '../servers/current';
 
-const PATH = '/tools/duplicate-archetypes';
+const PATH = () => serverPath('/tools/duplicate-archetypes');
 
 /** Each tool with its settings, its latest runs and the files it changed. */
 export const toolsQuery = queryOptions({
     queryKey: ['tools'],
-    queryFn: ({ signal }) => getJson<ToolsView>('/tools', signal),
+    queryFn: ({ signal }) => getJson<ToolsView>(serverPath('/tools'), signal),
 });
 
 /** Reads the server folder and records the report. Writes nothing; FXServer may run. */
-export const scanArchetypes = () => send<ToolRun>('POST', `${PATH}/scan`);
+export const scanArchetypes = () => send<ToolRun>('POST', `${PATH()}/scan`);
 
 /**
  * Applies the plan whose digest the report gave, with FXServer stopped. Refused with
  * `plan_changed`, the fresh run in `params.run`, when a fresh scan plans something else.
  */
 export const fixArchetypes = (plan: string) =>
-    send<ToolRun>('POST', `${PATH}/fix`, { plan } satisfies ToolFixRequest);
+    send<ToolRun>('POST', `${PATH()}/fix`, { plan } satisfies ToolFixRequest);
 
 /**
  * Keeps the plan for the next start of FXServer, which writes it before FXServer starts if a
  * fresh scan plans exactly that. Refused with `plan_changed` when the plan is not the latest report's.
  */
 export const stageArchetypes = (plan: string) =>
-    send<ToolsView>('POST', `${PATH}/stage`, { plan } satisfies ToolFixRequest);
+    send<ToolsView>('POST', `${PATH()}/stage`, { plan } satisfies ToolFixRequest);
 
 /** Drops the fix staged for the next start. */
-export const unstageArchetypes = () => send<ToolsView>('DELETE', `${PATH}/stage`);
+export const unstageArchetypes = () => send<ToolsView>('DELETE', `${PATH()}/stage`);
 
 /** Puts back what the scope names, with FXServer stopped. */
 export const undoArchetypes = (scope: ToolUndoScope) =>
-    send<ToolRun>('POST', `${PATH}/undo`, { scope } satisfies ToolUndoRequest);
+    send<ToolRun>('POST', `${PATH()}/undo`, { scope } satisfies ToolUndoRequest);
 
 /** Refused with `conflict` when the settings changed since the version the change was made from. */
 export const saveArchetypeSettings = (change: ToolSettingsChange) =>
-    send<ToolsView>('PUT', `${PATH}/settings`, change);
+    send<ToolsView>('PUT', `${PATH()}/settings`, change);
 
 /** The fresh run a `plan_changed` refusal hands back, when it holds one. */
 export const freshRun = (params: Record<string, unknown>): ToolRun | null => {
@@ -144,8 +145,9 @@ export const scopeKey = (scope: ToolUndoScope) =>
 /** The latest report on FiveM for GTAV Enhanced since Observer started, null before the first. */
 export const readinessQuery = queryOptions({
     queryKey: ['tools', 'enhanced-readiness'],
-    queryFn: ({ signal }) => getJson<ReadinessReport | null>('/tools/enhanced-readiness', signal),
+    queryFn: ({ signal }) => getJson<ReadinessReport | null>(serverPath('/tools/enhanced-readiness'), signal),
 });
 
 /** Reads the server folder afresh for what will not pass as is on Enhanced. Writes nothing. */
-export const readReadiness = () => send<ReadinessReport>('POST', '/tools/enhanced-readiness/read');
+export const readReadiness = () =>
+    send<ReadinessReport>('POST', serverPath('/tools/enhanced-readiness/read'));

@@ -14,11 +14,13 @@ use crate::time::Utc;
 const ENABLED: &str = "allowlist.enabled";
 const MESSAGE: &str = "allowlist.message";
 
-pub fn settings(conn: &Connection) -> Result<AllowlistSettings, StoreError> {
+pub fn settings(conn: &Connection, server: &str) -> Result<AllowlistSettings, StoreError> {
     let defaults = AllowlistSettings::default();
     let stored = AllowlistSettings {
-        enabled: settings::get(conn, ENABLED)?.is_some_and(|value| value == "1"),
-        message: settings::get(conn, MESSAGE)?.unwrap_or(defaults.message.clone()),
+        enabled: settings::get(conn, &settings::of_server(server, ENABLED))?
+            .is_some_and(|value| value == "1"),
+        message: settings::get(conn, &settings::of_server(server, MESSAGE))?
+            .unwrap_or(defaults.message.clone()),
     };
     // A message edited by hand that the panel could not have saved falls back to the default.
     Ok(stored.checked().unwrap_or(AllowlistSettings {
@@ -27,9 +29,17 @@ pub fn settings(conn: &Connection) -> Result<AllowlistSettings, StoreError> {
     }))
 }
 
-pub fn save_settings(tx: &Transaction<'_>, saved: &AllowlistSettings) -> Result<(), StoreError> {
-    settings::set(tx, ENABLED, if saved.enabled { "1" } else { "0" })?;
-    settings::set(tx, MESSAGE, &saved.message)?;
+pub fn save_settings(
+    tx: &Transaction<'_>,
+    server: &str,
+    saved: &AllowlistSettings,
+) -> Result<(), StoreError> {
+    settings::set(
+        tx,
+        &settings::of_server(server, ENABLED),
+        if saved.enabled { "1" } else { "0" },
+    )?;
+    settings::set(tx, &settings::of_server(server, MESSAGE), &saved.message)?;
     Ok(())
 }
 
@@ -565,10 +575,11 @@ mod tests {
     #[test]
     fn settings_default_to_off_and_a_message_edited_out_of_range_falls_back() {
         let mut conn = memory();
-        assert_eq!(settings(&conn).unwrap(), AllowlistSettings::default());
+        assert_eq!(settings(&conn, "default").unwrap(), AllowlistSettings::default());
         let tx = conn.transaction().unwrap();
         save_settings(
             &tx,
+            "default",
             &AllowlistSettings {
                 enabled: true,
                 message: "Ask us: {id}".to_owned(),
@@ -576,11 +587,11 @@ mod tests {
         )
         .unwrap();
         tx.commit().unwrap();
-        assert_eq!(settings(&conn).unwrap().message, "Ask us: {id}");
+        assert_eq!(settings(&conn, "default").unwrap().message, "Ask us: {id}");
 
         settings::set(&conn, MESSAGE, " ").unwrap();
 
-        let fallen = settings(&conn).unwrap();
+        let fallen = settings(&conn, "default").unwrap();
         assert!(fallen.enabled);
         assert_eq!(fallen.message, AllowlistSettings::default().message);
     }

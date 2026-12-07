@@ -4,6 +4,7 @@
 //! never race; the handle asks it, and the `server.artifacts` topic follows its status.
 
 mod catalog;
+mod follow;
 mod probation;
 mod retention;
 mod selection;
@@ -104,6 +105,8 @@ pub struct ArtifactTimings {
     pub refresh_after: Duration,
     /// How often a job's progress is published.
     pub progress_every: Duration,
+    /// How often the latest build is looked for, when the owner follows it.
+    pub follow_every: Duration,
 }
 
 impl Default for ArtifactTimings {
@@ -113,6 +116,7 @@ impl Default for ArtifactTimings {
             catalog_fresh_for: Duration::from_mins(10),
             refresh_after: Duration::from_secs(30),
             progress_every: Duration::from_millis(250),
+            follow_every: Duration::from_hours(1),
         }
     }
 }
@@ -203,7 +207,8 @@ impl Artifacts {
         let mut timings = ArtifactTimings::default();
         tune(&mut timings);
         let base = std::path::absolute(&setup.root)?;
-        let program = program_of(setup.servers.launch_settings(Servers::DEFAULT).await?.as_ref());
+        let server = setup.supervision.server_id();
+        let program = program_of(setup.servers.launch_settings(&server).await?.as_ref());
         let root = builds_root(&base, program);
         let text = root.to_str().unwrap_or_default();
         if let Some(problem) = folder_problem(text, PathRules::host()) {
@@ -217,12 +222,13 @@ impl Artifacts {
         tokio::fs::create_dir_all(&root).await?;
         let installer = Arc::new(Installer::new(setup.http.clone(), root.clone(), program));
         installer.sweep().await;
+        let server = setup.supervision.server_id();
         let (state, settings) = setup
             .db
             .read(move |conn| {
                 Ok::<_, Error>((
-                    stored::state(conn, Servers::DEFAULT, program)?,
-                    stored::settings(conn, Servers::DEFAULT)?,
+                    stored::state(conn, &server, program)?,
+                    stored::settings(conn, &server)?,
                 ))
             })
             .await?;
@@ -259,12 +265,16 @@ impl Artifacts {
             version,
             installed: Vec::new(),
             running: None,
+            elsewhere: Vec::new(),
             probation,
             job: None,
             next_job: 1,
             rollback_after: None,
             disk: None,
             status: watch::channel(placeholder()).0,
+            // A while after Observer starts, so that the first look does not slow its start.
+            follow_at: Instant::now() + FOLLOW_FIRST.min(timings.follow_every),
+            following: None,
         };
         driver.rescan().await;
         driver.adopt().await?;
@@ -506,7 +516,8 @@ struct Slot {
     task: Option<JoinHandle<()>>,
     /// The bytes received at each publication of the last few seconds.
     rate: DownloadRate,
-    starter: Caller,
+    /// Who started it: nobody for Observer, which follows the latest build.
+    starter: Option<Caller>,
 }
 
 struct Finished {
@@ -535,6 +546,8 @@ struct Driver {
     installed: Vec<Scanned>,
     /// The build of the current run, from its spawn until it ends.
     running: Option<u32>,
+    /// The builds the other servers hold, read again before any removal.
+    elsewhere: Vec<u32>,
     probation: Probation,
     job: Option<Slot>,
     next_job: u32,
@@ -542,6 +555,10 @@ struct Driver {
     rollback_after: Option<u32>,
     disk: Option<DiskSpace>,
     status: watch::Sender<ArtifactsStatus>,
+    /// When the latest build is next looked for.
+    follow_at: Instant,
+    /// The build downloading to follow the latest, which waits for the scheduled restart once in.
+    following: Option<u32>,
 }
 
 impl Driver {
@@ -577,6 +594,9 @@ impl Driver {
                 }
                 () = tokio::time::sleep(probation_due.unwrap_or_default()), if probation_due.is_some() => {
                     self.probation_step(Input::Tick, false).await;
+                }
+                () = tokio::time::sleep_until(self.follow_at), if self.settings.follow_latest => {
+                    self.follow(&finished_tx).await;
                 }
             }
         }
@@ -629,9 +649,11 @@ impl Driver {
                 let _ = reply.send(self.cancel_pending(&caller).await);
             }
             Command::Delete { caller, build, reply } => {
+                self.read_elsewhere().await;
                 let _ = reply.send(self.delete(&caller, build).await);
             }
             Command::Preview { reply } => {
+                self.read_elsewhere().await;
                 let _ = reply.send(Ok(self.preview()));
             }
             Command::Cleanup {
@@ -639,6 +661,7 @@ impl Driver {
                 builds,
                 reply,
             } => {
+                self.read_elsewhere().await;
                 let _ = reply.send(self.cleanup(&caller, builds).await);
             }
             Command::Settings {
@@ -679,7 +702,13 @@ impl Driver {
         }
         self.audit(Record::by(caller, AuditAction::BuildInstallStarted).details(details))
             .await?;
-        self.start_job(caller, JobKind::Install, build, Work::Install(request), finished);
+        self.start_job(
+            Some(caller),
+            JobKind::Install,
+            build,
+            Work::Install(request),
+            finished,
+        );
         Ok(self.publish())
     }
 
@@ -696,7 +725,13 @@ impl Driver {
         let details = json!({ "build": build, "kind": JobKind::Import });
         self.audit(Record::by(caller, AuditAction::BuildInstallStarted).details(details))
             .await?;
-        self.start_job(caller, JobKind::Import, build, Work::Import(folder), finished);
+        self.start_job(
+            Some(caller),
+            JobKind::Import,
+            build,
+            Work::Import(folder),
+            finished,
+        );
         Ok(self.publish())
     }
 
@@ -712,7 +747,7 @@ impl Driver {
 
     fn start_job(
         &mut self,
-        caller: &Caller,
+        caller: Option<&Caller>,
         kind: JobKind,
         build: u32,
         work: Work,
@@ -736,7 +771,7 @@ impl Driver {
                 Arc::clone(&live),
                 finished.clone(),
             );
-            let by = Some(caller.username.clone());
+            let by = Some(starter_name(caller));
             tokio::spawn(async move {
                 let report = |progress: Progress| record(&live, &progress);
                 let result = match work {
@@ -746,7 +781,7 @@ impl Driver {
                 let _ = finished.send(Finished { id, result }).await;
             })
         };
-        info!(build, ?kind, by = %caller.username, "a build job started");
+        info!(build, ?kind, by = %starter_name(caller), "a build job started");
         self.job = Some(Slot {
             job: Job {
                 id,
@@ -754,7 +789,7 @@ impl Driver {
                 build,
                 step: JobStep::PreCheck,
                 state: JobState::Running,
-                started_by: caller.username.clone(),
+                started_by: starter_name(caller),
                 started_at: self.clock.now(),
                 finished_at: None,
                 download: None,
@@ -767,7 +802,7 @@ impl Driver {
             live,
             task: Some(task),
             rate: DownloadRate::default(),
-            starter: caller.clone(),
+            starter: caller.cloned(),
         });
     }
 
@@ -811,6 +846,10 @@ impl Driver {
         slot.job.finished_at = Some(now);
         let (build, kind) = (slot.job.build, slot.job.kind);
         let starter = slot.starter.clone();
+        let by = |action| match &starter {
+            Some(caller) => Record::by(caller, action),
+            None => system(action, self.supervision.server()),
+        };
         let record = match &done.result {
             Ok(installed) => {
                 slot.job.state = JobState::Installed;
@@ -820,7 +859,7 @@ impl Driver {
                 if let Some(sha256) = installed.manifest.origin.archive_sha256() {
                     details["archiveSha256"] = json!(sha256);
                 }
-                Record::by(&starter, AuditAction::BuildInstallFinished).details(details)
+                by(AuditAction::BuildInstallFinished).details(details)
             }
             Err(error) => {
                 warn!(build, ?kind, %error, "a build job ended without installing the build");
@@ -842,7 +881,7 @@ impl Driver {
                 let details =
                     json!({ "build": build, "kind": kind, "step": slot.job.step, "reason": reason });
                 slot.job.failure = Some(failure);
-                Record::by(&starter, AuditAction::BuildInstallFinished)
+                by(AuditAction::BuildInstallFinished)
                     .outcome(Outcome::Failure)
                     .details(details)
             }
@@ -850,9 +889,13 @@ impl Driver {
         if let Err(error) = self.audit(record).await {
             warn!(%error, "cannot audit the end of a build job");
         }
+        let followed = self.following.take() == Some(build);
         match &done.result {
             Ok(installed) if installed.manifest.program == self.program => {
                 self.installed_now(build, installed).await;
+                if followed {
+                    self.pend_followed(build).await;
+                }
             }
             // Installed for the edition the server had when the job started: its fingerprint is
             // kept when that edition's builds are scanned again.
@@ -873,6 +916,7 @@ impl Driver {
             (Origin::Import { folder }, Some(legacy)) => same_folder(folder, Path::new(legacy)),
             _ => false,
         };
+        let server = self.supervision.server_id();
         let changed = self
             .change(move |tx, state| {
                 if let Some(sha256) = &sha256 {
@@ -885,7 +929,7 @@ impl Driver {
                     return Ok(false);
                 }
                 state.selected = Some(build);
-                system(AuditAction::BuildSelected)
+                system(AuditAction::BuildSelected, &server)
                     .details(json!({ "build": build, "first": true }))
                     .write(tx, now)?;
                 Ok(true)
@@ -899,9 +943,8 @@ impl Driver {
         self.rescan().await;
     }
 
-    async fn select(&mut self, caller: &Caller, request: SelectBuild) -> Result<ArtifactsStatus, Error> {
-        let build = request.build;
-        let now = self.clock.now();
+    /// What choosing `build` is decided against.
+    fn context(&self, build: u32) -> Context {
         let state = self.supervision.status().borrow().state;
         let server = match state {
             ServerState::Stopping => Server::Stopping,
@@ -910,7 +953,8 @@ impl Driver {
             }
             ServerState::Stopped | ServerState::Crashed | ServerState::CrashLoop => Server::Down,
         };
-        let context = Context {
+        let now = self.clock.now();
+        Context {
             installed: self.health(build),
             selected: self.state.selected,
             pending: self.state.pending.as_ref().map(|pending| pending.build),
@@ -922,9 +966,16 @@ impl Driver {
                 .is_some_and(|fetched| fetched.end_of_life(build, now)),
             server,
             restart_ahead: self.schedule.borrow().next.is_some(),
-        };
+        }
+    }
+
+    async fn select(&mut self, caller: &Caller, request: SelectBuild) -> Result<ArtifactsStatus, Error> {
+        let build = request.build;
+        let now = self.clock.now();
+        let context = self.context(build);
         let change = selection::decide(request, &context)?;
-        let caller_record = |action| Record::by(caller, action).target(Servers::DEFAULT);
+        let server = self.supervision.server_id();
+        let caller_record = |action| Record::by(caller, action).target(&*server);
         match change {
             Change::Nothing => return Ok(self.publish()),
             Change::Select { restart } => {
@@ -976,8 +1027,9 @@ impl Driver {
         let Some(pending) = self.state.pending.clone() else {
             return Err(ErrorCode::NoPending.into());
         };
+        let server = self.supervision.server_id();
         let record = Record::by(caller, AuditAction::PendingBuildCancelled)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "build": pending.build }));
         let now = self.clock.now();
         self.change(move |tx, state| {
@@ -1001,8 +1053,9 @@ impl Driver {
         }
         match self.remove(build).await {
             Ok(bytes) => {
+                let server = self.supervision.server_id();
                 let record = Record::by(caller, AuditAction::BuildDeleted)
-                    .target(Servers::DEFAULT)
+                    .target(&*server)
                     .details(json!({ "build": build, "bytes": bytes }));
                 self.audit(record).await?;
                 self.rescan().await;
@@ -1092,8 +1145,9 @@ impl Driver {
             }
             match self.remove(build).await {
                 Ok(bytes) => {
+                    let server = self.supervision.server_id();
                     let record = Record::by(caller, AuditAction::BuildDeleted)
-                        .target(Servers::DEFAULT)
+                        .target(&*server)
                         .details(json!({ "build": build, "bytes": bytes, "cleanup": true }));
                     self.audit(record).await?;
                     result.deleted.push(build);
@@ -1133,20 +1187,149 @@ impl Driver {
             return Ok(self.publish());
         }
         let version = self.version.map_or(1, |version| version + 1);
+        let server = self.supervision.server_id();
         let record = Record::by(caller, AuditAction::ArtifactSettingsChanged)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(setting_changes(&self.settings, &change.settings));
         let (settings, now) = (change.settings.clone(), self.clock.now());
+        let server = self.supervision.server_id();
         self.db
             .write(move |tx| -> Result<(), Error> {
-                stored::save_settings(tx, Servers::DEFAULT, &settings, version, now)?;
+                stored::save_settings(tx, &server, &settings, version, now)?;
                 record.write(tx, now)?;
                 Ok(())
             })
             .await?;
+        // Turned on, the latest build is looked for at once.
+        if change.settings.follow_latest && !self.settings.follow_latest {
+            self.follow_at = Instant::now();
+        }
         self.settings = change.settings;
         self.version = Some(version);
         Ok(self.publish())
+    }
+
+    /// One step towards the newest build Cfx.re lists, for an owner who follows it: its download,
+    /// then its wait for the next scheduled restart, which the probation then judges.
+    async fn follow(&mut self, finished: &mpsc::Sender<Finished>) {
+        self.follow_at = Instant::now() + self.timings.follow_every;
+        let fetched = match self
+            .catalog
+            .listing(self.program, &self.settings.branches, false)
+            .await
+        {
+            Ok(fetched) => fetched,
+            Err(error) => {
+                warn!(%error, "the latest build could not be looked up; Observer looks again within the hour");
+                return;
+            }
+        };
+        let now = self.clock.now();
+        let latest = fetched
+            .listing
+            .builds
+            .iter()
+            .find(|entry| entry.latest && entry.listed)
+            .map(|entry| follow::Latest {
+                build: entry.build,
+                downloadable: matches!(entry.availability, Offered::Downloadable { .. }),
+                end_of_life: entry.support(now) == Support::EndOfLife,
+            });
+        let installed: Vec<u32> = self.installed.iter().map(|scanned| scanned.build).collect();
+        let facts = follow::Facts {
+            latest,
+            installed: &installed,
+            selected: self.state.selected,
+            pending: self.state.pending.as_ref().map(|pending| pending.build),
+            highest_run: self.state.highest_run,
+            job_running: self.job.as_ref().is_some_and(|slot| slot.task.is_some()),
+            probation_open: self.probation.open.is_some(),
+            restart_ahead: self.schedule.borrow().next.is_some(),
+        };
+        match follow::step(&facts) {
+            follow::Step::Nothing => {}
+            follow::Step::Pend(build) => self.pend_followed(build).await,
+            follow::Step::Install(build) => {
+                let Some(mut request) = fetched.listing.install_request(build) else {
+                    return;
+                };
+                let (program, platform) = (self.program, BuildPlatform::host());
+                request.fingerprint = match self
+                    .db
+                    .read(move |conn| stored::fingerprint(conn, program, platform, build))
+                    .await
+                {
+                    Ok(fingerprint) => fingerprint,
+                    Err(error) => {
+                        warn!(%error, build, "the latest build's fingerprint could not be read");
+                        return;
+                    }
+                };
+                request.installed_by = Some(OBSERVER.to_owned());
+                let details = json!({ "build": build, "kind": JobKind::Install, "reason": FOLLOW_REASON });
+                if let Err(error) = self
+                    .audit(
+                        system(AuditAction::BuildInstallStarted, self.supervision.server()).details(details),
+                    )
+                    .await
+                {
+                    warn!(%error, build, "the download of the latest build could not be audited");
+                    return;
+                }
+                info!(
+                    build,
+                    "Observer downloads the latest build, which the owner follows"
+                );
+                self.following = Some(build);
+                self.start_job(
+                    None,
+                    JobKind::Install,
+                    build,
+                    Work::Install(Box::new(request)),
+                    finished,
+                );
+                self.publish();
+            }
+        }
+    }
+
+    /// Makes a build Observer installed to follow the latest wait for the next scheduled restart.
+    async fn pend_followed(&mut self, build: u32) {
+        let request = SelectBuild {
+            build,
+            apply: ApplyMode::ScheduledRestart,
+            confirm_kvp_rollback: false,
+            allow_end_of_life: false,
+        };
+        match selection::decide(request, &self.context(build)) {
+            Ok(Change::Pend) => {}
+            Ok(_) => return,
+            Err(error) => {
+                info!(build, code = ?error.code, "the latest build does not wait for the scheduled restart");
+                return;
+            }
+        }
+        let now = self.clock.now();
+        let mut details = json!({ "build": build, "reason": FOLLOW_REASON });
+        if let Some(previous) = &self.state.pending {
+            details["previous"] = json!(previous.build);
+        }
+        let record = system(AuditAction::PendingBuildSet, self.supervision.server()).details(details);
+        let pended = self
+            .change(move |tx, state| {
+                state.pending = Some(PendingBuild {
+                    build,
+                    by: OBSERVER.to_owned(),
+                    at: now,
+                });
+                record.write(tx, now)?;
+                Ok(())
+            })
+            .await;
+        if let Err(error) = pended {
+            warn!(%error, build, "the latest build could not be set to wait for the scheduled restart");
+        }
+        self.publish();
     }
 
     async fn event(&mut self, event: Event) {
@@ -1280,10 +1463,11 @@ impl Driver {
             }
             Verdict::Passed { build } => {
                 info!(build, "a probation passed");
+                let server = self.supervision.server_id();
                 self.change(move |tx, state| {
                     state.probation = None;
                     state.last_healthy = Some(HealthyBuild { build, since: now });
-                    system(AuditAction::ProbationPassed)
+                    system(AuditAction::ProbationPassed, &server)
                         .details(json!({ "build": build }))
                         .write(tx, now)?;
                     Ok(())
@@ -1310,6 +1494,7 @@ impl Driver {
         let valid = from.is_some_and(|from| self.health(from) == Some(Ok(())));
         let target =
             probation::rollback_target(self.settings.auto_rollback, from, valid, self.state.highest_run);
+        let server = self.supervision.server_id();
         let failure = self
             .change(move |tx, state| {
                 state.probation = None;
@@ -1327,7 +1512,7 @@ impl Driver {
                             reason: reason.reason(),
                             at: now,
                         });
-                        system(AuditAction::BuildRolledBack)
+                        system(AuditAction::BuildRolledBack, &server)
                             .outcome(Outcome::Failure)
                             .details(json!({ "from": build, "to": to, "reason": reason.reason() }))
                             .write(tx, now)?;
@@ -1341,7 +1526,7 @@ impl Driver {
                     reason: kept,
                     at: now,
                 });
-                system(AuditAction::ProbationFailed)
+                system(AuditAction::ProbationFailed, &server)
                     .outcome(Outcome::Failure)
                     .details(json!({ "build": build, "reason": reason.reason(), "why": kept }))
                     .write(tx, now)?;
@@ -1384,7 +1569,8 @@ impl Driver {
     /// Takes in a change another writer made: the schedule's promotion of the pending build, or a
     /// setup that moved the server to an edition of another program.
     async fn reload(&mut self) {
-        match self.servers.launch_settings(Servers::DEFAULT).await {
+        let server = self.supervision.server_id();
+        match self.servers.launch_settings(&server).await {
             Ok(stored) if program_of(stored.as_ref()) != self.program => {
                 self.switch(program_of(stored.as_ref())).await;
                 return;
@@ -1393,9 +1579,10 @@ impl Driver {
             Err(error) => warn!(%error, "cannot read the launch settings"),
         }
         let program = self.program;
+        let server = self.supervision.server_id();
         match self
             .db
-            .read(move |conn| stored::state(conn, Servers::DEFAULT, program))
+            .read(move |conn| stored::state(conn, &server, program))
             .await
         {
             Ok(state) => {
@@ -1426,9 +1613,10 @@ impl Driver {
         self.installer = Arc::new(Installer::new(self.http.clone(), root.clone(), program));
         self.root = root;
         self.installer.sweep().await;
+        let server = self.supervision.server_id();
         match self
             .db
-            .read(move |conn| stored::state(conn, Servers::DEFAULT, program))
+            .read(move |conn| stored::state(conn, &server, program))
             .await
         {
             Ok(state) => self.state = state,
@@ -1458,12 +1646,13 @@ impl Driver {
             + 'static,
     {
         let (now, program) = (self.clock.now(), self.program);
+        let server = self.supervision.server_id();
         let (state, value) = self
             .db
             .write(move |tx| -> Result<_, Error> {
-                let mut state = stored::state(tx, Servers::DEFAULT, program)?;
+                let mut state = stored::state(tx, &server, program)?;
                 let value = change(tx, &mut state)?;
-                let saved = stored::save_state(tx, Servers::DEFAULT, program, &state, now)?;
+                let saved = stored::save_state(tx, &server, program, &state, now)?;
                 Ok((saved, value))
             })
             .await?;
@@ -1568,13 +1757,14 @@ impl Driver {
             return Ok(());
         }
         let now = self.clock.now();
+        let server = self.supervision.server_id();
         self.change(move |tx, state| {
             state.selected = Some(build);
             state.last_healthy = Some(HealthyBuild { build, since: now });
             // It ran on this server's data, which the KVP guard must know before its next spawn.
             state.highest_run = state.highest_run.max(Some(build));
             state.legacy_build_path = None;
-            system(AuditAction::BuildSelected)
+            system(AuditAction::BuildSelected, &server)
                 .details(json!({ "build": build, "adopted": true }))
                 .write(tx, now)?;
             Ok(())
@@ -1602,6 +1792,24 @@ impl Driver {
             .map_or(0, |scanned| scanned.bytes)
     }
 
+    /// Reads which builds the other servers hold. Unreadable, every installed build counts as
+    /// held, so that nothing another server needs goes.
+    async fn read_elsewhere(&mut self) {
+        let server = self.supervision.server_id();
+        let program = self.program;
+        match self
+            .db
+            .read(move |conn| stored::held_elsewhere(conn, &server, program))
+            .await
+        {
+            Ok(held) => self.elsewhere = held,
+            Err(error) => {
+                warn!(%error, "cannot read the builds the other servers hold");
+                self.elsewhere = self.installed.iter().map(|scanned| scanned.build).collect();
+            }
+        }
+    }
+
     /// Why each build in use may not be deleted.
     fn protections(&self) -> BTreeMap<u32, Vec<Protection>> {
         let mut protected: BTreeMap<u32, Vec<Protection>> = BTreeMap::new();
@@ -1624,12 +1832,16 @@ impl Driver {
             self.state.probation.map(|probation| probation.build),
             Protection::Probation,
         );
+        for &build in &self.elsewhere {
+            protect(Some(build), Protection::OtherServer);
+        }
         protected
     }
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
         let now = self.clock.now();
-        let record = record.target(Servers::DEFAULT);
+        let server = self.supervision.server_id();
+        let record = record.target(&*server);
         self.db
             .write(move |tx| record.write(tx, now).map_err(Error::from))
             .await
@@ -1716,8 +1928,19 @@ fn same_folder(one: &Path, other: &Path) -> bool {
     }
 }
 
-fn system(action: AuditAction) -> Record {
-    Record::operator(ActorKind::System, action).target(Servers::DEFAULT)
+/// The name Observer starts a job, and sets a pending build, under.
+const OBSERVER: &str = "observer";
+/// Why Observer itself installed, or set pending, a build.
+const FOLLOW_REASON: &str = "followLatest";
+/// How long after Observer starts the latest build is first looked for.
+const FOLLOW_FIRST: Duration = Duration::from_mins(1);
+
+fn starter_name(caller: Option<&Caller>) -> String {
+    caller.map_or_else(|| OBSERVER.to_owned(), |caller| caller.username.clone())
+}
+
+fn system(action: AuditAction, server: &str) -> Record {
+    Record::operator(ActorKind::System, action).target(server)
 }
 
 /// What a job reported, kept for the task to read.
@@ -1883,11 +2106,12 @@ pub(crate) enum Promotion {
 /// handed over, so that the restart starts the build it applied.
 pub(crate) fn promote_pending(
     tx: &Transaction<'_>,
+    server: &str,
     artifacts: &Path,
     now: Timestamp,
 ) -> Result<Option<Promotion>, Error> {
-    let program = program_of(launch::get(tx, Servers::DEFAULT)?.as_ref());
-    let state = stored::state(tx, Servers::DEFAULT, program)?;
+    let program = program_of(launch::get(tx, server)?.as_ref());
+    let state = stored::state(tx, server, program)?;
     let Some(pending) = state.pending.clone() else {
         return Ok(None);
     };
@@ -1909,7 +2133,7 @@ pub(crate) fn promote_pending(
     };
     let promotion = if health == Health::Valid {
         next.selected = Some(pending.build);
-        system(AuditAction::PendingBuildApplied)
+        system(AuditAction::PendingBuildApplied, server)
             .details(json!({ "build": pending.build, "from": state.selected, "at": now }))
             .write(tx, now)?;
         Promotion::Applied {
@@ -1929,13 +2153,13 @@ pub(crate) fn promote_pending(
             reason,
             at: now,
         });
-        system(AuditAction::PendingBuildDropped)
+        system(AuditAction::PendingBuildDropped, server)
             .outcome(Outcome::Failure)
             .details(json!({ "build": pending.build, "reason": reason }))
             .write(tx, now)?;
         Promotion::Dropped { build: pending.build }
     };
-    stored::save_state(tx, Servers::DEFAULT, program, &next, now)?;
+    stored::save_state(tx, server, program, &next, now)?;
     Ok(Some(promotion))
 }
 

@@ -28,7 +28,6 @@ use tracing::warn;
 
 use super::DebugCounts;
 use crate::audit::Record;
-use crate::servers::Servers;
 use crate::supervision::control_error;
 use crate::{Caller, Error};
 
@@ -261,8 +260,9 @@ impl DebugCounts {
         ticks: u32,
         now: Timestamp,
     ) -> Result<tokio::sync::broadcast::Receiver<Arc<observer_fxserver::console::ConsoleLine>>, Error> {
+        let server = self.server();
         let record = Record::by(caller, AuditAction::ProfilerRecorded)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "ticks": ticks }));
         self.inner.db.write(move |tx| record.write(tx, now)).await?;
         let lines = self.inner.console.follow();

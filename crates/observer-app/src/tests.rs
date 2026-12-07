@@ -1,6 +1,7 @@
 //! The services end to end, over a real database in a temporary directory.
 
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::accounts::Language;
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome, StopSource};
 use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
@@ -233,6 +234,27 @@ async fn the_setup_token_creates_the_owner_once() {
     let link = &lab.entries(AuditAction::SetupLinkCreated).await[0];
     assert_eq!(link.actor_kind, ActorKind::System);
     assert_eq!(link.details, json!({}));
+}
+
+#[tokio::test]
+async fn the_language_a_user_picks_is_theirs_alone_and_audited() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let grace = lab.user(&owner, "grace", P::NONE).await;
+    let ada = lab.caller(&owner).await;
+    assert_eq!(lab.accounts.me(&ada).await.unwrap().language, None);
+
+    lab.accounts.set_language(&ada, Language::Fr).await.unwrap();
+
+    assert_eq!(lab.accounts.me(&ada).await.unwrap().language, Some(Language::Fr));
+    let grace = lab.caller(&grace).await;
+    assert_eq!(lab.accounts.me(&grace).await.unwrap().language, None);
+    let signed_in = lab.sign_in("ada", OWNER_PASSWORD, &home()).await.unwrap();
+    assert_eq!(signed_in.signed_in.me.language, Some(Language::Fr));
+    let entries = lab.entries(AuditAction::LanguageChanged).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].actor_name.as_deref(), Some("ada"));
+    assert_eq!(entries[0].details, json!({ "language": "fr" }));
 }
 
 #[tokio::test]
@@ -579,7 +601,7 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
     assert_eq!(
         code(
             lab.accounts
-                .create_user(&manager, "eve", P::from_hex("10000000000").unwrap(), &[])
+                .create_user(&manager, "eve", P::from_hex("80000000000").unwrap(), &[])
                 .await
         ),
         ErrorCode::UnknownPermissions

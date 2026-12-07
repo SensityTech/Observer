@@ -30,8 +30,11 @@ import type { Listener } from '../api/generated/Listener';
 import type { ListenerRole } from '../api/generated/ListenerRole';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
 import type { LiveSample } from '../api/generated/LiveSample';
+import type { LogAlert } from '../api/generated/LogAlert';
+import type { LogAlerts } from '../api/generated/LogAlerts';
 import type { LogBatch } from '../api/generated/LogBatch';
 import type { LogField } from '../api/generated/LogField';
+import type { LogLevel } from '../api/generated/LogLevel';
 import type { LogLine } from '../api/generated/LogLine';
 import type { LogPlayer } from '../api/generated/LogPlayer';
 import type { ClothingLive } from '../api/generated/clothing/ClothingLive';
@@ -94,6 +97,7 @@ const TOPICS = {
     'server.admission': true,
     'server.logs': true,
     'server.logs.private': true,
+    'server.logs.alerts': true,
     'server.clothing': true,
 } satisfies Record<Topic, true>;
 
@@ -187,6 +191,7 @@ const AUDIT_ACTIONS = {
     logout: true,
     session_revoked: true,
     password_changed: true,
+    language_changed: true,
     user_created: true,
     user_deleted: true,
     user_permissions_changed: true,
@@ -348,6 +353,24 @@ const AUDIT_ACTIONS = {
     clothing_store_checked: true,
     clothing_ped_set: true,
     clothing_ped_clips_set: true,
+    player_view_started: true,
+    player_view_ended: true,
+    backup_restore_started: true,
+    backup_restore_finished: true,
+    crash_note_created: true,
+    crash_note_edited: true,
+    crash_note_deleted: true,
+    crash_finding_added: true,
+    crash_finding_deleted: true,
+    crash_knowledge_imported: true,
+    crash_knowledge_exported: true,
+    logs_exported: true,
+    log_search_saved: true,
+    log_search_deleted: true,
+    server_added: true,
+    server_renamed: true,
+    server_removed: true,
+    servers_reordered: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;
@@ -589,7 +612,12 @@ const isScheduleSettings = (value: unknown) =>
     isCount(value.intervalMinutes) &&
     orNull(isText)(value.timeZone) &&
     isCounts(value.warnings) &&
-    isCount(value.skipAfterStart);
+    isCount(value.skipAfterStart) &&
+    typeof value.skipWhenEmpty === 'boolean' &&
+    isCount(value.memoryLimitMb);
+
+const isMemoryRestart = (value: unknown) =>
+    value === null || (isRecord(value) && isCount(value.bytes) && isCount(value.limitMb));
 
 const isSkipped = (value: unknown) =>
     value === null ||
@@ -621,7 +649,10 @@ export const isScheduleStatus = (value: unknown): value is ScheduleStatus =>
     Array.isArray(value.upcoming) &&
     value.upcoming.every(isOccurrence) &&
     (value.oneOff === null ||
-        (isRecord(value.oneOff) && isTimestamp(value.oneOff.at) && isText(value.oneOff.by)));
+        (isRecord(value.oneOff) &&
+            isTimestamp(value.oneOff.at) &&
+            isText(value.oneOff.by) &&
+            isMemoryRestart(value.oneOff.memory)));
 
 export const isConsoleLine = (value: unknown): value is ConsoleLine =>
     Array.isArray(value) &&
@@ -749,6 +780,7 @@ export const isArtifactsStatus = (value: unknown): value is ArtifactsStatus =>
     isRecord(value.settings) &&
     isCount(value.settings.keepBuilds) &&
     typeof value.settings.autoRollback === 'boolean' &&
+    typeof value.settings.followLatest === 'boolean' &&
     Array.isArray(value.settings.branches) &&
     value.settings.branches.every(isText) &&
     orNull(isCount)(value.version) &&
@@ -1185,7 +1217,12 @@ const isLogPlayer = (value: unknown): value is LogPlayer =>
     orNull(isText)(value.license) &&
     orNull(isText)(value.name) &&
     orNull(isCount)(value.serverId) &&
-    orNull(isId)(value.profile);
+    orNull(isId)(value.profile) &&
+    orNull(isText)(value.label);
+
+const LOG_LEVELS = { info: true, success: true, warning: true, error: true } satisfies Record<LogLevel, true>;
+
+const isLogLevel = (value: unknown): value is LogLevel => isText(value) && Object.hasOwn(LOG_LEVELS, value);
 
 export const isLogLine = (value: unknown): value is LogLine =>
     isRecord(value) &&
@@ -1195,12 +1232,26 @@ export const isLogLine = (value: unknown): value is LogLine =>
     (value.event === null || (isRecord(value.event) && isText(value.event.kind))) &&
     isText(value.text) &&
     isListOf(isLogField)(value.fields) &&
+    isLogLevel(value.level) &&
     orNull(isLogPlayer)(value.player) &&
+    orNull(isLogPlayer)(value.target) &&
     orNull(isText)(value.actor) &&
     orNull(isText)(value.resource) &&
     isFlag(value.private);
 
 const isLogBatch = (value: unknown): value is LogBatch => isRecord(value) && isListOf(isLogLine)(value.lines);
+
+const isLogAlert = (value: unknown): value is LogAlert =>
+    isRecord(value) &&
+    isCount(value.rule) &&
+    isText(value.name) &&
+    isText(value.search) &&
+    orNull(isLogLevel)(value.level) &&
+    isCount(value.count) &&
+    isLogLine(value.line);
+
+const isLogAlerts = (value: unknown): value is LogAlerts =>
+    isRecord(value) && isListOf(isLogAlert)(value.alerts);
 
 const isSnapshotData = (topic: Topic, data: unknown) => {
     if (!isRecord(data)) {
@@ -1244,6 +1295,8 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
         case 'server.logs':
         case 'server.logs.private':
             return isLogsLive(data);
+        case 'server.logs.alerts':
+            return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
     }
@@ -1283,6 +1336,8 @@ const isEventData = (topic: Topic, data: unknown) => {
         case 'server.logs':
         case 'server.logs.private':
             return isLogBatch(data);
+        case 'server.logs.alerts':
+            return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
     }

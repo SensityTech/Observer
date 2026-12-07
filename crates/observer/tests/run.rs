@@ -451,7 +451,7 @@ fn observer_run_fixes_duplicate_archetypes_before_fxserver_starts_once_the_owner
     let saved = call(
         observer.port,
         "PUT",
-        "/tools/duplicate-archetypes/settings",
+        "/servers/default/tools/duplicate-archetypes/settings",
         Some(&owner),
         Some(settings),
     );
@@ -479,7 +479,7 @@ fn observer_run_fixes_duplicate_archetypes_before_fxserver_starts_once_the_owner
         .archetypes
         .len();
     assert_eq!(archetypes, 2);
-    let page = call(observer.port, "GET", "/tools", Some(&owner), None);
+    let page = call(observer.port, "GET", "/servers/default/tools", Some(&owner), None);
     assert_eq!(page.body["tools"][0]["open"].as_array().unwrap().len(), 1);
     assert_eq!(page.body["tools"][0]["lastRun"]["trigger"], "start");
 }
@@ -674,22 +674,22 @@ ensure clothes
     let get = |path: &str| call(observer.port, "GET", path, Some(&owner), None);
     let post = |path: &str, body: Option<Value>| call(observer.port, "POST", path, Some(&owner), body);
 
-    let said_off = get("/debug/status");
-    let off = get("/debug/events?window=1m");
+    let said_off = get("/servers/default/debug/status");
+    let off = get("/servers/default/debug/events?window=1m");
     let on = json!({ "enabled": true });
     let turned_on = call(observer.port, "PUT", "/features/debug", Some(&owner), Some(on));
     assert_eq!(turned_on.status, 200, "{}", turned_on.body);
     let started = post("/servers/default/start", None);
     assert_eq!(started.status, 204, "{}", started.body);
     wait_for("the resources' first reports", || {
-        let status = get("/debug/status").body;
+        let status = get("/servers/default/debug/status").body;
         status["reporting"] == 1 && status["silentCount"] == 1
     });
     let row = json!({ "line": "fake_debug chat ev toA chat:addMessage 4 1240 310 0" });
     let typed = post("/servers/default/console", Some(row));
     assert_eq!(typed.status, 200, "{}", typed.body);
     wait_for("the chat's event on the page", || {
-        get("/debug/events?window=1m").body["events"][0]["name"] == "chat:addMessage"
+        get("/servers/default/debug/events?window=1m").body["events"][0]["name"] == "chat:addMessage"
     });
 
     assert_eq!(said_off.status, 200, "{}", said_off.body);
@@ -698,7 +698,7 @@ ensure clothes
     assert_eq!(off.body["code"], "feature_disabled");
     let counted = fs::read_to_string(&scheduler).unwrap();
     assert!(counted.starts_with("--[[obs:hook:head "), "{counted}");
-    let page = get("/debug/events?window=1m").body;
+    let page = get("/servers/default/debug/events?window=1m").body;
     assert_eq!(page["status"]["state"], "counting", "{page}");
     assert_eq!(
         page["status"]["silent"],

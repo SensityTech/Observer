@@ -8,6 +8,7 @@ import type { RunGrowth } from './generated/RunGrowth';
 import type { Series } from './generated/Series';
 import type { ThreadGroup } from './generated/ThreadGroup';
 import type { ThreadShares } from './generated/ThreadShares';
+import { serverPath } from '../servers/current';
 
 /** Live samples carry the chart between two reads; a read every five minutes settles any drift. */
 export const REFETCH_EVERY = 5 * 60_000;
@@ -18,7 +19,7 @@ export const seriesQuery = (range: Range, series: readonly Series[]) =>
         queryKey: ['metrics', 'series', range, series.join(',')],
         queryFn: ({ signal }) =>
             getJson<MetricsSeries>(
-                `/metrics/series?range=${encodeURIComponent(range)}&series=${series.join(',')}`,
+                serverPath(`/metrics/series?range=${encodeURIComponent(range)}&series=${series.join(',')}`),
                 signal,
             ),
         refetchInterval: REFETCH_EVERY,
@@ -83,13 +84,13 @@ const checked = async <T>(path: string, signal: AbortSignal, valid: (value: unkn
 /** CPU per thread name of FXServer's main process over the last hour. */
 export const threadsQuery = queryOptions({
     queryKey: ['metrics', 'threads'],
-    queryFn: ({ signal }) => checked('/metrics/threads', signal, isThreadShares),
+    queryFn: ({ signal }) => checked(serverPath('/metrics/threads'), signal, isThreadShares),
     refetchInterval: REFETCH_EVERY,
 });
 
 /** How FXServer's memory and handles grew over the run under way. */
 export const growthQuery = queryOptions({
     queryKey: ['metrics', 'growth'],
-    queryFn: ({ signal }) => checked('/metrics/growth', signal, isRunGrowth),
+    queryFn: ({ signal }) => checked(serverPath('/metrics/growth'), signal, isRunGrowth),
     refetchInterval: REFETCH_EVERY,
 });

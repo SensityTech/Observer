@@ -358,6 +358,31 @@ describe('ClothingProjectPage', () => {
         expect(document.querySelector('output.sr-only')?.textContent).toMatch(/^Done: \w/);
     });
 
+    it('should read the project again once someone else moved its head, and undo only the head it shows', async () => {
+        const asked = serve({
+            ...SERVED,
+            [`POST ${PATH}/${PROJECT_ID}/edits`]: answer(409, {
+                code: 'clothing_revision_moved',
+                params: { revision: 8 },
+            }),
+            [`POST ${PATH}/${PROJECT_ID}/undo`]: NOTHING_CHANGED,
+        });
+        const { findByRole } = await panel(`/clothing/${PROJECT_ID}?tab=duplicates`);
+        const reads = () => asked.filter((request) => request.route === `GET ${PATH}/${PROJECT_ID}`).length;
+        const before = reads();
+
+        fireEvent.click(await findByRole('button', { name: 'Keep them all' }));
+        await settle();
+        await settle();
+        expect(reads()).toBe(before + 1);
+
+        fireEvent.click(await findByRole('button', { name: /^Undo / }));
+        await settle();
+        expect(asked.map((request) => request.route)).toContain(
+            `POST ${PATH}/${PROJECT_ID}/undo?delta=1&base=7`,
+        );
+    });
+
     it('should leave out every change for someone who may only look', async () => {
         serve(SERVED);
         const { findByRole, queryByRole, getByRole } = await panel(

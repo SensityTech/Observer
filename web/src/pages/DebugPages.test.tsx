@@ -400,7 +400,7 @@ describe('Debug pages', () => {
             status: { ...COUNTING, state: 'waiting', since: null, reporting: 0, silent: [], silentCount: 0 },
         };
         const asked = serve({
-            'GET /debug/events': () => (on ? answer(waiting) : OFF()),
+            'GET /servers/default/debug/events': () => (on ? answer(waiting) : OFF()),
             'PUT /features/debug': () => {
                 on = true;
                 return answer({ features: [] });
@@ -426,15 +426,15 @@ describe('Debug pages', () => {
         ['threads', <DebugThreadsPage key="threads" />],
         ['profiler', <DebugProfilerPage key="profiler" />],
     ])('should ask for nothing Debug counts while it is off, on the %s page', async (_, page) => {
-        const asked = serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const asked = serve({ 'GET /servers/default/debug/status': () => answer(SAID_OFF) });
         const { findByText } = open(page);
 
         expect(await findByText(words.off.title)).not.toBeNull();
-        expect(asked.map((call) => call.route)).toEqual(['GET /debug/status']);
+        expect(asked.map((call) => call.route)).toEqual(['GET /servers/default/debug/status']);
     });
 
     it('should say the profiler needs no restart while Debug is off, and the counting pages that they do', async () => {
-        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        serve({ 'GET /servers/default/debug/status': () => answer(SAID_OFF) });
         const profiler = open(<DebugProfilerPage />);
 
         expect(await profiler.findByText(words.profiler.off.about)).not.toBeNull();
@@ -442,7 +442,7 @@ describe('Debug pages', () => {
         expect(profiler.queryByText(words.off.points[0]?.title ?? '')).toBeNull();
         cleanup();
 
-        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        serve({ 'GET /servers/default/debug/status': () => answer(SAID_OFF) });
         const threads = open(<DebugThreadsPage />);
 
         expect(await threads.findByRole('button', { name: words.off.turnOn })).not.toBeNull();
@@ -450,7 +450,10 @@ describe('Debug pages', () => {
     });
 
     it('should say from its status when observer.toml holds Debug off', async () => {
-        serve({ 'GET /debug/status': () => answer({ ...SAID_OFF, held: 'host' } satisfies DebugStatus) });
+        serve({
+            'GET /servers/default/debug/status': () =>
+                answer({ ...SAID_OFF, held: 'host' } satisfies DebugStatus),
+        });
         const { findByText } = open(<DebugThreadsPage />);
 
         expect(await findByText(words.off.locked)).not.toBeNull();
@@ -463,8 +466,8 @@ describe('Debug pages', () => {
             status: { ...COUNTING, state: 'waiting', since: null, reporting: 0, silent: [], silentCount: 0 },
         };
         const asked = serve({
-            'GET /debug/status': () => answer(on ? waiting.status : SAID_OFF),
-            'GET /debug/events': () => answer(waiting),
+            'GET /servers/default/debug/status': () => answer(on ? waiting.status : SAID_OFF),
+            'GET /servers/default/debug/events': () => answer(waiting),
             'PUT /features/debug': () => {
                 on = true;
                 return answer({ features: [] });
@@ -475,18 +478,18 @@ describe('Debug pages', () => {
         fireEvent.click(await findByRole('button', { name: words.off.turnOn }));
 
         expect(await findByText(words.waiting.title)).not.toBeNull();
-        expect(asked.some((call) => call.route === 'GET /debug/events')).toBe(true);
+        expect(asked.some((call) => call.route === 'GET /servers/default/debug/events')).toBe(true);
     });
 
     it('should leave the switch to the owner, and say when observer.toml holds Debug off', async () => {
-        serve({ 'GET /debug/events': OFF });
+        serve({ 'GET /servers/default/debug/events': OFF });
         const reader = open(<DebugEventsPage />, READER);
         expect(await reader.findByText(words.off.ownerOnly)).not.toBeNull();
         expect(reader.queryByRole('button', { name: words.off.turnOn })).toBeNull();
         cleanup();
 
         serve({
-            'GET /debug/events': () =>
+            'GET /servers/default/debug/events': () =>
                 answer({ code: 'feature_disabled', params: { feature: 'debug', held: 'host' } }, 404),
         });
         const locked = open(<DebugEventsPage />);
@@ -497,7 +500,7 @@ describe('Debug pages', () => {
     it('should say why the build refused the two lines', async () => {
         const reason = 'scheduler.lua is not a scheduler Observer knows';
         serve({
-            'GET /debug/events': () =>
+            'GET /servers/default/debug/events': () =>
                 answer({
                     ...EVENTS,
                     status: { ...COUNTING, state: 'refused', since: null, reporting: 0, refused: reason },
@@ -513,7 +516,8 @@ describe('Debug pages', () => {
     it('should say FiveM Enhanced counts nothing yet, on every Debug page', async () => {
         const enhanced = { ...COUNTING, state: 'notInEdition' as const, since: null, reporting: 0 };
         serve({
-            'GET /debug/threads': () => answer({ ...THREADS, status: enhanced } satisfies DebugThreads),
+            'GET /servers/default/debug/threads': () =>
+                answer({ ...THREADS, status: enhanced } satisfies DebugThreads),
         });
         const { findByText, getByRole, queryByRole } = open(<DebugThreadsPage />);
 
@@ -524,7 +528,7 @@ describe('Debug pages', () => {
 
     it('should total the events a second, and say under an event who sends it most', async () => {
         const asked = serve({
-            'GET /debug/events': () => answer(EVENTS),
+            'GET /servers/default/debug/events': () => answer(EVENTS),
             'GET /servers/default/players/online': () => answer(ONLINE),
         });
         const { findByRole, findAllByRole, getByRole, getByText, getAllByRole } = open(<DebugEventsPage />);
@@ -560,14 +564,19 @@ describe('Debug pages', () => {
         expect(getByText(words.left)).not.toBeNull();
         expect(table.getByText(words.rate('19'))).not.toBeNull();
         expect(getByText(events.refusedCard.title(3, words.windows['5m']))).not.toBeNull();
-        expect(asked.some((call) => call.route === 'GET /debug/events' && call.search === 'window=5m')).toBe(
-            true,
-        );
+        expect(
+            asked.some(
+                (call) => call.route === 'GET /servers/default/debug/events' && call.search === 'window=5m',
+            ),
+        ).toBe(true);
 
         fireEvent.click(getByRole('button', { name: words.windows['1m'] }));
         await waitFor(() =>
             expect(
-                asked.some((call) => call.route === 'GET /debug/events' && call.search === 'window=1m'),
+                asked.some(
+                    (call) =>
+                        call.route === 'GET /servers/default/debug/events' && call.search === 'window=1m',
+                ),
             ).toBe(true),
         );
         fireEvent.click(getByRole('button', { name: words.pause }));
@@ -580,7 +589,7 @@ describe('Debug pages', () => {
 
     it("should put the resource under the event's name where its column does not fit", async () => {
         serve({
-            'GET /debug/events': () => answer(EVENTS),
+            'GET /servers/default/debug/events': () => answer(EVENTS),
             'GET /servers/default/players/online': () => answer(ONLINE),
         });
         contentWide(1000);
@@ -600,7 +609,8 @@ describe('Debug pages', () => {
 
     it('should list the clients and what was refused, and name the resources that do not report', async () => {
         serve({
-            'GET /debug/events': () => answer({ ...EVENTS, truncated: true } satisfies DebugEvents),
+            'GET /servers/default/debug/events': () =>
+                answer({ ...EVENTS, truncated: true } satisfies DebugEvents),
             'GET /servers/default/players/online': () => answer(ONLINE),
         });
         const { findByRole, getByRole, getByText } = open(<DebugEventsPage />);
@@ -660,7 +670,7 @@ describe('Debug pages', () => {
             largest: [{ bag: 'entity:1042', key: 'fuel', resource: 'garage', bytes: 2100, replicated: true }],
             truncated: false,
         };
-        serve({ 'GET /debug/bags': () => answer(bags) });
+        serve({ 'GET /servers/default/debug/bags': () => answer(bags) });
         const { findByRole, getByRole, getByText } = open(<DebugBagsPage />);
 
         const rows = within(await findByRole('table'))
@@ -713,8 +723,8 @@ describe('Debug pages', () => {
             truncated: false,
         });
         const asked = serve({
-            'GET /debug/http': () => answer(requests()),
-            'POST /debug/http/known': () => {
+            'GET /servers/default/debug/http': () => answer(requests()),
+            'POST /servers/default/debug/http/known': () => {
                 known = true;
                 return new Response(null, { status: 204 });
             },
@@ -734,7 +744,7 @@ describe('Debug pages', () => {
         fireEvent.click(getByRole('button', { name: http.fresh.knowNamed('paste.example') }));
 
         await waitFor(() => expect(queryByText(http.fresh.title(1))).toBeNull());
-        expect(asked.find((call) => call.route === 'POST /debug/http/known')?.body).toEqual({
+        expect(asked.find((call) => call.route === 'POST /servers/default/debug/http/known')?.body).toEqual({
             resource: 'garage',
             host: 'paste.example',
         });
@@ -743,7 +753,7 @@ describe('Debug pages', () => {
 
     it('should show the hosts to a reader without the button that judges them', async () => {
         serve({
-            'GET /debug/http': () =>
+            'GET /servers/default/debug/http': () =>
                 answer({
                     status: COUNTING,
                     seconds: 900,
@@ -770,12 +780,14 @@ describe('Debug pages', () => {
     });
 
     it('should set each hitch beside the runs measured then, and total the threads by resource', async () => {
-        const asked = serve({ 'GET /debug/threads': () => answer(THREADS) });
+        const asked = serve({ 'GET /servers/default/debug/threads': () => answer(THREADS) });
         const { findByRole, getByRole, getByText, getAllByText } = open(<DebugThreadsPage />);
         const threads = words.threads;
 
         const table = await findByRole('table', { name: threads.views.resources });
-        expect(asked.find((call) => call.route === 'GET /debug/threads')?.search).toBe('window=5m');
+        expect(asked.find((call) => call.route === 'GET /servers/default/debug/threads')?.search).toBe(
+            'window=5m',
+        );
         expect(getByText(threads.totals.luaAbout).previousElementSibling?.textContent).toBe(
             `39 ${threads.totals.luaUnit}`,
         );
@@ -816,7 +828,7 @@ describe('Debug pages', () => {
             hitches: [],
             hitchTotals: [],
         };
-        serve({ 'GET /debug/threads': () => answer(quiet) });
+        serve({ 'GET /servers/default/debug/threads': () => answer(quiet) });
         const empty = open(<DebugThreadsPage />);
         const threads = words.threads;
         expect(await empty.findByText(threads.none)).not.toBeNull();
@@ -831,7 +843,7 @@ describe('Debug pages', () => {
             addEventListener: vi.fn(),
             removeEventListener: vi.fn(),
         }));
-        serve({ 'GET /debug/threads': () => answer(THREADS) });
+        serve({ 'GET /servers/default/debug/threads': () => answer(THREADS) });
         const phone = open(<DebugThreadsPage />);
         expect(await phone.findByText(threads.msPerSecond('6.4'))).not.toBeNull();
         expect(phone.queryByRole('table')).toBeNull();
@@ -846,7 +858,10 @@ describe('Debug pages', () => {
             runs: [],
             stalled: 0,
         })).toReversed();
-        serve({ 'GET /debug/threads': () => answer({ ...THREADS, hitches } satisfies DebugThreads) });
+        serve({
+            'GET /servers/default/debug/threads': () =>
+                answer({ ...THREADS, hitches } satisfies DebugThreads),
+        });
         const { findByRole, getAllByText, getByText, queryByRole } = open(<DebugThreadsPage />);
         const threads = words.threads;
 
@@ -859,9 +874,9 @@ describe('Debug pages', () => {
 
     it('should list the captures, show the newest, and say when a recording was stopped short', async () => {
         const asked = serve({
-            'GET /debug/profiler': () => answer(PROFILER),
-            'GET /debug/profiler/3': () => answer(DETAIL),
-            'GET /debug/profiler/2': () =>
+            'GET /servers/default/debug/profiler': () => answer(PROFILER),
+            'GET /servers/default/debug/profiler/3': () => answer(DETAIL),
+            'GET /servers/default/debug/profiler/2': () =>
                 answer({ ...DETAIL, summary: PROFILER.captures[1] ?? SUMMARY } satisfies ProfileDetail),
         });
         const { findByText, getByRole, getByText, getAllByRole } = open(<DebugProfilerPage />);
@@ -883,7 +898,7 @@ describe('Debug pages', () => {
         expect(picks[0]?.getAttribute('aria-pressed')).toBe('true');
         fireEvent.click(picks[1] as HTMLElement);
         expect(await findByText(profiler.asked('grace', 600, 412))).not.toBeNull();
-        expect(asked.some((call) => call.route === 'GET /debug/profiler/2')).toBe(true);
+        expect(asked.some((call) => call.route === 'GET /servers/default/debug/profiler/2')).toBe(true);
     });
 
     it('should start a capture of the length chosen, and follow it until it is read', async () => {
@@ -893,9 +908,9 @@ describe('Debug pages', () => {
             capture: { step: 'recording', ticks: 400, startedAt: new Date().toISOString(), by: 'ada' },
         };
         const asked = serve({
-            'GET /debug/profiler': () => answer(started ? running : PROFILER),
-            'GET /debug/profiler/3': () => answer(DETAIL),
-            'POST /debug/profiler': () => {
+            'GET /servers/default/debug/profiler': () => answer(started ? running : PROFILER),
+            'GET /servers/default/debug/profiler/3': () => answer(DETAIL),
+            'POST /servers/default/debug/profiler': () => {
                 started = true;
                 return answer(running);
             },
@@ -907,7 +922,9 @@ describe('Debug pages', () => {
         fireEvent.click(getByRole('button', { name: capture.start }));
 
         expect(await findByText(capture.recording(400))).not.toBeNull();
-        expect(asked.find((call) => call.route === 'POST /debug/profiler')?.body).toEqual({ ticks: 400 });
+        expect(asked.find((call) => call.route === 'POST /servers/default/debug/profiler')?.body).toEqual({
+            ticks: 400,
+        });
         expect(queryByRole('button', { name: capture.start })).toBeNull();
         expect(getByRole('region', { name: capture.title }).textContent).toContain(
             `2 · ${capture.steps.reading}`,
@@ -915,7 +932,7 @@ describe('Debug pages', () => {
     });
 
     it('should leave the button to who may type commands, wait for a running server, and say why a capture failed', async () => {
-        serve({ 'GET /debug/profiler': () => answer({ ...PROFILER, captures: [] }) });
+        serve({ 'GET /servers/default/debug/profiler': () => answer({ ...PROFILER, captures: [] }) });
         const reader = open(<DebugProfilerPage />, READER);
         const capture = words.profiler.capture;
         expect(await reader.findByText(capture.noRight)).not.toBeNull();
@@ -924,7 +941,7 @@ describe('Debug pages', () => {
         cleanup();
 
         serve({
-            'GET /debug/profiler': () =>
+            'GET /servers/default/debug/profiler': () =>
                 answer({
                     ...PROFILER,
                     running: false,
@@ -938,7 +955,7 @@ describe('Debug pages', () => {
         expect(owner.getByText(capture.failures.serverRestarted, { exact: false })).not.toBeNull();
         cleanup();
 
-        serve({ 'GET /debug/profiler': OFF });
+        serve({ 'GET /servers/default/debug/profiler': OFF });
         const off = open(<DebugProfilerPage />);
         expect(await off.findByText(words.off.title)).not.toBeNull();
     });

@@ -37,13 +37,17 @@ const PROCESS_COLUMNS: &str =
 
 /// Records a start: a new row, or one more start of the same program with the same command line
 /// in the same run, which then counts as running again.
-pub fn record_process(conn: &Connection, process: &NewProcess) -> Result<TreeProcess, StoreError> {
+pub fn record_process(
+    conn: &Connection,
+    server: &str,
+    process: &NewProcess,
+) -> Result<TreeProcess, StoreError> {
     Ok(conn.query_row(
         &format!(
             "INSERT INTO tree_process (run_started, generation, pid, parent_pid, parent_image, image,
-                 command_line, truncated, kind, started_at, last_started_at, count)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, 1)
-             ON CONFLICT (run_started, generation, coalesce(image, ''), coalesce(command_line, ''))
+                 command_line, truncated, kind, started_at, last_started_at, count, server_id)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?10, 1, ?11)
+             ON CONFLICT (server_id, run_started, generation, coalesce(image, ''), coalesce(command_line, ''))
              DO UPDATE SET count = count + 1, last_started_at = excluded.last_started_at,
                  pid = excluded.pid, parent_pid = excluded.parent_pid,
                  parent_image = excluded.parent_image, ended_at = NULL
@@ -60,6 +64,7 @@ pub fn record_process(conn: &Connection, process: &NewProcess) -> Result<TreePro
             process.truncated,
             process.kind.as_str(),
             Utc(process.at),
+            server,
         ],
         read_process,
     )?)
@@ -83,58 +88,78 @@ pub fn process_ended(conn: &Connection, id: i64, at: Timestamp) -> Result<Option
 /// Marks every process of a run still running as ended with it.
 pub fn end_run(
     conn: &Connection,
+    server: &str,
     run_started: Timestamp,
     generation: u32,
     at: Timestamp,
 ) -> Result<Vec<TreeProcess>, StoreError> {
     let mut statement = conn.prepare(&format!(
         "UPDATE tree_process SET ended_at = ?3
-         WHERE run_started = ?1 AND generation = ?2 AND ended_at IS NULL
+         WHERE run_started = ?1 AND generation = ?2 AND ended_at IS NULL AND server_id = ?4
          RETURNING {PROCESS_COLUMNS}"
     ))?;
-    let rows = statement.query_map(params![Utc(run_started), generation, Utc(at)], read_process)?;
+    let rows = statement.query_map(
+        params![Utc(run_started), generation, Utc(at), server],
+        read_process,
+    )?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Ends every process the records still have running, and says how many. At a start nothing
 /// follows them any more: the tree of the Observer before died with it, through its job on
 /// Windows, and on Linux through the sweep before the next start.
-pub fn end_processes_left_running(conn: &Connection, at: Timestamp) -> Result<usize, StoreError> {
+pub fn end_processes_left_running(
+    conn: &Connection,
+    server: &str,
+    at: Timestamp,
+) -> Result<usize, StoreError> {
     Ok(conn.execute(
-        "UPDATE tree_process SET ended_at = ?1 WHERE ended_at IS NULL",
-        [Utc(at)],
+        "UPDATE tree_process SET ended_at = ?1 WHERE ended_at IS NULL AND server_id = ?2",
+        params![Utc(at), server],
     )?)
 }
 
 /// The latest starts first.
-pub fn processes(conn: &Connection, limit: u32) -> Result<Vec<TreeProcess>, StoreError> {
+pub fn processes(conn: &Connection, server: &str, limit: u32) -> Result<Vec<TreeProcess>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {PROCESS_COLUMNS} FROM tree_process ORDER BY last_started_at DESC, id DESC LIMIT ?1"
+        "SELECT {PROCESS_COLUMNS} FROM tree_process WHERE server_id = ?2
+         ORDER BY last_started_at DESC, id DESC LIMIT ?1"
     ))?;
-    let rows = statement.query_map([limit], read_process)?;
+    let rows = statement.query_map(params![limit, server], read_process)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// The shells started since `since`, the latest first.
-pub fn shells_since(conn: &Connection, since: Timestamp) -> Result<Vec<TreeProcess>, StoreError> {
+pub fn shells_since(
+    conn: &Connection,
+    server: &str,
+    since: Timestamp,
+) -> Result<Vec<TreeProcess>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {PROCESS_COLUMNS} FROM tree_process WHERE kind = 'shell' AND last_started_at >= ?1
+        "SELECT {PROCESS_COLUMNS} FROM tree_process
+         WHERE kind = 'shell' AND last_started_at >= ?1 AND server_id = ?2
          ORDER BY last_started_at DESC, id DESC"
     ))?;
-    let rows = statement.query_map([Utc(since)], read_process)?;
+    let rows = statement.query_map(params![Utc(since), server], read_process)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
 /// Removes the processes last started before `before`, then all but the newest `keep`.
-pub fn purge_processes(conn: &Connection, before: Timestamp, keep: u32) -> Result<usize, StoreError> {
+pub fn purge_processes(
+    conn: &Connection,
+    server: &str,
+    before: Timestamp,
+    keep: u32,
+) -> Result<usize, StoreError> {
     let old = conn.execute(
-        "DELETE FROM tree_process WHERE last_started_at < ?1",
-        [Utc(before)],
+        "DELETE FROM tree_process WHERE last_started_at < ?1 AND server_id = ?2",
+        params![Utc(before), server],
     )?;
     let over = conn.execute(
-        "DELETE FROM tree_process WHERE id NOT IN
-             (SELECT id FROM tree_process ORDER BY last_started_at DESC, id DESC LIMIT ?1)",
-        [keep],
+        "DELETE FROM tree_process WHERE server_id = ?2 AND id NOT IN
+             (SELECT id FROM tree_process WHERE server_id = ?2
+              ORDER BY last_started_at DESC, id DESC LIMIT ?1)",
+        params![keep, server],
     )?;
     Ok(old + over)
 }
@@ -191,11 +216,11 @@ const CRASH_COLUMNS: &str =
     "id, at, kind, run_started, generation, build, exit, exit_code, signal, hang_cause,
     signature, analysis_state, analysis, watchdog_stack, files, updated_at";
 
-pub fn insert_crash(conn: &Connection, crash: &NewCrash) -> Result<i64, StoreError> {
+pub fn insert_crash(conn: &Connection, server: &str, crash: &NewCrash) -> Result<i64, StoreError> {
     conn.execute(
         "INSERT INTO crash (at, kind, run_started, generation, build, exit, exit_code, signal, hang_cause,
-             signature, analysis_state, watchdog_stack, files, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?1)",
+             signature, analysis_state, watchdog_stack, files, updated_at, server_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?1, ?14)",
         params![
             Utc(crash.at),
             crash.kind.as_str(),
@@ -210,6 +235,7 @@ pub fn insert_crash(conn: &Connection, crash: &NewCrash) -> Result<i64, StoreErr
             crash.analysis_state.as_str(),
             crash.watchdog_stack,
             serde_json::to_string(&crash.files).map_err(conversion)?,
+            server,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -246,93 +272,128 @@ pub fn set_files(conn: &Connection, id: i64, files: &[CrashFile], now: Timestamp
 }
 
 /// A crash with its group as of `now`.
-pub fn crash(conn: &Connection, id: i64, now: Timestamp) -> Result<Option<Crash>, StoreError> {
+pub fn crash(conn: &Connection, server: &str, id: i64, now: Timestamp) -> Result<Option<Crash>, StoreError> {
     let crash = conn
         .query_row(
-            &format!("SELECT {CRASH_COLUMNS} FROM crash WHERE id = ?1"),
-            [id],
+            &format!("SELECT {CRASH_COLUMNS} FROM crash WHERE id = ?1 AND server_id = ?2"),
+            params![id, server],
             read_crash,
         )
         .optional()?;
-    crash.map(|crash| with_group(conn, crash, now)).transpose()
+    crash
+        .map(|crash| with_group(conn, server, crash, now))
+        .transpose()
 }
 
 /// The newest crashes first.
-pub fn crashes(conn: &Connection, limit: u32, now: Timestamp) -> Result<Vec<Crash>, StoreError> {
+pub fn crashes(
+    conn: &Connection,
+    server: &str,
+    limit: u32,
+    now: Timestamp,
+) -> Result<Vec<Crash>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {CRASH_COLUMNS} FROM crash ORDER BY at DESC, id DESC LIMIT ?1"
+        "SELECT {CRASH_COLUMNS} FROM crash WHERE server_id = ?2 ORDER BY at DESC, id DESC LIMIT ?1"
     ))?;
     let crashes = statement
-        .query_map([limit], read_crash)?
+        .query_map(params![limit, server], read_crash)?
         .collect::<Result<Vec<_>, _>>()?;
     crashes
         .into_iter()
-        .map(|crash| with_group(conn, crash, now))
+        .map(|crash| with_group(conn, server, crash, now))
         .collect()
 }
 
 /// The crashes and hangs since `since`, newest first.
-pub fn crashes_since(conn: &Connection, since: Timestamp, now: Timestamp) -> Result<Vec<Crash>, StoreError> {
+pub fn crashes_since(
+    conn: &Connection,
+    server: &str,
+    since: Timestamp,
+    now: Timestamp,
+) -> Result<Vec<Crash>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {CRASH_COLUMNS} FROM crash WHERE kind != 'found' AND at >= ?1 ORDER BY at DESC, id DESC"
+        "SELECT {CRASH_COLUMNS} FROM crash WHERE kind != 'found' AND at >= ?1 AND server_id = ?2
+         ORDER BY at DESC, id DESC"
     ))?;
     let crashes = statement
-        .query_map([Utc(since)], read_crash)?
+        .query_map(params![Utc(since), server], read_crash)?
         .collect::<Result<Vec<_>, _>>()?;
     crashes
         .into_iter()
-        .map(|crash| with_group(conn, crash, now))
+        .map(|crash| with_group(conn, server, crash, now))
         .collect()
 }
 
 /// The crashes whose analysis has not been stored yet.
-pub fn crashes_pending(conn: &Connection, now: Timestamp) -> Result<Vec<Crash>, StoreError> {
+pub fn crashes_pending(conn: &Connection, server: &str, now: Timestamp) -> Result<Vec<Crash>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {CRASH_COLUMNS} FROM crash WHERE analysis_state = 'pending' ORDER BY id"
+        "SELECT {CRASH_COLUMNS} FROM crash WHERE analysis_state = 'pending' AND server_id = ?1 ORDER BY id"
     ))?;
     let crashes = statement
-        .query_map([], read_crash)?
+        .query_map([server], read_crash)?
         .collect::<Result<Vec<_>, _>>()?;
     crashes
         .into_iter()
-        .map(|crash| with_group(conn, crash, now))
+        .map(|crash| with_group(conn, server, crash, now))
         .collect()
 }
 
 /// The crashes one of whose files is called `name`.
-pub fn crashes_holding(conn: &Connection, name: &str, now: Timestamp) -> Result<Vec<Crash>, StoreError> {
+pub fn crashes_holding(
+    conn: &Connection,
+    server: &str,
+    name: &str,
+    now: Timestamp,
+) -> Result<Vec<Crash>, StoreError> {
     let mut statement = conn.prepare(&format!(
         "SELECT {CRASH_COLUMNS} FROM crash
-         WHERE EXISTS (SELECT 1 FROM json_each(crash.files) WHERE json_extract(value, '$.name') = ?1)"
+         WHERE server_id = ?2
+             AND EXISTS (SELECT 1 FROM json_each(crash.files) WHERE json_extract(value, '$.name') = ?1)"
     ))?;
     let crashes = statement
-        .query_map([name], read_crash)?
+        .query_map(params![name, server], read_crash)?
         .collect::<Result<Vec<_>, _>>()?;
     crashes
         .into_iter()
-        .map(|crash| with_group(conn, crash, now))
+        .map(|crash| with_group(conn, server, crash, now))
         .collect()
 }
 
 /// The runs that ended in a crash or a hang since `since`, by start and generation.
-pub fn crashed_runs(conn: &Connection, since: Timestamp) -> Result<Vec<(Timestamp, u32)>, StoreError> {
+pub fn crashed_runs(
+    conn: &Connection,
+    server: &str,
+    since: Timestamp,
+) -> Result<Vec<(Timestamp, u32)>, StoreError> {
     let mut statement = conn.prepare(
         "SELECT run_started, generation FROM crash
-         WHERE kind IN ('crash', 'hang') AND at >= ?1 AND run_started IS NOT NULL AND generation IS NOT NULL",
+         WHERE kind IN ('crash', 'hang') AND at >= ?1 AND run_started IS NOT NULL AND generation IS NOT NULL
+             AND server_id = ?2",
     )?;
-    let rows = statement.query_map([Utc(since)], |row| Ok((row.get::<_, Utc>(0)?.0, row.get(1)?)))?;
+    let rows = statement.query_map(params![Utc(since), server], |row| {
+        Ok((row.get::<_, Utc>(0)?.0, row.get(1)?))
+    })?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn purge_crashes(conn: &Connection, before: Timestamp) -> Result<usize, StoreError> {
-    Ok(conn.execute("DELETE FROM crash WHERE at < ?1", [Utc(before)])?)
+pub fn purge_crashes(conn: &Connection, server: &str, before: Timestamp) -> Result<usize, StoreError> {
+    Ok(conn.execute(
+        "DELETE FROM crash WHERE at < ?1 AND server_id = ?2",
+        params![Utc(before), server],
+    )?)
 }
 
-fn with_group(conn: &Connection, mut crash: Crash, now: Timestamp) -> Result<Crash, StoreError> {
+fn with_group(
+    conn: &Connection,
+    server: &str,
+    mut crash: Crash,
+    now: Timestamp,
+) -> Result<Crash, StoreError> {
     if let (Some(signature), true) = (&crash.signature, crash.kind != CrashKind::Found) {
         let (count, first): (u32, Option<Utc>) = conn.query_row(
-            "SELECT count(*), min(at) FROM crash WHERE signature = ?1 AND kind != 'found' AND at >= ?2",
-            params![signature, Utc(now - GROUP_WINDOW)],
+            "SELECT count(*), min(at) FROM crash
+             WHERE signature = ?1 AND kind != 'found' AND at >= ?2 AND server_id = ?3",
+            params![signature, Utc(now - GROUP_WINDOW), server],
             |row| Ok((row.get(0)?, row.get(1)?)),
         )?;
         crash.group = first.map(|first| CrashGroup {
@@ -404,11 +465,11 @@ pub struct SeenConnection {
 }
 
 /// Stores a destination: its first sighting stays, the last and the peak move up.
-pub fn save_connection(conn: &Connection, seen: &SeenConnection) -> Result<(), StoreError> {
+pub fn save_connection(conn: &Connection, server: &str, seen: &SeenConnection) -> Result<(), StoreError> {
     conn.execute(
-        "INSERT INTO connection_seen (protocol, address, port, process, first_seen, last_seen, peak)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
-         ON CONFLICT (protocol, address, port, process) DO UPDATE SET
+        "INSERT INTO connection_seen (protocol, address, port, process, first_seen, last_seen, peak, server_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)
+         ON CONFLICT (server_id, protocol, address, port, process) DO UPDATE SET
              first_seen = min(first_seen, excluded.first_seen),
              last_seen = max(last_seen, excluded.last_seen),
              peak = max(peak, excluded.peak)",
@@ -420,6 +481,7 @@ pub fn save_connection(conn: &Connection, seen: &SeenConnection) -> Result<(), S
             Utc(seen.first_seen),
             Utc(seen.last_seen),
             seen.peak,
+            server,
         ],
     )?;
     Ok(())
@@ -428,14 +490,15 @@ pub fn save_connection(conn: &Connection, seen: &SeenConnection) -> Result<(), S
 /// The destinations seen since `since`, the most recent first.
 pub fn connections_since(
     conn: &Connection,
+    server: &str,
     since: Timestamp,
     limit: u32,
 ) -> Result<Vec<SeenConnection>, StoreError> {
     let mut statement = conn.prepare(
         "SELECT protocol, address, port, process, first_seen, last_seen, peak FROM connection_seen
-         WHERE last_seen >= ?1 ORDER BY last_seen DESC LIMIT ?2",
+         WHERE last_seen >= ?1 AND server_id = ?3 ORDER BY last_seen DESC LIMIT ?2",
     )?;
-    let rows = statement.query_map(params![Utc(since), limit], |row| {
+    let rows = statement.query_map(params![Utc(since), limit, server], |row| {
         let protocol: String = row.get(0)?;
         Ok(SeenConnection {
             protocol: Protocol::from_name(&protocol).ok_or_else(|| unknown(0, "protocol"))?,
@@ -451,12 +514,21 @@ pub fn connections_since(
 }
 
 /// Removes the destinations last seen before `before`, then all but the `keep` seen last.
-pub fn purge_connections(conn: &Connection, before: Timestamp, keep: u32) -> Result<usize, StoreError> {
-    let old = conn.execute("DELETE FROM connection_seen WHERE last_seen < ?1", [Utc(before)])?;
+pub fn purge_connections(
+    conn: &Connection,
+    server: &str,
+    before: Timestamp,
+    keep: u32,
+) -> Result<usize, StoreError> {
+    let old = conn.execute(
+        "DELETE FROM connection_seen WHERE last_seen < ?1 AND server_id = ?2",
+        params![Utc(before), server],
+    )?;
     let over = conn.execute(
-        "DELETE FROM connection_seen WHERE (protocol, address, port, process) NOT IN
-             (SELECT protocol, address, port, process FROM connection_seen ORDER BY last_seen DESC LIMIT ?1)",
-        [keep],
+        "DELETE FROM connection_seen WHERE server_id = ?2 AND (protocol, address, port, process) NOT IN
+             (SELECT protocol, address, port, process FROM connection_seen WHERE server_id = ?2
+              ORDER BY last_seen DESC LIMIT ?1)",
+        params![keep, server],
     )?;
     Ok(old + over)
 }
@@ -515,11 +587,12 @@ mod tests {
 
         let (first, second, other_run) = db
             .write(|tx| {
-                let first = record_process(tx, &start(4120, 1))?;
+                let first = record_process(tx, "default", &start(4120, 1))?;
                 process_ended(tx, first.id, at(2))?;
-                let second = record_process(tx, &start(4188, 3))?;
+                let second = record_process(tx, "default", &start(4188, 3))?;
                 let other_run = record_process(
                     tx,
+                    "default",
                     &NewProcess {
                         generation: 5,
                         ..start(5000, 4)
@@ -555,14 +628,15 @@ mod tests {
             .write(|tx| {
                 let unread = record_process(
                     tx,
+                    "default",
                     &NewProcess {
                         image: None,
                         command_line: None,
                         ..start(4300, 1)
                     },
                 )?;
-                record_process(tx, &start(4120, 1))?;
-                let ended = end_run(tx, at(0), 4, at(9))?;
+                record_process(tx, "default", &start(4120, 1))?;
+                let ended = end_run(tx, "default", at(0), 4, at(9))?;
                 Ok::<_, StoreError>((unread, ended))
             })
             .await
@@ -571,7 +645,7 @@ mod tests {
         assert_eq!(unread.image, None);
         assert_eq!(ended.len(), 2);
         assert!(ended.iter().all(|process| process.ended_at == Some(at(9))));
-        let listed = db.read(|conn| processes(conn, 10)).await.unwrap();
+        let listed = db.read(|conn| processes(conn, "default", 10)).await.unwrap();
         assert_eq!(listed.len(), 2);
     }
 
@@ -583,6 +657,7 @@ mod tests {
             .write(|tx| {
                 record_process(
                     tx,
+                    "default",
                     &NewProcess {
                         command_line: Some("x".repeat(4097)),
                         ..start(1, 1)
@@ -618,6 +693,29 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn each_server_sees_its_own_crashes_and_groups_them_apart() {
+        let (_dir, db) = database().await;
+        let signature = "0xC0000005 citizen-scripting-lua.dll+0x1a2b3";
+        let now = at(60);
+
+        let (own, other, grouped) = db
+            .write(move |tx| {
+                insert_crash(tx, "default", &crash_at(10, signature))?;
+                let id = insert_crash(tx, "test", &crash_at(20, signature))?;
+                let own = crashes(tx, "default", 10, now)?;
+                let other = crashes(tx, "test", 10, now)?;
+                let grouped = crash(tx, "test", id, now)?;
+                Ok::<_, StoreError>((own, other, (grouped, crash(tx, "default", id, now)?)))
+            })
+            .await
+            .unwrap();
+
+        assert_eq!((own.len(), other.len()), (1, 1));
+        assert_eq!(grouped.0.unwrap().group.unwrap().count, 1);
+        assert_eq!(grouped.1, None, "a crash is read through its own server only");
+    }
+
+    #[tokio::test]
     async fn a_crash_round_trips_with_its_analysis_and_its_group_over_seven_days() {
         let (_dir, db) = database().await;
         let signature = "0xC0000005 citizen-scripting-lua.dll+0x1a2b3";
@@ -633,12 +731,12 @@ mod tests {
 
         let (crash, files) = db
             .write(move |tx| {
-                insert_crash(tx, &crash_at(0, signature))?;
-                insert_crash(tx, &crash_at(60 * 24 * 7, signature))?;
-                let id = insert_crash(tx, &crash_at(60 * 24 * 8, signature))?;
+                insert_crash(tx, "default", &crash_at(0, signature))?;
+                insert_crash(tx, "default", &crash_at(60 * 24 * 7, signature))?;
+                let id = insert_crash(tx, "default", &crash_at(60 * 24 * 8, signature))?;
                 set_analysis(tx, id, AnalysisState::Done, Some(signature), Some(&analysis), now)?;
-                let files = crashes_holding(tx, &format!("{}.dmp", 60 * 24 * 8), now)?;
-                Ok::<_, StoreError>((crash(tx, id, now)?, files))
+                let files = crashes_holding(tx, "default", &format!("{}.dmp", 60 * 24 * 8), now)?;
+                Ok::<_, StoreError>((crash(tx, "default", id, now)?, files))
             })
             .await
             .unwrap();
@@ -673,9 +771,9 @@ mod tests {
 
         let listed = db
             .write(move |tx| {
-                save_connection(tx, &seen(1, 4))?;
-                save_connection(tx, &seen(5, 2))?;
-                connections_since(tx, at(0), 10)
+                save_connection(tx, "default", &seen(1, 4))?;
+                save_connection(tx, "default", &seen(5, 2))?;
+                connections_since(tx, "default", at(0), 10)
             })
             .await
             .unwrap();
@@ -695,14 +793,15 @@ mod tests {
                 for pid in 0..5 {
                     record_process(
                         tx,
+                        "default",
                         &NewProcess {
                             command_line: Some(format!("cmd {pid}")),
                             ..start(pid, i64::from(pid))
                         },
                     )?;
                 }
-                let purged = purge_processes(tx, at(1), 2)?;
-                Ok::<_, StoreError>((purged, processes(tx, 10)?))
+                let purged = purge_processes(tx, "default", at(1), 2)?;
+                Ok::<_, StoreError>((purged, processes(tx, "default", 10)?))
             })
             .await
             .unwrap();

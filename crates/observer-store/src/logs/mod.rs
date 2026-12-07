@@ -2,10 +2,11 @@
 //! not Observer's state: a file that cannot be read is set aside and a new one started, and it is
 //! never backed up.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
-use observer_domain::logs::{LogChannel, LogEvent, LogField, LogLine, LogPlayer, LogsSettings};
+use observer_domain::logs::{LogChannel, LogEvent, LogField, LogLevel, LogLine, LogPlayer, LogsSettings};
 use rusqlite::types::Value;
 use rusqlite::{Connection, Row, Transaction, params, params_from_iter};
 use rusqlite_migration::M;
@@ -14,7 +15,12 @@ use crate::database::StoreError;
 use crate::settings;
 use crate::side::{self, Beside, Shape};
 
-const MIGRATIONS: &[M<'static>] = &[M::up(include_str!("../../migrations/logs/0001_logs.sql"))];
+pub mod searches;
+
+const MIGRATIONS: &[M<'static>] = &[
+    M::up(include_str!("../../migrations/logs/0001_logs.sql")),
+    M::up(include_str!("../../migrations/logs/0002_levels_targets.sql")),
+];
 
 const SHAPE: Shape = Shape {
     name: "logs",
@@ -94,7 +100,9 @@ pub struct NewLine {
     pub event: Option<LogEvent>,
     pub text: String,
     pub fields: Vec<LogField>,
+    pub level: LogLevel,
     pub player: Option<LogPlayer>,
+    pub target: Option<LogPlayer>,
     pub actor: Option<String>,
     pub resource: Option<String>,
     pub private: bool,
@@ -107,7 +115,7 @@ impl NewLine {
             words.push(&field.key);
             words.push(&field.value);
         }
-        if let Some(player) = &self.player {
+        for player in self.player.iter().chain(&self.target) {
             words.extend(player.name.as_deref());
             words.extend(player.license.as_deref());
         }
@@ -121,8 +129,9 @@ impl NewLine {
 pub fn insert(tx: &Transaction<'_>, lines: Vec<NewLine>) -> Result<Vec<LogLine>, StoreError> {
     let mut line_statement = tx.prepare_cached(
         "INSERT INTO line (at, channel, event, text, fields, license, player_name, server_id, actor,
-                           resource, private)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+                           resource, private, level, player_label, target_license, target_name,
+                           target_server_id, target_label)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17)",
     )?;
     let mut words_statement = tx.prepare_cached("INSERT INTO line_words (rowid, words) VALUES (?1, ?2)")?;
     let mut channel_statement = tx.prepare_cached(
@@ -133,6 +142,7 @@ pub fn insert(tx: &Transaction<'_>, lines: Vec<NewLine>) -> Result<Vec<LogLine>,
     for line in lines {
         let at = line.at.as_millisecond();
         let player = line.player.clone().unwrap_or_default();
+        let target = line.target.clone().unwrap_or_default();
         line_statement.execute(params![
             at,
             line.channel,
@@ -145,6 +155,12 @@ pub fn insert(tx: &Transaction<'_>, lines: Vec<NewLine>) -> Result<Vec<LogLine>,
             line.actor,
             line.resource,
             line.private,
+            line.level.index(),
+            player.label,
+            target.license,
+            target.name,
+            target.server_id,
+            target.label,
         ])?;
         let id = tx.last_insert_rowid();
         words_statement.execute(params![id, line.words()])?;
@@ -156,7 +172,9 @@ pub fn insert(tx: &Transaction<'_>, lines: Vec<NewLine>) -> Result<Vec<LogLine>,
             event: line.event,
             text: line.text,
             fields: line.fields,
+            level: line.level,
             player: line.player,
+            target: line.target,
             actor: line.actor,
             resource: line.resource,
             private: line.private,
@@ -170,26 +188,44 @@ pub fn insert(tx: &Transaction<'_>, lines: Vec<NewLine>) -> Result<Vec<LogLine>,
 pub struct LineFilter {
     /// None for every channel.
     pub channels: Vec<String>,
+    /// The line's player or its target.
     pub license: Option<String>,
     /// Each must start a word of the line.
     pub words: Vec<String>,
+    /// The levels kept, as stored; none for all.
+    pub levels: Vec<u8>,
+    /// Lines past this id only.
+    pub after: Option<i64>,
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
     pub before: Option<i64>,
-    /// Leaves out these channels and the lines their resource made private.
-    pub hide_private: Option<Vec<String>>,
+    /// Leaves out these channels.
+    pub closed: Vec<String>,
+    /// Leaves out the lines a resource made private.
+    pub hide_private_lines: bool,
 }
 
 /// The lines `filter` keeps, newest first, `limit` at most.
 pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<LogLine>, StoreError> {
+    let (sql, values) = page_query(filter, limit);
+    let mut statement = conn.prepare(&sql)?;
+    let lines = statement
+        .query_map(params_from_iter(values), line)?
+        .collect::<Result<_, _>>()?;
+    Ok(lines)
+}
+
+fn page_query(filter: &LineFilter, limit: u32) -> (String, Vec<Value>) {
     let mut sql = String::from(
-        "SELECT id, at, channel, event, text, fields, license, player_name, server_id, actor, resource, private
+        "SELECT id, at, channel, event, text, fields, license, player_name, server_id, actor, resource, private,
+                level, player_label, target_license, target_name, target_server_id, target_label
          FROM line WHERE 1",
     );
     let mut values: Vec<Value> = Vec::new();
     let mut bind = |sql: &mut String, clause: &str, value: Value| {
         values.push(value);
         sql.push_str(&clause.replace('?', &format!("?{}", values.len())));
+        values.len()
     };
     if !filter.channels.is_empty() {
         sql.push_str(" AND channel IN (");
@@ -203,37 +239,69 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
         sql.push(')');
     }
     if let Some(license) = &filter.license {
-        bind(&mut sql, " AND license = ?", Value::Text(license.clone()));
+        bind(&mut sql, " AND (license = ?", Value::Text(license.clone()));
+        bind(&mut sql, " OR target_license = ?)", Value::Text(license.clone()));
     }
-    if let Some(from) = filter.from {
-        bind(&mut sql, " AND at >= ?", Value::Integer(from.as_millisecond()));
+    if !filter.levels.is_empty() {
+        sql.push_str(" AND level IN (");
+        for (index, level) in filter.levels.iter().enumerate() {
+            bind(
+                &mut sql,
+                if index == 0 { "?" } else { ", ?" },
+                Value::Integer(i64::from(*level)),
+            );
+        }
+        sql.push(')');
     }
-    if let Some(to) = filter.to {
-        bind(&mut sql, " AND at < ?", Value::Integer(to.as_millisecond()));
+    if let Some(after) = filter.after {
+        bind(&mut sql, " AND id > ?", Value::Integer(after));
+    }
+    let narrowed = !filter.channels.is_empty() || filter.license.is_some();
+    match (filter.from, filter.to) {
+        // The period's lines lie between its smallest id and its largest, which the index on `at`
+        // gives without reading a line; they are then read newest first down to the limit, rather
+        // than all read and sorted (`+at` keeps SQLite off that index). A channel's or a player's
+        // index already walks their lines newest first.
+        (Some(from), Some(to)) if !narrowed => {
+            let from = bind(&mut sql, " AND +at >= ?", Value::Integer(from.as_millisecond()));
+            let to = bind(&mut sql, " AND +at < ?", Value::Integer(to.as_millisecond()));
+            let period = format!("FROM line WHERE at >= ?{from} AND at < ?{to}");
+            let _ = write!(
+                sql,
+                " AND id BETWEEN (SELECT min(id) {period}) AND (SELECT max(id) {period})"
+            );
+        }
+        (from, to) => {
+            if let Some(from) = from {
+                bind(&mut sql, " AND at >= ?", Value::Integer(from.as_millisecond()));
+            }
+            if let Some(to) = to {
+                bind(&mut sql, " AND at < ?", Value::Integer(to.as_millisecond()));
+            }
+        }
     }
     if let Some(before) = filter.before {
         bind(&mut sql, " AND id < ?", Value::Integer(before));
     }
-    if let Some(hidden) = &filter.hide_private {
+    if filter.hide_private_lines {
         sql.push_str(" AND private = 0");
-        if !hidden.is_empty() {
-            sql.push_str(" AND channel NOT IN (");
-            for (index, channel) in hidden.iter().enumerate() {
-                bind(
-                    &mut sql,
-                    if index == 0 { "?" } else { ", ?" },
-                    Value::Text(channel.clone()),
-                );
-            }
-            sql.push(')');
+    }
+    if !filter.closed.is_empty() {
+        sql.push_str(" AND channel NOT IN (");
+        for (index, channel) in filter.closed.iter().enumerate() {
+            bind(
+                &mut sql,
+                if index == 0 { "?" } else { ", ?" },
+                Value::Text(channel.clone()),
+            );
         }
+        sql.push(')');
     }
     if !filter.words.is_empty() {
-        let terms: Vec<String> = filter.words.iter().map(|word| format!("\"{word}\"*")).collect();
         bind(
             &mut sql,
             " AND id IN (SELECT rowid FROM line_words WHERE line_words MATCH ?)",
-            Value::Text(terms.join(" ")),
+            Value::Text(terms(&filter.words)),
         );
     }
     bind(
@@ -241,23 +309,50 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
         " ORDER BY id DESC LIMIT ?",
         Value::Integer(i64::from(limit)),
     );
-    let mut statement = conn.prepare(&sql)?;
-    let lines = statement
-        .query_map(params_from_iter(values), line)?
+    (sql, values)
+}
+
+/// The player in the columns of its licence, name, server id and label, if any of the first three.
+fn player_at(
+    row: &Row<'_>,
+    [license, name, server_id, label]: [usize; 4],
+) -> rusqlite::Result<Option<LogPlayer>> {
+    let license: Option<String> = row.get(license)?;
+    let name: Option<String> = row.get(name)?;
+    let server_id: Option<u32> = row.get(server_id)?;
+    let label: Option<String> = row.get(label)?;
+    Ok(
+        (license.is_some() || name.is_some() || server_id.is_some()).then_some(LogPlayer {
+            license,
+            name,
+            server_id,
+            profile: None,
+            label,
+        }),
+    )
+}
+
+/// Each word as the start of a word of the line.
+fn terms(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| format!("\"{word}\"*"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The ids from `first` to `last` whose words each of `words` starts, in order.
+pub fn matching(conn: &Connection, words: &[String], first: i64, last: i64) -> Result<Vec<i64>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT rowid FROM line_words WHERE line_words MATCH ?1 AND rowid BETWEEN ?2 AND ?3 ORDER BY rowid",
+    )?;
+    let ids = statement
+        .query_map(params![terms(words), first, last], |row| row.get(0))?
         .collect::<Result<_, _>>()?;
-    Ok(lines)
+    Ok(ids)
 }
 
 fn line(row: &Row<'_>) -> rusqlite::Result<LogLine> {
-    let license: Option<String> = row.get(6)?;
-    let name: Option<String> = row.get(7)?;
-    let server_id: Option<u32> = row.get(8)?;
-    let player = (license.is_some() || name.is_some() || server_id.is_some()).then_some(LogPlayer {
-        license,
-        name,
-        server_id,
-        profile: None,
-    });
     Ok(LogLine {
         id: row.get(0)?,
         at: Timestamp::from_millisecond(row.get(1)?).unwrap_or(Timestamp::UNIX_EPOCH),
@@ -267,7 +362,9 @@ fn line(row: &Row<'_>) -> rusqlite::Result<LogLine> {
             .and_then(|event| serde_json::from_str(&event).ok()),
         text: row.get(4)?,
         fields: serde_json::from_str(&row.get::<_, String>(5)?).unwrap_or_default(),
-        player,
+        level: LogLevel::from_index(row.get(12)?),
+        player: player_at(row, [6, 7, 8, 13])?,
+        target: player_at(row, [14, 15, 16, 17])?,
         actor: row.get(9)?,
         resource: row.get(10)?,
         private: row.get(11)?,
@@ -295,22 +392,28 @@ pub fn channels(conn: &Connection) -> Result<Vec<LogChannel>, StoreError> {
     Ok(channels)
 }
 
-/// Deletes up to a chunk of the lines written before `before`; returns how many went.
-pub fn expire(tx: &Transaction<'_>, before: Timestamp) -> Result<usize, StoreError> {
+/// Deletes up to a chunk of the lines of `channel` written before `before`; returns how many went.
+pub fn expire(tx: &Transaction<'_>, channel: &str, before: Timestamp) -> Result<usize, StoreError> {
     let ids: Vec<i64> = {
-        let mut statement = tx.prepare_cached("SELECT id FROM line WHERE at < ?1 ORDER BY at LIMIT ?2")?;
+        let mut statement =
+            tx.prepare_cached("SELECT id FROM line WHERE channel = ?1 AND at < ?2 ORDER BY at LIMIT ?3")?;
         statement
-            .query_map(params![before.as_millisecond(), DELETE_CHUNK], |row| row.get(0))?
+            .query_map(params![channel, before.as_millisecond(), DELETE_CHUNK], |row| {
+                row.get(0)
+            })?
             .collect::<Result<_, _>>()?
     };
     delete(tx, &ids)?;
     Ok(ids.len())
 }
 
-/// Deletes every line about the player of `license`; returns how many went.
+/// Deletes every line about the player of `license`, as its player or its target; returns how many
+/// went.
 pub fn forget(tx: &Transaction<'_>, license: &str) -> Result<usize, StoreError> {
     let ids: Vec<i64> = {
-        let mut statement = tx.prepare_cached("SELECT id FROM line WHERE license = ?1")?;
+        let mut statement = tx.prepare_cached(
+            "SELECT id FROM line WHERE license = ?1 UNION SELECT id FROM line WHERE target_license = ?1",
+        )?;
         statement
             .query_map([license], |row| row.get(0))?
             .collect::<Result<_, _>>()?
@@ -344,16 +447,16 @@ pub fn shrink(conn: &Connection) -> Result<(), StoreError> {
 }
 
 /// The settings, in the state database.
-pub fn settings(conn: &Connection) -> Result<LogsSettings, StoreError> {
-    Ok(settings::get(conn, SETTINGS)?
+pub fn settings(conn: &Connection, server: &str) -> Result<LogsSettings, StoreError> {
+    Ok(settings::get(conn, &settings::of_server(server, SETTINGS))?
         .and_then(|text| serde_json::from_str::<LogsSettings>(&text).ok())
         // A value edited by hand that the panel could not have saved falls back to the default.
         .filter(LogsSettings::is_valid)
         .unwrap_or_default())
 }
 
-pub fn save_settings(conn: &Connection, saved: &LogsSettings) -> Result<(), StoreError> {
-    settings::set(conn, SETTINGS, &json(saved))
+pub fn save_settings(conn: &Connection, server: &str, saved: &LogsSettings) -> Result<(), StoreError> {
+    settings::set(conn, &settings::of_server(server, SETTINGS), &json(saved))
 }
 
 /// A stored setting or value that has no reason to fail to serialise.

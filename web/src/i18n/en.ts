@@ -37,6 +37,8 @@ import type { Difference } from '../api/generated/Difference';
 import type { Differences } from '../api/generated/Differences';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropKind } from '../api/generated/DropKind';
+import type { CrashConfidence } from '../api/generated/CrashConfidence';
+import type { CrashNoteOrigin } from '../api/generated/CrashNoteOrigin';
 import type { DropsRange } from '../api/generated/DropsRange';
 import type { EndpointProtocol } from '../api/generated/EndpointProtocol';
 import type { EntityKind } from '../api/generated/EntityKind';
@@ -86,6 +88,7 @@ import type { LeaveReason } from '../api/generated/LeaveReason';
 import type { LicenceState } from '../api/generated/LicenceState';
 import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
+import type { LogLevel } from '../api/generated/LogLevel';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
 import type { NewFolderProblem } from '../api/generated/NewFolderProblem';
@@ -96,6 +99,7 @@ import type { Outcome } from '../api/generated/Outcome';
 import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
+import type { PlayerViewEnd } from '../api/generated/PlayerViewEnd';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
 import type { PortProblem } from '../api/generated/PortProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
@@ -106,6 +110,10 @@ import type { ReadinessRule } from '../api/generated/ReadinessRule';
 import type { ReadinessSeverity } from '../api/generated/ReadinessSeverity';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
 import type { ResourceState } from '../api/generated/ResourceState';
+import type { RestorePhase } from '../api/generated/RestorePhase';
+import type { DiskCfg } from '../api/generated/DiskCfg';
+import type { DiskProblem } from '../api/generated/DiskProblem';
+import type { DiskStart } from '../api/generated/DiskStart';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
@@ -140,10 +148,12 @@ import { parsePermissions, permissionKeys, type PermissionKey } from '../auth/pe
 import type { InvisibleKind } from '../changes/invisible';
 import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
-import type { Period as LogPeriod } from '../logs/search';
+import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
+import type { DiskFilter } from '../resources/disk';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
+import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
 import { formatBytes, formatDuration, formatNumber, plural } from './format';
@@ -304,6 +314,11 @@ const permissions = {
         description:
             'A backup is the whole game database: every player, and whatever secrets resources keep in it.',
     },
+    backupsRestore: {
+        name: 'Restore backups',
+        description:
+            'Write a backup back over the game database while FXServer is stopped: every player goes back to that time.',
+    },
     bansView: {
         name: 'View bans',
         description: 'Who is banned, why, for how long and by whom, with their names and licences.',
@@ -367,6 +382,11 @@ const permissions = {
         description:
             "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
     },
+    logsExport: {
+        name: 'Export the log channels',
+        description:
+            'Download the lines a filter of the Logs page shows, of the channels the account reads, as CSV or JSON lines. Each export is in the audit log.',
+    },
     clothingView: {
         name: 'See the clothing',
         description:
@@ -380,6 +400,16 @@ const permissions = {
     clothingDeploy: {
         name: 'Deploy the clothing',
         description: 'Put back the resource before the latest deployment, at the next start.',
+    },
+    playersWatch: {
+        name: "Watch a player's view",
+        description:
+            'See live what a connected player sees in their game, and who else watches. The player is not told.',
+    },
+    crashNotesWrite: {
+        name: 'Write the crash knowledge',
+        description:
+            'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
     },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
@@ -401,9 +431,39 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    views: 'Player views',
+    restore: 'Database restores',
+    crashKnowledge: 'Crash knowledge',
+    servers: 'Several servers',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
+
+const backupProblems = {
+    launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
+    sourceMissing: 'The cfg sets no mysql_connection_string.',
+    sourceUnreadable: 'The connection cannot be used as it is written.',
+    clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
+    dumpFailed: 'The dump tool failed.',
+    dumpIncomplete: 'The dump ended before its last line.',
+    verifyFailed: 'The file read back is not the one written.',
+    diskFull: 'The disk is full.',
+    io: 'A file could not be written or read.',
+    unreachable: 'The host does not answer.',
+    authentication: 'The login was refused.',
+    hostKeyUnknown: "The server's host key is not trusted yet. Test the connection, then trust its key.",
+    hostKeyMismatch: 'The server showed another host key than the trusted one.',
+    hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
+    permissionDenied: 'Permission denied.',
+    remote: 'The remote end refused the request.',
+    tooLarge: 'The file is larger than one upload takes.',
+    timedOut: 'It took too long.',
+    insideServerFolder: "The folder is inside the server's, which its resources read.",
+    cancelled: 'Cancelled.',
+    interrupted: 'Observer stopped during the backup.',
+    safetyBackupFailed: 'The backup of the database as it was could not be made, so nothing was restored.',
+    restoreFailed: "The database refused the backup's SQL.",
+} satisfies Record<BackupError, string>;
 
 const updateBlocks = {
     developmentBuild:
@@ -680,6 +740,7 @@ export const en = {
         backups: 'Backups',
         clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
+        logAlertCount: (value: number) => count(value, { one: 'new log alert', other: 'new log alerts' }),
     },
     theme: {
         label: 'Theme',
@@ -695,6 +756,8 @@ export const en = {
     shell: {
         server: 'Game server',
         serverUnknown: 'port not known yet',
+        serverSwitch: 'Server',
+        serverIdle: (name: string) => `${name} (not running)`,
         port: (port: string) => `port ${port}`,
     },
     status: {
@@ -1692,6 +1755,7 @@ export const en = {
                 running: 'It is the build FXServer runs.',
                 lastHealthy: 'It is the last healthy build, which a failed switch goes back to.',
                 probation: 'It is on probation.',
+                otherServer: 'Another server of this Observer uses it, waits for it or falls back to it.',
             } satisfies Record<Protection, string>,
             current: 'It is the build FXServer starts next already.',
             brokenReason: 'It is broken: delete it, then install it again.',
@@ -2040,6 +2104,7 @@ export const en = {
         noMatch: 'No finding matches.',
         engine: 'The server itself',
         showLine: 'Show the line',
+        openChannel: 'Open the channel in Logs',
         times: (lines: number) => (lines === 1 ? 'once' : `${formatNumber('en', lines)} times`),
         last: (time: string) => `last ${time}`,
         severities: { error: 'Error', warning: 'Warning', notice: 'Notice' } satisfies Record<
@@ -2061,6 +2126,10 @@ export const en = {
                 about: 'A script the manifest lists that FXServer could not read or load.',
             },
             resourceStartFailed: { name: 'Did not start', about: 'FXServer could not start this resource.' },
+            logAlert: {
+                name: 'Log alert',
+                about: 'An alert rule of the log channels matched lines this resource wrote, in the channel named. The lines are on the Logs page.',
+            },
             resourceNotFound: {
                 name: 'Not found',
                 about: 'A resource asked for by name that FXServer does not have.',
@@ -2589,6 +2658,29 @@ export const en = {
             warnings: 'At most 16 warnings.',
         },
     },
+    notify: {
+        titles: {
+            crash: 'FXServer crashed',
+            hang: 'FXServer stopped responding',
+            restartFailed: 'FXServer did not start again',
+            unreachable: 'FXServer is not answering',
+            probationFailed: 'A new build failed its trial',
+        } satisfies Record<NotifyKind, string>,
+        bodies: {
+            crash: (event) => `${event.server ?? 'The server'} stopped by itself. Observer starts it again.`,
+            hang: (event) =>
+                `${event.server ?? 'The server'} stopped responding. Observer stops it and starts it again.`,
+            restartFailed: (event) =>
+                event.failures === null
+                    ? `${event.server ?? 'The server'} could not start.`
+                    : `${event.server ?? 'The server'} crashed ${count(event.failures, { one: 'time', other: 'times' })} in a row: Observer stopped starting it.`,
+            unreachable: (event) => `${event.server ?? 'The server'} does not answer Observer's checks.`,
+            probationFailed: (event) =>
+                event.other === null
+                    ? `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes.`
+                    : `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes: FXServer went back to build ${event.other}.`,
+        } satisfies Record<NotifyKind, (event: NotifyEvent) => string>,
+    },
     alerts: {
         title: 'Alerts',
         meta: 'Last 24 hours',
@@ -2809,6 +2901,7 @@ export const en = {
             session: 'This session',
             total: 'Total play time',
             serverId: (id: number) => `ID ${id}`,
+            actions: 'Actions',
             confirming: 'Confirming',
             confirmingHint: 'FXServer has not listed this player yet.',
             unconfirmed: 'Unconfirmed',
@@ -3597,6 +3690,55 @@ export const en = {
             return count(minutes, { one: 'minute', other: 'minutes' });
         },
     },
+    views: {
+        watch: 'Watch',
+        watchName: (name: string) => `Watch what ${name} sees`,
+        title: (name: string) => `${name}'s view`,
+        close: 'Close',
+        fullscreen: 'Full screen',
+        picture: (name: string) => `What ${name} sees, live`,
+        states: {
+            connecting: 'Connecting',
+            asking: "Waiting for the player's game",
+            live: 'Live',
+            stalled: 'Paused',
+            ended: 'Ended',
+        },
+        askingHint: 'Their game starts sending its view within a few seconds.',
+        stalledHint:
+            "Nothing came from the player's game for a few seconds: a loading screen, the pause menu, or a game that stopped answering.",
+        facts: {
+            picture: 'Picture',
+            frameRate: 'Frame rate',
+            dataRate: 'Data rate',
+            watching: 'Watching',
+            endsAt: 'Ends at the latest',
+        },
+        size: (width: number, height: number) =>
+            `${formatNumber('en', width)} × ${formatNumber('en', height)}`,
+        frameRate: (fps: number) => `${formatNumber('en', fps)} fps`,
+        watching: (viewers: number) =>
+            count(viewers, { one: 'member of the staff', other: 'members of the staff' }),
+        unknown: '—',
+        privacy: (name: string) =>
+            `${name} is not told and sees nothing on screen. Their game encodes this view, which can cost them a few frames per second. No sound is sent.`,
+        ended: {
+            left: (name: string) => `${name} left the server.`,
+            serverStopped: () => 'FXServer stopped or restarted.',
+            timeUp: () => 'A view lasts 30 minutes at most. Watch again to start a new one.',
+            unsupported: (name: string) =>
+                `${name}'s game cannot encode video: its browser lacks the encoder, or WebGL, or the game's picture.`,
+            captureFailed: (name: string) => `${name}'s game reported an error while it captured.`,
+            noAnswer: (name: string) =>
+                `${name}'s game sent nothing. The view's resource may not have reached it: it starts with the server.`,
+            off: () => 'The owner turned the player views off.',
+            forbidden: () => 'Your account may no longer watch players.',
+        } satisfies Record<PlayerViewEnd, (name: string) => string>,
+        lost: 'The connection to Observer was lost.',
+        browser:
+            'This browser cannot show the view: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+        watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,
+    },
     moderation: {
         actions: (name: string) => `Actions for ${name}`,
         openProfile: 'Open profile',
@@ -3646,6 +3788,161 @@ export const en = {
             missing: 'Write the message.',
             submit: 'Send',
             done: (name: string) => `The message for ${name} was sent to the server.`,
+        },
+    },
+    crashKnowledge: {
+        title: 'Crash knowledge',
+        gloss: 'What the staff found out about each crash.',
+        open: 'Crash knowledge',
+        loading: 'Reading the crash knowledge',
+        failed: 'The crash knowledge could not be read.',
+        off: 'Crash knowledge is off. The owner turns it on under Settings, Features.',
+        offOwner: 'Crash knowledge is off.',
+        turnOn: 'Turn it on',
+        search: 'Search the explanations',
+        searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
+        noMatch: 'No explanation matches this search.',
+        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        emptyReader:
+            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+        count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
+        coverageTitle: 'Crashes explained',
+        coverageCounts: (explained: number, crashes: number, range: string) =>
+            `Over ${range}, ${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
+        coverageNone: 'No crash over this range.',
+        coverageOff: 'Player drops are off: which crashes the base explains is not known.',
+        explainedMeta: (share: string) => `${share} explained`,
+        write: 'New explanation',
+        explain: 'Explain this crash',
+        explained: 'Explained',
+        read: (title: string) => `Read the explanation: ${title}`,
+        readShort: 'Read',
+        more: (others: number) => `and ${count(others, { one: 'other', other: 'others' })}`,
+        import: 'Import a file',
+        export: 'Export',
+        exportHint:
+            'Downloads this server’s explanations as a file, without what the staff found on players’ crashes.',
+        exportFailed: 'The file could not be downloaded.',
+        edit: 'Edit',
+        delete: 'Delete',
+        origins: {
+            shipped: 'Shipped with Observer',
+            server: 'Written here',
+            imported: 'Imported',
+        } satisfies Record<CrashNoteOrigin, string>,
+        confidences: { suspected: 'Suspected', likely: 'Likely', confirmed: 'Confirmed' } satisfies Record<
+            CrashConfidence,
+            string
+        >,
+        confidenceHint: {
+            suspected: 'A guess worth checking.',
+            likely: 'Seen to hold more than once.',
+            confirmed: 'What it says fixed the crash.',
+        } satisfies Record<CrashConfidence, string>,
+        written: (author: string, when: string) => `By ${author}, ${when}`,
+        edited: (author: string, when: string) => `edited by ${author}, ${when}`,
+        cause: 'Likely cause',
+        playerFix: 'What the player can do',
+        serverFix: 'What the server can do',
+        blames: 'Resource named',
+        links: 'Read more',
+        matches: 'Matches',
+        untrusted:
+            'Written by a person: read it as you would any advice, and check a link before you open it.',
+        match: {
+            signature: 'This signature',
+            form: (form: string) => `form ${form}`,
+            label: (label: string) => `code name ${label}`,
+            module: (module: string) => `module ${module}`,
+            build: (build: number) => `game build ${build}`,
+            offsets: (from: string, to: string) => `offset ${from} to ${to}`,
+            resource: (resource: string) => `asset of ${resource}`,
+            code: (code: string) => `code ${code}`,
+        },
+        findings: {
+            title: 'What the staff found',
+            empty: 'Nothing noted yet.',
+            count: (findings: number) => count(findings, { one: 'finding', other: 'findings' }),
+            loading: 'Reading the findings',
+            failed: 'The findings could not be read.',
+            add: 'Note what you found',
+            text: 'What you found',
+            textHint: 'What the player had, what you tried and what fixed it. 2,000 characters at most.',
+            about: (name: string) => `About ${name}’s crash`,
+            aboutHint:
+                'The finding names this player for who sees players. Forgetting the player deletes it.',
+            unnamed: 'A player',
+            hiddenPlayer: 'a player',
+            by: (by: string, when: string) => `${by}, ${when}`,
+            save: 'Note it',
+            delete: 'Delete this finding',
+            missing: 'Write what you found.',
+        },
+        editor: {
+            create: 'New explanation',
+            edit: 'Edit the explanation',
+            matchKind: 'Which crashes it explains',
+            kinds: { signature: 'One signature', pattern: 'A pattern' },
+            signature: 'Signature',
+            signatureHint: 'As the Crash signatures card writes it: hash:GTA5_b3095.exe+1A2B3C.',
+            patternHint: 'Every part you fill must match; one at least. An empty part matches anything.',
+            form: 'Form',
+            anyForm: 'Any form',
+            label: 'Code name',
+            module: 'Module',
+            moduleHint: 'Without the game build: GTA5.exe, gta-streaming-five.dll.',
+            build: 'Game build',
+            offsetFrom: 'Offset from',
+            offsetTo: 'Offset to',
+            offsetHint: 'Hex, both ends included. A module’s offsets move from one game build to the next.',
+            resource: 'Asset of resource',
+            code: 'Code',
+            codeHint: 'An error code, ERR_GFX_D3D_INIT, or a load’s exception code, c0000005.',
+            title: 'Title',
+            titleHint: 'One line: what the crash is, in the words the staff would search for.',
+            cause: 'Likely cause',
+            playerFix: 'What the player can do',
+            serverFix: 'What the server can do',
+            textHint: 'Plain text, 4,000 characters at most. Fill at least one of the three.',
+            blames: 'Resource named',
+            blamesHint: 'The resource at fault, if one is.',
+            links: 'Links',
+            linksHint:
+                'One per line, http or https: a FiveM source file, a Cfx.re page or forum thread. 8 at most.',
+            confidence: 'Confidence',
+            save: 'Save',
+            submitNew: 'Write it',
+            cancel: 'Cancel',
+        },
+        remove: {
+            title: (title: string) => `Delete “${title}”?`,
+            body: (findings: number) =>
+                findings === 0
+                    ? 'The explanation is deleted. The audit log keeps that it was.'
+                    : `The explanation is deleted with ${count(findings, { one: 'finding', other: 'findings' })}. The audit log keeps that it was.`,
+            confirm: 'Delete',
+        },
+        importing: {
+            title: 'Import a crash knowledge file',
+            file: 'File',
+            fileHint: 'A .json file another Observer exported: 1 MB and 1,000 entries at most.',
+            unreadable: 'This file could not be read.',
+            read: 'Read the file',
+            new: (entries: number) =>
+                `${count(entries, { one: 'new explanation', other: 'new explanations' })} to add.`,
+            same: (entries: number) =>
+                `${count(entries, { one: 'explanation is', other: 'explanations are' })} already here.`,
+            skipped: (entries: number) =>
+                `${count(entries, { one: 'entry is', other: 'entries are' })} left out: not shaped as Observer writes them, or given twice.`,
+            conflicts: (entries: number) =>
+                `${count(entries, { one: 'explanation differs', other: 'explanations differ' })} from one here. Yours stays unless you take theirs.`,
+            mine: 'Here',
+            theirs: 'In the file',
+            take: 'Take the file’s',
+            nothing: 'Nothing to import: every entry is already here.',
+            submit: 'Import',
+            done: (added: number, replaced: number) =>
+                `${count(added, { one: 'explanation', other: 'explanations' })} added, ${replaced} replaced.`,
         },
     },
     drops: {
@@ -4479,30 +4776,7 @@ export const en = {
                 save: 'Save',
             },
         },
-        problems: {
-            launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
-            sourceMissing: 'The cfg sets no mysql_connection_string.',
-            sourceUnreadable: 'The connection cannot be used as it is written.',
-            clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
-            dumpFailed: 'The dump tool failed.',
-            dumpIncomplete: 'The dump ended before its last line.',
-            verifyFailed: 'The file read back is not the one written.',
-            diskFull: 'The disk is full.',
-            io: 'A file could not be written or read.',
-            unreachable: 'The host does not answer.',
-            authentication: 'The login was refused.',
-            hostKeyUnknown:
-                "The server's host key is not trusted yet. Test the connection, then trust its key.",
-            hostKeyMismatch: 'The server showed another host key than the trusted one.',
-            hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
-            permissionDenied: 'Permission denied.',
-            remote: 'The remote end refused the request.',
-            tooLarge: 'The file is larger than one upload takes.',
-            timedOut: 'It took too long.',
-            insideServerFolder: "The folder is inside the server's, which its resources read.",
-            cancelled: 'Cancelled.',
-            interrupted: 'Observer stopped during the backup.',
-        } satisfies Record<BackupError, string>,
+        problems: backupProblems,
         short: {
             launchNotConfigured: 'no server',
             sourceMissing: 'no connection',
@@ -4525,6 +4799,8 @@ export const en = {
             insideServerFolder: 'inside server folder',
             cancelled: 'cancelled',
             interrupted: 'interrupted',
+            safetyBackupFailed: 'no backup first',
+            restoreFailed: 'restore refused',
         } satisfies Record<BackupError, string>,
         fieldProblems: {
             required: 'Required.',
@@ -4654,7 +4930,49 @@ export const en = {
                 `${count(tables, { one: 'table', other: 'tables' })} without transactions`,
             download: 'Download',
             downloadOf: (when: string) => `Download the backup of ${when}`,
+            restore: 'Restore',
+            restoreOf: (when: string) => `Restore the backup of ${when}`,
+            restoreOff: 'Restores are off. Turn them on in Settings, under Features.',
+            openFeatures: 'Open Features',
             more: 'Show older',
+        },
+        restore: {
+            title: (when: string) => `Restore the backup of ${when}?`,
+            stopFirst: 'Stop FXServer first: a restore writes over the database it uses.',
+            body: (database: string, when: string) =>
+                `Observer writes this backup over ${database}. Every table it holds goes back to how it was at ${when}; tables made since stay as they are.`,
+            otherDatabase: (made: string, target: string) =>
+                `This backup was made of ${made}. It goes into ${target}, the database the backup settings name now.`,
+            steps: [
+                'First, Observer backs the database up as it is now, to your destinations. Restore that backup to undo this one.',
+                'Then it reads the copy and checks it is the file Observer made.',
+                'Then it sends the SQL to the database. A start of FXServer waits until it is done.',
+            ],
+            from: 'Read the copy from',
+            confirm: (database: string) => `Type ${database} to confirm`,
+            submit: 'Restore',
+            reauth: 'Your password is asked when you restore.',
+            phases: {
+                safetyBackup: 'backing the database up as it is',
+                fetching: 'reading the copy',
+                restoring: 'writing into the database',
+            } satisfies Record<RestorePhase, string>,
+            underWay: (when: string, database: string, phase: string) =>
+                `Restoring the backup of ${when} into ${database}: ${phase}.`,
+            amount: (done: string, total: string | null) => (total === null ? done : `${done} of ${total}`),
+            cancel: 'Cancel the restore',
+            cancelWrites:
+                'Cancelling now leaves the database partly restored: restore the backup made before it to undo.',
+            succeeded: (when: string, database: string) =>
+                `Restored the backup of ${when} into ${database}. The backup made just before is in the history.`,
+            failed: (when: string, problem: string) =>
+                `The restore of the backup of ${when} failed. ${problem}`,
+            cancelled: (when: string) => `The restore of the backup of ${when} was cancelled.`,
+            interrupted: (when: string) => `Observer stopped during the restore of the backup of ${when}.`,
+            untouched: 'The database was not changed.',
+            partial:
+                'The database is partly restored: restore the backup made just before, or this one again, before starting FXServer.',
+            dismiss: 'Dismiss',
         },
     },
     tools: {
@@ -5542,6 +5860,46 @@ export const en = {
         truncated: (listed: number) =>
             `FXServer knows more resources than the ${formatNumber('en', listed)} listed here.`,
         unavailable: 'The resources show again once the live link is back.',
+        disk: {
+            lead: 'FXServer is stopped. This is its server folder as FXServer would read it at its next start: none of these resources runs.',
+            build: 'The build’s own resources show once it runs.',
+            readAgain: 'Read again',
+            readFailed: 'The server folder could not be read.',
+            filters: {
+                all: 'All',
+                starts: 'Start with the cfg',
+                notStarted: 'Not started',
+                problems: 'Problems',
+            } satisfies Record<DiskFilter, string>,
+            notRunning: 'Not running',
+            starts: {
+                starts: 'Starts with the cfg',
+                notStarted: 'The cfg does not start it',
+                refused: 'FXServer refuses its manifest',
+                noManifest: 'No fxmanifest.lua: FXServer does not load it',
+                duplicate: 'Another folder has its name: FXServer loads the one it finds first',
+            } satisfies Record<DiskStart, string>,
+            folder: (starts: number, total: number) =>
+                `${formatNumber('en', starts)} of ${formatNumber('en', total)} start`,
+            cfg: {
+                incomplete:
+                    'The cfg runs a file Observer could not read: more may start than this list says.',
+                unreadable: 'The cfg could not be read, so what starts is not known.',
+            } satisfies Record<Exclude<DiskCfg, 'read'>, string>,
+            missing: (names: string[]) =>
+                `The cfg starts ${list(names)}, which no folder holds: FXServer will say it cannot find ${names.length === 1 ? 'it' : 'them'}.`,
+            truncated: (listed: number) =>
+                `The folder holds more resources than the ${formatNumber('en', listed)} listed here.`,
+            none: 'The server folder holds no resource.',
+            problems: {
+                launchNotConfigured:
+                    'Set the server up first: its resources show here once Observer knows its folder.',
+                folderUnreadable:
+                    'The server folder could not be read: its resources show once FXServer runs.',
+                unsupportedGame:
+                    'Observer reads the folders of GTA V servers only: this server’s resources show once FXServer runs.',
+            } satisfies Record<DiskProblem, string>,
+        },
         empty: {
             stopped: {
                 title: 'The server is not running',
@@ -6438,6 +6796,12 @@ export const en = {
         },
     },
     myAccount: {
+        language: {
+            title: 'Language',
+            label: 'The language of the panel',
+            about: 'The panel speaks it wherever you sign in. Server resources, convars and commands keep their own names.',
+            failed: 'The language could not be saved for your account. It stays in this browser.',
+        },
         files: {
             title: 'File access (SFTP)',
             login: 'Login',
@@ -6531,7 +6895,7 @@ export const en = {
             },
             logs: {
                 name: 'Log channels',
-                about: "How long the lines of the Logs page are kept, and which of the resources' channels only some of the staff read.",
+                about: 'How long the lines of the Logs page are kept, who reads each channel, and the rules that raise alerts as lines come.',
             },
             restarts: {
                 name: 'Restarts',
@@ -6548,6 +6912,10 @@ export const en = {
             features: {
                 name: 'Features',
                 about: 'Turn off what you do not use. A feature that is off runs nothing: no task in the background, no open port, no page, and its routes answer that it is off. What it kept stays until you delete it.',
+            },
+            servers: {
+                name: 'Servers',
+                about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
             },
             data: {
                 name: 'Data kept',
@@ -6575,7 +6943,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -6667,6 +7035,10 @@ export const en = {
                 label: 'Go back to the last healthy build',
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
             },
+            followLatest: {
+                label: 'Follow the latest build',
+                about: 'Observer looks for the newest build Cfx.re lists every hour, downloads it, and runs it from the next scheduled restart, on trial as any new build. A build that already ran here, one that failed its trial included, is never taken again. Needs restarts on a schedule.',
+            },
             branches: {
                 label: 'Test branches',
                 about: "Builds of these runtime.fivem.net branches are listed next to master's on the FXServer builds page, to try one before it is released. 10 at most.",
@@ -6727,9 +7099,25 @@ export const en = {
                 label: 'Log channels',
                 about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
             },
+            switchRestore: {
+                label: 'Database restores',
+                about: 'Puts a backup back over the game database from the Backups page, while FXServer is stopped, after a backup of the database as it is. Off, nobody can restore, whatever their permissions.',
+            },
+            switchServers: {
+                label: 'Several servers',
+                about: 'More than one game server in this Observer, each with its own folder, FXServer, schedule and records, chosen at the top of the rail. The first server keeps everything it had. Turned off, the other servers keep running until Observer starts again, then only the first one runs.',
+            },
             switchClothing: {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
+            },
+            switchViews: {
+                label: 'Player views',
+                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
+            },
+            switchCrashKnowledge: {
+                label: 'Crash knowledge',
+                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
             },
             switchUpdates: {
                 label: 'Updates',
@@ -6887,6 +7275,10 @@ export const en = {
                 label: 'Pipelines',
                 about: 'Uploads from CI/CD, each with a key of its own.',
             },
+            language: {
+                label: 'Language',
+                about: 'The language the panel speaks to you, wherever you sign in.',
+            },
             password: {
                 label: 'Password',
                 about: 'Change your password. Your other sessions are signed out.',
@@ -6898,6 +7290,10 @@ export const en = {
             sshKeys: {
                 label: 'My SSH keys',
                 about: 'The keys you log in with over SFTP.',
+            },
+            notifications: {
+                label: 'Browser notifications',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, or an alert rule of the log channels matched a line you read. Only what your account can see.',
             },
             refusalMessage: {
                 label: 'Refusal message',
@@ -6929,11 +7325,19 @@ export const en = {
             },
             logsRetention: {
                 label: 'Keep lines for',
-                about: "Lines older than this are deleted every hour, Observer's own included. Forgetting a player deletes theirs at once.",
+                about: "Lines older than this are deleted every hour, Observer's own included, but in the channels that keep theirs for another time. Forgetting a player deletes theirs at once.",
             },
             logsPrivate: {
                 label: 'Private channels',
                 about: "Only the staff who may read the private channels see these, as they do Observer's console commands and staff actions, and the lines a resource marks private.",
+            },
+            logsAlerts: {
+                label: 'Alert rules',
+                about: 'Each line is read against these as it comes, Observer’s own included. A rule that matches tells the staff who read the line, once for the lines that came together, and can note a finding.',
+            },
+            logsChannels: {
+                label: 'Channels of their own',
+                about: 'Who reads a channel, and how long its lines stay. A channel given roles shows only to the accounts that hold one of them, by hand or through Discord, and to the owner, on top of the permissions it already takes. Its own retention runs at the next hourly pass.',
             },
             clothingExports: {
                 label: 'Download a built resource',
@@ -7052,7 +7456,8 @@ export const en = {
         movedAbout: {
             schedule:
                 'Restart times or interval, time zone, warnings, and when a restart is skipped or added: after a start, with no one online, past a memory limit.',
-            artifacts: 'Builds to keep, going back to the last healthy build, test branches.',
+            artifacts:
+                'Builds to keep, going back to the last healthy build, following the latest, test branches.',
             changes: 'What a snapshot looks at, what it keeps, and how long starts stay.',
             drops: 'How long player sessions and their crash and kick texts stay.',
             players: "How long player data stays, and taking in txAdmin's players.",
@@ -7134,6 +7539,15 @@ export const en = {
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
+        },
+        notifications: {
+            group: 'This browser',
+            blocked: {
+                insecure:
+                    'Browsers show notifications only to a panel reached over HTTPS, or opened on the machine Observer runs on.',
+                unsupported: 'This browser shows no notifications.',
+                denied: "This browser blocks the panel's notifications: allow them in the site's settings, then turn this on.",
+            },
         },
         builds: {
             openArtifacts: 'Open the FXServer builds page',
@@ -7230,6 +7644,60 @@ export const en = {
             invalid: "A resource's channel: lowercase letters, digits, - and _, 32 at most.",
             remove: (name: string) => `Make ${name} public again`,
             none: 'No channel is private but the console and the staff actions.',
+            noChannelSettings:
+                'Every channel is read by the staff who read the log channels, and keeps its lines as long as the others.',
+            addChannelPlaceholder: 'Add a channel…',
+            addChannel: 'Add the channel',
+            invalidChannel:
+                "A channel's name: lowercase letters, digits, - and _, 32 at most, or one of Observer's.",
+            forgetChannel: (name: string) => `Give ${name} the default settings again`,
+            keepFor: (name: string) => `Keep the lines of ${name} for`,
+            defaultDays: (days: number) => `As the others (${count(days, { one: 'day', other: 'days' })})`,
+            keptDays: (days: number) => count(days, { one: 'day', other: 'days' }),
+            everyReader: 'Everyone who reads the log channels',
+            readers: (name: string) => `Roles that read ${name}`,
+            addRole: (name: string) => `Give a role ${name}`,
+            addRolePlaceholder: 'Add a role…',
+            removeRole: (role: string, name: string) => `Take ${name} from ${role}`,
+            deletedRole: 'Deleted role',
+            noRoles: 'No role exists yet: roles are made in Users and permissions.',
+            alerts: {
+                none: 'No rule yet: lines come and go without telling anyone.',
+                everyChannel: 'Every channel',
+                atLeast: {
+                    info: 'any level',
+                    success: 'any level',
+                    warning: 'warnings and errors',
+                    error: 'errors only',
+                } satisfies Record<LogLevel, string>,
+                notifies: 'Tells the staff',
+                notes: 'Findings',
+                enabled: (name: string) => `Rule ${name} reads the lines`,
+                edit: (name: string) => `Edit ${name}`,
+                remove: (name: string) => `Delete ${name}`,
+                add: 'Add a rule',
+                addTitle: 'New alert rule',
+                editTitle: 'Edit the rule',
+                submitAdd: 'Add the rule',
+                submitEdit: 'Keep the changes',
+                name: 'Name',
+                nameMissing: 'Give the rule a name, 64 characters at most.',
+                channels: 'Channels',
+                channelsHint: 'Their names, apart by spaces. Empty for every channel.',
+                channelWrong: (name: string) => `${name} is no channel’s name.`,
+                search: 'Words',
+                searchHint:
+                    'Each must start a word of the line, as the Logs page searches. Empty for any line.',
+                narrowsNothing:
+                    'Give it a channel, words or a level: a rule that matched every line would flood the panel.',
+                notify: 'Tell the staff',
+                notifyAbout:
+                    'Each match comes up in the panel of the staff who read the line, and as a notification in the browsers that asked for one.',
+                finding: 'Note it on the Findings page',
+                findingAbout:
+                    'Counts the matches by rule and resource, with their channel, until the next start. The line itself stays in its channel.',
+                doesNothing: 'A rule tells the staff, notes a finding, or both.',
+            },
             saved: 'Saved.',
             discarded: 'Changes discarded.',
             readOnly: 'Your account can read these; changing them takes the permission to change settings.',
@@ -7487,6 +7955,8 @@ export const en = {
                 logsUpkeep: 'the retention of the log channels',
                 clothingBuilds: 'building each clothing project after a change',
                 clothingDeploy: 'putting the clothing builds in place before a start',
+                viewResource: "writing the player views' resource into FXServer's build",
+                viewRelay: "relaying a player's view while someone watches it",
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -7531,6 +8001,33 @@ export const en = {
             close: 'Close the port',
             applies: 'Applies at once: neither Observer nor FXServer restarts.',
         },
+        servers: {
+            list: 'Servers',
+            off: 'Several servers is off: Observer runs its first server alone. Turn it on under Features to add more.',
+            loadFailed: 'The servers could not be read.',
+            notRunning: 'Not running',
+            rename: 'Rename',
+            name: 'Name',
+            save: 'Save',
+            renamed: 'Renamed.',
+            moved: 'Order saved.',
+            up: (name: string) => `Move ${name} up`,
+            down: (name: string) => `Move ${name} down`,
+            remove: (name: string) => `Remove ${name}…`,
+            removeTitle: (name: string) => `Remove ${name}?`,
+            removeAbout:
+                'Its launch settings, schedule, builds choice, backups settings, tools and records go. Its folder in Observer’s data folder is set aside under servers/.removed, and its server folder is left as it is. Its FXServer must be stopped first.',
+            removeConfirm: 'Remove the server',
+            removed: 'Removed.',
+            add: 'Add a server',
+            id: 'ID',
+            idHint: 'In the panel’s addresses and the data folder: it never changes.',
+            idRule: (max: number) =>
+                `Lowercase letters, digits and hyphens, ${max} at most, not first or last.`,
+            nameMissing: 'Give the server a name.',
+            addButton: 'Add',
+            added: (name: string) => `${name} added. Set up its folder under Launch, then choose its build.`,
+        },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,
             noHosts: 'None: the panel answers to its addresses and localhost only.',
@@ -7558,6 +8055,47 @@ export const en = {
         channel: 'Channel',
         private: 'Private',
         privateLine: 'Private line',
+        levels: {
+            info: 'Info',
+            success: 'Success',
+            warning: 'Warning',
+            error: 'Error',
+        } satisfies Record<LogLevel, string>,
+        level: 'Level',
+        levelChoices: {
+            any: 'Any level',
+            warning: 'Warnings and errors',
+            error: 'Errors only',
+        } satisfies Record<'any' | LogLevelFilter, string>,
+        target: 'Target',
+        export: {
+            label: 'Export',
+            csv: 'CSV, for a spreadsheet',
+            jsonl: 'JSON lines, one per line',
+            failed: 'The lines could not be exported.',
+        },
+        saved: {
+            title: 'Saved searches',
+            save: 'Save this search',
+            saveTitle: 'Save this search',
+            saveSubmit: 'Save',
+            name: 'Name',
+            nameMissing: 'Give it a name, 64 characters at most.',
+            share: 'Show it to the staff',
+            shareAbout:
+                'Everyone who reads the log channels sees it among their saved searches, each with the lines they may read.',
+            shared: '(shared)',
+            sharedBy: (name: string) => `Shared by ${name}`,
+            remove: (name: string) => `Delete the saved search ${name}`,
+        },
+        alerts: {
+            title: 'Alerts',
+            clear: 'Clear',
+            lines: (value: number) => count(value, { one: 'line', other: 'lines' }),
+            show: (name: string) => `Show the lines ${name} matched`,
+            notification: (name: string, value: number) =>
+                value > 1 ? `${name}: ${count(value, { one: 'line', other: 'lines' })}` : name,
+        },
         unseen: (value: number) => count(value, { one: 'new line', other: 'new lines' }),
         search: 'Search the lines',
         searchPlaceholder: 'Search the lines',
@@ -7672,6 +8210,7 @@ export const en = {
             logout: 'Signed out',
             session_revoked: 'Session ended',
             password_changed: 'Password changed',
+            language_changed: 'Language changed',
             user_created: 'User created',
             user_deleted: 'User deleted',
             user_permissions_changed: 'Permissions changed',
@@ -7777,6 +8316,8 @@ export const en = {
             backup_downloaded: 'Backup downloaded',
             backup_deleted: 'Backup deleted',
             backups_expired: 'Old backups deleted by their retention',
+            backup_restore_started: 'Backup restore started',
+            backup_restore_finished: 'Backup restore ended',
             statistics_link_dismissed: 'Crash wave marked not related to a change',
             statistics_link_restored: 'Crash wave link restored',
             observer_update_started: 'Observer update started',
@@ -7833,6 +8374,22 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            player_view_started: "Player's view watched",
+            player_view_ended: "Player's view closed",
+            crash_note_created: 'Crash explanation written',
+            crash_note_edited: 'Crash explanation edited',
+            crash_note_deleted: 'Crash explanation deleted',
+            crash_finding_added: 'Crash finding noted',
+            crash_finding_deleted: 'Crash finding deleted',
+            crash_knowledge_imported: 'Crash knowledge imported',
+            crash_knowledge_exported: 'Crash knowledge exported',
+            logs_exported: 'Log lines exported',
+            log_search_saved: 'Log search saved',
+            log_search_deleted: 'Log search deleted',
+            server_added: 'Server added',
+            server_renamed: 'Server renamed',
+            server_removed: 'Server removed',
+            servers_reordered: 'Servers reordered',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -7910,6 +8467,7 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
@@ -7967,6 +8525,7 @@ export const en = {
             keepBuilds: 'Builds kept',
             autoRollback: 'Automatic return',
             branches: 'Test branches',
+            followLatest: 'Follow the latest build',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
             edition: 'Edition',
@@ -9734,6 +10293,15 @@ export const en = {
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',
+        server_not_found: 'This server no longer exists. Someone may have removed it.',
+        invalid_server_id: (params) =>
+            `A server's id is ${numberParam(params, 'max')} characters at most: lowercase letters, digits and hyphens, not first or last.`,
+        invalid_server_name: (params) =>
+            `A server's name is ${numberParam(params, 'max')} characters at most, without spaces around it.`,
+        server_id_taken: 'Another server already has this id.',
+        server_name_taken: 'Another server already has this name.',
+        default_server_kept:
+            'The first server keeps everything Observer had before there were others: it cannot be removed.',
         name_taken: 'This username is taken.',
         invalid_username: 'Use 3 to 32 letters, digits, dots, dashes or underscores.',
         password_too_short: (params) =>
@@ -9962,7 +10530,13 @@ export const en = {
         invalid_log_query:
             'A channel is lowercase letters, digits, - and _, a player is a licence, and a search 200 characters at most.',
         invalid_logs_settings:
-            "Lines are kept 7, 14, 30, 90, 180 or 365 days, and only the resources' channels can be made private.",
+            "Lines are kept from 3 days to 2 years, only the resources' channels can be made private, a channel names roles that exist, and an alert rule has a name and narrows to a channel, words or a level.",
+        invalid_log_search:
+            'A saved search has a name of 64 characters at most, and the filters of the Logs page.',
+        log_searches_full: (params) =>
+            typeof params.max === 'number'
+                ? `An account keeps ${formatNumber('en', params.max)} searches at most: delete one first.`
+                : 'This account keeps as many searches as it may: delete one first.',
         invalid_bans_settings: (params) =>
             typeof params.maxMessage === 'number' &&
             typeof params.maxTokens === 'number' &&
@@ -9970,6 +10544,16 @@ export const en = {
                 ? `Write a refusal message of ${formatNumber('en', params.maxMessage)} characters at most, ask for 0 to ${formatNumber('en', params.maxTokens)} tokens, and keep to ${formatNumber('en', params.maxTemplates)} templates, each with a reason and a length a ban can take.`
                 : 'These settings are out of range.',
         player_not_connected: 'This player is no longer connected.',
+        too_many_views: (params) =>
+            typeof params.max === 'number'
+                ? `The staff already watch ${count(params.max, { one: 'player', other: 'players' })}, as many as Observer lets at once. Close one of those views first.`
+                : 'The staff already watch as many players as Observer lets at once.',
+        too_many_viewers: (params) =>
+            typeof params.max === 'number'
+                ? `${count(params.max, { one: 'member', other: 'members' })} of the staff already watch this player, as many as Observer lets.`
+                : 'As many members of the staff as Observer lets already watch this player.',
+        views_not_started:
+            "FXServer was started before the player views were turned on: they work from its next start. RedM's servers have none.",
         invalid_kick: (params) =>
             typeof params.max === 'number'
                 ? `Give a reason of ${formatNumber('en', params.max)} characters at most: the player reads it.`
@@ -10064,6 +10648,14 @@ export const en = {
         invalid_backup_destination: 'This destination needs fixing. Each field says why.',
         backup_not_configured: 'Add a destination first: a backup needs somewhere to go.',
         backup_copy_unavailable: 'This copy is no longer stored there.',
+        restore_running: 'A restore of the database is under way. Wait for it to end, or cancel it.',
+        restore_needs_stop: 'Stop FXServer first: a restore writes over the database it uses.',
+        restore_not_confirmed: 'The name typed is not the name of the database the restore writes over.',
+        restore_unavailable: (params) => {
+            const key = stringParam(params, 'error');
+            const problems: Record<string, string> = backupProblems;
+            return `The database cannot be restored now. ${problems[key] ?? ''}`.trim();
+        },
         update_not_available: 'This release is no longer the one Observer found. Check for updates again.',
         update_running: 'An update is already under way. Wait for it to end, or cancel it.',
         no_update: 'No update is under way.',
@@ -10117,6 +10709,8 @@ export const en = {
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        clothing_deploy_unavailable:
+            'FXServer runs as an account of its own, which can change the server folder: Observer neither puts a clothing resource in place nor back while it does. See the README.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
@@ -10125,6 +10719,31 @@ export const en = {
             stringParam(params, 'field') === 'dropFolder'
                 ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
                 : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_crash_note: (params) =>
+            ({
+                title: 'Give it a title of one line, 120 characters at most.',
+                text: 'Write a cause or a fix, 4,000 characters at most each.',
+                link: 'Links are plain http or https addresses, 8 at most.',
+                signature: 'This is not a signature Observer writes.',
+                signatureAlone: 'A whole signature matches alone: leave the other parts empty.',
+                noPart: 'Say which crashes it explains: a signature, or at least one part.',
+                part: 'A code name, module, resource or code holds letters, digits, _, . and - only.',
+                offset: 'Offsets are hex, and the range must not end before it starts.',
+                author: 'The author’s name is missing or too long.',
+                key: 'This entry’s key is not one Observer writes.',
+                shape: 'This entry is not shaped as one.',
+            })[stringParam(params, 'problem')] ?? 'This explanation was refused.',
+        crash_note_not_found: 'This explanation no longer exists.',
+        crash_note_changed:
+            'Someone changed this explanation meanwhile. It was read again: check it and save again.',
+        too_many_crash_notes: 'The base holds as many explanations as it may: 5,000.',
+        invalid_knowledge_file: (params) =>
+            ({
+                tooLarge: 'This file is over 1 MB.',
+                unreadable: 'This file is not a crash knowledge file Observer reads.',
+                format: 'This file is of another format, or a newer version than this Observer reads.',
+                tooManyEntries: 'This file holds more than 1,000 entries.',
+            })[stringParam(params, 'problem')] ?? 'This file was refused.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

@@ -64,7 +64,7 @@ impl Fake {
         .unwrap();
         let layout = Layout::new(dir.path().join("build"), Flavour::HOST);
         let bridge = bridge::draw_name().unwrap();
-        bridge::install(&layout, &bridge).unwrap();
+        bridge::install(&layout, &bridge, &std::collections::HashSet::new()).unwrap();
         let mut citizen = layout.citizen_root().join("citizen").into_os_string();
         citizen.push("/");
         let mut args: Vec<OsString> = vec![

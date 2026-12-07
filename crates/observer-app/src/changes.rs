@@ -41,7 +41,8 @@ use crate::audit::Record;
 use crate::{Caller, Clock, Error, Servers, Supervision};
 pub use observer_fxserver::changes::diff::DiffOptions;
 
-/// The one server Observer runs.
+/// The server id the rows of a changes database carry. Each server has a database of its own, so
+/// its rows all say `default`, as they did before there could be another server.
 pub(crate) const SERVER: &str = Servers::DEFAULT;
 const UPKEEP_EVERY: Duration = Duration::from_hours(1);
 /// A console command matches a live change this long before it at most.
@@ -104,6 +105,8 @@ struct Inner {
 
 /// What a job works with, shared by the service and its jobs.
 pub(crate) struct Shared {
+    /// The server whose folder it reads: its launch settings and audit entries name it.
+    pub server: Arc<str>,
     pub db: Database,
     pub store: ChangesDatabase,
     pub clock: Clock,
@@ -213,6 +216,7 @@ impl Changes {
         let events = supervisor.events();
         let status = supervisor.status();
         let shared = Arc::new(Shared {
+            server: setup.supervision.server_id(),
             db: setup.db,
             store: setup.store,
             clock: setup.clock,
@@ -263,6 +267,10 @@ impl Changes {
         }
     }
 
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.shared.server)
+    }
+
     pub fn settings(&self) -> ChangesSettings {
         self.inner
             .settings
@@ -292,11 +300,12 @@ impl Changes {
                     .into());
             }
         }
+        let server = self.server();
         let launch = self
             .inner
             .shared
             .db
-            .read(|conn| launch::get(conn, SERVER))
+            .read(move |conn| launch::get(conn, &server))
             .await?
             .ok_or(ErrorCode::LaunchNotConfigured)?
             .settings;
@@ -305,7 +314,7 @@ impl Changes {
             .last_check
             .lock()
             .unwrap_or_else(PoisonError::into_inner) = Some(Instant::now());
-        let record = Record::by(caller, AuditAction::ChangeCheckRequested).target(SERVER);
+        let record = Record::by(caller, AuditAction::ChangeCheckRequested).target(&*self.server());
         let now = self.inner.shared.clock.now();
         self.inner
             .shared
@@ -349,15 +358,16 @@ impl Changes {
         if job.as_ref().is_some_and(|running| !running.task.is_finished()) {
             return Err(ErrorCode::CheckRunning.into());
         }
+        let server = self.server();
         let launch = self
             .inner
             .shared
             .db
-            .read(|conn| launch::get(conn, SERVER))
+            .read(move |conn| launch::get(conn, &server))
             .await?
             .ok_or(ErrorCode::LaunchNotConfigured)?
             .settings;
-        let record = Record::by(caller, AuditAction::ChangeVerifyRequested).target(SERVER);
+        let record = Record::by(caller, AuditAction::ChangeVerifyRequested).target(&*self.server());
         let now = self.inner.shared.clock.now();
         self.inner
             .shared
@@ -431,7 +441,7 @@ impl Changes {
             return Ok(changed);
         }
         let record = Record::by(caller, AuditAction::ChangeSettingsChanged)
-            .target(SERVER)
+            .target(&*self.server())
             .details(json!({ "before": before, "after": changed }));
         let reindex = before.extensions != changed.extensions;
         let saved = changed.clone();
@@ -473,6 +483,7 @@ impl Changes {
         }
         let shared = Arc::clone(&self.inner.shared);
         let status = self.inner.supervision.supervisor().status();
+        let announced = status.clone();
         let cancel = CancellationToken::new();
         let generation = spawn.generation;
         let launch = spawn.launch.clone();
@@ -488,8 +499,11 @@ impl Changes {
                     cancel.clone(),
                 )
                 .await;
+                // A snapshot with nothing to hash ends while the server may still be starting:
+                // its bridge takes no event before it reports, and one sent sooner is lost.
                 if let Ok(Ended::Done(id)) = &started
                     && settings.start_event
+                    && job::online(generation, announced, &cancel).await == job::Online::Up
                 {
                     changes.announce(*id).await;
                 }
@@ -719,9 +733,10 @@ async fn verification_due(shared: &Shared, settings: &ChangesSettings) -> bool {
     if settings.verify_days == 0 {
         return false;
     }
+    let key = observer_store::settings::of_server(&shared.server, VERIFIED_AT);
     let last = shared
         .db
-        .read(|conn| observer_store::settings::get(conn, VERIFIED_AT))
+        .read(move |conn| observer_store::settings::get(conn, &key))
         .await
         .ok()
         .flatten()
@@ -733,15 +748,15 @@ async fn verification_due(shared: &Shared, settings: &ChangesSettings) -> bool {
 /// When the round under way began, or now for a new one.
 async fn verify_since(shared: &Shared) -> Result<Timestamp, Error> {
     let now = shared.clock.now();
+    let key = observer_store::settings::of_server(&shared.server, VERIFY_SINCE);
     Ok(shared
         .db
         .write(move |tx| -> Result<Timestamp, StoreError> {
-            let since =
-                observer_store::settings::get(tx, VERIFY_SINCE)?.and_then(|at| at.parse::<Timestamp>().ok());
+            let since = observer_store::settings::get(tx, &key)?.and_then(|at| at.parse::<Timestamp>().ok());
             if let Some(since) = since {
                 return Ok(since);
             }
-            observer_store::settings::set(tx, VERIFY_SINCE, &now.to_string())?;
+            observer_store::settings::set(tx, &key, &now.to_string())?;
             Ok(now)
         })
         .await?)
@@ -763,11 +778,15 @@ async fn run_verification(
     match job::verify(Arc::clone(&shared), settings, launch, since, cancel).await {
         Ok(true) => {
             let now = shared.clock.now().to_string();
+            let (verified, since) = (
+                observer_store::settings::of_server(&shared.server, VERIFIED_AT),
+                observer_store::settings::of_server(&shared.server, VERIFY_SINCE),
+            );
             let saved = shared
                 .db
                 .write(move |tx| {
-                    observer_store::settings::set(tx, VERIFIED_AT, &now)?;
-                    observer_store::settings::set(tx, VERIFY_SINCE, "")
+                    observer_store::settings::set(tx, &verified, &now)?;
+                    observer_store::settings::set(tx, &since, "")
                 })
                 .await;
             if let Err(error) = saved {

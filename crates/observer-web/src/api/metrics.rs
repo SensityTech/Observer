@@ -1,4 +1,3 @@
-use axum::extract::{Path, State};
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use jiff::tz::TimeZone;
@@ -15,9 +14,8 @@ use observer_domain::statistics::{
 use serde::Deserialize;
 use serde_json::Value;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{JsonBody, QueryParams};
+use crate::extract::{Id, JsonBody, QueryParams, Server};
 
 #[derive(Deserialize)]
 pub(crate) struct SeriesQuery {
@@ -27,7 +25,7 @@ pub(crate) struct SeriesQuery {
 
 /// `?range=24h&series=players,slots`: one of the fixed ranges, and one to sixteen known series.
 pub(crate) async fn series(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<SeriesQuery>,
 ) -> Result<Json<MetricsSeries>, Failure> {
     let refused = |name: &str, given: Option<String>| {
@@ -45,12 +43,12 @@ pub(crate) async fn series(
     Ok(Json(state.metrics()?.series(range, &series).await?))
 }
 
-pub(crate) async fn threads(State(state): State<AppState>) -> Result<Json<ThreadShares>, Failure> {
+pub(crate) async fn threads(Server(state): Server) -> Result<Json<ThreadShares>, Failure> {
     Ok(Json(state.metrics()?.threads().await?))
 }
 
 /// `null` while no run is under way.
-pub(crate) async fn growth(State(state): State<AppState>) -> Result<Json<Option<RunGrowth>>, Failure> {
+pub(crate) async fn growth(Server(state): Server) -> Result<Json<Option<RunGrowth>>, Failure> {
     Ok(Json(state.metrics()?.growth().await?))
 }
 
@@ -78,7 +76,7 @@ pub(crate) struct TimelineQuery {
 /// `?from=&to=&series=players,mainTick&points=720`: a window in Unix seconds, one to
 /// [`MAX_TIMELINE_SERIES`] known series, and at most that many buckets.
 pub(crate) async fn timeline(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<TimelineQuery>,
 ) -> Result<Json<Timeline>, Failure> {
     let from = seconds("from", query.from.as_ref())?;
@@ -102,7 +100,7 @@ pub(crate) struct WindowQuery {
 
 /// `?from=&to=`: what happened over the window, each part behind its own permission.
 pub(crate) async fn events(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<WindowQuery>,
 ) -> Result<Json<TimelineEvents>, Failure> {
@@ -113,7 +111,7 @@ pub(crate) async fn events(
 
 /// Says a link between a crash wave and a change is not related, or takes that back.
 pub(crate) async fn link(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(dismissal): JsonBody<LinkDismissal>,
 ) -> Result<StatusCode, Failure> {
@@ -133,32 +131,32 @@ fn week() -> DropsRange {
 }
 
 pub(crate) async fn frames(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<PeriodQuery>,
 ) -> Result<Json<FrameDistribution>, Failure> {
     Ok(Json(state.metrics()?.frames(query.range).await?))
 }
 
 /// Days and hours in the schedule's time zone, as the drops page has them.
-pub(crate) async fn hours(State(state): State<AppState>) -> Result<Json<PlayerHours>, Failure> {
+pub(crate) async fn hours(Server(state): Server) -> Result<Json<PlayerHours>, Failure> {
     let zone = TimeZone::get(&state.schedule.status().borrow().zone).unwrap_or(TimeZone::UTC);
     Ok(Json(state.metrics()?.hours(zone).await?))
 }
 
 pub(crate) async fn runs(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<PeriodQuery>,
 ) -> Result<Json<RunMemory>, Failure> {
     Ok(Json(state.metrics()?.runs(query.range).await?))
 }
 
-pub(crate) async fn starts(State(state): State<AppState>) -> Result<Json<StartHistory>, Failure> {
+pub(crate) async fn starts(Server(state): Server) -> Result<Json<StartHistory>, Failure> {
     Ok(Json(state.metrics()?.starts().await?))
 }
 
 pub(crate) async fn start(
-    State(state): State<AppState>,
-    Path(id): Path<i64>,
+    Server(state): Server,
+    Id(id): Id,
     QueryParams(query): QueryParams<StartQuery>,
 ) -> Result<Json<StartComparison>, Failure> {
     Ok(Json(state.metrics()?.start_times(id, query.against).await?))

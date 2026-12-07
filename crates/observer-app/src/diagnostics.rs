@@ -40,7 +40,7 @@ use self::processes::{
     FXSERVER, Run, alert_note, audit_details, file_name, masked_command_line, records_full_note,
 };
 use crate::audit::Record;
-use crate::{Caller, Clock, Error, Servers, Supervision};
+use crate::{Caller, Clock, Error, Supervision};
 
 /// Who the console names for the diagnostics' notes.
 const OBSERVER: &str = "observer";
@@ -75,6 +75,7 @@ pub struct Diagnostics {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     data_dir: PathBuf,
@@ -100,6 +101,11 @@ impl DiagnosticsTask {
 }
 
 impl Diagnostics {
+    /// The id of the server it works for.
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Reads what the history holds, then follows the supervisor. Starting it before FXServer
     /// boots lets it see the first run's tree.
     pub async fn start(setup: DiagnosticsSetup) -> Result<(Self, DiagnosticsTask), Error> {
@@ -117,10 +123,12 @@ impl Diagnostics {
             events: supervisor.events(),
         };
         let now = setup.clock.now();
+        let server = setup.supervision.server_id();
         let left = setup
             .db
-            .write(move |tx| store::end_processes_left_running(tx, now))
+            .write(move |tx| store::end_processes_left_running(tx, &server, now))
             .await?;
+        let server = setup.supervision.server_id();
         if left > 0 {
             info!(
                 processes = left,
@@ -129,17 +137,21 @@ impl Diagnostics {
         }
         let seen = setup
             .db
-            .read(move |conn| store::connections_since(conn, now - DESTINATIONS_KEPT.0, DESTINATIONS_KEPT.1))
+            .read(move |conn| {
+                store::connections_since(conn, &server, now - DESTINATIONS_KEPT.0, DESTINATIONS_KEPT.1)
+            })
             .await?;
+        let server = setup.supervision.server_id();
         // Analyses an earlier Observer stopped before they were stored.
         let pending = setup
             .db
-            .read(move |conn| store::crashes_pending(conn, now))
+            .read(move |conn| store::crashes_pending(conn, &server, now))
             .await?;
         let destinations = Destinations::restored(seen);
-        let first = build_alerts(&setup.db, now).await?;
+        let first = build_alerts(&setup.db, setup.supervision.server_id(), now).await?;
         let (alerts_tx, alerts) = watch::channel(first);
         let inner = Arc::new(Inner {
+            server: setup.supervision.server_id(),
             db: setup.db,
             clock: setup.clock,
             data_dir: setup.data_dir,
@@ -186,13 +198,14 @@ impl Diagnostics {
     ) -> Result<(DiagnosticsSnapshot, broadcast::Receiver<DiagnosticsEvent>), Error> {
         let events = self.inner.feed.subscribe();
         let now = self.inner.clock.now();
+        let server = self.server();
         let (processes, crashes) = self
             .inner
             .db
             .read(move |conn| {
                 Ok::<_, Error>((
-                    store::processes(conn, SNAPSHOT_PROCESSES)?,
-                    store::crashes(conn, SNAPSHOT_CRASHES, now)?,
+                    store::processes(conn, &server, SNAPSHOT_PROCESSES)?,
+                    store::crashes(conn, &server, SNAPSHOT_CRASHES, now)?,
                 ))
             })
             .await?;
@@ -223,10 +236,11 @@ impl Diagnostics {
         name: &str,
     ) -> Result<(CrashFile, tokio::fs::File), Error> {
         let now = self.inner.clock.now();
+        let server = self.server();
         let crash = self
             .inner
             .db
-            .read(move |conn| store::crash(conn, id, now))
+            .read(move |conn| store::crash(conn, &server, id, now))
             .await?
             .ok_or(ErrorCode::CrashNotFound)?;
         let file = crash
@@ -243,13 +257,14 @@ impl Diagnostics {
             Err(error) => return Err(error.into()),
         };
         let bytes = opened.metadata().await?.len();
+        let server = self.server();
         if bytes > MAX_DOWNLOAD {
             return Err(ApiError::new(ErrorCode::CrashFileTooLarge)
                 .with("maxBytes", MAX_DOWNLOAD)
                 .into());
         }
         let record = Record::by(caller, AuditAction::CrashFileDownloaded)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "crash": id, "file": file.name, "bytes": bytes }));
         self.inner.audit(record).await?;
         Ok((CrashFile { bytes, ..file }, opened))
@@ -258,10 +273,11 @@ impl Diagnostics {
     /// Deletes a crash's files from the host and audits it; the record and its analysis stay.
     pub async fn delete_files(&self, caller: &Caller, id: i64) -> Result<Crash, Error> {
         let now = self.inner.clock.now();
+        let server = self.server();
         let crash = self
             .inner
             .db
-            .read(move |conn| store::crash(conn, id, now))
+            .read(move |conn| store::crash(conn, &server, id, now))
             .await?
             .ok_or(ErrorCode::CrashNotFound)?;
         let folder = self.inner.crashes();
@@ -288,16 +304,18 @@ impl Diagnostics {
             .collect();
         let names: Vec<&str> = kept.iter().map(|file| file.name.as_str()).collect();
         let bytes: u64 = kept.iter().map(|file| file.bytes).sum();
+        let server = self.server();
         let record = Record::by(caller, AuditAction::CrashFilesDeleted)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(json!({ "crash": id, "names": names, "bytes": bytes }));
+        let server = self.server();
         let updated = self
             .inner
             .db
             .write(move |tx| {
                 store::set_files(tx, id, &files, now)?;
                 record.write(tx, now)?;
-                store::crash(tx, id, now)
+                store::crash(tx, &server, id, now)
             })
             .await?
             .ok_or(ErrorCode::CrashNotFound)?;
@@ -390,6 +408,10 @@ struct Driver {
 }
 
 impl Driver {
+    fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     async fn run(mut self, buses: Buses, stop: CancellationToken) {
         let Buses {
             mut processes,
@@ -507,16 +529,19 @@ impl Driver {
             at: now,
         };
         let audited = entry.is_some();
+        let server = self.server();
         let written = self
             .inner
             .db
             .write(move |tx| {
-                let row = admitted.then(|| store::record_process(tx, &new)).transpose()?;
+                let row = admitted
+                    .then(|| store::record_process(tx, &server, &new))
+                    .transpose()?;
                 if let Some(details) = entry {
-                    tree_audit(details).write(tx, now)?;
+                    tree_audit(details, &server).write(tx, now)?;
                 }
                 if full {
-                    records_full(json!({ "generation": generation })).write(tx, now)?;
+                    records_full(json!({ "generation": generation }), &server).write(tx, now)?;
                 }
                 Ok::<_, Error>(row)
             })
@@ -618,7 +643,8 @@ impl Driver {
                         .outcome(Outcome::Failure)
                         .details(json!({ "reason": failure.unwrap_or(SnapshotFailure::Failed), "tookMs": took_ms })),
                 };
-                if let Err(error) = self.inner.audit(record.target(Servers::DEFAULT)).await {
+                let server = self.server();
+                if let Err(error) = self.inner.audit(record.target(&*server)).await {
                     warn!(%error, "cannot audit the hang snapshot");
                 }
             }
@@ -645,18 +671,22 @@ impl Driver {
         let leftovers = run.leftovers();
         let started = run.started;
         let unrecorded = run.unrecorded;
+        let server = self.server();
         let ended = self
             .inner
             .db
             .write(move |tx| {
                 for details in leftovers {
-                    tree_audit(details).write(tx, now)?;
+                    tree_audit(details, &server).write(tx, now)?;
                 }
                 if unrecorded > 0 {
-                    records_full(json!({ "generation": generation, "unrecorded": unrecorded }))
-                        .write(tx, now)?;
+                    records_full(
+                        json!({ "generation": generation, "unrecorded": unrecorded }),
+                        &server,
+                    )
+                    .write(tx, now)?;
                 }
-                Ok::<_, Error>(store::end_run(tx, started, generation, now)?)
+                Ok::<_, Error>(store::end_run(tx, &server, started, generation, now)?)
             })
             .await;
         match ended {
@@ -738,12 +768,13 @@ impl Driver {
         }
         let now = self.now();
         let found = crash.kind == CrashKind::Found;
+        let server = self.server();
         let recorded = self
             .inner
             .db
             .write(move |tx| {
-                let id = store::insert_crash(tx, &crash)?;
-                store::crash(tx, id, now)
+                let id = store::insert_crash(tx, &server, &crash)?;
+                store::crash(tx, &server, id, now)
             })
             .await?;
         if let Some(recorded) = recorded {
@@ -789,12 +820,13 @@ impl Driver {
                 (AnalysisState::Unreadable, None, None)
             }
         };
+        let server = self.server();
         let updated = self
             .inner
             .db
             .write(move |tx| {
                 store::set_analysis(tx, id, state, signature.as_deref(), analysis.as_ref(), now)?;
-                store::crash(tx, id, now)
+                store::crash(tx, &server, id, now)
             })
             .await;
         match updated {
@@ -819,13 +851,14 @@ impl Driver {
             .filter_map(|path| Some(path.file_name()?.to_string_lossy().into_owned()))
             .collect();
         let now = self.now();
+        let server = self.server();
         let updated = self
             .inner
             .db
             .write(move |tx| {
                 let mut updated: Vec<i64> = Vec::new();
                 for name in &names {
-                    for crash in store::crashes_holding(tx, name, now)? {
+                    for crash in store::crashes_holding(tx, &server, name, now)? {
                         let files: Vec<CrashFile> = crash
                             .files
                             .iter()
@@ -841,7 +874,7 @@ impl Driver {
                 updated.dedup();
                 updated
                     .into_iter()
-                    .filter_map(|id| store::crash(tx, id, now).transpose())
+                    .filter_map(|id| store::crash(tx, &server, id, now).transpose())
                     .collect::<Result<Vec<Crash>, _>>()
             })
             .await?;
@@ -898,12 +931,13 @@ impl Driver {
         let look = connections::look(&sockets, &names, game);
         let (writes, changed) = self.destinations.update(look, now);
         if !writes.is_empty() {
+            let server = self.server();
             let saved = self
                 .inner
                 .db
                 .write(move |tx| {
                     for seen in &writes {
-                        store::save_connection(tx, seen)?;
+                        store::save_connection(tx, &server, seen)?;
                     }
                     Ok::<_, Error>(())
                 })
@@ -931,14 +965,15 @@ impl Driver {
     /// 180 days. A crash's files follow the dump policy, not this.
     async fn upkeep(&mut self) {
         let now = self.now();
+        let server = self.server();
         let purged = self
             .inner
             .db
             .write(move |tx| {
                 Ok::<_, Error>((
-                    store::purge_processes(tx, now - PROCESSES_KEPT.0, PROCESSES_KEPT.1)?,
-                    store::purge_connections(tx, now - DESTINATIONS_KEPT.0, DESTINATIONS_KEPT.1)?,
-                    store::purge_crashes(tx, now - CRASHES_KEPT)?,
+                    store::purge_processes(tx, &server, now - PROCESSES_KEPT.0, PROCESSES_KEPT.1)?,
+                    store::purge_connections(tx, &server, now - DESTINATIONS_KEPT.0, DESTINATIONS_KEPT.1)?,
+                    store::purge_crashes(tx, &server, now - CRASHES_KEPT)?,
                 ))
             })
             .await;
@@ -953,7 +988,7 @@ impl Driver {
     }
 
     async fn refresh_alerts(&mut self) {
-        match build_alerts(&self.inner.db, self.now()).await {
+        match build_alerts(&self.inner.db, self.server(), self.now()).await {
             Ok(list) => {
                 self.alerts.send_if_modified(|current| {
                     let changed = *current != list;
@@ -983,25 +1018,25 @@ impl Driver {
     }
 }
 
-fn tree_audit(details: Value) -> Record {
+fn tree_audit(details: Value, server: &str) -> Record {
     Record::operator(ActorKind::System, AuditAction::TreeProcessStarted)
-        .target(Servers::DEFAULT)
+        .target(server)
         .details(details)
 }
 
-fn records_full(details: Value) -> Record {
+fn records_full(details: Value, server: &str) -> Record {
     Record::operator(ActorKind::System, AuditAction::TreeRecordsFull)
-        .target(Servers::DEFAULT)
+        .target(server)
         .details(details)
 }
 
-async fn build_alerts(db: &Database, now: Timestamp) -> Result<AlertList, Error> {
+async fn build_alerts(db: &Database, server: Arc<str>, now: Timestamp) -> Result<AlertList, Error> {
     let since = now - ALERT_WINDOW;
     let (shells, crashes) = db
         .read(move |conn| {
             Ok::<_, Error>((
-                store::shells_since(conn, since)?,
-                store::crashes_since(conn, since, now)?,
+                store::shells_since(conn, &server, since)?,
+                store::crashes_since(conn, &server, since, now)?,
             ))
         })
         .await?;

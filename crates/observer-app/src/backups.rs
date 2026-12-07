@@ -1,11 +1,12 @@
 //! Backups of the game server's database: the owner's settings and destinations, one run at a
-//! time, the one before a restart, the timed ones, the retention, the downloads. The dump and the
-//! copies are `observer-backups`'; this service decides when, records every run and copy, and
-//! audits every change. Nothing here ever hands a password or a key back out.
+//! time, the one before a restart, the timed ones, the retention, the downloads, and a restore of
+//! one. The dump and the copies are `observer-backups`'; this service decides when, records every
+//! run and copy, and audits every change. Nothing here ever hands a password or a key back out.
 
 mod job;
+mod restore;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,13 +22,15 @@ use observer_backups::dump::{self, Client};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::backups::{
     BackupDestination, BackupError, BackupPhase, BackupProgress, BackupRun, BackupRunsPage, BackupSettings,
-    BackupSettingsChange, BeforeRestarts, ClientView, CopyState, DatabaseConnection, DeleteReason,
-    DestinationChange, DestinationDraft, DestinationField, DestinationIssue, DestinationTarget,
+    BackupSettingsChange, BeforeRestarts, ClientView, CopyState, DatabaseConnection, DatabaseRestore,
+    DeleteReason, DestinationChange, DestinationDraft, DestinationField, DestinationIssue, DestinationTarget,
     DestinationTestRequest, DestinationTestResult, FieldProblem, MAX_RESTART_WAIT_SECONDS, Secret, SftpAuth,
     SourceKind, SourceTestRequest, SourceTestResult, SourceView, parse_connection_string,
 };
 use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::features::Feature;
 use observer_domain::schedule::ScheduleStatus;
+use observer_domain::server::ServerStatus;
 use observer_fxserver::cfg::ConnectionString;
 use observer_fxserver::pre_launch::{self, PreLaunch, PreLaunchFuture, PreLaunchRequest};
 use observer_fxserver::supervisor::Cause;
@@ -43,7 +46,7 @@ use tracing::{debug, info, warn};
 use self::job::Job;
 use crate::audit::Record;
 use crate::schedule::fixed_occurrences;
-use crate::{Caller, Clock, Error, Servers, ToolsHook};
+use crate::{Caller, Clock, Error, ToolsHook};
 
 const RECENT_RUNS: u32 = 5;
 const DEFAULT_PAGE: u32 = 50;
@@ -63,10 +66,16 @@ pub const PRE_LAUNCH_LIMIT: Duration = Duration::from_secs(MAX_RESTART_WAIT_SECO
 pub struct BackupsSetup {
     pub db: Database,
     pub clock: Clock,
+    /// The id of the server it works for.
+    pub server: String,
     /// Observer's data folder: runs work in its `database-backups/.work`.
     pub data_dir: PathBuf,
     /// The restart schedule, whose zone the times are in; the host's zone without it.
     pub schedule: Option<watch::Receiver<ScheduleStatus>>,
+    /// FXServer's state, which a restore must find stopped; none counts as stopped.
+    pub status: Option<watch::Receiver<ServerStatus>>,
+    /// The features that run, which say whether restores are on; none counts as off.
+    pub features: Option<watch::Receiver<BTreeSet<Feature>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -91,6 +100,7 @@ pub struct Backups {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     work: PathBuf,
@@ -101,6 +111,16 @@ struct Inner {
     /// Rings when the settings change, so that the timer looks at the times again.
     changed: Notify,
     client: std::sync::Mutex<Option<FoundClient>>,
+    status: Option<watch::Receiver<ServerStatus>>,
+    features: Option<watch::Receiver<BTreeSet<Feature>>>,
+    /// The restore under way, or else the latest that ended since Observer started.
+    restore: watch::Sender<Option<DatabaseRestore>>,
+    restoring: std::sync::Mutex<Option<restore::Restoring>>,
+    /// Says a restore is under way while it is, for the next start of Observer to find one it cut
+    /// short.
+    marker: PathBuf,
+    /// Observer is stopping: no restore begins, and the one under way is cancelled.
+    stopping: AtomicBool,
 }
 
 struct FoundClient {
@@ -117,6 +137,8 @@ struct Running {
     progress: Arc<Progress>,
     dumped: watch::Receiver<Option<Dumped>>,
     server_started: Arc<AtomicBool>,
+    /// Turns true once the run is recorded to its end.
+    ended: watch::Receiver<bool>,
 }
 
 /// How a run's dump ended, which a restart waits for.
@@ -159,13 +181,15 @@ enum Asker {
         by: String,
     },
     Schedule,
+    /// The backup a restore makes of the database before it writes, by whoever restores.
+    BeforeRestore(Caller),
 }
 
 impl Asker {
     fn trigger(&self) -> observer_domain::backups::BackupTrigger {
         use observer_domain::backups::BackupTrigger;
         match self {
-            Self::User(_) => BackupTrigger::Manual,
+            Self::User(_) | Self::BeforeRestore(_) => BackupTrigger::Manual,
             Self::Restart { .. } => BackupTrigger::Restart,
             Self::Schedule => BackupTrigger::Schedule,
         }
@@ -173,7 +197,7 @@ impl Asker {
 
     fn actor(&self) -> Option<String> {
         match self {
-            Self::User(caller) => Some(caller.username.clone()),
+            Self::User(caller) | Self::BeforeRestore(caller) => Some(caller.username.clone()),
             Self::Restart { by } if by != "observer" => Some(by.clone()),
             Self::Restart { .. } | Self::Schedule => None,
         }
@@ -181,7 +205,7 @@ impl Asker {
 
     fn record(&self, action: AuditAction) -> Record {
         match self {
-            Self::User(caller) => Record::by(caller, action),
+            Self::User(caller) | Self::BeforeRestore(caller) => Record::by(caller, action),
             Self::Restart { .. } | Self::Schedule => Record::operator(ActorKind::System, action),
         }
     }
@@ -194,12 +218,16 @@ pub struct BackupsTask {
 }
 
 impl BackupsTask {
-    /// Cancels the run under way and the timer, and waits for both.
+    /// Cancels the run and the restore under way and the timer, and waits for them.
     pub async fn close(self) {
         self.inner.stop.cancel();
         if let Some(running) = self.inner.running.lock().await.as_ref() {
             running.cancel.cancel();
         }
+        Backups {
+            inner: Arc::clone(&self.inner),
+        }
+        .stopping();
         if let Err(error) = self.timer.await {
             warn!(%error, "the backups' timer failed");
         }
@@ -225,6 +253,11 @@ impl fmt::Debug for Download {
 }
 
 impl Backups {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Ends the runs an earlier Observer left unfinished, empties the work folder, then follows the
     /// clock for the timed runs. `tune` adjusts the timings, for tests.
     pub async fn start(
@@ -233,8 +266,10 @@ impl Backups {
     ) -> Result<(Self, BackupsTask), Error> {
         let mut timings = BackupsTimings::default();
         tune(&mut timings);
-        let work = setup.data_dir.join("database-backups").join(".work");
+        let folder = setup.data_dir.join("database-backups");
+        let work = folder.join(".work");
         let inner = Arc::new(Inner {
+            server: setup.server.as_str().into(),
             db: setup.db,
             clock: setup.clock,
             work,
@@ -244,6 +279,12 @@ impl Backups {
             stop: CancellationToken::new(),
             changed: Notify::new(),
             client: std::sync::Mutex::new(None),
+            status: setup.status,
+            features: setup.features,
+            restore: watch::Sender::new(None),
+            restoring: std::sync::Mutex::new(None),
+            marker: folder.join("restore.json"),
+            stopping: AtomicBool::new(false),
         });
         let backups = Self { inner };
         backups.recover().await?;
@@ -290,14 +331,15 @@ impl Backups {
             std::fs::create_dir_all(&work)
         })
         .await??;
-        Ok(())
+        self.recover_restore().await
     }
 
     async fn stored_settings(&self) -> Result<(BackupSettings, Option<i64>), Error> {
+        let server = self.server();
         let stored = self
             .inner
             .db
-            .read(|conn| store::settings(conn, Servers::DEFAULT))
+            .read(move |conn| store::settings(conn, &server))
             .await?;
         Ok(stored.map_or_else(
             || (BackupSettings::default(), None),
@@ -310,15 +352,16 @@ impl Backups {
     pub async fn view(&self) -> Result<observer_domain::backups::BackupsView, Error> {
         let (settings, version) = self.stored_settings().await?;
         let month = self.inner.clock.now() - SignedDuration::from_hours(30 * 24);
+        let server = self.server();
         let (has_password, destinations, recent, runs_last_30_days) = self
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
                 Ok((
-                    store::has_password(conn, Servers::DEFAULT)?,
-                    store::destinations(conn, Servers::DEFAULT)?,
-                    store::runs(conn, Servers::DEFAULT, None, RECENT_RUNS)?,
-                    store::runs_since(conn, Servers::DEFAULT, month)?,
+                    store::has_password(conn, &server)?,
+                    store::destinations(conn, &server)?,
+                    store::runs(conn, &server, None, RECENT_RUNS)?,
+                    store::runs_since(conn, &server, month)?,
                 ))
             })
             .await?;
@@ -362,6 +405,11 @@ impl Backups {
             destinations,
             running,
             recent,
+            restores: self
+                .inner
+                .features
+                .as_ref()
+                .is_some_and(|features| features.borrow().contains(&Feature::Restore)),
         })
     }
 
@@ -388,10 +436,11 @@ impl Backups {
         change: BackupSettingsChange,
     ) -> Result<observer_domain::backups::BackupsView, Error> {
         let (before, _) = self.stored_settings().await?;
+        let server = self.server();
         let stored_password = self
             .inner
             .db
-            .read(|conn| store::has_password(conn, Servers::DEFAULT))
+            .read(move |conn| store::has_password(conn, &server))
             .await?;
         let password = change.password.filter(|password| !password.expose().is_empty());
         let issues = change.settings.issues(stored_password || password.is_some());
@@ -406,17 +455,18 @@ impl Backups {
             details["passwordChanged"] = json!(true);
         }
         let now = self.inner.clock.now();
+        let server = self.server();
         let record = Record::by(caller, AuditAction::BackupSettingsChanged)
-            .target(Servers::DEFAULT)
+            .target(&*server)
             .details(details);
         let version = change.version;
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                store::save_settings(tx, Servers::DEFAULT, &settings, version, now)?
-                    .ok_or(ErrorCode::Conflict)?;
+                store::save_settings(tx, &server, &settings, version, now)?.ok_or(ErrorCode::Conflict)?;
                 if let Some(password) = &password {
-                    store::set_password(tx, Servers::DEFAULT, password)?;
+                    store::set_password(tx, &server, password)?;
                 }
                 record.write(tx, now)?;
                 Ok(())
@@ -473,11 +523,8 @@ impl Backups {
 
     /// The server's folder, from the launch settings, when there are some.
     async fn server_folder(&self) -> Result<Option<PathBuf>, Error> {
-        let launch = self
-            .inner
-            .db
-            .read(|conn| launch::get(conn, Servers::DEFAULT))
-            .await?;
+        let server = self.server();
+        let launch = self.inner.db.read(move |conn| launch::get(conn, &server)).await?;
         Ok(launch.map(|launch| PathBuf::from(launch.settings.data_path)))
     }
 
@@ -502,12 +549,13 @@ impl Backups {
         let mut details = destination_details(&draft.name, &draft.target, draft.enabled, draft.retention);
         details["secretSet"] = json!(draft.secret.is_some());
         let caller = caller.clone();
+        let server = self.server();
         let id = self
             .inner
             .db
             .write(move |tx| -> Result<i64, Error> {
                 let row = DestinationRow {
-                    server_id: Servers::DEFAULT,
+                    server_id: &server,
                     name: &draft.name,
                     enabled: draft.enabled,
                     target: &draft.target,
@@ -530,9 +578,10 @@ impl Backups {
     }
 
     async fn destination(&self, id: i64) -> Result<BackupDestination, Error> {
+        let server = self.server();
         self.inner
             .db
-            .read(move |conn| store::destination(conn, Servers::DEFAULT, id))
+            .read(move |conn| store::destination(conn, &server, id))
             .await?
             .ok_or_else(|| ErrorCode::NotFound.into())
     }
@@ -574,11 +623,12 @@ impl Backups {
         let now = self.inner.clock.now();
         let caller = caller.clone();
         let version = change.version;
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
                 let row = DestinationRow {
-                    server_id: Servers::DEFAULT,
+                    server_id: &server,
                     name: &draft.name,
                     enabled: draft.enabled,
                     target: &draft.target,
@@ -617,10 +667,11 @@ impl Backups {
                 "kind": before.target.kind().as_str(),
                 "stored": before.stored,
             }));
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if !store::delete_destination(tx, Servers::DEFAULT, id)? {
+                if !store::delete_destination(tx, &server, id)? {
                     return Err(ErrorCode::NotFound.into());
                 }
                 record.write(tx, now)?;
@@ -693,14 +744,14 @@ impl Backups {
             Some(settings) => settings,
             None => self.stored_settings().await?.0,
         };
-        let password = match request.password {
-            Some(password) => Some(password),
-            None => {
-                self.inner
-                    .db
-                    .read(|conn| store::password(conn, Servers::DEFAULT))
-                    .await?
-            }
+        let password = if let Some(password) = request.password {
+            Some(password)
+        } else {
+            let server = self.server();
+            self.inner
+                .db
+                .read(move |conn| store::password(conn, &server))
+                .await?
         };
         let connection = self.connection(&settings, password, None).await?;
         let source = source_view(&settings, connection.as_ref());
@@ -768,12 +819,8 @@ impl Backups {
         let text = if let Some(text) = scanned {
             Some(text)
         } else {
-            let Some(launch) = self
-                .inner
-                .db
-                .read(|conn| launch::get(conn, Servers::DEFAULT))
-                .await?
-            else {
+            let server = self.server();
+            let Some(launch) = self.inner.db.read(move |conn| launch::get(conn, &server)).await? else {
                 return Ok(Err(Failure::new(BackupError::LaunchNotConfigured)));
             };
             let (folder, cfg, edition) = (
@@ -848,10 +895,11 @@ impl Backups {
 
     pub async fn runs(&self, before: Option<i64>, limit: Option<u32>) -> Result<BackupRunsPage, Error> {
         let limit = limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
+        let server = self.server();
         let runs = self
             .inner
             .db
-            .read(move |conn| store::runs(conn, Servers::DEFAULT, before, limit))
+            .read(move |conn| store::runs(conn, &server, before, limit))
             .await?;
         let next_before = (runs.len() == limit as usize)
             .then(|| runs.last().map(|run| run.id))
@@ -860,9 +908,10 @@ impl Backups {
     }
 
     pub async fn run(&self, id: i64) -> Result<BackupRun, Error> {
+        let server = self.server();
         self.inner
             .db
-            .read(move |conn| store::run(conn, Servers::DEFAULT, id))
+            .read(move |conn| store::run(conn, &server, id))
             .await?
             .ok_or_else(|| ErrorCode::NotFound.into())
     }
@@ -878,6 +927,15 @@ impl Backups {
             .is_some_and(|running| running.run == id)
         {
             return Err(ErrorCode::BackupRunning.into());
+        }
+        if self
+            .inner
+            .restore
+            .borrow()
+            .as_ref()
+            .is_some_and(|restore| restore.outcome.is_none() && restore.run == id)
+        {
+            return Err(ErrorCode::RestoreRunning.into());
         }
         self.run(id).await?;
         let copies = self
@@ -931,10 +989,11 @@ impl Backups {
 
     /// Opens a stored copy for whoever downloads it, audited before the first byte.
     pub async fn download(&self, caller: &Caller, copy: i64) -> Result<Download, Error> {
+        let server = self.server();
         let row = self
             .inner
             .db
-            .read(move |conn| store::copy(conn, Servers::DEFAULT, copy))
+            .read(move |conn| store::copy(conn, &server, copy))
             .await?
             .ok_or(ErrorCode::NotFound)?;
         if row.state != CopyState::Stored {
@@ -972,15 +1031,20 @@ impl Backups {
         if slot.is_some() {
             return Err(ErrorCode::BackupRunning.into());
         }
+        // A restore makes its own backup first; no other dumps a database it is writing over.
+        if self.restore_under_way() && !matches!(asker, Asker::BeforeRestore(_)) {
+            return Err(ErrorCode::RestoreRunning.into());
+        }
         if self.inner.stop.is_cancelled() {
             return Err(ErrorCode::ShuttingDown.into());
         }
         let (settings, _) = self.stored_settings().await?;
+        let server = self.server();
         let (password, destinations) = self
             .inner
             .db
-            .read(|conn| -> Result<_, Error> {
-                let destinations = store::destinations(conn, Servers::DEFAULT)?
+            .read(move |conn| -> Result<_, Error> {
+                let destinations = store::destinations(conn, &server)?
                     .into_iter()
                     .filter(|destination| destination.enabled)
                     .map(|destination| {
@@ -988,7 +1052,7 @@ impl Backups {
                         Ok((destination, secret))
                     })
                     .collect::<Result<Vec<_>, Error>>()?;
-                Ok((store::password(conn, Servers::DEFAULT)?, destinations))
+                Ok((store::password(conn, &server)?, destinations))
             })
             .await?;
         if destinations.is_empty() {
@@ -1002,6 +1066,7 @@ impl Backups {
         let server_folder = self.server_folder().await?;
         let started_at = self.inner.clock.now();
         let (trigger, engine, actor) = (asker.trigger(), settings.engine, asker.actor());
+        let server = self.server();
         let run = self
             .inner
             .db
@@ -1009,7 +1074,7 @@ impl Backups {
                 store::insert_run(
                     tx,
                     &NewRun {
-                        server_id: Servers::DEFAULT,
+                        server_id: &server,
                         trigger,
                         actor: actor.as_deref(),
                         engine,
@@ -1019,16 +1084,19 @@ impl Backups {
             })
             .await?;
         let (dumped_tx, dumped) = watch::channel(None);
+        let (ended_tx, ended) = watch::channel(false);
         let running = Running {
             run,
             cancel: self.inner.stop.child_token(),
             progress: Arc::default(),
             dumped,
             server_started: Arc::default(),
+            ended,
         };
         *slot = Some(running.clone());
         drop(slot);
         let job = Job {
+            server: self.server(),
             db: self.inner.db.clone(),
             clock: self.inner.clock.clone(),
             work: self.inner.work.clone(),
@@ -1050,6 +1118,7 @@ impl Backups {
                 warn!(run, %error, "a backup could not be recorded to its end");
             }
             *backups.inner.running.lock().await = None;
+            ended_tx.send_replace(true);
         });
         Ok(running)
     }
@@ -1327,6 +1396,11 @@ pub struct BeforeSpawn {
 impl PreLaunch for BeforeSpawn {
     fn run(&self, request: PreLaunchRequest) -> PreLaunchFuture<'_> {
         Box::pin(async move {
+            // Nothing of this start runs beside a restore of the database it would use.
+            let waited = match self.backups.0.get() {
+                Some(backups) => backups.restore_ended().await,
+                None => None,
+            };
             // Before the tools, which then read the resources as FXServer will.
             let server = PathBuf::from(&request.launch.settings.data_path);
             let deployed = self.clothing.before_spawn(&server, request.generation).await;
@@ -1360,7 +1434,8 @@ impl PreLaunch for BeforeSpawn {
                 }
             };
             let (tools, backup) = tokio::join!(tools, backup);
-            let mut lines = deployed;
+            let mut lines: Vec<String> = waited.into_iter().collect();
+            lines.extend(deployed);
             lines.extend(tools?);
             lines.extend(backup);
             Ok(lines)

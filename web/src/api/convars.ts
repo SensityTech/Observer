@@ -5,6 +5,7 @@ import type { CfgConvar } from './generated/CfgConvar';
 import type { CfgConvars } from './generated/CfgConvars';
 import type { Convar } from './generated/Convar';
 import type { ConvarCatalog } from './generated/ConvarCatalog';
+import { serverPath } from '../servers/current';
 
 const listing = (value: unknown, key: string) =>
     typeof value === 'object' &&
@@ -26,7 +27,7 @@ export const convarCatalogQuery = queryOptions({
 export const cfgConvarsQuery = queryOptions({
     queryKey: ['launch', 'cfg-convars'],
     queryFn: async ({ signal }) => {
-        const body = await getJson<unknown>('/servers/default/launch/cfg-convars', signal);
+        const body = await getJson<unknown>(serverPath('/launch/cfg-convars'), signal);
         return listing(body, 'convars') ? (body as CfgConvars) : null;
     },
 });

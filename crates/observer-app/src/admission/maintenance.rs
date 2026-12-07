@@ -18,7 +18,7 @@ use tracing::warn;
 use super::Admission;
 use crate::audit::Record;
 use crate::bans::Seen;
-use crate::{Caller, Error, Servers};
+use crate::{Caller, Error};
 
 /// What maintenance makes of a connecting player.
 pub(super) enum Door {
@@ -34,11 +34,12 @@ impl Admission {
     /// that a failing disk never locks everyone out.
     pub(super) async fn door(&self, seen: &Seen) -> Door {
         let license = seen.license.clone();
+        let server = self.server();
         let found = self
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
-                if !stored::is_on(conn)? {
+                if !stored::is_on(conn, &server)? {
                     return Ok(None);
                 }
                 let passes = match &license {
@@ -48,7 +49,7 @@ impl Admission {
                 Ok(Some(if passes {
                     None
                 } else {
-                    Some(stored::settings(conn)?)
+                    Some(stored::settings(conn, &server)?)
                 }))
             })
             .await;
@@ -72,10 +73,13 @@ impl Admission {
     /// Tells the resources of a start that maintenance is on, as they heard nothing of it yet,
     /// and gives the server its maintenance name again: the cfg has just given it its own.
     pub(super) async fn started(&self) {
+        let server = self.server();
         let read = self
             .inner
             .db
-            .read(|conn| -> Result<_, Error> { Ok((stored::status(conn)?, stored::settings(conn)?)) })
+            .read(move |conn| -> Result<_, Error> {
+                Ok((stored::status(conn, &server)?, stored::settings(conn, &server)?))
+            })
             .await;
         match read {
             Ok((status, settings)) => {
@@ -126,29 +130,30 @@ impl Admission {
         } else {
             AuditAction::MaintenanceEnded
         };
-        let record = Record::by(caller, action).target(Servers::DEFAULT);
+        let record = Record::by(caller, action).target(&*self.server());
         let by = caller.username.clone();
         let now = self.inner.clock.now();
+        let server = self.server();
         let changed = self
             .inner
             .db
             .write({
                 let by = by.clone();
                 move |tx| -> Result<_, Error> {
-                    let before = stored::status(tx)?;
+                    let before = stored::status(tx, &server)?;
                     if before.on == request.on {
                         return Ok(None);
                     }
                     if request.on {
-                        stored::turn_on(tx, now, &by)?;
+                        stored::turn_on(tx, &server, now, &by)?;
                         record
                             .details(json!({ "passes": before.passes }))
                             .write(tx, now)?;
                     } else {
-                        stored::turn_off(tx)?;
+                        stored::turn_off(tx, &server)?;
                         record.details(json!({ "since": before.since })).write(tx, now)?;
                     }
-                    Ok(Some(stored::settings(tx)?.server_name))
+                    Ok(Some(stored::settings(tx, &server)?.server_name))
                 }
             })
             .await?;
@@ -167,7 +172,12 @@ impl Admission {
     }
 
     pub async fn maintenance_settings(&self) -> Result<MaintenanceSettings, Error> {
-        Ok(self.inner.db.read(stored::settings).await?)
+        let server = self.server();
+        Ok(self
+            .inner
+            .db
+            .read(move |conn| stored::settings(conn, &server))
+            .await?)
     }
 
     /// Changes what a player refused during maintenance reads, from the next connection, and the
@@ -192,13 +202,14 @@ impl Admission {
             .details(json!({ "from": before, "to": settings }));
         let renamed = (before.server_name != settings.server_name).then(|| settings.server_name.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         let on = self
             .inner
             .db
             .write(move |tx| -> Result<bool, Error> {
-                stored::save_settings(tx, &settings)?;
+                stored::save_settings(tx, &server, &settings)?;
                 record.write(tx, now)?;
-                Ok(stored::is_on(tx)?)
+                Ok(stored::is_on(tx, &server)?)
             })
             .await?;
         if let (true, Some(server_name)) = (on, renamed) {
@@ -232,11 +243,12 @@ impl Admission {
         let record = Record::by(caller, AuditAction::MaintenancePassAdded);
         let (by_user, by_name) = (caller.user_id, caller.username.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         let pass = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
-                if stored::status(tx)?.passes >= MAX_PASSES {
+                if stored::status(tx, &server)?.passes >= MAX_PASSES {
                     return Err(ApiError::new(ErrorCode::TooManyPasses)
                         .with("max", MAX_PASSES)
                         .into());

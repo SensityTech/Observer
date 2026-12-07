@@ -1,5 +1,5 @@
 //! A dump by the real `mariadb-dump` of a disposable MariaDB server, restored into a second
-//! database and compared. It runs only with `OBSERVER_TEST_MARIADB_BIN` naming the `bin` folder of
+//! database and compared, then put back over the first by Observer's own restore. It runs only with `OBSERVER_TEST_MARIADB_BIN` naming the `bin` folder of
 //! an installation: its server is started on a data folder of its own in a temporary folder, with
 //! no option file but its own, on a free port of the loopback. It never connects to the host's own
 //! server.
@@ -13,7 +13,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use observer_backups::dump::{self, Client, DumpRequest};
-use observer_domain::backups::{DatabaseConnection, DatabaseEngine, parse_connection_string};
+use observer_backups::restore::{self, Expected, RestoreRequest};
+use observer_domain::backups::{BackupError, DatabaseConnection, DatabaseEngine, parse_connection_string};
 use tokio_util::sync::CancellationToken;
 
 const ROOT_PASSWORD: &str = "disposable-root";
@@ -268,7 +269,7 @@ async fn a_real_dump_restores_into_the_same_database() {
     let refused = dump::dump(request(&client, &wrong, &work, "2", &work.join("2.partial")))
         .await
         .unwrap_err();
-    assert_eq!(refused.error, observer_domain::backups::BackupError::DumpFailed);
+    assert_eq!(refused.error, BackupError::DumpFailed);
     assert!(
         refused
             .detail
@@ -278,4 +279,150 @@ async fn a_real_dump_restores_into_the_same_database() {
         "{refused:?}"
     );
     assert!(!work.join("2.partial").exists());
+}
+
+fn restore_request<'a>(
+    client: &'a Client,
+    connection: &'a DatabaseConnection,
+    work: &'a Path,
+    file: &'a Path,
+) -> RestoreRequest<'a> {
+    RestoreRequest {
+        client,
+        connection,
+        work,
+        name: "restore",
+        file,
+        progress: Arc::default(),
+        cancel: CancellationToken::new(),
+    }
+}
+
+fn gzip(sql: &str, path: &Path) {
+    use std::io::Write;
+    let mut encoder =
+        flate2::write::GzEncoder::new(std::fs::File::create(path).unwrap(), flate2::Compression::fast());
+    encoder.write_all(sql.as_bytes()).unwrap();
+    encoder.finish().unwrap();
+}
+
+/// A disposable server holding `es_extended`, the client found in `bin`, the connection as root,
+/// and a work folder.
+async fn restore_lab(bin: &Path, dir: &Path) -> (Server, Client, DatabaseConnection, PathBuf) {
+    let server = start(bin, &dir.join("data"));
+    server.sql("CREATE DATABASE es_extended CHARACTER SET utf8mb4", None, true);
+    server.sql(SCHEMA, Some("es_extended"), true);
+    let client = dump::find(DatabaseEngine::MariaDb, Some(bin)).await.unwrap();
+    let connection = parse_connection_string(&format!(
+        "mysql://root:{ROOT_PASSWORD}@127.0.0.1:{}/es_extended",
+        server.port
+    ))
+    .unwrap();
+    let work = dir.join("work");
+    std::fs::create_dir(&work).unwrap();
+    (server, client, connection, work)
+}
+
+#[tokio::test]
+async fn a_real_dump_goes_back_over_the_database_it_was_made_of() {
+    let Some(bin) = std::env::var_os("OBSERVER_TEST_MARIADB_BIN").map(PathBuf::from) else {
+        eprintln!("OBSERVER_TEST_MARIADB_BIN is not set: no real MariaDB here");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (server, client, connection, work) = restore_lab(&bin, dir.path()).await;
+    let made = work.join("1.sql.gz");
+    let written = dump::dump(request(&client, &connection, &work, "1", &made))
+        .await
+        .unwrap();
+    let before = server.sql(CONTENTS, Some("es_extended"), true);
+    server.sql(
+        "UPDATE users SET money = 0; DELETE FROM player_logs; \
+         INSERT INTO users VALUES ('license:3', 'New', 1, NULL); CREATE TABLE added_since (id INT)",
+        Some("es_extended"),
+        true,
+    );
+    assert_ne!(server.sql(CONTENTS, Some("es_extended"), true), before);
+
+    let fetched = work.join("restore.sql.gz");
+    restore::fetch(
+        tokio::fs::File::open(&made).await.unwrap(),
+        &fetched,
+        Expected {
+            bytes: written.file_bytes,
+            sha256: written.file_sha256,
+        },
+        &std::sync::atomic::AtomicU64::new(0),
+        &CancellationToken::new(),
+    )
+    .await
+    .unwrap();
+    let request = restore_request(&client, &connection, &work, &fetched);
+    let sent = Arc::clone(&request.progress);
+    restore::restore(request).await.unwrap();
+
+    assert_eq!(server.sql(CONTENTS, Some("es_extended"), true), before);
+    assert_eq!(
+        server.sql("SELECT COUNT(*) FROM player_logs", Some("es_extended"), true),
+        "2\n"
+    );
+    assert_eq!(
+        server.sql("SHOW TABLES LIKE 'added_since'", Some("es_extended"), true),
+        "added_since\n",
+        "a table the backup does not hold stays"
+    );
+    assert_eq!(sent.load(std::sync::atomic::Ordering::Relaxed), written.sql_bytes);
+    assert_eq!(
+        std::fs::read_dir(&work).unwrap().count(),
+        2,
+        "the option file is gone"
+    );
+}
+
+#[tokio::test]
+async fn a_real_restore_refused_says_why_without_the_password_and_stops_at_its_first_error() {
+    let Some(bin) = std::env::var_os("OBSERVER_TEST_MARIADB_BIN").map(PathBuf::from) else {
+        eprintln!("OBSERVER_TEST_MARIADB_BIN is not set: no real MariaDB here");
+        return;
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let (server, client, connection, work) = restore_lab(&bin, dir.path()).await;
+    let statements = work.join("statements.sql.gz");
+    gzip(
+        "UPDATE users SET money = 7;\nSELECT * FROM no_such_table;\nUPDATE users SET money = 8;\n",
+        &statements,
+    );
+
+    let wrong = parse_connection_string(&format!(
+        "mysql://root:not-it@127.0.0.1:{}/es_extended",
+        server.port
+    ))
+    .unwrap();
+    let refused = restore::restore(restore_request(&client, &wrong, &work, &statements))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.error, BackupError::RestoreFailed);
+    let said = refused.detail.unwrap_or_default();
+    assert!(
+        said.contains("Access denied") && !said.contains("not-it"),
+        "{said}"
+    );
+
+    let refused = restore::restore(restore_request(&client, &connection, &work, &statements))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.error, BackupError::RestoreFailed);
+    assert!(
+        refused
+            .detail
+            .as_deref()
+            .unwrap_or_default()
+            .contains("at line 2"),
+        "{refused:?}"
+    );
+    assert_eq!(
+        server.sql("SELECT DISTINCT money FROM users", Some("es_extended"), true),
+        "7\n",
+        "the client stops at the first statement refused"
+    );
 }

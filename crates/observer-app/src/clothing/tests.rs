@@ -45,11 +45,17 @@ fn owner() -> Caller {
 
 impl Lab {
     async fn new() -> Self {
-        Self::with_server(&["server-data"]).await
+        Self::with(false).await
     }
 
-    /// A lab whose server folder lies at `parts` under its folder.
-    async fn with_server(parts: &[&str]) -> Self {
+    /// FXServer as an account of its own when `apart`.
+    async fn with(fxserver_apart: bool) -> Self {
+        Self::with_server(&["server-data"], fxserver_apart).await
+    }
+
+    /// A lab whose server folder lies at `parts` under its folder, FXServer as an account of its
+    /// own when `fxserver_apart`.
+    async fn with_server(parts: &[&str], fxserver_apart: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
@@ -80,11 +86,13 @@ impl Lab {
             .await
             .unwrap();
         let clothing = Clothing::new(ClothingSetup {
+            server: "default".to_owned(),
             db: db.clone(),
             clock: clock.clone(),
             data_dir: dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart,
         })
         .unwrap();
         let hook = ClothingHook::default();
@@ -197,10 +205,24 @@ async fn every_change_is_a_version_that_undo_and_redo_move_between() {
         "an edit over an old head is refused"
     );
 
-    let undone = lab.clothing.undo(&caller, &id).await.unwrap();
+    let behind = lab
+        .clothing
+        .undo(&caller, &id, Some(head.revision))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        behind.code(),
+        Some(ErrorCode::ClothingRevisionMoved),
+        "an Undo of a head someone else moved since is refused"
+    );
+    let undone = lab
+        .clothing
+        .undo(&caller, &id, Some(renamed.revision))
+        .await
+        .unwrap();
     assert_eq!(undone.project.items[0].label, "jbib_000");
     assert!(undone.history.redo.is_some());
-    let redone = lab.clothing.redo(&caller, &id).await.unwrap();
+    let redone = lab.clothing.redo(&caller, &id, None).await.unwrap();
     assert_eq!(redone.project.items[0].label, "Hoodie");
 }
 
@@ -270,6 +292,23 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
         .unwrap();
     assert!(back.project.items.iter().any(|garment| garment.id == item));
     assert_eq!(lab.clothing.trash(&id).await.unwrap().len(), 0);
+}
+
+/// FXServer as an account of its own may change the server folder, where Observer runs as the
+/// system: nothing is prepared, put in place or put back there.
+#[tokio::test]
+async fn nothing_is_put_in_place_while_fxserver_runs_as_an_account_of_its_own() {
+    let lab = Lab::with(true).await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("nothing is put in place"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    assert!(!lab.server().join(".observer").exists(), "nothing prepared");
+    let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingDeployUnavailable));
 }
 
 #[tokio::test]
@@ -427,7 +466,7 @@ async fn a_deployment_says_how_many_files_lie_at_a_path_too_long_for_fxserver_on
     assert!(!lines[0].contains("FXServer on Windows"), "{lines:?}");
 
     let deep_folder = ["d".repeat(120), "e".repeat(60), "server-data".to_owned()];
-    let deep = Lab::with_server(&deep_folder.iter().map(String::as_str).collect::<Vec<_>>()).await;
+    let deep = Lab::with_server(&deep_folder.iter().map(String::as_str).collect::<Vec<_>>(), false).await;
     let id = deep.project_with_a_top().await;
     deep.clothing.build(&id).await.unwrap();
     let server = deep_folder
@@ -496,6 +535,117 @@ async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
     assert!(back[0].contains("went back"), "{back:?}");
     let deployments = lab.clothing.deployments(&id).await.unwrap();
     assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
+}
+
+/// Version 1 put in place and started at the first start, then a change built and prepared.
+async fn a_second_version_prepared(lab: &Lab, id: &str) -> u32 {
+    lab.clothing.build(id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    let edited = lab
+        .clothing
+        .edit(
+            &owner(),
+            id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(id).await.unwrap();
+    edited.revision
+}
+
+#[tokio::test]
+async fn a_build_is_prepared_only_once_the_deployment_under_way_is_done() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, project) = lab.clothing.head(&id).await.unwrap();
+    let built = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds")
+        .join(format!("{:06}", record.head));
+    let prepared = hook::prepared_path(&files::places(&lab.server(), &project));
+
+    let deploying = lab.clothing.inner.writer.lock().await;
+    let building = tokio::spawn({
+        let clothing = lab.clothing.clone();
+        let id = id.clone();
+        async move { clothing.build(&id).await }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
+    while !built.is_dir() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build is written meanwhile"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // What the build does after writing takes milliseconds alone, longer on a loaded machine.
+    for _ in 0..50 {
+        if prepared.exists() || building.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    assert!(!prepared.exists(), "nothing is prepared while a deployment runs");
+    drop(deploying);
+    building.await.unwrap().unwrap();
+    assert!(prepared.is_file());
+}
+
+#[tokio::test]
+async fn a_build_under_way_when_observer_stops_ends_without_writing_its_folder() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, _) = lab.clothing.head(&id).await.unwrap();
+
+    lab.clothing.stop();
+    let stopped = lab.clothing.build(&id).await;
+
+    assert!(stopped.is_err(), "{stopped:?}");
+    let builds = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds");
+    assert!(!builds.join(format!("{:06}", record.head)).exists());
+}
+
+#[tokio::test]
+async fn a_swap_observer_stopped_after_before_writing_it_down_is_written_down_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let version = a_second_version_prepared(&lab, &id).await;
+    let (_, project) = lab.clothing.head(&id).await.unwrap();
+    observer_clothing::deploy::swap(&files::places(&lab.server(), &project)).unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("put in place"), "{lines:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(
+        (deployments[0].version, deployments[0].outcome),
+        (version, DeployOutcome::Placed)
+    );
+    lab.settle(2, true).await;
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
 }
 
 #[tokio::test]
@@ -1222,6 +1372,58 @@ async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
     assert!(lab.server().join("logs/fxserver.log").is_file());
 }
 
+/// FXServer may run as an account that writes the server folder, Observer as the system: a
+/// junction it plants where dropped files go never leads Observer elsewhere.
+#[tokio::test]
+async fn a_junction_planted_where_dropped_files_go_never_takes_them_elsewhere() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let file = drop.join("male/jbib_001_u.ydd");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"another model").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), drop.join("imported")).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(drop.join("imported"))
+            .arg(elsewhere.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    lab.clothing.take_drops().await;
+
+    assert_eq!(
+        fs::read_dir(elsewhere.path()).unwrap().count(),
+        0,
+        "nothing went through the junction"
+    );
+    assert!(file.is_file(), "the file waits where it was dropped");
+}
+
 #[tokio::test]
 async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
     let lab = Lab::new().await;
@@ -1736,7 +1938,7 @@ async fn a_delta_laid_over_the_view_before_gives_the_view_after() {
     let emptied = lab.clothing.view(&id).await.unwrap();
     assert_eq!(applied(&after, gone), emptied);
 
-    let back = lab.clothing.step_delta(&caller, &id, true).await.unwrap();
+    let back = lab.clothing.step_delta(&caller, &id, true, None).await.unwrap();
     assert_eq!(back.items.len(), 1, "the garment comes back");
     assert_eq!(applied(&emptied, back), lab.clothing.view(&id).await.unwrap());
 }

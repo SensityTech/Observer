@@ -18,6 +18,7 @@ import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { serverPath } from '../servers/current';
 
 type Close = { onClose: () => void };
 
@@ -106,12 +107,12 @@ export function GroupDialog({
         const body = { name, description, rules: rules.map(rule) };
         try {
             if (group) {
-                await send('PUT', `/servers/default/files/groups/${group.id}`, {
+                await send('PUT', serverPath(`/files/groups/${group.id}`), {
                     ...body,
                     version: group.version,
                 });
             } else {
-                await send('POST', '/servers/default/files/groups', body);
+                await send('POST', serverPath('/files/groups'), body);
             }
             onSaved();
         } catch (error) {

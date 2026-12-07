@@ -42,8 +42,12 @@ pub struct Collected {
 
 /// Moves every file in `from` (the build's `crashes/`) into `to`, then removes the oldest dumps in
 /// `to` beyond the limits. Blocks: a dump can be hundreds of megabytes, copied if the two folders
-/// are on different volumes.
+/// are on different volumes. A `from` that is a link, a junction or another reparse point is left
+/// alone: FXServer's own account may plant one, and Observer would move what it names.
 pub fn collect(from: &Path, to: &Path, limits: DumpLimits) -> io::Result<Collected> {
+    if is_reparse_point(from) {
+        return Ok(Collected::default());
+    }
     let mut moved = Vec::new();
     let entries = match fs::read_dir(from) {
         Ok(entries) => entries,
@@ -66,6 +70,20 @@ pub fn collect(from: &Path, to: &Path, limits: DumpLimits) -> io::Result<Collect
         moved.retain(|path| !removed.contains(path));
     }
     Ok(Collected { moved, removed })
+}
+
+fn is_reparse_point(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt as _;
+        const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
+        metadata.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
+    }
+    #[cfg(not(windows))]
+    metadata.file_type().is_symlink()
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -271,6 +289,36 @@ mod tests {
     }
 
     #[test]
+    fn a_crashes_folder_that_is_a_link_is_left_alone() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = dir.path().join("elsewhere");
+        dump(&elsewhere, "lsass.dmp", 16, Duration::ZERO);
+        let crashes = dir.path().join("build").join("crashes");
+        fs::create_dir_all(crashes.parent().unwrap()).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&elsewhere, &crashes).unwrap();
+        // A junction asks for no privilege, unlike a symbolic link.
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(&crashes)
+                .arg(&elsewhere)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+
+        let collected = collect(&crashes, &dir.path().join("data/crashes"), DumpLimits::default()).unwrap();
+
+        assert_eq!(collected.moved, Vec::<PathBuf>::new());
+        assert_eq!(names(&elsewhere), ["lsass.dmp"]);
+    }
+
+    #[test]
     fn dumps_move_out_of_the_build() {
         let dir = tempfile::tempdir().unwrap();
         let (build, data) = (dir.path().join("build/crashes"), dir.path().join("data/crashes"));
@@ -415,16 +463,24 @@ mod tests {
         let memory = vec![0; 64 * 1024];
         let within = Duration::from_millis(500);
         let started = Instant::now();
+        let mut judged = 0;
 
-        while started.elapsed() < Duration::from_secs(2) {
+        while started.elapsed() < Duration::from_secs(2) || judged < 3 {
+            assert!(
+                started.elapsed() < Duration::from_mins(1),
+                "never judged within the window"
+            );
+            let writing = Instant::now();
             dump.write_all(&memory).unwrap();
             thread::sleep(Duration::from_millis(100));
+            let in_progress = being_written(dir.path(), within);
 
-            assert!(
-                being_written(dir.path(), within),
-                "{:?} into the dump",
-                started.elapsed()
-            );
+            // A loaded machine can outlast the window between the write and the look: that look
+            // says nothing of the rule.
+            if writing.elapsed() < within {
+                judged += 1;
+                assert!(in_progress, "{:?} into the dump", started.elapsed());
+            }
         }
     }
 }

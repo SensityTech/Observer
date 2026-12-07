@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { CostCapture } from '../api/generated/CostCapture';
 import type { DebugCosts } from '../api/generated/DebugCosts';
 import type { DebugStatus } from '../api/generated/DebugStatus';
+import type { DiskResources } from '../api/generated/DiskResources';
 import type { Me } from '../api/generated/Me';
 import type { ResourceCost } from '../api/generated/ResourceCost';
 import type { ResourceRow } from '../api/generated/ResourceRow';
@@ -202,6 +203,35 @@ const page = async (me: Me = OWNER) => {
     };
 };
 
+const DISK: DiskResources = {
+    problem: null,
+    resources: [
+        { name: 'es_extended', folder: '[core]', version: '1.12.4', start: 'starts' },
+        { name: 'garage', folder: '[maps]', version: null, start: 'duplicate' },
+        { name: 'garage', folder: '', version: null, start: 'starts' },
+        { name: 'notes', folder: '', version: null, start: 'noManifest' },
+        { name: 'old_map', folder: '[maps]', version: null, start: 'notStarted' },
+        { name: 'ox_lib', folder: '[core]/[ox]', version: '3.30.6', start: 'starts' },
+    ],
+    truncated: false,
+    cfg: 'read',
+    missing: ['gone'],
+};
+
+/** Answers the read of the server folder, once the page has made it. */
+const answerDisk = async (disk: DiskResources) => {
+    const read = await vi.waitFor(() => {
+        const found = orders.find((order) => order.path.endsWith('/servers/default/resources/disk'));
+        if (found === undefined) {
+            throw new Error('the page has not read the server folder yet');
+        }
+        return found;
+    });
+    read.answer(Response.json(disk));
+    await settle();
+    await settle();
+};
+
 const folders = (container: HTMLElement) =>
     [...container.querySelectorAll('section h2 button')].map((button) => button.textContent);
 
@@ -218,10 +248,10 @@ describe('ResourcesPage', () => {
 
     beforeEach(() => {
         vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-            if (url.startsWith('/api/debug/')) {
+            if (url.startsWith('/api/servers/default/debug/')) {
                 debugAsked.push(url);
                 return Promise.resolve(
-                    Response.json(url === '/api/debug/status' ? debug.status : debug.costs),
+                    Response.json(url === '/api/servers/default/debug/status' ? debug.status : debug.costs),
                 );
             }
             return new Promise<Response>((answer) => {
@@ -361,7 +391,7 @@ describe('ResourcesPage', () => {
         const owner = await page();
         owner.say('snapshot', listed());
         await settle();
-        expect(debugAsked).toEqual(['/api/debug/status']);
+        expect(debugAsked).toEqual(['/api/servers/default/debug/status']);
         expect(owner.queryByRole('button', { name: words.orders.cost })).toBeNull();
         owner.live.stop();
         cleanup();
@@ -375,7 +405,7 @@ describe('ResourcesPage', () => {
         counting.say('snapshot', listed());
         await settle();
         await settle();
-        expect(debugAsked).toEqual(['/api/debug/status', '/api/debug/costs']);
+        expect(debugAsked).toEqual(['/api/servers/default/debug/status', '/api/servers/default/debug/costs']);
         expect(counting.queryByRole('button', { name: words.orders.cost })).toBeNull();
         counting.live.stop();
         cleanup();
@@ -560,7 +590,10 @@ describe('ResourcesPage', () => {
         const { say, status, getByRole, getByText, queryByRole, live } = await page();
 
         say('snapshot', listed([], { stage: 'stopped', generation: 0 }));
+        await settle();
+        await answerDisk({ ...DISK, problem: 'launchNotConfigured', resources: [] });
         expect(getByRole('heading', { name: words.empty.stopped.title })).not.toBeNull();
+        expect(getByText(words.disk.problems.launchNotConfigured)).not.toBeNull();
         expect(queryByRole('button', { name: words.rescan })).toBeNull();
 
         status(STARTING);
@@ -573,6 +606,53 @@ describe('ResourcesPage', () => {
 
         say('event', listed([]));
         expect(getByText(words.none)).not.toBeNull();
+        live.stop();
+    });
+
+    it("should list the folder's resources while the server is stopped, none running, with what the cfg makes of each", async () => {
+        const { container, say, getByText, getAllByText, getByRole, line, live } = await page(READER);
+
+        say('snapshot', listed([], { stage: 'stopped', generation: 0 }));
+        await settle();
+        await answerDisk(DISK);
+
+        expect(getByText(new RegExp(words.disk.lead.slice(0, 40)))).not.toBeNull();
+        expect(folders(container)).toEqual([
+            `resources${words.disk.folder(1, 2)}`,
+            `[core]${words.disk.folder(1, 1)}`,
+            `[core]/[ox]${words.disk.folder(1, 1)}`,
+            `[maps]${words.disk.folder(0, 2)}`,
+        ]);
+        expect(getAllByText(words.disk.notRunning)).toHaveLength(6);
+        expect(line('ox_lib').getByText(words.disk.starts.starts)).not.toBeNull();
+        expect(line('notes').getByText(words.disk.starts.noManifest)).not.toBeNull();
+        expect(line('old_map').getByText(words.disk.starts.notStarted)).not.toBeNull();
+        expect(getByText(words.disk.missing(['gone']))).not.toBeNull();
+        const filters = within(getByRole('group', { name: words.filtersLabel }));
+        expect(filters.getAllByRole('button').map((button) => button.textContent)).toEqual([
+            `${words.disk.filters.all}6`,
+            `${words.disk.filters.starts}3`,
+            `${words.disk.filters.notStarted}1`,
+            `${words.disk.filters.problems}2`,
+        ]);
+        fireEvent.click(filters.getByRole('button', { name: /Problems/ }));
+        expect(folders(container)).toEqual([
+            `resources${words.disk.folder(1, 2)}`,
+            `[maps]${words.disk.folder(0, 2)}`,
+        ]);
+        expect(getByRole('button', { name: words.disk.readAgain })).not.toBeNull();
+        live.stop();
+    });
+
+    it('should not read the folder for who only starts and stops resources', async () => {
+        const keeper: Me = { ...READER, username: 'kenji', permissions: '4000000' };
+        const { say, getByRole, live } = await page(keeper);
+
+        say('snapshot', listed([], { stage: 'stopped', generation: 0 }));
+        await settle();
+
+        expect(orders.some((order) => order.path.endsWith('/resources/disk'))).toBe(false);
+        expect(getByRole('heading', { name: words.empty.stopped.title })).not.toBeNull();
         live.stop();
     });
 

@@ -124,7 +124,40 @@ pub struct DataPaths {
     pub artifacts: PathBuf,
 }
 
+/// What belongs to one server under Observer's data folder.
+#[derive(Debug, Clone)]
+pub struct ServerPaths {
+    /// Its crash dumps, FXServer's pid file, the tools' backups and its clothing projects go here.
+    pub dir: PathBuf,
+    pub metrics: PathBuf,
+    pub changes: PathBuf,
+    pub log_lines: PathBuf,
+    pub console_logs: PathBuf,
+}
+
 impl DataPaths {
+    /// The default server keeps the data folder itself, as before there could be another; each
+    /// other one has `servers/<id>`.
+    pub fn server(&self, id: &str) -> ServerPaths {
+        if id == observer_app::Servers::DEFAULT {
+            return ServerPaths {
+                dir: self.root.clone(),
+                metrics: self.metrics.clone(),
+                changes: self.changes.clone(),
+                log_lines: self.log_lines.clone(),
+                console_logs: self.logs.join("console"),
+            };
+        }
+        let dir = self.root.join("servers").join(id);
+        ServerPaths {
+            metrics: dir.join("metrics.sqlite3"),
+            changes: dir.join("changes.sqlite3"),
+            log_lines: dir.join("logs.sqlite3"),
+            console_logs: dir.join("logs").join("console"),
+            dir,
+        }
+    }
+
     pub fn new(root: PathBuf) -> Self {
         Self {
             database: root.join("observer.sqlite3"),

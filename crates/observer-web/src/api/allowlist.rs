@@ -2,7 +2,6 @@
 //! settings. A request is addressed by its code and an approval by its id: no licence goes in an
 //! address.
 
-use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -11,9 +10,8 @@ use observer_domain::allowlist::{
 };
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, JsonBody, Name, QueryParams};
+use crate::extract::{Id, JsonBody, Name, QueryParams, Server};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -23,7 +21,7 @@ pub(crate) struct ListQuery {
 }
 
 pub(crate) async fn requests(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<ListQuery>,
 ) -> Result<Json<RequestPage>, Failure> {
     let page = state
@@ -34,7 +32,7 @@ pub(crate) async fn requests(
 }
 
 pub(crate) async fn approved(
-    State(state): State<AppState>,
+    Server(state): Server,
     QueryParams(query): QueryParams<ListQuery>,
 ) -> Result<Json<ApprovedPage>, Failure> {
     let page = state
@@ -45,7 +43,7 @@ pub(crate) async fn approved(
 }
 
 pub(crate) async fn approve_request(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(code): Name,
 ) -> Result<Json<Approval>, Failure> {
@@ -53,7 +51,7 @@ pub(crate) async fn approve_request(
 }
 
 pub(crate) async fn deny_request(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Name(code): Name,
 ) -> Result<StatusCode, Failure> {
@@ -62,7 +60,7 @@ pub(crate) async fn deny_request(
 }
 
 pub(crate) async fn deny_requests(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<DenyRequests>,
 ) -> Result<Json<DeniedRequests>, Failure> {
@@ -70,7 +68,7 @@ pub(crate) async fn deny_requests(
 }
 
 pub(crate) async fn approve(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ApproveRequest>,
 ) -> Result<(StatusCode, Json<Approval>), Failure> {
@@ -81,7 +79,7 @@ pub(crate) async fn approve(
 }
 
 pub(crate) async fn remove_approval(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
@@ -89,12 +87,12 @@ pub(crate) async fn remove_approval(
     Ok(StatusCode::NO_CONTENT)
 }
 
-pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<AllowlistSettings>, Failure> {
+pub(crate) async fn settings(Server(state): Server) -> Result<Json<AllowlistSettings>, Failure> {
     Ok(Json(state.admission.allowlist_settings().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<AllowlistSettings>,
 ) -> Result<Json<AllowlistSettings>, Failure> {

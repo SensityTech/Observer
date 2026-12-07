@@ -4,6 +4,7 @@
 //! folder and its cfg.
 
 mod cfg;
+mod disk;
 mod findings;
 mod new_server;
 mod resources;
@@ -12,7 +13,7 @@ mod setup;
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -94,13 +95,36 @@ pub struct Setup<'a> {
     pub log: Option<&'a ConsoleLog>,
 }
 
-/// The default server under Observer's supervision. Clones share it.
+/// Which server a supervision runs, and the folder of Observer's data that is that server's alone:
+/// FXServer's crash dumps and pid file go there, and the server's own files besides.
+#[derive(Debug, Clone)]
+pub struct ServerPlace {
+    pub id: Arc<str>,
+    pub dir: PathBuf,
+}
+
+impl ServerPlace {
+    pub fn new(id: &str, dir: &Path) -> Self {
+        Self {
+            id: id.into(),
+            dir: dir.to_path_buf(),
+        }
+    }
+
+    /// The default server's: Observer's data folder itself, as before there could be another.
+    pub fn default_in(data_dir: &Path) -> Self {
+        Self::new(Servers::DEFAULT, data_dir)
+    }
+}
+
+/// One server under Observer's supervision. Clones share it.
 #[derive(Clone)]
 pub struct Supervision {
     inner: Arc<Inner>,
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     data_dir: PathBuf,
@@ -198,10 +222,14 @@ impl Launches {
 
 /// The stored launch settings and the artifact state, read together.
 /// The stored launch settings and the artifact state of their edition's program, read together.
-async fn read_launch(db: &Database) -> Result<(Option<StoredLaunch>, ArtifactState), Error> {
-    db.read(|conn| {
-        let stored = launch::get(conn, Servers::DEFAULT)?;
-        let state = stored_artifacts::state(conn, Servers::DEFAULT, program_of(stored.as_ref()))?;
+async fn read_launch(
+    db: &Database,
+    server: &Arc<str>,
+) -> Result<(Option<StoredLaunch>, ArtifactState), Error> {
+    let server = Arc::clone(server);
+    db.read(move |conn| {
+        let stored = launch::get(conn, &server)?;
+        let state = stored_artifacts::state(conn, &server, program_of(stored.as_ref()))?;
         Ok::<_, Error>((stored, state))
     })
     .await
@@ -264,11 +292,21 @@ impl ConsoleLines {
 }
 
 impl Supervision {
-    /// Starts the supervisor with FXServer stopped; [`Supervision::boot`] then starts it if the
-    /// owner asked for that. `tune` adjusts the supervisor's timings, for tests.
+    /// Starts the default server's supervisor with FXServer stopped; [`Supervision::boot`] then
+    /// starts it if the owner asked for that. `tune` adjusts the supervisor's timings, for tests.
     pub async fn start(setup: Setup<'_>, tune: impl FnOnce(&mut Settings)) -> Result<(Self, Running), Error> {
+        let place = ServerPlace::default_in(&setup.data_dir);
+        Self::start_in(place, setup, tune).await
+    }
+
+    /// [`Supervision::start`] for the server `place` names.
+    pub async fn start_in(
+        place: ServerPlace,
+        setup: Setup<'_>,
+        tune: impl FnOnce(&mut Settings),
+    ) -> Result<(Self, Running), Error> {
         let console = Arc::new(ConsoleHub::new(setup.log));
-        let mut settings = Settings::new(None, &setup.data_dir);
+        let mut settings = Settings::new(None, &place.dir);
         tune(&mut settings);
         let (supervisor, supervisor_task) = Supervisor::spawn(settings, Arc::clone(&console));
         let launches = Launches {
@@ -277,7 +315,7 @@ impl Supervision {
             given: Arc::default(),
         };
 
-        let (stored, state) = read_launch(&setup.db).await?;
+        let (stored, state) = read_launch(&setup.db, &place.id).await?;
         if let Some(stored) = &stored {
             launches.give(stored, &state).await;
         }
@@ -286,6 +324,7 @@ impl Supervision {
         let (status_tx, status) = watch::channel(first);
         let stop = CancellationToken::new();
         let follower = tokio::spawn(follow(
+            Arc::clone(&place.id),
             launches.clone(),
             setup.servers.clone(),
             setup.db.clone(),
@@ -314,6 +353,7 @@ impl Supervision {
 
         let supervision = Self {
             inner: Arc::new(Inner {
+                server: place.id,
                 db: setup.db,
                 clock: setup.clock,
                 data_dir: setup.data_dir,
@@ -359,7 +399,7 @@ impl Supervision {
     }
 
     async fn boot_with(&self, after_update: bool) -> Result<(), Error> {
-        let (stored, state) = read_launch(&self.inner.db).await?;
+        let (stored, state) = read_launch(&self.inner.db, &self.inner.server).await?;
         let Some(stored) = stored else {
             info!("FXServer has no launch settings yet: the owner saves them in the server setup");
             return Ok(());
@@ -497,7 +537,7 @@ impl Supervision {
             .await
             .map_err(control_error)?;
         let record = Record::by(caller, AuditAction::ServerStopHoldSkipped)
-            .target(Servers::DEFAULT)
+            .target(self.server())
             .details(json!({ "resources": unreleased }));
         self.audit(record).await
     }
@@ -552,7 +592,7 @@ impl Supervision {
         let fit = self
             .inner
             .servers
-            .launch_settings(Servers::DEFAULT)
+            .launch_settings(self.server())
             .await
             .ok()
             .flatten()
@@ -598,7 +638,7 @@ impl Supervision {
             scheduled["plannedBy"] = json!(planner);
         }
         let record = Record::operator(ActorKind::System, AuditAction::ServerRestarted)
-            .target(Servers::DEFAULT)
+            .target(self.server())
             .details(json!({ "scheduled": scheduled }));
         if let Err(error) = self.audit(record).await {
             warn!(%error, "cannot audit the scheduled restart");
@@ -611,10 +651,11 @@ impl Supervision {
     async fn promote_pending(&self) {
         let root = self.inner.artifacts.clone();
         let now = self.inner.clock.now();
+        let server = self.server_id();
         let promoted = self
             .inner
             .db
-            .write(move |tx| promote_pending(tx, &root, now))
+            .write(move |tx| promote_pending(tx, &server, &root, now))
             .await;
         match promoted {
             Ok(None) => {}
@@ -672,7 +713,7 @@ impl Supervision {
                 let refusal = command_refusal(refusal);
                 if refusal == CommandRefusal::Reserved {
                     let record = Record::by(caller, AuditAction::ConsoleCommandSent)
-                        .target(Servers::DEFAULT)
+                        .target(self.server())
                         .outcome(Outcome::Denied)
                         .details(json!({ "command": masked(line), "refusal": refusal }));
                     inner
@@ -702,7 +743,7 @@ impl Supervision {
         let masked = shown.is_some();
         let shown = shown.unwrap_or_else(|| command.as_str().to_owned());
         let record = Record::by(caller, AuditAction::ConsoleCommandSent)
-            .target(Servers::DEFAULT)
+            .target(self.server())
             .details(json!({ "command": shown }));
         self.audit(record).await?;
         let delivery = match inner.supervisor.command(command, &caller.username).await {
@@ -717,7 +758,7 @@ impl Supervision {
     /// What the console's command line completes: FXServer's commands and convars for this host
     /// and the server's edition, and the resources of the run that is up.
     pub async fn console_words(&self) -> Result<ConsoleWords, Error> {
-        let (stored, _) = read_launch(&self.inner.db).await?;
+        let (stored, _) = read_launch(&self.inner.db, &self.inner.server).await?;
         let edition = stored.map_or(Edition::FivemLegacy, |stored| stored.settings.edition);
         let platform = if cfg!(windows) {
             ConvarPlatform::Windows
@@ -742,6 +783,16 @@ impl Supervision {
     }
 
     /// The status as it changes.
+    /// The id of the server this supervision runs.
+    pub fn server(&self) -> &str {
+        &self.inner.server
+    }
+
+    /// [`Supervision::server`], for a task that outlives the borrow.
+    pub(crate) fn server_id(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     pub fn status(&self) -> watch::Receiver<ServerStatus> {
         self.inner.status.clone()
     }
@@ -753,6 +804,17 @@ impl Supervision {
     }
 
     /// The supervisor itself, whose status, events and readings the statistics follow.
+    /// Notes on the Findings page that the log channels' alert rule `rule` matched a line of
+    /// `resource` in `channel`.
+    pub fn note_log_alert(&self, rule: &str, resource: Option<&str>, channel: &str, at_ms: i64) {
+        let generation = self.inner.supervisor.status().borrow().generation;
+        self.inner
+            .findings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .note_log_alert(generation, rule, resource, channel, at_ms);
+    }
+
     /// What the console of the latest start showed that points at a fault.
     pub fn console_findings(&self) -> ConsoleFindings {
         self.inner
@@ -841,7 +903,7 @@ impl Supervision {
     /// Refuses a start the stored settings or the selection cannot make, then makes sure the
     /// supervisor has them: a save a moment before may not have reached it yet.
     async fn hand_over_launch(&self) -> Result<(), Error> {
-        let (stored, state) = read_launch(&self.inner.db).await?;
+        let (stored, state) = read_launch(&self.inner.db, &self.inner.server).await?;
         let stored = stored.ok_or(ErrorCode::LaunchNotConfigured)?;
         let issues = stored.settings.issues(Platform::host());
         if !issues.is_empty() {
@@ -887,7 +949,7 @@ impl Supervision {
                 .details(json!({ "reason": error.failure })),
             Err(_) => return Ok(()),
         };
-        self.audit(record.target(Servers::DEFAULT)).await
+        self.audit(record.target(self.server())).await
     }
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
@@ -920,6 +982,7 @@ impl Supervision {
     reason = "what the follower works with, each handed over once as it starts"
 )]
 async fn follow(
+    server: Arc<str>,
     launches: Launches,
     servers: Servers,
     db: Database,
@@ -947,7 +1010,7 @@ async fn follow(
                     EventKind::State { from, to, cause: new } => {
                         if let Cause::CrashLoop { failures } = new {
                             let record = Record::operator(ActorKind::System, AuditAction::ServerCrashLoop)
-                                .target(Servers::DEFAULT)
+                                .target(&*server)
                                 .outcome(Outcome::Failure)
                                 .details(json!({ "failures": failures }));
                             let now = clock.now();
@@ -989,7 +1052,7 @@ async fn follow(
                             HoldEnd::Released | HoldEnd::Skipped { .. } => continue,
                         };
                         let record = Record::operator(ActorKind::System, AuditAction::ServerStopHoldExpired)
-                            .target(Servers::DEFAULT)
+                            .target(&*server)
                             .outcome(Outcome::Failure)
                             .details(json!({
                                 "resources": unreleased,
@@ -1008,7 +1071,7 @@ async fn follow(
                 Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return,
             },
-            Ok(()) = launch_changes.changed() => match read_launch(&db).await {
+            Ok(()) = launch_changes.changed() => match read_launch(&db, &server).await {
                 Ok((stored, state)) => {
                     if let Some(stored) = &stored {
                         launches.give(stored, &state).await;

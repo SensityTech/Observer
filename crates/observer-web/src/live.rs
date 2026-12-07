@@ -97,7 +97,7 @@ impl Live {
     }
 
     /// A place for one more socket of the session, unless it holds as many as it may.
-    fn place(&self, session_id: i64) -> Option<Place> {
+    pub(crate) fn place(&self, session_id: i64) -> Option<Place> {
         let mut open = self.open.lock().unwrap_or_else(PoisonError::into_inner);
         let count = open.entry(session_id).or_default();
         if *count >= SOCKETS_PER_SESSION {
@@ -111,10 +111,20 @@ impl Live {
             session_id,
         })
     }
+
+    /// Runs a socket of another kind than this one's, which Observer closes with the rest.
+    pub(crate) fn track<F: Future<Output = ()>>(&self, socket: F) -> impl Future<Output = ()> + use<F> {
+        self.sockets.track_future(socket)
+    }
+
+    /// Cancelled as Observer stops: every socket closes as going away.
+    pub(crate) fn stopping(&self) -> CancellationToken {
+        self.stop.clone()
+    }
 }
 
 /// A socket counted against its session until it ends, or until its upgrade fails.
-struct Place {
+pub(crate) struct Place {
     open: Arc<Mutex<HashMap<i64, usize>>>,
     count: Arc<watch::Sender<usize>>,
     session_id: i64,
@@ -247,7 +257,7 @@ impl Connection {
             Message::Ping(_) | Message::Pong(_) => return Ok(()),
         };
         match serde_json::from_str::<ClientMessage>(text.as_str()) {
-            Ok(ClientMessage::Sub { topic, since }) => self.follow(topic, since).await,
+            Ok(ClientMessage::Sub { topic, since, server }) => self.follow(topic, since, server).await,
             Ok(ClientMessage::Unsub { topic }) => {
                 self.unfollow(topic);
                 Ok(())
@@ -260,8 +270,8 @@ impl Connection {
     }
 
     /// Starts a topic over: its permission against the session as it is now, then its snapshot,
-    /// then its events.
-    async fn follow(&mut self, topic: Topic, since: Option<u64>) -> Result<(), End> {
+    /// then its events, of `server` for a topic of one server.
+    async fn follow(&mut self, topic: Topic, since: Option<u64>, server: Option<String>) -> Result<(), End> {
         self.recheck().await?;
         self.unfollow(topic);
         if !topics::allows(topic, self.caller.permissions) {
@@ -276,7 +286,15 @@ impl Connection {
                 reason: UnsubscribeReason::Disabled,
             });
         }
-        let feed = match topics::open(topic, since, &self.state).await {
+        let server = self
+            .state
+            .server(server.as_deref().unwrap_or(observer_domain::servers::DEFAULT));
+        if server.is_none() && topics::of_server(topic) {
+            return self.send(&ServerMessage::Error {
+                code: ErrorCode::ServerNotFound,
+            });
+        }
+        let feed = match topics::open(topic, since, &self.state, server.as_deref(), &self.caller).await {
             Ok(feed) => feed,
             Err(failure) => {
                 error!(error = %failure, ?topic, "a live topic could not start");

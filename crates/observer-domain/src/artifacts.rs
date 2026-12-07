@@ -589,6 +589,8 @@ pub enum Protection {
     Running,
     LastHealthy,
     Probation,
+    /// Another server of this Observer chose it, waits for it, or falls back to it.
+    OtherServer,
 }
 
 /// `POST /api/servers/default/artifacts/cleanup`: the builds of the preview the user saw.
@@ -634,6 +636,11 @@ pub struct ArtifactSettings {
     pub auto_rollback: bool,
     /// Test branches of runtime.fivem.net the catalog also lists, `master` aside.
     pub branches: Vec<String>,
+    /// Download the newest build Cfx.re lists, and run it from the next scheduled restart under
+    /// the probation. A build that already ran here, one that failed its probation included, is
+    /// never taken again.
+    #[serde(default)]
+    pub follow_latest: bool,
 }
 
 impl Default for ArtifactSettings {
@@ -642,6 +649,7 @@ impl Default for ArtifactSettings {
             keep_builds: 3,
             auto_rollback: true,
             branches: Vec::new(),
+            follow_latest: false,
         }
     }
 }

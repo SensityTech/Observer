@@ -89,6 +89,26 @@ describe('FXServer builds settings', () => {
         live.stop();
     });
 
+    it('should send the choice to follow the latest build, which applies at once', async () => {
+        const fetch = vi.fn(async () =>
+            Response.json({ settings: { ...STATUS.settings, followLatest: true }, version: 2 }),
+        );
+        vi.stubGlobal('fetch', fetch);
+        const { getByRole, getByText, live } = await page('60');
+
+        fireEvent.click(getByRole('switch', { name: items.followLatest.label }));
+        getByText(`· ${bar.applies([en.settings.appliesWhen.now])}`);
+        fireEvent.click(getByRole('button', { name: bar.save }));
+
+        await waitFor(() => getByText(en.artifacts.settings.saved));
+        const [, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+        expect(JSON.parse(String(init.body))).toEqual({
+            settings: { ...STATUS.settings, followLatest: true },
+            version: STATUS.version,
+        });
+        live.stop();
+    });
+
     it('should show the settings to an account that sees builds, without letting it change them', async () => {
         const { getByLabelText, getByText, queryByText, live } = await page('20');
 

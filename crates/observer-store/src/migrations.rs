@@ -36,6 +36,12 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0025_program_builds.sql")),
     M::up(include_str!("../migrations/0026_discord.sql")),
     M::up(include_str!("../migrations/0027_schedule_rules.sql")),
+    M::up(include_str!("../migrations/0028_follow_latest.sql")),
+    M::up(include_str!("../migrations/0029_account_language.sql")),
+    M::up(include_str!("../migrations/0030_crash_knowledge.sql")),
+    M::up(include_str!("../migrations/0031_log_searches.sql")),
+    M::up(include_str!("../migrations/0032_servers.sql")),
+    M::up(include_str!("../migrations/0033_server_rows.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -388,5 +394,85 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+    #[test]
+    fn a_0031_database_keeps_everything_on_the_default_server() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 31).unwrap();
+        conn.execute_batch(
+            "INSERT INTO launch_settings (server_id, data_path, cfg_file, onesync, auto_start,
+                 txadmin_events, extra_arguments, version, updated_at)
+                 VALUES ('default', '/srv/fivem/server-data', 'server.cfg', 'on', 1, 0, '[]', 4,
+                     '2026-12-06T09:00:00.000Z');
+             INSERT INTO schedule_settings (server_id, enabled, mode, times, interval_minutes, warnings,
+                 skip_after_start, version, updated_at)
+                 VALUES ('default', 1, 'fixed_times', '[\"06:00\"]', 360, '[5]', 0, 2,
+                     '2026-12-06T09:00:00.000Z');",
+        )
+        .unwrap();
+        let created: String = conn
+            .query_row("SELECT created_at FROM instance", [], |row| row.get(0))
+            .unwrap();
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let servers = crate::servers::list(&conn).unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!((servers[0].id.as_str(), servers[0].position), ("default", 0));
+        assert_eq!(servers[0].created_at, created.parse().unwrap());
+        let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
+        assert_eq!(
+            (stored.version, stored.settings.cfg_file.as_str()),
+            (4, "server.cfg")
+        );
+        let schedule: i64 = conn
+            .query_row(
+                "SELECT version FROM schedule_settings WHERE server_id = 'default'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(schedule, 2);
+    }
+    #[test]
+    fn a_0032_database_keeps_its_open_sessions_crashes_and_connections_on_the_default_server() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 32).unwrap();
+        conn.execute_batch(
+            "INSERT INTO player (id, license, pseudonym, name, first_seen, last_seen)
+                 VALUES (1, 'license:0000000000000000000000000000000000000001', zeroblob(16), 'Ada', '2026-12-06T09:00:00.000Z', '2026-12-06T09:00:00.000Z');
+             INSERT INTO player_open_session (key, player, started, session) VALUES (zeroblob(16), 1, '2026-12-06T09:00:00.000Z', 7);
+             INSERT INTO crash (at, kind, analysis_state, updated_at)
+                 VALUES ('2026-12-06T09:00:00.000Z', 'crash', 'noDump', '2026-12-06T09:00:00.000Z');
+             INSERT INTO connection_seen (protocol, address, port, process, first_seen, last_seen, peak)
+                 VALUES ('tcp', '1.2.3.4', 443, 'FXServer.exe', '2026-12-06T09:00:00.000Z', '2026-12-06T09:00:00.000Z', 3);
+             INSERT INTO tree_process (run_started, generation, pid, truncated, kind, started_at,
+                 last_started_at, count)
+                 VALUES ('2026-12-06T09:00:00.000Z', 1, 4120, 0, 'node', '2026-12-06T09:00:00.000Z', '2026-12-06T09:00:00.000Z', 1);",
+        )
+        .unwrap();
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let records = crate::players::open_records(&conn, "default").unwrap();
+        assert_eq!(
+            records.iter().map(|record| record.session).collect::<Vec<_>>(),
+            [7]
+        );
+        assert_eq!(crate::players::open_records(&conn, "test").unwrap(), []);
+        let now = "2026-12-07T09:00:00Z".parse().unwrap();
+        assert_eq!(
+            crate::diagnostics::crashes(&conn, "default", 10, now)
+                .unwrap()
+                .len(),
+            1
+        );
+        let since = "2000-01-01T00:00:00Z".parse().unwrap();
+        let connections = crate::diagnostics::connections_since(&conn, "default", since, 10).unwrap();
+        assert_eq!(connections.len(), 1);
+        let processes = crate::diagnostics::processes(&conn, "default", 10).unwrap();
+        assert_eq!(processes.len(), 1);
     }
 }

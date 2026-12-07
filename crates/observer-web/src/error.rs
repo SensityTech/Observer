@@ -22,15 +22,22 @@ impl From<ErrorCode> for Failure {
     }
 }
 
-impl IntoResponse for Failure {
-    fn into_response(self) -> Response {
-        let body = match self.0 {
+impl Failure {
+    /// What the client is told: the refusal, or `internal` for Observer's own failures, logged.
+    pub(crate) fn told(self) -> ApiError {
+        match self.0 {
             Error::Refused(refusal) => refusal,
             failure => {
                 error!(error = %failure, "an API request failed");
                 ApiError::new(ErrorCode::Internal)
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let body = self.told();
         let retry_after = body.params.get("retryAfter").and_then(serde_json::Value::as_u64);
 
         let mut response = (status(body.code), Json(body)).into_response();
@@ -56,6 +63,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::OwnerOnly
         | ErrorCode::SelfEdit
         | ErrorCode::OwnerProtected
+        | ErrorCode::DefaultServerKept
         | ErrorCode::Escalation
         | ErrorCode::Hierarchy
         | ErrorCode::InvalidSetupToken
@@ -67,6 +75,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::DiscordOtherAccount => StatusCode::FORBIDDEN,
         ErrorCode::DiscordUnavailable => StatusCode::BAD_GATEWAY,
         ErrorCode::NotFound
+        | ErrorCode::ServerNotFound
         | ErrorCode::CfgVersionNotFound
         | ErrorCode::BuildNotListed
         | ErrorCode::CrashNotFound
@@ -79,16 +88,21 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ApprovalNotFound
         | ErrorCode::PassNotFound
         | ErrorCode::NoMapImage
+        | ErrorCode::CrashNoteNotFound
         | ErrorCode::FeatureDisabled => StatusCode::NOT_FOUND,
         ErrorCode::ContentNotKept => StatusCode::GONE,
         ErrorCode::Conflict
         | ErrorCode::NameTaken
+        | ErrorCode::ServerIdTaken
+        | ErrorCode::ServerNameTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
         | ErrorCode::ClothingNothingToRollBack
+        | ErrorCode::ClothingDeployUnavailable
         | ErrorCode::ClothingNotExportable
         | ErrorCode::ClothingPedUnavailable
+        | ErrorCode::CrashNoteChanged
         | ErrorCode::ServerRunning
         | ErrorCode::ServerNotRunning
         | ErrorCode::ServerStopping
@@ -124,8 +138,12 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::BackupRunning
         | ErrorCode::BackupNotConfigured
         | ErrorCode::BackupCopyUnavailable
+        | ErrorCode::RestoreRunning
+        | ErrorCode::RestoreNeedsStop
+        | ErrorCode::RestoreUnavailable
         | ErrorCode::BanNotActive
         | ErrorCode::PlayerNotConnected
+        | ErrorCode::ViewsNotStarted
         | ErrorCode::AlreadyApproved
         | ErrorCode::PassExists
         | ErrorCode::UpdateNotAvailable
@@ -158,7 +176,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage
         | ErrorCode::InvalidDropsSettings
-        | ErrorCode::EditionInSetupOnly => StatusCode::UNPROCESSABLE_ENTITY,
+        | ErrorCode::TooManyCrashNotes
+        | ErrorCode::InvalidKnowledgeFile
+        | ErrorCode::EditionInSetupOnly
+        | ErrorCode::RestoreNotConfirmed => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::JsonRequired => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ErrorCode::UnknownHost => StatusCode::MISDIRECTED_REQUEST,
         ErrorCode::InvalidUsername
@@ -198,15 +219,22 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::TooManyEntities
         | ErrorCode::InvalidEntitiesSettings
         | ErrorCode::InvalidLogQuery
+        | ErrorCode::InvalidCrashNote
         | ErrorCode::InvalidLogsSettings
+        | ErrorCode::InvalidLogSearch
+        | ErrorCode::LogSearchesFull
         | ErrorCode::InvalidClothingSettings
         | ErrorCode::ClothingEditRefused
         | ErrorCode::ClothingResourceUnreadable
         | ErrorCode::ClothingUploadRefused
         | ErrorCode::InvalidBackupSettings
-        | ErrorCode::InvalidBackupDestination => StatusCode::BAD_REQUEST,
+        | ErrorCode::InvalidBackupDestination
+        | ErrorCode::InvalidServerId
+        | ErrorCode::InvalidServerName => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
+        | ErrorCode::TooManyViews
+        | ErrorCode::TooManyViewers
         | ErrorCode::TooManyCommands
         | ErrorCode::CheckTooSoon => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::Busy

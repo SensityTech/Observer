@@ -9,8 +9,9 @@ import type { BanRequest } from './generated/BanRequest';
 import type { BansSettings } from './generated/BansSettings';
 import type { BanTemplate } from './generated/BanTemplate';
 import type { LiftRequest } from './generated/LiftRequest';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/bans';
+const PATH = () => serverPath('/bans');
 
 /** Every bans query, a profile's included: what a ban, an edit or a lift changes. */
 export const allBans = { queryKey: ['bans'] };
@@ -35,7 +36,7 @@ export const bansQuery = (filter: BanFilter, search: string) =>
     infiniteQueryOptions({
         queryKey: ['bans', 'list', filter, search],
         queryFn: ({ pageParam, signal }) =>
-            getJson<BanPage>(`${PATH}${bansSearch(filter, search, pageParam)}`, signal),
+            getJson<BanPage>(`${PATH()}${bansSearch(filter, search, pageParam)}`, signal),
         initialPageParam: undefined as string | undefined,
         getNextPageParam: (page) => page.next ?? undefined,
     });
@@ -43,32 +44,32 @@ export const bansQuery = (filter: BanFilter, search: string) =>
 export const playerBansQuery = (player: number) =>
     queryOptions({
         queryKey: ['bans', 'player', player],
-        queryFn: ({ signal }) => getJson<Ban[]>(`/servers/default/players/${player}/bans`, signal),
+        queryFn: ({ signal }) => getJson<Ban[]>(serverPath(`/players/${player}/bans`), signal),
     });
 
-export const banPlayer = (request: BanRequest) => send<Ban>('POST', PATH, request);
+export const banPlayer = (request: BanRequest) => send<Ban>('POST', PATH(), request);
 
 export const editBan = (code: string, request: BanEditRequest) =>
-    send<Ban>('PATCH', `${PATH}/${encodeURIComponent(code)}`, request);
+    send<Ban>('PATCH', `${PATH()}/${encodeURIComponent(code)}`, request);
 
 export const liftBan = (code: string, reason: string) =>
-    send('POST', `${PATH}/${encodeURIComponent(code)}/lift`, {
+    send('POST', `${PATH()}/${encodeURIComponent(code)}/lift`, {
         reason: reason.trim() === '' ? null : reason.trim(),
     } satisfies LiftRequest);
 
 /** The templates as whoever bans reads them; the settings hold them too, for who reads those. */
 export const banTemplatesQuery = queryOptions({
     queryKey: ['bans', 'templates'],
-    queryFn: ({ signal }) => getJson<BanTemplate[]>(`${PATH}/templates`, signal),
+    queryFn: ({ signal }) => getJson<BanTemplate[]>(`${PATH()}/templates`, signal),
 });
 
 export const bansSettingsQuery = queryOptions({
     queryKey: ['bans', 'settings'],
-    queryFn: ({ signal }) => getJson<BansSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<BansSettings>(`${PATH()}/settings`, signal),
 });
 
 export const saveBansSettings = (settings: BansSettings) =>
-    send<BansSettings>('PUT', `${PATH}/settings`, settings);
+    send<BansSettings>('PUT', `${PATH()}/settings`, settings);
 
 /** What the server counts as the length of a reason or a message: characters, not UTF-16 units. */
 export const characters = (text: string) => [...text].length;

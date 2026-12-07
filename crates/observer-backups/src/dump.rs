@@ -25,10 +25,10 @@ use crate::{Failure, redact};
 
 const VERSION_TIMEOUT: Duration = Duration::from_secs(5);
 const TEST_TIMEOUT: Duration = Duration::from_secs(30);
-const CHUNK: usize = 64 * 1024;
+pub(crate) const CHUNK: usize = 64 * 1024;
 /// Chunks in flight between the tool and the file: a slow disk slows the dump instead of filling
 /// the memory.
-const CHUNKS_IN_FLIGHT: usize = 8;
+pub(crate) const CHUNKS_IN_FLIGHT: usize = 8;
 const KEPT_STDERR: usize = 8 * 1024;
 /// Variables the tools read that would change where they connect, or with what.
 const CLEARED_VARIABLES: [&str; 4] = ["MYSQL_PWD", "MYSQL_HOST", "MYSQL_TCP_PORT", "MYSQL_UNIX_PORT"];
@@ -309,7 +309,7 @@ pub fn dump_arguments(client: &Client, options: &Path, database: &str) -> Vec<Os
 
 /// A command with no console window, no stdin, and none of the variables that would point the tool
 /// elsewhere.
-fn quiet(program: &Path) -> Command {
+pub(crate) fn quiet(program: &Path) -> Command {
     let mut command = Command::new(program);
     command.stdin(Stdio::null()).kill_on_drop(true);
     for variable in CLEARED_VARIABLES {
@@ -449,7 +449,7 @@ async fn finish(child: &mut Child, read_out: bool) -> io::Result<ExitStatus> {
 }
 
 /// The first bytes of a stream, the rest drained so that the tool never blocks on it.
-async fn capped(mut stream: impl AsyncRead + Unpin) -> String {
+pub(crate) async fn capped(mut stream: impl AsyncRead + Unpin) -> String {
     let mut kept = Vec::new();
     let mut buffer = [0u8; 4096];
     while let Ok(read) = stream.read(&mut buffer).await {
@@ -462,7 +462,7 @@ async fn capped(mut stream: impl AsyncRead + Unpin) -> String {
     String::from_utf8_lossy(&kept).into_owned()
 }
 
-fn last_line(text: &str) -> Option<String> {
+pub(crate) fn last_line(text: &str) -> Option<String> {
     text.lines()
         .map(str::trim)
         .rfind(|line| !line.is_empty())

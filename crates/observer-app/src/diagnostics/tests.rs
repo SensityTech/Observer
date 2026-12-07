@@ -11,7 +11,7 @@ use observer_fxserver::supervisor::{Cause, State};
 use tempfile::TempDir;
 
 use super::*;
-use crate::{Accounts, PasswordCost, Running, Setup};
+use crate::{Accounts, PasswordCost, Running, Servers, Setup};
 
 const MAIN: u32 = 3312;
 
@@ -186,13 +186,16 @@ impl Lab {
     }
 
     async fn processes(&self) -> Vec<TreeProcess> {
-        self.db.read(|conn| store::processes(conn, 100)).await.unwrap()
+        self.db
+            .read(|conn| store::processes(conn, "default", 100))
+            .await
+            .unwrap()
     }
 
     async fn crashes(&self) -> Vec<Crash> {
         let now = self.clock.now();
         self.db
-            .read(move |conn| store::crashes(conn, 100, now))
+            .read(move |conn| store::crashes(conn, "default", 100, now))
             .await
             .unwrap()
     }
@@ -714,7 +717,11 @@ async fn a_shell_started_past_the_two_hundred_rows_of_a_run_is_audited_and_noted
         .await;
     lab.exit(1, Some(0), None).await;
 
-    let rows = lab.db.read(|conn| store::processes(conn, 1000)).await.unwrap();
+    let rows = lab
+        .db
+        .read(|conn| store::processes(conn, "default", 1000))
+        .await
+        .unwrap();
     assert_eq!(rows.len(), 200);
     let audited = lab.audited().await;
     assert!(

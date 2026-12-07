@@ -32,7 +32,7 @@ use tracing::warn;
 
 use crate::audit::Record;
 use crate::secrets::random;
-use crate::{Caller, Clock, Error, Servers, Supervision};
+use crate::{Caller, Clock, Error, Supervision};
 
 const PAGE: u32 = 50;
 
@@ -51,6 +51,7 @@ pub struct Bans {
 }
 
 struct Inner {
+    server: Arc<str>,
     db: Database,
     clock: Clock,
     supervisor: Supervisor,
@@ -130,6 +131,11 @@ impl BansTask {
 }
 
 impl Bans {
+    /// The id of the server it works for.
+    pub(crate) fn server(&self) -> Arc<str> {
+        Arc::clone(&self.inner.server)
+    }
+
     /// Opens the service and starts its task, before FXServer boots so that no player gets past
     /// it.
     pub fn start(setup: BansSetup) -> (Self, BansTask) {
@@ -137,6 +143,7 @@ impl Bans {
         let reports = supervisor.player_reports();
         let bans = Self {
             inner: Arc::new(Inner {
+                server: setup.supervision.server_id(),
                 db: setup.db,
                 clock: setup.clock,
                 supervisor,
@@ -408,10 +415,15 @@ impl Bans {
         held: &[(String, String)],
         dropped: &[(u32, Seen)],
     ) {
+        let server = self.server();
         let asked = self
             .inner
             .db
-            .read(|conn| txadmin_asked(conn)?.then(|| stored::settings(conn)).transpose())
+            .read(move |conn| {
+                txadmin_asked(conn, &server)?
+                    .then(|| stored::settings(conn))
+                    .transpose()
+            })
             .await;
         match asked {
             Ok(Some(settings)) => {
@@ -428,11 +440,12 @@ impl Bans {
     async fn tell_txadmin_lifted(&self, code: &str, by: &str) {
         let code = code.to_owned();
         let now = self.inner.clock.now();
+        let server = self.server();
         let asked = self
             .inner
             .db
             .read(move |conn| -> Result<_, StoreError> {
-                if !txadmin_asked(conn)? {
+                if !txadmin_asked(conn, &server)? {
                     return Ok(None);
                 }
                 let Some(ban) = stored::by_code(conn, &code, now)? else {
@@ -775,8 +788,8 @@ fn holding(
 
 /// Whether the owner asked for txAdmin's events. The bridge goes by the launch it runs under; this
 /// keeps Observer from writing lines for txAdmin's events nobody asked for.
-fn txadmin_asked(conn: &Connection) -> Result<bool, StoreError> {
-    Ok(launch::get(conn, Servers::DEFAULT)?.is_some_and(|stored| stored.settings.txadmin_events))
+fn txadmin_asked(conn: &Connection, server: &str) -> Result<bool, StoreError> {
+    Ok(launch::get(conn, server)?.is_some_and(|stored| stored.settings.txadmin_events))
 }
 
 /// What a ban holds, as txAdmin lists it: the identifiers as `kind:value`, the licence first, as

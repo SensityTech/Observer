@@ -4,6 +4,16 @@
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+/// Whether an entry of a folder is a folder, as `Path::is_dir` says, a link followed. The listing
+/// already says it for anything but a link: a resource's tens of thousands of files cost no call
+/// to the system each.
+pub fn is_folder(entry: &std::fs::DirEntry) -> bool {
+    match entry.file_type() {
+        Ok(kind) if !kind.is_symlink() => kind.is_dir(),
+        _ => entry.path().is_dir(),
+    }
+}
+
 /// How many threads work on files: the machine's, at most eight.
 pub fn threads() -> usize {
     std::thread::available_parallelism()
@@ -49,5 +59,34 @@ mod tests {
         let doubled = each(&items, |item| item * 2);
         assert_eq!(doubled, items.iter().map(|item| item * 2).collect::<Vec<_>>());
         assert_eq!(each(&[] as &[u32], |item| *item), Vec::<u32>::new());
+    }
+
+    #[test]
+    fn an_entry_is_a_folder_as_its_path_says_through_a_link() {
+        let root = tempfile::tempdir().unwrap();
+        std::fs::create_dir(root.path().join("stream")).unwrap();
+        std::fs::write(root.path().join("jbib.ydd"), b"model").unwrap();
+        #[cfg(unix)]
+        let linked = std::os::unix::fs::symlink(root.path().join("stream"), root.path().join("link"));
+        #[cfg(windows)]
+        let linked = std::os::windows::fs::symlink_dir(root.path().join("stream"), root.path().join("link"));
+        let mut seen: Vec<(String, bool)> = std::fs::read_dir(root.path())
+            .unwrap()
+            .map(|entry| {
+                let entry = entry.unwrap();
+                assert_eq!(is_folder(&entry), entry.path().is_dir());
+                (
+                    entry.file_name().to_string_lossy().into_owned(),
+                    is_folder(&entry),
+                )
+            })
+            .collect();
+        seen.sort();
+        let mut expected = vec![("jbib.ydd".to_owned(), false), ("stream".to_owned(), true)];
+        // Windows makes a link only in developer mode or for an administrator.
+        if linked.is_ok() {
+            expected.insert(1, ("link".to_owned(), true));
+        }
+        assert_eq!(seen, expected);
     }
 }

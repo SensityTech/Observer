@@ -8,8 +8,9 @@ import type { CfgReview } from './generated/CfgReview';
 import type { CfgSave } from './generated/CfgSave';
 import type { CfgVersion } from './generated/CfgVersion';
 import type { TextDiff } from './generated/TextDiff';
+import { serverPath } from '../servers/current';
 
-const PATH = '/servers/default/cfg';
+const PATH = () => serverPath('/cfg');
 
 /**
  * The launch's cfg, its secrets as marks. Read once for an edit: a save names the file it started
@@ -17,7 +18,7 @@ const PATH = '/servers/default/cfg';
  */
 export const cfgQuery = queryOptions({
     queryKey: ['cfg'],
-    queryFn: ({ signal }) => getJson<CfgDocument>(PATH, signal),
+    queryFn: ({ signal }) => getJson<CfgDocument>(PATH(), signal),
     staleTime: Infinity,
     refetchOnWindowFocus: false,
     retry: false,
@@ -30,7 +31,7 @@ const draft = async <T>(path: string, text: string, signal: AbortSignal) =>
 export const cfgReviewQuery = (text: string) =>
     queryOptions({
         queryKey: ['cfg', 'review', text],
-        queryFn: ({ signal }) => draft<CfgReview>(`${PATH}/check`, text, signal),
+        queryFn: ({ signal }) => draft<CfgReview>(`${PATH()}/check`, text, signal),
         staleTime: Infinity,
         gcTime: 0,
         retry: false,
@@ -40,28 +41,28 @@ export const cfgReviewQuery = (text: string) =>
 export const cfgDiffQuery = (text: string) =>
     queryOptions({
         queryKey: ['cfg', 'diff', text],
-        queryFn: ({ signal }) => draft<TextDiff>(`${PATH}/diff`, text, signal),
+        queryFn: ({ signal }) => draft<TextDiff>(`${PATH()}/diff`, text, signal),
         staleTime: Infinity,
         gcTime: 0,
         retry: false,
     });
 
 /** Refused with `cfg_changed` when the file is no longer the one `base` names. */
-export const saveCfg = (save: CfgSave) => send<CfgDocument>('PUT', PATH, save);
+export const saveCfg = (save: CfgSave) => send<CfgDocument>('PUT', PATH(), save);
 
 export const cfgVersionsQuery = queryOptions({
     queryKey: ['cfg', 'versions'],
-    queryFn: ({ signal }) => getJson<CfgVersion[]>(`${PATH}/versions`, signal),
+    queryFn: ({ signal }) => getJson<CfgVersion[]>(`${PATH()}/versions`, signal),
 });
 
 /** The lines putting a version back would change in the file. */
 export const cfgVersionDiffQuery = (id: number, base: string) =>
     queryOptions({
         queryKey: ['cfg', 'versions', id, base],
-        queryFn: ({ signal }) => getJson<TextDiff>(`${PATH}/versions/${id}`, signal),
+        queryFn: ({ signal }) => getJson<TextDiff>(`${PATH()}/versions/${id}`, signal),
         staleTime: Infinity,
         retry: false,
     });
 
 export const restoreCfg = (id: number, restore: CfgRestore) =>
-    send<CfgDocument>('POST', `${PATH}/versions/${id}/restore`, restore);
+    send<CfgDocument>('POST', `${PATH()}/versions/${id}/restore`, restore);

@@ -2,7 +2,6 @@
 //! and the owner's retentions and erasures. Players are addressed by their row id, never by an
 //! identifier, so that request paths in logs carry none.
 
-use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -12,9 +11,8 @@ use observer_domain::players::{
 };
 use serde::Deserialize;
 
-use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{Id, JsonBody, QueryParams};
+use crate::extract::{Id, JsonBody, QueryParams, Server};
 
 #[derive(Debug, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
@@ -26,7 +24,7 @@ pub(crate) struct PageQuery {
 }
 
 pub(crate) async fn page(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     QueryParams(query): QueryParams<PageQuery>,
 ) -> Result<Json<PlayerPage>, Failure> {
@@ -42,16 +40,16 @@ pub(crate) async fn page(
     Ok(Json(page))
 }
 
-pub(crate) async fn online(State(state): State<AppState>) -> Result<Json<OnlinePlayers>, Failure> {
+pub(crate) async fn online(Server(state): Server) -> Result<Json<OnlinePlayers>, Failure> {
     Ok(Json(state.players()?.online().await?))
 }
 
-pub(crate) async fn community(State(state): State<AppState>) -> Result<Json<Community>, Failure> {
+pub(crate) async fn community(Server(state): Server) -> Result<Json<Community>, Failure> {
     Ok(Json(state.players()?.community().await?))
 }
 
 pub(crate) async fn profile(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<Json<PlayerProfile>, Failure> {
@@ -59,7 +57,7 @@ pub(crate) async fn profile(
 }
 
 pub(crate) async fn forget(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
@@ -77,7 +75,7 @@ pub(crate) async fn forget(
 /// Starts the import of txAdmin's players database from a host path, once the file was read and
 /// checked whole.
 pub(crate) async fn import(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<PlayersImportRequest>,
 ) -> Result<(StatusCode, Json<PlayersImport>), Failure> {
@@ -85,18 +83,16 @@ pub(crate) async fn import(
     Ok((StatusCode::ACCEPTED, Json(import)))
 }
 
-pub(crate) async fn import_status(
-    State(state): State<AppState>,
-) -> Result<Json<Option<PlayersImport>>, Failure> {
+pub(crate) async fn import_status(Server(state): Server) -> Result<Json<Option<PlayersImport>>, Failure> {
     Ok(Json(state.players()?.import_status()))
 }
 
-pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<PlayersSettings>, Failure> {
+pub(crate) async fn settings(Server(state): Server) -> Result<Json<PlayersSettings>, Failure> {
     Ok(Json(state.players()?.settings().await?))
 }
 
 pub(crate) async fn change_settings(
-    State(state): State<AppState>,
+    Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(settings): JsonBody<PlayersSettings>,
 ) -> Result<Json<PlayersSettings>, Failure> {

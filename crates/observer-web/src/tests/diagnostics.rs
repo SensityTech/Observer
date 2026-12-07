@@ -40,6 +40,7 @@ impl Server {
             .write(move |tx| {
                 diagnostics::insert_crash(
                     tx,
+                    "default",
                     &NewCrash {
                         at,
                         kind: CrashKind::Crash,

@@ -53,6 +53,7 @@ use crate::stdin::{
 };
 use crate::trace::{self, Trace, TraceDecoder, TraceKind};
 use crate::tree::{self, TreeContext};
+use crate::views::{self, ViewEndpoint};
 
 /// How often health is weighed while a server runs.
 const TICK: Duration = Duration::from_secs(1);
@@ -116,11 +117,12 @@ pub enum State {
     CrashLoop,
 }
 
-/// Whether the next start counts what its resources send and receive, asked at each spawn.
+/// A switch of the owner's read at each spawn: whether the start counts what its resources send
+/// and receive, or has the player views' resource.
 #[derive(Clone)]
-pub struct Counting(Arc<dyn Fn() -> bool + Send + Sync>);
+pub struct Switch(Arc<dyn Fn() -> bool + Send + Sync>);
 
-impl Counting {
+impl Switch {
     pub fn new(asked: impl Fn() -> bool + Send + Sync + 'static) -> Self {
         Self(Arc::new(asked))
     }
@@ -130,9 +132,9 @@ impl Counting {
     }
 }
 
-impl fmt::Debug for Counting {
+impl fmt::Debug for Switch {
     fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-        formatter.write_str("Counting")
+        formatter.write_str("Switch")
     }
 }
 
@@ -194,10 +196,14 @@ pub struct Settings {
     /// How long that work gets before it is told to end. The spawn still waits until it has.
     pub pre_launch_limit: Duration,
     /// Whether a start counts what its resources send and receive; `None` never does.
-    pub counting: Option<Counting>,
+    pub counting: Option<Switch>,
+    /// Whether a start has the player views' resource; `None` never does.
+    pub views: Option<Switch>,
     /// The account FXServer runs as, logged on; `None` runs it as Observer's.
     #[cfg(windows)]
     pub run_as: Option<Arc<observer_platform::account::Logon>>,
+    /// The resources the other servers of this Observer drew names for, which may share the build.
+    pub bridges: bridge::Bridges,
 }
 
 impl Settings {
@@ -216,8 +222,10 @@ impl Settings {
             pre_launch: None,
             pre_launch_limit: pre_launch::DEFAULT_LIMIT,
             counting: None,
+            views: None,
             #[cfg(windows)]
             run_as: None,
+            bridges: bridge::Bridges::default(),
         }
     }
 }
@@ -532,6 +540,8 @@ pub struct RunReadings {
     pub dynamic: Option<Stamped<Players>>,
     pub perf: Option<Stamped<TickReport>>,
     pub players: Option<Stamped<PlayerList>>,
+    /// Where the player views are asked for, when the run has their resource.
+    pub view: Option<ViewEndpoint>,
 }
 
 /// A probe's answer and when it came.
@@ -1174,6 +1184,8 @@ struct Run {
     layout: Layout,
     /// The bridge's name in this run: only its reports are taken.
     bridge: String,
+    /// Where the player views are asked for, when the run has their resource.
+    view: Option<ViewEndpoint>,
     /// Whether this run was launched to raise txAdmin's events too.
     txadmin_events: bool,
     exit: ExitWatch,
@@ -1251,6 +1263,7 @@ struct Ready {
     launch: Launch,
     layout: Layout,
     bridge: String,
+    view: Option<String>,
     warnings: Vec<CfgFinding>,
     endpoint: Option<SocketAddr>,
     /// The launch settings the spawn goes by, which the spawn's event reports.
@@ -1264,6 +1277,7 @@ impl Ready {
             launch,
             layout,
             bridge,
+            view,
             warnings,
             endpoint,
             scan,
@@ -1273,6 +1287,7 @@ impl Ready {
             launch,
             layout,
             bridge,
+            view,
             warnings,
             endpoint,
             settings,
@@ -2539,6 +2554,7 @@ impl Actor {
                         dynamic: None,
                         perf: None,
                         players: None,
+                        view: run.view.clone(),
                     }),
                 });
                 self.run = Some(run);
@@ -2703,7 +2719,11 @@ impl Actor {
                 "no launch settings are configured",
             ));
         };
-        let prepared = prepare(server.clone(), self.settings.flavour).await?;
+        // The game's frame reaches a page only in GTA V (nui-core's NUIInitialize.cpp): RedM's
+        // starts go without the resource.
+        let views = server.settings.edition != Edition::Redm
+            && self.settings.views.as_ref().is_some_and(Switch::asked);
+        let prepared = prepare(server.clone(), self.settings.flavour, views).await?;
         Ok((server, prepared))
     }
 
@@ -2741,9 +2761,7 @@ impl Actor {
         taken: bool,
     ) -> Result<(Run, SocketAddr, Vec<CfgFinding>, LaunchSettings), SpawnError> {
         let layout = prepared.layout.clone();
-        let hook = self
-            .install(&layout, &prepared.bridge, prepared.settings.edition)
-            .await?;
+        let hook = self.install(&layout, &prepared).await?;
         let credentials = Credentials::generate().map_err(|error| {
             let message = format!("cannot generate the launch credentials: {error}");
             SpawnError::new(SpawnFailure::Spawn, message)
@@ -2809,7 +2827,7 @@ impl Actor {
         for line in credentials.lines() {
             drop(stdin.send(Write::System(line)));
         }
-
+        let view = view_endpoint(prepared.view, generation, probe, &credentials, &stdin);
         let run = Run {
             generation,
             pid: spawned.pid,
@@ -2819,6 +2837,7 @@ impl Actor {
             game_build: None,
             layout,
             bridge: prepared.bridge,
+            view,
             txadmin_events: prepared.settings.txadmin_events,
             exit: spawned.exit,
             tree,
@@ -2898,20 +2917,25 @@ impl Actor {
     /// dumps of a run Observer did not see end, such as before Observer itself crashed. Answers,
     /// for a start that counts, why the scheduler was left as it was: the server starts all the
     /// same.
-    async fn install(&mut self, layout: &Layout, bridge: &str, edition: Edition) -> Result<Hook, SpawnError> {
-        let asked = self.settings.counting.as_ref().is_some_and(Counting::asked);
+    async fn install(&mut self, layout: &Layout, prepared: &Ready) -> Result<Hook, SpawnError> {
+        let asked = self.settings.counting.as_ref().is_some_and(Switch::asked);
         // The lines are taken out all the same, from a build that somehow has them.
-        let hookable = edition != Edition::FivemEnhanced;
+        let hookable = prepared.settings.edition != Edition::FivemEnhanced;
         let counting = asked && hookable;
         let installing = layout.clone();
-        let bridge = bridge.to_owned();
+        let bridge = prepared.bridge.clone();
+        let view = prepared.view.clone();
+        let mut drawn = vec![bridge.as_str()];
+        drawn.extend(view.as_deref());
+        let kept = self.settings.bridges.claim(&self.settings.data_dir, &drawn);
         let dumps = (
             layout.crashes(),
             self.settings.data_dir.join("crashes"),
             self.settings.dumps,
         );
         let (installed, moved) = tokio::task::spawn_blocking(move || {
-            let installed = bridge::install(&installing, &bridge)
+            let installed = bridge::install(&installing, &bridge, &kept)
+                .and_then(|()| view.map_or(Ok(()), |view| views::install(&installing, &view)))
                 .map(|()| hook::install(&installing, &bridge, counting).err());
             (installed, crashes::collect(&dumps.0, &dumps.1, dumps.2))
         })
@@ -3205,6 +3229,26 @@ async fn exit_of(run: &mut Option<Run>) -> Exit {
     }
 }
 
+/// Where a run with the player views' resource is asked for them, once its key is on its way to
+/// FXServer's console.
+fn view_endpoint(
+    resource: Option<String>,
+    generation: u32,
+    address: SocketAddr,
+    credentials: &Credentials,
+    stdin: &StdinWriter,
+) -> Option<ViewEndpoint> {
+    let resource = resource?;
+    let key = credentials.view_key.clone();
+    drop(stdin.send(Write::System(SystemLine::SetViewKey(key.clone()))));
+    Some(ViewEndpoint {
+        generation,
+        address,
+        resource,
+        key,
+    })
+}
+
 /// Resolves when the pre-launch work under way ends. Its handler takes the work out at once, so a
 /// task that ended is never waited on again.
 async fn pre_launch_of(work: &mut Option<PreLaunching>) -> Result<PreLaunchResult, JoinError> {
@@ -3215,18 +3259,30 @@ async fn pre_launch_of(work: &mut Option<PreLaunching>) -> Result<PreLaunchResul
 }
 
 /// Prepares a launch off the runtime: the cfg's scan reads files and walks the resources. The
-/// bridge's name is drawn here, once for each start.
-async fn prepare(server: ServerLaunch, flavour: Flavour) -> Result<launch::Prepared, SpawnError> {
-    let bridge = bridge::draw_name().map_err(|error| {
-        SpawnError::new(
-            SpawnFailure::Bridge,
-            format!("cannot draw the bridge's name: {error}"),
-        )
-    })?;
-    tokio::task::spawn_blocking(move || launch::prepare(&server, flavour, &bridge))
+/// bridge's name is drawn here, once for each start, and the player views' resource's with it.
+async fn prepare(
+    server: ServerLaunch,
+    flavour: Flavour,
+    views: bool,
+) -> Result<launch::Prepared, SpawnError> {
+    let draw = || {
+        bridge::draw_name().map_err(|error| {
+            SpawnError::new(
+                SpawnFailure::Bridge,
+                format!("cannot draw the bridge's name: {error}"),
+            )
+        })
+    };
+    let bridge = draw()?;
+    let view = if views { Some(draw()?) } else { None };
+    let prepared = tokio::task::spawn_blocking(move || launch::prepare(&server, flavour, &bridge))
         .await
         .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?
-        .map_err(SpawnError::from)
+        .map_err(SpawnError::from)?;
+    Ok(match view {
+        Some(view) => prepared.with_view(&view),
+        None => prepared,
+    })
 }
 
 /// Reads one of FXServer's console streams into the console, line by line, and passes on what

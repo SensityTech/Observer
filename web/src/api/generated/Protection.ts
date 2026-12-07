@@ -3,4 +3,4 @@
 /**
  * Why a build may not be deleted.
  */
-export type Protection = "selected" | "pending" | "running" | "lastHealthy" | "probation";
+export type Protection = "selected" | "pending" | "running" | "lastHealthy" | "probation" | "otherServer";

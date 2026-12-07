@@ -20,6 +20,7 @@ import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { Toggletip } from '../components/Toggletip';
 import { errorMessage } from '../i18n/errors';
+import { ExplainCrash, Explained, useKnowledge } from '../crashKnowledge/KnowledgeProvider';
 import { formatClock, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -564,6 +565,7 @@ type OnFilter = (next: Filters) => void;
  */
 function Detail({ row, onFilter }: { row: DropLogRow; onFilter: OnFilter }) {
     const { t } = useI18n();
+    const knowledge = useKnowledge();
     const words = t.drops.log;
     const notes = [
         row.synthesized ? words.closedByObserver : null,
@@ -587,6 +589,14 @@ function Detail({ row, onFilter }: { row: DropLogRow; onFilter: OnFilter }) {
                     </FilterButton>
                 ))}
             {row.label !== null && <span className="font-mono text-meta text-ink-3">{row.label}</span>}
+            {row.signatureId !== null && <Explained signature={row.signatureId} player={row.player} />}
+            {row.signatureId !== null && row.signature !== null && (
+                <ExplainCrash
+                    className="-ml-2.5 self-start max-md:ml-0"
+                    signature={row.signature}
+                    explained={(knowledge?.notesFor(row.signatureId).length ?? 0) > 0}
+                />
+            )}
             {row.resource !== null && (
                 <span>
                     {words.byResource(

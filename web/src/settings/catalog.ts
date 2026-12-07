@@ -29,9 +29,11 @@ export type SettingId =
     | 'skipAfterStart'
     | 'skipWhenEmpty'
     | 'memoryLimit'
+    | 'notifications'
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
+    | 'followLatest'
     | 'backupsBeforeRestarts'
     | 'backupsTimes'
     | 'backupsDestinations'
@@ -53,6 +55,8 @@ export type SettingId =
     | 'entitiesCadence'
     | 'logsRetention'
     | 'logsPrivate'
+    | 'logsChannels'
+    | 'logsAlerts'
     | 'switchSftp'
     | 'switchChanges'
     | 'switchTools'
@@ -65,6 +69,10 @@ export type SettingId =
     | 'switchEntities'
     | 'switchLogs'
     | 'switchClothing'
+    | 'switchViews'
+    | 'switchRestore'
+    | 'switchCrashKnowledge'
+    | 'switchServers'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -103,6 +111,7 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'language'
     | 'password'
     | 'sessions'
     | 'sshKeys'
@@ -133,6 +142,7 @@ export type CategoryId =
     | 'clothing'
     | 'logs'
     | 'features'
+    | 'servers'
     | 'data'
     | 'tools'
     | 'panel'
@@ -196,6 +206,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'keepBuilds', applies: 'cleanup' },
             { id: 'autoRollback', applies: 'now' },
+            { id: 'followLatest', applies: 'now' },
             { id: 'branches', applies: 'now' },
         ],
     },
@@ -285,6 +296,8 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'logsRetention', applies: 'withinHour' },
             { id: 'logsPrivate', applies: 'now' },
+            { id: 'logsChannels', applies: 'now' },
+            { id: 'logsAlerts', applies: 'now' },
         ],
     },
     {
@@ -304,6 +317,10 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchEntities' },
             { id: 'switchLogs' },
             { id: 'switchClothing' },
+            { id: 'switchViews' },
+            { id: 'switchRestore' },
+            { id: 'switchCrashKnowledge' },
+            { id: 'switchServers' },
         ],
     },
     {
@@ -340,6 +357,12 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'toolEscrowed', applies: 'nextRun' },
             { id: 'toolExcluded', applies: 'nextRun' },
         ],
+    },
+    {
+        id: 'servers',
+        group: 'observer',
+        access: 'owner',
+        settings: [],
     },
     {
         id: 'panel',
@@ -387,7 +410,13 @@ export const CATEGORIES: readonly Category[] = [
         id: 'account',
         group: 'people',
         access: 'everyone',
-        settings: [{ id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
+        settings: [
+            { id: 'language' },
+            { id: 'password' },
+            { id: 'sessions' },
+            { id: 'sshKeys' },
+            { id: 'notifications', applies: 'now' },
+        ],
     },
 ];
 
@@ -407,6 +436,10 @@ export const SWITCH_OF = {
     entities: 'switchEntities',
     logs: 'switchLogs',
     clothing: 'switchClothing',
+    views: 'switchViews',
+    restore: 'switchRestore',
+    crashKnowledge: 'switchCrashKnowledge',
+    servers: 'switchServers',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */
