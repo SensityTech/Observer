@@ -29,6 +29,7 @@ export type SettingId =
     | 'skipAfterStart'
     | 'skipWhenEmpty'
     | 'memoryLimit'
+    | 'notifications'
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
@@ -387,7 +388,12 @@ export const CATEGORIES: readonly Category[] = [
         id: 'account',
         group: 'people',
         access: 'everyone',
-        settings: [{ id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
+        settings: [
+            { id: 'password' },
+            { id: 'sessions' },
+            { id: 'sshKeys' },
+            { id: 'notifications', applies: 'now' },
+        ],
     },
 ];
 

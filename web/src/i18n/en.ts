@@ -141,6 +141,7 @@ import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { Filter as ResourceFilter } from '../resources/list';
+import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
 import { formatBytes, formatDuration, formatNumber, plural } from './format';
@@ -2580,6 +2581,29 @@ export const en = {
             times: 'At most 48 times.',
             warnings: 'At most 16 warnings.',
         },
+    },
+    notify: {
+        titles: {
+            crash: 'FXServer crashed',
+            hang: 'FXServer stopped responding',
+            restartFailed: 'FXServer did not start again',
+            unreachable: 'FXServer is not answering',
+            probationFailed: 'A new build failed its trial',
+        } satisfies Record<NotifyKind, string>,
+        bodies: {
+            crash: (event) => `${event.server ?? 'The server'} stopped by itself. Observer starts it again.`,
+            hang: (event) =>
+                `${event.server ?? 'The server'} stopped responding. Observer stops it and starts it again.`,
+            restartFailed: (event) =>
+                event.failures === null
+                    ? `${event.server ?? 'The server'} could not start.`
+                    : `${event.server ?? 'The server'} crashed ${count(event.failures, { one: 'time', other: 'times' })} in a row: Observer stopped starting it.`,
+            unreachable: (event) => `${event.server ?? 'The server'} does not answer Observer's checks.`,
+            probationFailed: (event) =>
+                event.other === null
+                    ? `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes.`
+                    : `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes: FXServer went back to build ${event.other}.`,
+        } satisfies Record<NotifyKind, (event: NotifyEvent) => string>,
     },
     alerts: {
         title: 'Alerts',
@@ -6812,6 +6836,10 @@ export const en = {
                 label: 'My SSH keys',
                 about: 'The keys you log in with over SFTP.',
             },
+            notifications: {
+                label: 'Browser notifications',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, or a new build failed its trial. Only what your account can see.',
+            },
             refusalMessage: {
                 label: 'Refusal message',
                 about: 'What a banned player reads when the server refuses them, or drops them. {reason}, {ends}, {id}, {name} and {by} are filled in.',
@@ -7047,6 +7075,15 @@ export const en = {
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
+        },
+        notifications: {
+            group: 'This browser',
+            blocked: {
+                insecure:
+                    'Browsers show notifications only to a panel reached over HTTPS, or opened on the machine Observer runs on.',
+                unsupported: 'This browser shows no notifications.',
+                denied: "This browser blocks the panel's notifications: allow them in the site's settings, then turn this on.",
+            },
         },
         builds: {
             openArtifacts: 'Open the Artifacts page',

@@ -29,19 +29,24 @@ const BEAD_AT: (f64, f64) = (12.0 + 7.5 * FRAC_1_SQRT_2, 12.0 - 7.5 * FRAC_1_SQR
 
 const ICO: &str = "crates/observer/assets/observer.ico";
 const RGBA: &str = "crates/observer/assets/mark-64.rgba";
+/// The panel's icons for a phone's home screen and its notifications, which the web manifest names.
+const PANEL_ICONS: [(&str, u32); 2] = [("web/public/icon-192.png", 192), ("web/public/icon-512.png", 512)];
 
 pub fn run(root: &Path, check: bool) -> anyhow::Result<()> {
-    let files = [(ICO, ico(&ICO_SIZES)?), (RGBA, mark(WINDOW_SIZE))];
+    let mut files = vec![(ICO, ico(&ICO_SIZES)?), (RGBA, mark(WINDOW_SIZE))];
+    for (path, size) in PANEL_ICONS {
+        files.push((path, png(size, &mark(size))?));
+    }
     let mut stale = Vec::new();
     for (path, drawn) in files {
         let path = root.join(path);
         if check {
             let committed = fs::read(&path).unwrap_or_default();
             // Deflate's output depends on the zlib backend: an ICO is compared by what it shows.
-            let same = if path.extension().is_some_and(|extension| extension == "ico") {
-                shown(&committed).is_some_and(|images| Some(images) == shown(&drawn))
-            } else {
-                committed == drawn
+            let same = match path.extension().and_then(|extension| extension.to_str()) {
+                Some("ico") => shown(&committed).is_some_and(|images| Some(images) == shown(&drawn)),
+                Some("png") => decoded(&committed).is_some_and(|image| Some(image) == decoded(&drawn)),
+                _ => committed == drawn,
             };
             if !same {
                 stale.push(path.display().to_string());

@@ -534,6 +534,11 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
   would no longer open in that browser.
 - The setup link names the `listen` address. Behind the proxy, open the same path and fragment on the
   public name: `https://panel.example.com/setup#<token>`.
+- Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
+  on under **Settings → My account → Browser notifications**, for the browser they use: while the
+  panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
+  not start again, stopped answering, or that a new build failed its trial. Over HTTPS, a phone can
+  add the panel to its home screen from the browser's menu.
 
 ### Traefik
 
