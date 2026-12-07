@@ -42,6 +42,7 @@ impl Server {
         let metrics = MetricsDatabase::open(self.dir.path().join("metrics.sqlite3"))
             .await
             .unwrap();
+        self.dir.closes(metrics.clone().close());
         let now_ms = at.as_millisecond();
         metrics
             .write(move |tx| -> Result<(), observer_store::StoreError> {
@@ -306,6 +307,7 @@ async fn what_only_one_players_crash_wrote_stays_with_log_readers() {
     let metrics = MetricsDatabase::open(server.dir.path().join("metrics.sqlite3"))
         .await
         .unwrap();
+    server.dir.closes(metrics.clone().close());
     metrics
         .write(move |tx| -> Result<(), observer_store::StoreError> {
             let run = RunKey {
