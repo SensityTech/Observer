@@ -194,11 +194,13 @@ async fn the_live_topic_gives_the_newest_sample_then_each_one_taken() {
     });
     let event = receive(&mut socket).await;
     send(&mut socket, json!({ "type": "sub", "topic": "metrics.live" })).await;
+    let mut newest = event["data"]["ts"].as_i64().unwrap();
     let snapshot = loop {
         let message = receive(&mut socket).await;
         if message["type"] == "snapshot" {
             break message;
         }
+        newest = message["data"]["ts"].as_i64().unwrap();
     };
     sampling.close().await;
     ticker.abort();
@@ -229,7 +231,13 @@ async fn the_live_topic_gives_the_newest_sample_then_each_one_taken() {
     }
     assert!(sample["values"].get("players").is_none(), "no server, no players");
     assert_eq!(sample["children"], json!([]));
-    assert_eq!(snapshot["data"]["latest"]["ts"], sample["ts"]);
+    // The clock still runs: slots that ended since the first may come before the snapshot, which
+    // holds the newest sample, sent yet or not.
+    let latest = snapshot["data"]["latest"]["ts"].as_i64().unwrap();
+    assert!(
+        latest >= newest,
+        "the snapshot holds {latest}, older than {newest}"
+    );
 }
 
 /// Masks: the dashboard, the drops' statistics with the dashboard, and the file changes too.
