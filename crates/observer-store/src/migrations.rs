@@ -44,7 +44,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0033_server_rows.sql")),
     M::up(include_str!("../migrations/0034_audit_server.sql")),
     M::up(include_str!("../migrations/0035_role_servers.sql")),
-    M::up(include_str!("../migrations/0036_nodes.sql")),
+    M::up(include_str!("../migrations/0038_nodes.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -505,7 +505,7 @@ mod tests {
                  VALUES ('2026-12-06T09:00:00.000Z', 'hub', 'server_started', 'success', '2027-12-06T09:00:00.000Z')",
             [],
         );
-        assert!(refused.is_err(), "no hub actor before 0036");
+        assert!(refused.is_err(), "no hub actor before the nodes");
 
         migrations.to_latest(&mut conn).unwrap();
 
