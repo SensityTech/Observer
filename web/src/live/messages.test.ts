@@ -90,6 +90,8 @@ const SCHEDULE = {
         timeZone: null,
         warnings: [30, 15, 10, 5, 4, 3, 2, 1],
         skipAfterStart: 120,
+        skipWhenEmpty: true,
+        memoryLimitMb: 12_288,
     },
     version: 3,
     zone: 'Europe/Paris',
@@ -160,7 +162,23 @@ describe('parseServerMessage', () => {
             {
                 type: 'event',
                 topic: 'server.schedule',
-                data: { ...SCHEDULE, oneOff: { at: '2026-10-28T15:07:00Z', by: 'grace' }, version: null },
+                data: {
+                    ...SCHEDULE,
+                    oneOff: { at: '2026-10-28T15:07:00Z', by: 'grace', memory: null },
+                    version: null,
+                },
+            },
+            {
+                type: 'event',
+                topic: 'server.schedule',
+                data: {
+                    ...SCHEDULE,
+                    oneOff: {
+                        at: '2026-10-28T15:07:00Z',
+                        by: 'observer',
+                        memory: { bytes: 13_421_772_800, limitMb: 12_288 },
+                    },
+                },
             },
             { type: 'snapshot', topic: 'server.artifacts', data: ARTIFACTS },
             {
@@ -229,6 +247,23 @@ describe('parseServerMessage', () => {
             { type: 'unsubscribed', topic: 'audit', reason: 'bored' },
             { type: 'resync', topic: 'metrics.history' },
             { type: 'snapshot', topic: 'server.admission', data: {} },
+            {
+                type: 'snapshot',
+                topic: 'server.schedule',
+                data: { ...SCHEDULE, settings: { ...SCHEDULE.settings, memoryLimitMb: '12 GB' } },
+            },
+            {
+                type: 'event',
+                topic: 'server.schedule',
+                data: {
+                    ...SCHEDULE,
+                    oneOff: {
+                        at: '2026-10-28T15:07:00Z',
+                        by: 'observer',
+                        memory: { bytes: -1, limitMb: 512 },
+                    },
+                },
+            },
             {
                 type: 'event',
                 topic: 'server.admission',

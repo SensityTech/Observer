@@ -16,7 +16,7 @@ use observer_domain::artifacts::{
 };
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
 use observer_domain::error::ErrorCode;
-use observer_domain::schedule::{ScheduleSettings, ScheduleStatus};
+use observer_domain::schedule::{NextRestart, RestartSource, ScheduleSettings, ScheduleStatus};
 use observer_store::Database;
 use observer_store::artifacts::{self as stored, ArtifactState};
 use serde_json::json;
@@ -55,6 +55,16 @@ impl Lab {
         archive: Vec<u8>,
         listed: impl FnOnce(&TestServer) -> Vec<CatalogBuild>,
         before: impl FnOnce(&Path),
+    ) -> Self {
+        Self::scheduled(archive, listed, before, None).await
+    }
+
+    /// As [`Lab::prepared`], with `next` as the schedule's next restart.
+    async fn scheduled(
+        archive: Vec<u8>,
+        listed: impl FnOnce(&TestServer) -> Vec<CatalogBuild>,
+        before: impl FnOnce(&Path),
+        next: Option<NextRestart>,
     ) -> Self {
         let server = TestServer::start(move |request, _| {
             let reply = Reply::ok(archive.clone());
@@ -101,7 +111,7 @@ impl Lab {
             servers: &servers,
             supervision: &supervision,
         };
-        let (artifacts, task) = start(base, &server, &root, builds).await;
+        let (artifacts, task) = start(base, &server, &root, builds, next).await;
         Self {
             audit: AuditLog::new(db.clone(), clock.clone()),
             dir,
@@ -133,7 +143,7 @@ impl Lab {
             servers: &self.servers,
             supervision: &self.supervision,
         };
-        let (artifacts, task) = start(base, &self.server, &self.root(), builds).await;
+        let (artifacts, task) = start(base, &self.server, &self.root(), builds, None).await;
         self.artifacts = artifacts;
         self.task = Some(task);
     }
@@ -186,6 +196,7 @@ async fn start(
     server: &TestServer,
     root: &Path,
     builds: Vec<CatalogBuild>,
+    next: Option<NextRestart>,
 ) -> (Artifacts, ArtifactsTask) {
     let listing = Listing {
         program: ServerProgram::FxServer,
@@ -198,7 +209,7 @@ async fn start(
         settings: ScheduleSettings::default(),
         version: None,
         zone: "UTC".to_owned(),
-        next: None,
+        next,
         upcoming: Vec::new(),
         one_off: None,
     };
@@ -1094,6 +1105,7 @@ fn settings_name_each_branch_they_refuse() {
             "Feature X".to_owned(),
             "feature/network-improvements-clean".to_owned(),
         ],
+        follow_latest: false,
     };
 
     let issues: Vec<(ArtifactSettingsField, Option<usize>, ArtifactSettingsProblem)> =
@@ -1136,4 +1148,112 @@ fn settings_name_each_branch_they_refuse() {
         ArtifactSettingsProblem::TooMany
     );
     assert_eq!(settings_issues(&ArtifactSettings::default()), []);
+}
+
+/// The schedule's next restart, the next morning.
+fn restart_ahead() -> NextRestart {
+    NextRestart {
+        at: "2025-01-07T04:00:00Z".parse().unwrap(),
+        source: RestartSource::Schedule,
+        by: None,
+        delayed_from: None,
+    }
+}
+
+fn newest(entry: CatalogBuild) -> CatalogBuild {
+    CatalogBuild {
+        latest: true,
+        ..entry
+    }
+}
+
+async fn follow_latest(lab: &Lab) {
+    let change = ArtifactSettingsChange {
+        settings: ArtifactSettings {
+            follow_latest: true,
+            ..ArtifactSettings::default()
+        },
+        version: None,
+    };
+    lab.artifacts.change_settings(&lab.owner, change).await.unwrap();
+}
+
+#[tokio::test]
+async fn following_the_latest_build_sets_it_waiting_for_the_scheduled_restart_once_it_is_in() {
+    let lab = Lab::scheduled(
+        host_build(),
+        |server| {
+            vec![
+                newest(listed(server, 37900, "/archive")),
+                listed(server, 37872, "/archive"),
+            ]
+        },
+        |dir| {
+            let root = dir.join("data/artifacts");
+            place(&root, 37872, &"a".repeat(64));
+            place(&root, 37900, &"b".repeat(64));
+        },
+        Some(restart_ahead()),
+    )
+    .await;
+
+    follow_latest(&lab).await;
+    let waiting = lab.until(|status| status.pending.is_some()).await;
+
+    let pending = waiting.pending.unwrap();
+    assert_eq!((pending.build, pending.by.as_str()), (37900, "observer"));
+    let set = lab.entries(AuditAction::PendingBuildSet).await;
+    assert_eq!(set.len(), 1);
+    assert_eq!(set[0].actor_kind, ActorKind::System);
+    assert_eq!(
+        set[0].details,
+        json!({ "build": 37900, "reason": "followLatest" })
+    );
+}
+
+#[tokio::test]
+async fn following_the_latest_build_downloads_it_as_observer_and_waits_without_a_restart_ahead() {
+    let lab = Lab::scheduled(
+        host_build(),
+        |server| vec![newest(listed(server, 37900, "/archive"))],
+        |_| {},
+        Some(restart_ahead()),
+    )
+    .await;
+    let idle = Lab::new(host_build(), |server| {
+        vec![newest(listed(server, 37900, "/archive"))]
+    })
+    .await;
+
+    follow_latest(&lab).await;
+    follow_latest(&idle).await;
+    let done = lab
+        .until(|status| {
+            status
+                .job
+                .as_ref()
+                .is_some_and(|job| job.state != JobState::Running)
+        })
+        .await;
+
+    assert_eq!(done.job.unwrap().started_by, "observer");
+    let started = lab.entries(AuditAction::BuildInstallStarted).await;
+    assert_eq!(started[0].actor_kind, ActorKind::System);
+    assert_eq!(
+        started[0].details,
+        json!({ "build": 37900, "kind": "install", "reason": "followLatest" })
+    );
+    assert_eq!(
+        lab.entries(AuditAction::BuildInstallFinished).await[0].actor_kind,
+        ActorKind::System
+    );
+    if !cfg!(windows) {
+        // The sample's FXServer.exe carries no signature: on Windows its install fails.
+        let waiting = lab.until(|status| status.pending.is_some()).await;
+        assert_eq!(waiting.pending.map(|pending| pending.build), Some(37900));
+    }
+    assert!(
+        idle.artifacts.status().borrow().job.is_none(),
+        "no scheduled restart would apply it: nothing is downloaded"
+    );
 }
