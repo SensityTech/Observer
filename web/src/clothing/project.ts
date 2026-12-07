@@ -54,7 +54,7 @@ export const countBySeverity = (view: ClothingProjectView) => {
 };
 
 /** The four budgets the game sets, as the pack page shows them. */
-export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
+export function gaugesOf(view: ClothingProjectView, t: Messages, locale = 'en'): Gauge[] {
     const words = t.clothing.gauges;
     const { budgets } = view;
     const fullest = budgets.slots.toSorted((a, b) => fullness(b) / b.cap - fullness(a) / a.cap)[0];
@@ -64,8 +64,8 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
         const used = fullness(fullest);
         gauges.push({
             label: words.fullest,
-            value: formatNumber('en', used),
-            of: words.of(formatNumber('en', fullest.cap)),
+            value: formatNumber(locale, used),
+            of: words.of(formatNumber(locale, fullest.cap)),
             share: used / fullest.cap,
             note: words.left(
                 t.clothing.slots[fullest.slot],
@@ -79,7 +79,7 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
         budgets.ymt.free === null
             ? {
                   label: words.ymt,
-                  value: formatNumber('en', ymtUsed),
+                  value: formatNumber(locale, ymtUsed),
                   of: words.perGender,
                   share: 0,
                   note: words.unknownBuild,
@@ -87,9 +87,9 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
               }
             : {
                   label: words.ymt,
-                  value: formatNumber('en', ymtUsed),
+                  value: formatNumber(locale, ymtUsed),
                   of: words.of(
-                      `${budgets.ymt.approximate ? '~' : ''}${formatNumber('en', budgets.ymt.free)}`,
+                      `${budgets.ymt.approximate ? '~' : ''}${formatNumber(locale, budgets.ymt.free)}`,
                   ),
                   share: budgets.ymt.free === 0 ? 1 : ymtUsed / budgets.ymt.free,
                   note: words.ymtNote(view.project.options.gamebuild),
@@ -97,8 +97,8 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
               },
         {
             label: words.dictionaries,
-            value: formatNumber('en', budgets.textureDictionaries),
-            of: words.of(formatNumber('en', TEXTURE_POOL)),
+            value: formatNumber(locale, budgets.textureDictionaries),
+            of: words.of(formatNumber(locale, TEXTURE_POOL)),
             share: budgets.textureDictionaries / TEXTURE_POOL,
             note: words.shared,
             tone: toneOf(budgets.textureDictionaries, TEXTURE_POOL),
@@ -108,8 +108,8 @@ export function gaugesOf(view: ClothingProjectView, t: Messages): Gauge[] {
     if (largest !== null) {
         gauges.push({
             label: words.largest,
-            value: formatBytes('en', largest.bytes),
-            of: words.of(formatBytes('en', STREAM_LIMIT)),
+            value: formatBytes(locale, largest.bytes),
+            of: words.of(formatBytes(locale, STREAM_LIMIT)),
             share: largest.bytes / STREAM_LIMIT,
             note: largest.bytes > STREAM_LIMIT ? words.tooLarge : words.underLimit,
             tone: toneOf(largest.bytes, STREAM_LIMIT),
@@ -140,13 +140,14 @@ export const gen9Gauge = (
     coverage: ReturnType<typeof gen9Of>,
     view: ClothingProjectView,
     t: Messages,
+    locale = 'en',
 ): Gauge => {
     const words = t.clothing.gauges;
     const missing = coverage.total - coverage.covered;
     return {
         label: words.gen9,
-        value: formatNumber('en', coverage.covered),
-        of: words.of(formatNumber('en', coverage.total)),
+        value: formatNumber(locale, coverage.covered),
+        of: words.of(formatNumber(locale, coverage.total)),
         share: coverage.total === 0 ? 1 : coverage.covered / coverage.total,
         note: missing === 0 ? words.gen9All : words.gen9Missing(missing),
         tone: missing === 0 ? 'ok' : view.project.target === 'enhanced' ? 'over' : 'warn',
@@ -170,13 +171,13 @@ export const levelsOf = (details: readonly DrawableFacts[] | null) =>
     );
 
 /** What the page shows of a garment beyond the project: picture, textures and measures. */
-export function lookOf(view: ClothingProjectView, t: Messages) {
+export function lookOf(view: ClothingProjectView, t: Messages, locale = 'en') {
     const words = t.clothing.facts;
     return (item: Item): GarmentLook => {
         const model = item.asset === null ? undefined : view.facts[item.asset];
         const facts: string[] = [];
         if (model !== undefined) {
-            facts.push(formatBytes('en', model.size));
+            facts.push(formatBytes(locale, model.size));
             if (model.kind === 'model') {
                 facts.push(words.drawables(model.drawables));
                 const triangles = trianglesOf(view, item);
@@ -203,12 +204,12 @@ export function lookOf(view: ClothingProjectView, t: Messages) {
                         first === undefined
                             ? file === undefined
                                 ? words.unread
-                                : formatBytes('en', file.size)
+                                : formatBytes(locale, file.size)
                             : words.texturePlain(
                                   first.width,
                                   first.height,
                                   first.format,
-                                  formatBytes('en', file?.size ?? 0),
+                                  formatBytes(locale, file?.size ?? 0),
                               ),
                     warn: first !== undefined && !(pow2(first.width) && pow2(first.height)),
                     thumb: texture.asset,

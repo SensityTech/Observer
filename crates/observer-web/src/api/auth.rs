@@ -59,8 +59,11 @@ pub(crate) async fn logout(
     Ok((StatusCode::NO_CONTENT, [(header::SET_COOKIE, cookie)]).into_response())
 }
 
-pub(crate) async fn me(Extension(caller): Extension<Caller>) -> Json<Me> {
-    Json(caller.me())
+pub(crate) async fn me(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<Me>, Failure> {
+    Ok(Json(state.accounts.me(&caller).await?))
 }
 
 pub(crate) async fn reauth(

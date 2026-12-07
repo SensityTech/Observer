@@ -606,7 +606,7 @@ function Grid({
 
 /** A bar of a round length in game units, which are metres. */
 function Scale({ scale, area, world }: { scale: number; area: MapBounds; world: { width: number } }) {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const pixelsPerUnit = (world.width * scale) / (area.east - area.west);
     const metres = niceStep(80 / pixelsPerUnit);
     return (
@@ -618,7 +618,9 @@ function Scale({ scale, area, world }: { scale: number; area: MapBounds; world: 
                 className="h-1.5 border-x-[1.5px] border-b-[1.5px] border-ink-2"
                 style={{ width: metres * pixelsPerUnit }}
             />
-            <span className="font-mono text-meta text-ink-2">{t.map.scale(metres.toLocaleString('en'))}</span>
+            <span className="font-mono text-meta text-ink-2">
+                {t.map.scale(metres.toLocaleString(locale))}
+            </span>
         </div>
     );
 }

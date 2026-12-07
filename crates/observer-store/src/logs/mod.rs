@@ -2,6 +2,7 @@
 //! not Observer's state: a file that cannot be read is set aside and a new one started, and it is
 //! never backed up.
 
+use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 use jiff::Timestamp;
@@ -206,6 +207,15 @@ pub struct LineFilter {
 
 /// The lines `filter` keeps, newest first, `limit` at most.
 pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<LogLine>, StoreError> {
+    let (sql, values) = page_query(filter, limit);
+    let mut statement = conn.prepare(&sql)?;
+    let lines = statement
+        .query_map(params_from_iter(values), line)?
+        .collect::<Result<_, _>>()?;
+    Ok(lines)
+}
+
+fn page_query(filter: &LineFilter, limit: u32) -> (String, Vec<Value>) {
     let mut sql = String::from(
         "SELECT id, at, channel, event, text, fields, license, player_name, server_id, actor, resource, private,
                 level, player_label, target_license, target_name, target_server_id, target_label
@@ -215,6 +225,7 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
     let mut bind = |sql: &mut String, clause: &str, value: Value| {
         values.push(value);
         sql.push_str(&clause.replace('?', &format!("?{}", values.len())));
+        values.len()
     };
     if !filter.channels.is_empty() {
         sql.push_str(" AND channel IN (");
@@ -245,11 +256,29 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
     if let Some(after) = filter.after {
         bind(&mut sql, " AND id > ?", Value::Integer(after));
     }
-    if let Some(from) = filter.from {
-        bind(&mut sql, " AND at >= ?", Value::Integer(from.as_millisecond()));
-    }
-    if let Some(to) = filter.to {
-        bind(&mut sql, " AND at < ?", Value::Integer(to.as_millisecond()));
+    let narrowed = !filter.channels.is_empty() || filter.license.is_some();
+    match (filter.from, filter.to) {
+        // The period's lines lie between its smallest id and its largest, which the index on `at`
+        // gives without reading a line; they are then read newest first down to the limit, rather
+        // than all read and sorted (`+at` keeps SQLite off that index). A channel's or a player's
+        // index already walks their lines newest first.
+        (Some(from), Some(to)) if !narrowed => {
+            let from = bind(&mut sql, " AND +at >= ?", Value::Integer(from.as_millisecond()));
+            let to = bind(&mut sql, " AND +at < ?", Value::Integer(to.as_millisecond()));
+            let period = format!("FROM line WHERE at >= ?{from} AND at < ?{to}");
+            let _ = write!(
+                sql,
+                " AND id BETWEEN (SELECT min(id) {period}) AND (SELECT max(id) {period})"
+            );
+        }
+        (from, to) => {
+            if let Some(from) = from {
+                bind(&mut sql, " AND at >= ?", Value::Integer(from.as_millisecond()));
+            }
+            if let Some(to) = to {
+                bind(&mut sql, " AND at < ?", Value::Integer(to.as_millisecond()));
+            }
+        }
     }
     if let Some(before) = filter.before {
         bind(&mut sql, " AND id < ?", Value::Integer(before));
@@ -280,11 +309,7 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
         " ORDER BY id DESC LIMIT ?",
         Value::Integer(i64::from(limit)),
     );
-    let mut statement = conn.prepare(&sql)?;
-    let lines = statement
-        .query_map(params_from_iter(values), line)?
-        .collect::<Result<_, _>>()?;
-    Ok(lines)
+    (sql, values)
 }
 
 /// The player in the columns of its licence, name, server id and label, if any of the first three.

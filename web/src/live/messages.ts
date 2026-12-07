@@ -191,6 +191,7 @@ const AUDIT_ACTIONS = {
     logout: true,
     session_revoked: true,
     password_changed: true,
+    language_changed: true,
     user_created: true,
     user_deleted: true,
     user_permissions_changed: true,
@@ -598,7 +599,12 @@ const isScheduleSettings = (value: unknown) =>
     isCount(value.intervalMinutes) &&
     orNull(isText)(value.timeZone) &&
     isCounts(value.warnings) &&
-    isCount(value.skipAfterStart);
+    isCount(value.skipAfterStart) &&
+    typeof value.skipWhenEmpty === 'boolean' &&
+    isCount(value.memoryLimitMb);
+
+const isMemoryRestart = (value: unknown) =>
+    value === null || (isRecord(value) && isCount(value.bytes) && isCount(value.limitMb));
 
 const isSkipped = (value: unknown) =>
     value === null ||
@@ -630,7 +636,10 @@ export const isScheduleStatus = (value: unknown): value is ScheduleStatus =>
     Array.isArray(value.upcoming) &&
     value.upcoming.every(isOccurrence) &&
     (value.oneOff === null ||
-        (isRecord(value.oneOff) && isTimestamp(value.oneOff.at) && isText(value.oneOff.by)));
+        (isRecord(value.oneOff) &&
+            isTimestamp(value.oneOff.at) &&
+            isText(value.oneOff.by) &&
+            isMemoryRestart(value.oneOff.memory)));
 
 export const isConsoleLine = (value: unknown): value is ConsoleLine =>
     Array.isArray(value) &&
@@ -758,6 +767,7 @@ export const isArtifactsStatus = (value: unknown): value is ArtifactsStatus =>
     isRecord(value.settings) &&
     isCount(value.settings.keepBuilds) &&
     typeof value.settings.autoRollback === 'boolean' &&
+    typeof value.settings.followLatest === 'boolean' &&
     Array.isArray(value.settings.branches) &&
     value.settings.branches.every(isText) &&
     orNull(isCount)(value.version) &&
