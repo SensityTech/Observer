@@ -1580,8 +1580,8 @@ newer glibc. While working on the panel, `npm run dev` in `web/` serves it on ht
 with hot reload and forwards `/api` to a running Observer (`OBSERVER_URL` names another one).
 `cargo xtask bindings` regenerates the TypeScript types of the API from the Rust ones.
 `cargo xtask e2e` runs the browser tests against a debug Observer built with a test catalog, from which
-the flows install a build; a release never has that catalog, and `cargo xtask dist` refuses a binary
-that does.
+the flows install a build, and a fake Discord they sign in through; a release never has either, and
+`cargo xtask dist` refuses a binary that does.
 `cargo xtask convars` rewrites `crates/observer-domain/convars.json`, the catalog of FXServer's convars:
 it fetches the sources of citizenfx/fivem at a pinned commit with git (a shallow, sparse checkout under
 `target/fivem/`) and reads every convar the server components declare, with its type, default, values
