@@ -370,10 +370,12 @@ pub enum AuditAction {
     /// A version was built, when the clothing settings write builds. The target is the resource;
     /// `details` hold the version, its files and its warnings.
     ClothingBuilt,
+    /// The clothing store was checked, and repaired when asked; `details` hold the counts.
+    ClothingStoreChecked,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 164] = [
+    pub const ALL: [Self; 165] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -538,6 +540,7 @@ impl AuditAction {
         Self::ClothingPruned,
         Self::ClothingExported,
         Self::ClothingBuilt,
+        Self::ClothingStoreChecked,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -707,6 +710,7 @@ impl AuditAction {
             Self::ClothingPruned => "clothing_pruned",
             Self::ClothingExported => "clothing_exported",
             Self::ClothingBuilt => "clothing_built",
+            Self::ClothingStoreChecked => "clothing_store_checked",
         }
     }
 

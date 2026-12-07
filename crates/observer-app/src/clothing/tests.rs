@@ -1160,3 +1160,35 @@ async fn each_version_names_the_garments_it_touched_and_shows_the_project_as_it_
         }
     );
 }
+
+#[tokio::test]
+async fn a_file_lost_from_the_store_comes_back_from_the_deployed_resource() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let top = lab.clothing.view(&id).await.unwrap().project.items[0].clone();
+    let model = top.asset.clone().unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    // Nothing kept but the resource in place: the build that made it is swept.
+    for entry in fs::read_dir(store.project_folder(&id).unwrap().join("builds"))
+        .unwrap()
+        .flatten()
+    {
+        let path = entry.path();
+        if path.is_dir() {
+            fs::remove_dir_all(path).unwrap();
+        } else {
+            fs::remove_file(path).unwrap();
+        }
+    }
+    fs::remove_file(store.blob_path(&model).unwrap()).unwrap();
+
+    let found = lab.clothing.check_store(&caller, false).await.unwrap();
+    assert_eq!(found.missing.len(), 1);
+    assert_eq!(found.missing[0].digest, model);
+    let repaired = lab.clothing.check_store(&caller, true).await.unwrap();
+    assert_eq!(repaired.repaired, std::slice::from_ref(&model));
+    assert_eq!(store.read_blob(&model).unwrap(), b"model");
+}

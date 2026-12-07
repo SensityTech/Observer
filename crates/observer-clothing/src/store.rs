@@ -21,8 +21,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod health;
 mod prune;
 
+pub use health::item_files;
 pub use prune::Retention;
 
 use observer_domain::clothing::{
@@ -768,6 +770,59 @@ mod tests {
         };
         store.prune(&gentle).expect("swept");
         assert!(store.has_blob(&young), "a file younger than the grace stays");
+    }
+
+    #[test]
+    fn a_damaged_or_missing_file_is_found_and_comes_back_from_a_build() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        let model = store.add_bytes(b"the model").expect("added");
+        let texture = store.add_bytes(b"the texture").expect("added");
+        let mut first = project(&["a"]);
+        first.items[0].asset = Some(model.clone());
+        first.items[0].textures = vec![observer_domain::clothing::TextureRef {
+            id: "t".to_owned(),
+            kind: observer_domain::clothing::TextureKind::File,
+            asset: Some(texture.clone()),
+            source_letter: None,
+        }];
+        store
+            .create(&first, Timestamp::UNIX_EPOCH, None, VersionCause::Created)
+            .expect("created");
+        let sound = store.check_health(false, &[]).expect("checked");
+        assert_eq!((sound.files, sound.damaged.len(), sound.missing.len()), (2, 0, 0));
+
+        fs::write(store.blob_path(&model).unwrap(), b"bit rot").expect("damaged");
+        fs::remove_file(store.blob_path(&texture).unwrap()).expect("lost");
+        let found = store.check_health(false, &[]).expect("checked");
+        assert_eq!(found.damaged, std::slice::from_ref(&model));
+        assert_eq!(found.missing.len(), 1);
+        assert_eq!(found.missing[0].digest, texture);
+        assert_eq!(found.missing[0].project_ids, ["p1"]);
+
+        let build = store.project_folder("p1").unwrap().join("builds").join("000001");
+        fs::create_dir_all(build.join("stream")).expect("made");
+        fs::write(build.join("stream/a.ydd"), b"the model").expect("written");
+        fs::write(build.join("stream/a.ytd"), b"the texture").expect("written");
+        let manifest = crate::build::Manifest {
+            files: [
+                ("stream/a.ydd".to_owned(), (model.clone(), 9)),
+                ("stream/a.ytd".to_owned(), (texture.clone(), 11)),
+            ]
+            .into_iter()
+            .collect(),
+        };
+        fs::write(
+            crate::build::manifest_of(&build),
+            serde_json::to_vec(&manifest).unwrap(),
+        )
+        .expect("written");
+        let repaired = store.check_health(true, &[]).expect("repaired");
+        assert_eq!(repaired.repaired.len(), 2);
+        assert_eq!(store.read_blob(&model).unwrap(), b"the model");
+        assert_eq!(store.read_blob(&texture).unwrap(), b"the texture");
+        let again = store.check_health(false, &[]).expect("checked");
+        assert_eq!((again.damaged.len(), again.missing.len()), (0, 0));
     }
 
     #[test]

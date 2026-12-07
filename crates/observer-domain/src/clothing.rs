@@ -2021,6 +2021,40 @@ impl ClothingSettings {
     }
 }
 
+/// A file garments name that the store does not hold.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct MissingFile {
+    pub digest: String,
+    /// The projects whose versions or trash name it, deleted ones included.
+    pub project_ids: Vec<String>,
+}
+
+/// The clothing store checked: every file read again against its digest, every file garments
+/// name looked for, and what came back from a copy when a repair was asked.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct StoreHealth {
+    pub files: u32,
+    pub bytes: u64,
+    /// Files whose content no longer matches their digest.
+    pub damaged: Vec<String>,
+    pub missing: Vec<MissingFile>,
+    /// Files put back from a build or the server's resource.
+    pub repaired: Vec<String>,
+}
+
+/// `POST /servers/default/clothing/store/check`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct StoreCheck {
+    #[serde(default)]
+    pub repair: bool,
+}
+
 /// What a sweep of the clothing store took away.
 #[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
