@@ -14,6 +14,7 @@ pub mod artifacts;
 pub mod audit;
 pub mod backups;
 pub mod bans;
+pub mod build_archive;
 pub mod cfg;
 pub mod changes;
 pub mod clothing;

@@ -57,7 +57,9 @@ export const KVP_BUILD = 6449;
 export const stepsOf = (kind: JobKind): JobStep[] =>
     kind === 'install'
         ? ['preCheck', 'download', 'verify', 'extract', 'validate', 'commit']
-        : ['preCheck', 'copy', 'validate', 'commit'];
+        : kind === 'fromArchive'
+          ? ['preCheck', 'verify', 'extract', 'validate', 'commit']
+          : ['preCheck', 'copy', 'validate', 'commit'];
 
 /** The seconds a download has left at its rate, or null before there is one. */
 export const secondsLeft = (download: DownloadProgress) =>

@@ -25,11 +25,12 @@ use axum::{Router, middleware};
 use observer_app::discord::Discord;
 use observer_app::nodes::{Hub, Node};
 use observer_app::{
-    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, CrashNotes, DebugCounts,
-    Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players,
-    Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
+    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, BuildArchive, Changes, Clothing, CrashNotes,
+    DebugCounts, Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation,
+    Players, Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
+use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use tower_http::catch_panic::CatchPanicLayer;
 use tower_http::trace::TraceLayer;
@@ -81,6 +82,8 @@ pub struct AppState {
     /// Absent unless Observer started as a hub, or as a node.
     hub: Option<Hub>,
     node: Option<Node>,
+    /// Absent only in tests that start no archive.
+    build_archive: Option<BuildArchive>,
     /// The servers that run, each with its services.
     running: Arc<RwLock<BTreeMap<String, Arc<Scope>>>>,
     /// Cookies ignore ports, so the name carries the instance id: two Observers on one host never
@@ -113,6 +116,7 @@ pub struct Services {
     /// `None` unless the feature runs at Observer's start.
     pub hub: Option<Hub>,
     pub node: Option<Node>,
+    pub build_archive: Option<BuildArchive>,
 }
 
 /// The services of one server, from its start: its FXServer, its schedule, its players and the
@@ -193,6 +197,7 @@ impl AppState {
             crash_notes,
             hub,
             node,
+            build_archive,
         } = services;
         Self {
             build,
@@ -206,6 +211,7 @@ impl AppState {
             updates,
             hub,
             node,
+            build_archive,
             live: Live::new(),
             running: Arc::default(),
             cookie: format!("observer_session_{instance_id}"),
@@ -292,6 +298,12 @@ impl AppState {
     /// The cookie binding a Discord sign-in to its browser, named after the session's.
     pub(crate) fn discord_cookie(&self) -> String {
         format!("{}_discord", self.cookie)
+    }
+
+    pub(crate) fn build_archive(&self) -> Result<&BuildArchive, Error> {
+        self.build_archive
+            .as_ref()
+            .ok_or_else(|| ErrorCode::ShuttingDown.into())
     }
 
     pub(crate) fn updates(&self) -> Result<&Updates, Error> {

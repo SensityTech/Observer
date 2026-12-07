@@ -61,3 +61,32 @@ export const ARTIFACTS = {
     longPath: 151,
     disk: { free: 126701535232, total: 511101108224 },
 } as const;
+
+/** The build archive the same tests read: 35245 kept as Cfx.re's 7z, which it no longer offers. */
+export const ARCHIVE = {
+    settings: { mode: 'current', folder: null, budgetGib: 20, rateMib: 5 },
+    version: null,
+    folder: 'C:/Observer/data/build-archive',
+    folderPending: false,
+    builds: [
+        {
+            program: 'fxServer',
+            build: 35245,
+            kind: 'sevenZip',
+            source: 'cfx',
+            bytes: 44998923,
+            keptAt: '2026-12-07T19:00:00Z',
+            sha256: 'ab'.repeat(32),
+            pinned: false,
+            offered: false,
+            endOfSupport: { kind: 'at', at: '2026-12-18T09:55:00Z' },
+            endOfLife: { kind: 'at', at: '2026-12-18T09:55:00Z' },
+            protected: ['lastHealthy', 'noLongerOffered'],
+        },
+    ],
+    bytes: 44998923,
+    disk: { free: 126701535232, total: 511101108224 },
+    job: null,
+    last: null,
+    check: { at: '2026-12-07T19:01:00Z', failed: false, overBudget: 0 },
+} as const;

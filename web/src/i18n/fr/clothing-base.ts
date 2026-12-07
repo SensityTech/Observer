@@ -55,6 +55,7 @@ const EDIT_NAMES: Record<string, string> = {
     setDisabledRules: 'les vérifications désactivées',
     setWaiver: 'une vérification laissée passer',
     mergeAddonPacks: 'les packs addon fusionnés',
+    keepSuiteNames: 'les noms des collections suivantes déjà construites gardés',
 };
 
 export const clothingBase = piece<Clothing>()({

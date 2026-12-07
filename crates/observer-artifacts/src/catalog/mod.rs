@@ -104,6 +104,9 @@ pub enum Availability {
         /// document gives cfx-server's.
         sha256: Option<String>,
     },
+    /// Cfx.re offers it as `server.7z` alone, which Observer installs only from its build archive.
+    /// `size` comes from a `HEAD`, as for a downloadable archive.
+    Packed { url: Url, size: Option<u64> },
     /// Only the support policy names the build, so its folder on runtime.fivem.net is unknown.
     /// Failed builds and builds of branches nobody named look like this.
     NoCommit,
@@ -188,9 +191,16 @@ impl CatalogBuild {
     /// A build a source lists, with no archive Observer installs: the docs page links FXServer's
     /// Windows builds as `server.7z` alone.
     fn from_docs(listed: &DocsBuild) -> Self {
-        match &listed.located {
-            Some(located) => Self::known(located),
-            None => Self::archiveless(listed.build),
+        match (&listed.located, &listed.packed) {
+            (Some(located), _) => Self::known(located),
+            (None, Some(url)) => Self {
+                availability: Availability::Packed {
+                    url: url.clone(),
+                    size: None,
+                },
+                ..Self::policy_only(listed.build)
+            },
+            (None, None) => Self::archiveless(listed.build),
         }
     }
 
@@ -596,7 +606,9 @@ impl Catalog {
         {
             let archives = self.archives.lock().expect("the catalog lock is never poisoned");
             for (index, entry) in builds.iter_mut().enumerate() {
-                let Availability::Downloadable { url, .. } = &entry.availability else {
+                let (Availability::Downloadable { url, .. } | Availability::Packed { url, .. }) =
+                    &entry.availability
+                else {
                     continue;
                 };
                 if entry.published_at.is_some() {
@@ -766,7 +778,9 @@ fn remember(builds: &mut Vec<CatalogBuild>, platform: Platform, seen: &[SeenBuil
 
 fn apply(entry: &mut CatalogBuild, head: Head) {
     entry.published_at = head.last_modified;
-    if let Availability::Downloadable { size, .. } = &mut entry.availability {
+    if let Availability::Downloadable { size, .. } | Availability::Packed { size, .. } =
+        &mut entry.availability
+    {
         *size = head.length;
     }
 }
@@ -1075,7 +1089,10 @@ mod tests {
                 .collect()
         };
         assert_eq!(downloadable(&windows), [38783, 38435]);
-        assert_eq!(windows.find(38758).unwrap().availability, Availability::NoArchive);
+        assert!(matches!(
+            windows.find(38758).unwrap().availability,
+            Availability::Packed { ref url, .. } if url.as_str().ends_with("/server.7z")
+        ));
         assert!(windows.find(38435).unwrap().recommended);
         assert!(windows.find(38783).unwrap().latest);
         assert_eq!(downloadable(&linux).len(), 33);
@@ -1438,6 +1455,70 @@ mod tests {
             requests.len(),
             2,
             "the second probe answers from what the first learned"
+        );
+    }
+
+    /// What Cfx.re answered on 2026-12-07 at 19:54 (Paris), when only the builds under its support
+    /// policy could still be downloaded.
+    #[test]
+    fn the_support_policy_of_december_2026_lists_34_builds_most_of_them_as_7z_on_windows() {
+        const DOCS: &str = include_str!("../../tests/fixtures/docs-page-support-policy.html");
+        const WINDOWS: &str = include_str!("../../tests/fixtures/changelog-win32-support-policy.json");
+        const LINUX: &str = include_str!("../../tests/fixtures/changelog-linux-support-policy.json");
+        const VERSIONS: &str = include_str!("../../tests/fixtures/txapi-versions-support-policy.json");
+        let docs = docs_page::parse(DOCS).unwrap();
+        let versions = versions::parse(VERSIONS).unwrap();
+        let listing = |platform: Platform, api: &str| {
+            merge(
+                platform,
+                &versions.channels(ServerProgram::FxServer, platform),
+                Some(&docs),
+                Some(&changelog::parse(api, platform).unwrap()),
+                &[],
+            )
+        };
+        let windows = listing(Platform::Windows, WINDOWS);
+        let linux = listing(Platform::Linux, LINUX);
+
+        for listing in [&windows, &linux] {
+            let flagged = |flag: fn(&CatalogBuild) -> bool| -> Vec<u32> {
+                listing
+                    .builds
+                    .iter()
+                    .filter(|entry| flag(entry))
+                    .map(|entry| entry.build)
+                    .collect()
+            };
+            assert_eq!(flagged(|entry| entry.latest), [38787]);
+            assert_eq!(flagged(|entry| entry.recommended), [38435]);
+            assert_eq!(listing.builds.len(), 34, "{:?}", listing.platform);
+            assert_eq!(listing.builds.last().unwrap().build, 35245);
+            assert!(listing.builds.iter().all(|entry| entry.end_of_support.is_some()));
+            assert!(listing.warnings.is_empty(), "{:?}", listing.warnings);
+        }
+        let windows_7z: Vec<u32> = windows
+            .builds
+            .iter()
+            .filter(|entry| matches!(entry.availability, Availability::Packed { .. }))
+            .map(|entry| entry.build)
+            .collect();
+        assert_eq!(windows_7z.len(), 32);
+        assert!(!windows_7z.contains(&38787) && !windows_7z.contains(&38435));
+        assert!(windows.find(38787).unwrap().downloadable());
+        assert!(windows.find(38435).unwrap().downloadable());
+        assert!(linux.builds.iter().all(CatalogBuild::downloadable));
+        let oldest = windows.find(35245).unwrap();
+        assert_eq!(
+            oldest.end_of_support,
+            Some(PolicyDate::At(at("2026-12-18T09:55:00Z")))
+        );
+        assert_eq!(
+            oldest.end_of_life,
+            Some(PolicyDate::At(at("2026-12-18T09:55:00Z")))
+        );
+        assert_eq!(
+            windows.find(38787).unwrap().end_of_support,
+            Some(PolicyDate::Never)
         );
     }
 

@@ -4,13 +4,15 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { catalogQuery, cleanupQuery } from '../api/artifacts';
+import { buildArchiveQuery } from '../api/buildArchive';
+import type { ArchiveStatus } from '../api/generated/ArchiveStatus';
 import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
 import type { CatalogView } from '../api/generated/CatalogView';
 import type { InstalledBuild } from '../api/generated/InstalledBuild';
 import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
 import { ArtifactsProvider } from '../artifacts/context';
-import { ARTIFACTS } from '../artifacts/fixtures';
+import { ARCHIVE, ARTIFACTS } from '../artifacts/fixtures';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -128,6 +130,7 @@ const page = async (
         defaultOptions: { queries: { staleTime: Infinity, retry: false }, mutations: { retry: false } },
     });
     client.setQueryData(catalogQuery.queryKey, catalog);
+    client.setQueryData(buildArchiveQuery.queryKey, structuredClone(ARCHIVE) as unknown as ArchiveStatus);
     const view = render(
         <QueryClientProvider client={client}>
             <I18nProvider>
@@ -619,5 +622,43 @@ describe('ArtifactsPage', () => {
             (cell) => cell.querySelector('dt')?.textContent === en.status.build,
         );
         expect(build?.querySelector('dd')?.textContent).toBe(`37900 · ${en.status.probation}`);
+    });
+
+    it('should show what the archive keeps, and remove the last copy only once the owner says so', async () => {
+        const fetch = vi.fn(async () => Response.json({ ...ARCHIVE, builds: [] }));
+        vi.stubGlobal('fetch', fetch);
+        await page();
+        const archive = [...document.querySelectorAll('section')].find((each) =>
+            each.textContent?.startsWith(en.buildArchive.title),
+        ) as HTMLElement;
+        const kept = [...archive.querySelectorAll('tbody tr')].find((each) =>
+            each.textContent?.startsWith('35245'),
+        ) as HTMLElement;
+
+        within(kept).getByText(en.buildArchive.kinds.sevenZip);
+        within(kept).getByText(en.buildArchive.noLongerOffered);
+        within(kept).getByText(en.buildArchive.supportEnds('2026-12-18'));
+        fireEvent.click(within(kept).getByRole('button', { name: en.buildArchive.removeBuild('35245') }));
+        const dialog = document.querySelector('[role="alertdialog"]') as HTMLElement;
+        const remove = within(dialog).getByRole('button', { name: en.buildArchive.removeDialog.confirm });
+        expect(remove.matches(':disabled')).toBe(true);
+        fireEvent.click(within(dialog).getByLabelText(en.buildArchive.removeDialog.lastCopy));
+        fireEvent.click(remove);
+
+        await waitFor(() => expect(fetch).toHaveBeenCalled());
+        const [path, init] = fetch.mock.calls[0] as unknown as [string, RequestInit];
+        expect(path).toBe('/api/build-archive/fxServer/35245/remove');
+        expect(JSON.parse(String(init.body))).toEqual({ lastCopy: true });
+    });
+
+    it('should let a build the archive keeps install from it, though Cfx.re lists it no more', async () => {
+        const { getByRole } = await page({ ...STATUS, installed: [], job: null }, 'fff', {
+            ...CATALOG,
+            builds: [entry(35245, { listed: false, availability: { kind: 'noCommit' } })],
+        });
+
+        within(row(35245)).getByText(en.artifacts.available.kept);
+        expect(offered(35245)).toBe(true);
+        getByRole('heading', { name: en.buildArchive.title });
     });
 });

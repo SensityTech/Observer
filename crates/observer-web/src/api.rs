@@ -10,6 +10,7 @@ mod audit;
 mod auth;
 mod backups;
 mod bans;
+mod build_archive;
 mod cfg;
 mod changes;
 mod clothing;
@@ -217,6 +218,14 @@ pub(crate) fn routes() -> Vec<Route> {
     // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
     let read_updates = Owner;
     let install_update = ReauthenticatedOwner;
+    // The build archive is Observer's: what a server's builds take, held on every server. Its
+    // folder and the owner's archives and folders are host paths: the owner's, with the password
+    // again, as an import into the artifacts folder is. Removing a build Cfx.re no longer offers
+    // loses it for good: the password again.
+    let read_archive = Permission(P::ARTIFACTS_VIEW);
+    let manage_archive = Permission(P::ARTIFACTS_MANAGE);
+    let remove_archived = Reauthenticated(P::ARTIFACTS_MANAGE);
+    let change_archive = ReauthenticatedOwner;
     vec![
         route(M::GET,    "/health",                     Public,       health),
         route(M::GET,    "/setup",                      Public,       setup::status),
@@ -549,6 +558,12 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/backups/restore",              read_backups,     backups::restore_view),
         route(M::POST,   "/servers/{server}/backups/restore",              restore_backups,  backups::restore),
         route(M::DELETE, "/servers/{server}/backups/restore",              restore_backups,  backups::cancel_restore),
+        route(M::GET,    "/build-archive",                         read_archive,    build_archive::view),
+        route(M::POST,   "/build-archive/look",                    manage_archive,  build_archive::look),
+        route(M::PUT,    "/build-archive/settings",                change_archive,  build_archive::change_settings),
+        route(M::POST,   "/build-archive/import",                  change_archive,  build_archive::import),
+        route(M::PUT,    "/build-archive/{program}/{build}",       manage_archive,  build_archive::pin),
+        route(M::POST,   "/build-archive/{program}/{build}/remove", remove_archived, build_archive::remove),
         route(M::GET,    "/updates",         read_updates,   updates::view),
         route(M::POST,   "/updates/check",   read_updates,   updates::check),
         route(M::POST,   "/updates/install", install_update, updates::install),

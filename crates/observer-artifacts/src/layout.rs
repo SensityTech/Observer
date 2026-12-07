@@ -92,6 +92,21 @@ impl Origin {
             Self::Import { .. } => None,
         }
     }
+
+    /// The SHA-256 a later download of the build must match: that of the archive an install
+    /// downloads, which a build installed from a kept `server.7z` was not.
+    pub fn fingerprint(&self) -> Option<&str> {
+        match self {
+            Self::Download { source_url, .. }
+                if Path::new(source_url)
+                    .extension()
+                    .is_some_and(|extension| extension.eq_ignore_ascii_case("7z")) =>
+            {
+                None
+            }
+            origin => origin.archive_sha256(),
+        }
+    }
 }
 
 /// The manifest Observer wrote before builds could be imported.

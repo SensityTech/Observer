@@ -37,6 +37,22 @@ pub(crate) async fn download(
     cancel: &CancellationToken,
     progress: &mut (dyn FnMut(u64, u64) + Send),
 ) -> Result<Downloaded, Error> {
+    download_paced(http, url, length, path, retry_delays, None, cancel, progress).await
+}
+
+/// [`download`], held to at most `pace` bytes a second when it is set: the build archive's
+/// downloads run in the background and leave the host's line to its players.
+#[expect(clippy::too_many_arguments, reason = "download's, with the pace")]
+pub(crate) async fn download_paced(
+    http: &Http,
+    url: &Url,
+    length: u64,
+    path: &Path,
+    retry_delays: &[Duration],
+    pace: Option<u64>,
+    cancel: &CancellationToken,
+    progress: &mut (dyn FnMut(u64, u64) + Send),
+) -> Result<Downloaded, Error> {
     let mut file = File::create_new(path).await.map_err(io(path))?;
     let mut partial = Partial {
         url,
@@ -45,6 +61,7 @@ pub(crate) async fn download(
         received: 0,
         expected: length,
         validator: None,
+        pace: pace.filter(|pace| *pace > 0),
         cancel,
     };
     let result = partial.run(http, &mut file, retry_delays, progress).await;
@@ -65,6 +82,8 @@ struct Partial<'a> {
     received: u64,
     expected: u64,
     validator: Option<HeaderValue>,
+    /// Bytes a second, when the download is held to a rate.
+    pace: Option<u64>,
     cancel: &'a CancellationToken,
 }
 
@@ -160,6 +179,8 @@ impl Partial<'_> {
             }
         }
 
+        let started = tokio::time::Instant::now();
+        let mut sent = 0u64;
         loop {
             let chunk = tokio::select! {
                 biased;
@@ -179,6 +200,14 @@ impl Partial<'_> {
             self.hasher.update(&chunk);
             self.received += length;
             progress(self.received, self.expected);
+            sent += length;
+            if let Some(pace) = self.pace {
+                let due = started + Duration::from_millis(sent.saturating_mul(1000) / pace);
+                tokio::select! {
+                    () = tokio::time::sleep_until(due) => {}
+                    () = self.cancel.cancelled() => return Err(Error::Cancelled),
+                }
+            }
         }
         if self.received < self.expected {
             return Err(Error::Truncated {
@@ -274,6 +303,35 @@ mod tests {
         assert_eq!(range("bytes 1000-18446744073709551615/400000"), None);
         assert_eq!(range("bytes */400000"), None);
         assert_eq!(range("1000-399999/400000"), None);
+    }
+
+    #[tokio::test]
+    async fn a_paced_download_takes_as_long_as_its_rate_allows() {
+        let body = archive();
+        let server = TestServer::start(move |request, _| ranged(&archive(), request)).await;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("server.zip.part");
+        let started = std::time::Instant::now();
+
+        let downloaded = download_paced(
+            &Http::local(server.port),
+            &server.url("/server.zip"),
+            body.len() as u64,
+            &path,
+            &NO_WAIT,
+            Some(1_000_000),
+            &CancellationToken::new(),
+            &mut |_, _| {},
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(downloaded.bytes, 400_000);
+        assert!(
+            started.elapsed() >= Duration::from_millis(350),
+            "{:?}",
+            started.elapsed()
+        );
     }
 
     #[tokio::test]

@@ -17,6 +17,11 @@ name: string, mode: PackMode,
 replaceTarget: string | null, gen9Locks: Array<Gen9Lock>, 
 /**
  * Addon packs only: past the slot limit, the garments go to further collections, `<name>2`,
- * `<name>3`, instead of being refused.
+ * `<name>3`, instead of being refused; `<name>_2`, `<name>_3` when the name ends with a digit.
  */
-autoSplit: boolean, };
+autoSplit: boolean, 
+/**
+ * Further collections built as `<name>2` before a name ending with a digit took `<name>_2`:
+ * they keep their name, which players' saved outfits point to.
+ */
+keptSuites?: Array<string>, };

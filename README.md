@@ -282,8 +282,42 @@ here, one that failed its probation included, is never taken again. Without a sc
 nothing is downloaded.
 
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
-has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
-the others without an archive it can install. Linux builds all come as `fx.tar.xz`.
+has a `server.zip` for the recommended and latest builds only: Observer installs those two from Cfx.re,
+and the others from its build archive once it keeps them. Linux builds all come as `fx.tar.xz`.
+
+#### The build archive
+
+Cfx.re only offers the builds under its support policy: a build past it can no longer be downloaded
+anywhere. Observer keeps a copy of each build's archive, as Cfx.re served it, from the moment Cfx.re
+offers it, so that a build stays installable after Cfx.re drops it. The archive is Observer's, shared by
+every server, and set in Settings → FXServer builds, by the owner:
+
+- **Builds to keep**: *Current and installed*, the default, keeps the recommended and latest builds and
+  every build installed here; *Every build* keeps every build Cfx.re offers for the host's system;
+  *Off* downloads nothing. It keeps the builds of the editions the servers run, FiveM Legacy's and
+  FiveM Enhanced's (cfx-server), and looks at the catalog a minute after Observer starts, then every
+  hour, through the same catalog the servers read.
+- **Disk budget**: 20 GB by default, 0 for no limit. Past it, the oldest builds go first, but never
+  a build a server runs or waits for, a server's last healthy build, a pinned build, or a build Cfx.re
+  no longer offers: that copy is the last one, and only the owner removes it, after a confirmation.
+- **Download rate**: 5 MB/s by default, one build at a time. A download stops with Observer.
+- **Folder**: `data/build-archive/` unless the owner names another, on another disk for instance,
+  taken at Observer's next start. It may be neither one of Observer's own folders nor a server's
+  folder, and neither SFTP nor the server tools reach it.
+
+A kept archive passed the checks of an install: a Cfx.re host, its length, the checksum Cfx.re
+publishes, the fingerprint of the build's first install, then a trial extraction into the archive's
+own staging folder and its signature on Windows. It is hashed again before a build is installed from
+it. A build installed here that Cfx.re no longer offers is downloaded again from where it came, and
+copied from its folder when that is gone.
+
+The FXServer builds page marks the builds the archive keeps, lists them with whether Cfx.re still
+offers them and the end of support it last gave, and installs a build from the archive when Cfx.re no
+longer has it, or has it as `server.7z` alone. There the owner pins a build, removes one, or imports an
+archive (`server.zip` or `server.7z` on Windows, `fx.tar.xz` on Linux) or a build folder they already
+have. Every download, removal and import is in the audit log. Each kept build is a folder,
+`<program>-<system>/<build>/`, with the archive and an `archive.json` that says what it holds: a folder
+moved into the archive by hand with its `archive.json` is found at the next look.
 
 The catalog reads Cfx.re's versions document first, the one txAdmin reads since 8.1.3: it names the
 recommended and latest builds for each platform, and cfx-server's build with the SHA-256 of its
@@ -594,6 +628,11 @@ data/
 │   ├── cfx-server/<build>/ a build of cfx-server, for FiveM Enhanced
 │   ├── .staging/          downloads and extractions in progress
 │   └── .trash/            deleted builds on their way out
+├── build-archive/         the build archive, unless the owner names another folder
+│   ├── fxserver-<system>/<build>/   an archive Cfx.re served, or a build folder's copy, and archive.json
+│   ├── cfx-server-<system>/<build>/ the same for cfx-server
+│   ├── .staging/          downloads and trial extractions in progress
+│   └── .trash/            removed builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
 ├── map/                   the live map's image, as the owner gave it
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
@@ -630,7 +669,8 @@ The backups are complete snapshots of the state database:
 ### Outbound connections
 
 Observer itself talks to Cfx.re, over HTTPS on port 443, when someone lists or installs builds from
-the panel, the setup or `observer artifacts`, and to GitHub, every 6 hours and when the owner checks
+the panel, the setup or `observer artifacts`, and every hour for the [build archive](#the-build-archive)
+unless its mode is off, and to GitHub, every 6 hours and when the owner checks
 or installs an update, unless [updates](#updates) are turned off. It follows redirects only to the
 same hosts and ignores proxy settings. Once the owner sets up signing in with Discord, it talks to
 Discord at each Discord sign-in and every 2 minutes, following no redirect. FXServer's own traffic
@@ -643,7 +683,7 @@ address, the one its pairing string names.
 | `txapi.cfx-services.net` | Cfx.re's versions document, `GET /versions/v1/all`: recommended and latest builds, cfx-server's with a checksum. txApi also takes txAdmin's telemetry; Observer sends it nothing |
 | `docs.fivem.net` | the download page: recommended and latest builds, and cfx-server's |
 | `changelogs-live.fivem.net` | recommended and latest builds, end of support and end of life |
-| `runtime.fivem.net` | the build listings of test branches, and the archives of older builds |
+| `runtime.fivem.net` | the build listings of test branches, and the archives of older builds, which the build archive downloads again for a build installed here |
 | `cfx-downloads.akamaized.net`, `downloads.cfx-services.net` | the archives Cfx.re has linked since the end of 2026 |
 | `api.github.com` | Observer's latest release, without an account: 60 checks an hour per address |
 | `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | a release's archive, its checksums and their signature |
@@ -979,7 +1019,10 @@ is in the audit log.
   (`mp2024_01`). A garment's place in its slot is its rank among the garments and dummies of the same
   pack, gender and slot: a dummy holds a place so that the ones after it keep theirs. A slot holds 128
   places, or 255 with **Extended slots** for recent FiveM servers; past that, a pack either refuses or
-  goes on in further collections (`c_my_pack2`) when it is set to split.
+  goes on in further collections (`c_my_pack2`) when it is set to split. A pack whose name ends with a
+  digit goes on in `c_pack_01_2`, `c_pack_01_3`, so that `c_pack_012` does not read as a pack of its
+  own; a further collection already built or deployed as `c_pack_012` keeps that name, since players'
+  saved outfits point to it, and only those made from now on take the new form.
 - **Taking over a resource.** A resource of the server that streams clothing becomes a project: one
   pack per collection, every garment at the place its file name gives, dummies in the holes, and what
   the file names do not say read from its YMT files and its `pedalternatevariations.meta` (texture

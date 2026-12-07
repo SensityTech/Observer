@@ -1,7 +1,7 @@
 // French. Each file holds sections of the catalog; whatever they lack reads in English.
 
 import { about, docs, download, updates } from './about';
-import { artifacts, distribution, tiles, tree } from './artifacts';
+import { artifacts, buildArchive, distribution, tiles, tree } from './artifacts';
 import { audit, logs } from './audit';
 import { backups } from './backups';
 import { cfg, overview } from './cfg';
@@ -39,6 +39,7 @@ export const fr = {
     cfg,
     overview,
     artifacts,
+    buildArchive,
     tiles,
     distribution,
     tree,

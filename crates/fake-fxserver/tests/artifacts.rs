@@ -20,8 +20,8 @@ use std::time::Duration;
 use common::{Port, Ports};
 use jiff::{SignedDuration, Timestamp, Unit};
 use observer_app::{
-    Accounts, ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Caller, Client, Clock,
-    PasswordCost, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Supervision,
+    Accounts, ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, BuildCatalog, Caller,
+    Client, Clock, PasswordCost, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Supervision,
 };
 use observer_artifacts::catalog::{Availability, Catalog, CatalogBuild, Listing, PolicyDate};
 use observer_artifacts::{Branch, Http, Manifest, Origin, Platform};
@@ -138,8 +138,9 @@ impl Lab {
                 servers: servers.clone(),
                 supervision: supervision.clone(),
                 schedule: schedule.status(),
-                catalog: Catalog::fixed(Ok(listing)),
+                catalog: BuildCatalog::new(Catalog::fixed(Ok(listing)), db.clone(), system.clone()),
                 http: Http::local(ARCHIVE.number),
+                archive: None,
             },
             |timings: &mut ArtifactTimings| timings.stable_for = stable_for,
         )

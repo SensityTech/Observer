@@ -6,6 +6,7 @@ use std::fs;
 use std::net::IpAddr;
 use std::path::PathBuf;
 
+use observer_clothing::build::Manifest;
 use observer_domain::clothing::{
     AssetFacts, ClothingProjectDelta, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, Issue,
     NewProject, ProjectOptions,
@@ -578,6 +579,64 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
     assert!(
         lab.resource().join(top).is_file(),
         "the resource FXServer started is back"
+    );
+}
+
+#[tokio::test]
+async fn a_further_collection_already_deployed_under_vestiums_name_keeps_it_in_one_version() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let pack = head.project.packs[0].id.clone();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::UpdatePack {
+                    id: pack,
+                    name: "c_pack_01".to_owned(),
+                    auto_split: true,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let deployed = Manifest {
+        files: [
+            (
+                "stream/mp_m_freemode_01_mp_m_c_pack_01.ymt".to_owned(),
+                (String::new(), 0),
+            ),
+            (
+                "stream/mp_m_freemode_01_mp_m_c_pack_012.ymt".to_owned(),
+                (String::new(), 0),
+            ),
+        ]
+        .into(),
+    };
+    let project = id.clone();
+    let latest = lab
+        .clothing
+        .blocking(move |store| {
+            files::save_deployed_manifest(store, &project, &deployed)?;
+            let before = store.record(&project).map_err(store_error)?.latest;
+            keep_built_suites(store, Timestamp::UNIX_EPOCH);
+            keep_built_suites(store, Timestamp::UNIX_EPOCH);
+            let after = store.record(&project).map_err(store_error)?.latest;
+            Ok((before, after))
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(latest.1, latest.0 + 1, "one version, however many starts");
+    let kept = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(kept.project.packs[0].kept_suites, ["c_pack_012"]);
+    assert_eq!(
+        plan::suite_name("c_pack_01", 3, &kept.project.packs[0].kept_suites),
+        "c_pack_01_3",
+        "a suite made from now on takes the new form"
     );
 }
 

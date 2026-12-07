@@ -9,6 +9,7 @@ mod artifacts;
 mod audit;
 mod backups;
 mod bans;
+mod build_archive;
 mod changes;
 mod clock;
 pub mod clothing;
@@ -51,13 +52,14 @@ mod watching;
 
 pub use accounts::Accounts;
 pub use admission::{Admission, AdmissionSetup, AdmissionTask};
-pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, builds_root};
+pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, BuildCatalog, builds_root};
 pub use audit::AuditLog;
 pub use backups::{
     Backups, BackupsHook, BackupsSetup, BackupsTask, BackupsTimings, BeforeSpawn, Download, PRE_LAUNCH_LIMIT,
     TOOLS_LIMIT,
 };
 pub use bans::{Bans, BansSetup, BansTask};
+pub use build_archive::{BuildArchive, BuildArchiveSetup, BuildArchiveTask};
 pub use changes::{Changes, ChangesSetup, ChangesTask, ComparedTo, DiffOptions};
 pub use clock::Clock;
 pub use clothing::{Clothing, ClothingHook, ClothingSetup};

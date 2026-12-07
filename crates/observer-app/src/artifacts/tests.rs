@@ -211,6 +211,20 @@ async fn start(
         upcoming: Vec::new(),
         one_off: None,
     };
+    let catalog = BuildCatalog::new(Catalog::fixed(Ok(listing)), base.db.clone(), base.clock.clone());
+    // Its first look comes a minute after it starts: here it only lends what it found kept.
+    let (archive, _archiving) = BuildArchive::start(crate::BuildArchiveSetup {
+        db: base.db.clone(),
+        clock: base.clock.clone(),
+        default_root: root.with_file_name("build-archive"),
+        artifacts: root.to_path_buf(),
+        catalog: catalog.clone(),
+        http: Http::local(server.port),
+        servers: base.servers.clone(),
+        own: Vec::new(),
+    })
+    .await
+    .unwrap();
     Artifacts::start(
         ArtifactsSetup {
             db: base.db.clone(),
@@ -220,8 +234,9 @@ async fn start(
             servers: base.servers.clone(),
             supervision: base.supervision.clone(),
             schedule: watch::channel(next).1,
-            catalog: Catalog::fixed(Ok(listing)),
+            catalog,
             http: Http::local(server.port),
+            archive: Some(archive),
         },
         |_| {},
     )
@@ -1254,4 +1269,90 @@ async fn following_the_latest_build_downloads_it_as_observer_and_waits_without_a
         idle.artifacts.status().borrow().job.is_none(),
         "no scheduled restart would apply it: nothing is downloaded"
     );
+}
+
+/// A build Cfx.re no longer lists, kept in the build archive as `server.7z` on Windows and
+/// `fx.tar.xz` on Linux, as the archive keeps one.
+fn keep(dir: &Path, build: u32) {
+    use observer_artifacts::{Keeper, Kept, KeptContent, KeptFrom};
+    use sha2::{Digest, Sha256};
+
+    let (kind, bytes) = if cfg!(windows) {
+        (
+            observer_artifacts::ArchiveKind::SevenZip,
+            observer_artifacts::samples::windows_build_7z(),
+        )
+    } else {
+        (Platform::host().archive(), host_build())
+    };
+    let sha256 = Sha256::digest(&bytes)
+        .iter()
+        .fold(String::new(), |mut text, byte| {
+            use std::fmt::Write;
+            let _ = write!(text, "{byte:02x}");
+            text
+        });
+    let kept = Kept {
+        format: 1,
+        build,
+        program: ServerProgram::FxServer,
+        platform: Platform::host(),
+        content: KeptContent::Archive {
+            archive: kind,
+            sha256,
+        },
+        bytes: bytes.len() as u64,
+        kept_at: "2025-01-01T00:00:00Z".parse().unwrap(),
+        from: KeptFrom::Download {
+            url: "https://cfx-downloads.akamaized.net/prod/01a23106-605f-79a2-9698-d124285a9e03/server.7z"
+                .to_owned(),
+            commit: None,
+            branch: None,
+        },
+        pinned: false,
+        offered: false,
+        end_of_support: None,
+        end_of_life: None,
+    };
+    let keeper = Keeper::new(
+        Http::new().unwrap(),
+        std::path::absolute(dir.join("data/build-archive")).unwrap(),
+    );
+    let place = keeper.place(kept.program, kept.platform, build);
+    fs::create_dir_all(&place).unwrap();
+    fs::write(keeper.content(&kept), &bytes).unwrap();
+    fs::write(place.join("archive.json"), serde_json::to_vec(&kept).unwrap()).unwrap();
+}
+
+#[tokio::test]
+async fn a_build_cfx_re_no_longer_offers_is_installed_from_the_build_archive() {
+    let lab = Lab::prepared(Vec::new(), |_| Vec::new(), |dir| keep(dir, 35245)).await;
+
+    let started = lab.artifacts.install(&lab.owner, 35245, false).await.unwrap();
+    let done = lab.job_done().await;
+
+    let job = done.job.unwrap();
+    assert_eq!(started.job.unwrap().kind, JobKind::FromArchive);
+    assert!(lab.server.requests().is_empty(), "nothing is asked of Cfx.re");
+    assert_eq!(
+        lab.entries(AuditAction::BuildInstallStarted).await[0].details,
+        json!({ "build": 35245, "kind": "fromArchive", "fromArchive": true })
+    );
+    if cfg!(windows) {
+        // Extracted from the kept 7z, then refused for the sample's unsigned FXServer.exe.
+        assert_eq!(job.step, JobStep::Validate);
+        assert_eq!(job.failure, Some(InstallFailure::Signature));
+    } else {
+        assert_eq!(job.state, JobState::Installed);
+        assert_eq!(done.installed[0].build, 35245);
+    }
+}
+
+#[tokio::test]
+async fn a_build_neither_listed_nor_kept_is_still_not_listed() {
+    let lab = Lab::new(Vec::new(), |_| Vec::new()).await;
+
+    let error = lab.artifacts.install(&lab.owner, 35245, false).await.unwrap_err();
+
+    assert_eq!(error.code(), Some(ErrorCode::BuildNotListed));
 }

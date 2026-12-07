@@ -81,6 +81,8 @@ pub(crate) fn failure(error: &InstallError) -> InstallFailure {
         | InstallError::BadRange { .. } => InstallFailure::BadLength,
         InstallError::Truncated { .. } => InstallFailure::Truncated,
         InstallError::ArchiveChanged { .. } => InstallFailure::ArchiveChanged,
+        InstallError::KeptChanged { .. } => InstallFailure::KeptChanged,
+        InstallError::AlreadyKept(_) => InstallFailure::AlreadyKept,
         InstallError::PublishedChecksum { .. } => InstallFailure::ChecksumMismatch,
         InstallError::DiskSpace {
             needed_mib,
@@ -126,6 +128,7 @@ pub(crate) fn failure(error: &InstallError) -> InstallFailure {
             ImportRefusal::InsideArtifacts => InstallFailure::InsideArtifacts,
             ImportRefusal::TooManyFiles => InstallFailure::TooManyFiles,
             ImportRefusal::TooLarge => InstallFailure::TooLarge,
+            ImportRefusal::NotAnArchive => InstallFailure::NotAnArchive,
         },
         InstallError::FormatChanged { .. }
         | InstallError::Client(_)
@@ -203,6 +206,7 @@ fn catalog_entry(entry: &CatalogBuild, installed: bool, now: Timestamp) -> Catal
         support: support(entry.support(now)),
         availability: match &entry.availability {
             Offered::Downloadable { size, .. } => Availability::Downloadable { size: *size },
+            Offered::Packed { size, .. } => Availability::Packed { size: *size },
             Offered::NoCommit => Availability::NoCommit,
             Offered::NoArchive => Availability::NoArchive,
         },
