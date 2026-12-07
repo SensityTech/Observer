@@ -168,6 +168,15 @@ fn deploy_project(
                 None,
             )));
         }
+    } else if !files::may_replace(store, &record, &project, places) {
+        return Ok(Some((
+            format!(
+                "clothing: {} is not put in place: resources/{} holds a resource this project did not put there",
+                project.resource,
+                files::joined(&project.category, &project.resource)
+            ),
+            None,
+        )));
     } else if let Err(error) = deploy::swap(places) {
         return Ok(Some((
             format!(
@@ -188,6 +197,7 @@ fn deploy_project(
     history.insert(0, deployment);
     files::save_deployments(store, id, &history)?;
     record.deployed = Some(prepared.version);
+    record.placed = Some(files::joined(&project.category, &project.resource));
     store.save_record(&record).map_err(store_error)?;
     let _ = std::fs::remove_file(prepared_path(places));
     let line = format!(
@@ -214,6 +224,15 @@ impl Clothing {
                     let Ok((_, project)) = store.head(&id) else {
                         continue;
                     };
+                    if files::clean_category(&project.category).as_deref() != Some(project.category.as_str())
+                    {
+                        let line = format!(
+                            "clothing: {} is not put in place: its category is not a folder under resources/",
+                            project.resource
+                        );
+                        done.push((line, None));
+                        continue;
+                    }
                     let places = files::places(&server, &project);
                     if files::touches_own(&places, &own) {
                         let line = format!(

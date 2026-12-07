@@ -126,6 +126,9 @@ pub struct Record {
     /// The version the server's resource was last built from and put in place.
     #[serde(default)]
     pub deployed: Option<u32>,
+    /// Where under `resources/` the project put its resource or took one over, `/` separated.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placed: Option<String>,
 }
 
 pub struct Store {
@@ -427,6 +430,7 @@ impl Store {
             undo: Vec::new(),
             redo: Vec::new(),
             deployed: None,
+            placed: None,
         };
         self.save_record(&record)?;
         Ok(record)
