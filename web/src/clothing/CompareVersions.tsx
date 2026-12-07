@@ -9,7 +9,6 @@ import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
-import { cn } from '../lib/cn';
 import { compareVersions } from './compare';
 
 const MOST = 120;
@@ -40,7 +39,7 @@ export function CompareVersions({
         <label className="flex min-w-0 flex-col gap-1.5">
             <span className="text-small font-medium">{label}</span>
             <select
-                className={cn(inputClass, 'max-w-full')}
+                className={inputClass}
                 value={value}
                 onChange={(event) => onChange(Number(event.currentTarget.value))}
             >
@@ -64,7 +63,7 @@ export function CompareVersions({
                     <h2 className="card-title">{words.title}</h2>
                     <span className="text-small text-ink-3">{words.about}</span>
                 </div>
-                <div className="flex flex-wrap items-end gap-3">
+                <div className="grid items-end gap-3 md:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)]">
                     {pick(words.from, from, setFrom)}
                     <ArrowRight size={16} className="mb-3 text-ink-3 max-md:hidden" aria-hidden="true" />
                     {pick(words.to, to, setTo)}
