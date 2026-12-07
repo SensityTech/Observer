@@ -31,7 +31,7 @@ import { BatchMore } from '../clothing/BatchMore';
 import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
-import { PedToggle, usePedLayers } from '../clothing/ped';
+import { ClipPicker, PedToggle, usePedLayers } from '../clothing/ped';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
@@ -559,16 +559,15 @@ function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
                     texture={look.textures[0]?.thumb ?? null}
                     layers={ped.layers}
                     ped={ped.gender}
+                    clip={ped.clip}
                     fallback={flat}
                 />
             </Suspense>
             {(ped.available || ped.missing) && (
-                <PedToggle
-                    on={ped.on}
-                    missing={ped.missing}
-                    onToggle={ped.toggle}
-                    className="absolute top-2.5 left-2.5"
-                />
+                <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                    <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
+                    <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
+                </span>
             )}
         </>
     );

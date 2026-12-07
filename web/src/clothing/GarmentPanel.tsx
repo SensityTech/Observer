@@ -43,7 +43,7 @@ import { GarmentJournal } from './GarmentJournal';
 import { GarmentPicker } from './GarmentPicker';
 import { ModelTools } from './ModelTools';
 import { OptimiseDialog } from './OptimiseDialog';
-import { PedToggle, usePedLayers } from './ped';
+import { ClipPicker, PedToggle, usePedLayers } from './ped';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 import { send } from './upload';
@@ -224,21 +224,25 @@ export function GarmentPanel({
                                 model={item.asset}
                                 layers={ped.layers}
                                 ped={ped.gender}
+                                clip={ped.clip}
                                 texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
                                 fallback={flat}
                             />
                         </Suspense>
                     )}
                     {!dummy && item.asset !== null && (ped.available || ped.missing) && (
-                        <PedToggle
-                            on={ped.on}
-                            missing={ped.missing}
-                            onToggle={ped.toggle}
-                            className="absolute top-2.5 left-2.5"
-                        />
+                        <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                            <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
+                            <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
+                        </span>
                     )}
                     {!dummy && textures.length > 1 && (
-                        <fieldset className="absolute bottom-2.5 left-2.5 flex flex-wrap gap-1.5">
+                        <fieldset
+                            className={cn(
+                                'absolute left-2.5 flex flex-wrap gap-1.5',
+                                ped.clip === null ? 'bottom-2.5' : 'bottom-14',
+                            )}
+                        >
                             <legend className="sr-only">{words.wear}</legend>
                             {textures.slice(0, 26).map((texture, index) => (
                                 <button

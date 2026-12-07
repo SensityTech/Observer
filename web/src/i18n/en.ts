@@ -6859,6 +6859,14 @@ export const en = {
                 label: 'Freemode ped files',
                 about: 'The ped each garment is drawn on, for each gender.',
             },
+            clothingPedAnimations: {
+                label: 'Play clips on the ped',
+                about: 'The previews on the ped offer the clips sent below, played by the ped and the garment together. It needs the ped drawn above.',
+            },
+            clothingPedClips: {
+                label: 'Ped clips',
+                about: 'The .ycd animations the ped plays in the previews.',
+            },
             clothingStore: {
                 label: 'Check the store',
                 about: 'Reads every file of the clothing store again against its digest and looks for every file a garment names. Repair puts back what it can from a kept build or the server’s resource.',
@@ -7129,6 +7137,16 @@ export const en = {
             pedSend: 'Send the files…',
             pedReplace: 'Send them again…',
             pedSendFor: (gender: string) => `Send the ${gender} ped’s files`,
+            clipsAbout:
+                'These are files of your own game install: .ycd animation dictionaries made for the freemode ped. Observer ships none of them and keeps them for the previews only. Sending new ones replaces those sent before.',
+            clipsSend: 'Send .ycd files…',
+            clipsHeld: (clips: number) =>
+                clips === 0
+                    ? 'No clip yet, or clips are off.'
+                    : `${count(clips, { one: 'clip', other: 'clips' })} the ped plays.`,
+            clipsSent: (files: number) => `${count(files, { one: 'file', other: 'files' })} sent.`,
+            clipBound: (percent: number) =>
+                `${formatNumber('en', percent)}% of the bones it moves are the ped’s`,
             check: 'Check',
             repair: 'Repair',
             checked: (files: number, bytes: string) =>
@@ -8844,6 +8862,12 @@ export const en = {
             wireframe: 'Wireframe',
             reset: 'Back to the first view',
             onPed: 'On the ped',
+            clip: 'Clip the ped plays',
+            noClip: 'Standing still',
+            playClip: 'Play the clip',
+            pauseClip: 'Pause the clip',
+            clipTime: 'Time in the clip',
+            clipAt: (at: string, of: string) => `${at}/${of}s`,
             noPed: 'No ped sent: send its files in Settings',
             onPedAbout:
                 'Draws the garment on the freemode ped, from the files of your game sent in the clothing settings.',

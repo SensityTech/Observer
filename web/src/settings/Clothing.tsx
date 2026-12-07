@@ -10,6 +10,7 @@ import {
     pruneClothing,
     saveClothingSettings,
     setPed,
+    setPedClips,
 } from '../api/clothing';
 import type { Gender } from '../api/generated/clothing/Gender';
 import { send as sendFiles } from '../clothing/upload';
@@ -42,6 +43,7 @@ const SWITCHES = {
     clothingExports: 'exports',
     clothingLogBuilds: 'logBuilds',
     clothingPedPreview: 'pedPreview',
+    clothingPedAnimations: 'pedAnimations',
 } as const satisfies Partial<Record<SettingId, keyof Settings>>;
 
 /** What the clothing feature keeps, offers and warns about, and a sweep of what it no longer keeps. */
@@ -123,23 +125,26 @@ function ClothingForm({ stored }: { stored: Settings }) {
             {!canManage && <Notice>{words.readOnly}</Notice>}
             {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
             <SettingsGroup title={words.offered}>
-                {(Object.entries(SWITCHES) as [SettingId, 'exports' | 'logBuilds' | 'pedPreview'][]).map(
-                    ([id, key]) => (
-                        <SettingRow key={id} id={id} changed={changed.includes(id)}>
-                            {(ids) => (
-                                <Switch
-                                    id={ids.control}
-                                    aria-labelledby={ids.label}
-                                    aria-describedby={ids.about}
-                                    checked={draft[key]}
-                                    onChange={(event) =>
-                                        setDraft({ ...draft, [key]: event.currentTarget.checked })
-                                    }
-                                />
-                            )}
-                        </SettingRow>
-                    ),
-                )}
+                {(
+                    Object.entries(SWITCHES) as [
+                        SettingId,
+                        'exports' | 'logBuilds' | 'pedPreview' | 'pedAnimations',
+                    ][]
+                ).map(([id, key]) => (
+                    <SettingRow key={id} id={id} changed={changed.includes(id)}>
+                        {(ids) => (
+                            <Switch
+                                id={ids.control}
+                                aria-labelledby={ids.label}
+                                aria-describedby={ids.about}
+                                checked={draft[key]}
+                                onChange={(event) =>
+                                    setDraft({ ...draft, [key]: event.currentTarget.checked })
+                                }
+                            />
+                        )}
+                    </SettingRow>
+                ))}
             </SettingsGroup>
             <SettingsGroup title={words.kept}>
                 {(Object.entries(NUMBERS) as [SettingId, keyof typeof RANGES][]).map(([id, key]) => (
@@ -178,6 +183,7 @@ function ClothingForm({ stored }: { stored: Settings }) {
                     )}
                 </SettingRow>
                 <SettingRow id="clothingPed">{() => <PedFiles />}</SettingRow>
+                <SettingRow id="clothingPedClips">{() => <PedClips />}</SettingRow>
                 <SettingRow id="clothingStore">{() => <StoreCheck />}</SettingRow>
                 <SettingRow id="clothingPrune">
                     {() => (
@@ -415,6 +421,74 @@ function PedGender({ gender }: { gender: Gender }) {
                     <Notice tone="danger">{errorMessage(t, send.error)}</Notice>
                 </div>
             )}
+        </div>
+    );
+}
+
+/** The `.ycd` clips the ped plays in the previews, sent once from the owner's own game. */
+function PedClips() {
+    const { t } = useI18n();
+    const words = t.settings.clothing;
+    const client = useQueryClient();
+    const ped = useQuery(pedQuery('male'));
+    const input = useRef<HTMLInputElement>(null);
+    const send = useMutation({
+        mutationFn: async (files: File[]) =>
+            setPedClips(
+                await sendFiles(
+                    files.map((file) => ({ file, path: file.name })),
+                    () => {},
+                ),
+            ),
+        onSuccess: () => void client.invalidateQueries({ queryKey: ['clothing', 'ped'] }),
+    });
+    const clips = ped.data?.clips ?? [];
+    return (
+        <div className="flex w-full max-w-xl flex-col gap-3">
+            <p className="text-small text-pretty text-ink-2">{words.clipsAbout}</p>
+            <div className="flex flex-wrap items-center gap-3">
+                <Button
+                    size="sm"
+                    icon={Upload}
+                    pending={send.isPending}
+                    onClick={() => input.current?.click()}
+                >
+                    {words.clipsSend}
+                </Button>
+                <span className="text-small text-ink-3">
+                    {send.isSuccess ? words.clipsSent(send.data.length) : words.clipsHeld(clips.length)}
+                </span>
+            </div>
+            {clips.length > 0 && (
+                <ul className="flex flex-wrap gap-1.5">
+                    {clips.slice(0, 24).map((clip) => (
+                        <li
+                            key={`${clip.file}#${clip.name}`}
+                            title={words.clipBound(clip.boundPercent)}
+                            className="inline-flex h-6.5 items-center rounded-[7px] border border-line bg-surface-2 px-2 font-mono text-caption text-ink-2"
+                        >
+                            {clip.name}
+                        </li>
+                    ))}
+                </ul>
+            )}
+            <input
+                ref={input}
+                type="file"
+                multiple
+                accept=".ycd"
+                aria-label={words.clipsSend}
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(event) => {
+                    const files = [...(event.currentTarget.files ?? [])];
+                    event.currentTarget.value = '';
+                    if (files.length > 0) {
+                        send.mutate(files);
+                    }
+                }}
+            />
+            {send.isError && <Notice tone="danger">{errorMessage(t, send.error)}</Notice>}
         </div>
     );
 }

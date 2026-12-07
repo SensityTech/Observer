@@ -3,6 +3,8 @@ import { useContext, useEffect, useRef, useState } from 'react';
 import {
     AmbientLight,
     Box3,
+    AnimationMixer,
+    Clock,
     DirectionalLight,
     Group,
     HemisphereLight,
@@ -21,7 +23,7 @@ import {
 import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
-import { assetUrl, modelBytes } from '../api/clothing';
+import { assetUrl, modelBytes, type PedClipChoice } from '../api/clothing';
 import type { Gender } from '../api/generated/clothing/Gender';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
@@ -36,6 +38,8 @@ type Stage = {
     scene: Scene;
     model: Object3D | null;
     home: { position: Vector3; target: Vector3 } | null;
+    /** One a model that moves: the ped and the garment bound to it play the same clip together. */
+    mixers: AnimationMixer[];
 };
 
 const meshes = (root: Object3D) => {
@@ -65,14 +69,14 @@ export type PreviewLayer = {
 
 /** A parsed glTF readied for the stage: GTA keeps ambient occlusion and wind in the vertex colours, not a tint. */
 const ready = async (bytes: ArrayBuffer) => {
-    const root = (await new GLTFLoader().parseAsync(bytes, '')).scene;
-    for (const mesh of meshes(root)) {
+    const gltf = await new GLTFLoader().parseAsync(bytes, '');
+    for (const mesh of meshes(gltf.scene)) {
         for (const material of materialsOf(mesh)) {
             material.vertexColors = false;
             material.needsUpdate = true;
         }
     }
-    return root;
+    return { root: gltf.scene, clips: gltf.animations };
 };
 
 /** Puts a texture on every material of a model, its own map replaced. */
@@ -100,6 +104,7 @@ export function Preview3D({
     texture,
     layers = NO_LAYERS,
     ped = null,
+    clip = null,
     fallback,
 }: {
     /** The digest of the garment's `.ydd`. */
@@ -108,6 +113,8 @@ export function Preview3D({
     layers?: readonly PreviewLayer[];
     /** The ped of this gender it is drawn on: the garment comes bound to its skeleton. */
     ped?: Gender | null;
+    /** The clip the garment plays with the ped. */
+    clip?: PedClipChoice | null;
     /** The digest of the texture to wear, a to z. */
     texture: string | null;
     /** Shown when the model cannot be drawn. */
@@ -123,6 +130,18 @@ export function Preview3D({
     const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [turning, setTurning] = useState(!calm);
     const [wireframe, setWireframe] = useState(false);
+    const [length, setLength] = useState(0);
+    const [playing, setPlaying] = useState(!calm);
+    const [time, setTime] = useState(0);
+    const playingNow = useRef(playing);
+    useEffect(() => {
+        playingNow.current = playing;
+    });
+    const clipKey = clip === null ? '' : `${clip.file}#${clip.name}`;
+    const latestClip = useRef(clip);
+    useEffect(() => {
+        latestClip.current = clip;
+    });
     // The layers load again only when what they are changes, not with each render's new array.
     const layersKey = layers.map((layer) => layer.key).join('|');
     const latestLayers = useRef(layers);
@@ -154,7 +173,9 @@ export function Preview3D({
         controls.enableDamping = true;
         controls.enablePan = false;
         controls.autoRotateSpeed = 1.6;
-        stage.current = { renderer, camera, controls, scene, model: null, home: null };
+        stage.current = { renderer, camera, controls, scene, model: null, home: null, mixers: [] };
+        const clock = new Clock();
+        let shown = 0;
 
         const resize = () => {
             const { width, height } = at.getBoundingClientRect();
@@ -166,6 +187,18 @@ export function Preview3D({
         watch.observe(at);
         resize();
         const loop = () => {
+            const delta = clock.getDelta();
+            const mixers = stage.current?.mixers ?? [];
+            if (playingNow.current && mixers.length > 0) {
+                for (const mixer of mixers) {
+                    mixer.update(delta);
+                }
+                const now = performance.now();
+                if (now - shown > 100) {
+                    shown = now;
+                    setTime(mixers[0]?.time ?? 0);
+                }
+            }
             controls.update();
             renderer.render(scene, camera);
             frame = requestAnimationFrame(loop);
@@ -173,29 +206,46 @@ export function Preview3D({
         loop();
 
         setState('loading');
+        setLength(0);
         Promise.all([
-            modelBytes(project, model, ped).then(ready),
+            modelBytes(project, model, ped, clipKey === '' ? null : latestClip.current).then(ready),
             ...latestLayers.current
                 .filter((layer) => layersKey.split('|').includes(layer.key))
                 .map(async (layer) => {
-                    const root = await ready(await layer.load());
+                    const loaded = await ready(await layer.load());
                     if (layer.texture !== null) {
                         wear(
-                            root,
+                            loaded.root,
                             await new TextureLoader().loadAsync(
                                 await assetUrl(project, layer.texture, 'texture.png', 1024),
                             ),
                         );
                     }
-                    return root;
+                    return loaded;
                 }),
         ])
-            .then(([root, ...others]) => {
-                if (!live || root === undefined) {
+            .then(([main, ...others]) => {
+                if (!live || main === undefined) {
                     return;
                 }
+                const root = main.root;
                 const outfit = new Group();
-                outfit.add(root, ...others);
+                outfit.add(root, ...others.map((other) => other.root));
+                const mixers = [main, ...others].flatMap(({ root: moving, clips }) => {
+                    const first = clips[0];
+                    if (first === undefined) {
+                        return [];
+                    }
+                    const mixer = new AnimationMixer(moving);
+                    mixer.clipAction(first).play();
+                    return [mixer];
+                });
+                setLength(
+                    Math.max(
+                        0,
+                        ...[main, ...others].flatMap(({ clips }) => clips.map((one) => one.duration)),
+                    ),
+                );
                 const box = new Box3().setFromObject(outfit);
                 const size = box.getSize(new Vector3());
                 const center = box.getCenter(new Vector3());
@@ -213,6 +263,7 @@ export function Preview3D({
                 const current = stage.current;
                 if (current !== null) {
                     current.model = root;
+                    current.mixers = mixers;
                     current.home = { position: camera.position.clone(), target: controls.target.clone() };
                 }
                 setState('ready');
@@ -236,7 +287,7 @@ export function Preview3D({
             renderer.domElement.remove();
             stage.current = null;
         };
-    }, [model, project, label, layersKey, ped]);
+    }, [model, project, label, layersKey, ped, clipKey]);
 
     useEffect(() => {
         const current = stage.current;
@@ -331,10 +382,43 @@ export function Preview3D({
                     />
                 </span>
             )}
-            {state === 'ready' && (
+            {state === 'ready' && length === 0 && (
                 <span className="pointer-events-none absolute right-2.5 bottom-2.5 text-meta text-ink-3 max-md:hidden">
                     {words.hint}
                 </span>
+            )}
+            {state === 'ready' && length > 0 && (
+                <div className="absolute right-2.5 bottom-2.5 left-2.5 flex items-center gap-2 rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2 py-1.5 backdrop-blur-sm">
+                    <Button
+                        size="icon-sm"
+                        tone="ghost"
+                        icon={playing ? Pause : Play}
+                        aria-pressed={playing}
+                        aria-label={playing ? words.pauseClip : words.playClip}
+                        title={playing ? words.pauseClip : words.playClip}
+                        onClick={() => setPlaying(!playing)}
+                    />
+                    <input
+                        type="range"
+                        min={0}
+                        max={length}
+                        step={0.01}
+                        value={Math.min(time % length, length)}
+                        aria-label={words.clipTime}
+                        onChange={(event) => {
+                            const at = Number(event.currentTarget.value);
+                            setPlaying(false);
+                            setTime(at);
+                            for (const mixer of stage.current?.mixers ?? []) {
+                                mixer.setTime(at);
+                            }
+                        }}
+                        className="min-w-0 flex-1 accent-[var(--accent)]"
+                    />
+                    <span className="w-16 flex-none text-right font-mono text-caption text-ink-2">
+                        {words.clipAt((time % length).toFixed(2), length.toFixed(2))}
+                    </span>
+                </div>
             )}
         </div>
     );
