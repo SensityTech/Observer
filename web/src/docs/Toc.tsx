@@ -89,7 +89,9 @@ function Entries({
                     className={cn(entry, item.sub && subEntry)}
                     onClick={onNavigate}
                 >
-                    <span className="min-w-0 truncate">{item.label}</span>
+                    <span className="min-w-0 truncate" title={item.label}>
+                        {item.label}
+                    </span>
                 </Anchor>
             ))}
         </div>

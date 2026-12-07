@@ -24,8 +24,8 @@ export const ReadingContext = createContext<Reading>({ anchors: new Map(), paths
 const link =
     'font-medium text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink-3';
 
-/** A long name folds after a colon before it folds anywhere else. */
-const foldable = (text: string) => fold(text, /(?<=:)(?=\w)/);
+/** A long name folds after a colon, or between the words of a camelCase name, before anywhere else. */
+const foldable = (text: string) => fold(text, /(?<=:)(?=\w)|(?<=[a-z])(?=[A-Z])/);
 
 function Nodes({ nodes, folding }: { nodes: Inline[]; folding: boolean }): ReactNode {
     const { anchors, paths, own } = use(ReadingContext);
