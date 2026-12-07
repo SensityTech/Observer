@@ -424,10 +424,11 @@ local modern = bridge ~= '' and exports[bridge]:getContractVersion() >= 10
   not post to a Discord server the players read: those stay webhooks.
 
 A resource that already logs to several services, as lb-phone does with `Config.Logs.Service`, takes
-one more branch in its log function:
+one more branch in its log function, and the service's name in its config
+(`Config.Logs.Service = 'observer-logs'`):
 
 ```lua
-elseif Config.Logs.Service == 'observer' then
+elseif Config.Logs.Service == 'observer-logs' then
     local fields = {}
     if type(metadata) == 'table' then
         for name, value in pairs(metadata) do
