@@ -287,20 +287,87 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
 }
 
 /// FXServer as an account of its own may change the server folder, where Observer runs as the
-/// system: nothing is prepared, put in place or put back there.
+/// system: the build's files are copied there, never linked to Observer's, and a junction it
+/// plants is never followed.
 #[tokio::test]
-async fn nothing_is_put_in_place_while_fxserver_runs_as_an_account_of_its_own() {
+async fn a_deployment_under_fxserver_s_own_account_copies_the_build_and_follows_no_junction() {
     let lab = Lab::with(true).await;
     let id = lab.project_with_a_top().await;
     lab.clothing.build(&id).await.unwrap();
 
     let lines = lab.hook.before_spawn(&lab.server(), 1).await;
 
-    assert!(lines[0].contains("nothing is put in place"), "{lines:?}");
-    assert!(!lab.resource().exists());
-    assert!(!lab.server().join(".observer").exists(), "nothing prepared");
+    assert!(
+        lines.iter().any(|line| line.contains("put in place")),
+        "{lines:?}"
+    );
+    let top = lab.clothing.view(&id).await.unwrap().project.items[0].clone();
+    let digest = top.asset.clone().unwrap();
+    let blob = lab.clothing.inner.store.read_blob(&digest).unwrap();
+    let mut streamed = Vec::new();
+    files_under(&lab.resource().join("stream"), &lab.resource(), &mut streamed);
+    let model = streamed
+        .iter()
+        .find(|path| fs::read(lab.resource().join(path.as_str())).unwrap() == blob)
+        .expect("the model is deployed")
+        .clone();
+    let mut deployed = fs::OpenOptions::new()
+        .append(true)
+        .open(lab.resource().join(&model))
+        .unwrap();
+    std::io::Write::write_all(&mut deployed, b"written by FXServer").unwrap();
+    drop(deployed);
+    assert_eq!(
+        lab.clothing.inner.store.read_blob(&digest).unwrap(),
+        blob,
+        "a deployed file is the resource's own copy"
+    );
     let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
-    assert_eq!(refused.code(), Some(ErrorCode::ClothingDeployUnavailable));
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingNothingToRollBack));
+
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("owner.txt"), "the owner's").unwrap();
+    fs::remove_dir_all(lab.server().join(".observer")).unwrap();
+    junction(&lab.server().join(".observer"), outside.path());
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: top.id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+
+    let mut left = Vec::new();
+    files_under(outside.path(), outside.path(), &mut left);
+    assert_eq!(left, ["owner.txt"], "nothing went through the junction");
+    assert!(lab.resource().join(&model).is_file(), "the resource stays");
+}
+
+/// A junction at `link` to `target`, which FXServer's account can plant without any privilege.
+fn junction(link: &Path, target: &Path) {
+    #[cfg(windows)]
+    {
+        let status = std::process::Command::new("cmd")
+            .args(["/C", "mklink", "/J"])
+            .arg(link)
+            .arg(target)
+            .stdout(std::process::Stdio::null())
+            .status()
+            .unwrap();
+        assert!(status.success());
+    }
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(target, link).unwrap();
 }
 
 #[tokio::test]
@@ -542,7 +609,7 @@ async fn a_build_is_prepared_only_once_the_deployment_under_way_is_done() {
         .unwrap()
         .join("builds")
         .join(format!("{:06}", record.head));
-    let prepared = hook::prepared_path(&files::places(&lab.server(), &project));
+    let prepared = files::places(&lab.server(), &project).record();
 
     let deploying = lab.clothing.inner.writer.lock().await;
     let building = tokio::spawn({

@@ -6,11 +6,11 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use observer_clothing::build::Manifest;
-use observer_clothing::deploy::{self, Places};
+use observer_clothing::deploy::{self, FromBuild, Places};
 use observer_clothing::store::{Record as StoredRecord, Store};
 use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
 
-use super::hook::{PreparedBuild, prepared_path};
+use super::hook::PreparedBuild;
 use super::store_error;
 use crate::{Error, OwnPaths};
 
@@ -51,7 +51,7 @@ pub fn places(server: &Path, project: &Project) -> Places {
 /// there or took over there. A project from before places were kept owns the one it deployed to or
 /// took over.
 pub fn may_replace(store: &Store, record: &StoredRecord, project: &Project, places: &Places) -> bool {
-    if places.resource.symlink_metadata().is_err() {
+    if !deploy::occupied(places) {
         return true;
     }
     match &record.placed {
@@ -193,41 +193,35 @@ pub fn prepare(
     version: u32,
     build: &Path,
     manifest: &Manifest,
+    from_build: FromBuild,
 ) -> Result<(), Error> {
     let places = places(server, project);
     let (record, _) = store.head(&project.id).map_err(store_error)?;
     let deployed =
         deployed_manifest(store, &project.id).filter(|_| may_replace(store, &record, project, &places));
     let cancel = AtomicBool::new(false);
+    let deploy_error = |error: deploy::DeployError| Error::Io(std::io::Error::other(error.to_string()));
     // What the prepared folder holds is trusted only while its record stands: the record goes
     // before the folder changes.
-    let record = prepared_path(&places);
-    let held = std::fs::read(&record)
-        .ok()
+    let held = deploy::read_record(&places)
         .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
-        .filter(|_| places.prepared.is_dir())
         .map(|earlier| earlier.manifest);
-    if record.is_file() {
-        std::fs::remove_file(&record)?;
-    }
+    deploy::remove_record(&places).map_err(deploy_error)?;
     deploy::prepare(
         &places,
         build,
         manifest,
         deployed.as_ref(),
         held.as_ref(),
+        from_build,
         &cancel,
     )
-    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+    .map_err(deploy_error)?;
     let prepared = PreparedBuild {
         version,
         manifest: manifest.clone(),
     };
-    std::fs::write(
-        prepared_path(&places),
-        serde_json::to_vec(&prepared).unwrap_or_default(),
-    )?;
-    Ok(())
+    deploy::write_record(&places, &serde_json::to_vec(&prepared).unwrap_or_default()).map_err(deploy_error)
 }
 
 /// The most folders a search of `resources/` opens: a server holds a few hundred resources.

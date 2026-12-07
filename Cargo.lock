@@ -3820,6 +3820,7 @@ dependencies = [
  "jiff",
  "minijinja",
  "observer-domain",
+ "observer-platform",
  "or-anim",
  "or-interchange",
  "or-io",
