@@ -352,6 +352,8 @@ const AUDIT_ACTIONS = {
     clothing_store_checked: true,
     clothing_ped_set: true,
     clothing_ped_clips_set: true,
+    player_view_started: true,
+    player_view_ended: true,
     logs_exported: true,
     log_search_saved: true,
     log_search_deleted: true,

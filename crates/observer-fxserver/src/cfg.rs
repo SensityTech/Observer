@@ -20,7 +20,7 @@ use observer_domain::server_data::{
 
 use crate::console::mask;
 use crate::server_data::Resources;
-use crate::{bridge, command};
+use crate::{bridge, command, views};
 
 /// The largest file the scan reads, the cfg or one it runs.
 pub const MAX_BYTES: u64 = 1024 * 1024;
@@ -62,13 +62,14 @@ const PLAYERS_WITHOUT_ONESYNC: u32 = 32;
 pub(crate) const TXADMIN_PORTS: RangeInclusive<u16> = 40120..=40150;
 const MONITOR_NAMES: [&str; 3] = ["monitor", "txadmin", "txadminclient"];
 /// The convars Observer sets on every launch, through argv or stdin.
-const OBSERVER_CONVARS: [&str; 6] = [
+const OBSERVER_CONVARS: [&str; 7] = [
     "onesync",
     "observer_txadmin_events",
     bridge::NAME_CONVAR,
     "sv_prometheusBasicAuthUser",
     "sv_prometheusBasicAuthPassword",
     "sv_playersToken",
+    views::KEY_CONVAR,
 ];
 /// Command line syntax, which FXServer does not run from a cfg.
 const PLUS_COMMANDS: [&str; 4] = ["+set", "+setr", "+sets", "+exec"];

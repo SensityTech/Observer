@@ -380,6 +380,13 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A member of the staff began watching a player's view. The target is the player's name,
+    /// when the server gave one; `details` hold their `serverId` and their `license`.
+    PlayerViewStarted,
+    /// A member of the staff stopped watching a player's view. The target is the player's name;
+    /// `details` hold their `serverId`, their `license`, the `seconds` watched and the `reason`
+    /// the view ended for them, `closed` when they closed it.
+    PlayerViewEnded,
     /// Lines of the log channels were exported. `details` hold the format and the filter.
     LogsExported,
     /// A search of the Logs page was kept or changed. The target is its name; `details` hold its
@@ -390,7 +397,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 171] = [
+    pub const ALL: [Self; 173] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -559,6 +566,8 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::PlayerViewStarted,
+        Self::PlayerViewEnded,
         Self::LogsExported,
         Self::LogSearchSaved,
         Self::LogSearchDeleted,
@@ -735,6 +744,8 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::PlayerViewStarted => "player_view_started",
+            Self::PlayerViewEnded => "player_view_ended",
             Self::LogsExported => "logs_exported",
             Self::LogSearchSaved => "log_search_saved",
             Self::LogSearchDeleted => "log_search_deleted",

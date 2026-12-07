@@ -12,7 +12,7 @@ const SETTINGS_VIEW: &str = "200";
 const SETTINGS_MANAGE: &str = "600";
 const LOGS_VIEW: &str = "400000000";
 const LOGS_PRIVATE: &str = "800000000";
-const LOGS_EXPORT: &str = "8000000000";
+const LOGS_EXPORT: &str = "10000000000";
 const LOGS: &str = "/api/servers/default/logs";
 
 fn names(channels: &Value) -> Vec<String> {

@@ -1,0 +1,298 @@
+<!doctype html>
+<html>
+  <head>
+    <meta charset="utf-8" />
+  </head>
+  <body style="margin: 0; background: transparent">
+    <script>
+      // Captures the player's view while the server asks and uploads it: the game's frame, read on
+      // a WebGL canvas that is never shown, encoded to VP8 by the browser's own encoder, sent four
+      // times a second to this resource's HTTP handler. Nothing is drawn on the page.
+      const RECORD_HEAD = 13;
+      const DELTA = 0;
+      const KEY = 1;
+      const SETTINGS = 2;
+      const REPORT = 3;
+      // Under the 10 requests a second FXServer lets one address make to a resource's handler.
+      const UPLOAD_EVERY_MS = 250;
+      const KEY_EVERY_MS = 2000;
+      const PENDING_MAX_BYTES = 4 * 1024 * 1024;
+      const IN_FLIGHT_MAX = 2;
+      // After this many uploads in a row fail, the server is taken as gone.
+      const FAILURES_MAX = 40;
+      const PLACEHOLDER = [0, 0, 255, 255];
+
+      let current = null;
+
+      const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+
+      function record(kind, timestamp, bytes) {
+        const out = new Uint8Array(RECORD_HEAD + bytes.byteLength);
+        const head = new DataView(out.buffer);
+        head.setUint8(0, kind);
+        head.setBigInt64(1, BigInt(timestamp), true);
+        head.setUint32(9, bytes.byteLength, true);
+        out.set(bytes, RECORD_HEAD);
+        return out;
+      }
+
+      const text = (value) => new TextEncoder().encode(JSON.stringify(value));
+
+      // FiveM binds the game's frame to a texture of the page's WebGL when its vertical wrap is
+      // set to clamp, mirrored repeat, then repeat, in GTA V only (nui-core's NUIInitialize.cpp,
+      // glTexParameterfHook). The texture starts as one blue pixel: still blue, nothing was bound.
+      function gameView(canvas) {
+        const gl = canvas.getContext('webgl', {
+          alpha: false,
+          antialias: false,
+          depth: false,
+          stencil: false,
+          preserveDrawingBuffer: true,
+        });
+        if (!gl) return null;
+        const shader = (type, source) => {
+          const made = gl.createShader(type);
+          gl.shaderSource(made, source);
+          gl.compileShader(made);
+          return made;
+        };
+        const program = gl.createProgram();
+        gl.attachShader(
+          program,
+          shader(
+            gl.VERTEX_SHADER,
+            'attribute vec2 p; attribute vec2 t; varying vec2 v; void main() { gl_Position = vec4(p, 0.0, 1.0); v = t; }',
+          ),
+        );
+        gl.attachShader(
+          program,
+          shader(
+            gl.FRAGMENT_SHADER,
+            'precision mediump float; varying vec2 v; uniform sampler2D s; void main() { gl_FragColor = texture2D(s, v); }',
+          ),
+        );
+        gl.linkProgram(program);
+        if (!gl.getProgramParameter(program, gl.LINK_STATUS)) return null;
+        gl.useProgram(program);
+        const attribute = (data, name) => {
+          gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+          gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(data), gl.STATIC_DRAW);
+          const at = gl.getAttribLocation(program, name);
+          gl.enableVertexAttribArray(at);
+          gl.vertexAttribPointer(at, 2, gl.FLOAT, false, 0, 0);
+        };
+        attribute([-1, -1, 1, -1, -1, 1, 1, 1], 'p');
+        attribute([0, 0, 1, 0, 0, 1, 1, 1], 't');
+        gl.bindTexture(gl.TEXTURE_2D, gl.createTexture());
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA, 1, 1, 0, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(PLACEHOLDER));
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.MIRRORED_REPEAT);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.REPEAT);
+        gl.texParameterf(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+        gl.uniform1i(gl.getUniformLocation(program, 's'), 0);
+        return {
+          draw() {
+            gl.viewport(0, 0, canvas.width, canvas.height);
+            gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
+          },
+          bound() {
+            const pixel = new Uint8Array(4);
+            for (const [x, y] of [
+              [0.5, 0.5],
+              [0.25, 0.25],
+              [0.75, 0.75],
+            ]) {
+              gl.readPixels(Math.floor(canvas.width * x), Math.floor(canvas.height * y), 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+              if (pixel.some((value, index) => value !== PLACEHOLDER[index])) return true;
+            }
+            return false;
+          },
+          lose() {
+            const lose = gl.getExtension('WEBGL_lose_context');
+            if (lose) lose.loseContext();
+          },
+        };
+      }
+
+      // The game's size scaled down into what the server asks, in even pixels as encoders want.
+      function size(ask) {
+        const width = Math.max(2, window.innerWidth);
+        const height = Math.max(2, window.innerHeight);
+        const scale = Math.min(1, ask.width / width, ask.height / height);
+        const even = (value) => Math.max(2, Math.floor((value * scale) / 2) * 2);
+        return { width: even(width), height: even(height) };
+      }
+
+      async function encoderConfig(ask, width, height) {
+        if (typeof VideoEncoder !== 'function' || typeof VideoFrame !== 'function') return null;
+        const config = {
+          codec: 'vp8',
+          width,
+          height,
+          bitrate: ask.kbps * 1000,
+          framerate: ask.fps,
+          latencyMode: 'realtime',
+        };
+        const support = await VideoEncoder.isConfigSupported(config).catch(() => null);
+        return support && support.supported ? config : null;
+      }
+
+      function watch(endpoint, ask) {
+        if (current && current.view === ask.view) return;
+        stop();
+        const session = {
+          view: ask.view,
+          url: `${endpoint}/ingest/${ask.token}`,
+          ended: false,
+          pending: [],
+          pendingBytes: 0,
+          inFlight: 0,
+          failures: 0,
+          needKey: true,
+          cleanups: [],
+        };
+        current = session;
+        capture(session, ask).catch((error) => report(session, 'failed', error));
+      }
+
+      function stop(view) {
+        if (!current || (view !== undefined && current.view !== view)) return;
+        const session = current;
+        current = null;
+        session.ended = true;
+        for (const cleanup of session.cleanups.splice(0)) {
+          try {
+            cleanup();
+          } catch {}
+        }
+      }
+
+      function queue(session, bytes) {
+        if (session.pendingBytes + bytes.byteLength > PENDING_MAX_BYTES) {
+          session.pending = session.settings ? [session.settings] : [];
+          session.pendingBytes = session.settings ? session.settings.byteLength : 0;
+          session.needKey = true;
+          if (bytes[0] === DELTA) return;
+        }
+        session.pending.push(bytes);
+        session.pendingBytes += bytes.byteLength;
+      }
+
+      async function upload(session) {
+        if (session.pending.length === 0 || session.inFlight >= IN_FLIGHT_MAX) return;
+        const parts = session.pending.splice(0);
+        session.pendingBytes = 0;
+        const body = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+        let at = 0;
+        for (const part of parts) {
+          body.set(part, at);
+          at += part.byteLength;
+        }
+        session.inFlight += 1;
+        try {
+          // `text/plain` keeps the upload a simple request: no preflight, one request each time.
+          const response = await fetch(session.url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+          if (response.status === 410) {
+            stop(session.view);
+            return;
+          }
+          if (!response.ok) throw new Error(`HTTP ${response.status}`);
+          session.failures = 0;
+        } catch {
+          // What was lost breaks every frame after it until the next key frame: those waiting go
+          // too, and the stream starts again from its settings.
+          session.failures += 1;
+          session.needKey = true;
+          session.pending = session.settings ? [session.settings] : [];
+          session.pendingBytes = session.settings ? session.settings.byteLength : 0;
+          if (session.failures >= FAILURES_MAX) stop(session.view);
+        } finally {
+          session.inFlight -= 1;
+        }
+      }
+
+      async function report(session, state, error) {
+        if (session.ended) return;
+        const reason = error && error.message ? error.message : String(error || state);
+        queue(session, record(REPORT, 0, text({ state, reason: reason.slice(0, 200) })));
+        await upload(session);
+        stop(session.view);
+      }
+
+      async function capture(session, ask) {
+        const { width, height } = size(ask);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const view = gameView(canvas);
+        if (!view) return report(session, 'unsupported', 'webgl');
+        session.cleanups.push(() => view.lose());
+        for (let index = 0; index < 3; index += 1) {
+          await nextFrame();
+          view.draw();
+        }
+        if (session.ended) return;
+        if (!view.bound()) return report(session, 'unsupported', 'frame');
+        const config = await encoderConfig(ask, width, height);
+        if (session.ended) return;
+        if (!config) return report(session, 'unsupported', 'encoder');
+
+        const started = performance.now();
+        const encoder = new VideoEncoder({
+          output(chunk) {
+            const key = chunk.type === 'key';
+            if (session.ended || (session.needKey && !key)) return;
+            session.needKey = false;
+            const bytes = new Uint8Array(chunk.byteLength);
+            chunk.copyTo(bytes);
+            queue(session, record(key ? KEY : DELTA, chunk.timestamp, bytes));
+          },
+          error(error) {
+            report(session, 'failed', error);
+          },
+        });
+        session.cleanups.push(() => {
+          if (encoder.state !== 'closed') encoder.close();
+        });
+        encoder.configure(config);
+        session.settings = record(SETTINGS, 0, text({ codec: 'vp8', width, height, fps: ask.fps }));
+        queue(session, session.settings);
+
+        const uploader = setInterval(() => upload(session), UPLOAD_EVERY_MS);
+        session.cleanups.push(() => clearInterval(uploader));
+        const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
+        session.cleanups.push(() => clearTimeout(ending));
+
+        let last = -Infinity;
+        let lastKey = -Infinity;
+        while (!session.ended) {
+          await nextFrame();
+          const now = performance.now();
+          if (session.ended || now - last < 1000 / ask.fps - 2) continue;
+          // The encoder is behind: this frame is skipped rather than queued.
+          if (encoder.encodeQueueSize > 2) continue;
+          last = now;
+          view.draw();
+          const frame = new VideoFrame(canvas, { timestamp: Math.round((now - started) * 1000) });
+          const key = session.needKey || now - lastKey >= KEY_EVERY_MS;
+          if (key) lastKey = now;
+          encoder.encode(frame, { keyFrame: key });
+          frame.close();
+        }
+      }
+
+      window.addEventListener('message', (event) => {
+        const message = event.data;
+        if (!message || typeof message !== 'object') return;
+        if (message.type === 'watch' && message.ask && typeof message.endpoint === 'string') {
+          watch(message.endpoint, message.ask);
+        } else if (message.type === 'stop') {
+          stop(message.view);
+        }
+      });
+    </script>
+  </body>
+</html>

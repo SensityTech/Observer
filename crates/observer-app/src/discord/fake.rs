@@ -1,5 +1,5 @@
-//! A fake Discord on this host, for tests: the token endpoints, `users/@me`, and through the bot, a
-//! server's roles and members. It checks what Discord's documentation says it checks: the client's
+//! A fake Discord on this host, for tests: the token endpoints, `users/@me`, through the bot, a
+//! server's roles and members, and a consent page that lets one user in at once. It checks what Discord's documentation says it checks: the client's
 //! id and secret, the code, the redirect and the PKCE verifier, the bearer token and the bot token.
 
 use std::collections::HashMap;
@@ -44,6 +44,8 @@ struct World {
     codes: HashMap<String, (FakeUser, String, String)>,
     tokens: HashMap<String, FakeUser>,
     revoked: Vec<String>,
+    /// Who the consent page lets in, without asking.
+    consenting: Option<FakeUser>,
     /// Answer 429 to the bot's next calls.
     rate_limited: u32,
     down: bool,
@@ -76,6 +78,7 @@ impl FakeDiscord {
             .route("/api/users/@me", get(me))
             .route("/api/guilds/{guild}/roles", get(roles))
             .route("/api/guilds/{guild}/members/{user}", get(member))
+            .route("/oauth2/authorize", get(authorize))
             .with_state(world.clone());
         let listener = tokio::net::TcpListener::bind(SocketAddr::from(([127, 0, 0, 1], 0)))
             .await
@@ -128,30 +131,58 @@ impl FakeDiscord {
         self.world().revoked.clone()
     }
 
+    /// Has the consent page at `/oauth2/authorize` let `user` in, as a browser would see Discord
+    /// do once they agree.
+    pub fn consent_as(&self, user: &FakeUser) {
+        self.world().consenting = Some(user.clone());
+    }
+
     /// What Discord's consent page does once `user` agrees: the redirect it sends the browser to.
     pub fn consent(&self, authorize_url: &str, user: &FakeUser) -> String {
         let url = Url::parse(authorize_url).expect("the consent page's address parses");
         let query: HashMap<String, String> = url.query_pairs().into_owned().collect();
-        assert_eq!(query.get("client_id").map(String::as_str), Some(CLIENT_ID));
-        assert_eq!(query.get("response_type").map(String::as_str), Some("code"));
-        assert_eq!(
-            query.get("code_challenge_method").map(String::as_str),
-            Some("S256")
-        );
-        let redirect = query["redirect_uri"].clone();
-        let mut world = self.world();
-        world.next += 1;
-        let code = format!("code{}", world.next);
-        world.codes.insert(
-            code.clone(),
-            (user.clone(), redirect.clone(), query["code_challenge"].clone()),
-        );
-        let mut back = Url::parse(&redirect).expect("the redirect parses");
-        back.query_pairs_mut()
-            .append_pair("code", &code)
-            .append_pair("state", &query["state"])
-            .append_pair("iss", "https://discord.com");
-        back.into()
+        grant(&mut self.world(), &query, user)
+            .expect("the consent page is asked as Discord's documentation says")
+    }
+}
+
+/// The redirect the consent page sends `user` back with, once the request is one Discord takes.
+fn grant(world: &mut World, query: &HashMap<String, String>, user: &FakeUser) -> Option<String> {
+    let asked = |key: &str| query.get(key).map(String::as_str);
+    if asked("client_id") != Some(CLIENT_ID)
+        || asked("response_type") != Some("code")
+        || asked("code_challenge_method") != Some("S256")
+    {
+        return None;
+    }
+    let redirect = query.get("redirect_uri")?.clone();
+    let mut back = Url::parse(&redirect).ok()?;
+    world.next += 1;
+    let code = format!("code{}", world.next);
+    world.codes.insert(
+        code.clone(),
+        (user.clone(), redirect, query.get("code_challenge")?.clone()),
+    );
+    back.query_pairs_mut()
+        .append_pair("code", &code)
+        .append_pair("state", query.get("state")?)
+        .append_pair("iss", "https://discord.com");
+    Some(back.into())
+}
+
+/// The consent page, as it answers once the user set by `consent_as` agrees.
+async fn authorize(
+    State(world): State<Arc<Mutex<World>>>,
+    axum::extract::RawQuery(query): axum::extract::RawQuery,
+) -> Response {
+    let query: HashMap<String, String> = form(&query.unwrap_or_default());
+    let mut world = world.lock().unwrap_or_else(PoisonError::into_inner);
+    let Some(user) = world.consenting.clone() else {
+        return StatusCode::FORBIDDEN.into_response();
+    };
+    match grant(&mut world, &query, &user) {
+        Some(back) => (StatusCode::FOUND, [(header::LOCATION, back)]).into_response(),
+        None => StatusCode::BAD_REQUEST.into_response(),
     }
 }
 

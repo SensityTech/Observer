@@ -10,6 +10,7 @@ import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useCanWatch, WatchButton } from '../views/WatchButton';
 import { ShownName } from './words';
 
 /** Who is connected now: a confirmed player by name and licence, the others by their state only. */
@@ -18,6 +19,7 @@ export function OnlineCard() {
     const words = t.players.now;
     const online = useQuery(onlineQuery);
     const players = online.data?.players ?? [];
+    const canWatch = useCanWatch();
     return (
         <Card
             id="players-online"
@@ -60,11 +62,16 @@ export function OnlineCard() {
                                     <th scope="col" className={cn(table.th, 'text-right')}>
                                         {words.total}
                                     </th>
+                                    {canWatch && (
+                                        <th scope="col" className={table.th}>
+                                            <span className="sr-only">{words.actions}</span>
+                                        </th>
+                                    )}
                                 </tr>
                             </thead>
                             <tbody>
                                 {players.map((player) => (
-                                    <OnlineRow key={player.netId} player={player} />
+                                    <OnlineRow key={player.netId} player={player} canWatch={canWatch} />
                                 ))}
                             </tbody>
                         </table>
@@ -115,7 +122,13 @@ function Licence({ player }: { player: OnlinePlayer }) {
     );
 }
 
-function OnlineRow({ player }: { player: OnlinePlayer }) {
+/** How the views and the watch button name a player: the name the server gave, or the server id. */
+const watchedOf = (player: OnlinePlayer, serverId: (id: number) => string) => ({
+    netId: player.netId,
+    name: player.name ?? serverId(player.netId),
+});
+
+function OnlineRow({ player, canWatch }: { player: OnlinePlayer; canWatch: boolean }) {
     const { t, format } = useI18n();
     return (
         <tr className={table.row}>
@@ -132,6 +145,11 @@ function OnlineRow({ player }: { player: OnlinePlayer }) {
             <td className={cn(table.td, 'text-right font-semibold whitespace-nowrap text-ink')}>
                 {player.totalMs === null ? '' : format.playTime(player.totalMs)}
             </td>
+            {canWatch && (
+                <td className={cn(table.td, 'w-0 text-right')}>
+                    <WatchButton iconOnly watched={watchedOf(player, t.players.now.serverId)} />
+                </td>
+            )}
         </tr>
     );
 }
@@ -141,9 +159,12 @@ function OnlineItem({ player }: { player: OnlinePlayer }) {
     const words = t.players.now;
     return (
         <li className="flex flex-col gap-1.5 border-b border-line px-4 py-3 last:border-b-0">
-            <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-1">
+            <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1">
                 <Who player={player} />
-                <span className="font-mono text-meta text-ink-3">{words.serverId(player.netId)}</span>
+                <span className="flex items-center gap-2">
+                    <span className="font-mono text-meta text-ink-3">{words.serverId(player.netId)}</span>
+                    <WatchButton iconOnly watched={watchedOf(player, words.serverId)} />
+                </span>
             </div>
             <Licence player={player} />
             <dl className="flex flex-wrap gap-x-5 gap-y-1 text-small">

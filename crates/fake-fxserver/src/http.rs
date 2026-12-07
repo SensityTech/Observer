@@ -7,7 +7,7 @@ use std::time::Duration;
 
 use serde_json::json;
 
-use crate::Server;
+use crate::{Server, views};
 
 /// The finite bounds FXServer 35245 prints for its tick histograms, as it prints them, with their
 /// value in milliseconds.
@@ -43,7 +43,7 @@ pub fn serve(listener: TcpListener, server: Arc<Server>) {
 
 fn respond(mut stream: TcpStream, server: &Server) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(5)))?;
-    let request = read_head(&mut stream)?;
+    let (request, mut body) = read_head(&mut stream)?;
     let mut lines = request.split("\r\n");
     let target = lines
         .next()
@@ -77,6 +77,32 @@ fn respond(mut stream: TcpStream, server: &Server) -> io::Result<()> {
         } else {
             ("401 Unauthorized", "Unauthorized.".to_owned())
         }
+    } else if server.views.is_pull(&path) {
+        let length: usize = header("content-length")
+            .and_then(|length| length.parse().ok())
+            .unwrap_or(0);
+        while body.len() < length {
+            let mut buffer = [0; 16 * 1024];
+            let read = stream.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            body.extend_from_slice(&buffer[..read]);
+        }
+        let holds = |id: u32, license: Option<&str>| server.holds(id, license);
+        let (status, answer) = server.views.pull(
+            header(views::KEY_HEADER),
+            server.convar(views::KEY_CONVAR).as_deref(),
+            &body,
+            &holds,
+            &server.convar("fake_view").unwrap_or_default(),
+        );
+        let status = match status {
+            200 => "200 OK",
+            400 => "400 Bad Request",
+            _ => "404 Not Found",
+        };
+        (status, answer)
     } else {
         ("404 Not Found", "Not found.".to_owned())
     };
@@ -102,7 +128,8 @@ fn profile(server: &Server, target: &str) -> (&'static str, String) {
         .map_or_else(|| ("404 Not Found", "[]".to_owned()), |trace| ("200 OK", trace))
 }
 
-fn read_head(stream: &mut TcpStream) -> io::Result<String> {
+/// The request's head, and what came of its body with it.
+fn read_head(stream: &mut TcpStream) -> io::Result<(String, Vec<u8>)> {
     let mut head = Vec::new();
     let mut buffer = [0; 1024];
     while !head.windows(4).any(|window| window == b"\r\n\r\n") && head.len() < 16 * 1024 {
@@ -112,7 +139,12 @@ fn read_head(stream: &mut TcpStream) -> io::Result<String> {
         }
         head.extend_from_slice(&buffer[..read]);
     }
-    Ok(String::from_utf8_lossy(&head).into_owned())
+    let body = head
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .map(|end| head.split_off(end + 4))
+        .unwrap_or_default();
+    Ok((String::from_utf8_lossy(&head).into_owned(), body))
 }
 
 fn dynamic(server: &Server) -> String {
@@ -221,7 +253,7 @@ fn perf(server: &Server) -> String {
     body
 }
 
-fn base64(bytes: &[u8]) -> String {
+pub(crate) fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for group in bytes.chunks(3) {
