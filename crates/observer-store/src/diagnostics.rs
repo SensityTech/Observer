@@ -557,10 +557,7 @@ mod tests {
 
     async fn database() -> (Scratch, Database) {
         let dir = Scratch::new();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
-        dir.closes(db.clone().close());
+        let db = dir.database().await;
         (dir, db)
     }
 

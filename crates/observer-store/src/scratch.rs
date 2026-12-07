@@ -9,6 +9,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 use std::sync::Mutex;
 
+use crate::Database;
+
 type Closing = Pin<Box<dyn Future<Output = Result<(), String>> + Send>>;
 
 /// A temporary folder that closes what was opened in it before it goes, and fails the test if
@@ -28,6 +30,15 @@ impl Scratch {
 
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// The state database, `observer.sqlite3` in the folder, closed before the folder goes.
+    pub async fn database(&self) -> Database {
+        let db = Database::open(self.path.join("observer.sqlite3"), self.path.join("backups"))
+            .await
+            .unwrap();
+        self.closes(db.clone().close());
+        db
     }
 
     /// Runs `close` before the folder goes. Closing one handle of a database closes it for every
