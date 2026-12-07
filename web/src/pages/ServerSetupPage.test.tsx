@@ -143,6 +143,7 @@ const CFX_CATALOG: CatalogView = {
 };
 const FOLDER_ROUTE = 'POST /servers/default/setup/folder';
 const CFG_ROUTE = 'POST /servers/default/setup/cfg';
+const LICENCE_ROUTE = 'PUT /servers/default/setup/licence';
 const SAVE_ROUTE = 'PUT /servers/default/setup';
 const DISCOVER_ROUTE = 'POST /servers/default/setup/discover';
 const FOLDERS_ROUTE = 'POST /servers/default/setup/folders';
@@ -484,6 +485,45 @@ describe('ServerSetupPage', () => {
         await press(words.cfg.checkAgain);
 
         expect(button(words.continue).disabled).toBe(false);
+    });
+
+    it('should write a licence key in the cfg, send it only there, and check the cfg again', async () => {
+        const missing: CfgReport = {
+            ...CFG,
+            facts: { ...CFG.facts!, licence: 'missing' },
+            findings: [finding('licenceMissing', 'warning', null), ...CFG.findings],
+        };
+        const api = serve({
+            [FOLDER_ROUTE]: json(FOLDER),
+            [CFG_ROUTE]: [json(missing), json(CFG)],
+            [LICENCE_ROUTE]: [
+                () => Response.json({ code: 'invalid_licence_key', params: {} }, { status: 422 }),
+                json(CFG),
+            ],
+        });
+        const { getByRole, getByText, getByLabelText, queryByLabelText, press, toCfg } = await page();
+        await toCfg();
+        const form = words.cfg.licenceForm;
+
+        expect(getByRole('link', { name: form.portal }).getAttribute('href')).toBe(
+            'https://portal.cfx.re/servers/registration-keys',
+        );
+        const key = getByLabelText(form.key) as HTMLInputElement;
+        expect(key.type).toBe('password');
+        fireEvent.change(key, { target: { value: 'changeme' } });
+        await press(form.write);
+        getByText(en.errors.invalid_licence_key);
+        fireEvent.change(key, { target: { value: ' cfxk_ObserverLabFixture_n3w ' } });
+        await press(form.write);
+
+        expect(api.of(LICENCE_ROUTE).at(-1)).toEqual({
+            cfg: { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
+            key: 'cfxk_ObserverLabFixture_n3w',
+        });
+        expect(api.of(CFG_ROUTE)).toHaveLength(2);
+        expect(JSON.stringify(api.of(CFG_ROUTE))).not.toContain('cfxk_');
+        getByText(form.written('server.cfg'));
+        expect(queryByLabelText(form.key)).toBeNull();
     });
 
     it('should list a finding written twice on one line twice, and as often as the next check says', async () => {

@@ -4,6 +4,7 @@
 //! down, so that a host called for the first time stands out. How long the resources' threads ran,
 //! and FXServer's hitches beside them, are in [`threads`].
 
+mod costs;
 mod profiler;
 mod threads;
 
@@ -144,6 +145,8 @@ struct Counts {
     generation: u32,
     since: Option<Timestamp>,
     reporting: BTreeSet<String>,
+    /// Those whose threads the hook times: they reported a run, or a pause of the timing.
+    timed: BTreeSet<String>,
     /// What the bridge said is started, and at which start.
     started: (u32, Vec<String>),
     slices: VecDeque<Slice>,
@@ -354,6 +357,9 @@ impl Counts {
         self.since.get_or_insert(now);
         if self.reporting.len() < REPORTING {
             self.reporting.insert(report.resource.clone());
+        }
+        if report.runs.is_some() && self.timed.len() < REPORTING {
+            self.timed.insert(report.resource.clone());
         }
         let resource: Name = report.resource.as_str().into();
         let slice = self.slice(now);

@@ -210,6 +210,7 @@
         transform: translateX(-50%);
     }
     .cmd {
+        position: relative;
         display: flex;
         align-items: center;
         gap: 14px;
