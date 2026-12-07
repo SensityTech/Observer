@@ -15,13 +15,13 @@ use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_store::{BackupKind, Database};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::config::{Config, DataPaths, HttpConfig};
-use crate::server_run::{Runs, Shared, close};
+use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
 use crate::update::{self, Arrival, Probation, Relaunch, Returned};
 use crate::{BUILD, lock, logging, setup, sftp};
@@ -203,12 +203,14 @@ async fn run_until_stopped(
         run_as,
         fxserver_apart,
     };
-    // Each server's services, before FXServer boots: the default server first, which the window,
-    // systemd and the updates follow.
+    // Each server's services, before FXServer boots: the default server first, whose controls the
+    // window has, and which the updates follow.
     let mut runs = Runs::default();
-    for server in servers.list(features.runs(Feature::Servers)).await?.servers {
+    let listed = servers.list(features.runs(Feature::Servers)).await?.servers;
+    for server in &listed {
         runs.start(&shared, &server.id).await?;
     }
+    runs.publish(&listed);
     let first = runs.first();
     let (updates, updating, mut takeovers) = if features.runs(Feature::Updates) {
         let (releases, testing) = releases()?;
@@ -318,6 +320,7 @@ async fn run_until_stopped(
     let mut host = Host::start(HostSetup {
         args,
         supervision: &first.supervision,
+        servers: runs.lines(),
         schedule: first.schedule.clone(),
         accounts,
         listen: config.http.listen,
@@ -441,6 +444,7 @@ struct Host {
 struct HostSetup<'a> {
     args: RunArgs,
     supervision: &'a Supervision,
+    servers: watch::Receiver<Vec<ServerLine>>,
     schedule: Schedule,
     accounts: Accounts,
     listen: SocketAddr,
@@ -452,7 +456,7 @@ struct HostSetup<'a> {
 impl Host {
     /// Once the panel listens, before FXServer starts with Observer.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "linux")),
         expect(clippy::needless_pass_by_value, reason = "the window takes what Linux leaves")
     )]
     fn start(setup: HostSetup<'_>) -> Self {
@@ -471,6 +475,7 @@ impl Host {
                 crate::desktop::Desktop::start(crate::desktop::DesktopSetup {
                     runtime: tokio::runtime::Handle::current(),
                     supervision: setup.supervision.clone(),
+                    servers: setup.servers,
                     schedule: setup.schedule,
                     accounts: setup.accounts,
                     listen: setup.listen,
@@ -489,7 +494,11 @@ impl Host {
         {
             Self {
                 #[cfg(target_os = "linux")]
-                readiness: crate::systemd::Readiness::start(setup.supervision, setup.listen.port()),
+                readiness: crate::systemd::Readiness::start(
+                    setup.supervision,
+                    setup.servers,
+                    setup.listen.port(),
+                ),
             }
         }
     }

@@ -449,23 +449,25 @@ impl Words {
         }
     }
 
+    /// `Online · 12 / 64 players`, or the state alone while FXServer has not told.
+    pub fn server_line(self, state: ServerState, players: Option<PlayerCount>) -> String {
+        let mut text = self.state(state).to_owned();
+        if let Some(players) = players {
+            let counted = self.players(Some(players));
+            let _ = if self.french {
+                write!(text, " · {counted} joueurs")
+            } else {
+                write!(text, " · {counted} players")
+            };
+        }
+        text
+    }
+
     /// `Observer · Online · 12 / 64 players · port 40125`, cut to what a tooltip holds.
     pub fn tooltip(self, state: Option<ServerState>, players: Option<PlayerCount>, port: u16) -> String {
         let text = match state {
             None => format!("Observer · {}", self.state(ServerState::Stopping)),
-            Some(server) => {
-                let mut text = format!("Observer · {}", self.state(server));
-                if let Some(players) = players {
-                    let counted = self.players(Some(players));
-                    let _ = if self.french {
-                        write!(text, " · {counted} joueurs")
-                    } else {
-                        write!(text, " · {counted} players")
-                    };
-                }
-                let _ = write!(text, " · port {port}");
-                text
-            }
+            Some(server) => format!("Observer · {} · port {port}", self.server_line(server, players)),
         };
         text.chars().take(TOOLTIP_CHARS).collect()
     }
@@ -733,6 +735,24 @@ mod tests {
         );
         assert_eq!(EN.tooltip(None, most, 40125), "Observer · Stopping");
         assert_eq!(FR.tooltip(None, most, 40125), "Observer · Arrêt en cours");
+    }
+
+    #[test]
+    fn another_servers_line_says_its_state_and_its_players() {
+        let some = Some(PlayerCount {
+            online: 3,
+            max: Some(32),
+        });
+
+        assert_eq!(
+            EN.server_line(ServerState::Online, some),
+            "Online · 3 / 32 players"
+        );
+        assert_eq!(
+            FR.server_line(ServerState::Online, some),
+            "En ligne · 3 / 32 joueurs"
+        );
+        assert_eq!(EN.server_line(ServerState::Stopped, None), "Stopped");
     }
 
     #[test]

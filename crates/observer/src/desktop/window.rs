@@ -18,7 +18,7 @@ use observer_domain::server::{ServerState, ServerStatus};
 use tracing::warn;
 
 use super::palette::{self, CARD_RADIUS, CONTROL_RADIUS, Led, Palette};
-use super::{Action, Confirm, Outcome, Request, Shared, controls, is_running, restarting, text};
+use super::{Action, Confirm, Outcome, Request, Running, Shared, controls, is_running, restarting, text};
 
 const WIDTH: f32 = 440.0;
 const PADDING: i8 = 20;
@@ -128,7 +128,10 @@ enum Kind {
 
 /// What one frame shows, read once.
 struct Shown {
+    /// The default server's, whose controls the window has.
     status: ServerStatus,
+    /// Every server that runs, the default one among them.
+    servers: Vec<Running>,
     stopping: bool,
     in_flight: Option<Action>,
     now: Timestamp,
@@ -150,6 +153,7 @@ impl eframe::App for StatusWindow {
         }
         let shown = Shown {
             status: self.shared.status.borrow().clone(),
+            servers: self.shared.servers(),
             stopping: self.shared.stopping(),
             in_flight,
             now: Timestamp::now(),
@@ -165,6 +169,7 @@ impl eframe::App for StatusWindow {
                 self.header(ui, &shown);
                 state_line(ui, &shown);
                 self.facts(ui, &shown);
+                others(ui, &shown);
                 self.panel(ui, &shown);
                 let setup_shown = self.setup(ui, &shown);
                 self.controls(ui, &shown, setup_shown);
@@ -417,7 +422,16 @@ impl StatusWindow {
         let palette = &shown.palette;
         let status = &shown.status;
         let online = status.players.map_or(0, |players| players.online);
-        let running = is_running(status.state);
+        // Quitting stops every server.
+        let running_servers = shown
+            .servers
+            .iter()
+            .filter(|server| is_running(server.status.state));
+        let running = running_servers.clone().next().is_some() || is_running(status.state);
+        let everyone: u64 = running_servers
+            .filter_map(|server| server.status.players)
+            .map(|players| players.online)
+            .sum();
         let question = match confirm {
             Confirm::Restart => Question {
                 title: text::words().restart_title(),
@@ -447,7 +461,7 @@ impl StatusWindow {
             },
             Confirm::Quit if running => Question {
                 title: text::words().quit_title(),
-                body: text::words().quit_body(Some(online)),
+                body: text::words().quit_body(Some(everyone.max(online))),
                 yes: text::words().confirm_quit_running(),
                 kind: Kind::Danger,
             },
@@ -601,6 +615,16 @@ fn state_line(ui: &mut Ui, shown: &Shown) {
         } else {
             text::words().state(status.state)
         };
+        // Once there are several servers, the controls below say whose they are.
+        let named = shown
+            .servers
+            .iter()
+            .find(|server| server.first)
+            .filter(|_| shown.servers.len() > 1 && !shown.stopping);
+        let word = match named {
+            Some(first) => format!("{} · {word}", first.name),
+            None => word.to_owned(),
+        };
         ui.label(RichText::new(word).size(15.0).color(palette.ink));
         if let Some(started_at) = status.started_at.filter(|_| !shown.stopping) {
             ui.label(
@@ -616,6 +640,44 @@ fn state_line(ui: &mut Ui, shown: &Shown) {
     {
         ui.label(RichText::new(note).color(palette.ink_2));
     }
+}
+
+/// The other servers, a line each, once there are several: `● Test   Online · 3 / 32 players`.
+fn others(ui: &mut Ui, shown: &Shown) {
+    let palette = &shown.palette;
+    let others: Vec<&Running> = shown.servers.iter().filter(|server| !server.first).collect();
+    if others.is_empty() {
+        return;
+    }
+    Frame::new()
+        .fill(palette.surface)
+        .stroke(Stroke::new(1.0, palette.line))
+        .corner_radius(CornerRadius::same(CARD_RADIUS))
+        .inner_margin(Margin::symmetric(14, 10))
+        .show(ui, |ui| {
+            ui.set_width(ui.available_width());
+            ui.spacing_mut().item_spacing.y = 6.0;
+            for server in others {
+                let status = &server.status;
+                ui.horizontal(|ui| {
+                    let led = if shown.stopping {
+                        Led::Pending
+                    } else {
+                        palette::led(status.state)
+                    };
+                    paint_led(ui, palette, led);
+                    ui.label(RichText::new(&server.name).color(palette.ink));
+                    let line = if restarting(status) {
+                        text::words().restarting().to_owned()
+                    } else {
+                        text::words().server_line(status.state, status.players)
+                    };
+                    ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                        ui.label(RichText::new(line).color(palette.ink_2));
+                    });
+                });
+            }
+        });
 }
 
 /// A stop of a server that is not running only keeps it from coming back.

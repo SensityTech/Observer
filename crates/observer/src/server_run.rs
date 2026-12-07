@@ -17,6 +17,8 @@ use observer_app::{
     Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
 };
 use observer_domain::features::Feature;
+use observer_domain::server::ServerStatus;
+use observer_domain::servers::ServerEntry;
 use observer_fxserver::bridge::Bridges;
 use observer_fxserver::console::{ConsoleLog, LogLimits};
 use observer_fxserver::supervisor::Switch;
@@ -666,11 +668,25 @@ pub async fn close(switched: Option<Switched>) {
     }
 }
 
+/// A server that runs, as the status window and systemd show it.
+#[derive(Clone)]
+pub struct ServerLine {
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "the window tells the default server by it")
+    )]
+    pub id: String,
+    pub name: String,
+    pub status: watch::Receiver<ServerStatus>,
+}
+
 /// The servers Observer runs, the default one first, each with its services.
 #[derive(Default)]
 pub struct Runs {
-    runs: Vec<ServerRun>,
+    servers: Vec<ServerRun>,
     closed: Vec<Closed>,
+    /// The servers that run, in the panel's order, with their names.
+    lines: watch::Sender<Vec<ServerLine>>,
 }
 
 impl Runs {
@@ -679,7 +695,7 @@ impl Runs {
     pub async fn start(&mut self, shared: &Shared, id: &str) -> anyhow::Result<()> {
         match ServerRun::start(shared, id).await {
             Ok(run) => {
-                self.runs.push(run);
+                self.servers.push(run);
                 Ok(())
             }
             Err(error) if id != Servers::DEFAULT => {
@@ -690,29 +706,50 @@ impl Runs {
         }
     }
 
-    /// The default server's, which the window, systemd and the updates follow.
+    /// The default server's, whose controls the window has, and which the updates follow.
     pub fn first(&self) -> &ServerRun {
-        &self.runs[0]
+        &self.servers[0]
+    }
+
+    /// The servers that run, as they change.
+    pub fn lines(&self) -> watch::Receiver<Vec<ServerLine>> {
+        self.lines.subscribe()
+    }
+
+    /// Names the servers that run as `rows`, the registry's, name them, in their order.
+    pub fn publish(&self, rows: &[ServerEntry]) {
+        let lines = rows
+            .iter()
+            .filter_map(|row| {
+                let run = self.servers.iter().find(|run| run.id == row.id)?;
+                Some(ServerLine {
+                    id: row.id.clone(),
+                    name: row.name.clone(),
+                    status: run.supervision.status(),
+                })
+            })
+            .collect();
+        self.lines.send_replace(lines);
     }
 }
 
 impl Runs {
     /// Settles each server's tools' writes an earlier Observer cut short.
     pub async fn recover(&self, observer_started: jiff::Timestamp) {
-        for run in &self.runs {
+        for run in &self.servers {
             run.recover(observer_started).await;
         }
     }
 
     /// Serves each server's routes, and samples its statistics from now on.
     pub fn serve(&mut self, shared: &Shared, state: &AppState) {
-        for run in &mut self.runs {
+        for run in &mut self.servers {
             run.serve(shared, state);
         }
     }
 
     pub async fn boot(&self, after_update: bool) {
-        for run in &self.runs {
+        for run in &self.servers {
             run.boot(after_update).await;
         }
     }
@@ -726,10 +763,10 @@ impl Runs {
                 return;
             }
         };
-        let (kept, gone): (Vec<ServerRun>, Vec<ServerRun>) = std::mem::take(&mut self.runs)
+        let (kept, gone): (Vec<ServerRun>, Vec<ServerRun>) = std::mem::take(&mut self.servers)
             .into_iter()
             .partition(|run| wanted.iter().any(|row| row.id == run.id));
-        self.runs = kept;
+        self.servers = kept;
         for run in gone {
             state.remove_server(&run.id);
             shared.bridges.release(&run.dir);
@@ -738,24 +775,26 @@ impl Runs {
                 error!(server = %id, "the removed server did not stop cleanly: {error:#}");
             }
         }
-        for row in wanted {
-            if self.runs.iter().any(|run| run.id == row.id) {
+        for row in &wanted {
+            if self.servers.iter().any(|run| run.id == row.id) {
                 continue;
             }
             if let Err(error) = self.start(shared, &row.id).await {
                 error!(server = %row.id, "the new server's services did not start: {error:#}");
                 continue;
             }
-            if let Some(run) = self.runs.last_mut().filter(|run| run.id == row.id) {
+            if let Some(run) = self.servers.last_mut().filter(|run| run.id == row.id) {
                 run.recover(shared.clock.now()).await;
                 run.serve(shared, state);
                 run.boot(false).await;
             }
         }
+        // After a rename too, which changes the registry and nothing else.
+        self.publish(&wanted);
     }
 
     pub async fn stopping(&mut self) {
-        for run in &mut self.runs {
+        for run in &mut self.servers {
             run.stopping().await;
         }
     }
@@ -764,7 +803,7 @@ impl Runs {
     /// shortens each.
     pub async fn stop_fxservers(&mut self, signals: &mut Signals, first: StopRequest, scheduled: bool) {
         let (shorten, shortened) = watch::channel(first.shortened);
-        let stops: Vec<JoinHandle<ServerRun>> = std::mem::take(&mut self.runs)
+        let stops: Vec<JoinHandle<ServerRun>> = std::mem::take(&mut self.servers)
             .into_iter()
             .map(|mut run| {
                 let shortened = shortened.clone();
@@ -778,7 +817,7 @@ impl Runs {
             .collect();
         let mut stops = std::pin::pin!(join_runs(stops));
         let mut short = first.shortened;
-        self.runs = loop {
+        self.servers = loop {
             tokio::select! {
                 runs = &mut stops => break runs,
                 // A console closed during a graceful stop leaves Windows' few seconds only.
@@ -795,7 +834,7 @@ impl Runs {
 
     /// Closes each server's services once every FXServer is down.
     pub async fn close(&mut self) {
-        for run in std::mem::take(&mut self.runs) {
+        for run in std::mem::take(&mut self.servers) {
             self.closed.push(run.close().await);
         }
     }
