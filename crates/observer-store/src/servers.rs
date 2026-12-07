@@ -269,6 +269,44 @@ mod tests {
     }
 
     #[test]
+    fn a_removed_server_takes_its_players_and_its_own_bans_and_leaves_the_bans_of_every_server() {
+        let conn = memory();
+        insert(&conn, "test", "Test", at()).unwrap().unwrap();
+        conn.execute_batch(
+            "INSERT INTO player (id, server_id, license, pseudonym, name, first_seen, last_seen)
+                 VALUES (1, 'default', 'license:00000000000000000000000000000000000000a1', zeroblob(16), 'Ada', 'a', 'a'),
+                        (2, 'test', 'license:00000000000000000000000000000000000000a1', zeroblob(16), 'Ada', 'a', 'a');
+             INSERT INTO player_name (player, name, first_seen, last_seen) VALUES (2, 'Ada', 'a', 'a');
+             INSERT INTO ban (code, server_id, player, reason, by_name, created_at)
+                 VALUES ('EVRY-ONE1', NULL, 2, 'x', 'maxime', 'a'), ('TEST-ONE1', 'test', 2, 'x', 'maxime', 'a');",
+        )
+        .unwrap();
+
+        assert!(delete(&conn, "test").unwrap());
+
+        let players: Vec<i64> = conn
+            .prepare("SELECT id FROM player")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(players, [1]);
+        let names: i64 = conn
+            .query_row("SELECT count(*) FROM player_name", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(names, 0);
+        let bans: Vec<(String, Option<i64>)> = conn
+            .prepare("SELECT code, player FROM ban")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(bans, [("EVRY-ONE1".to_owned(), None)]);
+    }
+
+    #[test]
     fn the_schema_refuses_an_id_that_could_not_go_in_a_path() {
         let conn = memory();
         for id in ["", "A", "a/b", "-a", "a-", "a.b", &"a".repeat(33)] {

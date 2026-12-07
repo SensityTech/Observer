@@ -304,4 +304,20 @@ mod tests {
         assert!(is_on(&conn, "test").unwrap());
         assert_eq!(status(&conn, "test").unwrap().by.as_deref(), Some("ada"));
     }
+
+    #[test]
+    fn a_pass_lets_its_player_in_on_its_server_alone() {
+        let mut conn = memory();
+        let lena = license('a');
+        let id = added(&mut conn, &lena, None, "2026-11-09T10:00:00Z").unwrap();
+
+        assert!(has_pass(&conn, "default", &lena).unwrap());
+        assert!(!has_pass(&conn, "test", &lena).unwrap());
+        assert_eq!(passes(&conn, "test").unwrap(), []);
+        assert_eq!(status(&conn, "test").unwrap().passes, 0);
+        let tx = conn.transaction().unwrap();
+        assert_eq!(remove_pass(&tx, "test", id).unwrap(), None);
+        tx.commit().unwrap();
+        assert!(has_pass(&conn, "default", &lena).unwrap());
+    }
 }

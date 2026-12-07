@@ -643,4 +643,30 @@ mod tests {
         assert!(fallen.enabled);
         assert_eq!(fallen.message, AllowlistSettings::default().message);
     }
+
+    #[test]
+    fn an_approval_and_a_request_belong_to_one_server() {
+        let mut conn = memory();
+        let lena = license('a');
+        approved(&mut conn, &lena, None, None).unwrap();
+        let tx = conn.transaction().unwrap();
+        let on_test = ask(
+            &tx,
+            "test",
+            &lena,
+            Some("Lena"),
+            "TST-ONE",
+            at("2026-11-11T13:00:00Z"),
+            100,
+        )
+        .unwrap();
+        tx.commit().unwrap();
+
+        assert!(is_approved(&conn, "default", &lena).unwrap());
+        assert!(!is_approved(&conn, "test", &lena).unwrap());
+        assert!(on_test.new);
+        assert_eq!(counts(&conn, "default").unwrap(), (0, 1));
+        assert_eq!(counts(&conn, "test").unwrap(), (1, 0));
+        assert_eq!(request_by_code(&conn, "default", "TST-ONE").unwrap(), None);
+    }
 }

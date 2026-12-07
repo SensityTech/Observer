@@ -19,7 +19,7 @@ fn token(n: u8) -> String {
 
 /// The state database in a temporary folder, with the supervision the bans stand on.
 struct Lab {
-    _dir: Scratch,
+    dir: Scratch,
     db: Database,
     clock: Clock,
     supervision: Supervision,
@@ -52,7 +52,7 @@ impl Lab {
         .await
         .unwrap();
         Self {
-            _dir: dir,
+            dir,
             db,
             clock,
             supervision,
@@ -61,6 +61,34 @@ impl Lab {
     }
 
     fn bans(&self) -> (Bans, BansTask) {
+        Self::bans_of(self, &self.supervision)
+    }
+
+    /// The supervision of a second server, `test`, on the same database.
+    async fn test_server(&self) -> (Supervision, Running) {
+        let data_dir = self.dir.path().join("data/servers/test");
+        Supervision::start_in(
+            crate::supervision::ServerPlace::new("test", &data_dir),
+            Setup {
+                servers: Servers::new(self.db.clone(), self.clock.clone()),
+                db: self.db.clone(),
+                clock: self.clock.clone(),
+                accounts: Accounts::new(self.db.clone(), self.clock.clone(), PasswordCost::TEST)
+                    .await
+                    .unwrap(),
+                data_dir: data_dir.clone(),
+                panel: SocketAddr::from(([127, 0, 0, 1], 41975)),
+                artifacts: self.dir.path().join("data/artifacts"),
+                console_logs: data_dir.join("logs/console"),
+                log: None,
+            },
+            |_| {},
+        )
+        .await
+        .unwrap()
+    }
+
+    fn bans_of(&self, supervision: &Supervision) -> (Bans, BansTask) {
         let status = ScheduleStatus {
             settings: ScheduleSettings::default(),
             version: None,
@@ -72,7 +100,7 @@ impl Lab {
         Bans::start(BansSetup {
             db: self.db.clone(),
             clock: self.clock.clone(),
-            supervision: self.supervision.clone(),
+            supervision: supervision.clone(),
             schedule: watch::channel(status).1,
         })
     }
@@ -793,4 +821,54 @@ fn the_overlap_counts_tokens_apart() {
     ];
 
     assert_eq!(overlap(&held, &shown), (1, 1));
+}
+
+#[tokio::test]
+async fn a_ban_of_every_server_refuses_on_each_and_one_of_this_server_on_its_own_alone() {
+    let lab = Lab::new().await;
+    let (on_default, default_task) = lab.bans();
+    let (test, _test_running) = lab.test_server().await;
+    let (on_test, test_task) = lab.bans_of(&test);
+    let kaito = lab.kaito().await;
+    let mut limited = request(Some(kaito), &[], None);
+    limited.scope = BanScope::ThisServer;
+
+    let only_here = on_default
+        .ban(&staff(Permissions::PLAYERS_BAN), limited)
+        .await
+        .unwrap();
+
+    assert_eq!(only_here.server.as_deref(), Some("default"));
+    assert!(on_default.refusal(&showing(&[KAITO], &[]), None).await.is_some());
+    assert!(on_test.refusal(&showing(&[KAITO], &[]), None).await.is_none());
+    assert_eq!(on_test.of_player(kaito).await.unwrap(), []);
+    let lift = on_test
+        .lift(
+            &staff(Permissions::BANS_LIFT),
+            &only_here.code,
+            LiftRequest { reason: None },
+        )
+        .await;
+    assert_eq!(lift.unwrap_err().code(), Some(ErrorCode::BanNotFound));
+
+    let everywhere = on_default
+        .ban(&staff(Permissions::PLAYERS_BAN), request(None, &[KAITO], None))
+        .await
+        .unwrap();
+
+    assert_eq!(everywhere.server, None);
+    let (_, event) = on_test.refusal(&showing(&[KAITO], &[]), None).await.unwrap();
+    assert_eq!(event.ban, everywhere.code);
+    on_test
+        .lift(
+            &staff(Permissions::BANS_LIFT),
+            &everywhere.code,
+            LiftRequest { reason: None },
+        )
+        .await
+        .unwrap();
+    let still = on_default.refusal(&showing(&[KAITO], &[]), None).await.unwrap();
+    assert_eq!(still.1.ban, only_here.code);
+    default_task.close().await;
+    test_task.close().await;
 }
