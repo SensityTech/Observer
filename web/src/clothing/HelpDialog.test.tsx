@@ -22,11 +22,11 @@ const open = async () => {
 };
 
 beforeAll(() => {
-    HTMLDialogElement.prototype.showModal ??= function showModal(this: HTMLDialogElement) {
-        this.setAttribute('open', '');
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.open = true;
     };
-    HTMLDialogElement.prototype.close ??= function close(this: HTMLDialogElement) {
-        this.removeAttribute('open');
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+        this.open = false;
     };
 });
 
