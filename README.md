@@ -501,10 +501,11 @@ its configuration, or change its executable:
   writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
   folder or `observer.toml`.
 - Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
-  follow, [clothing](#clothing) resources are neither put in place nor put back in this mode: the
-  projects still build, and their resources can be downloaded and installed by hand. The drop folder
-  still works: Observer reaches it without following any link or junction. Crash dumps are not taken
-  from a build's `crashes\` that is a junction.
+  follow, Observer reaches that folder without following any link or junction where it writes there:
+  the [clothing](#clothing) deployments, which prepare, put in place and put back a resource, and the
+  drop folder. A junction met on the way stops the step and leaves everything as it was. A clothing
+  resource's files are copied into the server folder in this mode, never linked to Observer's own, which
+  the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is

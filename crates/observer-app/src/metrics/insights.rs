@@ -212,6 +212,7 @@ fn real(value: i64) -> f64 {
 mod tests {
     use observer_store::MetricsDatabase;
     use observer_store::metrics::runs::{self, EndCause, RunKey, StartCause};
+    use observer_store::scratch::Scratch;
 
     use super::*;
 
@@ -220,10 +221,11 @@ mod tests {
 
     #[tokio::test]
     async fn a_restart_is_one_event_and_a_crash_carries_the_recovery_that_followed_it() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let db = MetricsDatabase::open(dir.path().join("metrics.sqlite3"))
             .await
             .unwrap();
+        dir.closes(db.clone().close());
         let key = |generation| RunKey {
             observer_started: START_MS,
             generation,

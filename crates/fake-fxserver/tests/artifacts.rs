@@ -39,8 +39,8 @@ use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::supervisor::StopTimings;
 use observer_store::Database;
 use observer_store::artifacts::{self as stored, ArtifactState};
+use observer_store::scratch::Scratch;
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -64,7 +64,7 @@ const HANG_ON_PROBATION: &str = "set fake_hang_after_ms 5000";
 static PORTS: Ports = Ports::new(3);
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     _port: Port,
     /// The schedule's clock, which a test moves on rather than wait.
     clock: Clock,
@@ -85,7 +85,7 @@ impl Lab {
     /// 99001, downloaded from the fake's own archive.
     async fn new(stable_for: Duration, new_build: &str) -> Self {
         let port = PORTS.lease().await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let root = dir.path().join("observer-data/artifacts");
         install_fake(&root, HEALTHY, "");
         install_fake(&root, NEW, &format!("set fake_build {NEW}\n{new_build}"));
@@ -100,9 +100,7 @@ impl Lab {
         )
         .unwrap();
 
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let system = Clock::system();
         let accounts = Accounts::new(db.clone(), system.clone(), PasswordCost::TEST)
             .await

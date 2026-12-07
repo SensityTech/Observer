@@ -59,9 +59,9 @@ use observer_artifacts::releases::Releases;
 use observer_domain::about::Build;
 use observer_domain::audit::ActorKind;
 use observer_domain::edition::ServerProgram;
+use observer_store::scratch::Scratch;
 use observer_store::{ChangesDatabase, Database, LogsDatabase};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::api::routes;
@@ -80,7 +80,7 @@ const BUILD: Build = Build {
 };
 
 struct Server {
-    dir: TempDir,
+    dir: Scratch,
     app: Router,
     clock: Clock,
     accounts: Accounts,
@@ -180,11 +180,9 @@ impl Server {
         reason = "every service the API stands on, started as Observer starts them"
     )]
     async fn built(peer: SocketAddr, proxies: &[TrustedProxy], sftp: Option<SocketAddr>) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let discord = FakeDiscord::start().await;
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -242,6 +240,7 @@ impl Server {
         })
         .await
         .unwrap();
+        dir.closes(metrics.clone().close());
         let (diagnostics, diagnosing) = Diagnostics::start(DiagnosticsSetup {
             db: db.clone(),
             clock: clock.clone(),
@@ -250,11 +249,13 @@ impl Server {
         })
         .await
         .unwrap();
+        let changes_db = ChangesDatabase::open(dir.path().join("changes.sqlite3"))
+            .await
+            .unwrap();
+        dir.closes(changes_db.clone().close());
         let (changes, following) = Changes::start(ChangesSetup {
             db: db.clone(),
-            store: ChangesDatabase::open(dir.path().join("changes.sqlite3"))
-                .await
-                .unwrap(),
+            store: changes_db,
             clock: clock.clone(),
             supervision: supervision.clone(),
             data_dir: dir.path().join("data"),
@@ -323,9 +324,11 @@ impl Server {
         })
         .await
         .unwrap();
+        let logs_db = LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap();
+        dir.closes(logs_db.clone().close());
         let (logs, logging) = Logs::start(LogsSetup {
             db: db.clone(),
-            logs: LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap(),
+            logs: logs_db,
             clock: clock.clone(),
             supervision: supervision.clone(),
             audit: audit.clone(),

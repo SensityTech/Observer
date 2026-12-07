@@ -378,6 +378,34 @@ impl ConfinedTree {
         rustix::fs::mkdirat(&folder.handle, name, Mode::from_raw_mode(0o777)).map_err(errno)
     }
 
+    /// Removes the name `name` from the folder even when other hard links share its file: only the
+    /// name goes, and the file stays wherever another link leads. Links and folders are refused.
+    pub fn remove_link(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {
+        self.in_place(folder, name)?;
+        let stat = rustix::fs::statat(&folder.handle, name, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
+        refuse_unless_file(&stat)?;
+        rustix::fs::unlinkat(&folder.handle, name, AtFlags::empty()).map_err(errno)
+    }
+
+    /// Gives the file `name` of one folder the second name `new_name` in another, never replacing:
+    /// both names then lead to one file. Links and folders are refused.
+    pub fn hard_link(&self, from: &Folder, name: &str, to: &Folder, new_name: &str) -> Result<(), TreeError> {
+        self.in_place(from, name)?;
+        self.in_place(to, new_name)?;
+        let stat = rustix::fs::statat(&from.handle, name, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
+        refuse_unless_file(&stat)?;
+        rustix::fs::linkat(&from.handle, name, &to.handle, new_name, AtFlags::empty()).map_err(errno)
+    }
+
+    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
+    /// never replacing. Only the folder is the tree's: the name is made through its held descriptor.
+    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
+        self.in_place(to, new_name)?;
+        let stat = rustix::fs::statat(rustix::fs::CWD, source, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
+        refuse_unless_file(&stat)?;
+        rustix::fs::linkat(rustix::fs::CWD, source, &to.handle, new_name, AtFlags::empty()).map_err(errno)
+    }
+
     /// Checks that `name` is one component and that the folder is still where it was opened: a
     /// held descriptor follows its folder wherever a host process moves it, outside the root too.
     fn in_place(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {

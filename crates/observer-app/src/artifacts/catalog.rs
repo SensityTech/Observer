@@ -169,15 +169,14 @@ fn parse_seen(row: &stored::SeenBuild) -> Option<SeenBuild> {
 #[cfg(test)]
 mod tests {
     use observer_artifacts::catalog::Source;
+    use observer_store::scratch::Scratch;
 
     use super::*;
 
     #[tokio::test]
     async fn a_catalog_cfx_re_answered_in_a_shape_observer_does_not_read_is_not_said_to_be_down() {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-12-06T12:00:00Z".parse().unwrap());
         let cache = CatalogCache::new(
             Catalog::fixed(Err(Source::DocsPage)),

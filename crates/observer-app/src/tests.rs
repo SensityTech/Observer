@@ -7,9 +7,9 @@ use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions as P;
+use observer_store::scratch::Scratch;
 use observer_store::{Database, StoreError, users};
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::task::JoinHandle;
 
 use crate::{Accounts, AuditLog, Caller, Client, Clock, Files, PasswordCost, Servers, SignedIn};
@@ -19,7 +19,7 @@ pub(crate) const OWNER_PASSWORD: &str = "correct horse battery staple";
 /// A fresh Observer database, the services over it, and a clock that only moves when told. It
 /// starts in the past, since the audit cutoff may never pass the real present.
 pub(crate) struct Lab {
-    pub(crate) _dir: TempDir,
+    pub(crate) _dir: Scratch,
     pub(crate) db: Database,
     pub(crate) clock: Clock,
     pub(crate) accounts: Accounts,
@@ -37,10 +37,8 @@ pub(crate) struct Browser {
 
 impl Lab {
     pub(crate) async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

@@ -12,6 +12,7 @@ use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions;
 use observer_store::files::{self as file_store, FileKeyRow};
+use observer_store::scratch::Scratch;
 use observer_store::users::{self, NewUser};
 use observer_store::{Database, StoreError, launch};
 use russh::keys::ssh_key::HashAlg;
@@ -22,7 +23,7 @@ use tokio::io::AsyncWriteExt;
 use tokio_util::sync::CancellationToken;
 
 struct Lab {
-    _dir: tempfile::TempDir,
+    _dir: Scratch,
     root: std::path::PathBuf,
     db: Database,
     address: std::net::SocketAddr,
@@ -134,7 +135,7 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
 impl Lab {
     /// `linus` holds a group that edits `resources` but never a `*.cfg`, and one key.
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let root = dir.path().join("server-data");
         std::fs::create_dir_all(root.join("resources/[maps]/harbour")).unwrap();
         std::fs::write(
@@ -143,9 +144,7 @@ impl Lab {
         )
         .unwrap();
         std::fs::write(root.join("server.cfg"), "sv_licenseKey secret").unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let clock = Clock::system();
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -197,6 +196,12 @@ impl Lab {
         let channel = session.channel_open_session().await.unwrap();
         channel.request_subsystem(true, "sftp").await.unwrap();
         Some(SftpSession::new(channel.into_stream()).await.unwrap())
+    }
+
+    /// Stops the server and waits for its sessions to end, which hold the server folder open.
+    async fn close(self) {
+        self.stop.cancel();
+        self.serving.await.unwrap().unwrap();
     }
 
     async fn entries(&self, action: AuditAction) -> usize {
@@ -286,7 +291,7 @@ async fn a_key_login_reads_writes_and_renames_within_its_rules_and_nothing_else(
 
     assert_eq!(lab.entries(AuditAction::FileWritten).await, 1);
     assert_eq!(lab.entries(AuditAction::FileRenamed).await, 1);
-    lab.stop.cancel();
+    lab.close().await;
 }
 
 #[tokio::test]
@@ -364,7 +369,7 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
     }
     assert!(ended, "the session still reads after its groups were taken away");
     assert!(lab.connect("linus", Arc::clone(&lab.key)).await.is_none());
-    lab.stop.cancel();
+    lab.close().await;
 }
 
 #[tokio::test]
@@ -427,7 +432,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
         .await
         .unwrap();
     assert_eq!(actor, "service +deploy-main");
-    lab.stop.cancel();
+    lab.close().await;
 }
 
 #[tokio::test]
@@ -461,5 +466,5 @@ async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
         .collect();
     assert_eq!(left, ["fxmanifest.lua"]);
-    lab.stop.cancel();
+    lab.close().await;
 }

@@ -19,8 +19,8 @@ use observer_domain::error::ErrorCode;
 use observer_domain::schedule::{NextRestart, RestartSource, ScheduleSettings, ScheduleStatus};
 use observer_store::Database;
 use observer_store::artifacts::{self as stored, ArtifactState};
+use observer_store::scratch::Scratch;
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::sync::watch;
 
 use super::*;
@@ -30,7 +30,7 @@ const COMMIT: &str = "0cfcdb5ead57a4a26fcb6ebad98adbcd0273e607";
 const WAIT: Duration = Duration::from_secs(20);
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     clock: Clock,
     accounts: Accounts,
@@ -75,11 +75,9 @@ impl Lab {
             }
         })
         .await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         before(dir.path());
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

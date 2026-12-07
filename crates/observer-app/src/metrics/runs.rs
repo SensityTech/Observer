@@ -201,6 +201,7 @@ mod tests {
     use observer_domain::edition::Edition;
     use observer_domain::launch::{LaunchSettings, OneSync};
     use observer_fxserver::health::HangCause;
+    use observer_store::scratch::Scratch;
 
     use super::*;
 
@@ -311,10 +312,11 @@ mod tests {
     #[tokio::test]
     async fn a_start_stopped_or_restarted_before_its_spawn_leaves_no_run_open() {
         const AT: i64 = 1_761_642_000_000;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let db = MetricsDatabase::open(dir.path().join("metrics.sqlite3"))
             .await
             .unwrap();
+        dir.closes(db.clone().close());
         let mut runs = Runs::new(db.clone(), 1_761_600_000_000);
         let at = |generation, ms, kind| Event {
             at_ms: AT + ms,
