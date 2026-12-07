@@ -129,6 +129,7 @@ impl Lab {
             platform: Platform::host(),
             builds: vec![archived()],
             warnings: Vec::new(),
+            answered: Vec::new(),
         };
         let (artifacts, building) = Artifacts::start(
             ArtifactsSetup {
@@ -394,6 +395,7 @@ fn archived() -> CatalogBuild {
             .unwrap(),
             kind,
             size: None,
+            sha256: None,
         },
         published_at: None,
         end_of_support: Some(PolicyDate::Never),

@@ -960,6 +960,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
             url,
             kind,
             size: None,
+            sha256: None,
         },
         published_at: None,
         end_of_support: Some(PolicyDate::Never),
@@ -972,6 +973,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
         platform: Platform::host(),
         builds: vec![build],
         warnings: Vec::new(),
+        answered: Vec::new(),
     };
     warn!(port, "builds come from the test catalog, not Cfx.re");
     Ok((Catalog::fixed(Ok(listing)), Http::local(port)))

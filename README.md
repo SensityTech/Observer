@@ -196,6 +196,12 @@ Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on i
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
 the others without an archive it can install. Linux builds all come as `fx.tar.xz`.
 
+The catalog reads Cfx.re's versions document first, the one txAdmin reads since 8.1.3: it names the
+recommended and latest builds for each platform, and cfx-server's build with the SHA-256 of its
+archive. When it gives a checksum, a download that does not match it is refused. The download page,
+the changelogs API and the branch listings are read too, and each one stands in for another that
+fails; when one does, the Artifacts page says which sources the builds came from.
+
 ### Following a start
 
 While FXServer starts, the Overview shows how far it has come: how many resources are up, the
@@ -526,6 +532,7 @@ the owner adds as destinations, nothing else.
 
 | Host | For |
 |---|---|
+| `txapi.cfx-services.net` | Cfx.re's versions document, `GET /versions/v1/all`: recommended and latest builds, cfx-server's with a checksum. txApi also takes txAdmin's telemetry; Observer sends it nothing |
 | `docs.fivem.net` | the download page: recommended and latest builds, and cfx-server's |
 | `changelogs-live.fivem.net` | recommended and latest builds, end of support and end of life |
 | `runtime.fivem.net` | the build listings of test branches, and the archives of older builds |

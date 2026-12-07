@@ -8,8 +8,10 @@ use reqwest::{Method, Response, StatusCode, Url};
 use crate::error::Error;
 
 pub(crate) const MIB: u64 = 1024 * 1024;
-/// Cfx.re's build listings, its support policy and its archives, the CDN's included.
+/// Cfx.re's build listings, its support policy and its archives, the CDN's included. txApi is
+/// only read for its versions document.
 const CFX: &[&str] = &[
+    "txapi.cfx-services.net",
     "runtime.fivem.net",
     "changelogs-live.fivem.net",
     "docs.fivem.net",
@@ -254,6 +256,7 @@ mod tests {
             "https://RUNTIME.fivem.net:443/artifacts/",
             "https://cfx-downloads.akamaized.net/prod/01a241fc-e1f1-7c70-9946-dd8a5dd97ba9/cfx-server_win_x64.zip",
             "https://downloads.cfx-services.net/prod/x/cfx-server_win_x64.zip",
+            "https://txapi.cfx-services.net/versions/v1/all",
         ] {
             assert!(allowed(&url.parse().unwrap(), CFX), "{url}");
         }
@@ -267,6 +270,7 @@ mod tests {
             "https://runtime.fivem.net.example.com/artifacts/",
             "https://akamaized.net/prod/x/server.zip",
             "https://fivem.net/",
+            "https://txapi-staging.cfx-services.net/versions/v1/all",
             "https://23.55.1.1/artifacts/",
             "ftp://runtime.fivem.net/artifacts/",
             "https://api.github.com/repos/SensityTech/Observer/releases/latest",
