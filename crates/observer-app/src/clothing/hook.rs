@@ -84,6 +84,15 @@ impl ClothingHook {
 /// What a deployment did for one project: the console's line, and the audit entry.
 type Done = (String, Option<(AuditAction, String, serde_json::Value)>);
 
+/// Whether the server's resource holds every file of `manifest` at its size, as a swap leaves it.
+fn landed(places: &deploy::Places, manifest: &Manifest) -> bool {
+    places.resource.is_dir()
+        && manifest.files.iter().all(|(relative, (_, size))| {
+            std::fs::metadata(places.resource.join(relative))
+                .is_ok_and(|found| found.is_file() && found.len() == *size)
+        })
+}
+
 /// Puts one project's prepared build in place, or its previous resource back.
 fn deploy_project(
     store: &observer_clothing::store::Store,
@@ -142,10 +151,24 @@ fn deploy_project(
     else {
         return Ok(None);
     };
-    if record.deployed == Some(prepared.version) || !places.prepared.is_dir() {
+    if record.deployed == Some(prepared.version) {
+        let _ = std::fs::remove_file(prepared_path(places));
         return Ok(None);
     }
-    if let Err(error) = deploy::swap(places) {
+    if !places.prepared.is_dir() {
+        // The prepared folder went with its record left: a swap Observer stopped after, before
+        // writing it down, or a folder taken away by hand.
+        if !landed(places, &prepared.manifest) {
+            let _ = std::fs::remove_file(prepared_path(places));
+            return Ok(Some((
+                format!(
+                    "clothing: {} is not put in place: its prepared folder is gone",
+                    project.resource
+                ),
+                None,
+            )));
+        }
+    } else if let Err(error) = deploy::swap(places) {
         return Ok(Some((
             format!(
                 "clothing: {} could not be put in place: {error}",
@@ -154,10 +177,8 @@ fn deploy_project(
             None,
         )));
     }
-    let _ = std::fs::remove_file(prepared_path(places));
+    // The prepared record goes last: a stop before then is written down at the next start.
     files::save_deployed_manifest(store, id, &prepared.manifest)?;
-    record.deployed = Some(prepared.version);
-    store.save_record(&record).map_err(store_error)?;
     let deployment = Deployment {
         version: prepared.version,
         at: now,
@@ -166,6 +187,9 @@ fn deploy_project(
     };
     history.insert(0, deployment);
     files::save_deployments(store, id, &history)?;
+    record.deployed = Some(prepared.version);
+    store.save_record(&record).map_err(store_error)?;
+    let _ = std::fs::remove_file(prepared_path(places));
     let line = format!(
         "clothing: {} version {} put in place",
         project.resource, prepared.version

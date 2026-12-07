@@ -372,6 +372,54 @@ async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
     assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
 }
 
+/// Version 1 put in place and started at the first start, then a change built and prepared.
+async fn a_second_version_prepared(lab: &Lab, id: &str) -> u32 {
+    lab.clothing.build(id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    let edited = lab
+        .clothing
+        .edit(
+            &owner(),
+            id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(id).await.unwrap();
+    edited.revision
+}
+
+#[tokio::test]
+async fn a_swap_observer_stopped_after_before_writing_it_down_is_written_down_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let version = a_second_version_prepared(&lab, &id).await;
+    let (_, project) = lab.clothing.head(&id).await.unwrap();
+    observer_clothing::deploy::swap(&files::places(&lab.server(), &project)).unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("put in place"), "{lines:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(
+        (deployments[0].version, deployments[0].outcome),
+        (version, DeployOutcome::Placed)
+    );
+    lab.settle(2, true).await;
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
+}
+
 #[tokio::test]
 async fn a_format_that_does_not_render_is_refused_and_one_that_does_is_built() {
     let lab = Lab::new().await;
