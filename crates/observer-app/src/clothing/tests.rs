@@ -45,6 +45,11 @@ fn owner() -> Caller {
 
 impl Lab {
     async fn new() -> Self {
+        Self::with(false).await
+    }
+
+    /// FXServer as an account of its own when `apart`.
+    async fn with(fxserver_apart: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
@@ -78,6 +83,7 @@ impl Lab {
             data_dir: dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart,
         })
         .unwrap();
         let hook = ClothingHook::default();
@@ -263,6 +269,23 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
         .unwrap();
     assert!(back.project.items.iter().any(|garment| garment.id == item));
     assert_eq!(lab.clothing.trash(&id).await.unwrap().len(), 0);
+}
+
+/// FXServer as an account of its own may change the server folder, where Observer runs as the
+/// system: nothing is prepared, put in place or put back there.
+#[tokio::test]
+async fn nothing_is_put_in_place_while_fxserver_runs_as_an_account_of_its_own() {
+    let lab = Lab::with(true).await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("nothing is put in place"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    assert!(!lab.server().join(".observer").exists(), "nothing prepared");
+    let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingDeployUnavailable));
 }
 
 #[tokio::test]

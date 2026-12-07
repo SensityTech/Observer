@@ -441,6 +441,11 @@ its configuration, or change its executable:
 - The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
   writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
   folder or `observer.toml`.
+- Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
+  follow, [clothing](#clothing) resources are neither put in place nor put back in this mode: the
+  projects still build, and their resources can be downloaded and installed by hand. The drop folder
+  still works: Observer reaches it without following any link or junction. Crash dumps are not taken
+  from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is

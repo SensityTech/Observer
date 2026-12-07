@@ -386,6 +386,7 @@ impl Server {
             data_dir: dir.path().join("data"),
             servers: servers.clone(),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart: false,
         })
         .unwrap();
         let services = Services {

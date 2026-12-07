@@ -212,6 +212,18 @@ fn deploy_project(
 impl Clothing {
     async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
         let _writer = self.inner.writer.lock().await;
+        if self.inner.fxserver_apart {
+            let any = self
+                .blocking(|store| store.project_ids().map_err(store_error))
+                .await?;
+            return Ok(if any.is_empty() {
+                Vec::new()
+            } else {
+                vec![
+                    "clothing: nothing is put in place while FXServer runs as an account of its own, which can change the server folder".to_owned(),
+                ]
+            });
+        }
         let server = server.to_path_buf();
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();
