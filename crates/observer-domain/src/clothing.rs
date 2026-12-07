@@ -1902,6 +1902,43 @@ pub enum ModelChangeKind {
     /// An embedded texture renamed, the shaders binding it again.
     #[serde(rename_all = "camelCase")]
     RenameEmbedded { from: String, to: String },
+    /// Each level of detail a drawable lacks, or that copies its high level, made from the high
+    /// level at 50, 25 and 10 percent of its triangles, as Vestium makes them.
+    GenerateLods,
+    /// One level made again from the high level: 1 medium, 2 low, 3 very low, keeping `ratio` of
+    /// its triangles, above 0 and at most 1.
+    #[serde(rename_all = "camelCase")]
+    DecimateLod { level: u8, ratio: f32 },
+}
+
+/// What a level of detail of a garment's model would come to, before it is made.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct LevelPreview {
+    pub item_id: String,
+    pub asset: String,
+    /// The drawable of the model, from 0.
+    pub drawable: u32,
+    /// 1 medium, 2 low, 3 very low.
+    pub level: u8,
+    pub high_triangles: u32,
+    pub triangles: u32,
+    /// The furthest a surface moves, in metres.
+    pub error: f32,
+    /// Why the level is not made.
+    pub skipped: Option<String>,
+}
+
+/// `POST /servers/default/clothing/{id}/models/levels`: what a `generateLods` or `decimateLod`
+/// change would make of some garments, nothing changed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct LevelsPreview {
+    pub levels: Vec<LevelPreview>,
+    /// The models left as they are, and why.
+    pub failed: Vec<ModelNotCleaned>,
 }
 
 /// An embedded texture of some garments' models made again from an upload's one image.
@@ -1931,6 +1968,9 @@ pub struct ModelsCleaned {
     pub models: u32,
     /// Embedded textures taken out.
     pub textures: u32,
+    /// Levels of detail made.
+    #[serde(default)]
+    pub levels: u32,
     pub before: u64,
     pub after: u64,
     pub failed: Vec<ModelNotCleaned>,

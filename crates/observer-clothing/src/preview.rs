@@ -20,10 +20,15 @@ pub enum PreviewError {
     NoSkeleton,
 }
 
-/// The highest level of detail of every drawable of a `.ydd`, as one `.glb`.
-pub fn model_glb(bytes: &[u8]) -> Result<Vec<u8>, PreviewError> {
+/// The highest level of detail of every drawable of a `.ydd`, or every level with `all_levels`
+/// (each mesh named after its level, `High`, `Medium`…), as one `.glb`.
+pub fn model_glb(bytes: &[u8], all_levels: bool) -> Result<Vec<u8>, PreviewError> {
     let options = ExtractOptions {
-        lods: LodSelection::Highest,
+        lods: if all_levels {
+            LodSelection::All
+        } else {
+            LodSelection::Highest
+        },
         textures: true,
     };
     let exported = or_interchange::export_scene("garment.ydd", bytes, "garment", None, &options)?;

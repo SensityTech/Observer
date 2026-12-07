@@ -1387,6 +1387,56 @@ async fn a_build_after_an_edit_takes_the_earlier_build_and_holds_what_a_whole_bu
     }
 }
 
+#[tokio::test]
+async fn levels_of_detail_are_refused_for_a_level_or_a_ratio_that_makes_no_sense_and_named_for_a_model_that_does_not_read()
+ {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let item = lab.clothing.view(&id).await.unwrap().project.items[0].id.clone();
+    let change = |change| observer_domain::clothing::ModelsChange {
+        item_ids: vec![item.clone()],
+        change,
+    };
+    for wrong in [
+        observer_domain::clothing::ModelChangeKind::DecimateLod { level: 0, ratio: 0.5 },
+        observer_domain::clothing::ModelChangeKind::DecimateLod { level: 2, ratio: 1.5 },
+    ] {
+        let refused = lab
+            .clothing
+            .change_models(&caller, &id, change(wrong))
+            .await
+            .unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::ClothingEditRefused));
+    }
+    let preview = lab
+        .clothing
+        .preview_levels(
+            &id,
+            change(observer_domain::clothing::ModelChangeKind::GenerateLods),
+        )
+        .await
+        .unwrap();
+    assert_eq!(preview.levels, Vec::new());
+    assert_eq!(
+        preview.failed.len(),
+        2,
+        "the model and its first-person model do not read"
+    );
+    let revision = lab.clothing.view(&id).await.unwrap().revision;
+    let made = lab
+        .clothing
+        .change_models(
+            &caller,
+            &id,
+            change(observer_domain::clothing::ModelChangeKind::GenerateLods),
+        )
+        .await
+        .unwrap();
+    assert_eq!((made.models, made.levels, made.failed.len()), (0, 0, 2));
+    assert_eq!(made.view.revision, revision, "nothing made, no version");
+}
+
 /// The view `before` once `delta` is laid over it, as the panel lays it.
 fn applied(before: &ClothingProjectView, delta: ClothingProjectDelta) -> ClothingProjectView {
     let mut items: Vec<Item> = before

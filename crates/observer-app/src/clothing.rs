@@ -1829,11 +1829,11 @@ impl Clothing {
         self.asset_bytes(id, digest).await
     }
 
-    /// A model of the project as a binary glTF.
-    pub async fn model_glb(&self, id: &str, digest: &str) -> Result<Vec<u8>, Error> {
+    /// A model of the project as a binary glTF: its high levels, or every level with `all_levels`.
+    pub async fn model_glb(&self, id: &str, digest: &str, all_levels: bool) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;
         self.blocking(move |_| {
-            observer_clothing::preview::model_glb(&bytes).map_err(|_| {
+            observer_clothing::preview::model_glb(&bytes, all_levels).map_err(|_| {
                 ApiError::new(ErrorCode::ClothingResourceUnreadable)
                     .with("reason", "unreadable")
                     .into()

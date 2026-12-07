@@ -10,4 +10,8 @@ models: number,
 /**
  * Embedded textures taken out.
  */
-textures: number, before: number, after: number, failed: Array<ModelNotCleaned>, view: ClothingProjectView, };
+textures: number, 
+/**
+ * Levels of detail made.
+ */
+levels: number, before: number, after: number, failed: Array<ModelNotCleaned>, view: ClothingProjectView, };

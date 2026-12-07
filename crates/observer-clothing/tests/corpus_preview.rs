@@ -37,7 +37,7 @@ fn real_models_and_textures_come_out_as_gltf_and_png() {
     let mut drawn = 0;
     for model in &models {
         let bytes = std::fs::read(model).expect("it reads");
-        if let Ok(glb) = preview::model_glb(&bytes) {
+        if let Ok(glb) = preview::model_glb(&bytes, false) {
             assert_eq!(&glb[..4], b"glTF", "{}", model.display());
             drawn += 1;
         }

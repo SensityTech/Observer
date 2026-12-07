@@ -313,6 +313,9 @@ pub(crate) struct ModelQuery {
     /// `male` or `female`: the model skinned on that ped, when the settings draw on it.
     #[serde(default)]
     ped: Option<String>,
+    /// `all`: every level of detail, each mesh named after its level; the high levels when none.
+    #[serde(default)]
+    lods: Option<String>,
     /// With `clipFile`, the clip of the ped's `.ycd` it plays, when the settings play clips.
     #[serde(default)]
     clip: Option<String>,
@@ -345,7 +348,11 @@ pub(crate) async fn model(
                 )
                 .await?
         }
-        None => clothing.model_glb(&id, &digest).await?,
+        None => {
+            clothing
+                .model_glb(&id, &digest, query.lods.as_deref() == Some("all"))
+                .await?
+        }
     };
     Ok(file(glb, "model/gltf-binary"))
 }
@@ -680,6 +687,15 @@ pub(crate) async fn change_models(
     Ok(Json(
         state.clothing()?.change_models(&caller, &id, request).await?,
     ))
+}
+
+/// What making levels of detail would come to for some garments, nothing changed.
+pub(crate) async fn preview_levels(
+    State(state): State<AppState>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::ModelsChange>,
+) -> Result<Json<observer_domain::clothing::LevelsPreview>, Failure> {
+    Ok(Json(state.clothing()?.preview_levels(&id, request).await?))
 }
 
 /// Makes an embedded texture of some garments' models again from an upload's image.

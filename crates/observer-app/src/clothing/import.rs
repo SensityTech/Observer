@@ -823,8 +823,15 @@ impl Clothing {
         request: observer_domain::clothing::ModelsClean,
     ) -> Result<observer_domain::clothing::ModelsCleaned, Error> {
         let remake = |bytes: &[u8]| observer_clothing::models::drop_unused_embedded(bytes);
-        self.remake_models(caller, id, request.item_ids, "cleanModels", remake)
-            .await
+        self.remake_models(
+            caller,
+            id,
+            request.item_ids,
+            "cleanModels",
+            Counted::Textures,
+            remake,
+        )
+        .await
     }
 
     /// Changes some garments' models as Vestium does without Blender, as one version.
@@ -848,11 +855,97 @@ impl Clothing {
             }
             ModelChangeKind::DeleteEmbedded { name } => ModelChange::DeleteEmbedded(name),
             ModelChangeKind::RenameEmbedded { from, to } => ModelChange::RenameEmbedded { from, to },
+            ModelChangeKind::GenerateLods | ModelChangeKind::DecimateLod { .. } => {
+                let asked = levels_asked(&request.change)?;
+                let remake = move |bytes: &[u8]| {
+                    observer_clothing::levels::make(bytes, asked).map(|(out, made)| {
+                        let count = made.iter().filter(|level| level.skipped.is_none()).count();
+                        (out, u32::try_from(count).unwrap_or(u32::MAX))
+                    })
+                };
+                return self
+                    .remake_models(
+                        caller,
+                        id,
+                        request.item_ids,
+                        "generateLods",
+                        Counted::Levels,
+                        remake,
+                    )
+                    .await;
+            }
         };
         let remake =
             move |bytes: &[u8]| observer_clothing::models::change(bytes, &wanted).map(|out| (out, 1));
-        self.remake_models(caller, id, request.item_ids, "changeModels", remake)
-            .await
+        self.remake_models(
+            caller,
+            id,
+            request.item_ids,
+            "changeModels",
+            Counted::Textures,
+            remake,
+        )
+        .await
+    }
+
+    /// What a `generateLods` or `decimateLod` change would make of some garments' models, nothing
+    /// changed: each level's triangles and how far a surface moves, or why it is not made.
+    pub async fn preview_levels(
+        &self,
+        id: &str,
+        request: observer_domain::clothing::ModelsChange,
+    ) -> Result<observer_domain::clothing::LevelsPreview, Error> {
+        use observer_domain::clothing::{LevelPreview, LevelsPreview, ModelNotCleaned};
+        let asked = levels_asked(&request.change)?;
+        let (_, project) = self.head(id).await?;
+        let wanted: Vec<(String, String)> = project
+            .items
+            .iter()
+            .filter(|item| request.item_ids.contains(&item.id))
+            .flat_map(|item| {
+                item.asset
+                    .iter()
+                    .chain(item.first_person.iter())
+                    .chain(item.alternates.iter())
+                    .map(|digest| (item.id.clone(), digest.clone()))
+            })
+            .collect();
+        if wanted.is_empty() {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        }
+        self.blocking(move |store| {
+            let outcomes = observer_clothing::work::each(&wanted, |(_, digest)| {
+                let bytes = store
+                    .read_blob(digest)
+                    .map_err(|error| observer_clothing::models::ModelError::Unreadable(error.to_string()))?;
+                observer_clothing::levels::make(&bytes, asked).map(|(_, made)| made)
+            });
+            let mut preview = LevelsPreview {
+                levels: Vec::new(),
+                failed: Vec::new(),
+            };
+            for ((item_id, asset), outcome) in wanted.into_iter().zip(outcomes) {
+                match outcome {
+                    Ok(made) => preview.levels.extend(made.into_iter().map(|level| LevelPreview {
+                        item_id: item_id.clone(),
+                        asset: asset.clone(),
+                        drawable: u32::try_from(level.drawable).unwrap_or(u32::MAX),
+                        level: u8::try_from(level.level).unwrap_or(u8::MAX),
+                        high_triangles: u32::try_from(level.high_triangles).unwrap_or(u32::MAX),
+                        triangles: u32::try_from(level.triangles).unwrap_or(u32::MAX),
+                        error: level.error,
+                        skipped: level.skipped,
+                    })),
+                    Err(error) => preview.failed.push(ModelNotCleaned {
+                        item_id,
+                        asset,
+                        reason: error.to_string(),
+                    }),
+                }
+            }
+            Ok(preview)
+        })
+        .await
     }
 
     /// Makes an embedded texture of some garments' models again from the one image an upload holds.
@@ -887,8 +980,15 @@ impl Clothing {
         };
         let remake =
             move |bytes: &[u8]| observer_clothing::models::change(bytes, &wanted).map(|out| (out, 1));
-        self.remake_models(caller, id, request.item_ids, "replaceEmbedded", remake)
-            .await
+        self.remake_models(
+            caller,
+            id,
+            request.item_ids,
+            "replaceEmbedded",
+            Counted::Textures,
+            remake,
+        )
+        .await
     }
 
     /// Each model of some garments remade by `remake`, as one version: a model it leaves as it is
@@ -899,6 +999,7 @@ impl Clothing {
         id: &str,
         item_ids: Vec<String>,
         edit: &'static str,
+        counted: Counted,
         remake: F,
     ) -> Result<observer_domain::clothing::ModelsCleaned, Error>
     where
@@ -988,13 +1089,46 @@ impl Clothing {
             )
             .await?;
         }
+        let (textures, levels) = match counted {
+            Counted::Textures => (textures, 0),
+            Counted::Levels => (0, textures),
+        };
         Ok(observer_domain::clothing::ModelsCleaned {
             models,
             textures,
+            levels,
             before,
             after,
             failed,
             view: self.view(id).await?,
         })
+    }
+}
+
+/// What a remake's count counts: embedded textures taken out, or levels of detail made.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Counted {
+    Textures,
+    Levels,
+}
+
+/// The levels a `generateLods` or `decimateLod` change asks for; refused when the level or the
+/// ratio makes no sense.
+fn levels_asked(
+    change: &observer_domain::clothing::ModelChangeKind,
+) -> Result<observer_clothing::levels::Levels, Error> {
+    use observer_clothing::levels::Levels;
+    use observer_domain::clothing::ModelChangeKind;
+    match change {
+        ModelChangeKind::GenerateLods => Ok(Levels::Missing),
+        ModelChangeKind::DecimateLod { level, ratio }
+            if (1..=3).contains(level) && *ratio > 0.0 && *ratio <= 1.0 =>
+        {
+            Ok(Levels::One {
+                level: usize::from(*level),
+                ratio: *ratio,
+            })
+        }
+        _ => Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange)),
     }
 }

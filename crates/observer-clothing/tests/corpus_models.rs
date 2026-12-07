@@ -70,7 +70,7 @@ fn unused_embedded_textures_come_out_of_real_models() {
                 removed += count;
                 saved += i64::try_from(bytes.len()).unwrap() - i64::try_from(out.len()).unwrap();
             }
-            Err(ModelError::NothingToDo | ModelError::NoTexture(_)) => nothing += 1,
+            Err(ModelError::NothingToDo | ModelError::NoTexture(_) | ModelError::NoLevel(_)) => nothing += 1,
             Err(ModelError::KeyedAlike) => keyed_alike += 1,
             Err(ModelError::Unreadable(_)) => unreadable += 1,
             Err(ModelError::Unwritable(reason)) => {
@@ -499,5 +499,98 @@ fn a_take_over_s_time_splits_between_the_copy_and_the_facts() {
         "{} files, {} MB: copied with their digests in {copied:.1?}, facts read in {read:.1?}",
         found.len(),
         bytes_total / 1_000_000
+    );
+}
+
+/// Levels of detail made for real models, as Vestium makes them: each level a drawable lacks, or
+/// that copies its high level, at 50, 25 and 10 percent. What was made, how far a surface moved,
+/// how long it took, and why the rest was refused. `OBSERVER_CLOTHING_LEVELS_MOST` caps the models.
+#[test]
+#[ignore = "decimates models of a resource: minutes"]
+fn real_models_take_the_levels_of_detail_they_lack() {
+    use observer_clothing::levels::{self, Levels};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let most = std::env::var("OBSERVER_CLOTHING_LEVELS_MOST")
+        .ok()
+        .and_then(|most| most.parse().ok())
+        .unwrap_or(usize::MAX);
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, most);
+    let (mut changed, mut made, mut skipped, mut high, mut kept) = (0, 0, 0, 0_usize, 0_usize);
+    let mut worst = (0.0_f32, String::new());
+    let mut errors = Vec::new();
+    let mut per_level = [0_usize; 4];
+    let mut slowest = (std::time::Duration::ZERO, String::new());
+    let mut refused = std::collections::BTreeMap::<String, usize>::new();
+    let mut skips = std::collections::BTreeMap::<String, usize>::new();
+    let started = std::time::Instant::now();
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        let begun = std::time::Instant::now();
+        let outcome = levels::make(&bytes, Levels::Missing);
+        let took = begun.elapsed();
+        if took > slowest.0 {
+            slowest = (took, path.display().to_string());
+        }
+        match outcome {
+            Ok((out, reports)) => {
+                changed += 1;
+                for report in &reports {
+                    if let Some(why) = &report.skipped {
+                        skipped += 1;
+                        let key: String = why.chars().take(70).collect();
+                        *skips.entry(key).or_default() += 1;
+                    } else {
+                        made += 1;
+                        errors.push(report.error);
+                        per_level[report.level.min(3)] += 1;
+                        high += report.high_triangles;
+                        kept += report.triangles;
+                        if report.error > worst.0 {
+                            worst = (report.error, path.display().to_string());
+                        }
+                    }
+                }
+                let lods: Vec<Vec<Option<u32>>> =
+                    details(&out).into_iter().map(|drawable| drawable.lods).collect();
+                assert!(
+                    lods.iter()
+                        .all(|levels| levels.first().copied().flatten().is_some()),
+                    "{}",
+                    path.display()
+                );
+            }
+            Err(error) => {
+                let key: String = error.to_string().chars().take(90).collect();
+                *refused.entry(key).or_default() += 1;
+            }
+        }
+    }
+    errors.sort_by(f32::total_cmp);
+    let at = |per_cent: usize| {
+        errors
+            .get((errors.len() * per_cent / 100).min(errors.len().saturating_sub(1)))
+            .copied()
+            .unwrap_or(0.0)
+    };
+    eprintln!(
+        "levels made: medium {}, low {}, very low {}; surface moved, median {:.4} m, 90th {:.4} m, 99th {:.4} m",
+        per_level[1],
+        per_level[2],
+        per_level[3],
+        at(50),
+        at(90),
+        at(99)
+    );
+    eprintln!(
+        "{} models in {:.1?}: {changed} given levels ({made} levels made, {skipped} skipped: {skips:#?}); the levels made keep {kept} of {high} triangles; furthest a surface moved {:.4} m ({}); slowest {:.1?} ({}); refused {refused:#?}",
+        models.len(),
+        started.elapsed(),
+        worst.0,
+        worst.1,
+        slowest.0,
+        slowest.1
     );
 }

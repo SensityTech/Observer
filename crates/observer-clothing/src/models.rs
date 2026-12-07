@@ -17,6 +17,8 @@ pub enum ModelError {
     NothingToDo,
     #[error("the model carries no embedded texture named {0}")]
     NoTexture(String),
+    #[error("no level of detail was made: {0}")]
+    NoLevel(String),
     /// Several embedded textures hold one code, and the file's pointers, which say which one a
     /// shader binds, do not read or do not match what `or-io` read: it is not written again.
     #[error("several embedded textures hold one code, and which one a shader binds is not known")]
@@ -56,7 +58,7 @@ fn unused(drawable: &GtaDrawable) -> Vec<String> {
 
 /// The model read, each drawable keying several embedded textures alike keyed again by their
 /// names, each shader binding again the texture its pointer reaches in the file.
-fn read(bytes: &[u8]) -> Result<PgDictionary<GtaDrawable>, ModelError> {
+pub(crate) fn read(bytes: &[u8]) -> Result<PgDictionary<GtaDrawable>, ModelError> {
     let mut dictionary = PgDictionary::<GtaDrawable>::from_bytes(bytes)
         .map_err(|error| ModelError::Unreadable(error.to_string()))?;
     if !dictionary
@@ -221,7 +223,7 @@ pub fn drop_unused_embedded(bytes: &[u8]) -> Result<(Vec<u8>, u32), ModelError> 
 
 /// Refuses a model written again whose shaders do not bind, by pointer, the embedded textures
 /// they bound before.
-fn keeps_bindings(before: &[u8], after: &[u8]) -> Result<(), ModelError> {
+pub(crate) fn keeps_bindings(before: &[u8], after: &[u8]) -> Result<(), ModelError> {
     if bound_names(before) == bound_names(after) {
         return Ok(());
     }

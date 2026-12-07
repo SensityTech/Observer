@@ -17,6 +17,7 @@ pub mod facts;
 pub mod flags;
 pub mod formats;
 pub mod hidden;
+pub mod levels;
 pub mod lua;
 pub mod metas;
 pub mod models;
