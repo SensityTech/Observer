@@ -475,6 +475,9 @@ impl Clothing {
                     .map_err(store_error)?;
                 // What the server holds now is what the first deployment compares with.
                 files::remember_deployed(store, &reopened.project.id, &folder, &assets.files)?;
+                let (mut record, project) = store.head(&reopened.project.id).map_err(store_error)?;
+                record.placed = Some(files::joined(&project.category, &project.resource));
+                store.save_record(&record).map_err(store_error)?;
                 Ok(reopened)
             })
             .await?;

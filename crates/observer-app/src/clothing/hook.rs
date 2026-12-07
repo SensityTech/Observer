@@ -145,6 +145,16 @@ fn deploy_project(
     if record.deployed == Some(prepared.version) || !places.prepared.is_dir() {
         return Ok(None);
     }
+    if !files::may_replace(store, &record, &project, places) {
+        return Ok(Some((
+            format!(
+                "clothing: {} is not put in place: resources/{} holds a resource this project did not put there",
+                project.resource,
+                files::joined(&project.category, &project.resource)
+            ),
+            None,
+        )));
+    }
     if let Err(error) = deploy::swap(places) {
         return Ok(Some((
             format!(
@@ -157,6 +167,7 @@ fn deploy_project(
     let _ = std::fs::remove_file(prepared_path(places));
     files::save_deployed_manifest(store, id, &prepared.manifest)?;
     record.deployed = Some(prepared.version);
+    record.placed = Some(files::joined(&project.category, &project.resource));
     store.save_record(&record).map_err(store_error)?;
     let deployment = Deployment {
         version: prepared.version,

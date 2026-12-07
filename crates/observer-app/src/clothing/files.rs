@@ -7,7 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use observer_clothing::build::Manifest;
 use observer_clothing::deploy::{self, Places};
-use observer_clothing::store::Store;
+use observer_clothing::store::{Record as StoredRecord, Store};
 use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
 
 use super::hook::{PreparedBuild, prepared_path};
@@ -62,6 +62,19 @@ pub fn resource_folder(server: &Path, category: &str, resource: &str) -> PathBuf
 
 pub fn places(server: &Path, project: &Project) -> Places {
     Places::new(server, &project.category, &project.resource, &project.id)
+}
+
+/// Whether a deployment may move what lies at the project's place: nothing, or the resource it put
+/// there or took over there. A project from before places were kept owns the one it deployed to or
+/// took over.
+pub fn may_replace(store: &Store, record: &StoredRecord, project: &Project, places: &Places) -> bool {
+    if places.resource.symlink_metadata().is_err() {
+        return true;
+    }
+    match &record.placed {
+        Some(at) => *at == joined(&project.category, &project.resource),
+        None => deployed_manifest(store, &record.id).is_some(),
+    }
 }
 
 /// Whether a deployment would write one of Observer's own folders: the resource, or the work
@@ -199,7 +212,9 @@ pub fn prepare(
     manifest: &Manifest,
 ) -> Result<(), Error> {
     let places = places(server, project);
-    let deployed = deployed_manifest(store, &project.id);
+    let (record, _) = store.head(&project.id).map_err(store_error)?;
+    let deployed =
+        deployed_manifest(store, &project.id).filter(|_| may_replace(store, &record, project, &places));
     let cancel = AtomicBool::new(false);
     // What the prepared folder holds is trusted only while its record stands: the record goes
     // before the folder changes.

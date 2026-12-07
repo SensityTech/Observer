@@ -266,6 +266,60 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
 }
 
 #[tokio::test]
+async fn a_deployment_leaves_a_resource_the_project_did_not_put_in_place_alone() {
+    let lab = Lab::new().await;
+    fs::create_dir_all(lab.resource()).unwrap();
+    fs::write(lab.resource().join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(lab.resource().join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
+#[tokio::test]
+async fn a_project_moved_onto_another_resource_does_not_replace_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let other = lab.server().join("resources/[core]/core_stuff");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetDetails {
+                    resource: "core_stuff".to_owned(),
+                    category: "[core]".to_owned(),
+                    target: head.project.target,
+                    description: String::new(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(other.join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
+#[tokio::test]
 async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_not_start_it() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
