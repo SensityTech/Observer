@@ -1515,6 +1515,7 @@ mod tests {
             target: Some(path.to_owned()),
             outcome: Outcome::Success,
             details: json!({}),
+            server: None,
         }
     }
 

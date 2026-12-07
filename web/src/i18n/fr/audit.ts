@@ -150,6 +150,8 @@ export const audit = section('audit', {
     anyAction: 'Toute action',
     outcome: 'Résultat',
     anyOutcome: 'Tout résultat',
+    server: 'Serveur',
+    anyServer: 'Tout serveur',
     from: 'Du',
     to: 'Jusqu’au',
     apply: 'Appliquer',

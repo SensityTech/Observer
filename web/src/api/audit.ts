@@ -36,6 +36,7 @@ export const matchesFilter = (entry: AuditEntry, filter: AuditFilter) =>
     (filter.actor === undefined || entry.actorName?.toLowerCase() === filter.actor.toLowerCase()) &&
     (filter.action === undefined || entry.action === filter.action) &&
     (filter.outcome === undefined || entry.outcome === filter.outcome) &&
+    (filter.server === undefined || entry.server === filter.server) &&
     (filter.from === undefined || Date.parse(entry.at) >= Date.parse(filter.from)) &&
     (filter.to === undefined || Date.parse(entry.at) < Date.parse(filter.to));
 

@@ -236,13 +236,14 @@ pub fn finish_run(tx: &Transaction<'_>, id: i64, finished: &FinishedRun<'_>) -> 
 /// Observer that ran them stopped before they could.
 pub fn end_unfinished_runs(
     conn: &Connection,
+    server: &str,
     started_before: Timestamp,
     at: Timestamp,
 ) -> Result<usize, StoreError> {
     Ok(conn.execute(
         "UPDATE tool_runs SET finished_at = ?2, outcome = 'failed'
-         WHERE finished_at IS NULL AND started_at < ?1",
-        params![Utc(started_before), Utc(at)],
+         WHERE finished_at IS NULL AND started_at < ?1 AND server_id = ?3",
+        params![Utc(started_before), Utc(at), server],
     )?)
 }
 
@@ -1097,9 +1098,32 @@ mod tests {
         )
         .unwrap();
 
-        let ended = end_unfinished_runs(&conn, at("2026-10-31T09:30:00Z"), at("2026-10-31T09:30:00Z"));
+        let elsewhere = insert_run(
+            &conn,
+            &NewRun {
+                server_id: "test",
+                tool: TOOL,
+                trigger: ToolTrigger::Start,
+                actor: None,
+                mode: ToolRunMode::Fix,
+                started_at: at("2026-10-31T09:00:00Z"),
+            },
+        )
+        .unwrap();
+
+        let ended = end_unfinished_runs(
+            &conn,
+            SERVER,
+            at("2026-10-31T09:30:00Z"),
+            at("2026-10-31T09:30:00Z"),
+        );
 
         assert_eq!(ended.unwrap(), 1);
+        assert_eq!(
+            run(&conn, elsewhere).unwrap().unwrap().outcome,
+            None,
+            "another server's run is its own to end"
+        );
         let earlier = run(&conn, earlier).unwrap().unwrap();
         assert_eq!(earlier.outcome, Some(ToolRunOutcome::Failed));
         assert_eq!(earlier.finished_at, Some(at("2026-10-31T09:30:00Z")));

@@ -1940,7 +1940,9 @@ fn starter_name(caller: Option<&Caller>) -> String {
 }
 
 fn system(action: AuditAction, server: &str) -> Record {
-    Record::operator(ActorKind::System, action).target(server)
+    Record::operator(ActorKind::System, action)
+        .on(server)
+        .target(server)
 }
 
 /// What a job reported, kept for the task to read.

@@ -136,6 +136,12 @@ pub(super) fn server(event: &Event, at: Timestamp) -> Option<NewLine> {
     Some(line)
 }
 
+/// Whether the channels of `server` show `entry`: what was done on another server stays in its
+/// channels, and what concerns Observer itself goes in every server's.
+pub(super) fn concerns(entry: &AuditEntry, server: &str) -> bool {
+    entry.server.as_deref().is_none_or(|about| about == server)
+}
+
 /// An audit entry, in the channel of what it records; the rest of what a member of the staff did
 /// in their channel, and what Observer did alone nowhere.
 pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {

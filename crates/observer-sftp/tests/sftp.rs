@@ -341,6 +341,7 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
             ip: "127.0.0.1".parse().unwrap(),
             user_agent: None,
         },
+        server: None,
     };
 
     lab.files
@@ -381,6 +382,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
             ip: "127.0.0.1".parse().unwrap(),
             user_agent: None,
         },
+        server: None,
     };
     let group = lab.files.groups().await.unwrap().remove(0);
 

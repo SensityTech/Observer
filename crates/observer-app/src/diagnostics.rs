@@ -644,7 +644,7 @@ impl Driver {
                         .details(json!({ "reason": failure.unwrap_or(SnapshotFailure::Failed), "tookMs": took_ms })),
                 };
                 let server = self.server();
-                if let Err(error) = self.inner.audit(record.target(&*server)).await {
+                if let Err(error) = self.inner.audit(record.on(&server).target(&*server)).await {
                     warn!(%error, "cannot audit the hang snapshot");
                 }
             }
@@ -1020,12 +1020,14 @@ impl Driver {
 
 fn tree_audit(details: Value, server: &str) -> Record {
     Record::operator(ActorKind::System, AuditAction::TreeProcessStarted)
+        .on(server)
         .target(server)
         .details(details)
 }
 
 fn records_full(details: Value, server: &str) -> Record {
     Record::operator(ActorKind::System, AuditAction::TreeRecordsFull)
+        .on(server)
         .target(server)
         .details(details)
 }
