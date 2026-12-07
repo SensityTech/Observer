@@ -447,7 +447,7 @@ fn facts(data: &Path, cfg_file: &str, resources: &Resources) -> Option<Facts> {
 }
 
 /// Who listens on `port`, Observer's own FXServer aside. Reading the system's tables binds nothing.
-fn holder(port: u16, ours: &[u32]) -> Option<PortHolder> {
+pub(crate) fn holder(port: u16, ours: &[u32]) -> Option<PortHolder> {
     let listener = observer_platform::tcp_listeners(port)
         .ok()?
         .into_iter()

@@ -37,6 +37,7 @@ import type { ApplyMode } from '../api/generated/ApplyMode';
 import type { ArtifactNotice } from '../api/generated/ArtifactNotice';
 import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { CatalogEntry } from '../api/generated/CatalogEntry';
+import type { CatalogSource } from '../api/generated/CatalogSource';
 import type { CatalogView } from '../api/generated/CatalogView';
 import type { CatalogWarning } from '../api/generated/CatalogWarning';
 import type { InstalledBuild } from '../api/generated/InstalledBuild';
@@ -207,6 +208,7 @@ export function ArtifactsPage() {
                     <Notices
                         status={status}
                         warnings={catalog.data?.warnings ?? []}
+                        answered={catalog.data?.answered ?? []}
                         onImport={() => setOpen({ kind: 'import' })}
                         onHidden={() => title.current?.focus()}
                     />
@@ -340,11 +342,13 @@ function Action({
 function Notices({
     status,
     warnings,
+    answered,
     onImport,
     onHidden,
 }: {
     status: ArtifactsStatus;
     warnings: CatalogWarning[];
+    answered: CatalogSource[];
     onImport: () => void;
     /** The notice the keyboard was on is gone. */
     onHidden: () => void;
@@ -365,13 +369,10 @@ function Notices({
             // Without storage the notice stays hidden for this visit only.
         }
     };
+    const sourceName = (source: CatalogSource) =>
+        source.kind === 'branch' ? words.branch(source.name) : words[source.kind];
     const reason = (warning: Exclude<CatalogWarning, { kind: 'commitMismatch' }>) => {
-        const source =
-            warning.source.kind === 'branch'
-                ? words.branch(warning.source.name)
-                : warning.source.kind === 'docsPage'
-                  ? words.docsPage
-                  : words.changelog;
+        const source = sourceName(warning.source);
         const failure = warning.failure;
         return failure.kind === 'status'
             ? words.failure.status(source, String(failure.code))
@@ -415,6 +416,11 @@ function Notices({
                           : words.commitMismatch(String(warning.build))}
                 </Notice>
             ))}
+            {warnings.some((warning) => warning.kind !== 'commitMismatch') && (
+                <Notice tone="warning">
+                    {answered.length > 0 ? words.answered(answered.map(sourceName)) : words.noneAnswered}
+                </Notice>
+            )}
             {status.longPath !== null && (
                 <Notice tone="warning">{words.longPath(format.number(status.longPath))}</Notice>
             )}

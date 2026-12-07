@@ -83,7 +83,7 @@ pub(crate) fn routes() -> Vec<Route> {
     // Launch settings choose what the host runs: the owner's alone, and their password again to
     // change them. The setup's checks, its folder listing and its search for servers read the
     // host's folders, which is the owner's alone too: posted, so a path never goes in an address
-    // and a refusal is audited.
+    // and a refusal is audited. Writing a new server on the host takes the password again.
     let read_launch = Owner;
     let edit_launch = ReauthenticatedOwner;
     let control = Permission(P::SERVER_CONTROL);
@@ -260,6 +260,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/servers/default/setup/licence", edit_launch, servers::set_licence_key),
         route(M::POST,   "/servers/default/setup/discover", read_launch, servers::discover),
         route(M::GET,    "/servers/default/setup/prerequisites", read_launch, servers::prerequisites),
+        route(M::POST,   "/servers/default/setup/new/check", read_launch, servers::check_new_server),
+        route(M::POST,   "/servers/default/setup/new",    edit_launch, servers::create_server),
         route(M::PUT,    "/servers/default/setup",        edit_launch, servers::save_setup),
         route(M::GET,    "/servers/default/cfg",          read_launch, cfg::document),
         route(M::PUT,    "/servers/default/cfg",          edit_launch, cfg::save),

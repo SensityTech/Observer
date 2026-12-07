@@ -23,3 +23,22 @@ export const fold = (text: string, after: RegExp = SEPARATORS) => {
 
 /** A name in code: between the words of a camelCase name, and after its separators or underscores. */
 export const CODE_NAME = /(?<=[a-z])(?=[A-Z])|(?<=[/\\:.?&=_])(?=[^/\\:.?&=_])/;
+
+/** A day and its time, as the panel writes them: 2026-12-07, 2026-12-07 11:26 or 11:26:04 after it. */
+const STAMP = /(\d{4}-\d{2}-\d{2}(?: \d{2}:\d{2}(?::\d{2})?)?)/;
+
+/** Prose whose days and times never break at their hyphens or spaces, as a browser would let them. */
+export const keepStamps = (text: string) => {
+    let at = 0;
+    return text.split(STAMP).map((piece, index) => {
+        const start = at;
+        at += piece.length;
+        return index % 2 === 1 ? (
+            <span key={start} className="whitespace-nowrap">
+                {piece}
+            </span>
+        ) : (
+            <Fragment key={start}>{piece}</Fragment>
+        );
+    });
+};

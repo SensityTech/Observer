@@ -6,6 +6,7 @@
 //! Neither ever waits on the runtime: they read the status as it stands and hand actions over,
 //! whose outcome comes back with a repaint.
 
+pub mod companion;
 mod palette;
 mod text;
 mod tray;
