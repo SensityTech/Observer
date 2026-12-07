@@ -24,6 +24,7 @@ impl Server {
                 players::record_seen(
                     tx,
                     &Seen {
+                        server: "default",
                         license: LICENSE,
                         name: Some("Ada"),
                         others: &[(IdentifierKind::Discord, DISCORD.to_owned())],

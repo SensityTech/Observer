@@ -1,6 +1,7 @@
 //! Bans: the list and its search, a ban, its edits and its lifting, the bans of a profile, the
 //! refusal message and the templates. A ban is addressed by its code, which names no player.
 
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -8,7 +9,9 @@ use observer_domain::bans::{
     Ban, BanEditRequest, BanFilter, BanPage, BanRequest, BanTemplate, BansSettings, LiftRequest,
 };
 use serde::Deserialize;
+use tracing::warn;
 
+use crate::AppState;
 use crate::error::Failure;
 use crate::extract::{Id, JsonBody, Name, QueryParams, Server};
 
@@ -38,12 +41,25 @@ pub(crate) async fn page(
     Ok(Json(page))
 }
 
+/// A ban of every server also drops the players it refuses on the others.
 pub(crate) async fn create(
+    State(app): State<AppState>,
     Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<BanRequest>,
 ) -> Result<(StatusCode, Json<Ban>), Failure> {
-    Ok((StatusCode::CREATED, Json(state.bans.ban(&caller, request).await?)))
+    let ban = state.bans.ban(&caller, request).await?;
+    if ban.server.is_none() {
+        for other in app.running_servers() {
+            if other.id == state.id {
+                continue;
+            }
+            if let Err(error) = other.bans.enforce(&ban.code).await {
+                warn!(server = %other.id, %error, "a ban of every server could not drop its players there");
+            }
+        }
+    }
+    Ok((StatusCode::CREATED, Json(ban)))
 }
 
 pub(crate) async fn edit(

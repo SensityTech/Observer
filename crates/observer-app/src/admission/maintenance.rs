@@ -43,7 +43,7 @@ impl Admission {
                     return Ok(None);
                 }
                 let passes = match &license {
-                    Some(license) => stored::has_pass(conn, license)?,
+                    Some(license) => stored::has_pass(conn, &server, license)?,
                     None => false,
                 };
                 Ok(Some(if passes {
@@ -220,8 +220,13 @@ impl Admission {
 
     /// The players who still get in during maintenance, latest added first.
     pub async fn passes(&self) -> Result<MaintenancePasses, Error> {
+        let server = self.server();
         Ok(MaintenancePasses {
-            passes: self.inner.db.read(stored::passes).await?,
+            passes: self
+                .inner
+                .db
+                .read(move |conn| stored::passes(conn, &server))
+                .await?,
             zone: self.zone(),
         })
     }
@@ -256,6 +261,7 @@ impl Admission {
                 let id = stored::add_pass(
                     tx,
                     &NewPass {
+                        server: &server,
                         license: &license,
                         note: note.as_deref(),
                         by_user: Some(by_user),
@@ -264,7 +270,7 @@ impl Admission {
                     },
                 )?
                 .ok_or(ErrorCode::PassExists)?;
-                let pass = stored::pass_by_id(tx, id)?.ok_or(ErrorCode::PassNotFound)?;
+                let pass = stored::pass_by_id(tx, &server, id)?.ok_or(ErrorCode::PassNotFound)?;
                 record.details(pass_details(&pass)).write(tx, now)?;
                 Ok(pass)
             })
@@ -278,10 +284,11 @@ impl Admission {
     pub async fn remove_pass(&self, caller: &Caller, id: i64) -> Result<(), Error> {
         let record = Record::by(caller, AuditAction::MaintenancePassRemoved);
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                let pass = stored::remove_pass(tx, id)?.ok_or(ErrorCode::PassNotFound)?;
+                let pass = stored::remove_pass(tx, &server, id)?.ok_or(ErrorCode::PassNotFound)?;
                 Ok(record.details(pass_details(&pass)).write(tx, now)?)
             })
             .await?;

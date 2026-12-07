@@ -43,11 +43,11 @@ pub fn save_settings(
     Ok(())
 }
 
-pub fn is_approved(conn: &Connection, license: &str) -> Result<bool, StoreError> {
+pub fn is_approved(conn: &Connection, server: &str, license: &str) -> Result<bool, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT 1 FROM allowlist_approval WHERE license = ?1",
-            [license],
+            "SELECT 1 FROM allowlist_approval WHERE server_id = ?1 AND license = ?2",
+            [server, license],
             |_| Ok(()),
         )
         .optional()?
@@ -74,6 +74,7 @@ pub struct Asked {
 /// `keep` requests, those tried longest ago go.
 pub fn ask(
     tx: &Transaction<'_>,
+    server: &str,
     license: &str,
     name: Option<&str>,
     code: &str,
@@ -83,8 +84,8 @@ pub fn ask(
     let known: Option<String> = tx
         .query_row(
             "UPDATE allowlist_request SET last_at = ?2, tries = tries + 1, name = coalesce(?3, name)
-             WHERE license = ?1 RETURNING code",
-            params![license, Utc(now), name],
+             WHERE license = ?1 AND server_id = ?4 RETURNING code",
+            params![license, Utc(now), name, server],
             |row| row.get(0),
         )
         .optional()?;
@@ -92,13 +93,15 @@ pub fn ask(
         return Ok(Asked { code, new: false });
     }
     tx.execute(
-        "INSERT INTO allowlist_request (code, license, name, first_at, last_at) VALUES (?1, ?2, ?3, ?4, ?4)",
-        params![code, license, name, Utc(now)],
+        "INSERT INTO allowlist_request (server_id, code, license, name, first_at, last_at)
+         VALUES (?5, ?1, ?2, ?3, ?4, ?4)",
+        params![code, license, name, Utc(now), server],
     )?;
     tx.execute(
         "DELETE FROM allowlist_request WHERE id IN
-             (SELECT id FROM allowlist_request ORDER BY last_at DESC, id DESC LIMIT -1 OFFSET ?1)",
-        [keep],
+             (SELECT id FROM allowlist_request WHERE server_id = ?2
+              ORDER BY last_at DESC, id DESC LIMIT -1 OFFSET ?1)",
+        params![keep, server],
     )?;
     Ok(Asked {
         code: code.to_owned(),
@@ -109,6 +112,7 @@ pub fn ask(
 /// What a page of a list asks for.
 #[derive(Debug, Clone)]
 pub struct ListQuery {
+    pub server: String,
     pub search: Option<AllowlistSearch>,
     pub limit: u32,
 }
@@ -126,9 +130,10 @@ pub fn requests(
     query: &ListQuery,
     after: Option<RequestCursor>,
 ) -> Result<Vec<(AllowlistRequest, RequestCursor)>, StoreError> {
-    let mut values: Vec<Box<dyn ToSql>> = Vec::new();
+    let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(query.server.clone())];
     let mut sql =
-        "SELECT id, code, license, name, first_at, last_at, tries FROM allowlist_request WHERE 1".to_owned();
+        "SELECT id, code, license, name, first_at, last_at, tries FROM allowlist_request WHERE server_id = ?1"
+            .to_owned();
     match &query.search {
         None => {}
         Some(AllowlistSearch::License(license)) => {
@@ -173,19 +178,28 @@ fn request(row: &Row<'_>) -> rusqlite::Result<AllowlistRequest> {
     })
 }
 
-pub fn request_by_code(conn: &Connection, code: &str) -> Result<Option<AllowlistRequest>, StoreError> {
+pub fn request_by_code(
+    conn: &Connection,
+    server: &str,
+    code: &str,
+) -> Result<Option<AllowlistRequest>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT id, code, license, name, first_at, last_at, tries FROM allowlist_request WHERE code = ?1",
-            [code],
+            "SELECT id, code, license, name, first_at, last_at, tries FROM allowlist_request
+             WHERE code = ?1 AND server_id = ?2",
+            [code, server],
             request,
         )
         .optional()?)
 }
 
 /// Removes a request and returns it, or `None` when no request has this code.
-pub fn remove_request(tx: &Transaction<'_>, code: &str) -> Result<Option<AllowlistRequest>, StoreError> {
-    let found = request_by_code(tx, code)?;
+pub fn remove_request(
+    tx: &Transaction<'_>,
+    server: &str,
+    code: &str,
+) -> Result<Option<AllowlistRequest>, StoreError> {
+    let found = request_by_code(tx, server, code)?;
     if found.is_some() {
         tx.execute("DELETE FROM allowlist_request WHERE code = ?1", [code])?;
     }
@@ -193,14 +207,22 @@ pub fn remove_request(tx: &Transaction<'_>, code: &str) -> Result<Option<Allowli
 }
 
 /// Removes every request last tried at `until` or before, and returns how many.
-pub fn remove_requests_until(tx: &Transaction<'_>, until: Timestamp) -> Result<u32, StoreError> {
-    let removed = tx.execute("DELETE FROM allowlist_request WHERE last_at <= ?1", [Utc(until)])?;
+pub fn remove_requests_until(
+    tx: &Transaction<'_>,
+    server: &str,
+    until: Timestamp,
+) -> Result<u32, StoreError> {
+    let removed = tx.execute(
+        "DELETE FROM allowlist_request WHERE last_at <= ?1 AND server_id = ?2",
+        params![Utc(until), server],
+    )?;
     Ok(u32::try_from(removed).unwrap_or(u32::MAX))
 }
 
 /// An approval about to be written.
 #[derive(Debug, Clone)]
 pub struct NewApproval<'a> {
+    pub server: &'a str,
     pub license: &'a str,
     pub name: Option<&'a str>,
     pub note: Option<&'a str>,
@@ -214,8 +236,8 @@ pub struct NewApproval<'a> {
 /// already.
 pub fn approve(tx: &Transaction<'_>, approval: &NewApproval<'_>) -> Result<Option<i64>, StoreError> {
     let added = tx.execute(
-        "INSERT INTO allowlist_approval (license, name, note, request, by_user, by_name, approved_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7) ON CONFLICT (license) DO NOTHING",
+        "INSERT INTO allowlist_approval (license, name, note, request, by_user, by_name, approved_at, server_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8) ON CONFLICT (server_id, license) DO NOTHING",
         params![
             approval.license,
             approval.name,
@@ -224,6 +246,7 @@ pub fn approve(tx: &Transaction<'_>, approval: &NewApproval<'_>) -> Result<Optio
             approval.by_user,
             approval.by_name,
             Utc(approval.at),
+            approval.server,
         ],
     )?;
     if added == 0 {
@@ -231,8 +254,8 @@ pub fn approve(tx: &Transaction<'_>, approval: &NewApproval<'_>) -> Result<Optio
     }
     let id = tx.last_insert_rowid();
     tx.execute(
-        "DELETE FROM allowlist_request WHERE license = ?1",
-        [approval.license],
+        "DELETE FROM allowlist_request WHERE license = ?1 AND server_id = ?2",
+        [approval.license, approval.server],
     )?;
     Ok(Some(id))
 }
@@ -240,7 +263,7 @@ pub fn approve(tx: &Transaction<'_>, approval: &NewApproval<'_>) -> Result<Optio
 const APPROVAL: &str =
     "SELECT a.id, a.license, p.id, coalesce(p.name, a.name), a.note, a.by_name, a.approved_at,
         a.request
-    FROM allowlist_approval a LEFT JOIN player p ON p.license = a.license";
+    FROM allowlist_approval a LEFT JOIN player p ON p.license = a.license AND p.server_id = a.server_id";
 
 fn approval(row: &Row<'_>) -> rusqlite::Result<Approval> {
     Ok(Approval {
@@ -261,8 +284,8 @@ pub fn approvals(
     query: &ListQuery,
     after: Option<i64>,
 ) -> Result<Vec<Approval>, StoreError> {
-    let mut values: Vec<Box<dyn ToSql>> = Vec::new();
-    let mut sql = format!("{APPROVAL} WHERE 1");
+    let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(query.server.clone())];
+    let mut sql = format!("{APPROVAL} WHERE a.server_id = ?1");
     match &query.search {
         None => {}
         Some(AllowlistSearch::License(license)) => {
@@ -292,32 +315,41 @@ pub fn approvals(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn approval_of(conn: &Connection, license: &str) -> Result<Option<Approval>, StoreError> {
+pub fn approval_of(conn: &Connection, server: &str, license: &str) -> Result<Option<Approval>, StoreError> {
     Ok(conn
-        .query_row(&format!("{APPROVAL} WHERE a.license = ?1"), [license], approval)
+        .query_row(
+            &format!("{APPROVAL} WHERE a.license = ?1 AND a.server_id = ?2"),
+            [license, server],
+            approval,
+        )
         .optional()?)
 }
 
-pub fn approval_by_id(conn: &Connection, id: i64) -> Result<Option<Approval>, StoreError> {
+pub fn approval_by_id(conn: &Connection, server: &str, id: i64) -> Result<Option<Approval>, StoreError> {
     Ok(conn
-        .query_row(&format!("{APPROVAL} WHERE a.id = ?1"), [id], approval)
+        .query_row(
+            &format!("{APPROVAL} WHERE a.id = ?1 AND a.server_id = ?2"),
+            params![id, server],
+            approval,
+        )
         .optional()?)
 }
 
-/// Removes an approval and returns it, or `None` when there is none with this id.
-pub fn remove_approval(tx: &Transaction<'_>, id: i64) -> Result<Option<Approval>, StoreError> {
-    let found = approval_by_id(tx, id)?;
+/// Removes the server's approval and returns it, or `None` when it has none with this id.
+pub fn remove_approval(tx: &Transaction<'_>, server: &str, id: i64) -> Result<Option<Approval>, StoreError> {
+    let found = approval_by_id(tx, server, id)?;
     if found.is_some() {
         tx.execute("DELETE FROM allowlist_approval WHERE id = ?1", [id])?;
     }
     Ok(found)
 }
 
-/// How many requests wait, and how many licences are approved.
-pub fn counts(conn: &Connection) -> Result<(u32, u32), StoreError> {
+/// How many requests wait on the server, and how many licences it approved.
+pub fn counts(conn: &Connection, server: &str) -> Result<(u32, u32), StoreError> {
     Ok(conn.query_row(
-        "SELECT (SELECT count(*) FROM allowlist_request), (SELECT count(*) FROM allowlist_approval)",
-        [],
+        "SELECT (SELECT count(*) FROM allowlist_request WHERE server_id = ?1),
+             (SELECT count(*) FROM allowlist_approval WHERE server_id = ?1)",
+        [server],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?)
 }
@@ -337,7 +369,7 @@ mod tests {
 
     fn asked(conn: &mut Connection, license: &str, name: &str, code: &str, now: &str) -> Asked {
         let tx = conn.transaction().unwrap();
-        let asked = ask(&tx, license, Some(name), code, at(now), 100).unwrap();
+        let asked = ask(&tx, "default", license, Some(name), code, at(now), 100).unwrap();
         tx.commit().unwrap();
         asked
     }
@@ -352,6 +384,7 @@ mod tests {
         let id = approve(
             &tx,
             &NewApproval {
+                server: "default",
                 license,
                 name: None,
                 note,
@@ -368,6 +401,7 @@ mod tests {
 
     fn all() -> ListQuery {
         ListQuery {
+            server: "default".to_owned(),
             search: None,
             limit: 50,
         }
@@ -375,6 +409,7 @@ mod tests {
 
     fn text(text: &str, code: Option<&str>) -> ListQuery {
         ListQuery {
+            server: "default".to_owned(),
             search: Some(AllowlistSearch::Text {
                 text: text.to_owned(),
                 code: code.map(str::to_owned),
@@ -422,6 +457,7 @@ mod tests {
         asked(&mut conn, &license('b'), "Bea", "BBB-BBB", "2026-11-11T20:01:00Z");
         asked(&mut conn, &license('a'), "Ada", "ZZZ-ZZZ", "2026-11-11T20:02:00Z");
         let one = ListQuery {
+            server: "default".to_owned(),
             search: None,
             limit: 1,
         };
@@ -430,7 +466,16 @@ mod tests {
         let second = requests(&conn, &one, Some(first[0].1)).unwrap();
         let third = requests(&conn, &one, Some(second[0].1)).unwrap();
         let tx = conn.transaction().unwrap();
-        ask(&tx, &license('c'), None, "CCC-CCC", at("2026-11-11T20:03:00Z"), 2).unwrap();
+        ask(
+            &tx,
+            "default",
+            &license('c'),
+            None,
+            "CCC-CCC",
+            at("2026-11-11T20:03:00Z"),
+            2,
+        )
+        .unwrap();
         tx.commit().unwrap();
         let kept: Vec<String> = requests(&conn, &all(), None)
             .unwrap()
@@ -469,6 +514,7 @@ mod tests {
                 .collect()
         };
         let by_license = ListQuery {
+            server: "default".to_owned(),
             search: Some(AllowlistSearch::License(license('b'))),
             limit: 50,
         };
@@ -495,10 +541,10 @@ mod tests {
 
         assert!(id.is_some());
         assert_eq!(again, None);
-        assert!(is_approved(&conn, &license('a')).unwrap());
-        assert!(!is_approved(&conn, &license('b')).unwrap());
+        assert!(is_approved(&conn, "default", &license('a')).unwrap());
+        assert!(!is_approved(&conn, "default", &license('b')).unwrap());
         assert_eq!(requests(&conn, &all(), None).unwrap(), []);
-        assert_eq!(counts(&conn).unwrap(), (0, 1));
+        assert_eq!(counts(&conn, "default").unwrap(), (0, 1));
     }
 
     #[test]
@@ -508,6 +554,7 @@ mod tests {
         crate::players::record_seen(
             &tx,
             &crate::players::Seen {
+                server: "default",
                 license: &license('a'),
                 name: Some("Nyx"),
                 others: &[],
@@ -527,6 +574,7 @@ mod tests {
                 .collect()
         };
         let by_license = ListQuery {
+            server: "default".to_owned(),
             search: Some(AllowlistSearch::License(license('b'))),
             limit: 50,
         };
@@ -557,11 +605,11 @@ mod tests {
         let approval = approved(&mut conn, &license('d'), None, None).unwrap();
         let tx = conn.transaction().unwrap();
 
-        let denied = remove_request(&tx, "BBB-BBB").unwrap();
-        let unknown = remove_request(&tx, "ZZZ-ZZZ").unwrap();
-        let swept = remove_requests_until(&tx, at("2026-11-11T20:00:00Z")).unwrap();
-        let removed = remove_approval(&tx, approval).unwrap();
-        let gone = remove_approval(&tx, approval).unwrap();
+        let denied = remove_request(&tx, "default", "BBB-BBB").unwrap();
+        let unknown = remove_request(&tx, "default", "ZZZ-ZZZ").unwrap();
+        let swept = remove_requests_until(&tx, "default", at("2026-11-11T20:00:00Z")).unwrap();
+        let removed = remove_approval(&tx, "default", approval).unwrap();
+        let gone = remove_approval(&tx, "default", approval).unwrap();
         tx.commit().unwrap();
 
         assert_eq!(denied.map(|request| request.license), Some(license('b')));
@@ -569,7 +617,7 @@ mod tests {
         assert_eq!(swept, 1);
         assert_eq!(removed.map(|approval| approval.license), Some(license('d')));
         assert_eq!(gone, None);
-        assert_eq!(counts(&conn).unwrap(), (1, 0));
+        assert_eq!(counts(&conn, "default").unwrap(), (1, 0));
     }
 
     #[test]

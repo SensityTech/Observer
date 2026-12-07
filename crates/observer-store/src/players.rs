@@ -1,5 +1,6 @@
-//! Players: one row per licence with its profile, play time per day, and the identifiers and names
-//! each licence was seen with. The players service is the only writer.
+//! Players: one row per licence and server with its profile, play time per day, and the identifiers
+//! and names each licence was seen with there. A server never sees another's players; the values of
+//! identifiers are shared. The players service is the only writer.
 
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
@@ -36,6 +37,7 @@ const SESSION_DAYS: &str = "drops.session_days";
 /// A join confirmed against FXServer's own player list.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Seen<'a> {
+    pub server: &'a str,
     pub license: &'a str,
     pub name: Option<&'a str>,
     /// Canonical values; an address is its fingerprint in hex.
@@ -50,13 +52,14 @@ pub struct Seen<'a> {
 pub fn record_seen(tx: &Transaction<'_>, seen: &Seen<'_>) -> Result<(i64, [u8; 16]), StoreError> {
     let at = Utc(seen.at);
     let (player, pseudonym): (i64, [u8; 16]) = tx.query_row(
-        "INSERT INTO player (license, pseudonym, name, first_seen, last_seen) VALUES (?1, ?2, coalesce(?3, ''), ?4, ?4)
-         ON CONFLICT (license) DO UPDATE SET
+        "INSERT INTO player (server_id, license, pseudonym, name, first_seen, last_seen)
+             VALUES (?5, ?1, ?2, coalesce(?3, ''), ?4, ?4)
+         ON CONFLICT (server_id, license) DO UPDATE SET
              last_seen = max(last_seen, excluded.last_seen),
              first_seen = min(first_seen, excluded.first_seen),
              name = CASE WHEN ?3 IS NOT NULL AND excluded.last_seen >= last_seen THEN ?3 ELSE name END
          RETURNING id, pseudonym",
-        params![seen.license, seen.pseudonym, seen.name, at],
+        params![seen.license, seen.pseudonym, seen.name, at, seen.server],
         |row| Ok((row.get(0)?, row.get(1)?)),
     )?;
     for (kind, value) in seen.others {
@@ -106,16 +109,17 @@ fn record_name(
 }
 
 /// Records that the server's resources gave the player of `license` this label at `at`. Nothing
-/// is written for a licence without a profile.
+/// is written for a licence without a profile there.
 pub fn record_label(
     tx: &Transaction<'_>,
+    server: &str,
     license: &str,
     label: &PlayerLabel,
     at: Timestamp,
 ) -> Result<(), StoreError> {
     let Some(player) = tx
-        .prepare_cached("SELECT id FROM player WHERE license = ?1")?
-        .query_row([license], |row| row.get::<_, i64>(0))
+        .prepare_cached("SELECT id FROM player WHERE server_id = ?1 AND license = ?2")?
+        .query_row([server, license], |row| row.get::<_, i64>(0))
         .optional()?
     else {
         return Ok(());
@@ -237,6 +241,7 @@ pub fn drop_record(tx: &Transaction<'_>, key: [u8; 16]) -> Result<(), StoreError
 /// The players list, from its query. `recent_from` is the first day of the last 30.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PlayerQuery {
+    pub server: String,
     pub filter: PlayerFilter,
     pub sort: PlayerSort,
     pub recent_from: String,
@@ -279,6 +284,8 @@ pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary
                 .to_owned()
         }
     };
+    values.push(Box::new(query.server.clone()));
+    let server = values.len();
     let key = match query.sort {
         PlayerSort::PlayTime => "play_ms + imported_ms",
         PlayerSort::Recent => "recent",
@@ -303,7 +310,7 @@ pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary
                      coalesce((SELECT sum(d.play_ms) FROM player_day d WHERE d.player = p.id AND d.day >= ?1), 0)
                          AS recent,
                      p.sessions, p.first_seen, p.last_seen
-                 FROM player p WHERE 1{filter}
+                 FROM player p WHERE p.server_id = ?{server}{filter}
              )
          ){after} ORDER BY sort_key DESC, id DESC LIMIT ?{}",
         values.len()
@@ -323,7 +330,12 @@ fn labelled(pattern: usize, id: usize) -> String {
 }
 
 /// The pseudonyms of the players a filter matches, at most `limit`: what the drop log looks for.
-pub fn pseudonyms(conn: &Connection, filter: &PlayerFilter, limit: u32) -> Result<Vec<[u8; 16]>, StoreError> {
+pub fn pseudonyms(
+    conn: &Connection,
+    server: &str,
+    filter: &PlayerFilter,
+    limit: u32,
+) -> Result<Vec<[u8; 16]>, StoreError> {
     let (clause, values): (String, Vec<Box<dyn ToSql>>) = match filter {
         PlayerFilter::All => ("1".to_owned(), Vec::new()),
         PlayerFilter::Name(start) => (
@@ -342,9 +354,11 @@ pub fn pseudonyms(conn: &Connection, filter: &PlayerFilter, limit: u32) -> Resul
         ),
     };
     let mut values = values;
+    values.push(Box::new(server.to_owned()));
     values.push(Box::new(limit));
     let mut statement = conn.prepare(&format!(
-        "SELECT pseudonym FROM player WHERE ({clause}) ORDER BY id LIMIT ?{}",
+        "SELECT pseudonym FROM player WHERE server_id = ?{} AND ({clause}) ORDER BY id LIMIT ?{}",
+        values.len() - 1,
         values.len()
     ))?;
     let rows = statement.query_map(params_from_iter(values), |row| row.get(0))?;
@@ -363,15 +377,20 @@ pub struct Carrier {
 /// Who carries each pseudonym, read in slices rather than one query each.
 pub fn by_pseudonym(
     conn: &Connection,
+    server: &str,
     pseudonyms: &[[u8; 16]],
 ) -> Result<HashMap<[u8; 16], Carrier>, StoreError> {
     let mut found = HashMap::with_capacity(pseudonyms.len());
     for slice in pseudonyms.chunks(500) {
         let marks = vec!["?"; slice.len()].join(", ");
         let mut statement = conn.prepare(&format!(
-            "SELECT pseudonym, id, license, name FROM player WHERE pseudonym IN ({marks})"
+            "SELECT pseudonym, id, license, name FROM player WHERE pseudonym IN ({marks}) AND server_id = ?"
         ))?;
-        let rows = statement.query_map(params_from_iter(slice), |row| {
+        let values = slice
+            .iter()
+            .map(|pseudonym| pseudonym as &dyn ToSql)
+            .chain([&server as &dyn ToSql]);
+        let rows = statement.query_map(params_from_iter(values), |row| {
             Ok((
                 row.get::<_, [u8; 16]>(0)?,
                 Carrier {
@@ -389,12 +408,16 @@ pub fn by_pseudonym(
     Ok(found)
 }
 
-/// The pseudonyms of these profiles.
-pub fn pseudonyms_of(conn: &Connection, players: &[i64]) -> Result<Vec<[u8; 16]>, StoreError> {
-    let mut statement = conn.prepare_cached("SELECT pseudonym FROM player WHERE id = ?1")?;
+/// The pseudonyms of these profiles, those of the server's.
+pub fn pseudonyms_of(conn: &Connection, server: &str, players: &[i64]) -> Result<Vec<[u8; 16]>, StoreError> {
+    let mut statement =
+        conn.prepare_cached("SELECT pseudonym FROM player WHERE id = ?1 AND server_id = ?2")?;
     let mut found = Vec::new();
     for player in players {
-        if let Some(pseudonym) = statement.query_row([player], |row| row.get(0)).optional()? {
+        if let Some(pseudonym) = statement
+            .query_row(params![player, server], |row| row.get(0))
+            .optional()?
+        {
             found.push(pseudonym);
         }
     }
@@ -434,15 +457,21 @@ pub struct Profile {
     pub kicks: i64,
 }
 
-pub fn profile(conn: &Connection, id: i64, recent_from: &str) -> Result<Option<Profile>, StoreError> {
+/// The server's profile of that id: another server's is not found.
+pub fn profile(
+    conn: &Connection,
+    server: &str,
+    id: i64,
+    recent_from: &str,
+) -> Result<Option<Profile>, StoreError> {
     Ok(conn
         .query_row(
             "SELECT p.id, p.name, p.license, p.play_ms, p.imported_ms,
                  coalesce((SELECT sum(d.play_ms) FROM player_day d WHERE d.player = p.id AND d.day >= ?2), 0),
                  p.sessions, p.first_seen, p.last_seen, p.pseudonym, p.imported_at, p.longest_ms, p.crashes,
                  p.timeouts, p.kicks
-             FROM player p WHERE p.id = ?1",
-            params![id, recent_from],
+             FROM player p WHERE p.id = ?1 AND p.server_id = ?3",
+            params![id, recent_from, server],
             |row| {
                 Ok(Profile {
                     summary: summary(row)?,
@@ -458,14 +487,19 @@ pub fn profile(conn: &Connection, id: i64, recent_from: &str) -> Result<Option<P
         .optional()?)
 }
 
-/// The players' ids, licences and total play time (imported time included), by licence.
-pub fn by_license(conn: &Connection, licenses: &[String]) -> Result<HashMap<String, (i64, i64)>, StoreError> {
-    let mut statement =
-        conn.prepare_cached("SELECT id, play_ms + imported_ms FROM player WHERE license = ?1")?;
+/// The server's players' ids and total play time (imported time included), by licence.
+pub fn by_license(
+    conn: &Connection,
+    server: &str,
+    licenses: &[String],
+) -> Result<HashMap<String, (i64, i64)>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT id, play_ms + imported_ms FROM player WHERE server_id = ?1 AND license = ?2",
+    )?;
     let mut found = HashMap::new();
     for license in licenses {
         if let Some(row) = statement
-            .query_row([license], |row| Ok((row.get(0)?, row.get(1)?)))
+            .query_row([server, license], |row| Ok((row.get(0)?, row.get(1)?)))
             .optional()?
         {
             found.insert(license.clone(), row);
@@ -548,11 +582,13 @@ pub fn days(conn: &Connection, player: i64, from: &str) -> Result<Vec<PlayDay>, 
 }
 
 /// Every identifier the player showed, an address's value left out, with how many other
-/// licences showed it.
+/// licences showed it on the player's server.
 pub fn identifiers(conn: &Connection, player: i64) -> Result<Vec<ShownIdentifier>, StoreError> {
     let mut statement = conn.prepare(
         "SELECT i.kind, i.value, pi.first_seen, pi.last_seen, pi.times, pi.source,
-             (SELECT count(*) FROM player_identifier other WHERE other.identifier = i.id AND other.player <> ?1)
+             (SELECT count(*) FROM player_identifier other JOIN player p ON p.id = other.player
+              WHERE other.identifier = i.id AND other.player <> ?1
+                  AND p.server_id = (SELECT server_id FROM player WHERE id = ?1))
          FROM player_identifier pi JOIN identifier i ON i.id = pi.identifier
          WHERE pi.player = ?1 ORDER BY i.kind, pi.last_seen DESC",
     )?;
@@ -582,9 +618,9 @@ fn identifier_kind(row: &Row<'_>, index: usize) -> rusqlite::Result<IdentifierKi
     })
 }
 
-/// The licences linked to the player's. A link is strong through an identifier Observer saw
-/// itself on at most three licences; the others are weak, listed but never followed. The group
-/// goes two steps through strong links, fifty licences at most.
+/// The licences linked to the player's on their server. A link is strong through an identifier
+/// Observer saw itself on at most three licences; the others are weak, listed but never followed.
+/// The group goes two steps through strong links, fifty licences at most.
 pub fn links(conn: &Connection, player: i64) -> Result<Vec<LinkedLicence>, StoreError> {
     let mut found: Vec<LinkedLicence> = Vec::new();
     let mut seen: HashSet<i64> = HashSet::from([player]);
@@ -630,21 +666,22 @@ pub fn links(conn: &Connection, player: i64) -> Result<Vec<LinkedLicence>, Store
     Ok(found)
 }
 
-/// The other licences that share an identifier with `player`, each with that identifier. An
-/// identifier more than [`MOST_LINKED`] licences show, a proxy's address for one, links nobody in
-/// particular: the profile counts its holders instead.
+/// The other licences of the player's server that share an identifier with `player`, each with
+/// that identifier. An identifier more than [`MOST_LINKED`] licences show, a proxy's address for
+/// one, links nobody in particular: the profile counts its holders instead.
 fn neighbours(conn: &Connection, player: i64) -> Result<Vec<(i64, Link)>, StoreError> {
     let mut statement = conn.prepare_cached(
         "WITH mine AS (
-             SELECT pi.identifier, pi.source, i.kind, i.value,
-                 (SELECT count(*) FROM player_identifier holders WHERE holders.identifier = pi.identifier)
-                     AS holders
-             FROM player_identifier pi JOIN identifier i ON i.id = pi.identifier
+             SELECT pi.identifier, pi.source, i.kind, i.value, me.server_id,
+                 (SELECT count(*) FROM player_identifier holders JOIN player hp ON hp.id = holders.player
+                  WHERE holders.identifier = pi.identifier AND hp.server_id = me.server_id) AS holders
+             FROM player_identifier pi JOIN identifier i ON i.id = pi.identifier JOIN player me ON me.id = pi.player
              WHERE pi.player = ?1
          )
          SELECT other.player, mine.kind, mine.value,
              mine.source = 'seen' AND other.source = 'seen' AND mine.kind <> 'ip' AND mine.holders <= ?2
          FROM mine JOIN player_identifier other ON other.identifier = mine.identifier AND other.player <> ?1
+             JOIN player op ON op.id = other.player AND op.server_id = mine.server_id
          WHERE mine.holders <= ?3",
     )?;
     let fan_out = i64::try_from(MOST_LINKED).unwrap_or(i64::MAX) + 1;
@@ -662,12 +699,18 @@ fn neighbours(conn: &Connection, player: i64) -> Result<Vec<(i64, Link)>, StoreE
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// Unique players and play time of each day from `from` to `to`, both included.
-pub fn days_played(conn: &Connection, from: &str, to: &str) -> Result<Vec<(String, i64, i64)>, StoreError> {
+/// Unique players and play time of each day from `from` to `to`, both included, on the server.
+pub fn days_played(
+    conn: &Connection,
+    server: &str,
+    from: &str,
+    to: &str,
+) -> Result<Vec<(String, i64, i64)>, StoreError> {
     let mut statement = conn.prepare(
-        "SELECT day, count(*), sum(play_ms) FROM player_day WHERE day >= ?1 AND day <= ?2 GROUP BY day ORDER BY day",
+        "SELECT d.day, count(*), sum(d.play_ms) FROM player_day d JOIN player p ON p.id = d.player
+         WHERE d.day >= ?1 AND d.day <= ?2 AND p.server_id = ?3 GROUP BY d.day ORDER BY d.day",
     )?;
-    let rows = statement.query_map(params![from, to], |row| {
+    let rows = statement.query_map(params![from, to, server], |row| {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -687,19 +730,21 @@ pub fn days_of(conn: &Connection, players: &[i64], from: &str) -> Result<Vec<(i6
     Ok(days)
 }
 
-/// The players who played between `from` and `to`, both included.
-pub fn unique_players(conn: &Connection, from: &str, to: &str) -> Result<i64, StoreError> {
+/// The server's players who played between `from` and `to`, both included.
+pub fn unique_players(conn: &Connection, server: &str, from: &str, to: &str) -> Result<i64, StoreError> {
     Ok(conn.query_row(
-        "SELECT count(DISTINCT player) FROM player_day WHERE day >= ?1 AND day <= ?2",
-        params![from, to],
+        "SELECT count(DISTINCT d.player) FROM player_day d JOIN player p ON p.id = d.player
+         WHERE d.day >= ?1 AND d.day <= ?2 AND p.server_id = ?3",
+        params![from, to, server],
         |row| row.get(0),
     )?)
 }
 
 /// When each player seen first at `since` or later was, for the new players of each day.
-pub fn first_visits(conn: &Connection, since: Timestamp) -> Result<Vec<Timestamp>, StoreError> {
-    let mut statement = conn.prepare("SELECT first_seen FROM player WHERE first_seen >= ?1")?;
-    let rows = statement.query_map([Utc(since)], |row| Ok(row.get::<_, Utc>(0)?.0))?;
+pub fn first_visits(conn: &Connection, server: &str, since: Timestamp) -> Result<Vec<Timestamp>, StoreError> {
+    let mut statement =
+        conn.prepare("SELECT first_seen FROM player WHERE server_id = ?1 AND first_seen >= ?2")?;
+    let rows = statement.query_map(params![server, Utc(since)], |row| Ok(row.get::<_, Utc>(0)?.0))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
@@ -810,9 +855,11 @@ pub struct Expired {
     pub identifiers: usize,
 }
 
-/// Applies the retentions at `now`; `day_cutoff` is the first day of play time kept.
+/// Applies the retentions to the server's players at `now`; `day_cutoff` is the first day of play
+/// time kept.
 pub fn expire(
     tx: &Transaction<'_>,
+    server: &str,
     now: Timestamp,
     retention: &PlayersSettings,
     day_cutoff: &str,
@@ -827,9 +874,10 @@ pub fn expire(
         let mut statement = tx.prepare(&format!(
             "DELETE FROM player_identifier WHERE last_seen < ?1
                  AND (SELECT kind FROM identifier WHERE id = player_identifier.identifier) {kinds} 'ip'
+                 AND player IN (SELECT id FROM player WHERE server_id = ?2)
              RETURNING identifier"
         ))?;
-        let rows = statement.query_map([before(days)], |row| row.get(0))?;
+        let rows = statement.query_map(params![before(days), server], |row| row.get(0))?;
         for identifier in rows {
             released.insert(identifier?);
         }
@@ -838,22 +886,26 @@ pub fn expire(
         links: released.len(),
         ..Expired::default()
     };
+    let theirs = "player IN (SELECT id FROM player WHERE server_id = ?2)";
     expired.names = tx.execute(
-        "DELETE FROM player_name WHERE last_seen < ?1",
-        [before(retention.link_days)],
+        &format!("DELETE FROM player_name WHERE last_seen < ?1 AND {theirs}"),
+        params![before(retention.link_days), server],
     )?;
     expired.labels = tx.execute(
-        "DELETE FROM player_label WHERE last_seen < ?1",
-        [before(retention.link_days)],
+        &format!("DELETE FROM player_label WHERE last_seen < ?1 AND {theirs}"),
+        params![before(retention.link_days), server],
     )?;
-    expired.days = tx.execute("DELETE FROM player_day WHERE day < ?1", [day_cutoff])?;
+    expired.days = tx.execute(
+        &format!("DELETE FROM player_day WHERE day < ?1 AND {theirs}"),
+        params![day_cutoff, server],
+    )?;
     if let Some(days) = retention.profile_days {
         let gone: Vec<i64> = tx
             .prepare(
-                "SELECT id FROM player WHERE last_seen < ?1
+                "SELECT id FROM player WHERE last_seen < ?1 AND server_id = ?2
                      AND NOT EXISTS (SELECT 1 FROM player_open_session o WHERE o.player = player.id)",
             )?
-            .query_map([before(days)], |row| row.get(0))?
+            .query_map(params![before(days), server], |row| row.get(0))?
             .collect::<Result<_, _>>()?;
         // A player online now has a crediting record, and keeps their profile.
         for player in gone {
@@ -894,11 +946,12 @@ pub struct Forgotten {
     pub pseudonym: [u8; 16],
 }
 
-/// Deletes a player with everything that hangs on them, and the identifiers nobody else holds, and
-/// records the licence's fingerprint as forgotten. Both databases overwrite what they delete
-/// (`secure_delete`), so the rows do not stay readable in free space.
+/// Deletes the server's player with everything that hangs on them, and the identifiers nobody else
+/// holds, and records the licence's fingerprint as forgotten there. Both databases overwrite what
+/// they delete (`secure_delete`), so the rows do not stay readable in free space.
 pub fn forget(
     tx: &Transaction<'_>,
+    server: &str,
     player: i64,
     fingerprint: [u8; 16],
     at: Timestamp,
@@ -909,8 +962,8 @@ pub fn forget(
     let held = identifiers_of(tx, player)?;
     let forgotten = tx
         .query_row(
-            "DELETE FROM player WHERE id = ?1 RETURNING license, pseudonym",
-            [player],
+            "DELETE FROM player WHERE id = ?1 AND server_id = ?2 RETURNING license, pseudonym",
+            params![player, server],
             |row| {
                 Ok(Forgotten {
                     license: row.get(0)?,
@@ -921,7 +974,7 @@ pub fn forget(
         .optional()?;
     if forgotten.is_some() {
         drop_unheld(tx, &held)?;
-        remember_forgotten(tx, fingerprint, at)?;
+        remember_forgotten(tx, server, fingerprint, at)?;
     }
     tx.pragma_update(None, "secure_delete", "FAST")?;
     Ok(forgotten)
@@ -929,28 +982,35 @@ pub fn forget(
 
 pub fn remember_forgotten(
     tx: &Transaction<'_>,
+    server: &str,
     fingerprint: [u8; 16],
     at: Timestamp,
 ) -> Result<(), StoreError> {
     tx.execute(
-        "INSERT INTO player_forgotten (fingerprint, at) VALUES (?1, ?2)
-         ON CONFLICT (fingerprint) DO UPDATE SET at = max(at, excluded.at)",
-        params![fingerprint, Utc(at)],
+        "INSERT INTO player_forgotten (server_id, fingerprint, at) VALUES (?1, ?2, ?3)
+         ON CONFLICT (server_id, fingerprint) DO UPDATE SET at = max(at, excluded.at)",
+        params![server, fingerprint, Utc(at)],
     )?;
     Ok(())
 }
 
-pub fn forgotten(conn: &Connection) -> Result<HashMap<[u8; 16], Timestamp>, StoreError> {
-    let mut statement = conn.prepare("SELECT fingerprint, at FROM player_forgotten")?;
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get::<_, Utc>(1)?.0)))?;
+/// The licences forgotten on the server.
+pub fn forgotten(conn: &Connection, server: &str) -> Result<HashMap<[u8; 16], Timestamp>, StoreError> {
+    let mut statement = conn.prepare("SELECT fingerprint, at FROM player_forgotten WHERE server_id = ?1")?;
+    let rows = statement.query_map([server], |row| Ok((row.get(0)?, row.get::<_, Utc>(1)?.0)))?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// The id, licence and last visit of every player not seen after `until`: those a restored
-/// backup may have brought back after they were forgotten.
-pub fn seen_until(conn: &Connection, until: Timestamp) -> Result<Vec<(i64, String, Timestamp)>, StoreError> {
-    let mut statement = conn.prepare("SELECT id, license, last_seen FROM player WHERE last_seen <= ?1")?;
-    let rows = statement.query_map([Utc(until)], |row| {
+/// The id, licence and last visit of every player of the server not seen after `until`: those a
+/// restored backup may have brought back after they were forgotten.
+pub fn seen_until(
+    conn: &Connection,
+    server: &str,
+    until: Timestamp,
+) -> Result<Vec<(i64, String, Timestamp)>, StoreError> {
+    let mut statement =
+        conn.prepare("SELECT id, license, last_seen FROM player WHERE server_id = ?1 AND last_seen <= ?2")?;
+    let rows = statement.query_map(params![server, Utc(until)], |row| {
         Ok((row.get(0)?, row.get(1)?, row.get::<_, Utc>(2)?.0))
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
@@ -964,6 +1024,7 @@ pub fn checkpoint(conn: &Connection) -> Result<(), StoreError> {
 /// A player of txAdmin's players database.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Imported<'a> {
+    pub server: &'a str,
     pub license: &'a str,
     pub name: Option<&'a str>,
     /// txAdmin's play time, kept apart from Observer's.
@@ -984,8 +1045,8 @@ pub struct Imported<'a> {
 pub fn import(tx: &Transaction<'_>, player: &Imported<'_>) -> Result<bool, StoreError> {
     let known: Option<i64> = tx
         .query_row(
-            "SELECT id FROM player WHERE license = ?1",
-            [player.license],
+            "SELECT id FROM player WHERE server_id = ?1 AND license = ?2",
+            [player.server, player.license],
             |row| row.get(0),
         )
         .optional()?;
@@ -1009,8 +1070,8 @@ pub fn import(tx: &Transaction<'_>, player: &Imported<'_>) -> Result<bool, Store
             id
         }
         None => tx.query_row(
-            "INSERT INTO player (license, pseudonym, name, first_seen, last_seen, imported_ms, imported_at)
-             VALUES (?1, ?2, coalesce(?3, ''), ?4, ?5, ?6, ?7) RETURNING id",
+            "INSERT INTO player (server_id, license, pseudonym, name, first_seen, last_seen, imported_ms, imported_at)
+             VALUES (?8, ?1, ?2, coalesce(?3, ''), ?4, ?5, ?6, ?7) RETURNING id",
             params![
                 player.license,
                 player.pseudonym,
@@ -1018,7 +1079,8 @@ pub fn import(tx: &Transaction<'_>, player: &Imported<'_>) -> Result<bool, Store
                 joined,
                 last,
                 player.play_ms,
-                Utc(player.imported_at)
+                Utc(player.imported_at),
+                player.server
             ],
             |row| row.get(0),
         )?,

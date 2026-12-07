@@ -264,6 +264,16 @@ impl AppState {
     }
 
     /// The server `id` and its services, while it runs.
+    /// Every server that runs.
+    pub(crate) fn running_servers(&self) -> Vec<Arc<Scope>> {
+        self.running
+            .read()
+            .unwrap_or_else(PoisonError::into_inner)
+            .values()
+            .cloned()
+            .collect()
+    }
+
     pub(crate) fn server(&self, id: &str) -> Option<Arc<Scope>> {
         self.running
             .read()

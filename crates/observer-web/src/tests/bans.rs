@@ -27,6 +27,7 @@ impl Server {
                 players::record_seen(
                     tx,
                     &Seen {
+                        server: "default",
                         license: LICENSE,
                         name: Some("kaito"),
                         others: &[

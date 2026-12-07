@@ -56,7 +56,11 @@ pub fn status(conn: &Connection, server: &str) -> Result<MaintenanceStatus, Stor
         on,
         since,
         by,
-        passes: conn.query_row("SELECT count(*) FROM maintenance_pass", [], |row| row.get(0))?,
+        passes: conn.query_row(
+            "SELECT count(*) FROM maintenance_pass WHERE server_id = ?1",
+            [server],
+            |row| row.get(0),
+        )?,
     })
 }
 
@@ -71,11 +75,11 @@ pub fn turn_off(tx: &Transaction<'_>, server: &str) -> Result<(), StoreError> {
     settings::set(tx, &settings::of_server(server, ON), "0")
 }
 
-pub fn has_pass(conn: &Connection, license: &str) -> Result<bool, StoreError> {
+pub fn has_pass(conn: &Connection, server: &str, license: &str) -> Result<bool, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT 1 FROM maintenance_pass WHERE license = ?1",
-            [license],
+            "SELECT 1 FROM maintenance_pass WHERE server_id = ?1 AND license = ?2",
+            [server, license],
             |_| Ok(()),
         )
         .optional()?
@@ -85,6 +89,7 @@ pub fn has_pass(conn: &Connection, license: &str) -> Result<bool, StoreError> {
 /// A pass about to be written.
 #[derive(Debug, Clone)]
 pub struct NewPass<'a> {
+    pub server: &'a str,
     pub license: &'a str,
     pub note: Option<&'a str>,
     pub by_user: Option<i64>,
@@ -95,15 +100,22 @@ pub struct NewPass<'a> {
 /// Puts a licence on the list. `None` when it is there already.
 pub fn add_pass(tx: &Transaction<'_>, pass: &NewPass<'_>) -> Result<Option<i64>, StoreError> {
     let added = tx.execute(
-        "INSERT INTO maintenance_pass (license, note, by_user, by_name, added_at)
-         VALUES (?1, ?2, ?3, ?4, ?5) ON CONFLICT (license) DO NOTHING",
-        params![pass.license, pass.note, pass.by_user, pass.by_name, Utc(pass.at)],
+        "INSERT INTO maintenance_pass (server_id, license, note, by_user, by_name, added_at)
+         VALUES (?6, ?1, ?2, ?3, ?4, ?5) ON CONFLICT (server_id, license) DO NOTHING",
+        params![
+            pass.license,
+            pass.note,
+            pass.by_user,
+            pass.by_name,
+            Utc(pass.at),
+            pass.server
+        ],
     )?;
     Ok((added > 0).then(|| tx.last_insert_rowid()))
 }
 
 const PASS: &str = "SELECT m.id, m.license, p.id, p.name, m.note, m.by_name, m.added_at
-    FROM maintenance_pass m LEFT JOIN player p ON p.license = m.license";
+    FROM maintenance_pass m LEFT JOIN player p ON p.license = m.license AND p.server_id = m.server_id";
 
 fn pass(row: &Row<'_>) -> rusqlite::Result<MaintenancePass> {
     Ok(MaintenancePass {
@@ -117,22 +129,31 @@ fn pass(row: &Row<'_>) -> rusqlite::Result<MaintenancePass> {
     })
 }
 
-/// The whole list, latest added first.
-pub fn passes(conn: &Connection) -> Result<Vec<MaintenancePass>, StoreError> {
-    let mut statement = conn.prepare(&format!("{PASS} ORDER BY m.id DESC"))?;
-    let rows = statement.query_map([], pass)?;
+/// The server's whole list, latest added first.
+pub fn passes(conn: &Connection, server: &str) -> Result<Vec<MaintenancePass>, StoreError> {
+    let mut statement = conn.prepare(&format!("{PASS} WHERE m.server_id = ?1 ORDER BY m.id DESC"))?;
+    let rows = statement.query_map([server], pass)?;
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-pub fn pass_by_id(conn: &Connection, id: i64) -> Result<Option<MaintenancePass>, StoreError> {
+pub fn pass_by_id(conn: &Connection, server: &str, id: i64) -> Result<Option<MaintenancePass>, StoreError> {
     Ok(conn
-        .query_row(&format!("{PASS} WHERE m.id = ?1"), [id], pass)
+        .query_row(
+            &format!("{PASS} WHERE m.id = ?1 AND m.server_id = ?2"),
+            params![id, server],
+            pass,
+        )
         .optional()?)
 }
 
-/// Takes a licence off the list and returns its pass, or `None` when there is none with this id.
-pub fn remove_pass(tx: &Transaction<'_>, id: i64) -> Result<Option<MaintenancePass>, StoreError> {
-    let found = pass_by_id(tx, id)?;
+/// Takes a licence off the server's list and returns its pass, or `None` when it has none with
+/// this id.
+pub fn remove_pass(
+    tx: &Transaction<'_>,
+    server: &str,
+    id: i64,
+) -> Result<Option<MaintenancePass>, StoreError> {
+    let found = pass_by_id(tx, server, id)?;
     if found.is_some() {
         tx.execute("DELETE FROM maintenance_pass WHERE id = ?1", [id])?;
     }
@@ -157,6 +178,7 @@ mod tests {
         let id = add_pass(
             &tx,
             &NewPass {
+                server: "default",
                 license,
                 note,
                 by_user: Some(1),
@@ -246,10 +268,10 @@ mod tests {
             "2026-11-10T10:00:00Z",
         )
         .unwrap();
-        let listed = passes(&conn).unwrap();
+        let listed = passes(&conn, "default").unwrap();
         let tx = conn.transaction().unwrap();
-        let removed = remove_pass(&tx, first).unwrap();
-        let missing = remove_pass(&tx, 99).unwrap();
+        let removed = remove_pass(&tx, "default", first).unwrap();
+        let missing = remove_pass(&tx, "default", 99).unwrap();
         tx.commit().unwrap();
 
         assert_eq!(again, None);
@@ -266,8 +288,8 @@ mod tests {
         assert_eq!(listed[1].added_at, at("2026-11-09T10:00:00Z"));
         assert_eq!(removed.map(|pass| pass.license), Some(lena.clone()));
         assert_eq!(missing, None);
-        assert!(!has_pass(&conn, &lena).unwrap());
-        assert!(has_pass(&conn, &tester).unwrap());
+        assert!(!has_pass(&conn, "default", &lena).unwrap());
+        assert!(has_pass(&conn, "default", &tester).unwrap());
         assert_eq!(status(&conn, "default").unwrap().passes, 1);
     }
 

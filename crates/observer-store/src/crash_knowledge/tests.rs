@@ -32,6 +32,7 @@ fn player(conn: &mut Connection) -> i64 {
     let (id, _) = record_seen(
         &tx,
         &Seen {
+            server: "default",
             license: "license:0000000000000000000000000000000000000001",
             name: Some("Ada"),
             others: &[],
@@ -90,10 +91,13 @@ fn deleting_an_entry_deletes_its_findings_and_forgetting_a_player_deletes_theirs
     .unwrap();
     tx.commit().unwrap();
     assert_eq!(notes(&conn).unwrap()[0].findings, 2);
-    assert_eq!(findings(&conn, id).unwrap()[0].text, "Seen on two other players");
+    assert_eq!(
+        findings(&conn, "default", id).unwrap()[0].text,
+        "Seen on two other players"
+    );
 
     conn.execute("DELETE FROM player WHERE id = ?1", [ada]).unwrap();
-    let left = findings(&conn, id).unwrap();
+    let left = findings(&conn, "default", id).unwrap();
     assert_eq!(left.len(), 1);
     assert_eq!(left[0].player, None);
 

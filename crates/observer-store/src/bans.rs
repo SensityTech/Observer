@@ -1,5 +1,6 @@
 //! Bans and what each one holds, what was changed on them since, the identifiers a connecting
-//! player is checked against, and the bans' settings with their templates.
+//! player is checked against, and the bans' settings with their templates. A ban holds on every
+//! server, or on the one it names: a server sees those two kinds alone.
 
 use std::fmt::Write as _;
 
@@ -26,6 +27,8 @@ pub const LICENSE: &str = "license";
 #[derive(Debug, Clone)]
 pub struct NewBan<'a> {
     pub code: &'a str,
+    /// `None` for every server.
+    pub server: Option<&'a str>,
     pub player: Option<i64>,
     pub name: Option<&'a str>,
     pub license: Option<&'a str>,
@@ -44,10 +47,27 @@ pub fn code_taken(conn: &Connection, code: &str) -> Result<bool, StoreError> {
         .is_some())
 }
 
+/// Whether the server sees a ban of that code: one that holds on every server, or on it.
+pub fn code_seen(conn: &Connection, server: &str, code: &str) -> Result<bool, StoreError> {
+    Ok(conn
+        .query_row(
+            &format!("SELECT 1 FROM ban b WHERE b.code = ?1 AND {}", seen_on(2)),
+            [code, server],
+            |_| Ok(()),
+        )
+        .optional()?
+        .is_some())
+}
+
+/// The bans the server in parameter `server` sees.
+fn seen_on(server: usize) -> String {
+    format!("(b.server_id IS NULL OR b.server_id = ?{server})")
+}
+
 pub fn insert(tx: &Transaction<'_>, ban: &NewBan<'_>) -> Result<i64, StoreError> {
     tx.execute(
-        "INSERT INTO ban (code, player, name, license, reason, by_user, by_name, created_at, ends_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+        "INSERT INTO ban (code, player, name, license, reason, by_user, by_name, created_at, ends_at, server_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             ban.code,
             ban.player,
@@ -58,6 +78,7 @@ pub fn insert(tx: &Transaction<'_>, ban: &NewBan<'_>) -> Result<i64, StoreError>
             ban.by_name,
             Utc(ban.at),
             ban.ends_at.map(Utc),
+            ban.server,
         ],
     )?;
     let id = tx.last_insert_rowid();
@@ -88,11 +109,12 @@ pub struct Identity {
     pub others: Vec<(String, String)>,
 }
 
-pub fn identity(conn: &Connection, player: i64) -> Result<Option<Identity>, StoreError> {
+/// The server's player of that id.
+pub fn identity(conn: &Connection, server: &str, player: i64) -> Result<Option<Identity>, StoreError> {
     let Some((license, name)) = conn
         .query_row(
-            "SELECT license, name FROM player WHERE id = ?1",
-            [player],
+            "SELECT license, name FROM player WHERE id = ?1 AND server_id = ?2",
+            params![player, server],
             |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
         )
         .optional()?
@@ -126,20 +148,23 @@ pub struct Candidate {
     pub tokens: u32,
 }
 
-/// The bans active at `now` that hold any of `shown`, permanent ones first, then the latest to
-/// end.
+/// The bans active at `now` on the server that hold any of `shown`, permanent ones first, then the
+/// latest to end.
 pub fn candidates(
     conn: &Connection,
+    server: &str,
     shown: &[(String, String)],
     now: Timestamp,
 ) -> Result<Vec<Candidate>, StoreError> {
     let mut found: Vec<Candidate> = Vec::new();
-    let mut statement = conn.prepare_cached(
+    let mut statement = conn.prepare_cached(&format!(
         "SELECT b.id, b.code, b.reason, b.by_name, b.ends_at FROM ban_identifier i JOIN ban b ON b.id = i.ban
-         WHERE i.kind = ?1 AND i.value = ?2 AND b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?3)",
-    )?;
+         WHERE i.kind = ?1 AND i.value = ?2 AND b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?3)
+             AND {}",
+        seen_on(4)
+    ))?;
     for (kind, value) in shown {
-        let rows = statement.query_map(params![kind, value, Utc(now)], |row| {
+        let rows = statement.query_map(params![kind, value, Utc(now), server], |row| {
             Ok(Candidate {
                 id: row.get(0)?,
                 code: row.get(1)?,
@@ -183,8 +208,10 @@ pub enum Lifted {
     NotActive,
 }
 
+/// Lifts a ban the server sees: one of every server's is lifted everywhere.
 pub fn lift(
     tx: &Transaction<'_>,
+    server: &str,
     code: &str,
     by: &str,
     reason: Option<&str>,
@@ -192,13 +219,14 @@ pub fn lift(
 ) -> Result<Lifted, StoreError> {
     let changed = tx.execute(
         "UPDATE ban SET lifted_at = ?2, lifted_by = ?3, lift_reason = ?4
-         WHERE code = ?1 AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?2)",
-        params![code, Utc(now), by, reason],
+         WHERE code = ?1 AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?2)
+             AND (server_id IS NULL OR server_id = ?5)",
+        params![code, Utc(now), by, reason, server],
     )?;
     if changed == 1 {
         return Ok(Lifted::Done);
     }
-    Ok(if code_taken(tx, code)? {
+    Ok(if code_seen(tx, server, code)? {
         Lifted::NotActive
     } else {
         Lifted::NotFound
@@ -213,13 +241,21 @@ pub struct Standing {
     pub ends_at: Option<Timestamp>,
 }
 
-/// The ban of this code while it is active at `now`.
-pub fn standing(conn: &Connection, code: &str, now: Timestamp) -> Result<Option<Standing>, StoreError> {
+/// The ban of this code the server sees, while it is active at `now`.
+pub fn standing(
+    conn: &Connection,
+    server: &str,
+    code: &str,
+    now: Timestamp,
+) -> Result<Option<Standing>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT id, reason, ends_at FROM ban
-             WHERE code = ?1 AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?2)",
-            params![code, Utc(now)],
+            &format!(
+                "SELECT b.id, b.reason, b.ends_at FROM ban b
+                 WHERE b.code = ?1 AND b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?2) AND {}",
+                seen_on(3)
+            ),
+            params![code, Utc(now), server],
             |row| {
                 Ok(Standing {
                     id: row.get(0)?,
@@ -268,6 +304,7 @@ pub fn edit(tx: &Transaction<'_>, edit: &NewEdit<'_>) -> Result<(), StoreError> 
 /// What a page of the list asks for.
 #[derive(Debug, Clone)]
 pub struct BanQuery {
+    pub server: String,
     pub filter: BanFilter,
     pub search: BanMatch,
     /// The id of the last ban of the previous page.
@@ -290,12 +327,13 @@ const COLUMNS: &str =
     "b.id, b.code, b.player, b.name, b.license, b.reason, b.by_name, b.created_at, b.ends_at,
     b.lifted_at, b.lifted_by, b.lift_reason, b.refused,
     (SELECT count(*) FROM ban_identifier i WHERE i.ban = b.id AND i.kind NOT IN ('license', 'token')),
-    (SELECT count(*) FROM ban_identifier i WHERE i.ban = b.id AND i.kind = 'token')";
+    (SELECT count(*) FROM ban_identifier i WHERE i.ban = b.id AND i.kind = 'token'),
+    b.server_id, (SELECT p.server_id FROM player p WHERE p.id = b.player)";
 
-/// A page of bans, latest first, with each one's id for the next page.
+/// A page of the bans the server sees, latest first, with each one's id for the next page.
 pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, StoreError> {
-    let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(Utc(query.now))];
-    let mut sql = format!("SELECT {COLUMNS} FROM ban b WHERE 1");
+    let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(Utc(query.now)), Box::new(query.server.clone())];
+    let mut sql = format!("SELECT {COLUMNS} FROM ban b WHERE {}", seen_on(2));
     sql.push_str(match query.filter {
         BanFilter::Active => " AND b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?1)",
         BanFilter::Ended => " AND b.lifted_at IS NULL AND b.ends_at <= ?1",
@@ -338,19 +376,23 @@ pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, Stor
     values.push(Box::new(query.limit));
     let _ = write!(sql, " ORDER BY b.id DESC LIMIT ?{}", values.len());
     let mut statement = conn.prepare(&sql)?;
-    let now = query.now;
-    let rows = statement.query_map(params_from_iter(values), |row| ban(row, now))?;
+    let (now, server) = (query.now, query.server.as_str());
+    let rows = statement.query_map(params_from_iter(values), |row| ban(row, now, server))?;
     edited(conn, rows.collect::<Result<_, _>>()?)
 }
 
-pub fn counts(conn: &Connection, now: Timestamp) -> Result<BanCounts, StoreError> {
+/// Over the bans the server sees.
+pub fn counts(conn: &Connection, server: &str, now: Timestamp) -> Result<BanCounts, StoreError> {
     Ok(conn.query_row(
-        "SELECT
-             coalesce(sum(lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?1)), 0),
-             coalesce(sum(lifted_at IS NULL AND ends_at <= ?1), 0),
-             coalesce(sum(lifted_at IS NOT NULL), 0)
-         FROM ban",
-        [Utc(now)],
+        &format!(
+            "SELECT
+                 coalesce(sum(b.lifted_at IS NULL AND (b.ends_at IS NULL OR b.ends_at > ?1)), 0),
+                 coalesce(sum(b.lifted_at IS NULL AND b.ends_at <= ?1), 0),
+                 coalesce(sum(b.lifted_at IS NOT NULL), 0)
+             FROM ban b WHERE {}",
+            seen_on(2)
+        ),
+        params![Utc(now), server],
         |row| {
             Ok(BanCounts {
                 active: row.get(0)?,
@@ -361,24 +403,45 @@ pub fn counts(conn: &Connection, now: Timestamp) -> Result<BanCounts, StoreError
     )?)
 }
 
-/// Every ban made from a player's profile, latest first.
-pub fn of_player(conn: &Connection, player: i64, now: Timestamp) -> Result<Vec<Ban>, StoreError> {
+/// Every ban the server sees that was made from the profile, or that holds its licence or one of
+/// the identifiers it showed, tokens and addresses apart: a ban made from another server's profile
+/// of the same licence is one. Latest first.
+pub fn of_player(
+    conn: &Connection,
+    server: &str,
+    player: i64,
+    now: Timestamp,
+) -> Result<Vec<Ban>, StoreError> {
     let mut statement = conn.prepare(&format!(
-        "SELECT {COLUMNS} FROM ban b WHERE b.player = ?1 ORDER BY b.id DESC"
+        "SELECT {COLUMNS} FROM ban b WHERE {} AND (b.player = ?1 OR b.id IN (
+             SELECT bi.ban FROM ban_identifier bi JOIN player p ON p.id = ?1 AND p.server_id = ?2
+             WHERE bi.kind = 'license' AND 'license:' || bi.value = p.license
+             UNION
+             SELECT bi.ban FROM ban_identifier bi JOIN identifier i ON i.kind = bi.kind AND i.value = bi.value
+                 JOIN player_identifier pi ON pi.identifier = i.id
+             WHERE pi.player = ?1 AND bi.kind NOT IN ('token', 'ip')
+         )) ORDER BY b.id DESC",
+        seen_on(2)
     ))?;
-    let rows = statement.query_map([player], |row| ban(row, now))?;
+    let rows = statement.query_map(params![player, server], |row| ban(row, now, server))?;
     Ok(edited(conn, rows.collect::<Result<_, _>>()?)?
         .into_iter()
         .map(|(ban, _)| ban)
         .collect())
 }
 
-pub fn by_code(conn: &Connection, code: &str, now: Timestamp) -> Result<Option<Ban>, StoreError> {
+/// The ban of that code the server sees.
+pub fn by_code(
+    conn: &Connection,
+    server: &str,
+    code: &str,
+    now: Timestamp,
+) -> Result<Option<Ban>, StoreError> {
     let found = conn
         .query_row(
-            &format!("SELECT {COLUMNS} FROM ban b WHERE b.code = ?1"),
-            [code],
-            |row| ban(row, now),
+            &format!("SELECT {COLUMNS} FROM ban b WHERE b.code = ?1 AND {}", seen_on(2)),
+            [code, server],
+            |row| ban(row, now, server),
         )
         .optional()?;
     Ok(edited(conn, found.into_iter().collect())?
@@ -417,8 +480,8 @@ fn edited(conn: &Connection, mut bans: Vec<(Ban, i64)>) -> Result<Vec<(Ban, i64)
     Ok(bans)
 }
 
-/// A ban without its edits, and its id.
-fn ban(row: &Row<'_>, now: Timestamp) -> rusqlite::Result<(Ban, i64)> {
+/// A ban without its edits, and its id, as `server` reads it.
+fn ban(row: &Row<'_>, now: Timestamp, server: &str) -> rusqlite::Result<(Ban, i64)> {
     let ends_at = row.get::<_, Option<Utc>>(8)?.map(|at| at.0);
     let lifted_at = row.get::<_, Option<Utc>>(9)?.map(|at| at.0);
     let lifted = match (lifted_at, row.get::<_, Option<String>>(10)?) {
@@ -436,9 +499,13 @@ fn ban(row: &Row<'_>, now: Timestamp) -> rusqlite::Result<(Ban, i64)> {
     } else {
         BanState::Active
     };
+    let profile_server: Option<String> = row.get(16)?;
     let ban = Ban {
         code: row.get(1)?,
-        player: row.get(2)?,
+        server: row.get(15)?,
+        player: row
+            .get::<_, Option<i64>>(2)?
+            .filter(|_| profile_server.as_deref() == Some(server)),
         name: row.get(3)?,
         license: row.get(4)?,
         reason: row.get(5)?,
@@ -513,11 +580,22 @@ mod tests {
     }
 
     fn write(conn: &mut Connection, code: &str, ends: Option<&str>, held: &[(String, String)]) -> i64 {
+        write_on(conn, None, code, ends, held)
+    }
+
+    fn write_on(
+        conn: &mut Connection,
+        server: Option<&str>,
+        code: &str,
+        ends: Option<&str>,
+        held: &[(String, String)],
+    ) -> i64 {
         let tx = conn.transaction().unwrap();
         let license = format!("license:{LICENSE_HEX}");
         let id = insert(
             &tx,
             &NewBan {
+                server,
                 code,
                 player: None,
                 name: Some("kaito"),
@@ -547,9 +625,9 @@ mod tests {
         write(&mut conn, "AAAA-AAAA", None, &held);
         let now = at("2026-11-10T00:00:00Z");
 
-        let by_tokens = candidates(&conn, &[token(1), token(2), token(3)], now).unwrap();
-        let by_discord = candidates(&conn, &[held[1].clone()], now).unwrap();
-        let stranger = candidates(&conn, &[token(9)], now).unwrap();
+        let by_tokens = candidates(&conn, "default", &[token(1), token(2), token(3)], now).unwrap();
+        let by_discord = candidates(&conn, "default", &[held[1].clone()], now).unwrap();
+        let stranger = candidates(&conn, "default", &[token(9)], now).unwrap();
 
         assert_eq!(by_tokens.len(), 1);
         assert_eq!((by_tokens[0].identifiers, by_tokens[0].tokens), (0, 2));
@@ -583,12 +661,12 @@ mod tests {
         let now = at("2026-11-10T00:00:00Z");
         let tx = conn.transaction().unwrap();
         assert_eq!(
-            lift(&tx, "DDDD-DDDD", "sarah", Some("appeal"), now).unwrap(),
+            lift(&tx, "default", "DDDD-DDDD", "sarah", Some("appeal"), now).unwrap(),
             Lifted::Done
         );
         tx.commit().unwrap();
 
-        let found: Vec<String> = candidates(&conn, &held, now)
+        let found: Vec<String> = candidates(&conn, "default", &held, now)
             .unwrap()
             .into_iter()
             .map(|candidate| candidate.code)
@@ -606,25 +684,31 @@ mod tests {
         let tx = conn.transaction().unwrap();
 
         assert_eq!(
-            lift(&tx, "AAAA-AAAA", "sarah", None, now).unwrap(),
+            lift(&tx, "default", "AAAA-AAAA", "sarah", None, now).unwrap(),
             Lifted::NotActive
         );
         assert_eq!(
-            lift(&tx, "ZZZZ-ZZZZ", "sarah", None, now).unwrap(),
+            lift(&tx, "default", "ZZZZ-ZZZZ", "sarah", None, now).unwrap(),
             Lifted::NotFound
         );
-        assert_eq!(lift(&tx, "BBBB-BBBB", "sarah", None, now).unwrap(), Lifted::Done);
         assert_eq!(
-            lift(&tx, "BBBB-BBBB", "sarah", None, now).unwrap(),
+            lift(&tx, "default", "BBBB-BBBB", "sarah", None, now).unwrap(),
+            Lifted::Done
+        );
+        assert_eq!(
+            lift(&tx, "default", "BBBB-BBBB", "sarah", None, now).unwrap(),
             Lifted::NotActive
         );
         tx.commit().unwrap();
 
-        let lifted = by_code(&conn, "BBBB-BBBB", now).unwrap().unwrap();
+        let lifted = by_code(&conn, "default", "BBBB-BBBB", now).unwrap().unwrap();
         assert_eq!(lifted.state, BanState::Lifted);
         assert_eq!(lifted.lifted.unwrap().by, "sarah");
         assert_eq!(
-            by_code(&conn, "AAAA-AAAA", now).unwrap().unwrap().state,
+            by_code(&conn, "default", "AAAA-AAAA", now)
+                .unwrap()
+                .unwrap()
+                .state,
             BanState::Ended
         );
     }
@@ -642,6 +726,7 @@ mod tests {
         let third = write(&mut conn, "CCCC-CCCC", None, &held);
         let now = at("2026-11-10T00:00:00Z");
         let query = |filter, search, after| BanQuery {
+            server: "default".to_owned(),
             filter,
             search,
             after,
@@ -680,7 +765,7 @@ mod tests {
         assert_eq!(by_reason[0].0.code, "CCCC-CCCC");
         assert_eq!(by_identifier, []);
         assert_eq!(
-            counts(&conn, now).unwrap(),
+            counts(&conn, "default", now).unwrap(),
             BanCounts {
                 active: 2,
                 ended: 1,
@@ -736,7 +821,7 @@ mod tests {
             (None, None),
         );
 
-        let ban = by_code(&conn, "AAAA-AAAA", now).unwrap().unwrap();
+        let ban = by_code(&conn, "default", "AAAA-AAAA", now).unwrap().unwrap();
         assert_eq!(ban.reason, "Aimbot, confirmed by two clips");
         assert_eq!((ban.ends_at, ban.state), (None, BanState::Active));
         assert_eq!(
@@ -769,6 +854,7 @@ mod tests {
         let listed = page(
             &conn,
             &BanQuery {
+                server: "default".to_owned(),
                 filter: BanFilter::Active,
                 search: BanMatch::All,
                 after: None,
@@ -824,7 +910,7 @@ mod tests {
             (Some("2026-11-10T06:00:00Z"), Some("2026-11-11T00:00:00Z")),
         );
         let codes = |now: &str| -> Vec<(String, String)> {
-            candidates(&conn, &held, at(now))
+            candidates(&conn, "default", &held, at(now))
                 .unwrap()
                 .into_iter()
                 .map(|candidate| (candidate.code, candidate.reason))
@@ -853,14 +939,14 @@ mod tests {
         let active = write(&mut conn, "CCCC-CCCC", Some("2026-11-12T20:00:00Z"), &[token(1)]);
         let now = at("2026-11-10T00:00:00Z");
         let tx = conn.transaction().unwrap();
-        lift(&tx, "BBBB-BBBB", "sarah", None, now).unwrap();
+        lift(&tx, "default", "BBBB-BBBB", "sarah", None, now).unwrap();
         tx.commit().unwrap();
 
-        assert_eq!(standing(&conn, "AAAA-AAAA", now).unwrap(), None);
-        assert_eq!(standing(&conn, "BBBB-BBBB", now).unwrap(), None);
-        assert_eq!(standing(&conn, "ZZZZ-ZZZZ", now).unwrap(), None);
+        assert_eq!(standing(&conn, "default", "AAAA-AAAA", now).unwrap(), None);
+        assert_eq!(standing(&conn, "default", "BBBB-BBBB", now).unwrap(), None);
+        assert_eq!(standing(&conn, "default", "ZZZZ-ZZZZ", now).unwrap(), None);
         assert_eq!(
-            standing(&conn, "CCCC-CCCC", now).unwrap(),
+            standing(&conn, "default", "CCCC-CCCC", now).unwrap(),
             Some(Standing {
                 id: active,
                 reason: "Aimbot on stream".to_owned(),
@@ -956,5 +1042,84 @@ mod tests {
                 ..BansSettings::default()
             }
         );
+    }
+
+    #[test]
+    fn a_ban_of_one_server_holds_there_alone_and_a_ban_of_every_server_everywhere() {
+        let mut conn = memory();
+        let licence = [(LICENSE.to_owned(), LICENSE_HEX.to_owned())];
+        write_on(&mut conn, Some("test"), "TEST-ONLY", None, &licence);
+        let now = at("2026-11-10T00:00:00Z");
+
+        assert_eq!(candidates(&conn, "default", &licence, now).unwrap(), []);
+        assert_eq!(candidates(&conn, "test", &licence, now).unwrap().len(), 1);
+        assert_eq!(by_code(&conn, "default", "TEST-ONLY", now).unwrap(), None);
+        assert_eq!(
+            by_code(&conn, "test", "TEST-ONLY", now)
+                .unwrap()
+                .unwrap()
+                .server
+                .as_deref(),
+            Some("test")
+        );
+        assert_eq!(counts(&conn, "default", now).unwrap().active, 0);
+
+        write(&mut conn, "EVERY-ONE", None, &licence);
+        assert_eq!(candidates(&conn, "default", &licence, now).unwrap().len(), 1);
+        assert_eq!(candidates(&conn, "test", &licence, now).unwrap().len(), 2);
+
+        let tx = conn.transaction().unwrap();
+        assert_eq!(
+            lift(&tx, "default", "TEST-ONLY", "maxime", None, now).unwrap(),
+            Lifted::NotFound
+        );
+        assert_eq!(standing(&tx, "default", "TEST-ONLY", now).unwrap(), None);
+        assert_eq!(
+            lift(&tx, "default", "EVERY-ONE", "maxime", None, now).unwrap(),
+            Lifted::Done
+        );
+        tx.commit().unwrap();
+        assert_eq!(candidates(&conn, "test", &licence, now).unwrap().len(), 1);
+    }
+
+    #[test]
+    fn a_profile_shows_the_bans_that_hold_its_licence_or_its_identifiers_wherever_they_were_made() {
+        let mut conn = memory();
+        let license = format!("license:{LICENSE_HEX}");
+        let tx = conn.transaction().unwrap();
+        let seen = |server| crate::players::Seen {
+            server,
+            license: &license,
+            name: Some("kaito"),
+            others: &[],
+            at: at("2026-11-09T19:00:00Z"),
+            pseudonym: [1; 16],
+        };
+        let (on_default, _) = crate::players::record_seen(&tx, &seen("default")).unwrap();
+        let (on_test, _) = crate::players::record_seen(&tx, &seen("test")).unwrap();
+        tx.commit().unwrap();
+        let held = [(LICENSE.to_owned(), LICENSE_HEX.to_owned())];
+        write(&mut conn, "FROM-DEFT", None, &held);
+        conn.execute(
+            "UPDATE ban SET player = ?1 WHERE code = 'FROM-DEFT'",
+            [on_default],
+        )
+        .unwrap();
+        write_on(&mut conn, Some("default"), "DEFT-ONLY", None, &held);
+        let now = at("2026-11-10T00:00:00Z");
+
+        let on_test_bans = of_player(&conn, "test", on_test, now).unwrap();
+        let on_default_bans = of_player(&conn, "default", on_default, now).unwrap();
+
+        assert_eq!(
+            on_test_bans
+                .iter()
+                .map(|ban| ban.code.as_str())
+                .collect::<Vec<_>>(),
+            ["FROM-DEFT"]
+        );
+        assert_eq!(on_test_bans[0].player, None);
+        assert_eq!(on_default_bans.len(), 2);
+        assert_eq!(on_default_bans[1].player, Some(on_default));
     }
 }

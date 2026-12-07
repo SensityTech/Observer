@@ -1,6 +1,6 @@
 use std::net::{IpAddr, SocketAddr};
 
-use observer_domain::bans::{BanEdit, BanEndChange, BanReasonChange, BanState};
+use observer_domain::bans::{BanEdit, BanEndChange, BanReasonChange, BanScope, BanState};
 use observer_domain::players::IdentifierKind;
 use observer_domain::schedule::ScheduleSettings;
 use observer_store::StoreError;
@@ -90,6 +90,7 @@ impl Lab {
                 let (player, _) = players::record_seen(
                     tx,
                     &PlayerSeen {
+                        server: "default",
                         license: KAITO,
                         name: Some("kaito"),
                         others: &others,
@@ -129,6 +130,7 @@ fn request(player: Option<i64>, identifiers: &[&str], minutes: Option<u32>) -> B
         identifiers: identifiers.iter().map(|text| (*text).to_owned()).collect(),
         reason: "  Aimbot on stream ".to_owned(),
         minutes,
+        scope: BanScope::EveryServer,
     }
 }
 

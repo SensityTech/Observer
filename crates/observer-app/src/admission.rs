@@ -162,7 +162,7 @@ impl Admission {
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
-                let (waiting, approved) = observer_store::allowlist::counts(conn)?;
+                let (waiting, approved) = observer_store::allowlist::counts(conn, &server)?;
                 Ok(AdmissionStatus {
                     allowlist: AllowlistStatus {
                         enabled: observer_store::allowlist::settings(conn, &server)?.enabled,

@@ -10,8 +10,8 @@ use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::AuditAction;
 use observer_domain::bans::{
-    self as rules, Ban, BanEditRequest, BanEnd, BanFilter, BanPage, BanRequest, BanSearch, BanTemplate,
-    BansSettings, LiftRequest, MAX_BAN_TEMPLATES, MAX_BANNED_IDENTIFIERS, MAX_LIFT_REASON_CHARS,
+    self as rules, Ban, BanEditRequest, BanEnd, BanFilter, BanPage, BanRequest, BanScope, BanSearch,
+    BanTemplate, BansSettings, LiftRequest, MAX_BAN_TEMPLATES, MAX_BANNED_IDENTIFIERS, MAX_LIFT_REASON_CHARS,
     MAX_MESSAGE_CHARS, MAX_REASON_CHARS, MAX_TOKEN_MATCHES, RefusalValues,
 };
 use observer_domain::error::{ApiError, ErrorCode};
@@ -217,16 +217,18 @@ impl Bans {
     pub(crate) async fn refusal(&self, seen: &Seen, player: Option<u32>) -> Option<(String, BanEvent)> {
         let shown = seen.held.clone();
         let now = self.inner.clock.now();
+        let server = self.server();
         let found = self
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
                 let settings = stored::settings(conn)?;
-                let refusing = stored::candidates(conn, &shown, now)?
-                    .into_iter()
-                    .find(|candidate| {
-                        rules::refuses(candidate.identifiers, candidate.tokens, settings.token_matches)
-                    });
+                let refusing =
+                    stored::candidates(conn, &server, &shown, now)?
+                        .into_iter()
+                        .find(|candidate| {
+                            rules::refuses(candidate.identifiers, candidate.tokens, settings.token_matches)
+                        });
                 Ok(refusing.map(|candidate| (candidate, settings)))
             })
             .await;
@@ -318,8 +320,9 @@ impl Bans {
         Some(players)
     }
 
-    /// Bans a player Observer knows, with every identifier and token their profile links to, or
-    /// identifiers typed by hand, or both; drops the connected players it refuses.
+    /// Bans a player of the server, with every identifier and token their profile links to, or
+    /// identifiers typed by hand, or both, on every server or on this one; drops the players of
+    /// this server it refuses. [`Bans::enforce`] drops those of the others.
     pub async fn ban(&self, caller: &Caller, request: BanRequest) -> Result<Ban, Error> {
         let invalid = |field: &str| Error::from(ApiError::new(ErrorCode::InvalidBan).with("field", field));
         let reason = rules::clean_line(&request.reason, MAX_REASON_CHARS).ok_or_else(|| invalid("reason"))?;
@@ -333,6 +336,8 @@ impl Bans {
         let now = self.inner.clock.now();
         let ends_at = ending(now, request.minutes);
         let (player, minutes) = (request.player, request.minutes);
+        let server = self.server();
+        let limited = (request.scope == BanScope::ThisServer).then(|| server.to_string());
         let caller_record = Record::by(caller, AuditAction::PlayerBanned);
         let (by_user, by_name) = (caller.user_id, caller.username.clone());
         let connected: Vec<(u32, Seen)> = self
@@ -346,7 +351,7 @@ impl Bans {
             .db
             .write(move |tx| -> Result<_, Error> {
                 let identity = match player {
-                    Some(id) => Some(stored::identity(tx, id)?.ok_or(ErrorCode::PlayerNotFound)?),
+                    Some(id) => Some(stored::identity(tx, &server, id)?.ok_or(ErrorCode::PlayerNotFound)?),
                     None => None,
                 };
                 let (held, license, name) = holding(&typed, identity);
@@ -361,6 +366,7 @@ impl Bans {
                     tx,
                     &NewBan {
                         code: &code,
+                        server: limited.as_deref(),
                         player,
                         name: name.as_deref(),
                         license: license.as_deref(),
@@ -388,6 +394,7 @@ impl Bans {
                         "license": license,
                         "reason": reason,
                         "minutes": minutes,
+                        "server": limited,
                         "identifiers": held.len() - tokens,
                         "tokens": tokens,
                         "dropped": dropped.len(),
@@ -448,7 +455,7 @@ impl Bans {
                 if !txadmin_asked(conn, &server)? {
                     return Ok(None);
                 }
-                let Some(ban) = stored::by_code(conn, &code, now)? else {
+                let Some(ban) = stored::by_code(conn, &server, &code, now)? else {
                     return Ok(None);
                 };
                 Ok(Some((ban, stored::held(conn, &code)?)))
@@ -546,14 +553,59 @@ impl Bans {
     async fn by_code(&self, code: &str) -> Result<Ban, Error> {
         let code = code.to_owned();
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
-            .read(move |conn| stored::by_code(conn, &code, now))
+            .read(move |conn| stored::by_code(conn, &server, &code, now))
             .await?
             .ok_or_else(|| ErrorCode::BanNotFound.into())
     }
 
-    /// Lifts an active ban; it stays in the list with who lifted it and why.
+    /// Drops the players of this server a ban made on another one refuses, once it holds here.
+    pub async fn enforce(&self, code: &str) -> Result<(), Error> {
+        let code = code.to_owned();
+        let now = self.inner.clock.now();
+        let server = self.server();
+        let found = self
+            .inner
+            .db
+            .read(move |conn| -> Result<_, StoreError> {
+                let Some(standing) = stored::standing(conn, &server, &code, now)? else {
+                    return Ok(None);
+                };
+                let Some(ban) = stored::by_code(conn, &server, &code, now)? else {
+                    return Ok(None);
+                };
+                let token_matches = stored::settings(conn)?.token_matches;
+                Ok(Some((
+                    standing.id,
+                    ban,
+                    stored::held(conn, &code)?,
+                    token_matches,
+                )))
+            })
+            .await?;
+        let Some((id, ban, held, token_matches)) = found else {
+            return Ok(());
+        };
+        let dropped: Vec<(u32, Seen)> = self
+            .connected()
+            .players
+            .iter()
+            .filter(|(_, seen)| {
+                let (identifiers, tokens) = overlap(&held, &seen.held);
+                rules::refuses(identifiers, tokens, token_matches)
+            })
+            .map(|(id, seen)| (*id, seen.clone()))
+            .collect();
+        if dropped.is_empty() {
+            return Ok(());
+        }
+        self.drop_banned(&ban, id, &dropped).await
+    }
+
+    /// Lifts an active ban the server sees; it stays in the list with who lifted it and why. One
+    /// of every server's is lifted everywhere.
     pub async fn lift(&self, caller: &Caller, code: &str, request: LiftRequest) -> Result<(), Error> {
         let code = rules::parse_ban_code(code).ok_or(ErrorCode::BanNotFound)?;
         let reason =
@@ -568,10 +620,11 @@ impl Bans {
             .details(json!({ "reason": reason }));
         let (lifted, by) = (code.clone(), caller.username.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                match stored::lift(tx, &lifted, &by, reason.as_deref(), now)? {
+                match stored::lift(tx, &server, &lifted, &by, reason.as_deref(), now)? {
                     Lifted::Done => Ok(record.write(tx, now)?),
                     Lifted::NotFound => Err(ErrorCode::BanNotFound.into()),
                     Lifted::NotActive => Err(ErrorCode::BanNotActive.into()),
@@ -599,11 +652,12 @@ impl Bans {
         let (by_user, by_name) = (caller.user_id, caller.username.clone());
         let now = self.inner.clock.now();
         let edited = code.clone();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                let Some(standing) = stored::standing(tx, &code, now)? else {
-                    return Err(if stored::code_taken(tx, &code)? {
+                let Some(standing) = stored::standing(tx, &server, &code, now)? else {
+                    return Err(if stored::code_seen(tx, &server, &code)? {
                         ErrorCode::BanNotActive.into()
                     } else {
                         ErrorCode::BanNotFound.into()
@@ -674,6 +728,7 @@ impl Bans {
             })
             .transpose()?;
         let query = BanQuery {
+            server: self.server().to_string(),
             filter,
             search,
             after,
@@ -685,7 +740,10 @@ impl Bans {
             .inner
             .db
             .read(move |conn| -> Result<_, Error> {
-                Ok((stored::page(conn, &query)?, stored::counts(conn, now)?))
+                Ok((
+                    stored::page(conn, &query)?,
+                    stored::counts(conn, &query.server, now)?,
+                ))
             })
             .await?;
         let next = (rows.len() > PAGE as usize).then(|| {
@@ -700,13 +758,15 @@ impl Bans {
         })
     }
 
-    /// The bans made from a player's profile, latest first.
+    /// The bans that hold on this server made from a player's profile or holding what it showed,
+    /// latest first.
     pub async fn of_player(&self, player: i64) -> Result<Vec<Ban>, Error> {
         let now = self.inner.clock.now();
+        let server = self.server();
         Ok(self
             .inner
             .db
-            .read(move |conn| stored::of_player(conn, player, now))
+            .read(move |conn| stored::of_player(conn, &server, player, now))
             .await?)
     }
 
