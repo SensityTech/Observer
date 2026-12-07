@@ -127,14 +127,81 @@ pub(crate) async fn relay(
     let mut response = Response::new(body);
     *response.status_mut() = StatusCode::from_u16(answer.status).unwrap_or(StatusCode::BAD_GATEWAY);
     for (name, value) in [
-        (header::CONTENT_TYPE, answer.content_type),
-        (header::CONTENT_DISPOSITION, answer.disposition),
+        (
+            header::CONTENT_TYPE,
+            Some(relayed_type(answer.content_type.as_deref())),
+        ),
+        (header::CONTENT_DISPOSITION, attachment(answer.disposition)),
     ] {
         if let Some(value) = value.and_then(|value| HeaderValue::from_str(&value).ok()) {
             response.headers_mut().insert(name, value);
         }
     }
     Ok(response.into_response())
+}
+
+/// The types of what the API answers. A node's answer is served from the hub's own origin, so a
+/// node that sent a page or a script would run it in the hub's panel: anything else is bytes.
+const RELAYED_TYPES: &[&str] = &[
+    "application/json",
+    "application/octet-stream",
+    "application/gzip",
+    "application/zip",
+    "text/csv",
+    "text/plain",
+    "image/png",
+    "image/jpeg",
+    "image/webp",
+];
+
+pub(crate) fn relayed_type(said: Option<&str>) -> String {
+    let essence = said
+        .and_then(|said| said.split(';').next())
+        .map(|essence| essence.trim().to_ascii_lowercase());
+    match essence {
+        Some(essence) if RELAYED_TYPES.contains(&essence.as_str()) => said.unwrap_or_default().to_owned(),
+        _ => "application/octet-stream".to_owned(),
+    }
+}
+
+/// A download's name, never a body shown in place.
+pub(crate) fn attachment(said: Option<String>) -> Option<String> {
+    said.filter(|said| said.trim_start().to_ascii_lowercase().starts_with("attachment"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_node_cannot_have_the_hub_serve_a_page_or_a_script() {
+        for refused in [
+            "text/html",
+            "text/html; charset=utf-8",
+            "application/javascript",
+            "text/javascript",
+            "image/svg+xml",
+            "application/xhtml+xml",
+            "",
+        ] {
+            assert_eq!(
+                relayed_type(Some(refused)),
+                "application/octet-stream",
+                "{refused}"
+            );
+        }
+        assert_eq!(relayed_type(None), "application/octet-stream");
+        assert_eq!(relayed_type(Some("application/json")), "application/json");
+        assert_eq!(
+            relayed_type(Some("text/csv; charset=utf-8")),
+            "text/csv; charset=utf-8"
+        );
+        assert_eq!(attachment(Some("inline".to_owned())), None);
+        assert_eq!(
+            attachment(Some("attachment; filename=\"x.csv\"".to_owned())).as_deref(),
+            Some("attachment; filename=\"x.csv\"")
+        );
+    }
 }
 
 fn pieces(body: RelayBody) -> impl futures_util::Stream<Item = Result<Bytes, observer_app::Error>> {

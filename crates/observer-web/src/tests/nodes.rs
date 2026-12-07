@@ -187,3 +187,24 @@ async fn a_relayed_change_needs_json_as_the_panel_s_does() {
 
     assert_eq!(reply.json()["code"], "json_required");
 }
+
+#[tokio::test]
+async fn a_hub_cannot_write_lines_of_its_own_into_the_node_s_audit_log() {
+    let server = Server::new().await;
+    server.owner().await;
+
+    server
+        .relayed(
+            Method::POST,
+            "/api/servers/default/start",
+            who("eve\n2026-12-07 owner logged in", false, P::NONE, false),
+            true,
+            Some(json!({})),
+        )
+        .await;
+
+    let denial = server.denials().await.into_iter().next().unwrap();
+    let name = denial.actor_name.unwrap();
+    assert!(!name.contains('\n'), "{name}");
+    assert!(name.starts_with("hub:eve"), "{name}");
+}

@@ -50,7 +50,7 @@ async fn hubside(tls: bool) -> Hubside {
             let (hub, acceptor) = (serving.clone(), acceptor.clone());
             tokio::spawn(async move {
                 if let Ok(socket) = acceptor.accept(tcp).await {
-                    hub.serve(socket).await;
+                    hub.serve(socket, ()).await;
                 }
             });
         }

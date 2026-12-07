@@ -447,6 +447,9 @@ async fn run_until_stopped(
     })
 }
 
+/// Connections to the nodes' port between their opening and their proof.
+const OPENINGS_AT_ONCE: usize = 64;
+
 /// Takes the nodes' connections on the hub's port, each in a task of its own, until the feature
 /// stops or Observer does.
 async fn accept_nodes(hub: Hub, listener: TcpListener) {
@@ -457,6 +460,9 @@ async fn accept_nodes(hub: Hub, listener: TcpListener) {
             return;
         }
     };
+    // Each connection before its proof costs a TLS handshake and two waits: a stranger who opens
+    // many is kept to these, while the nodes already linked go on.
+    let opening = std::sync::Arc::new(tokio::sync::Semaphore::new(OPENINGS_AT_ONCE));
     loop {
         let (tcp, peer) = match listener.accept().await {
             Ok(accepted) => accepted,
@@ -466,10 +472,14 @@ async fn accept_nodes(hub: Hub, listener: TcpListener) {
                 continue;
             }
         };
+        let Ok(permit) = std::sync::Arc::clone(&opening).try_acquire_owned() else {
+            tracing::debug!(%peer, "too many connections open their handshake on the nodes' port");
+            continue;
+        };
         let (hub, acceptor) = (hub.clone(), acceptor.clone());
         tokio::spawn(async move {
             match acceptor.accept(tcp).await {
-                Ok(socket) => hub.serve(socket).await,
+                Ok(socket) => hub.serve(socket, permit).await,
                 Err(error) => tracing::debug!(%error, %peer, "a connection to the nodes' port failed"),
             }
         });

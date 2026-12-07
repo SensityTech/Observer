@@ -60,7 +60,7 @@ impl Socket {
         let text = timeout(limit, next_text(&mut self.stream))
             .await
             .map_err(|_| LinkError::Timeout)??;
-        serde_json::from_str(&text).map_err(|error| LinkError::Protocol(error.to_string()))
+        serde_json::from_str(&text).map_err(|error| unreadable(&error))
     }
 
     /// Closes with a reason the other side can log.
@@ -134,8 +134,7 @@ impl<T: DeserializeOwned> Receiver<T> {
             Some(Ok(Message::Close(_))) | None => return Err(LinkError::Closed),
             Some(Err(error)) => return Err(error.into()),
         };
-        let frame: Frame<T> =
-            serde_json::from_str(text.as_str()).map_err(|error| LinkError::Protocol(error.to_string()))?;
+        let frame: Frame<T> = serde_json::from_str(text.as_str()).map_err(|error| unreadable(&error))?;
         if frame.seq != self.seq + 1 {
             return Err(LinkError::Protocol(format!(
                 "frame {} after frame {}",
@@ -145,6 +144,15 @@ impl<T: DeserializeOwned> Receiver<T> {
         self.seq = frame.seq;
         Ok(Some(frame.message))
     }
+}
+
+/// A frame that does not read: where, never what, since a frame may carry a request's body.
+fn unreadable(error: &serde_json::Error) -> LinkError {
+    LinkError::Protocol(format!(
+        "an unreadable frame, at line {} column {}",
+        error.line(),
+        error.column()
+    ))
 }
 
 /// The next text frame; pings and pongs are answered and skipped, anything else ends the link.
@@ -277,4 +285,20 @@ fn check_upgrade(request: &UpgradeRequest, mut response: Response) -> Result<Res
         .headers_mut()
         .insert("Sec-WebSocket-Protocol", HeaderValue::from_static(PROTOCOL));
     Ok(response)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_that_does_not_read_is_never_quoted() {
+        let error =
+            serde_json::from_str::<Frame<u64>>(r#"{"seq":1,"message":"the body of a request"}"#).unwrap_err();
+
+        let said = unreadable(&error).to_string();
+
+        assert!(!said.contains("body of a request"), "{said}");
+        assert!(said.contains("column"), "{said}");
+    }
 }

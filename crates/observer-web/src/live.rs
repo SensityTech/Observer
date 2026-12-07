@@ -472,6 +472,10 @@ async fn forward(topic: Topic, mut events: Events, queue: Queue) {
 /// leaves, ends the topic: with `resync` to start it over, or `nodeOffline`.
 async fn relay(topic: Topic, mut subscription: Subscription, queue: Queue) {
     while let Some(message) = subscription.next().await {
+        // A node speaks for the topic it was asked for, never for another of the panel's.
+        if !of_topic(&message, topic) {
+            continue;
+        }
         match queue.offer(Message::Text(message.to_string().into())) {
             Ok(()) => {}
             Err(Refused::Full) => break,
@@ -487,6 +491,19 @@ async fn relay(topic: Topic, mut subscription: Subscription, queue: Queue) {
         ServerMessage::Resync { topic }
     };
     let _ = queue.send(text(&message)).await;
+}
+
+/// Whether a node's message is one the socket sends for `topic`: its snapshot, an event, a resync
+/// or its end, of that topic, or an error.
+fn of_topic(message: &serde_json::Value, topic: Topic) -> bool {
+    let named = serde_json::to_value(topic).ok();
+    match message["type"].as_str() {
+        Some("snapshot" | "event" | "resync" | "unsubscribed") => {
+            named.is_some_and(|name| message["topic"] == name)
+        }
+        Some("error") => true,
+        _ => false,
+    }
 }
 
 /// A socket's outgoing frames, bounded by their count and by what they weigh. A frame weighs on
@@ -621,6 +638,29 @@ mod tests {
             panic!("expected a text frame, got {frame:?}")
         };
         serde_json::from_str(text.as_str()).unwrap()
+    }
+
+    #[test]
+    fn a_node_s_message_passes_for_its_own_topic_only() {
+        let console = Topic::Console;
+        assert!(of_topic(
+            &json!({ "type": "event", "topic": "console", "data": {} }),
+            console
+        ));
+        assert!(of_topic(
+            &json!({ "type": "resync", "topic": "console" }),
+            console
+        ));
+        assert!(of_topic(&json!({ "type": "error", "code": "internal" }), console));
+        assert!(!of_topic(
+            &json!({ "type": "event", "topic": "audit", "data": {} }),
+            console
+        ));
+        assert!(!of_topic(
+            &json!({ "type": "hello", "connectionId": 1, "contract": 1 }),
+            console
+        ));
+        assert!(!of_topic(&json!({ "type": "snapshot" }), console));
     }
 
     #[tokio::test]

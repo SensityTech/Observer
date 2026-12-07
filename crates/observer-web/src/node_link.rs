@@ -52,6 +52,10 @@ const PING_EVERY: Duration = Duration::from_secs(20);
 const SILENCE_LIMIT: Duration = Duration::from_secs(60);
 /// The hub's requests answered at once; more wait for their turn by being refused as busy.
 const REQUESTS_AT_ONCE: usize = 64;
+/// The topics the hub's users follow at once on this node.
+const TOPICS_AT_ONCE: usize = 64;
+/// How long a piece of a request's body waits for the route to take the one before.
+const HANDOFF_LIMIT: Duration = Duration::from_secs(5);
 /// How often the inventory is read again, and sent when it changed.
 const INVENTORY_EVERY: Duration = Duration::from_secs(5);
 /// How often new entries of the audit log go to the hub.
@@ -229,8 +233,14 @@ impl Work {
                 let Some(body) = self.bodies.get(&id) else {
                     return;
                 };
-                let piece = decode_vec(&data).map(Bytes::from);
-                if piece.is_none() || body.send(piece.unwrap_or_default()).await.is_err() || last {
+                // A route that stops reading its body holds the link up for this long at most.
+                let taken = match decode_vec(&data) {
+                    Some(piece) => timeout(HANDOFF_LIMIT, body.send(Bytes::from(piece)))
+                        .await
+                        .is_ok_and(|sent| sent.is_ok()),
+                    None => false,
+                };
+                if !taken || last {
                     self.bodies.remove(&id);
                 }
             }
@@ -247,6 +257,17 @@ impl Work {
                 since,
                 who,
             } => {
+                if self.subs.len() >= TOPICS_AT_ONCE {
+                    let refused = serde_json::to_value(ServerMessage::Error {
+                        code: ErrorCode::TooManySockets,
+                    })
+                    .unwrap_or_default();
+                    let _ = self.outgoing.try_send(ToHub::Live {
+                        sub: id,
+                        message: refused,
+                    });
+                    return;
+                }
                 let task = self.tasks.spawn(follow(
                     self.state.clone(),
                     self.relayed(who),

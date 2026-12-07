@@ -110,6 +110,13 @@ impl Caller {
             own: (permissions & Permissions::all()).closed(),
             roles: Vec::new(),
         };
+        // The hub writes this name into the node's audit log: no line break, no length past an
+        // account's.
+        let name: String = name
+            .chars()
+            .filter(|c| !c.is_control())
+            .take(accounts::MAX_USERNAME_BYTES)
+            .collect();
         Self {
             session_id: 0,
             user_id,

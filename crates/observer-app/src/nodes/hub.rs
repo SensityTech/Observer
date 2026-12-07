@@ -52,6 +52,9 @@ const LIVE_BACKLOG: usize = 256;
 /// How long a node's nonce is remembered, so that an opening is never replayed.
 const NONCE_MEMORY: SignedDuration = SignedDuration::from_mins(10);
 const NONCES_KEPT: usize = 4096;
+const MAX_VERSION_CHARS: usize = 64;
+/// More servers than one host could run: a node that says more is not believed past them.
+const MAX_SERVERS: usize = 256;
 /// A node whose signature fails is audited at most this often.
 const REFUSAL_AUDIT_EVERY: SignedDuration = SignedDuration::from_mins(1);
 
@@ -475,7 +478,9 @@ impl Hub {
     }
 
     /// Runs one connection a node opened to the hub's port, from its handshake to its end.
-    pub async fn serve(&self, mut socket: Socket) {
+    /// `place` holds one among the connections still proving themselves, given back once the
+    /// handshake ends either way.
+    pub async fn serve<P: Send>(&self, mut socket: Socket, place: P) {
         let peer = socket.peer;
         let opening = match socket.receive::<Opening>(LIMIT).await {
             Ok(opening) => opening,
@@ -494,6 +499,7 @@ impl Hub {
             Opening::Hello { node, nonce, version } => {
                 match self.hello(&mut socket, &node, &nonce, &version).await {
                     Ok(Some(link)) => {
+                        drop(place);
                         self.run(socket, link).await;
                         return;
                     }
@@ -624,12 +630,14 @@ impl Hub {
         }
         // Proven: what it says of itself is now worth keeping.
         let now = self.inner.clock.now();
-        let (id, said) = (row.id.clone(), version.to_owned());
+        let (said, _) = inventory(version.to_owned(), Vec::new());
+        let id = row.id.clone();
+        let kept = said.clone();
         self.inner
             .db
-            .write(move |tx| nodes::seen(tx, &id, now, Some(&said), None))
+            .write(move |tx| nodes::seen(tx, &id, now, Some(&kept), None))
             .await?;
-        if version != self.inner.version {
+        if said != self.inner.version {
             self.changed();
             refuse(
                 socket,
@@ -838,6 +846,7 @@ impl Hub {
                 }
             }
             ToHub::Inventory { version, servers } => {
+                let (version, servers) = inventory(version, servers);
                 let json = serde_json::to_string(&servers).unwrap_or_else(|_| "[]".to_owned());
                 *link.servers.lock().unwrap_or_else(PoisonError::into_inner) = servers;
                 let (id, now) = (link.node.clone(), self.inner.clock.now());
@@ -1009,6 +1018,22 @@ impl Hub {
     }
 }
 
+/// What a node says it runs, as the hub's panel may use it: a server whose id could not go in a
+/// path, or whose name could not show, is left out, and a version is a short word.
+fn inventory(version: String, servers: Vec<NodeServer>) -> (String, Vec<NodeServer>) {
+    let version = version
+        .chars()
+        .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
+        .take(MAX_VERSION_CHARS)
+        .collect();
+    let servers = servers
+        .into_iter()
+        .filter(|server| observer_domain::servers::valid_id(&server.id) && valid_name(&server.name))
+        .take(MAX_SERVERS)
+        .collect();
+    (version, servers)
+}
+
 fn pending(link: &Link, id: u64) -> Option<mpsc::Sender<Piece>> {
     link.pending
         .lock()
@@ -1048,4 +1073,40 @@ fn random() -> Result<[u8; 32], Error> {
 
 fn io(error: &observer_link::LinkError) -> Error {
     Error::Io(std::io::Error::other(error.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn server(id: &str, name: &str) -> NodeServer {
+        NodeServer {
+            id: id.to_owned(),
+            name: name.to_owned(),
+            state: None,
+        }
+    }
+
+    #[test]
+    fn a_node_s_inventory_keeps_only_what_can_go_in_a_path_and_show() {
+        let said = vec![
+            server("default", "Main"),
+            server("../../users", "Escape"),
+            server("test", "two\nlines"),
+            server("Upper", "Upper"),
+        ];
+
+        let (version, kept) = inventory("1.0.0<script>".to_owned(), said);
+
+        assert_eq!(version, "1.0.0script");
+        assert_eq!(kept, [server("default", "Main")]);
+    }
+
+    #[test]
+    fn the_host_a_panel_was_reached_by_drops_its_port() {
+        assert_eq!(host_of("hub.example.com:40125"), "hub.example.com");
+        assert_eq!(host_of("hub.example.com"), "hub.example.com");
+        assert_eq!(host_of("[2001:db8::1]:40125"), "2001:db8::1");
+        assert_eq!(host_of("192.0.2.4:40125"), "192.0.2.4");
+    }
 }
