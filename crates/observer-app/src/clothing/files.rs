@@ -88,6 +88,37 @@ fn deployed_manifest_path(store: &Store, id: &str) -> Option<PathBuf> {
         .map(|folder| folder.join("deployed.manifest.json"))
 }
 
+/// The collections a kept build of the project or its deployed resource holds, by their YMT's
+/// name, `mp_m_freemode_01_mp_m_<collection>.ymt`, in lower case.
+pub fn built_collections(store: &Store, id: &str) -> std::collections::HashSet<String> {
+    let mut manifests: Vec<Manifest> = deployed_manifest(store, id).into_iter().collect();
+    if let Some(builds) = store.project_folder(id).ok().map(|folder| folder.join("builds"))
+        && let Ok(entries) = std::fs::read_dir(builds)
+    {
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.to_string_lossy().ends_with(".manifest.json")
+                && let Some(manifest) = std::fs::read(&path)
+                    .ok()
+                    .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+            {
+                manifests.push(manifest);
+            }
+        }
+    }
+    manifests
+        .iter()
+        .flat_map(|manifest| manifest.files.keys())
+        .filter_map(|path| {
+            let name = path.rsplit('/').next()?.to_ascii_lowercase();
+            let rest = name
+                .strip_prefix("mp_m_freemode_01_mp_m_")
+                .or_else(|| name.strip_prefix("mp_f_freemode_01_mp_f_"))?;
+            Some(rest.strip_suffix(".ymt")?.to_owned())
+        })
+        .collect()
+}
+
 /// What the server's resource holds, as the latest deployment or the take-over left it.
 pub fn deployed_manifest(store: &Store, id: &str) -> Option<Manifest> {
     let path = deployed_manifest_path(store, id)?;

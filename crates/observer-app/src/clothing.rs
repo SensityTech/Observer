@@ -334,6 +334,7 @@ impl Clothing {
             replace_target: None,
             gen9_locks: Vec::new(),
             auto_split: false,
+            kept_suites: Vec::new(),
         };
         let project = Project {
             id: new_id()?,
@@ -900,8 +901,10 @@ impl Clothing {
     /// Builds the head of every project whose head is not built, one at a time, until Observer
     /// stops.
     pub async fn run_builds(&self) {
+        let now = self.inner.clock.now();
         let _ = self
-            .blocking(|store| {
+            .blocking(move |store| {
+                keep_built_suites(store, now);
                 warm(store);
                 Ok(())
             })
@@ -1450,6 +1453,53 @@ impl Assets for StoreAssets<'_> {
 
 /// Every project's items and facts in memory, and in the snapshots the next start reads, so that
 /// the first view after a start does not read them one file at a time.
+/// Before a name ending with a digit took `<name>_2` for a pack's further collection, the builds
+/// named it `<name>2`. Each such collection a kept build or the deployed resource already holds
+/// keeps that name, which players' saved outfits point to: the packs say so in a version of their
+/// own, once, before any build of the new form.
+fn keep_built_suites(store: &Store, now: Timestamp) {
+    let Ok(ids) = store.project_ids() else {
+        return;
+    };
+    for id in ids {
+        let Ok((_, mut project)) = store.head(&id) else {
+            continue;
+        };
+        let built = files::built_collections(store, &id);
+        let mut kept = 0u32;
+        for pack in &mut project.packs {
+            let name = pack.name.to_ascii_lowercase();
+            if !name.chars().last().is_some_and(|last| last.is_ascii_digit()) {
+                continue;
+            }
+            for number in 2..=99 {
+                let bare = format!("{name}{number}");
+                if built.contains(&bare)
+                    && !pack
+                        .kept_suites
+                        .iter()
+                        .any(|kept| kept.eq_ignore_ascii_case(&bare))
+                {
+                    pack.kept_suites.push(format!("{}{number}", pack.name));
+                    kept += 1;
+                }
+            }
+        }
+        if kept > 0 {
+            let cause = VersionCause::Edited {
+                edit: "keepSuiteNames".to_owned(),
+                count: kept,
+            };
+            match store.commit(&project, now, None, cause) {
+                Ok(_) => info!(project = %id, kept, "further collections built under Vestium's name keep it"),
+                Err(error) => {
+                    warn!(project = %id, %error, "the names of further collections could not be kept");
+                }
+            }
+        }
+    }
+}
+
 fn warm(store: &Store) {
     let started = std::time::Instant::now();
     let items = store.warm_items().unwrap_or_else(|error| {

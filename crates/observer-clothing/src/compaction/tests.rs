@@ -62,6 +62,7 @@ fn pack(id: &str, name: &str) -> Pack {
         replace_target: None,
         gen9_locks: Vec::new(),
         auto_split: false,
+        kept_suites: Vec::new(),
     }
 }
 

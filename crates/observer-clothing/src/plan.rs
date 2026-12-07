@@ -587,12 +587,29 @@ struct Chunk<'a> {
 /// Past the slot limit, the places go on in further collections, `<name>2`, `<name>3`, each
 /// numbered from 0 again. Only collections with a garment to stream are emitted, and the first
 /// emitted keeps the pack's name.
+/// The name of a pack's further collection `number`: Vestium's `<name>2`, or `<name>_2` when the
+/// name ends with a digit, where `c_pack_012` would read as a pack of its own. A suite `kept` from
+/// before keeps Vestium's form, which players' saved outfits point to.
+pub fn suite_name(collection: &str, number: usize, kept: &[String]) -> String {
+    let bare = format!("{collection}{number}");
+    let digit = collection
+        .chars()
+        .last()
+        .is_some_and(|last| last.is_ascii_digit());
+    if !digit || kept.iter().any(|name| name.eq_ignore_ascii_case(&bare)) {
+        bare
+    } else {
+        format!("{collection}_{number}")
+    }
+}
+
 fn split_chunks<'a>(
     items: &[&'a Item],
     positions: &HashMap<&'a str, u16>,
     collection: &str,
     gender: Gender,
     cap: u16,
+    kept: &[String],
 ) -> Vec<Chunk<'a>> {
     let mut chunks: Vec<(Vec<&'a Item>, HashMap<&'a str, u16>)> = Vec::new();
     for item in items.iter().filter(|item| item.gender == gender) {
@@ -616,7 +633,7 @@ fn split_chunks<'a>(
             collection: if index == 0 {
                 collection.to_owned()
             } else {
-                format!("{collection}{}", index + 1)
+                suite_name(collection, index + 1, kept)
             },
             items,
             positions,
@@ -628,6 +645,8 @@ struct PackInput<'a> {
     items: Vec<&'a Item>,
     positions: &'a HashMap<&'a str, u16>,
     collection: String,
+    /// Further collections kept under Vestium's name.
+    kept: &'a [String],
     locks: &'a [Gen9Lock],
     auto_split: bool,
     cap: u16,
@@ -647,6 +666,7 @@ fn plan_pack_genders(input: &PackInput<'_>) -> (Vec<GenderPlan>, Vec<BuildWarnin
                 &input.collection,
                 gender,
                 input.cap,
+                input.kept,
             )
         } else {
             let items = input
@@ -746,6 +766,7 @@ pub fn plan(project: &Project) -> BuildPlan {
                 .collect(),
             positions: &positions,
             collection: pack_collection(pack),
+            kept: &pack.kept_suites,
             locks: &pack.gen9_locks,
             auto_split: addon && pack.auto_split,
             cap,
@@ -779,5 +800,20 @@ pub fn plan(project: &Project) -> BuildPlan {
         genders,
         warnings,
         locked_packs,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::suite_name;
+
+    #[test]
+    fn a_further_collection_of_a_name_ending_with_a_digit_takes_an_underscore_unless_kept() {
+        assert_eq!(suite_name("c_rivtech_pack_01", 2, &[]), "c_rivtech_pack_01_2");
+        assert_eq!(suite_name("c_rivtech_pack_01", 3, &[]), "c_rivtech_pack_01_3");
+        assert_eq!(suite_name("c_my_pack", 2, &[]), "c_my_pack2");
+        let kept = ["c_rivtech_pack_012".to_owned()];
+        assert_eq!(suite_name("c_rivtech_pack_01", 2, &kept), "c_rivtech_pack_012");
+        assert_eq!(suite_name("c_rivtech_pack_01", 3, &kept), "c_rivtech_pack_01_3");
     }
 }

@@ -582,6 +582,10 @@ export const audit = section('audit', {
         identifiers: 'Identifiants',
         tokens: 'Jetons matériels',
         applies: 'S’applique',
+        seconds: 'Regardé pendant',
+        title: 'Titre',
+        version: 'Version',
+        language: 'Langue',
     },
     applies: {
         now: 'Tout de suite',
@@ -595,6 +599,17 @@ export const audit = section('audit', {
     noTemplate: 'aucun',
     template: (reason, length) => `${reason} (${length})`,
     snapshotKinds: { dump: 'un dump de pile', report: 'un rapport des threads' },
+    viewEnds: {
+        closed: 'fermée par le staff',
+        left: 'le joueur est parti',
+        server_stopped: 'FXServer s’est arrêté',
+        time_up: 'elle a atteint sa durée maximale',
+        unsupported: 'le jeu du joueur ne peut pas envoyer de vidéo',
+        capture_failed: 'le jeu du joueur a signalé une erreur',
+        no_answer: 'le jeu du joueur n’a pas répondu',
+        off: 'les vues des joueurs ont été coupées',
+        forbidden: 'le droit de regarder a été retiré',
+    },
     snapshotFailures: {
         lowDisk: 'moins de 1 Go libre',
         timeout: 'cela a pris plus de 15 s',
