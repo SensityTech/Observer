@@ -168,7 +168,7 @@ configured, and again from **Server → Run the setup**. It has four steps:
    not even the audit log.
 3. **Build.** Install the build Cfx.re recommends, or import a folder of FXServer you already have. On
    Windows, `FXServer.exe` must carry a valid Rockstar Games signature, and so must `cfx-server.exe`
-   for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **Artifacts** page.
+   for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **FXServer builds** page.
 4. **Start.** OneSync, **Start FXServer with Observer**, **Send txAdmin's events too**, and a summary.
    **Save and start** (**Save and restart** when FXServer runs) saves the settings and starts FXServer,
    and the **First launch** checklist follows it: started, port open, licence accepted, Observer bridge
@@ -185,7 +185,7 @@ strings belong in the cfg.
 
 Builds go to `data/artifacts/<build>/`, and builds of cfx-server, the server of FiveM Enhanced, to
 `data/artifacts/cfx-server/<build>/`: the two are numbered apart, and a probation never goes back from
-one to the other. The **Artifacts** page lists the catalog, installs and imports
+one to the other. The **FXServer builds** page lists the catalog, installs and imports
 builds, chooses the one FXServer runs, and cleans up old ones. A new build is on probation: until it has
 stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the last healthy build. A
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
@@ -816,7 +816,7 @@ for it: the folder is listed as FXServer boots, and the files that changed are r
 is online, at 64 MB/s at most. The first start reads everything once, in the background; later starts
 read only what changed.
 
-The **Changes** page compares the last two starts, any two, or the last start with the disk now
+The **File changes** page compares the last two starts, any two, or the last start with the disk now
 (**Check the disk**: what the next restart will apply). When a restart cut the previous start's reading
 short, the last start is compared with the latest one that was read in full. It shows what txAdmin cannot: a resource whose
 files changed while its version did not. Text files (Lua, JS, JSON, cfg, YAML and the like, up to
@@ -1694,7 +1694,7 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
   Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; no restore from the panel.
-- **Changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
+- **File changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.
 - **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; textures are imported as
