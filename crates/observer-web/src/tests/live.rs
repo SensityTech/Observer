@@ -131,6 +131,7 @@ impl Server {
                             outcome: Outcome::Success,
                             details: json!({}),
                             expires_at: "2026-01-06T09:00:00Z".parse::<Timestamp>().unwrap(),
+                            server: None,
                         },
                     )?;
                 }

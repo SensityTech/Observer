@@ -20,14 +20,16 @@ pub struct NewAuditEntry {
     pub target: Option<String>,
     pub outcome: Outcome,
     pub details: Value,
+    /// The server the entry is about, `None` for Observer itself.
+    pub server: Option<String>,
     pub expires_at: Timestamp,
 }
 
 pub fn insert(conn: &Connection, entry: &NewAuditEntry) -> Result<i64, StoreError> {
     conn.execute(
         "INSERT INTO audit_log (at, actor_kind, actor_id, actor_name, ip, user_agent, action, target,
-             outcome, details, expires_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+             outcome, details, expires_at, server)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             Utc(entry.at),
             entry.actor_kind.as_str(),
@@ -40,6 +42,7 @@ pub fn insert(conn: &Connection, entry: &NewAuditEntry) -> Result<i64, StoreErro
             entry.outcome.as_str(),
             entry.details.to_string(),
             Utc(entry.expires_at),
+            entry.server,
         ],
     )?;
     Ok(conn.last_insert_rowid())
@@ -70,6 +73,9 @@ pub fn page(
     if let Some(outcome) = filter.outcome {
         add("outcome = ?", Box::new(outcome.as_str()));
     }
+    if let Some(server) = &filter.server {
+        add("server = ?", Box::new(server.clone()));
+    }
     if let Some(from) = filter.from {
         add("at >= ?", Box::new(Utc(from)));
     }
@@ -82,7 +88,7 @@ pub fn page(
     values.push(Box::new(limit));
 
     let sql = format!(
-        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details
+        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details, server
          FROM audit_log WHERE 1{clauses} ORDER BY id DESC LIMIT ?{}",
         values.len()
     );
@@ -105,7 +111,7 @@ pub fn of_actions(
         .collect::<Vec<_>>()
         .join(", ");
     let sql = format!(
-        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details
+        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details, server
          FROM audit_log WHERE at >= ?1 AND at <= ?2 AND action IN ({placeholders}) ORDER BY id LIMIT ?3"
     );
     let mut values: Vec<Box<dyn ToSql>> = vec![Box::new(Utc(from)), Box::new(Utc(to)), Box::new(limit)];
@@ -118,7 +124,7 @@ pub fn of_actions(
 /// The entries written after `after`, oldest first.
 pub fn after(conn: &Connection, after: i64, limit: u32) -> Result<Vec<AuditEntry>, StoreError> {
     let mut statement = conn.prepare(
-        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details
+        "SELECT id, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome, details, server
          FROM audit_log WHERE id > ?1 ORDER BY id LIMIT ?2",
     )?;
     let rows = statement.query_map(params![after, limit], read)?;
@@ -169,6 +175,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<AuditEntry> {
         outcome: Outcome::from_name(&name(9)?).ok_or_else(|| invalid(9, "outcome"))?,
         details: serde_json::from_str(&details)
             .map_err(|error| rusqlite::Error::FromSqlConversionFailure(10, Type::Text, Box::new(error)))?,
+        server: row.get(11)?,
     })
 }
 
@@ -197,8 +204,39 @@ mod tests {
             target: None,
             outcome,
             details: json!({ "sessionId": 4 }),
+            server: None,
             expires_at: written + SignedDuration::from_hours(24 * 90),
         }
+    }
+
+    #[test]
+    fn an_entry_keeps_its_server_and_the_page_reads_one_server_alone() {
+        let conn = memory();
+        let on = |server: Option<&str>, written| NewAuditEntry {
+            server: server.map(str::to_owned),
+            ..entry(written, AuditAction::ServerStarted, "ada", Outcome::Success)
+        };
+        insert(&conn, &on(None, "2026-01-10T08:00:00Z")).unwrap();
+        insert(&conn, &on(Some("default"), "2026-01-10T08:01:00Z")).unwrap();
+        insert(&conn, &on(Some("test"), "2026-01-10T08:02:00Z")).unwrap();
+
+        let servers = |filter: &AuditFilter| -> Vec<Option<String>> {
+            page(&conn, filter, None, 10)
+                .unwrap()
+                .into_iter()
+                .map(|entry| entry.server)
+                .collect()
+        };
+
+        assert_eq!(
+            servers(&AuditFilter::default()),
+            [Some("test".to_owned()), Some("default".to_owned()), None]
+        );
+        let test = AuditFilter {
+            server: Some("test".to_owned()),
+            ..AuditFilter::default()
+        };
+        assert_eq!(servers(&test), [Some("test".to_owned())]);
     }
 
     #[test]

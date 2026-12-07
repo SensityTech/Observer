@@ -163,6 +163,7 @@ fn caller(permissions: Permissions) -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
     }
 }
 
@@ -230,6 +231,7 @@ fn entry(action: AuditAction, actor_kind: ActorKind, target: Option<&str>, detai
         target: target.map(str::to_owned),
         outcome: Outcome::Success,
         details,
+        server: None,
     }
 }
 
@@ -407,6 +409,19 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
         json!({}),
     );
     assert!(observed::audit(&again).is_none());
+}
+
+#[test]
+fn a_server_s_channels_show_its_own_entries_and_observer_s_not_another_server_s() {
+    let on = |server: Option<&str>| AuditEntry {
+        server: server.map(str::to_owned),
+        ..entry(AuditAction::ServerStarted, ActorKind::User, None, json!({}))
+    };
+
+    assert!(observed::concerns(&on(Some("default")), "default"));
+    assert!(observed::concerns(&on(None), "default"));
+    assert!(observed::concerns(&on(None), "test"));
+    assert!(!observed::concerns(&on(Some("test")), "default"));
 }
 
 #[test]

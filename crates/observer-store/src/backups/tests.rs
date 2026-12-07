@@ -261,8 +261,19 @@ fn runs_left_unfinished_are_ended_as_interrupted_with_their_uploads() {
     succeed(&conn, done);
     let left = start(&conn);
     let copy = insert_copy(&conn, left, here, "x.sql.gz", at("2026-11-02T09:00:20Z")).unwrap();
+    let elsewhere = insert_run(
+        &conn,
+        &NewRun {
+            server_id: "test",
+            trigger: BackupTrigger::Schedule,
+            actor: None,
+            engine: DatabaseEngine::MariaDb,
+            started_at: at("2026-11-02T09:59:00Z"),
+        },
+    )
+    .unwrap();
 
-    let ended = end_unfinished_runs(&conn, at("2026-11-02T10:00:00Z")).unwrap();
+    let ended = end_unfinished_runs(&conn, SERVER, at("2026-11-02T10:00:00Z")).unwrap();
 
     assert_eq!(
         ended,
@@ -278,6 +289,8 @@ fn runs_left_unfinished_are_ended_as_interrupted_with_their_uploads() {
     assert_eq!(interrupted.copies[0].state, CopyState::Failed);
     assert_eq!(interrupted.copies[0].error, Some(BackupError::Interrupted));
     assert_eq!(copy, interrupted.copies[0].id);
+    let other = run(&conn, "test", elsewhere).unwrap().unwrap();
+    assert_eq!(other.outcome, None, "another server's run goes on");
 }
 
 #[test]

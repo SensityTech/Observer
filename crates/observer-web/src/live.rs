@@ -512,6 +512,7 @@ mod tests {
             target: Some("grace".to_owned()),
             outcome: Outcome::Success,
             details: json!({}),
+            server: None,
         })))
     }
 

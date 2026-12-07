@@ -170,6 +170,7 @@ fn staff() -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
     }
 }
 
