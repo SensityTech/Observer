@@ -4,7 +4,7 @@ use observer_domain::edition::Edition;
 use observer_domain::schedule::ScheduleSettings;
 use observer_store::metrics::runs::{self, StartCause};
 use observer_store::metrics::sessions::NewSession;
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, MetricsSetup, PasswordCost, Running, Servers, Setup};
@@ -19,7 +19,7 @@ const LAST_SAMPLE_MS: i64 = 1_761_900_000_000 + 2 * 3_600_000;
 
 /// Observer's databases in a temporary folder, with the services the players service stands on.
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     metrics: Metrics,
     supervision: Supervision,
@@ -28,10 +28,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-10-31T10:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -59,6 +57,7 @@ impl Lab {
         })
         .await
         .unwrap();
+        dir.closes(metrics.clone().close());
         Self {
             dir,
             db,

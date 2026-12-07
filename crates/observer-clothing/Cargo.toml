@@ -12,6 +12,7 @@ image.workspace = true
 jiff.workspace = true
 minijinja.workspace = true
 observer-domain.workspace = true
+observer-platform.workspace = true
 or-anim.workspace = true
 or-interchange.workspace = true
 or-io.workspace = true

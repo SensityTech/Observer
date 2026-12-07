@@ -3,7 +3,7 @@ use std::net::{IpAddr, SocketAddr};
 use observer_domain::audit::{AuditEntry, AuditFilter};
 use observer_domain::permissions::Permissions;
 use observer_domain::schedule::{ScheduleSettings, ScheduleStatus};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 use tokio::sync::watch;
 
 use super::*;
@@ -12,7 +12,7 @@ use crate::{Accounts, AuditLog, BansSetup, BansTask, Client, PasswordCost, Runni
 /// The state database in a temporary folder, with the services the moderation stands on. No
 /// server runs: what a kick does to one is tested against the fake FXServer.
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     audit: AuditLog,
     moderation: Moderation,
     banning: BansTask,
@@ -21,10 +21,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-11T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -94,6 +92,8 @@ fn staff() -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
+        access: observer_domain::access::Access::default(),
     }
 }
 

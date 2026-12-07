@@ -16,6 +16,7 @@ import { useState } from 'react';
 import { discordRolesQuery, discordSettingsQuery } from '../api/discord';
 import type { Role } from '../api/generated/Role';
 import type { User } from '../api/generated/User';
+import { serversQuery } from '../api/servers';
 import { rolesQuery, usersQuery } from '../api/users';
 import { useMe } from '../auth/me';
 import { canEdit, canManage, countPermissions, parsePermissions, permissionKeys } from '../auth/permissions';
@@ -350,6 +351,9 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
     const words = t.users.roles;
     const me = useMe();
     const roles = useQuery(rolesQuery);
+    const serverNames = new Map(
+        (useQuery(serversQuery).data?.servers ?? []).map((server) => [server.id, server.name]),
+    );
     const settings = useQuery({ ...discordSettingsQuery, enabled: me.isOwner });
     const linked = (roles.data ?? []).some((role) => role.discordLinks.length > 0);
     const discordRoles = useQuery({
@@ -415,6 +419,15 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
                                     <tr key={role.id} className={table.row}>
                                         <td className={table.td}>
                                             <span className="font-medium text-ink">{role.name}</span>
+                                            {role.servers !== null && (
+                                                <div className={table.sub}>
+                                                    {words.onServers(
+                                                        role.servers
+                                                            .map((id) => serverNames.get(id) ?? id)
+                                                            .join(', '),
+                                                    )}
+                                                </div>
+                                            )}
                                         </td>
                                         <td className={table.td}>
                                             {t.users.permissionCount(countPermissions(mask))}

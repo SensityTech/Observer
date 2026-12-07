@@ -14,6 +14,7 @@ const entry = (id: string, name: string, state: ServerList['servers'][number]['s
     version: 1,
     createdAt: '2026-12-07T08:00:00Z',
     state,
+    permissions: '1',
 });
 
 const shown = (list: ServerList) => {
@@ -60,6 +61,16 @@ describe('ServerSwitcher', () => {
 
         expect(currentServer()).toBe('test');
         expect(localStorage.getItem('observer.server')).toBe('test');
+    });
+
+    it('should show the first server the account may see when the one shown is not among them', async () => {
+        const { findByLabelText } = shown({
+            servers: [entry('test', 'Test', 'online'), entry('staging', 'Staging', 'stopped')],
+            several: true,
+        });
+
+        await findByLabelText(en.shell.serverSwitch);
+        await waitFor(() => expect(currentServer()).toBe('test'));
     });
 
     it('should go back to the first server when the one shown is gone', async () => {

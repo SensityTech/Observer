@@ -32,8 +32,8 @@ use observer_fxserver::supervisor::StopTimings;
 use observer_store::artifacts::{self, ArtifactState};
 use observer_store::changes::snapshots::{self, Snapshot};
 use observer_store::changes::{live, resources, texts, trees};
+use observer_store::scratch::Scratch;
 use observer_store::{ChangesDatabase, Database, StoreError, audit};
-use tempfile::TempDir;
 use tokio::time::timeout;
 
 const WAIT: Duration = Duration::from_secs(30);
@@ -46,7 +46,7 @@ const WEBHOOK: &str = "https://discord.com/api/webhooks/123456/PlantedTokenThatM
 static PORTS: Ports = Ports::new(3);
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     _port: Port,
     store: ChangesDatabase,
@@ -60,7 +60,7 @@ struct Lab {
 impl Lab {
     async fn new() -> Self {
         let port = PORTS.lease().await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let observer_data = dir.path().join("observer-data");
         let build = observer_data.join("artifacts").join(BUILD.to_string());
         let program = fake_program(&build);
@@ -68,9 +68,7 @@ impl Lab {
         fs::copy(env!("CARGO_BIN_EXE_fake-fxserver"), &program).unwrap();
         let data = dir.path().join("server-data");
         plant(&data, port.number);
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let clock = Clock::system();
         let (accounts, servers, owner) = configure(&db, &clock, &data).await;
 
@@ -106,6 +104,7 @@ impl Lab {
         let store = ChangesDatabase::open(observer_data.join("changes.sqlite3"))
             .await
             .unwrap();
+        dir.closes(store.clone().close());
         let (changes, following) = Changes::start(ChangesSetup {
             db: db.clone(),
             store: store.clone(),

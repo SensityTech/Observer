@@ -5,6 +5,7 @@
 //! `web/src/api/generated` from them, along with the permission constants of the catalog.
 
 pub mod about;
+pub mod access;
 pub mod accounts;
 pub mod admission;
 pub mod allowlist;

@@ -251,6 +251,7 @@ impl Clothing {
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
         let now = self.inner.clock.now();
+        let record = record.on(&self.server());
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> { Ok(record.write(tx, now)?) })
@@ -858,9 +859,6 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
-        if self.inner.fxserver_apart {
-            return Err(ErrorCode::ClothingDeployUnavailable.into());
-        }
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
@@ -869,7 +867,7 @@ impl Clothing {
         let kept = self
             .server_folder()
             .await
-            .is_ok_and(|server| files::places(&server, &project).previous.is_dir());
+            .is_ok_and(|server| observer_clothing::deploy::kept(&files::places(&server, &project)));
         if !kept {
             return Err(ErrorCode::ClothingNothingToRollBack.into());
         }
@@ -1175,6 +1173,7 @@ impl Clothing {
             "project": id,
             "version": version,
             "files": built.files,
+            "written": built.written,
             "warnings": built.warnings.len(),
             "prepared": prepared,
         }));
@@ -1289,16 +1288,23 @@ impl Clothing {
         manifest: build::Manifest,
     ) -> Result<bool, Error> {
         let _writer = self.inner.writer.lock().await;
-        let server = self
-            .server_folder()
-            .await
-            .ok()
-            .filter(|_| !self.inner.fxserver_apart);
+        let server = self.server_folder().await.ok();
+        // FXServer under an account of its own reads none of Observer's data folder: the build's
+        // files are copied, not linked.
+        let from_build = if self.inner.fxserver_apart {
+            observer_clothing::deploy::FromBuild::Copy
+        } else {
+            observer_clothing::deploy::FromBuild::Link
+        };
         self.blocking(move |store| {
             let deployed = store.record(&project.id).map_err(store_error)?.deployed;
             files::sweep_builds(store, &project.id, version, deployed);
+            // The server holds this version already: the next start has nothing to put in place.
+            if deployed == Some(version) {
+                return Ok(false);
+            }
             Ok(server.as_ref().is_some_and(|server| {
-                files::prepare(store, server, &project, version, &folder, &manifest)
+                files::prepare(store, server, &project, version, &folder, &manifest, from_build)
                     .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
                     .is_ok()
             }))

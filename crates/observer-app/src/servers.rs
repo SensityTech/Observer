@@ -1,6 +1,7 @@
 use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{ExtraArgument, LaunchSettings, Platform, StoredLaunch};
+use observer_domain::permissions::Permissions;
 use observer_domain::servers::{
     MAX_ID_CHARS, MAX_NAME_CHARS, ServerAdd, ServerEntry, ServerList, ServerOrder, ServerRename, valid_id,
     valid_name,
@@ -50,6 +51,7 @@ impl Servers {
                     version: row.version,
                     created_at: row.created_at,
                     state: None,
+                    permissions: Permissions::NONE,
                 })
                 .collect(),
             several: all,
@@ -88,6 +90,7 @@ impl Servers {
             .await?;
         self.registry.send_replace(());
         Ok(ServerEntry {
+            permissions: caller.access.on(Some(&added.id)),
             id: added.id,
             name: added.name,
             version: added.version,

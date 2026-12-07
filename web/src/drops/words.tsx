@@ -122,7 +122,7 @@ export function VerdictChip({
                 </span>
             ))}
         >
-            <Icon size={12} strokeWidth={2} aria-hidden="true" />
+            <Icon size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />
             {verdictText(t, locale, trend)}
         </Toggletip>
     );

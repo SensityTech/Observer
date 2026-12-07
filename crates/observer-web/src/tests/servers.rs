@@ -634,13 +634,17 @@ async fn the_consoles_findings_are_read_with_the_console_permission() {
 }
 
 #[tokio::test]
-async fn any_account_lists_the_servers_and_a_new_observer_has_the_default_one() {
+async fn an_account_lists_the_servers_it_holds_anything_on_and_a_new_observer_has_the_default_one() {
     let server = Server::new().await;
     let owner = server.owner().await;
-    let viewer = server.member(&owner, "grace", "0").await;
+    let viewer = server.member(&owner, "grace", "1").await;
+    let nobody = server.member(&owner, "kenji", "0").await;
 
     let listed = server
         .call(Method::GET, "/api/servers", Some(&viewer), None)
+        .await;
+    let unseen = server
+        .call(Method::GET, "/api/servers", Some(&nobody), None)
         .await;
 
     assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
@@ -648,6 +652,8 @@ async fn any_account_lists_the_servers_and_a_new_observer_has_the_default_one() 
     assert_eq!(servers.as_array().unwrap().len(), 1);
     assert_eq!(servers[0]["id"], "default");
     assert_eq!(servers[0]["version"], 1);
+    assert_eq!(servers[0]["permissions"], "1");
+    assert_eq!(unseen.json()["servers"], json!([]));
 }
 
 #[tokio::test]

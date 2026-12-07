@@ -1,6 +1,6 @@
 //! The deployment before each spawn of FXServer, and what FXServer then says of the resource.
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::{Arc, OnceLock};
 
 use observer_clothing::build::Manifest;
@@ -23,10 +23,6 @@ use observer_domain::features::Feature;
 pub(super) struct PreparedBuild {
     pub version: u32,
     pub manifest: Manifest,
-}
-
-pub(super) fn prepared_path(places: &deploy::Places) -> PathBuf {
-    places.prepared.with_extension("json")
 }
 
 /// The clothing service, once it exists, for the work before each spawn.
@@ -83,15 +79,6 @@ impl ClothingHook {
 
 /// What a deployment did for one project: the console's line, and the audit entry.
 type Done = (String, Option<(AuditAction, String, serde_json::Value)>);
-
-/// Whether the server's resource holds every file of `manifest` at its size, as a swap leaves it.
-fn landed(places: &deploy::Places, manifest: &Manifest) -> bool {
-    places.resource.is_dir()
-        && manifest.files.iter().all(|(relative, (_, size))| {
-            std::fs::metadata(places.resource.join(relative))
-                .is_ok_and(|found| found.is_file() && found.len() == *size)
-        })
-}
 
 /// Puts the previous resource back where FXServer did not start the latest one, or was asked to
 /// go back.
@@ -188,21 +175,20 @@ fn deploy_project(
         return roll_back_project(store, id, places, record, &project.resource, history);
     }
     take_unjudged(store, id, &record, &mut history, generation)?;
-    let Some(prepared) = std::fs::read(prepared_path(places))
-        .ok()
-        .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
+    let Some(prepared) =
+        deploy::read_record(places).and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
     else {
         return Ok(None);
     };
     if record.deployed == Some(prepared.version) {
-        let _ = std::fs::remove_file(prepared_path(places));
+        let _ = deploy::remove_record(places);
         return Ok(None);
     }
-    if !places.prepared.is_dir() {
+    if !deploy::is_prepared(places) {
         // The prepared folder went with its record left: a swap Observer stopped after, before
         // writing it down, or a folder taken away by hand.
-        if !landed(places, &prepared.manifest) {
-            let _ = std::fs::remove_file(prepared_path(places));
+        if !deploy::landed(places, &prepared.manifest) {
+            let _ = deploy::remove_record(places);
             return Ok(Some((
                 format!(
                     "clothing: {} is not put in place: its prepared folder is gone",
@@ -242,7 +228,7 @@ fn deploy_project(
     record.deployed = Some(prepared.version);
     record.placed = Some(files::joined(&project.category, &project.resource));
     store.save_record(&record).map_err(store_error)?;
-    let _ = std::fs::remove_file(prepared_path(places));
+    let _ = deploy::remove_record(places);
     let line = placed_line(&project.resource, prepared.version, places, &prepared.manifest);
     let details = json!({ "project": id, "version": prepared.version, "generation": generation });
     Ok(Some((
@@ -254,18 +240,6 @@ fn deploy_project(
 impl Clothing {
     async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
         let _writer = self.inner.writer.lock().await;
-        if self.inner.fxserver_apart {
-            let any = self
-                .blocking(|store| store.project_ids().map_err(store_error))
-                .await?;
-            return Ok(if any.is_empty() {
-                Vec::new()
-            } else {
-                vec![
-                    "clothing: nothing is put in place while FXServer runs as an account of its own, which can change the server folder".to_owned(),
-                ]
-            });
-        }
         let server = server.to_path_buf();
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();

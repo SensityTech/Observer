@@ -478,6 +478,7 @@ impl Backups {
         restore.error = Some(BackupError::Interrupted);
         warn!(run = restore.run, database = %restore.database, phase = ?restore.phase, "Observer stopped during a restore of the database");
         let record = Record::operator(ActorKind::System, AuditAction::BackupRestoreFinished)
+            .on(&self.inner.server)
             .target(restore.run.to_string())
             .outcome(Outcome::Failure)
             .details(json!({

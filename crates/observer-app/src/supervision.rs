@@ -954,6 +954,7 @@ impl Supervision {
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
         let now = self.inner.clock.now();
+        let record = record.on(self.server());
         self.inner
             .db
             .write(move |tx| record.write(tx, now).map_err(Error::from))
@@ -1009,9 +1010,7 @@ async fn follow(
                 Ok(event) => match event.kind {
                     EventKind::State { from, to, cause: new } => {
                         if let Cause::CrashLoop { failures } = new {
-                            let record = Record::operator(ActorKind::System, AuditAction::ServerCrashLoop)
-                                .target(&*server)
-                                .outcome(Outcome::Failure)
+                            let record = failed_alone(AuditAction::ServerCrashLoop, &server)
                                 .details(json!({ "failures": failures }));
                             let now = clock.now();
                             if let Err(error) = db.write(move |tx| record.write(tx, now)).await {
@@ -1051,9 +1050,7 @@ async fn follow(
                             HoldEnd::Shortened => "consoleClosed",
                             HoldEnd::Released | HoldEnd::Skipped { .. } => continue,
                         };
-                        let record = Record::operator(ActorKind::System, AuditAction::ServerStopHoldExpired)
-                            .target(&*server)
-                            .outcome(Outcome::Failure)
+                        let record = failed_alone(AuditAction::ServerStopHoldExpired, &server)
                             .details(json!({
                                 "resources": unreleased,
                                 "reason": reason,
@@ -1097,6 +1094,14 @@ async fn follow(
 
 fn local(action: AuditAction) -> Record {
     Record::operator(ActorKind::Local, action)
+}
+
+/// What went wrong with `server` without anyone asking.
+fn failed_alone(action: AuditAction, server: &str) -> Record {
+    Record::operator(ActorKind::System, action)
+        .on(server)
+        .target(server)
+        .outcome(Outcome::Failure)
 }
 
 fn readiness(stored: Option<&StoredLaunch>, state: &ArtifactState) -> LaunchReadiness {
@@ -1304,16 +1309,14 @@ pub(crate) fn control_error(error: ControlError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use tempfile::TempDir;
+    use observer_store::scratch::Scratch;
 
     use super::*;
     use crate::PasswordCost;
 
-    async fn supervision() -> (TempDir, Supervision, Running) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+    async fn supervision() -> (Scratch, Supervision, Running) {
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

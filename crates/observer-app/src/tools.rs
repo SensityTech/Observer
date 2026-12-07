@@ -165,7 +165,7 @@ enum Writing {
 /// Who asked for a run, which its record and its audit entries name.
 #[derive(Debug, Clone)]
 enum Asker {
-    Owner(Caller),
+    Owner(Box<Caller>),
     Cli,
     Start,
 }
@@ -186,13 +186,13 @@ impl Asker {
         }
     }
 
-    fn record(&self, action: AuditAction) -> Record {
+    fn record(&self, action: AuditAction, server: &str) -> Record {
         let record = match self {
             Self::Owner(caller) => Record::by(caller, action),
             Self::Cli => Record::operator(ActorKind::Cli, action),
             Self::Start => Record::operator(ActorKind::System, action),
         };
-        record.target(TOOL.as_str())
+        record.on(server).target(TOOL.as_str())
     }
 }
 
@@ -324,8 +324,12 @@ impl Tools {
         caller: &Caller,
         change: ToolSettingsChange,
     ) -> Result<ToolsView, Error> {
-        self.save_settings(&Asker::Owner(caller.clone()), change.settings, change.version)
-            .await?;
+        self.save_settings(
+            &Asker::Owner(Box::new(caller.clone())),
+            change.settings,
+            change.version,
+        )
+        .await?;
         self.view().await
     }
 
@@ -345,7 +349,7 @@ impl Tools {
         version: Option<i64>,
     ) -> Result<(ToolSettings, Option<i64>), Error> {
         check_settings(&settings)?;
-        let record = asker.record(AuditAction::ToolSettingsChanged);
+        let record = asker.record(AuditAction::ToolSettingsChanged, &self.server());
         let now = self.inner.clock.now();
         let server = self.server();
         self.inner
@@ -373,7 +377,8 @@ impl Tools {
     /// `plan_changed` when `plan` is not the latest report's, or fixes nothing.
     pub async fn stage(&self, caller: &Caller, plan: &str) -> Result<ToolsView, Error> {
         observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
-        let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixStaged);
+        let record =
+            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixStaged, &self.server());
         let (plan, by, now) = (plan.to_owned(), caller.username.clone(), self.inner.clock.now());
         let server = self.server();
         self.inner
@@ -406,7 +411,8 @@ impl Tools {
 
     /// Drops the fix staged for the next start, if there is one.
     pub async fn unstage(&self, caller: &Caller) -> Result<ToolsView, Error> {
-        let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixUnstaged);
+        let record =
+            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixUnstaged, &self.server());
         let now = self.inner.clock.now();
         let server = self.server();
         self.inner
@@ -425,7 +431,7 @@ impl Tools {
     /// nothing; FXServer may run.
     pub async fn scan(&self, caller: &Caller) -> Result<ToolRun, Error> {
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let target = tools.launch_target().await?;
             let (settings, _) = tools.settings().await?;
@@ -464,7 +470,7 @@ impl Tools {
     pub async fn fix(&self, caller: &Caller, plan: &str) -> Result<ToolRun, Error> {
         let confirmed = observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let ran = tools
                 .write(asker, None, None, Writing::Fix(Some(confirmed)))
@@ -477,7 +483,7 @@ impl Tools {
     /// Puts back what the owner names, with FXServer stopped.
     pub async fn undo(&self, caller: &Caller, request: ToolUndoRequest) -> Result<ToolRun, Error> {
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let ran = tools
                 .write(asker, None, None, Writing::Undo(request.scope))
@@ -653,7 +659,7 @@ impl Tools {
     /// Drops the staged fix once a start has read it, recorded when it was not written.
     async fn drop_staged(&self, plan_changed: bool) -> Result<(), Error> {
         let record = Asker::Start
-            .record(AuditAction::ToolFixUnstaged)
+            .record(AuditAction::ToolFixUnstaged, &self.server())
             .details(json!({ "planChanged": true }));
         let now = self.inner.clock.now();
         let server = self.server();
@@ -693,10 +699,10 @@ impl Tools {
                     .into_iter()
                     .filter(|run| run.finished_at.is_none() && run.started_at < observer_started)
                     .collect();
-                let ended = stored::end_unfinished_runs(tx, observer_started, now)?;
+                let ended = stored::end_unfinished_runs(tx, &server, observer_started, now)?;
                 if let Some(since) = unfinished.iter().map(|run| run.started_at).min() {
                     let changes = stored::changes(tx, &server, TOOL, since, u32::MAX)?;
-                    for record in interrupted_records(&unfinished, &changes) {
+                    for record in interrupted_records(&unfinished, &changes, &server) {
                         record.write(tx, now)?;
                     }
                 }
@@ -985,25 +991,33 @@ impl Tools {
         let mut records = Vec::new();
         let changed = finished.changed_paths();
         if !changed.is_empty() {
-            records.push(asker.record(AuditAction::ToolFilesChanged).details(json!({
-                "run": run,
-                "trigger": trigger,
-                "files": capped(&changed),
-                "count": changed.len(),
-            })));
+            records.push(
+                asker
+                    .record(AuditAction::ToolFilesChanged, &self.server())
+                    .details(json!({
+                        "run": run,
+                        "trigger": trigger,
+                        "files": capped(&changed),
+                        "count": changed.len(),
+                    })),
+            );
         }
         for (reason, restored) in [
             ("heal", finished.healed_paths()),
             ("undo", finished.undone_paths()),
         ] {
             if !restored.is_empty() {
-                records.push(asker.record(AuditAction::ToolFilesRestored).details(json!({
-                    "run": run,
-                    "trigger": trigger,
-                    "reason": reason,
-                    "files": capped(&restored),
-                    "count": restored.len(),
-                })));
+                records.push(
+                    asker
+                        .record(AuditAction::ToolFilesRestored, &self.server())
+                        .details(json!({
+                            "run": run,
+                            "trigger": trigger,
+                            "reason": reason,
+                            "files": capped(&restored),
+                            "count": restored.len(),
+                        })),
+                );
             }
         }
         let wrote = finished.wrote();
@@ -1163,7 +1177,7 @@ async fn identity(path: &Path) -> Result<Option<String>, Error> {
 /// files whose latest write it made, as changed when it took entries out of them and as put back
 /// otherwise, and the files it wrote the original back to. Written by Observer at its next start,
 /// naming who asked for the run.
-fn interrupted_records(runs: &[ToolRun], changes: &ChangeList) -> Vec<Record> {
+fn interrupted_records(runs: &[ToolRun], changes: &ChangeList, server: &str) -> Vec<Record> {
     let mut records = Vec::new();
     for run in runs {
         let mut edited = Vec::new();
@@ -1211,6 +1225,7 @@ fn interrupted_records(runs: &[ToolRun], changes: &ChangeList) -> Vec<Record> {
             }
             records.push(
                 Record::operator(ActorKind::System, action)
+                    .on(server)
                     .target(TOOL.as_str())
                     .details(details),
             );

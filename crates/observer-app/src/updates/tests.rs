@@ -11,7 +11,7 @@ use observer_artifacts::test_server::{Reply, TestServer};
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
 use observer_domain::schedule::{ScheduleSettings, ScheduleStatus};
 use observer_domain::updates::{SIGNATURE, UpdateFailure};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, AuditLog, Client, PasswordCost, Running, Servers, Setup};
@@ -20,7 +20,7 @@ const WAIT: Duration = Duration::from_secs(20);
 const EXECUTABLE: &[u8] = b"the new Observer";
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     clock: Clock,
     audit: AuditLog,
@@ -51,10 +51,8 @@ impl Lab {
             }
         })
         .await;
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-09T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

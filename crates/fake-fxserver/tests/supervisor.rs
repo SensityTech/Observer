@@ -39,7 +39,7 @@ use observer_fxserver::supervisor::{
 };
 use observer_fxserver::views::{self, Feed, FeedEnd, FeedState, RecordKind, ViewAsk, ViewEndpoint};
 use observer_platform::{ProcessInfo, Protocol, Socket, SocketState};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -56,7 +56,7 @@ const KILLED: Option<u32> = None;
 static PORTS: Ports = Ports::new(9);
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     launch: ServerLaunch,
     console: Arc<ConsoleHub>,
     supervisor: Supervisor,
@@ -75,7 +75,7 @@ impl Lab {
     /// unless `tune` asks for one.
     async fn tuned(extra: &[(&str, &str)], tune: impl FnOnce(&mut Settings)) -> Self {
         let port = PORTS.lease().await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let program = fake_program(&dir.path().join("build"));
         fs::create_dir_all(program.parent().unwrap()).unwrap();
         fs::copy(env!("CARGO_BIN_EXE_fake-fxserver"), &program).unwrap();
@@ -1465,7 +1465,7 @@ async fn the_shortened_stop_sends_event_and_quit_at_once_and_kills_within_its_wi
 
 #[tokio::test]
 async fn a_line_fxserver_has_not_read_yet_is_pending_and_nothing_queues_behind_it() {
-    let lab = Lab::online(&[]).await;
+    let mut lab = Lab::online(&[]).await;
     lab.type_command("fake_stall_input 4000", "test").await;
     // Into the stall, which the fake's main loop starts.
     tokio::time::sleep(Duration::from_millis(200)).await;
@@ -1500,6 +1500,7 @@ async fn a_line_fxserver_has_not_read_yet_is_pending_and_nothing_queues_behind_i
     let console = lab.console();
     assert!(console.contains(&(LineKind::Command, Some("test".to_owned()), pending)));
     assert!(!console.iter().any(|(_, _, text)| text.contains("queued behind")));
+    lab.shut_down(false).await;
 }
 
 #[tokio::test]

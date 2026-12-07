@@ -5,13 +5,16 @@ import { useId, useState } from 'react';
 import { discordRolesQuery, discordSettingsQuery, linkDiscordRoles } from '../api/discord';
 import type { DiscordRole } from '../api/generated/DiscordRole';
 import type { Role } from '../api/generated/Role';
+import { serversQuery } from '../api/servers';
 import { createRole, deleteRole, updateRole } from '../api/users';
 import { useMe } from '../auth/me';
 import { parsePermissions } from '../auth/permissions';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
-import { inputClass, TextField } from '../components/Field';
+import { FieldError, inputClass, TextField } from '../components/Field';
+import { CheckRow } from '../components/CheckRow';
 import { Notice } from '../components/Notice';
+import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -52,13 +55,16 @@ export function RoleDialog({
     const [name, setName] = useState(role?.name ?? '');
     const [permissions, setPermissions] = useState(() => parsePermissions(role?.permissions ?? '0'));
     const [links, setLinks] = useState<string[]>(role?.discordLinks ?? []);
+    const [servers, setServers] = useState<string[] | null>(role?.servers ?? null);
     const [nameError, setNameError] = useState<string | null>(null);
+    const [serversError, setServersError] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
     const untouched =
         name === (role?.name ?? '') &&
         permissions === parsePermissions(role?.permissions ?? '0') &&
-        sameLinks(links, role?.discordLinks ?? []);
+        sameLinks(links, role?.discordLinks ?? []) &&
+        sameServers(servers, role?.servers ?? null);
 
     const submit = async () => {
         if (pending) {
@@ -69,15 +75,21 @@ export function RoleDialog({
             setNameError(t.validation.required);
             return;
         }
+        if (servers !== null && servers.length === 0) {
+            setServersError(words.chooseServer);
+            return;
+        }
         setPending(true);
         setFailure(null);
         try {
-            let saved = role === null ? await createRole(trimmed, permissions) : role;
+            let saved = role === null ? await createRole(trimmed, permissions, servers) : role;
             if (
                 role !== null &&
-                (trimmed !== role.name || permissions !== parsePermissions(role.permissions))
+                (trimmed !== role.name ||
+                    permissions !== parsePermissions(role.permissions) ||
+                    !sameServers(servers, role.servers))
             ) {
-                saved = await updateRole(role, trimmed, permissions);
+                saved = await updateRole(role, trimmed, permissions, servers);
             }
             if (!sameLinks(links, saved.discordLinks)) {
                 saved = await linkDiscordRoles(saved.id, links, saved.version);
@@ -130,9 +142,73 @@ export function RoleDialog({
                 }}
             />
             {me.isOwner && <DiscordLinks links={links} onChange={setLinks} />}
+            <ServersChoice
+                value={servers}
+                error={serversError}
+                onChange={(next) => {
+                    setServers(next);
+                    setServersError(null);
+                }}
+            />
             <CatalogEditor value={permissions} onChange={setPermissions} />
             {role !== null && role.holders > 0 && <Notice>{words.holders(Number(role.holders))}</Notice>}
         </Dialog>
+    );
+}
+
+const sameServers = (a: readonly string[] | null, b: readonly string[] | null) =>
+    a === null || b === null ? a === b : sameLinks(a, b);
+
+/** Where a role holds: every server, or the ones ticked. Shown once there is more than one. */
+function ServersChoice({
+    value,
+    error,
+    onChange,
+}: {
+    value: string[] | null;
+    error: string | null;
+    onChange: (servers: string[] | null) => void;
+}) {
+    const { t } = useI18n();
+    const words = t.users.roles.dialog;
+    const list = useQuery(serversQuery).data;
+    if (list === undefined || list.servers.length < 2) {
+        return null;
+    }
+    const reach = value === null ? 'every' : 'some';
+    return (
+        <fieldset className="flex flex-col gap-2">
+            <legend className="mb-2 text-small font-medium text-ink">{words.servers}</legend>
+            <Segmented
+                label={words.servers}
+                choices={['every', 'some'] as const}
+                value={reach}
+                words={words.reach}
+                onChange={(choice) => onChange(choice === 'every' ? null : (value ?? []))}
+                className="self-start"
+            />
+            {value !== null && (
+                <div className="flex flex-col">
+                    {list.servers.map((server) => (
+                        <CheckRow
+                            key={server.id}
+                            label={server.name}
+                            description={server.id}
+                            checked={value.includes(server.id)}
+                            onChange={(checked) =>
+                                onChange(
+                                    checked
+                                        ? [...value, server.id]
+                                        : value.filter((each) => each !== server.id),
+                                )
+                            }
+                        />
+                    ))}
+                </div>
+            )}
+            {error !== null && <FieldError>{error}</FieldError>}
+            <p className="text-small text-ink-3">{words.serversHint}</p>
+        </fieldset>
     );
 }
 

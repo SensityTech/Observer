@@ -284,6 +284,7 @@ impl Job {
         }
         // The retention is the destination's rule, applied by Observer whoever asked for the run.
         let record = Record::operator(ActorKind::System, AuditAction::BackupsExpired)
+            .on(&self.server)
             .target(destination.id.to_string())
             .details(json!({ "run": self.run, "deleted": deleted.len(), "destination": destination.name }));
         self.db
@@ -336,6 +337,7 @@ impl Job {
         let record = self
             .asker
             .record(AuditAction::BackupFinished)
+            .on(&self.server)
             .target(self.run.to_string())
             .outcome(match outcome {
                 BackupOutcome::Succeeded => Outcome::Success,

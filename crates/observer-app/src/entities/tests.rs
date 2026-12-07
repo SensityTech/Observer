@@ -4,14 +4,14 @@ use jiff::SignedDuration;
 use observer_domain::audit::AuditFilter;
 use observer_domain::entities::{EntitiesUnavailable, EntityCounts, EntityKind, EntityTarget};
 use observer_domain::map::MapBounds;
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, AuditLog, Client, PasswordCost, Running, Servers, Setup};
 
 /// The state database in a temporary folder, with a supervision that runs no server.
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     db: Database,
     clock: Clock,
     supervision: Supervision,
@@ -20,10 +20,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-11T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -78,6 +76,8 @@ fn caller(permissions: Permissions) -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
+        access: observer_domain::access::Access::default(),
     }
 }
 

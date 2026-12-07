@@ -36,14 +36,14 @@ use observer_fxserver::server_data::Resources;
 use observer_fxserver::supervisor::Cause;
 use observer_store::Database;
 use observer_store::backups::{self as store, NewRun};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 use tokio::io::AsyncReadExt;
 use tokio::sync::watch;
 
 const PASSWORD: &str = "hunter2-db";
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     audit: AuditLog,
     owner: Caller,
@@ -60,7 +60,7 @@ impl Lab {
     /// A server folder whose cfg sets the connection string of `es_extended`, the fake tools in
     /// their folder, and the settings pointing at them.
     async fn with(prepare: impl FnOnce(&Path), clock: Clock) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let data = dir.path().join("server-data");
         fs::create_dir_all(data.join("resources")).unwrap();
         cfg(&data, "es_extended");
@@ -80,6 +80,7 @@ impl Lab {
         )
         .await
         .unwrap();
+        dir.closes(db.clone().close());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
             .unwrap();
@@ -814,13 +815,14 @@ async fn a_local_destination_never_goes_inside_the_server_folder() {
 
 #[tokio::test]
 async fn runs_an_earlier_observer_left_are_ended_as_interrupted() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = Scratch::new();
     let db = Database::open(
         dir.path().join("observer.sqlite3"),
         dir.path().join("sqlite-backups"),
     )
     .await
     .unwrap();
+    dir.closes(db.clone().close());
     let left = db
         .write(|tx| {
             store::insert_run(

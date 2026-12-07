@@ -1,6 +1,7 @@
 use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::access::Access;
 use observer_domain::accounts::{Me, User};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
@@ -128,12 +129,22 @@ pub(crate) fn account(user: &UserRow) -> Account {
     }
 }
 
+/// What the account holds on each server: its own permissions everywhere, each role's where it
+/// holds.
+pub(crate) fn access(user: &UserRow) -> Access {
+    Access {
+        is_owner: user.is_owner,
+        own: user.permissions,
+        roles: user.role_grants.clone(),
+    }
+}
+
 pub(crate) fn me(user: &UserRow) -> Me {
     Me {
         id: user.id,
         username: user.username.clone(),
         is_owner: user.is_owner,
-        permissions: account(user).effective(),
+        permissions: access(user).on(None),
         must_change_password: user.must_change_password,
         discord: user.discord_id.is_some(),
         language: user.language,

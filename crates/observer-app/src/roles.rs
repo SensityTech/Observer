@@ -1,13 +1,15 @@
 //! Roles: named sets of permissions that accounts hold by hand or through Discord. They are
 //! managed by whoever manages accounts, under the same rules as an account's own permissions.
 
+use observer_domain::access::unlimitable;
 use observer_domain::accounts::Role;
 use observer_domain::audit::AuditAction;
 use observer_domain::delegation;
-use observer_domain::error::ErrorCode;
+use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
 use observer_store::Connection;
 use observer_store::roles::{self, RoleRow};
+use observer_store::servers;
 use serde_json::json;
 
 use crate::Error;
@@ -30,6 +32,7 @@ impl Accounts {
         caller: &Caller,
         name: &str,
         permissions: Permissions,
+        servers: Option<Vec<String>>,
     ) -> Result<Role, Error> {
         let name = check_name(name)?;
         check_known(permissions)?;
@@ -40,9 +43,11 @@ impl Accounts {
             .db
             .write(move |tx| -> Result<_, Error> {
                 let granted = delegation::change_role(&editor, Permissions::NONE, permissions)?;
+                let servers = check_servers(tx, servers, granted)?;
                 let id = roles::insert(tx, &name, granted, now)?.ok_or(ErrorCode::NameTaken)?;
+                roles::set_servers(tx, id, servers.as_deref())?;
                 record
-                    .details(json!({ "roleId": id, "permissions": granted.to_hex() }))
+                    .details(json!({ "roleId": id, "permissions": granted.to_hex(), "servers": servers }))
                     .write(tx, now)?;
                 existing(tx, id)
             })
@@ -61,6 +66,7 @@ impl Accounts {
         id: i64,
         name: &str,
         permissions: Permissions,
+        servers: Option<Vec<String>>,
         version: i64,
     ) -> Result<Role, Error> {
         let name = check_name(name)?;
@@ -73,10 +79,15 @@ impl Accounts {
             .write(move |tx| -> Result<_, Error> {
                 let mut role = existing(tx, id)?;
                 let next = delegation::change_role(&editor, role.permissions, permissions)?;
+                let servers = check_servers(tx, servers, next)?;
+                if servers != role.servers {
+                    // Its holders gain or lose all it gives on the servers that change.
+                    delegation::change_role(&editor, Permissions::NONE, role.permissions | next)?;
+                }
                 if role.version != version {
                     return Err(ErrorCode::Conflict.into());
                 }
-                if next == role.permissions && name == role.name {
+                if next == role.permissions && name == role.name && servers == role.servers {
                     return Ok(role);
                 }
                 if roles::name_taken(tx, &name, Some(id))? {
@@ -85,8 +96,10 @@ impl Accounts {
                 let previous = role.clone();
                 role.name = name;
                 role.permissions = next;
+                role.servers.clone_from(&servers);
                 role.version += 1;
                 roles::update(tx, &role)?;
+                roles::set_servers(tx, id, servers.as_deref())?;
                 let mut details = json!({
                     "roleId": id,
                     "added": (next & !previous.permissions).to_hex(),
@@ -96,6 +109,10 @@ impl Accounts {
                 });
                 if previous.name != role.name {
                     details["previousName"] = json!(previous.name);
+                }
+                if previous.servers != role.servers {
+                    details["servers"] = json!(role.servers);
+                    details["previousServers"] = json!(previous.servers);
                 }
                 record.target(&role.name).details(details).write(tx, now)?;
                 Ok(role)
@@ -166,6 +183,35 @@ impl Accounts {
     }
 }
 
+/// The servers a role may be limited to, sorted and once each: some it runs, and a role that gives
+/// none of what Observer's own pages need.
+fn check_servers(
+    conn: &Connection,
+    servers: Option<Vec<String>>,
+    permissions: Permissions,
+) -> Result<Option<Vec<String>>, Error> {
+    let Some(mut servers) = servers else {
+        return Ok(None);
+    };
+    servers.sort_unstable();
+    servers.dedup();
+    if servers.is_empty() {
+        return Err(ErrorCode::InvalidRequest.into());
+    }
+    for server in &servers {
+        if servers::get(conn, server)?.is_none() {
+            return Err(ErrorCode::ServerNotFound.into());
+        }
+    }
+    let observer = unlimitable(permissions);
+    if !observer.is_empty() {
+        return Err(ApiError::new(ErrorCode::RoleLimitsObserverPermissions)
+            .with("permissions", observer.to_hex())
+            .into());
+    }
+    Ok(Some(servers))
+}
+
 pub(crate) fn existing(conn: &Connection, id: i64) -> Result<RoleRow, Error> {
     roles::get(conn, id)?.ok_or_else(|| ErrorCode::NotFound.into())
 }
@@ -177,6 +223,7 @@ pub(crate) fn role_view(role: &RoleRow) -> Role {
         permissions: role.permissions,
         holders: role.holders,
         discord_links: role.discord_links.clone(),
+        servers: role.servers.clone(),
         version: role.version,
         created_at: role.created_at,
     }

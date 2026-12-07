@@ -47,7 +47,7 @@ impl Bench {
         let role = bench
             .lab
             .accounts
-            .create_role(&admin, "Moderators", P::PLAYERS_KICK)
+            .create_role(&admin, "Moderators", P::PLAYERS_KICK, None)
             .await
             .unwrap();
         bench

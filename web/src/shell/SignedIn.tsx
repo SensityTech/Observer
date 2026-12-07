@@ -1,9 +1,7 @@
-import { useQuery } from '@tanstack/react-query';
 import { useEffect, type ReactNode } from 'react';
 
 import { AdmissionProvider } from '../admission/context';
-import { meQuery } from '../api/auth';
-import { MeContext } from '../auth/me';
+import { MeContext, useShownAccount } from '../auth/me';
 import { AlertsProvider } from '../diagnostics/alerts';
 import { useRealtime } from '../live/context';
 import { LogAlertsProvider } from '../logs/alerts';
@@ -17,7 +15,7 @@ import { ServerStatusProvider } from '../server/context';
  * live socket, and FXServer's state, schedule, builds, alerts and admission as they change.
  */
 export function SignedIn({ children }: { children: ReactNode }) {
-    const { data: me } = useQuery(meQuery);
+    const me = useShownAccount();
     const live = useRealtime();
 
     // The socket lives as long as a signed-in screen: signing out unmounts it, and closes it.

@@ -10,7 +10,7 @@ import {
 import { meQuery, setupQuery } from './api/auth';
 import { Permission } from './api/generated/Permission';
 import { launchQuery } from './api/launch';
-import { allows, landing } from './auth/me';
+import { allows, landing, shownOn } from './auth/me';
 import { ReauthDialog } from './auth/ReauthDialog';
 import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
@@ -30,6 +30,9 @@ import { SetupPage } from './pages/SetupPage';
 import { firstCategory, isCategory, type CategoryId } from './settings/catalog';
 import { AppShell } from './shell/AppShell';
 import { FocusShell } from './shell/FocusShell';
+import type { Me } from './api/generated/Me';
+import { serversQuery } from './api/servers';
+import { currentServer } from './servers/current';
 
 // Pages beyond the Overview load when someone opens them: the statistics and their charts, the
 // console's virtual list and colour parser, the restart schedule, the diagnostics, the players and
@@ -179,7 +182,9 @@ const loginRoute = createRoute({
     beforeLoad: async ({ context: { queryClient } }) => {
         const me = await queryClient.ensureQueryData(meQuery);
         if (me !== null) {
-            throw redirect({ to: me.mustChangePassword ? '/password' : landing(me) });
+            throw redirect({
+                to: me.mustChangePassword ? '/password' : landing(await onShownServer(queryClient, me)),
+            });
         }
         if ((await queryClient.ensureQueryData(setupQuery)).required) {
             throw redirect({ to: '/setup' });
@@ -197,22 +202,27 @@ const passwordRoute = createRoute({
             throw await signedOut(queryClient);
         }
         if (!me.mustChangePassword) {
-            throw redirect({ to: landing(me) });
+            throw redirect({ to: landing(await onShownServer(queryClient, me)) });
         }
     },
     component: PasswordChangePage,
 });
 
+/** The account with what it holds on the server shown, once the list of servers is read. */
+const onShownServer = async (queryClient: QueryClient, me: Me) =>
+    shownOn(me, await queryClient.ensureQueryData(serversQuery).catch(() => undefined), currentServer());
+
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */
 const signedIn = async ({ context: { queryClient } }: { context: RouterContext }) => {
-    const me = await queryClient.ensureQueryData(meQuery);
-    if (me === null) {
+    const account = await queryClient.ensureQueryData(meQuery);
+    if (account === null) {
         throw await signedOut(queryClient);
     }
     // The API refuses everything else until then; the panel goes straight to the form.
-    if (me.mustChangePassword) {
+    if (account.mustChangePassword) {
         throw redirect({ to: '/password' });
     }
+    const me = await onShownServer(queryClient, account);
     return { me };
 };
 

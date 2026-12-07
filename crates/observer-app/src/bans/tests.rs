@@ -5,7 +5,7 @@ use observer_domain::players::IdentifierKind;
 use observer_domain::schedule::ScheduleSettings;
 use observer_store::StoreError;
 use observer_store::players::{self as players, Seen as PlayerSeen};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, Client, PasswordCost, Running, Servers, Setup};
@@ -19,7 +19,7 @@ fn token(n: u8) -> String {
 
 /// The state database in a temporary folder, with the supervision the bans stand on.
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     db: Database,
     clock: Clock,
     supervision: Supervision,
@@ -28,10 +28,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-09T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -120,6 +118,8 @@ fn staff(permissions: Permissions) -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
+        access: observer_domain::access::Access::default(),
     }
 }
 

@@ -8,8 +8,8 @@ use observer_domain::logs::{LogAlertRule, LogChannelSettings, LogEvent, LogLine,
 use observer_fxserver::logs::{ReportedLine, ReportedPlayer};
 use observer_fxserver::players::{Dropped, Joined, PlayerReportKind, Shown};
 use observer_fxserver::supervisor::EventKind;
+use observer_store::scratch::Scratch;
 use serde_json::{Value, json};
-use tempfile::TempDir;
 
 use super::*;
 use crate::{Accounts, Client, FeaturesSetup, PasswordCost, Running, Servers, Setup};
@@ -18,7 +18,7 @@ const LICENSE: &str = "license:0123456789abcdef0123456789abcdef01234567";
 
 /// The state and the logs in a temporary folder, with a supervision that runs no server.
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     db: Database,
     clock: Clock,
     logs: Logs,
@@ -30,10 +30,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-12-06T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -66,6 +64,7 @@ impl Lab {
         .unwrap();
         let audit = AuditLog::new(db.clone(), clock.clone());
         let logs_db = LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap();
+        dir.closes(logs_db.clone().close());
         let (sessions, changes) = watch::channel(());
         let (logs, task) = Logs::start(LogsSetup {
             db: db.clone(),
@@ -164,6 +163,8 @@ fn caller(permissions: Permissions) -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
+        access: observer_domain::access::Access::default(),
     }
 }
 
@@ -231,6 +232,7 @@ fn entry(action: AuditAction, actor_kind: ActorKind, target: Option<&str>, detai
         target: target.map(str::to_owned),
         outcome: Outcome::Success,
         details,
+        server: None,
     }
 }
 
@@ -408,6 +410,19 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
         json!({}),
     );
     assert!(observed::audit(&again).is_none());
+}
+
+#[test]
+fn a_server_s_channels_show_its_own_entries_and_observer_s_not_another_server_s() {
+    let on = |server: Option<&str>| AuditEntry {
+        server: server.map(str::to_owned),
+        ..entry(AuditAction::ServerStarted, ActorKind::User, None, json!({}))
+    };
+
+    assert!(observed::concerns(&on(Some("default")), "default"));
+    assert!(observed::concerns(&on(None), "default"));
+    assert!(observed::concerns(&on(None), "test"));
+    assert!(!observed::concerns(&on(Some("test")), "default"));
 }
 
 #[test]

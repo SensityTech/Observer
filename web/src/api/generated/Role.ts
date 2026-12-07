@@ -18,6 +18,10 @@ holders: number,
  */
 discordLinks: Array<string>, 
 /**
+ * The servers it holds on, `null` for every server.
+ */
+servers: Array<string> | null, 
+/**
  * Sent back with an edit, which fails with `conflict` if the role changed in between.
  */
 version: number, createdAt: string, };

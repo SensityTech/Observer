@@ -5,7 +5,7 @@ import type { DropTile } from '../api/generated/DropTile';
 import type { TileKind } from '../api/generated/TileKind';
 import { Sparkline } from '../components/Sparkline';
 import { useI18n } from '../i18n/I18nProvider';
-import { Tile, type Fact } from '../overview/Tiles';
+import { Tile, TILE_CHIP, type Fact } from '../overview/Tiles';
 import { formatRate, formatShare, keptSince, trendWindows, VerdictChip } from './words';
 
 const TILE_ICONS = {
@@ -75,7 +75,7 @@ function DropRateTile({
         <Tile
             icon={TILE_ICONS[tile.kind]}
             label={words.labels[tile.kind]}
-            aside={<VerdictChip trend={tile.trend} windows={windows} className="ml-auto" />}
+            aside={<VerdictChip trend={tile.trend} windows={windows} className={TILE_CHIP} />}
             value={tile.rate === null ? t.drops.unknown : formatRate(locale, tile.rate)}
             unit={tile.rate === null ? undefined : t.drops.unit}
             warning={rising}

@@ -46,6 +46,9 @@ pub enum ErrorCode {
     ServerNameTaken,
     /// The first server keeps everything kept before there could be another: it stays.
     DefaultServerKept,
+    /// Params: `permissions`, those of the role that only Observer's own pages use, which a role
+    /// limited to some servers cannot give.
+    RoleLimitsObserverPermissions,
     NameTaken,
     InvalidUsername,
     /// Params: `min`, in characters.

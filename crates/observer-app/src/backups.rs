@@ -298,10 +298,11 @@ impl Backups {
 
     async fn recover(&self) -> Result<(), Error> {
         let now = self.inner.clock.now();
+        let server = Arc::clone(&self.inner.server);
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                for run in store::end_unfinished_runs(tx, now)? {
+                for run in store::end_unfinished_runs(tx, &server, now)? {
                     let mut details = json!({
                         "trigger": run.trigger.as_str(),
                         "outcome": "interrupted",
@@ -314,6 +315,7 @@ impl Backups {
                         details["actor"] = json!(actor);
                     }
                     Record::operator(ActorKind::System, AuditAction::BackupFinished)
+                        .on(&server)
                         .target(run.id.to_string())
                         .outcome(Outcome::Failure)
                         .details(details)

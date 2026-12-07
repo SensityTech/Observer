@@ -29,7 +29,7 @@ observer-artifacts = { workspace = true, features = ["test-support"] }
 observer-gamefiles = { workspace = true, features = ["test-support"] }
 hyper = { workspace = true, features = ["http1", "server"] }
 hyper-util = { workspace = true, features = ["service", "tokio"] }
-observer-store.workspace = true
+observer-store = { workspace = true, features = ["test-support"] }
 semver.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true

@@ -4,13 +4,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { auditQuery } from '../api/audit';
 import type { AuditEntry } from '../api/generated/AuditEntry';
+import type { ServerList } from '../api/generated/ServerList';
+import { serversQuery } from '../api/servers';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { AuditPage } from './AuditPage';
 
-const entry = (id: number): AuditEntry => ({
+const entry = (id: number, server: string | null = null): AuditEntry => ({
     id,
     at: '2026-10-28T10:00:00.000Z',
     actorKind: 'cli',
@@ -22,15 +24,31 @@ const entry = (id: number): AuditEntry => ({
     target: `user-${id}`,
     outcome: 'success',
     details: {},
+    server,
 });
 
 /** Lets the query and the socket say what they have to say. */
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 /** The page over a log of entries 1 to `newest` already read, with a socket the test speaks for. */
-const page = async (newest: number) => {
+const ONE: ServerList = {
+    servers: [
+        {
+            id: 'default',
+            name: 'Main',
+            version: 1,
+            createdAt: '2026-12-07T09:00:00Z',
+            state: 'online',
+            permissions: '1',
+        },
+    ],
+    several: false,
+};
+
+const page = async (newest: number, servers = ONE, server: string | null = null) => {
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    const entries = Array.from({ length: newest }, (_, index) => entry(newest - index));
+    const entries = Array.from({ length: newest }, (_, index) => entry(newest - index, server));
+    client.setQueryData(serversQuery.queryKey, servers);
     client.setQueryData(auditQuery({}).queryKey, {
         pages: [{ entries, next: null }],
         pageParams: [undefined],
@@ -93,6 +111,50 @@ describe('AuditPage', () => {
         await say({ type: 'snapshot', topic: 'audit', data: { latestId: 4 } });
 
         expect(fetch).not.toHaveBeenCalled();
+        live.stop();
+    });
+
+    it('should name the server of each entry and filter by it once there are several', async () => {
+        const fetch = vi.fn(async () => Response.json({ entries: [entry(2, 'test')], next: null }));
+        vi.stubGlobal('fetch', fetch);
+        const several: ServerList = {
+            servers: [
+                {
+                    id: 'default',
+                    name: 'Main',
+                    version: 1,
+                    createdAt: '2026-12-07T09:00:00Z',
+                    state: 'online',
+                    permissions: '1',
+                },
+                {
+                    id: 'test',
+                    name: 'Staging',
+                    version: 1,
+                    createdAt: '2026-12-07T09:00:00Z',
+                    state: 'online',
+                    permissions: '1',
+                },
+            ],
+            several: true,
+        };
+        const { getAllByText, getByLabelText, getByText, live } = await page(1, several, 'test');
+
+        // The filter's option and the entry's line.
+        expect(getAllByText('Staging')).toHaveLength(2);
+        fireEvent.change(getByLabelText(en.audit.server), { target: { value: 'test' } });
+        fireEvent.click(getByText(en.audit.apply));
+        await settle();
+
+        expect(fetch).toHaveBeenCalledWith(expect.stringContaining('server=test'), expect.anything());
+        live.stop();
+    });
+
+    it('should neither name nor filter servers while there is one', async () => {
+        const { queryByLabelText, queryByText, live } = await page(1, ONE, 'default');
+
+        expect(queryByLabelText(en.audit.server)).toBeNull();
+        expect(queryByText('Main')).toBeNull();
         live.stop();
     });
 

@@ -6755,6 +6755,7 @@ export const en = {
             created: (name: string) => `The role ${name} was created.`,
             saved: (name: string) => `The role ${name} was saved.`,
             deleted: (name: string) => `The role ${name} was deleted.`,
+            onServers: (names: string) => `On ${names} only`,
             dialog: {
                 createTitle: 'New role',
                 editTitle: (name: string) => `Edit ${name}`,
@@ -6769,6 +6770,11 @@ export const en = {
                 removeLink: (name: string) => `Remove ${name}`,
                 holders: (holders: number) =>
                     `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
+                servers: 'Where it holds',
+                reach: { every: 'Every server', some: 'Some servers' },
+                serversHint:
+                    'Managing accounts, the audit log and file access are Observer’s own: a role limited to some servers cannot give them.',
+                chooseServer: 'Choose at least one server.',
                 create: 'Create the role',
                 save: 'Save the role',
                 delete: 'Delete the role',
@@ -8187,6 +8193,8 @@ export const en = {
         anyAction: 'Any action',
         outcome: 'Outcome',
         anyOutcome: 'Any outcome',
+        server: 'Server',
+        anyServer: 'Any server',
         from: 'From',
         to: 'Until',
         apply: 'Apply',
@@ -8633,6 +8641,10 @@ export const en = {
             identifiers: 'Identifiers',
             tokens: 'Hardware tokens',
             applies: 'Applies',
+            seconds: 'Watched for',
+            title: 'Title',
+            version: 'Version',
+            language: 'Language',
         },
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
@@ -8642,6 +8654,18 @@ export const en = {
         noTemplate: 'none',
         template: (reason: string, length: string) => `${reason} (${length})`,
         snapshotKinds: { dump: 'a stack dump', report: 'a thread report' },
+        // Why a player view ended, as the audit log keeps it.
+        viewEnds: {
+            closed: 'closed by the staff',
+            left: 'the player left',
+            server_stopped: 'FXServer stopped',
+            time_up: 'it reached its longest length',
+            unsupported: "the player's game cannot send video",
+            capture_failed: "the player's game reported an error",
+            no_answer: "the player's game did not answer",
+            off: 'player views were turned off',
+            forbidden: 'the right to watch was taken away',
+        },
         snapshotFailures: {
             lowDisk: 'less than 1 GB free',
             timeout: 'it took over 15 s',
@@ -10290,6 +10314,8 @@ export const en = {
         owner_protected: 'Nobody else can change the owner account.',
         escalation: (params) =>
             `You can only grant permissions you hold yourself, not ${permissionNames(stringParam(params, 'permissions'))}.`,
+        role_limits_observer_permissions: (params) =>
+            `A role limited to some servers cannot give ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',

@@ -104,6 +104,8 @@ export const serverSetup = section('serverSetup', {
     leave: 'Retour au panel',
     promise:
         'Observer fait tourner votre serveur là où il est. Il ne copie rien dans le dossier, et ne modifie votre cfg que pour y écrire une clé de licence que vous lui donnez.',
+    promiseNew:
+        'Observer n’écrit un nouveau serveur que dans le dossier vide que vous nommez\u00a0: son server.cfg et une ressource d’exemple. Il ne télécharge rien.',
     said: { passed: 'fait', failed: 'échec' },
     back: 'Retour',
     continue: 'Continuer',
@@ -278,6 +280,48 @@ export const serverSetup = section('serverSetup', {
         cfgFiles: 'Fichiers de config trouvés',
         noCfgFile:
             'Aucun cfg trouvé à la racine ni un dossier plus bas\u00a0: nommez le vôtre à l’étape suivante.',
+        modes: { existing: 'Un serveur sur cette machine', new: 'Un nouveau serveur' },
+        modeLabel: 'Quel serveur',
+        newServer: {
+            lead: 'Observer écrit un serveur de zéro dans un dossier vide\u00a0: un server.cfg et une ressource d’exemple. L’étape du fichier de config prend ensuite votre clé de licence, et FXServer vient avec le build que vous choisissez après. Observer ne télécharge rien d’autre.',
+            label: 'Dossier du nouveau serveur',
+            hint: 'Un dossier vide, ou un nouveau dans un dossier qui existe. Observer liste les dossiers de cette machine pendant que vous tapez.',
+            port: 'Port',
+            portHint: 'Les joueurs s’y connectent, en TCP et en UDP.',
+            players: 'Joueurs',
+            playersHint:
+                'De 1 à 2\u202f048. Au-delà de 32, il faut OneSync, que vous réglez à la dernière étape.',
+            checking: 'Vérification du dossier',
+            exists: 'Ce dossier est vide\u00a0: Observer y écrit le serveur.',
+            made: (name) => `Observer crée le dossier ${name} et y écrit le serveur.`,
+            writes: 'Ce qu’Observer écrit',
+            cfg: 'Les endpoints sur votre port, les joueurs, et les ressources qu’il démarre\u00a0: chat, qui vient avec le build, et l’exemple. La clé de licence s’ajoute à l’étape suivante.',
+            example:
+                'Affiche les événements que lève Observer, pour que vos ressources s’en inspirent. Retirez-la une fois que les vôtres le font.',
+            game: 'gamename rdr3, dont RedM a besoin.',
+            create: 'Créer le serveur',
+            problems: {
+                invalidPath: 'Ce chemin ne peut pas être utilisé.',
+                parentMissing:
+                    'Le dossier au-dessus n’existe pas\u00a0: Observer crée un dossier, pas ceux au-dessus.',
+                notAFolder: 'C’est un fichier, pas un dossier.',
+                link: 'C’est un lien vers un dossier ailleurs\u00a0: nommez le dossier lui-même.',
+                notEmpty:
+                    'Ce dossier contient déjà des fichiers\u00a0: choisissez-en un vide, ou un nouveau nom.',
+                unreadable:
+                    'Observer ne peut pas lire ce dossier ou celui au-dessus\u00a0: vérifiez leurs permissions.',
+                insideObserver:
+                    'C’est l’un des dossiers d’Observer, ou un dossier dedans\u00a0: choisissez un autre endroit.',
+            },
+            portProblems: {
+                invalid: 'Le port 0 n’est pas un port où les joueurs peuvent se connecter.',
+                panel: 'C’est le port du panel\u00a0: choisissez-en un autre.',
+                reserved: 'Les ports 40120 à 40150 sont ceux de txAdmin\u00a0: choisissez-en un autre.',
+            },
+            pathMissing: 'Nommez le dossier du nouveau serveur.',
+            portRange: 'Un port est un nombre de 1 à 65\u202f535.',
+            playersRange: 'Entre 1 et 2\u202f048.',
+        },
     },
     cfg: {
         lead: 'FXServer démarre depuis un cfg, qui exécute les autres. Ouvrez un fichier pour voir ce qu’il règle\u00a0: Observer ne fait que le lire, sauf pour une clé de licence que vous lui donnez, et les corrections se font dans vos fichiers.',

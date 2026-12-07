@@ -42,6 +42,8 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0031_log_searches.sql")),
     M::up(include_str!("../migrations/0032_servers.sql")),
     M::up(include_str!("../migrations/0033_server_rows.sql")),
+    M::up(include_str!("../migrations/0034_audit_server.sql")),
+    M::up(include_str!("../migrations/0035_role_servers.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -191,14 +193,24 @@ mod tests {
         assert!(update.unwrap_err().to_string().contains("append-only"));
         let delete = conn.execute("DELETE FROM audit_log WHERE id = 1", []);
         assert!(delete.unwrap_err().to_string().contains("kept until"));
-        let indexes: i64 = conn
-            .query_row(
-                "SELECT count(*) FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_log' AND name LIKE 'audit_log_%'",
-                [],
-                |row| row.get(0),
+        let indexes: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'audit_log' AND name LIKE 'audit_log_%' ORDER BY name",
             )
-            .unwrap();
-        assert_eq!(indexes, 3);
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            indexes,
+            [
+                "audit_log_action",
+                "audit_log_actor",
+                "audit_log_expires",
+                "audit_log_server"
+            ]
+        );
     }
 
     #[test]

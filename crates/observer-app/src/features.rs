@@ -566,24 +566,22 @@ mod tests {
 
     use observer_domain::permissions::Permissions;
     use observer_store::StoreError;
+    use observer_store::scratch::Scratch;
     use serde_json::Value;
-    use tempfile::TempDir;
 
     use super::*;
     use crate::Client;
 
     struct Lab {
-        dir: TempDir,
+        dir: Scratch,
         db: Database,
         clock: Clock,
     }
 
     impl Lab {
         async fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-                .await
-                .unwrap();
+            let dir = Scratch::new();
+            let db = dir.database().await;
             Self {
                 dir,
                 db,
@@ -637,6 +635,8 @@ mod tests {
                 ip: IpAddr::from([127, 0, 0, 1]),
                 user_agent: None,
             },
+            server: None,
+            access: observer_domain::access::Access::default(),
         }
     }
 

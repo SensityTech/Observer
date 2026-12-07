@@ -83,7 +83,7 @@ pub(crate) async fn create_role(
 ) -> Result<(StatusCode, Json<Role>), Failure> {
     let role = state
         .accounts
-        .create_role(&caller, &request.name, request.permissions)
+        .create_role(&caller, &request.name, request.permissions, request.servers)
         .await?;
     Ok((StatusCode::CREATED, Json(role)))
 }
@@ -96,7 +96,14 @@ pub(crate) async fn update_role(
 ) -> Result<Json<Role>, Failure> {
     let role = state
         .accounts
-        .update_role(&caller, id, &request.name, request.permissions, request.version)
+        .update_role(
+            &caller,
+            id,
+            &request.name,
+            request.permissions,
+            request.servers,
+            request.version,
+        )
         .await?;
     Ok(Json(role))
 }
