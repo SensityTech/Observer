@@ -4,7 +4,6 @@ import {
     AmbientLight,
     Box3,
     AnimationMixer,
-    Clock,
     DirectionalLight,
     Group,
     HemisphereLight,
@@ -14,6 +13,7 @@ import {
     Scene,
     SRGBColorSpace,
     TextureLoader,
+    Timer,
     Vector3,
     WebGLRenderer,
     type Object3D,
@@ -169,7 +169,8 @@ export function Preview3D({
         controls.enablePan = false;
         controls.autoRotateSpeed = 1.6;
         stage.current = { renderer, camera, controls, scene, model: null, home: null, mixers: [] };
-        const clock = new Clock();
+        const timer = new Timer();
+        timer.connect(document);
         let shown = 0;
 
         const resize = () => {
@@ -182,7 +183,8 @@ export function Preview3D({
         watch.observe(at);
         resize();
         const loop = () => {
-            const delta = clock.getDelta();
+            timer.update();
+            const delta = timer.getDelta();
             const mixers = stage.current?.mixers ?? [];
             if (playingNow.current && mixers.length > 0) {
                 for (const mixer of mixers) {
@@ -271,6 +273,7 @@ export function Preview3D({
         return () => {
             live = false;
             cancelAnimationFrame(frame);
+            timer.dispose();
             watch.disconnect();
             controls.dispose();
             scene.traverse((node) => {
