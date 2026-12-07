@@ -53,8 +53,8 @@ struct Companion {
 
 impl Companion {
     fn new(panel: String, port: u16, waker: observer_platform::Waker, closed: mpsc::Sender<()>) -> Self {
-        let open_panel = MenuItem::new(text::OPEN_PANEL, true, None);
-        let close = MenuItem::new(text::CLOSE_ICON, true, None);
+        let open_panel = MenuItem::new(text::words().open_panel(), true, None);
+        let close = MenuItem::new(text::words().close_icon(), true, None);
         let menu = Menu::new();
         if let Err(error) = menu.append_items(&[&open_panel, &PredefinedMenuItem::separator(), &close]) {
             warn!(%error, "cannot build the tray icon's menu");
@@ -86,7 +86,7 @@ impl Companion {
                     .with_icon(icon)
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
-                    .with_tooltip(text::service_tooltip(port))
+                    .with_tooltip(text::words().service_tooltip(port))
                     .build()
                     .map_err(|error| error.to_string())
             })

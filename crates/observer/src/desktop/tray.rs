@@ -53,13 +53,13 @@ impl Tray {
     fn new(shared: Arc<Shared>, waker: Waker) -> Self {
         let item = |label| MenuItem::new(label, true, None);
         let items = Items {
-            open_panel: item(text::OPEN_PANEL),
-            show: item(text::SHOW_WINDOW),
-            start: item(text::START),
-            stop: item(text::STOP_ASKING),
-            restart: item(text::RESTART_ASKING),
-            data_folder: item(text::OPEN_DATA_FOLDER),
-            quit: item(text::QUIT),
+            open_panel: item(text::words().open_panel()),
+            show: item(text::words().show_window()),
+            start: item(text::words().start()),
+            stop: item(text::words().stop_asking()),
+            restart: item(text::words().restart_asking()),
+            data_folder: item(text::words().open_data_folder()),
+            quit: item(text::words().quit()),
         };
         let menu = Menu::new();
         let built = menu.append_items(&[
@@ -104,7 +104,7 @@ impl Tray {
                     .with_icon(icon)
                     .with_menu(Box::new(menu))
                     .with_menu_on_left_click(false)
-                    .with_tooltip(text::TITLE)
+                    .with_tooltip(text::words().title())
                     .build()
                     .map_err(|error| error.to_string())
             })
@@ -130,7 +130,7 @@ impl Tray {
         let status = self.shared.status.borrow().clone();
         let stopping = self.shared.stopping();
 
-        let tooltip = text::tooltip(
+        let tooltip = text::words().tooltip(
             (!stopping).then_some(status.state),
             status.players,
             self.shared.listen.port(),
@@ -218,7 +218,7 @@ mod tests {
     use super::*;
 
     const RUNNING: Controls = Controls {
-        start: Some(text::RUNNING),
+        start: Some(text::words().running()),
         stop: None,
         restart: None,
     };
@@ -247,8 +247,8 @@ mod tests {
         );
         let stopped = Controls {
             start: None,
-            stop: Some(text::NOT_RUNNING),
-            restart: Some(text::NOT_RUNNING),
+            stop: Some(text::words().not_running()),
+            restart: Some(text::words().not_running()),
         };
         assert!(enabled(&stopped, false, false, true).start);
         assert_eq!(

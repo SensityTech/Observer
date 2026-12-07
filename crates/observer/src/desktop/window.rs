@@ -66,7 +66,7 @@ fn run(shared: &Arc<Shared>) -> Result<(), eframe::Error> {
     };
     let options = eframe::NativeOptions {
         viewport: egui::ViewportBuilder::default()
-            .with_title(text::TITLE)
+            .with_title(text::words().title())
             .with_inner_size([WIDTH, 400.0])
             .with_resizable(false)
             .with_maximize_button(false)
@@ -83,7 +83,7 @@ fn run(shared: &Arc<Shared>) -> Result<(), eframe::Error> {
     };
     let shared = Arc::clone(shared);
     eframe::run_native(
-        text::TITLE,
+        text::words().title(),
         options,
         Box::new(move |creation| {
             let context = &creation.egui_ctx;
@@ -196,7 +196,7 @@ impl StatusWindow {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
             paint_mark(ui.painter(), rect, &shown.palette);
-            ui.label(RichText::new(text::TITLE).size(17.0).color(shown.palette.ink));
+            ui.label(RichText::new(text::words().title()).size(17.0).color(shown.palette.ink));
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let version = ui.label(
                     RichText::new(build.version)
@@ -206,7 +206,7 @@ impl StatusWindow {
                 let commit = match (build.commit, build.commit_date) {
                     (Some(commit), Some(date)) => format!("{commit}, {date}"),
                     (Some(commit), None) => commit.to_owned(),
-                    _ => text::DEVELOPMENT_BUILD.to_owned(),
+                    _ => text::words().development_build().to_owned(),
                 };
                 ui.ctx()
                     .accesskit_node_builder(version.id, |node| node.set_description(commit.as_str()));
@@ -220,20 +220,20 @@ impl StatusWindow {
         let zone = TimeZone::get(&schedule.zone).unwrap_or_else(|_| TimeZone::system());
         let status = &shown.status;
         let facts = [
-            (text::PLAYERS, text::players(status.players)),
-            (text::BUILD, text::build(status.build)),
+            (text::words().players_label(), text::words().players(status.players)),
+            (text::words().build_label(), text::words().build(status.build)),
             (
-                text::NEXT_RESTART,
-                text::next_restart(schedule.next.as_ref(), &zone, shown.now),
+                text::words().next_restart_label(),
+                text::words().next_restart(schedule.next.as_ref(), &zone, shown.now),
             ),
         ];
         facts_row(ui, &shown.palette, &facts);
     }
 
     fn panel(&mut self, ui: &mut Ui, shown: &Shown) {
-        let off = shown.stopping.then_some(text::OBSERVER_STOPPING);
+        let off = shown.stopping.then_some(text::words().observer_stopping());
         let response = panel_row(ui, &shown.palette, &self.shared.panel, off);
-        if self.acts(&response, text::OPEN_PANEL, off, &shown.status) {
+        if self.acts(&response, text::words().open_panel(), off, &shown.status) {
             self.shared.open_panel();
         }
     }
@@ -253,32 +253,32 @@ impl StatusWindow {
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(text::SETUP_TITLE).size(15.0).color(palette.ink));
+                ui.label(RichText::new(text::words().setup_title()).size(15.0).color(palette.ink));
                 ui.add(
                     egui::Label::new(RichText::new(&url).monospace().color(palette.ink_2))
                         .selectable(true)
                         .wrap(),
                 );
                 if expired {
-                    ui.label(RichText::new(text::LINK_EXPIRED).color(palette.ink_2));
-                    if button(ui, palette, text::NEW_LINK, Kind::Ink, None).clicked() {
+                    ui.label(RichText::new(text::words().link_expired()).color(palette.ink_2));
+                    if button(ui, palette, text::words().new_link(), Kind::Ink, None).clicked() {
                         self.copied = false;
                         self.shared.renew_link();
                     }
                     return;
                 }
                 ui.label(
-                    RichText::new(text::link_expiry(token.expires_at, &TimeZone::system()))
+                    RichText::new(text::words().link_expiry(token.expires_at, &TimeZone::system()))
                         .color(palette.ink_2),
                 );
                 ui.horizontal(|ui| {
-                    if button(ui, palette, text::OPEN_SETUP, Kind::Ink, None).clicked() {
+                    if button(ui, palette, text::words().open_setup(), Kind::Ink, None).clicked() {
                         super::open(&url);
                     }
                     let copy = if self.copied {
-                        text::LINK_COPIED
+                        text::words().link_copied()
                     } else {
-                        text::COPY_LINK
+                        text::words().copy_link()
                     };
                     if button(ui, palette, copy, Kind::Plain, None).clicked() {
                         ui.ctx().copy_text(url.clone());
@@ -295,13 +295,13 @@ impl StatusWindow {
         let rules = controls(status);
         let busy = shown
             .stopping
-            .then_some(text::OBSERVER_STOPPING)
+            .then_some(text::words().observer_stopping())
             .or(shown.in_flight.map(|_| ""));
         let label = |action: Action, word: &'static str| match shown.in_flight {
             Some(flying) if flying == action => match action {
-                Action::Start => text::START_SENT,
-                Action::Stop => text::STOP_SENT,
-                Action::Restart => text::RESTART_SENT,
+                Action::Start => text::words().start_sent(),
+                Action::Stop => text::words().stop_sent(),
+                Action::Restart => text::words().restart_sent(),
             },
             _ => word,
         };
@@ -311,20 +311,20 @@ impl StatusWindow {
             // Restart stays in place, off, while the restart it made stops FXServer.
             if is_running(status.state) || restarting(status) {
                 let reason = busy.or(rules.restart);
-                let response = button(ui, palette, label(Action::Restart, text::RESTART), ink, reason);
-                if self.acts(&response, text::RESTART, reason, status) {
+                let response = button(ui, palette, label(Action::Restart, text::words().restart()), ink, reason);
+                if self.acts(&response, text::words().restart(), reason, status) {
                     self.ask(Some(Confirm::Restart));
                 }
             } else {
                 let reason = busy.or(rules.start);
-                let response = button(ui, palette, label(Action::Start, text::START), ink, reason);
-                if self.acts(&response, text::START, reason, status) {
+                let response = button(ui, palette, label(Action::Start, text::words().start()), ink, reason);
+                if self.acts(&response, text::words().start(), reason, status) {
                     self.shared.act(Action::Start, false);
                 }
             }
             let reason = busy.or(rules.stop);
-            let response = button(ui, palette, label(Action::Stop, text::STOP), Kind::Plain, reason);
-            if self.acts(&response, text::STOP, reason, status) {
+            let response = button(ui, palette, label(Action::Stop, text::words().stop()), Kind::Plain, reason);
+            if self.acts(&response, text::words().stop(), reason, status) {
                 self.ask(Some(stop_confirm(status.state)));
             }
         });
@@ -354,7 +354,7 @@ impl StatusWindow {
             Some(reason) => {
                 if !reason.is_empty() {
                     self.unavailable = Some(Outcome {
-                        text: text::unavailable(control, reason),
+                        text: text::words().unavailable(control, reason),
                         since: status.since,
                     });
                 }
@@ -366,15 +366,15 @@ impl StatusWindow {
     fn footer(&mut self, ui: &mut Ui, shown: &Shown) {
         let palette = &shown.palette;
         ui.add(egui::Separator::default().spacing(4.0));
-        let off = shown.stopping.then_some(text::OBSERVER_STOPPING);
+        let off = shown.stopping.then_some(text::words().observer_stopping());
         ui.horizontal(|ui| {
-            let response = button(ui, palette, text::OPEN_DATA_FOLDER, Kind::Plain, off);
-            if self.acts(&response, text::OPEN_DATA_FOLDER, off, &shown.status) {
+            let response = button(ui, palette, text::words().open_data_folder(), Kind::Plain, off);
+            if self.acts(&response, text::words().open_data_folder(), off, &shown.status) {
                 self.shared.open_data_folder();
             }
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                let response = button(ui, palette, text::QUIT, Kind::Plain, off);
-                if self.acts(&response, text::QUIT, off, &shown.status) {
+                let response = button(ui, palette, text::words().quit(), Kind::Plain, off);
+                if self.acts(&response, text::words().quit(), off, &shown.status) {
                     self.ask(Some(Confirm::Quit));
                 }
             });
@@ -391,33 +391,33 @@ impl StatusWindow {
         let running = is_running(status.state);
         let question = match confirm {
             Confirm::Restart => Question {
-                title: text::RESTART_TITLE,
-                body: format!("{} {}", text::connected(online), text::NOTICE_FIRST),
-                yes: text::CONFIRM_RESTART,
+                title: text::words().restart_title(),
+                body: format!("{} {}", text::words().connected(online), text::words().notice_first()),
+                yes: text::words().confirm_restart(),
                 kind: Kind::Ink,
             },
             Confirm::Stop => Question {
-                title: text::STOP_TITLE,
-                body: format!("{} {}", text::connected(online), text::NOTICE_FIRST),
-                yes: text::CONFIRM_STOP,
+                title: text::words().stop_title(),
+                body: format!("{} {}", text::words().connected(online), text::words().notice_first()),
+                yes: text::words().confirm_stop(),
                 kind: Kind::Danger,
             },
             Confirm::KeepStopped => Question {
-                title: text::KEEP_STOPPED_TITLE,
-                body: text::KEEP_STOPPED.to_owned(),
-                yes: text::CONFIRM_KEEP_STOPPED,
+                title: text::words().keep_stopped_title(),
+                body: text::words().keep_stopped().to_owned(),
+                yes: text::words().confirm_keep_stopped(),
                 kind: Kind::Plain,
             },
             Confirm::Quit if running => Question {
-                title: text::QUIT_TITLE,
-                body: text::quit_body(Some(online)),
-                yes: text::CONFIRM_QUIT_RUNNING,
+                title: text::words().quit_title(),
+                body: text::words().quit_body(Some(online)),
+                yes: text::words().confirm_quit_running(),
                 kind: Kind::Danger,
             },
             Confirm::Quit => Question {
-                title: text::QUIT_TITLE,
-                body: text::quit_body(None),
-                yes: text::CONFIRM_QUIT,
+                title: text::words().quit_title(),
+                body: text::words().quit_body(None),
+                yes: text::words().confirm_quit(),
                 kind: Kind::Ink,
             },
         };
@@ -480,7 +480,7 @@ fn confirmation(
                 if button(ui, palette, question.yes, question.kind, None).clicked() {
                     answer = Some(true);
                 }
-                let cancel = button(ui, palette, text::CANCEL, Kind::Plain, None);
+                let cancel = button(ui, palette, text::words().cancel(), Kind::Plain, None);
                 if *focus_cancel {
                     cancel.request_focus();
                     *focus_cancel = false;
@@ -537,10 +537,10 @@ fn panel_row(ui: &mut Ui, palette: &Palette, address: &str, off: Option<&str>) -
         // Each label centres on the row's height as it stands when the label is placed: the row
         // takes the button's height first.
         ui.set_min_height(BUTTON_HEIGHT);
-        ui.label(RichText::new(text::PANEL).color(palette.ink_3));
+        ui.label(RichText::new(text::words().panel()).color(palette.ink_3));
         ui.add(egui::Label::new(RichText::new(address).monospace().color(palette.ink)).selectable(true));
         ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-            button(ui, palette, text::OPEN_PANEL, Kind::Plain, off)
+            button(ui, palette, text::words().open_panel(), Kind::Plain, off)
         })
         .inner
     })
@@ -558,22 +558,22 @@ fn state_line(ui: &mut Ui, shown: &Shown) {
         };
         paint_led(ui, palette, led);
         let word = if shown.stopping {
-            text::STOPPING_OBSERVER
+            text::words().stopping_observer()
         } else if restarting(status) {
-            text::RESTARTING
+            text::words().restarting()
         } else {
-            text::state(status.state)
+            text::words().state(status.state)
         };
         ui.label(RichText::new(word).size(15.0).color(palette.ink));
         if let Some(started_at) = status.started_at.filter(|_| !shown.stopping) {
             ui.label(
-                RichText::new(format!("· {}", text::uptime(started_at, shown.now)))
+                RichText::new(format!("· {}", text::words().uptime(started_at, shown.now)))
                     .size(15.0)
                     .color(palette.ink_2),
             );
         }
     });
-    if let Some(note) = text::launch_note(status.launch).filter(|_| !shown.stopping) {
+    if let Some(note) = text::words().launch_note(status.launch).filter(|_| !shown.stopping) {
         ui.label(RichText::new(note).color(palette.ink_2));
     }
 }
@@ -726,9 +726,9 @@ mod tests {
     fn a_fact_moves_to_the_next_line_whole() {
         for players in ["12 / 64", "2,048 / 2,048"] {
             let facts = [
-                (text::PLAYERS, players.to_owned()),
-                (text::BUILD, "35245".to_owned()),
-                (text::NEXT_RESTART, "30 Oct 01:00 (in 23h 6m)".to_owned()),
+                (text::words().players_label(), players.to_owned()),
+                (text::words().build_label(), "35245".to_owned()),
+                (text::words().next_restart_label(), "30 Oct 01:00 (in 23h 6m)".to_owned()),
             ];
             let nodes = drawn(|ui| facts_row(ui, &DARK, &facts));
 
@@ -746,9 +746,9 @@ mod tests {
     #[test]
     fn a_confirmation_is_a_dialog_its_title_names() {
         let question = Question {
-            title: text::STOP_TITLE,
-            body: format!("{} {}", text::connected(12), text::NOTICE_FIRST),
-            yes: text::CONFIRM_STOP,
+            title: text::words().stop_title(),
+            body: format!("{} {}", text::words().connected(12), text::words().notice_first()),
+            yes: text::words().confirm_stop(),
             kind: Kind::Danger,
         };
         let mut focus_cancel = true;
@@ -761,26 +761,26 @@ mod tests {
             .iter()
             .find(|node| node.role() == Role::Dialog)
             .expect("the confirmation is a dialog");
-        assert_eq!(dialog.label(), Some(text::STOP_TITLE));
+        assert_eq!(dialog.label(), Some(text::words().stop_title()));
     }
 
     #[test]
     fn a_control_that_is_off_is_reached_by_tab_and_read_with_its_reason() {
         let controls = |ui: &mut Ui| {
-            button(ui, &DARK, text::START, Kind::Ink, Some(text::NOT_CONFIGURED));
+            button(ui, &DARK, text::words().start(), Kind::Ink, Some(text::words().not_configured()));
             // A request on its way: nothing to say, nothing to reach.
-            button(ui, &DARK, text::STOP, Kind::Plain, Some(""));
-            button(ui, &DARK, text::QUIT, Kind::Plain, None);
+            button(ui, &DARK, text::words().stop(), Kind::Plain, Some(""));
+            button(ui, &DARK, text::words().quit(), Kind::Plain, None);
         };
 
         let (nodes, first) = pressing_tab(controls, 1);
         let (_, second) = pressing_tab(controls, 2);
 
-        assert_eq!(first.as_deref(), Some(text::START));
-        assert_eq!(second.as_deref(), Some(text::QUIT));
-        let start = read(&nodes, text::START);
+        assert_eq!(first.as_deref(), Some(text::words().start()));
+        assert_eq!(second.as_deref(), Some(text::words().quit()));
+        let start = read(&nodes, text::words().start());
         assert!(start.is_disabled());
-        assert_eq!(start.description(), Some(text::NOT_CONFIGURED));
+        assert_eq!(start.description(), Some(text::words().not_configured()));
     }
 
     #[test]
@@ -789,8 +789,8 @@ mod tests {
             panel_row(ui, &DARK, "http://localhost:40125", None);
         });
 
-        let button = middle(read(&nodes, text::OPEN_PANEL));
-        for words in [text::PANEL, "http://localhost:40125"] {
+        let button = middle(read(&nodes, text::words().open_panel()));
+        for words in [text::words().panel(), "http://localhost:40125"] {
             let offset = middle(read(&nodes, words)) - button;
             assert!(
                 offset.abs() < 1.0,
