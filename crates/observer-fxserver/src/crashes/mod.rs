@@ -463,16 +463,24 @@ mod tests {
         let memory = vec![0; 64 * 1024];
         let within = Duration::from_millis(500);
         let started = Instant::now();
+        let mut judged = 0;
 
-        while started.elapsed() < Duration::from_secs(2) {
+        while started.elapsed() < Duration::from_secs(2) || judged < 3 {
+            assert!(
+                started.elapsed() < Duration::from_mins(1),
+                "never judged within the window"
+            );
+            let writing = Instant::now();
             dump.write_all(&memory).unwrap();
             thread::sleep(Duration::from_millis(100));
+            let in_progress = being_written(dir.path(), within);
 
-            assert!(
-                being_written(dir.path(), within),
-                "{:?} into the dump",
-                started.elapsed()
-            );
+            // A loaded machine can outlast the window between the write and the look: that look
+            // says nothing of the rule.
+            if writing.elapsed() < within {
+                judged += 1;
+                assert!(in_progress, "{:?} into the dump", started.elapsed());
+            }
         }
     }
 }

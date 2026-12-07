@@ -11,6 +11,7 @@ use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use observer_domain::clothing::{DropFolder, ImportApply};
+use observer_domain::files::UPLOAD_PREFIX;
 use observer_platform::{ConfinedTree, EntryKind, RelativePath, TreeError};
 use tracing::{info, warn};
 
@@ -32,6 +33,11 @@ struct Dropped {
 /// The drop folder's path below the server folder.
 fn drop_path(drop: &DropFolder) -> Option<RelativePath> {
     RelativePath::new(drop.path.split('/')).ok()
+}
+
+/// SFTP's upload under way, which takes its name by a rename once whole.
+fn uploading(name: &str) -> bool {
+    name.starts_with(UPLOAD_PREFIX)
 }
 
 /// The files of the folder that stopped changing, outside `imported/` and `refused/`. A link or a
@@ -59,7 +65,7 @@ fn settled(tree: &ConfinedTree, root: &RelativePath, now: SystemTime) -> Vec<Dro
                 .is_some_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED));
             match entry.kind {
                 EntryKind::Folder => pending.push(path),
-                EntryKind::File if old => found.push(Dropped { relative, path }),
+                EntryKind::File if old && !uploading(&entry.name) => found.push(Dropped { relative, path }),
                 EntryKind::File | EntryKind::ReparsePoint => {}
             }
         }
@@ -344,6 +350,19 @@ mod tests {
             0,
             "a file just written waits"
         );
+    }
+
+    #[test]
+    fn an_sftp_upload_still_open_is_left_to_sftp_however_long_it_waits() {
+        let server = tempfile::tempdir().unwrap();
+        let folder = server.path().join("drop");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join(".observer-upload-ABCDEFGH"), b"half a model").unwrap();
+        std::fs::write(folder.join("jbib_000_u.ydd"), b"model").unwrap();
+
+        let later = SystemTime::now() + Duration::from_secs(600);
+
+        assert_eq!(found(&folder, later), ["jbib_000_u.ydd"]);
     }
 
     #[test]

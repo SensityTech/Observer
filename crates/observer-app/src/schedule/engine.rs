@@ -311,10 +311,9 @@ pub(crate) fn step(
             }
             Ok(None)
         }
-        Input::Memory { bytes } => {
-            state.watch_memory(settings, bytes, now, &mut effects);
-            Ok(None)
-        }
+        Input::Memory { bytes } => Ok(state
+            .watch_memory(settings, bytes, now, &mut effects)
+            .then(|| (OBSERVER.to_owned(), Change::Moved, None))),
     };
     let change = match applied {
         Ok(change) => change,
@@ -731,8 +730,15 @@ impl State {
     }
 
     /// Plans a restart of a run up for [`MEMORY_SETTLED`] once its memory stayed past the limit for
-    /// [`MEMORY_HELD`], unless one comes within [`MEMORY_LEAD`] anyway.
-    fn watch_memory(&mut self, settings: &Settings, bytes: u64, now: Timestamp, effects: &mut Vec<Effect>) {
+    /// [`MEMORY_HELD`], unless one comes within [`MEMORY_LEAD`] anyway. Whether it planned one, in
+    /// place of the next.
+    fn watch_memory(
+        &mut self,
+        settings: &Settings,
+        bytes: u64,
+        now: Timestamp,
+        effects: &mut Vec<Effect>,
+    ) -> bool {
         let limit = settings.stored.memory_limit_mb;
         let run = self.run;
         let young = self
@@ -746,7 +752,7 @@ impl State {
             || bytes <= u64::from(limit) * MEGABYTE
         {
             self.memory_over = None;
-            return;
+            return false;
         }
         let since = self
             .memory_over
@@ -757,7 +763,7 @@ impl State {
         let at = at.round(Unit::Second).unwrap_or(at);
         let sooner = self.armed.as_ref().is_some_and(|armed| armed.at <= at);
         if now.duration_since(since) < MEMORY_HELD || sooner || self.asked.is_some() {
-            return;
+            return false;
         }
         self.memory_over = None;
         self.memory_run = run;
@@ -776,6 +782,7 @@ impl State {
             memory,
             previous_at: previous.map(|previous| previous.at),
         });
+        true
     }
 
     fn settle(&mut self, at: Timestamp) {

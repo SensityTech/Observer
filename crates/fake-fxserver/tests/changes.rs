@@ -439,38 +439,6 @@ impl Lab {
 }
 
 #[tokio::test]
-async fn a_restart_whose_snapshot_ends_before_the_bridge_reports_still_tells_resources_what_changed() {
-    let mut lab = Lab::new().await;
-    lab.supervision.start_server(&lab.owner).await.unwrap();
-    lab.settled_start(1).await;
-    lab.until(|status| status.state == ServerState::Online).await;
-    // After a recovery the index knows every file: the restart's snapshot reads one text and
-    // ends while the server still starts, before its bridge reports (4 times in 5 measured).
-    lab.command("fake_crash 3").await;
-    lab.until(|status| status.generation == 2 && status.state == ServerState::Online)
-        .await;
-    let data = lab.data();
-    file(
-        &data,
-        "resources/[qb]/qb-core/fxmanifest.lua",
-        "version '1.3.0'
-",
-    );
-
-    lab.supervision.restart_server(&lab.owner).await.unwrap();
-    let restart = lab.settled_restart().await;
-
-    let raised = lab
-        .console_until(restart.generation.unwrap(), "observer:startChanges")
-        .await;
-    assert!(
-        raised.contains(r#""from":"1.2.0""#) && raised.contains(r#""to":"1.3.0""#),
-        "{raised}"
-    );
-    lab.stop().await;
-}
-
-#[tokio::test]
 async fn a_restart_after_an_edit_records_the_new_files_with_their_secrets_hidden() {
     let mut lab = Lab::new().await;
 
@@ -500,6 +468,39 @@ async fn a_restart_after_an_edit_records_the_new_files_with_their_secrets_hidden
     for text in lab.every_text().await {
         assert!(!text.contains("PlantedTokenThatMustNeverBeStored"), "{text}");
     }
+    lab.stop().await;
+}
+
+#[tokio::test]
+async fn a_restart_with_nothing_to_hash_tells_resources_what_changed_once_its_bridge_is_up() {
+    let mut lab = Lab::new().await;
+    // Text only, read as it is listed: no start waits to hash anything.
+    fs::remove_file(lab.data().join("resources/[qb]/qb-core/stream/car.ytd")).unwrap();
+    lab.supervision.start_server(&lab.owner).await.unwrap();
+    lab.settled_start(1).await;
+    lab.until(|status| status.state == ServerState::Online).await;
+    let data = lab.data();
+    // The bridge reports in after the cfg, which `chat` holds a second and a half, within the
+    // lab's boot grace: long after the listing of a few small files, the whole snapshot.
+    let cfg = fs::read_to_string(data.join("server.cfg")).unwrap();
+    file(
+        &data,
+        "server.cfg",
+        &format!("set fake_start_ms:chat 1500\n{cfg}"),
+    );
+    file(
+        &data,
+        "resources/[qb]/qb-core/fxmanifest.lua",
+        "version '1.3.0'\n",
+    );
+    lab.supervision.restart_server(&lab.owner).await.unwrap();
+
+    let raised = lab.console_until(2, "observer:startChanges").await;
+
+    assert!(
+        raised.contains(r#""from":"1.2.0""#) && raised.contains(r#""to":"1.3.0""#),
+        "{raised}"
+    );
     lab.stop().await;
 }
 

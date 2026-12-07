@@ -197,10 +197,24 @@ async fn every_change_is_a_version_that_undo_and_redo_move_between() {
         "an edit over an old head is refused"
     );
 
-    let undone = lab.clothing.undo(&caller, &id).await.unwrap();
+    let behind = lab
+        .clothing
+        .undo(&caller, &id, Some(head.revision))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        behind.code(),
+        Some(ErrorCode::ClothingRevisionMoved),
+        "an Undo of a head someone else moved since is refused"
+    );
+    let undone = lab
+        .clothing
+        .undo(&caller, &id, Some(renamed.revision))
+        .await
+        .unwrap();
     assert_eq!(undone.project.items[0].label, "jbib_000");
     assert!(undone.history.redo.is_some());
-    let redone = lab.clothing.redo(&caller, &id).await.unwrap();
+    let redone = lab.clothing.redo(&caller, &id, None).await.unwrap();
     assert_eq!(redone.project.items[0].label, "Hoodie");
 }
 
@@ -487,6 +501,117 @@ async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
     assert!(back[0].contains("went back"), "{back:?}");
     let deployments = lab.clothing.deployments(&id).await.unwrap();
     assert_eq!(deployments[0].outcome, DeployOutcome::RolledBack);
+}
+
+/// Version 1 put in place and started at the first start, then a change built and prepared.
+async fn a_second_version_prepared(lab: &Lab, id: &str) -> u32 {
+    lab.clothing.build(id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    let edited = lab
+        .clothing
+        .edit(
+            &owner(),
+            id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(id).await.unwrap();
+    edited.revision
+}
+
+#[tokio::test]
+async fn a_build_is_prepared_only_once_the_deployment_under_way_is_done() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, project) = lab.clothing.head(&id).await.unwrap();
+    let built = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds")
+        .join(format!("{:06}", record.head));
+    let prepared = hook::prepared_path(&files::places(&lab.server(), &project));
+
+    let deploying = lab.clothing.inner.writer.lock().await;
+    let building = tokio::spawn({
+        let clothing = lab.clothing.clone();
+        let id = id.clone();
+        async move { clothing.build(&id).await }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
+    while !built.is_dir() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build is written meanwhile"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // What the build does after writing takes milliseconds alone, longer on a loaded machine.
+    for _ in 0..50 {
+        if prepared.exists() || building.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    assert!(!prepared.exists(), "nothing is prepared while a deployment runs");
+    drop(deploying);
+    building.await.unwrap().unwrap();
+    assert!(prepared.is_file());
+}
+
+#[tokio::test]
+async fn a_build_under_way_when_observer_stops_ends_without_writing_its_folder() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, _) = lab.clothing.head(&id).await.unwrap();
+
+    lab.clothing.stop();
+    let stopped = lab.clothing.build(&id).await;
+
+    assert!(stopped.is_err(), "{stopped:?}");
+    let builds = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds");
+    assert!(!builds.join(format!("{:06}", record.head)).exists());
+}
+
+#[tokio::test]
+async fn a_swap_observer_stopped_after_before_writing_it_down_is_written_down_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let version = a_second_version_prepared(&lab, &id).await;
+    let (_, project) = lab.clothing.head(&id).await.unwrap();
+    observer_clothing::deploy::swap(&files::places(&lab.server(), &project)).unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("put in place"), "{lines:?}");
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(
+        (deployments[0].version, deployments[0].outcome),
+        (version, DeployOutcome::Placed)
+    );
+    lab.settle(2, true).await;
+    let back = lab.hook.before_spawn(&lab.server(), 3).await;
+    assert!(back[0].contains("went back"), "{back:?}");
 }
 
 #[tokio::test]
@@ -1779,7 +1904,7 @@ async fn a_delta_laid_over_the_view_before_gives_the_view_after() {
     let emptied = lab.clothing.view(&id).await.unwrap();
     assert_eq!(applied(&after, gone), emptied);
 
-    let back = lab.clothing.step_delta(&caller, &id, true).await.unwrap();
+    let back = lab.clothing.step_delta(&caller, &id, true, None).await.unwrap();
     assert_eq!(back.items.len(), 1, "the garment comes back");
     assert_eq!(applied(&emptied, back), lab.clothing.view(&id).await.unwrap());
 }

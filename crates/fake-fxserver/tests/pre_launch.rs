@@ -524,6 +524,8 @@ async fn work_past_its_limit_is_told_to_end_and_the_spawn_waits_until_it_has() {
         settings.pre_launch_limit = Duration::from_millis(300);
     })
     .await;
+    // The limit runs from a moment before the work starts, which a loaded machine stretches.
+    let asked = Instant::now();
 
     lab.supervisor.start("test").await.unwrap();
 
@@ -534,9 +536,9 @@ async fn work_past_its_limit_is_told_to_end_and_the_spawn_waits_until_it_has() {
     assert!(seen[0].told_to_end);
     assert!(seen[0].ended <= spawned_at, "FXServer never runs beside the work");
     assert!(
-        seen[0].ended - seen[0].started >= Duration::from_millis(800),
+        seen[0].ended - asked >= Duration::from_millis(800),
         "{:?}",
-        seen[0].ended - seen[0].started
+        seen[0].ended - asked
     );
     let overdue = lab.console_index("took more than 0.3 s").unwrap();
     let told = lab.console_index("ended as told").unwrap();
