@@ -34,6 +34,7 @@ import type { Messages } from '../i18n/en';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { useServerStatus } from '../server/context';
 import { isRunning } from '../server/state';
 import { anchorOf, type SettingId } from './catalog';
@@ -376,7 +377,7 @@ function LaunchForm({ saved }: { saved: StoredLaunch | null }) {
             {saved?.legacyBuildPath != null && (
                 <Notice tone="warning">
                     {t.server.legacyBuild}{' '}
-                    <span className="font-mono break-all">{saved.legacyBuildPath}</span>
+                    <span className="font-mono [overflow-wrap:anywhere]">{fold(saved.legacyBuildPath)}</span>
                 </Notice>
             )}
             {outcome && (

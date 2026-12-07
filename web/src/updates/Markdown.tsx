@@ -128,7 +128,7 @@ const render = (nodes: Inline[]): ReactNode =>
                         href={node.href}
                         target="_blank"
                         rel="noreferrer noopener"
-                        className="font-medium break-all text-ink underline-offset-2 hover:underline"
+                        className="font-medium text-ink underline-offset-2 [overflow-wrap:anywhere] hover:underline"
                     >
                         {render(node.children)}
                     </a>

@@ -18,6 +18,7 @@ import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { UpdatesCard } from '../updates/UpdatesCard';
 
 const ECOSYSTEMS: Ecosystem[] = ['crate', 'npm'];
@@ -312,14 +313,14 @@ function LicenceText({
                 {item.repository !== null && (
                     <div>
                         <dt className="text-meta text-ink-3">{t.about.repository}</dt>
-                        <dd className="break-all">
+                        <dd className="[overflow-wrap:anywhere]">
                             <a
                                 href={item.repository}
                                 target="_blank"
                                 rel="noreferrer"
                                 className="text-accent-ink underline-offset-2 hover:underline"
                             >
-                                {item.repository}
+                                {fold(item.repository)}
                             </a>
                         </dd>
                     </div>
