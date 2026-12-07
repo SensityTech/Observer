@@ -44,11 +44,14 @@ pub enum ErrorCode {
     InvalidServerName,
     ServerIdTaken,
     ServerNameTaken,
+    /// The cfg adds an endpoint the cfg of another server of this Observer adds too. Params:
+    /// `server`, that server's name; `protocol`, `tcp` or `udp`; `address`, as written.
+    EndpointTaken,
     /// The first server keeps everything kept before there could be another: it stays.
     DefaultServerKept,
-    /// Params: `permissions`, those of the role that only Observer's own pages use, which a role
-    /// limited to some servers cannot give.
-    RoleLimitsObserverPermissions,
+    /// Params: `permissions`, those that only Observer's own pages use, which a role or an account
+    /// limited to some servers cannot hold.
+    LimitedObserverPermissions,
     NameTaken,
     InvalidUsername,
     /// Params: `min`, in characters.

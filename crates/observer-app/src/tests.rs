@@ -99,7 +99,7 @@ impl Lab {
         let owner = self.caller(owner).await;
         let created = self
             .accounts
-            .create_user(&owner, name, permissions, &[])
+            .create_user(&owner, name, permissions, None, &[])
             .await
             .unwrap();
         let browser = self
@@ -521,7 +521,7 @@ async fn revoking_sessions_or_changing_permissions_signs_the_user_out_everywhere
     let version = lab.accounts.users().await.unwrap()[1].version;
     let updated = lab
         .accounts
-        .update_user(&admin, grace_id, P::CONSOLE_WRITE, &[], version)
+        .update_user(&admin, grace_id, P::CONSOLE_WRITE, None, &[], version)
         .await
         .unwrap();
     assert_eq!(updated.permissions, P::CONSOLE_WRITE | P::CONSOLE_VIEW);
@@ -548,12 +548,12 @@ async fn an_edit_from_a_stale_version_is_a_conflict() {
     let read = lab.accounts.users().await.unwrap()[1].version;
 
     lab.accounts
-        .update_user(&admin, grace_id, P::AUDIT_VIEW, &[], read)
+        .update_user(&admin, grace_id, P::AUDIT_VIEW, None, &[], read)
         .await
         .unwrap();
     let stale = lab
         .accounts
-        .update_user(&admin, grace_id, P::LOGS_DOWNLOAD, &[], read)
+        .update_user(&admin, grace_id, P::LOGS_DOWNLOAD, None, &[], read)
         .await;
 
     assert_eq!(code(stale), ErrorCode::Conflict);
@@ -574,7 +574,7 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
 
     let escalation = lab
         .accounts
-        .create_user(&manager, "eve", P::SETTINGS_MANAGE, &[])
+        .create_user(&manager, "eve", P::SETTINGS_MANAGE, None, &[])
         .await
         .err()
         .unwrap();
@@ -599,19 +599,23 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
     assert_eq!(
         code(
             lab.accounts
-                .create_user(&manager, "eve", P::from_hex("80000000000").unwrap(), &[])
+                .create_user(&manager, "eve", P::from_hex("80000000000").unwrap(), None, &[])
                 .await
         ),
         ErrorCode::UnknownPermissions
     );
     assert_eq!(
-        code(lab.accounts.create_user(&owner, "LINUS", P::NONE, &[]).await),
+        code(
+            lab.accounts
+                .create_user(&owner, "LINUS", P::NONE, None, &[])
+                .await
+        ),
         ErrorCode::NameTaken
     );
 
     let created = lab
         .accounts
-        .create_user(&manager, "eve", P::CONSOLE_VIEW, &[])
+        .create_user(&manager, "eve", P::CONSOLE_VIEW, None, &[])
         .await
         .unwrap();
     lab.accounts.delete_user(&manager, created.user.id).await.unwrap();
@@ -626,7 +630,7 @@ async fn a_new_user_must_replace_the_temporary_password_within_seventy_two_hours
     let owner = lab.caller(&lab.owner().await).await;
     let created = lab
         .accounts
-        .create_user(&owner, "grace", P::AUDIT_VIEW, &[])
+        .create_user(&owner, "grace", P::AUDIT_VIEW, None, &[])
         .await
         .unwrap();
     assert!(created.user.must_change_password);
@@ -1001,14 +1005,14 @@ async fn a_change_the_delegation_rules_refuse_is_audited_with_its_reason() {
 
     assert!(
         lab.accounts
-            .create_user(&manager, "eve", P::SETTINGS_MANAGE, &[])
+            .create_user(&manager, "eve", P::SETTINGS_MANAGE, None, &[])
             .await
             .is_err()
     );
     lab.accounts.delete_user(&manager, operator_id).await.unwrap_err();
     lab.accounts.reset_password(&manager, owner_id).await.unwrap_err();
     lab.accounts
-        .update_user(&manager, manager.user_id, P::AUDIT_VIEW, &[], 1)
+        .update_user(&manager, manager.user_id, P::AUDIT_VIEW, None, &[], 1)
         .await
         .unwrap_err();
 
@@ -1538,7 +1542,7 @@ async fn a_websocket_ticket_does_not_open_before_a_temporary_password_is_replace
     let owner = lab.caller(&lab.owner().await).await;
     let created = lab
         .accounts
-        .create_user(&owner, "grace", P::DASHBOARD_VIEW, &[])
+        .create_user(&owner, "grace", P::DASHBOARD_VIEW, None, &[])
         .await
         .unwrap();
     let grace = lab
@@ -1568,7 +1572,7 @@ async fn a_recheck_follows_the_session_and_is_announced_when_sessions_change() {
 
     let version = lab.accounts.users().await.unwrap()[1].version;
     lab.accounts
-        .update_user(&admin, grace.user_id, P::DASHBOARD_VIEW, &[], version)
+        .update_user(&admin, grace.user_id, P::DASHBOARD_VIEW, None, &[], version)
         .await
         .unwrap();
     assert!(changes.has_changed().unwrap());
@@ -1650,7 +1654,7 @@ fn file_rule(
 
 #[tokio::test]
 async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
-    use observer_domain::files::{Effect, Reach, Rights};
+    use observer_domain::files::{Effect, FileGroupRequest, Reach, Rights};
 
     let lab = Lab::new().await;
     let owner = lab.owner().await;
@@ -1662,7 +1666,13 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
     broken.folder = "resources/**".to_owned();
     let refused = lab
         .files
-        .create_group(&owner, "Mappers".to_owned(), String::new(), vec![broken])
+        .create_group(
+            &owner,
+            Servers::DEFAULT,
+            "Mappers".to_owned(),
+            String::new(),
+            vec![broken],
+        )
         .await
         .err()
         .unwrap();
@@ -1676,21 +1686,39 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
     assert_eq!(
         code(
             lab.files
-                .create_group(&manager, "Mappers".to_owned(), String::new(), textures.clone())
+                .create_group(
+                    &manager,
+                    Servers::DEFAULT,
+                    "Mappers".to_owned(),
+                    String::new(),
+                    textures.clone()
+                )
                 .await
         ),
         ErrorCode::OwnerOnly
     );
     let group = lab
         .files
-        .create_group(&owner, "Mappers".to_owned(), String::new(), textures.clone())
+        .create_group(
+            &owner,
+            Servers::DEFAULT,
+            "Mappers".to_owned(),
+            String::new(),
+            textures.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(group.reach, Reach::Assets);
     assert_eq!(
         code(
             lab.files
-                .create_group(&owner, "mappers".to_owned(), String::new(), textures)
+                .create_group(
+                    &owner,
+                    Servers::DEFAULT,
+                    "mappers".to_owned(),
+                    String::new(),
+                    textures
+                )
                 .await
         ),
         ErrorCode::NameTaken
@@ -1704,11 +1732,14 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
             lab.files
                 .update_group(
                     &owner,
+                    Servers::DEFAULT,
                     group.row.id,
-                    group.row.version + 1,
-                    "Mappers".to_owned(),
-                    String::new(),
-                    Vec::new()
+                    FileGroupRequest {
+                        name: "Mappers".to_owned(),
+                        description: String::new(),
+                        rules: Vec::new(),
+                        version: Some(group.row.version + 1),
+                    },
                 )
                 .await
         ),
@@ -1734,7 +1765,13 @@ async fn file_groups(
     ] {
         groups.push(
             lab.files
-                .create_group(owner, name.to_owned(), String::new(), vec![rule])
+                .create_group(
+                    owner,
+                    Servers::DEFAULT,
+                    name.to_owned(),
+                    String::new(),
+                    vec![rule],
+                )
                 .await
                 .unwrap(),
         );
@@ -1895,6 +1932,7 @@ async fn an_sftp_login_needs_a_registered_key_on_a_usable_access_and_locks_after
         .files
         .create_group(
             &owner,
+            Servers::DEFAULT,
             "Mappers".to_owned(),
             String::new(),
             vec![file_rule(Effect::Allow, &[], Rights::VIEW)],
@@ -1915,8 +1953,10 @@ async fn an_sftp_login_needs_a_registered_key_on_a_usable_access_and_locks_after
     };
     assert_eq!(grant.access_id, access_id);
     assert_eq!(grant.login, "linus");
-    assert_eq!(grant.groups.len(), 1);
-    assert_eq!(grant.root, launch_settings().data_path);
+    assert_eq!(grant.sites.len(), 1);
+    assert_eq!(grant.sites[0].server, Servers::DEFAULT);
+    assert_eq!(grant.sites[0].groups.len(), 1);
+    assert_eq!(grant.sites[0].root, launch_settings().data_path);
 
     lab.clock.advance(SignedDuration::from_mins(16));
     lab.files.sweep().await.unwrap();
@@ -2047,7 +2087,7 @@ async fn a_role_gives_its_holders_its_permissions_from_their_next_request() {
     let version = lab.accounts.users().await.unwrap()[1].version;
     let updated = lab
         .accounts
-        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, &[role.id], version)
+        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, None, &[role.id], version)
         .await
         .unwrap();
     assert_eq!(updated.own_permissions, P::DASHBOARD_VIEW);
@@ -2111,7 +2151,7 @@ async fn a_role_limited_to_a_server_counts_there_alone_and_never_on_observer_s_o
         .unwrap();
     let version = lab.accounts.users().await.unwrap()[1].version;
     lab.accounts
-        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, &[role.id], version)
+        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, None, &[role.id], version)
         .await
         .unwrap();
     let elsewhere = lab
@@ -2139,9 +2179,133 @@ async fn a_role_limited_to_a_server_counts_there_alone_and_never_on_observer_s_o
     assert!(!caller.clone().on("default").permissions.contains(P::CONSOLE_VIEW));
     assert!(caller.on("default").permissions.contains(P::DASHBOARD_VIEW));
     assert_eq!(code(elsewhere), ErrorCode::ServerNotFound);
-    assert_eq!(code(auditors), ErrorCode::RoleLimitsObserverPermissions);
+    assert_eq!(code(auditors), ErrorCode::LimitedObserverPermissions);
     let created = &lab.entries(AuditAction::RoleCreated).await[0];
     assert_eq!(created.details["servers"], json!(["test"]));
+}
+
+#[tokio::test]
+async fn a_limited_account_holds_its_own_permissions_on_its_servers_alone_never_on_observer_s_routes() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let admin = lab.caller(&owner).await;
+    let now = lab.clock.now();
+    lab.db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let test = Some(vec!["test".to_owned()]);
+
+    let created = lab
+        .accounts
+        .create_user(&admin, "grace", P::CONSOLE_VIEW, test.clone(), &[])
+        .await
+        .unwrap();
+    let elsewhere = lab
+        .accounts
+        .create_user(
+            &admin,
+            "eve",
+            P::CONSOLE_VIEW,
+            Some(vec!["staging".to_owned()]),
+            &[],
+        )
+        .await;
+    let nowhere = lab
+        .accounts
+        .create_user(&admin, "eve", P::CONSOLE_VIEW, Some(Vec::new()), &[])
+        .await;
+    let auditor = lab
+        .accounts
+        .create_user(&admin, "eve", P::AUDIT_VIEW | P::CONSOLE_VIEW, test, &[])
+        .await;
+
+    let grace = lab
+        .sign_in("grace", &created.temporary_password, &home())
+        .await
+        .unwrap();
+    let caller = lab.caller(&grace).await;
+    assert_eq!(created.user.servers, Some(vec!["test".to_owned()]));
+    assert!(!caller.permissions.contains(P::CONSOLE_VIEW), "Observer's routes");
+    assert!(caller.clone().on("test").permissions.contains(P::CONSOLE_VIEW));
+    assert_eq!(caller.on("default").permissions, P::NONE);
+    assert_eq!(code(elsewhere), ErrorCode::ServerNotFound);
+    assert_eq!(code(nowhere), ErrorCode::InvalidRequest);
+    assert_eq!(code(auditor), ErrorCode::LimitedObserverPermissions);
+    let entries = lab.entries(AuditAction::UserCreated).await;
+    assert_eq!(entries.len(), 1);
+    assert_eq!(entries[0].details["servers"], json!(["test"]));
+}
+
+#[tokio::test]
+async fn changing_where_an_account_s_permissions_hold_takes_holding_every_one_of_them() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let admin = lab.caller(&owner).await;
+    let manager = lab
+        .user(&owner, "manager", P::USERS_MANAGE | P::CONSOLE_VIEW)
+        .await;
+    let manager = lab.caller(&manager).await;
+    let grace = lab.user(&owner, "grace", P::CONSOLE_VIEW | P::PLAYERS_KICK).await;
+    let grace_id = lab.caller(&grace).await.user_id;
+    let now = lab.clock.now();
+    lab.db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let test = Some(vec!["test".to_owned()]);
+    let version_of = || async {
+        lab.accounts
+            .users()
+            .await
+            .unwrap()
+            .into_iter()
+            .find(|user| user.id == grace_id)
+            .unwrap()
+            .version
+    };
+    let held = P::CONSOLE_VIEW | P::PLAYERS_KICK;
+
+    let version = version_of().await;
+    let limited = lab
+        .accounts
+        .update_user(&manager, grace_id, held, test.clone(), &[], version)
+        .await;
+    assert_eq!(code(limited), ErrorCode::Escalation);
+    let limited = lab
+        .accounts
+        .update_user(&admin, grace_id, held, test.clone(), &[], version)
+        .await
+        .unwrap();
+    assert_eq!(limited.servers, test);
+    assert_eq!(
+        lab.authenticate(&grace).await.unwrap_err(),
+        ErrorCode::Unauthenticated
+    );
+    let widened = lab
+        .accounts
+        .update_user(&manager, grace_id, held, None, &[], limited.version)
+        .await;
+    assert_eq!(code(widened), ErrorCode::Escalation);
+    let unchanged = lab
+        .accounts
+        .update_user(&admin, grace_id, held, test, &[], limited.version)
+        .await
+        .unwrap();
+    assert_eq!(unchanged.version, limited.version);
+
+    let changed = lab.entries(AuditAction::UserPermissionsChanged).await;
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].details["servers"], json!(["test"]));
+    assert_eq!(changed[0].details["previousServers"], json!(null));
+    let denied = lab.entries(AuditAction::PermissionDenied).await;
+    assert!(
+        denied
+            .iter()
+            .any(|entry| entry.details["attempted"] == json!(AuditAction::UserPermissionsChanged))
+    );
 }
 
 #[tokio::test]
@@ -2193,17 +2357,17 @@ async fn a_manager_neither_makes_nor_gives_a_role_beyond_what_they_hold() {
         .version;
     let given = lab
         .accounts
-        .update_user(&manager, grace_id, P::NONE, &[strong.id], version)
+        .update_user(&manager, grace_id, P::NONE, None, &[strong.id], version)
         .await;
     assert_eq!(code(given), ErrorCode::Escalation);
     let created = lab
         .accounts
-        .create_user(&manager, "eve", P::NONE, &[strong.id])
+        .create_user(&manager, "eve", P::NONE, None, &[strong.id])
         .await;
     assert_eq!(code(created), ErrorCode::Escalation);
     let unknown = lab
         .accounts
-        .update_user(&manager, grace_id, P::NONE, &[strong.id + 100], version)
+        .update_user(&manager, grace_id, P::NONE, None, &[strong.id + 100], version)
         .await;
     assert_eq!(code(unknown), ErrorCode::UnknownRoles);
 

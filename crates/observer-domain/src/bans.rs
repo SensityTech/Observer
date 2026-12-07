@@ -52,7 +52,10 @@ pub enum BanFilter {
 pub struct Ban {
     /// What the player quotes to appeal, `K7QM-2XPA`.
     pub code: String,
-    /// The profile the ban was made from, while Observer keeps it.
+    /// The server it holds on alone; `None` for every server.
+    pub server: Option<String>,
+    /// The profile the ban was made from, while Observer keeps it and while it is the server's
+    /// that reads the ban.
     pub player: Option<i64>,
     pub name: Option<String>,
     pub license: Option<String>,
@@ -146,6 +149,19 @@ pub struct BanRequest {
     pub reason: String,
     /// How long, in minutes; `None` for a permanent ban.
     pub minutes: Option<u32>,
+    #[serde(default)]
+    pub scope: BanScope,
+}
+
+/// Where a ban holds.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum BanScope {
+    #[default]
+    EveryServer,
+    /// The server it is made on.
+    ThisServer,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]

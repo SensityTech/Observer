@@ -68,6 +68,7 @@ impl Lab {
             supervision: supervision.clone(),
             schedule: watch::channel(status).1,
             data_dir: data_dir.clone(),
+            server_dir: data_dir.clone(),
         })
         .await
         .unwrap();

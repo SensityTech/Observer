@@ -810,6 +810,9 @@ pub struct MyFileAccess {
     pub login: String,
     pub keys: Vec<AccessKey>,
     pub groups: Vec<FileGroup>,
+    /// The folders at the root of a login whose groups are on several servers, one per server,
+    /// named by its id; empty when they are on one, whose folder is the root.
+    pub folders: Vec<String>,
 }
 
 /// A public key to register: one line of an OpenSSH `.pub` file.

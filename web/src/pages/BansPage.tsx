@@ -11,7 +11,7 @@ import { Permission } from '../api/generated/Permission';
 import { shortLicence } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { BanDialog, EditDialog, LiftDialog } from '../bans/dialogs';
-import { BanEdits, BanEnds } from '../bans/words';
+import { BanEdits, BanEnds, useBanScope } from '../bans/words';
 import { Button, buttonVariants } from '../components/Button';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
@@ -282,6 +282,7 @@ export function BansPage() {
 function Who({ ban }: { ban: Ban }) {
     const { t } = useI18n();
     const words = t.bans;
+    const scopes = useBanScope();
     return (
         <div className="flex min-w-0 flex-col gap-0.5">
             {ban.player !== null && ban.name !== null ? (
@@ -307,6 +308,7 @@ function Who({ ban }: { ban: Ban }) {
                     ? words.heldTyped(ban.identifiers, ban.tokens)
                     : words.held(ban.identifiers, ban.tokens)}
             </span>
+            {scopes !== null && <span className="text-meta text-ink-3">{scopes.of(ban)}</span>}
         </div>
     );
 }

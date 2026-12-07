@@ -1,20 +1,26 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect } from 'react';
 
+import { meQuery } from '../api/auth';
 import { serversQuery } from '../api/servers';
 import { SelectField } from '../components/SelectField';
 import { useI18n } from '../i18n/I18nProvider';
 import { DEFAULT_SERVER, setCurrentServer, useCurrentServer } from './current';
 
-/** Shows another server: what the panel showed of the previous one is read again for this one. */
+/** What holds on every server, kept as another one shows: the account and the list of servers. */
+const KEPT = new Set<unknown>([meQuery.queryKey[0], serversQuery.queryKey[0]]);
+
+/**
+ * Shows another server: what the panel read of the previous one is dropped, and the shell's pages,
+ * mounted again for this one, read it once. A reset would have the pages still mounted read it
+ * first, and those requests be cut short as they go.
+ */
 export const useShowServer = () => {
     const client = useQueryClient();
     return useCallback(
         (id: string) => {
             setCurrentServer(id);
-            void client.resetQueries({
-                predicate: (query) => query.queryKey[0] !== serversQuery.queryKey[0],
-            });
+            client.removeQueries({ predicate: (query) => !KEPT.has(query.queryKey[0]) });
         },
         [client],
     );

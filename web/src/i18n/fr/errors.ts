@@ -327,8 +327,8 @@ export const errors = section('errors', {
     owner_protected: 'Personne d’autre ne peut modifier le compte propriétaire.',
     escalation: (params) =>
         `Vous ne pouvez accorder que les permissions que vous avez vous-même, pas ${permissionNames(stringParam(params, 'permissions'))}.`,
-    role_limits_observer_permissions: (params) =>
-        `Un rôle limité à certains serveurs ne peut pas donner ${permissionNames(stringParam(params, 'permissions'))} : elles sont à Observer lui-même, pas à un serveur.`,
+    limited_observer_permissions: (params) =>
+        `Des permissions limitées à certains serveurs ne peuvent pas inclure ${permissionNames(stringParam(params, 'permissions'))} : elles sont à Observer lui-même, pas à un serveur.`,
     hierarchy: 'Vous ne pouvez faire cela qu’aux comptes dont vous avez toutes les permissions.',
     conflict: 'Ce compte a changé depuis que vous l’avez ouvert. Revérifiez-le, puis réessayez.',
     not_found: 'Ceci n’existe plus. Quelqu’un l’a peut-être supprimé.',
@@ -738,6 +738,8 @@ export const errors = section('errors', {
         `Le nom d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus, sans espace autour.`,
     server_id_taken: 'Un autre serveur a déjà cet ID.',
     server_name_taken: 'Un autre serveur a déjà ce nom.',
+    endpoint_taken: (params) =>
+        `Le cfg ajoute le point d’accès ${stringParam(params, 'protocol') === 'udp' ? 'UDP' : 'TCP'} ${stringParam(params, 'address')}, que le serveur ${stringParam(params, 'server')} ajoute aussi. Donnez à ce serveur un autre port dans son cfg, puis enregistrez.`,
     default_server_kept:
         'Le premier serveur garde tout ce qu’Observer avait avant qu’il y en ait d’autres\u00a0: il ne peut pas être retiré.',
     new_server_refused: (params) => {

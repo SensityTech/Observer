@@ -9,7 +9,12 @@ export type Ban = {
  */
 code: string, 
 /**
- * The profile the ban was made from, while Observer keeps it.
+ * The server it holds on alone; `None` for every server.
+ */
+server: string | null, 
+/**
+ * The profile the ban was made from, while Observer keeps it and while it is the server's
+ * that reads the ban.
  */
 player: number | null, name: string | null, license: string | null, 
 /**

@@ -27,7 +27,13 @@ pub(crate) async fn create(
 ) -> Result<(StatusCode, Json<CreatedUser>), Failure> {
     let created = state
         .accounts
-        .create_user(&caller, &request.username, request.permissions, &request.roles)
+        .create_user(
+            &caller,
+            &request.username,
+            request.permissions,
+            request.servers,
+            &request.roles,
+        )
         .await?;
     Ok((StatusCode::CREATED, Json(created)))
 }
@@ -40,7 +46,14 @@ pub(crate) async fn update(
 ) -> Result<Json<User>, Failure> {
     let user = state
         .accounts
-        .update_user(&caller, id, request.permissions, &request.roles, request.version)
+        .update_user(
+            &caller,
+            id,
+            request.permissions,
+            request.servers,
+            &request.roles,
+            request.version,
+        )
         .await?;
     Ok(Json(user))
 }

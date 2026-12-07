@@ -47,8 +47,33 @@ pub struct Probation {
 
 pub struct Returned {
     outcome: UpdateOutcome,
-    /// FXServer ran before the install: it starts again.
-    pub fxserver: bool,
+    /// What ran before the install starts again.
+    pub ran: RanBefore,
+}
+
+/// The servers whose FXServer ran before an install, which start again after it whatever their
+/// settings say.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct RanBefore {
+    first: bool,
+    others: Vec<String>,
+}
+
+impl RanBefore {
+    fn of(handover: &Handover) -> Self {
+        Self {
+            first: handover.fxserver,
+            others: handover.others.clone(),
+        }
+    }
+
+    pub fn ran(&self, server: &str) -> bool {
+        if server == observer_app::Servers::DEFAULT {
+            self.first
+        } else {
+            self.others.iter().any(|other| other == server)
+        }
+    }
 }
 
 /// What starts once this Observer has exited.
@@ -97,16 +122,16 @@ pub async fn arrive(paths: &DataPaths, executable: &Path) -> anyhow::Result<Arri
             warn!(to = %handover.to, ?reason, "Observer {} is back: the new release did not start", handover.from);
             Ok(Arrival::Returned(Returned {
                 outcome,
-                fxserver: handover.fxserver,
+                ran: RanBefore::of(&handover),
             }))
         }
     }
 }
 
 impl Probation {
-    /// FXServer ran before the install: the new version starts it again.
-    pub fn fxserver(&self) -> bool {
-        self.handover.fxserver
+    /// What ran before the install: the new version starts it again.
+    pub fn ran_before(&self) -> RanBefore {
+        RanBefore::of(&self.handover)
     }
 
     /// The new version has started: it stays, and the previous executable is kept beside it.
@@ -140,8 +165,9 @@ impl Returned {
 }
 
 /// Swaps the verified executable in, once Observer has stopped, and leaves the handover for the
-/// next start. The previous executable starts again when the swap fails.
-pub fn hand_over(takeover: &Takeover, paths: &DataPaths, executable: &Path) -> Relaunch {
+/// next start, with `others`, the servers besides the first whose FXServer ran. The previous
+/// executable starts again when the swap fails.
+pub fn hand_over(takeover: &Takeover, others: Vec<String>, paths: &DataPaths, executable: &Path) -> Relaunch {
     let mut handover = Handover {
         from: takeover.from.clone(),
         to: takeover.to.clone(),
@@ -149,6 +175,7 @@ pub fn hand_over(takeover: &Takeover, paths: &DataPaths, executable: &Path) -> R
         previous: swap::previous_of(executable),
         database_backup: Some(takeover.database_backup.clone()),
         fxserver: takeover.fxserver,
+        others,
         at: Timestamp::now(),
         attempts: 0,
         state: HandoverState::Swapped,
@@ -299,5 +326,42 @@ fn watch(
                 return;
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use observer_app::updates::handover::HandoverState;
+
+    use super::*;
+
+    fn handover(fxserver: bool, others: &[&str]) -> Handover {
+        Handover {
+            from: "0.1.0".to_owned(),
+            to: "0.2.0".to_owned(),
+            executable: PathBuf::from("observer"),
+            previous: PathBuf::from("observer.previous"),
+            database_backup: None,
+            fxserver,
+            others: others.iter().map(|&other| other.to_owned()).collect(),
+            at: Timestamp::UNIX_EPOCH,
+            attempts: 0,
+            state: HandoverState::Swapped,
+        }
+    }
+
+    #[test]
+    fn after_an_install_each_server_starts_again_as_it_ran_before() {
+        let ran = RanBefore::of(&handover(false, &["test"]));
+        let first_only = RanBefore::of(&handover(true, &[]));
+
+        assert!(!ran.ran("default"));
+        assert!(ran.ran("test"));
+        assert!(!ran.ran("other"));
+        assert!(first_only.ran("default"));
+        assert!(
+            !first_only.ran("test"),
+            "a release before several servers starts only the first"
+        );
     }
 }

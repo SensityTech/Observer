@@ -26,9 +26,13 @@ pub struct Handover {
     pub previous: PathBuf,
     /// The state database as it was just before the swap.
     pub database_backup: Option<PathBuf>,
-    /// FXServer ran, or was stopped in the place of a scheduled restart: the next Observer starts
-    /// it again.
+    /// The first server's FXServer ran, or was stopped in the place of a scheduled restart: the
+    /// next Observer starts it again.
     pub fxserver: bool,
+    /// The other servers whose FXServer ran: the next Observer starts each again. A release from
+    /// before several servers writes none.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub others: Vec<String>,
     pub at: Timestamp,
     /// The starts of the new version so far: a second one means the first never finished.
     pub attempts: u32,
@@ -108,6 +112,7 @@ mod tests {
             previous: dir.join("observer.previous"),
             database_backup: None,
             fxserver: true,
+            others: vec!["test".to_owned()],
             at: "2026-11-09T10:00:00Z".parse().unwrap(),
             attempts: 0,
             state: HandoverState::Swapped,
@@ -126,6 +131,18 @@ mod tests {
         clear(dir.path()).unwrap();
         assert_eq!(read(dir.path()).unwrap(), None);
         clear(dir.path()).unwrap();
+    }
+
+    #[test]
+    fn a_handover_from_a_release_before_several_servers_starts_only_the_first_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut written = handover(dir.path());
+        written.others.clear();
+        write(dir.path(), &written).unwrap();
+        let text = fs::read_to_string(folder(dir.path()).join(HANDOVER)).unwrap();
+
+        assert!(!text.contains("others"), "{text}");
+        assert_eq!(read(dir.path()).unwrap().unwrap().others, Vec::<String>::new());
     }
 
     #[test]

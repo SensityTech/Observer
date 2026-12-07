@@ -402,6 +402,7 @@ fn chain(
     let context = Context {
         edition: launch.edition,
         panel: None,
+        others: Vec::new(),
         onesync: launch.onesync,
         probe_ports: false,
         system_resources: None,

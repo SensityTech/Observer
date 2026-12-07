@@ -14,6 +14,10 @@ permissions: Permissions,
  */
 ownPermissions: Permissions, 
 /**
+ * The servers its own permissions hold on, `null` for every server.
+ */
+servers: Array<string> | null, 
+/**
  * The roles given by hand, by id.
  */
 roles: Array<number>, 

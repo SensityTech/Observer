@@ -4,10 +4,12 @@ import { useId, useState } from 'react';
 
 import { allBans, banPlayer, banTemplatesQuery, editBan, liftBan } from '../api/bans';
 import type { Ban } from '../api/generated/Ban';
+import type { BanScope } from '../api/generated/BanScope';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
 import { FieldError, inputClass, TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -24,7 +26,7 @@ import {
     ReasonField,
     reasonFits,
 } from './fields';
-import { minutesOf } from './words';
+import { minutesOf, useBanScope } from './words';
 
 /** Who is banned: a player Observer knows, or identifiers typed by hand. */
 export type BanTarget =
@@ -51,7 +53,9 @@ export function BanDialog({
     const [length, setLength] = useState<LengthDraft>(A_DAY);
     const [reason, setReason] = useState('');
     const [typed, setTyped] = useState('');
+    const [scope, setScope] = useState<BanScope>('everyServer');
     const [tried, setTried] = useState(false);
+    const scopes = useBanScope();
     const now = useNow(30_000);
     const minutes = draftMinutes(length);
     const reasonWrong = !reasonFits(reason);
@@ -71,6 +75,7 @@ export function BanDialog({
                 identifiers,
                 reason: reason.trim(),
                 minutes: lasts,
+                scope: scopes === null ? 'everyServer' : scope,
             }),
         onSuccess: async (made) => {
             await client.invalidateQueries(allBans);
@@ -176,6 +181,22 @@ export function BanDialog({
                 error={tried && reasonWrong ? words.reasonMissing : undefined}
                 onChange={setReason}
             />
+            {scopes !== null && (
+                <fieldset className="flex flex-col gap-2">
+                    <legend className="mb-1.5 text-ui font-medium text-ink">{words.scope}</legend>
+                    <Segmented
+                        label={words.scope}
+                        choices={['everyServer', 'thisServer'] as const}
+                        value={scope}
+                        words={words.scopes}
+                        onChange={setScope}
+                        className="self-start"
+                    />
+                    <p className="text-small text-ink-3" aria-live="polite">
+                        {scope === 'everyServer' ? words.scopeEvery : words.scopeThis(scopes.current)}
+                    </p>
+                </fieldset>
+            )}
             {target.player === null ? (
                 <div className="flex flex-col gap-1.5">
                     <label htmlFor={identifiersId} className="text-ui font-medium text-ink">
@@ -235,6 +256,7 @@ export function EditDialog({
     const words = t.bans.editDialog;
     const client = useQueryClient();
     const visit = useVisit(zone);
+    const everywhere = useBanScope() !== null && ban.server === null;
     const [reason, setReason] = useState(ban.reason);
     const [length, setLength] = useState<LengthDraft>({ ...A_DAY, length: 'keep' });
     const [tried, setTried] = useState(false);
@@ -328,6 +350,7 @@ export function EditDialog({
                     </p>
                 )}
             </div>
+            {everywhere && <Notice>{words.everyServer}</Notice>}
             {tried && nothing && !lengthWrong && <Notice>{words.unchanged}</Notice>}
             {edit.isError && <Notice tone="danger">{errorMessage(t, edit.error)}</Notice>}
         </Dialog>
@@ -347,6 +370,7 @@ export function LiftDialog({
     const { t } = useI18n();
     const words = t.bans.liftDialog;
     const client = useQueryClient();
+    const everywhere = useBanScope() !== null && ban.server === null;
     const [why, setWhy] = useState('');
     const lift = useMutation({
         mutationFn: () => liftBan(ban.code, why),
@@ -396,6 +420,7 @@ export function LiftDialog({
                 maxLength={400}
                 onChange={(event) => setWhy(event.target.value)}
             />
+            {everywhere && <Notice>{words.everyServer}</Notice>}
             {lift.isError && <Notice tone="danger">{errorMessage(t, lift.error)}</Notice>}
         </Dialog>
     );

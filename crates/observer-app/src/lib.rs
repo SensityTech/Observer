@@ -71,7 +71,7 @@ pub use drops::{DayRates, Drops, DropsSetup, DropsTask, LogQuery};
 pub use entities::{Entities, EntitiesSetup, EntitiesTask};
 pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
-pub use files::{CommitGate, Files, Grant, Group, Login, SERVER as FILES_SERVER, file_group};
+pub use files::{CommitGate, Files, Grant, Group, Login, Site, file_group};
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};
 pub use metrics::{DatabaseFiles, Metrics, MetricsSetup, Sampling, Sources};

@@ -81,6 +81,9 @@ const TXADMIN_MARK: &str = "## [txAdmin CFG validator]";
 pub struct Context {
     /// The panel's address, whose port FXServer must leave alone.
     pub panel: Option<SocketAddr>,
+    /// The endpoints the cfgs of the other servers of this Observer add, which this one must
+    /// leave to them.
+    pub others: Vec<OtherEndpoint>,
     /// The game the chain should run, and for Enhanced what cfx-server reads otherwise.
     pub edition: Edition,
     /// What FXServer runs with: more than 32 players need OneSync.
@@ -98,6 +101,15 @@ pub struct Context {
     /// followed by a value when the name is in the catalog or among these, which the command line
     /// creates before the cfg runs. FXServer reads any other such line as a command.
     pub convars: Option<Vec<String>>,
+}
+
+/// An endpoint the cfg of another server of this Observer adds.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OtherEndpoint {
+    pub protocol: EndpointProtocol,
+    pub address: SocketAddr,
+    /// The other server's name.
+    pub server: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -595,7 +607,22 @@ impl Scanner<'_> {
                 .zip(self.context.panel)
                 .is_some_and(|(endpoint, panel)| overlaps(endpoint, panel));
         if on_panel {
-            self.report_at(FindingKind::EndpointOnPanel, place, params);
+            self.report_at(FindingKind::EndpointOnPanel, place, params.clone());
+        }
+        let other = parsed
+            .and_then(|endpoint| {
+                self.context
+                    .others
+                    .iter()
+                    .find(|other| other.protocol == protocol && overlaps(endpoint, other.address))
+            })
+            .map(|other| quote(&other.server, MAX_WORD_CHARS));
+        if let Some(server) = other {
+            let params = FindingParams {
+                server: Some(server),
+                ..params
+            };
+            self.report_at(FindingKind::EndpointOnOtherServer, place, params);
         }
         if compared {
             self.endpoints.push(Written {
@@ -979,9 +1006,9 @@ fn endpoint_port(address: &str) -> Option<u16> {
 }
 
 /// Two listeners on one port meet when their addresses are the same or either is a wildcard.
-pub(crate) fn overlaps(endpoint: SocketAddr, panel: SocketAddr) -> bool {
-    endpoint.port() == panel.port()
-        && (endpoint.ip() == panel.ip() || endpoint.ip().is_unspecified() || panel.ip().is_unspecified())
+pub(crate) fn overlaps(one: SocketAddr, other: SocketAddr) -> bool {
+    one.port() == other.port()
+        && (one.ip() == other.ip() || one.ip().is_unspecified() || other.ip().is_unspecified())
 }
 
 /// Whether `key` has the shape of a key Cfx.re gives, the rule the cfg's check reads it by.
@@ -1094,6 +1121,7 @@ mod tests {
     fn context() -> Context {
         Context {
             panel: None,
+            others: Vec::new(),
             edition: Edition::FivemLegacy,
             onesync: OneSync::On,
             probe_ports: false,
@@ -1151,6 +1179,10 @@ mod tests {
             FindingKind::EndpointOnPanel => {
                 context.panel = Some(SocketAddr::from(([127, 0, 0, 1], 30140)));
                 (QUIET.to_owned(), "server.cfg:1")
+            }
+            FindingKind::EndpointOnOtherServer => {
+                context.others = vec![other(EndpointProtocol::Udp, ([127, 0, 0, 1], 30140), "Test")];
+                (QUIET.to_owned(), "server.cfg:2")
             }
             FindingKind::EndpointUnpaired => (
                 "endpoint_add_tcp \"0.0.0.0:30140\"\nsv_licenseKey cfxk_ObserverLabFixture_k3y\n".to_owned(),
@@ -2104,6 +2136,60 @@ restart spawnmanager
         );
         assert_eq!(scan.facts.endpoints.len(), 5);
         assert_eq!(scan.endpoint, Some(SocketAddr::from(([127, 0, 0, 1], 30140))));
+    }
+
+    #[test]
+    fn an_endpoint_another_server_adds_blocks_and_names_that_server() {
+        let folder = Folder::new();
+        let context = Context {
+            others: vec![
+                other(EndpointProtocol::Tcp, ([0, 0, 0, 0], 30120), "Test"),
+                other(EndpointProtocol::Udp, ([0, 0, 0, 0], 30120), "Test"),
+                other(EndpointProtocol::Tcp, ([127, 0, 0, 1], 30130), "Second"),
+            ],
+            ..context()
+        };
+
+        let scan = folder.scan_with(
+            "endpoint_add_tcp \"127.0.0.1:30120\"\n\
+             endpoint_add_udp \"127.0.0.1:30120\"\n\
+             endpoint_add_tcp \"192.168.1.5:30130\"\n\
+             endpoint_add_udp \"0.0.0.0:30130\"\n\
+             endpoint_add_tcp \"0.0.0.0:30131\"\n\
+             endpoint_add_udp \"0.0.0.0:30131\"\n\
+             sv_licenseKey cfxk_ObserverLabFixture_k3y\n",
+            &context,
+        );
+
+        let taken: Vec<_> = scan
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::EndpointOnOtherServer)
+            .map(|finding| {
+                (
+                    finding.line,
+                    finding.severity,
+                    finding.params.address.as_deref(),
+                    finding.params.server.as_deref(),
+                )
+            })
+            .collect();
+        assert_eq!(
+            taken,
+            [
+                (Some(1), Severity::Blocking, Some("127.0.0.1:30120"), Some("Test")),
+                (Some(2), Severity::Blocking, Some("127.0.0.1:30120"), Some("Test")),
+            ],
+            "another address on the same port, or the other protocol, is left to the system"
+        );
+    }
+
+    fn other(protocol: EndpointProtocol, address: impl Into<SocketAddr>, server: &str) -> OtherEndpoint {
+        OtherEndpoint {
+            protocol,
+            address: address.into(),
+            server: server.to_owned(),
+        }
     }
 
     #[test]

@@ -17,15 +17,15 @@ use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_store::{BackupKind, Database};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::config::{Config, DataPaths, HttpConfig, HubTls};
-use crate::server_run::{Runs, Shared, close};
+use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
-use crate::update::{self, Arrival, Probation, Relaunch, Returned};
+use crate::update::{self, Arrival, Probation, RanBefore, Relaunch, Returned};
 use crate::{BUILD, lock, logging, setup, sftp};
 
 /// In a build with the `test-catalog` feature, the version this Observer takes itself for, so
@@ -173,7 +173,8 @@ async fn run_until_stopped(
     let audit = AuditLog::new(db.clone(), clock.clone());
     let servers = Servers::new(db.clone(), clock.clone());
     let instance_id = db.instance_id().await?;
-    let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
+    let files =
+        observer_app::Files::new(db.clone(), clock.clone(), accounts.clone()).with_features(features.clone());
     // Observer's own folders and files, which neither SFTP nor the tools reach.
     let own_paths = OwnPaths::new(&paths.root, &config.path);
     // Before the servers, whose builds are installed from it once Cfx.re no longer offers them,
@@ -227,12 +228,14 @@ async fn run_until_stopped(
         run_as,
         fxserver_apart,
     };
-    // Each server's services, before FXServer boots: the default server first, which the window,
-    // systemd and the updates follow.
+    // Each server's services, before FXServer boots: the default server first, whose controls the
+    // window has, and which the updates follow.
     let mut runs = Runs::default();
-    for server in servers.list(features.runs(Feature::Servers)).await?.servers {
+    let listed = servers.list(features.runs(Feature::Servers)).await?.servers;
+    for server in &listed {
         runs.start(&shared, &server.id).await?;
     }
+    runs.publish(&listed);
     let first = runs.first();
     let (updates, updating, mut takeovers) = if features.runs(Feature::Updates) {
         let (releases, testing) = releases()?;
@@ -399,6 +402,7 @@ async fn run_until_stopped(
     let mut host = Host::start(HostSetup {
         args,
         supervision: &first.supervision,
+        servers: runs.lines(),
         schedule: first.schedule.clone(),
         accounts,
         listen: config.http.listen,
@@ -406,13 +410,13 @@ async fn run_until_stopped(
         setup_token,
         signals,
     });
-    // After an update, FXServer comes back if it ran before, whatever the settings say.
-    let after_update = probation.as_ref().is_some_and(Probation::fxserver)
-        || started
-            .returned
-            .as_ref()
-            .is_some_and(|returned| returned.fxserver);
-    runs.boot(after_update).await;
+    // After an update, each FXServer comes back if it ran before, whatever the settings say.
+    let ran_before = match (&probation, &started.returned) {
+        (Some(probation), _) => probation.ran_before(),
+        (None, Some(returned)) => returned.ran.clone(),
+        (None, None) => RanBefore::default(),
+    };
+    runs.boot(&ran_before).await;
     if let Some(probation) = probation.take()
         && let Some(outcome) = probation.confirm(&db, &clock).await
         && let Some(updates) = &updates
@@ -447,6 +451,8 @@ async fn run_until_stopped(
         warn!(%error, "cannot audit the stop of Observer");
     }
     let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
+    // Before they stop: the next Observer starts again those that ran.
+    let others_ran = runs.others_running();
     runs.stop_fxservers(signals, first, scheduled).await;
     runs.close().await;
     // Its download stops with Observer; the job's end is audited.
@@ -467,7 +473,12 @@ async fn run_until_stopped(
 
     Ok(match takeover {
         // Once nothing holds the data folder's files, the database included.
-        Some(takeover) => Exit::Relaunch(update::hand_over(&takeover, paths, &started.executable)),
+        Some(takeover) => Exit::Relaunch(update::hand_over(
+            &takeover,
+            others_ran,
+            paths,
+            &started.executable,
+        )),
         None => Exit::Stopped,
     })
 }
@@ -566,6 +577,7 @@ struct Host {
 struct HostSetup<'a> {
     args: RunArgs,
     supervision: &'a Supervision,
+    servers: watch::Receiver<Vec<ServerLine>>,
     schedule: Schedule,
     accounts: Accounts,
     listen: SocketAddr,
@@ -577,7 +589,7 @@ struct HostSetup<'a> {
 impl Host {
     /// Once the panel listens, before FXServer starts with Observer.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "linux")),
         expect(clippy::needless_pass_by_value, reason = "the window takes what Linux leaves")
     )]
     fn start(setup: HostSetup<'_>) -> Self {
@@ -588,7 +600,7 @@ impl Host {
                     desktop: None,
                     service: Some(crate::windows_service::ServiceHost::start(
                         managed.report,
-                        setup.supervision.status(),
+                        setup.servers,
                     )),
                 };
             }
@@ -596,6 +608,7 @@ impl Host {
                 crate::desktop::Desktop::start(crate::desktop::DesktopSetup {
                     runtime: tokio::runtime::Handle::current(),
                     supervision: setup.supervision.clone(),
+                    servers: setup.servers,
                     schedule: setup.schedule,
                     accounts: setup.accounts,
                     listen: setup.listen,
@@ -614,7 +627,11 @@ impl Host {
         {
             Self {
                 #[cfg(target_os = "linux")]
-                readiness: crate::systemd::Readiness::start(setup.supervision, setup.listen.port()),
+                readiness: crate::systemd::Readiness::start(
+                    setup.supervision,
+                    setup.servers,
+                    setup.listen.port(),
+                ),
             }
         }
     }

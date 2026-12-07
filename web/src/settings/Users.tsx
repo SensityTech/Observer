@@ -16,7 +16,6 @@ import { useState } from 'react';
 import { discordRolesQuery, discordSettingsQuery } from '../api/discord';
 import type { Role } from '../api/generated/Role';
 import type { User } from '../api/generated/User';
-import { serversQuery } from '../api/servers';
 import { rolesQuery, usersQuery } from '../api/users';
 import { useMe } from '../auth/me';
 import { canEdit, canManage, countPermissions, parsePermissions, permissionKeys } from '../auth/permissions';
@@ -29,6 +28,7 @@ import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useServerNames } from '../servers/ServersChoice';
 import { anchorOf } from './catalog';
 import { CategoryHead } from './Row';
 import { DeleteRoleDialog, DiscordRoleName, RoleDialog } from '../users/RoleDialogs';
@@ -260,6 +260,11 @@ function UserRow({
     const held = (roles.data ?? []).filter(
         (role) => user.roles.includes(role.id) || user.discordRoles.includes(role.id),
     );
+    const serverNames = useServerNames();
+    const ownServers =
+        user.servers !== null && parsePermissions(user.ownPermissions) !== 0n
+            ? serverNames(user.servers)
+            : null;
 
     const actions: MenuItem[] = [];
     if (canEdit(me, user)) {
@@ -309,12 +314,22 @@ function UserRow({
                         <div className={cn(table.sub, 'block max-w-md')}>
                             {t.users.permissionCount(countPermissions(mask))}
                         </div>
+                        {ownServers !== null && (
+                            <div className={cn(table.sub, 'block max-w-md')}>
+                                {t.users.ownOnServers(ownServers)}
+                            </div>
+                        )}
                     </>
                 ) : (
                     <>
                         {t.users.permissionCount(countPermissions(mask))}
                         {names.length > 0 && (
                             <div className={cn(table.sub, 'block max-w-md')}>{names.join(', ')}</div>
+                        )}
+                        {ownServers !== null && (
+                            <div className={cn(table.sub, 'block max-w-md')}>
+                                {t.users.onServers(ownServers)}
+                            </div>
                         )}
                     </>
                 )}
@@ -351,9 +366,7 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
     const words = t.users.roles;
     const me = useMe();
     const roles = useQuery(rolesQuery);
-    const serverNames = new Map(
-        (useQuery(serversQuery).data?.servers ?? []).map((server) => [server.id, server.name]),
-    );
+    const serverNames = useServerNames();
     const settings = useQuery({ ...discordSettingsQuery, enabled: me.isOwner });
     const linked = (roles.data ?? []).some((role) => role.discordLinks.length > 0);
     const discordRoles = useQuery({
@@ -421,11 +434,7 @@ function RolesCard({ onEdit }: { onEdit: (role: Role) => void }) {
                                             <span className="font-medium text-ink">{role.name}</span>
                                             {role.servers !== null && (
                                                 <div className={table.sub}>
-                                                    {words.onServers(
-                                                        role.servers
-                                                            .map((id) => serverNames.get(id) ?? id)
-                                                            .join(', '),
-                                                    )}
+                                                    {t.users.onServers(serverNames(role.servers))}
                                                 </div>
                                             )}
                                         </td>

@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::access::Access;
+use observer_domain::access::{Access, Grant};
 use observer_domain::accounts::{AccountSession, Language, Me};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::delegation::Account;
@@ -107,7 +107,10 @@ impl Caller {
     ) -> Self {
         let access = Access {
             is_owner: owner,
-            own: (permissions & Permissions::all()).closed(),
+            own: Grant {
+                permissions: (permissions & Permissions::all()).closed(),
+                servers: None,
+            },
             roles: Vec::new(),
         };
         // The hub writes this name into the node's audit log: no line break, no length past an

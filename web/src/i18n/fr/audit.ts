@@ -442,6 +442,7 @@ export const audit = section('audit', {
     yes: 'oui',
     no: 'non',
     detail: {
+        holdsOn: 'Vaut sur',
         userId: 'ID du compte',
         sessionId: 'ID de session',
         sessions: 'Sessions terminées',
@@ -604,6 +605,7 @@ export const audit = section('audit', {
     days: (value) => count(value, { one: 'jour', other: 'jours' }),
     keptForGood: 'gardé pour toujours',
     neverEnds: 'jamais',
+    everyServer: 'tous les serveurs',
     noTemplate: 'aucun',
     template: (reason, length) => `${reason} (${length})`,
     snapshotKinds: { dump: 'un dump de pile', report: 'un rapport des threads' },

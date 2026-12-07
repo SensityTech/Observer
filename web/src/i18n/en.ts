@@ -549,6 +549,8 @@ const cfgFindings = {
     endpointInvalid: (params) => `Adds ${endpointOf(params)}, which is not one ip:port address.`,
     endpointOnPanel: (params) =>
         `Adds ${endpointOf(params)} on the panel's port: FXServer and Observer cannot both listen there.`,
+    endpointOnOtherServer: (params) =>
+        `Adds ${endpointOf(params)}, which the server ${params.server ?? ''} adds too: only one of them can listen there.`,
     endpointUnpaired: (params) =>
         `Adds ${endpointOf(params)} without its ${params.protocol === 'udp' ? 'TCP' : 'UDP'} twin: players cannot connect.`,
     endpointDuplicate: (params) => `Adds ${endpointOf(params)} again.`,
@@ -3659,6 +3661,8 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        scopeEvery: 'On every server',
+        scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
             `${count(identifiers, { one: 'identifier', other: 'identifiers' })} and the licence, ${count(tokens, { one: 'token', other: 'tokens' })}`,
         heldTyped: (identifiers: number, tokens: number) =>
@@ -3736,6 +3740,10 @@ export const en = {
             identifiersMissing: 'Give at least one identifier.',
             online: (name: string) =>
                 `${name} is connected: the server drops them at once, with the refusal message.`,
+            scope: 'Where it holds',
+            scopes: { everyServer: 'Every server', thisServer: 'This server' },
+            scopeEvery: 'Refused on every server Observer runs, servers added later included.',
+            scopeThis: (server: string) => `Refused on ${server} only: the other servers let them in.`,
             submit: (length: string) => `Ban for ${length}`,
             submitPermanent: 'Ban for good',
             submitNoLength: 'Ban',
@@ -3757,6 +3765,7 @@ export const en = {
             neverNow: (before: string) =>
                 `Never ends, instead of ${before}: lift it by hand to let them back in.`,
             unchanged: 'Nothing to save: change the reason or the end.',
+            everyServer: 'This ban holds on every server: the change applies on all of them.',
             submit: 'Save changes',
         },
         liftDialog: {
@@ -3765,6 +3774,7 @@ export const en = {
             lead: 'They can connect again at once. The ban stays in the list as lifted, with your name.',
             why: 'Why',
             whyHint: 'Kept with the ban and in the audit log.',
+            everyServer: 'This ban holds on every server: lifting it lets them in on all of them.',
             submit: 'Lift ban',
         },
         profile: {
@@ -6823,7 +6833,16 @@ export const en = {
             rolesHere: 'Roles given here',
             discordAccount:
                 'This account signs in with Discord and has no password here. It confirms who it is through Discord.',
+            servers: 'Where its own permissions hold',
+            serversHint:
+                'Its roles hold where each role says. Managing accounts, the audit log and file access are Observer’s own: permissions limited to some servers cannot include them.',
         },
+        serversChoice: {
+            reach: { every: 'Every server', some: 'Some servers' },
+            choose: 'Choose at least one server.',
+        },
+        onServers: (names: string) => `On ${names} only`,
+        ownOnServers: (names: string) => `Own permissions on ${names} only`,
         resetDialog: {
             title: (username: string) => `Reset the password of ${username}?`,
             body: 'Their sessions end now, and they sign in again with a temporary password you give them.',
@@ -6858,7 +6877,6 @@ export const en = {
             created: (name: string) => `The role ${name} was created.`,
             saved: (name: string) => `The role ${name} was saved.`,
             deleted: (name: string) => `The role ${name} was deleted.`,
-            onServers: (names: string) => `On ${names} only`,
             dialog: {
                 createTitle: 'New role',
                 editTitle: (name: string) => `Edit ${name}`,
@@ -6874,10 +6892,8 @@ export const en = {
                 holders: (holders: number) =>
                     `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
                 servers: 'Where it holds',
-                reach: { every: 'Every server', some: 'Some servers' },
                 serversHint:
                     'Managing accounts, the audit log and file access are Observer’s own: a role limited to some servers cannot give them.',
-                chooseServer: 'Choose at least one server.',
                 create: 'Create the role',
                 save: 'Save the role',
                 delete: 'Delete the role',
@@ -6916,6 +6932,8 @@ export const en = {
             login: 'Login',
             noGroups: 'No file access yet: ask whoever manages accesses.',
             groups: (names: string) => `Groups: ${names}`,
+            folders: (folders: string) =>
+                `Your groups are on several servers: each is a folder at the root of your login, ${folders}.`,
             keys: 'My SSH keys',
             fingerprint: 'Key',
             lastUsed: 'Last used',
@@ -8644,6 +8662,7 @@ export const en = {
         yes: 'yes',
         no: 'no',
         detail: {
+            holdsOn: 'Holds on',
             userId: 'Account id',
             sessionId: 'Session id',
             sessions: 'Sessions ended',
@@ -8804,6 +8823,8 @@ export const en = {
         keptForGood: 'kept for good',
         // A permanent ban has no end.
         neverEnds: 'never',
+        // A ban made for every server names none.
+        everyServer: 'every server',
         noTemplate: 'none',
         template: (reason: string, length: string) => `${reason} (${length})`,
         snapshotKinds: { dump: 'a stack dump', report: 'a thread report' },
@@ -10467,8 +10488,8 @@ export const en = {
         owner_protected: 'Nobody else can change the owner account.',
         escalation: (params) =>
             `You can only grant permissions you hold yourself, not ${permissionNames(stringParam(params, 'permissions'))}.`,
-        role_limits_observer_permissions: (params) =>
-            `A role limited to some servers cannot give ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
+        limited_observer_permissions: (params) =>
+            `Permissions limited to some servers cannot include ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',
@@ -10479,6 +10500,8 @@ export const en = {
             `A server's name is ${numberParam(params, 'max')} characters at most, without spaces around it.`,
         server_id_taken: 'Another server already has this id.',
         server_name_taken: 'Another server already has this name.',
+        endpoint_taken: (params) =>
+            `The cfg adds the ${stringParam(params, 'protocol') === 'udp' ? 'UDP' : 'TCP'} endpoint ${stringParam(params, 'address')}, which the server ${stringParam(params, 'server')} adds too. Give this server another port in its cfg, then save.`,
         default_server_kept:
             'The first server keeps everything Observer had before there were others: it cannot be removed.',
         name_taken: 'This username is taken.',

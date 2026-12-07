@@ -721,7 +721,9 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer tools config duplicate-archetypes` | Print the tool's settings, or change them: `--at-start`, `--differences`, `--escrowed`, `--exclude <name>`, `--include <name>`. |
 
 The `user`, `setup-link`, `node` and `artifacts` commands, `tools run` without `--fix` and `tools config` work
-while Observer runs. `--version` names the commit a release was built from.
+while Observer runs. `--version` names the commit a release was built from. `fxserver run` and the
+`tools` commands work on the first server unless `--server <id>` names another, by the id
+**Settings › Servers** shows; an id Observer does not have is refused.
 
 ## HTTPS
 
@@ -967,6 +969,12 @@ In the panel, under **Files**:
   ```sh
   sftp -b deploy.txt -P 40126 -i deploy.key -o StrictHostKeyChecking=yes +deploy-main@panel.example.com
   ```
+
+Groups belong to a server: each reaches that server's folder. A login whose groups are all on one
+server lands in its folder; with groups on several, its root holds a folder per server, named by the
+server's id (`/default/resources/…`, `/test/resources/…`), each under the rules of its own groups,
+and a file never moves from one to another. While the `servers` feature is off, only the first
+server's folder is served.
 
 Whatever the groups say, no one reaches the cfg files (`*.cfg`, which hold the licence key and the
 database string), `cache/`, Observer's own folders and `observer.toml`, `.git`, `.env` files and key
@@ -1727,6 +1735,14 @@ has not answered within 5 seconds, the player gets in, and Observer drops them o
 ban holds them. A player banned while playing is dropped at once. By default one hardware token in
 common is enough to refuse a player; the settings can ask for more, or for none. Addresses are never
 matched: players behind one address would be refused together.
+
+With more than one server, each server keeps its players apart: a licence has a profile on every
+server it came to, and forgetting a player forgets them on that server only. A ban holds on every
+server by default; the ban dialog can limit it to the server it is made on. A server's Bans page lists
+the bans of every server and its own, each saying where it holds, and its profiles show the bans that
+hold their licence wherever they were made. Lifting or editing a ban of every server changes it on all
+of them, and a new one drops its player from every server they play on. The allowlist's approved
+players and the maintenance list belong to one server: a test server's list opens no other.
 
 Your resources hear of both through `observer:playerRefused` and `observer:playerBanned`, in the
 contract. With **Send txAdmin's events too**, each ban made while the server runs also raises

@@ -75,7 +75,10 @@ pub struct PlayersSetup {
     pub supervision: Supervision,
     /// The schedule's status, whose time zone days are dates in.
     pub schedule: watch::Receiver<ScheduleStatus>,
+    /// Observer's, which keeps the fingerprints' key every server shares.
     pub data_dir: PathBuf,
+    /// The server's, which keeps the licences forgotten there.
+    pub server_dir: PathBuf,
 }
 
 /// The players service. Clones share it.
@@ -154,9 +157,10 @@ impl Players {
             supervision,
             schedule,
             data_dir,
+            server_dir,
         } = setup;
         let fingerprints = Fingerprints::new(fingerprint_key(&db, &data_dir.join(KEY_FILE)).await?);
-        let forgotten_file = data_dir.join(FORGOTTEN_FILE);
+        let forgotten_file = server_dir.join(FORGOTTEN_FILE);
         let metrics_db = metrics.database().clone();
         let zone = zone_of(&schedule.borrow());
 
@@ -168,7 +172,14 @@ impl Players {
             metrics.observer_started(),
         )
         .await?;
-        apply_forgotten(&db, &metrics_db, &fingerprints, &forgotten_file).await?;
+        apply_forgotten(
+            &db,
+            &supervision.server_id(),
+            &metrics_db,
+            &fingerprints,
+            &forgotten_file,
+        )
+        .await?;
         let next_id = metrics_db.read(stored_sessions::next_id).await?;
 
         let (requests, requests_rx) = mpsc::channel(REQUESTS);
@@ -233,6 +244,7 @@ impl Players {
     /// Who is connected now, with their play time so far.
     pub async fn online(&self) -> Result<OnlinePlayers, Error> {
         let connected = self.connected().await;
+        let server = self.server();
         let licenses: Vec<String> = connected
             .iter()
             .filter_map(|session| session.license.clone())
@@ -240,7 +252,7 @@ impl Players {
         let totals = self
             .inner
             .db
-            .read(move |conn| stored::by_license(conn, &licenses))
+            .read(move |conn| stored::by_license(conn, &server, &licenses))
             .await?;
         let now_ms = Timestamp::now().as_millisecond();
         let mut players: Vec<OnlinePlayer> = connected
@@ -279,6 +291,7 @@ impl Players {
         let after = after.map(parse_cursor).transpose()?;
         let (_, today) = self.today();
         let query = PlayerQuery {
+            server: self.server().to_string(),
             filter,
             sort,
             recent_from: days_before(&today, 29),
@@ -334,10 +347,11 @@ impl Players {
         if filter == PlayerFilter::All {
             return Ok(Vec::new());
         }
+        let server = self.server();
         Ok(self
             .inner
             .db
-            .read(move |conn| stored::pseudonyms(conn, &filter, GROUP_LIMIT))
+            .read(move |conn| stored::pseudonyms(conn, &server, &filter, GROUP_LIMIT))
             .await?)
     }
 
@@ -349,6 +363,7 @@ impl Players {
                 .with("permission", "playerIdentifiersView")
                 .into());
         }
+        let server = self.server();
         Ok(self
             .inner
             .db
@@ -360,17 +375,18 @@ impl Players {
                         .filter(|linked| linked.strong)
                         .map(|linked| linked.player),
                 );
-                stored::pseudonyms_of(conn, &players)
+                stored::pseudonyms_of(conn, &server, &players)
             })
             .await?)
     }
 
     /// The pseudonym of one profile.
     pub async fn pseudonym_of(&self, id: i64) -> Result<Option<[u8; 16]>, Error> {
+        let server = self.server();
         Ok(self
             .inner
             .db
-            .read(move |conn| stored::pseudonyms_of(conn, &[id]))
+            .read(move |conn| stored::pseudonyms_of(conn, &server, &[id]))
             .await?
             .into_iter()
             .next())
@@ -384,10 +400,11 @@ impl Players {
         if pseudonyms.is_empty() {
             return Ok(HashMap::new());
         }
+        let server = self.server();
         let found = self
             .inner
             .db
-            .read(move |conn| stored::by_pseudonym(conn, &pseudonyms))
+            .read(move |conn| stored::by_pseudonym(conn, &server, &pseudonyms))
             .await?;
         Ok(found
             .into_iter()
@@ -414,10 +431,11 @@ impl Players {
         let (profile, names, labels, mut days, shown, linked) = {
             let activity_from = activity_from.clone();
             let recent_from = recent_from.clone();
+            let server = self.server();
             self.inner
                 .db
                 .read(move |conn| -> Result<_, StoreError> {
-                    let Some(profile) = stored::profile(conn, id, &recent_from)? else {
+                    let Some(profile) = stored::profile(conn, &server, id, &recent_from)? else {
                         return Ok(None);
                     };
                     let names = stored::names(conn, id)?;
@@ -520,6 +538,7 @@ impl Players {
         let online: Vec<i64> = in_progress.iter().map(|(player, _)| *player).collect();
         let (played, firsts, week, previous, counted) = {
             let (from, to) = (from.clone(), today.clone());
+            let server = self.server();
             let (week_from, previous_from, previous_to) = (
                 days_before(&today, 6),
                 days_before(&today, 13),
@@ -529,10 +548,10 @@ impl Players {
                 .db
                 .read(move |conn| -> Result<_, StoreError> {
                     Ok((
-                        stored::days_played(conn, &from, &to)?,
-                        stored::first_visits(conn, since)?,
-                        stored::unique_players(conn, &week_from, &to)?,
-                        stored::unique_players(conn, &previous_from, &previous_to)?,
+                        stored::days_played(conn, &server, &from, &to)?,
+                        stored::first_visits(conn, &server, since)?,
+                        stored::unique_players(conn, &server, &week_from, &to)?,
+                        stored::unique_players(conn, &server, &previous_from, &previous_to)?,
                         stored::days_of(conn, &online, &from)?,
                     ))
                 })
@@ -965,8 +984,16 @@ impl Worker {
         if self.importing.is_some() {
             return Err(ErrorCode::JobRunning.into());
         }
-        apply_forgotten(&self.db, &self.metrics, &self.fingerprints, &self.forgotten_file).await?;
-        let forgotten = self.db.read(stored::forgotten).await?;
+        let server = self.server();
+        apply_forgotten(
+            &self.db,
+            &server,
+            &self.metrics,
+            &self.fingerprints,
+            &self.forgotten_file,
+        )
+        .await?;
+        let forgotten = self.db.read(move |conn| stored::forgotten(conn, &server)).await?;
         let read = parsed.records.len() as u64 + parsed.invalid;
         let (records, skipped): (Vec<_>, Vec<_>) = parsed
             .records
@@ -1001,12 +1028,14 @@ impl Worker {
         let batch: Vec<import::Record> = importing.records.drain(..count).collect();
         let pseudonyms: Vec<[u8; 16]> = batch.iter().map(|_| self.pseudonyms.next()).collect();
         let at = self.clock.now();
+        let server = self.server();
         let written = self
             .db
             .write(move |tx| -> Result<u64, StoreError> {
                 let mut new = 0;
                 for (record, pseudonym) in batch.iter().zip(pseudonyms) {
                     let imported = Imported {
+                        server: &server,
                         license: &record.license,
                         name: record.name.as_deref(),
                         play_ms: record.play_ms,
@@ -1175,6 +1204,7 @@ impl Worker {
                         let (player, pseudonym) = stored::record_seen(
                             tx,
                             &Seen {
+                                server: &server,
                                 license: &identity.license,
                                 name: identity.name.as_deref(),
                                 others: &identity.others,
@@ -1187,7 +1217,7 @@ impl Worker {
                     }
                     for label in &labels {
                         let at = Timestamp::from_millisecond(label.at_ms).unwrap_or(Timestamp::UNIX_EPOCH);
-                        stored::record_label(tx, &label.license, &label.label, at)?;
+                        stored::record_label(tx, &server, &label.license, &label.label, at)?;
                     }
                     for credit in &credits {
                         stored::credit(tx, credit)?;
@@ -1288,11 +1318,12 @@ impl Worker {
         if !self.identities.is_empty() || !self.credits.is_empty() {
             return Err(ErrorCode::Internal.into());
         }
+        let server = self.server();
         let Some((license, pseudonym)) = self
             .db
             .read(move |conn| {
                 Ok::<_, StoreError>(
-                    stored::profile(conn, player, "")?
+                    stored::profile(conn, &server, player, "")?
                         .map(|profile| (profile.summary.license, profile.pseudonym)),
                 )
             })
@@ -1333,6 +1364,7 @@ impl Worker {
         let record = Record::by(caller, AuditAction::PlayerForgotten).target(hex(&fingerprint));
         forget_everywhere(
             &self.db,
+            &self.server(),
             &self.metrics,
             player,
             fingerprint,
@@ -1348,13 +1380,14 @@ impl Worker {
     async fn upkeep(&mut self) {
         let now = self.clock.now();
         let zone = zone_of(&self.schedule.borrow());
+        let server = self.server();
         let result = async {
             let retention = self.db.read(stored::settings).await?;
             let today = now.to_zoned(zone).date().to_string();
             let day_cutoff = days_before(&today, i64::from(retention.day_days));
             let expired = self
                 .db
-                .write(move |tx| stored::expire(tx, now, &retention, &day_cutoff))
+                .write(move |tx| stored::expire(tx, &server, now, &retention, &day_cutoff))
                 .await?;
             Ok::<_, StoreError>(expired)
         }
@@ -1496,6 +1529,7 @@ async fn recover(
 /// a restored backup brought back.
 async fn apply_forgotten(
     db: &Database,
+    server: &Arc<str>,
     metrics: &MetricsDatabase,
     fingerprints: &Fingerprints,
     file: &Path,
@@ -1505,19 +1539,27 @@ async fn apply_forgotten(
         .await
         .map_err(|_| Error::from(ErrorCode::Internal))??;
     if !listed.is_empty() {
+        let server = Arc::clone(server);
         db.write(move |tx| -> Result<(), StoreError> {
             for (fingerprint, at) in listed {
-                stored::remember_forgotten(tx, fingerprint, at)?;
+                stored::remember_forgotten(tx, &server, fingerprint, at)?;
             }
             Ok(())
         })
         .await?;
     }
-    let forgotten = db.read(stored::forgotten).await?;
+    let forgotten = {
+        let server = Arc::clone(server);
+        db.read(move |conn| stored::forgotten(conn, &server)).await?
+    };
     let Some(latest) = forgotten.values().max().copied() else {
         return Ok(());
     };
-    let players = db.read(move |conn| stored::seen_until(conn, latest)).await?;
+    let players = {
+        let server = Arc::clone(server);
+        db.read(move |conn| stored::seen_until(conn, &server, latest))
+            .await?
+    };
     let fingerprints = fingerprints.clone();
     let found = tokio::task::spawn_blocking(move || -> Vec<(i64, [u8; 16], Timestamp)> {
         players
@@ -1532,20 +1574,26 @@ async fn apply_forgotten(
     .await
     .map_err(|_| Error::from(ErrorCode::Internal))?;
     for (player, fingerprint, at) in found {
+        let theirs = Arc::clone(server);
         let pseudonym = db
-            .read(move |conn| stored::profile(conn, player, ""))
+            .read(move |conn| stored::profile(conn, &theirs, player, ""))
             .await?
             .map(|profile| profile.pseudonym);
         if let Some(pseudonym) = pseudonym {
-            forget_everywhere(db, metrics, player, fingerprint, pseudonym, at, None).await?;
+            forget_everywhere(db, server, metrics, player, fingerprint, pseudonym, at, None).await?;
             info!(fingerprint = %hex(&fingerprint), "a forgotten player a backup brought back was forgotten again");
         }
     }
     Ok(())
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "each is a part of what forgetting a player touches"
+)]
 async fn forget_everywhere(
     db: &Database,
+    server: &Arc<str>,
     metrics: &MetricsDatabase,
     player: i64,
     fingerprint: [u8; 16],
@@ -1559,8 +1607,9 @@ async fn forget_everywhere(
     if let Err(error) = metrics.checkpoint().await {
         warn!(%error, "the statistics' journal could not be emptied after forgetting a player; SQLite does it later");
     }
+    let server = Arc::clone(server);
     db.write(move |tx| -> Result<(), StoreError> {
-        stored::forget(tx, player, fingerprint, at)?;
+        stored::forget(tx, &server, player, fingerprint, at)?;
         if let Some(record) = record {
             record.write(tx, at)?;
         }

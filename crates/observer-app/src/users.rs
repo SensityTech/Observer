@@ -10,8 +10,8 @@ use observer_store::{Connection, login_failures, sessions};
 use serde_json::{Value, json};
 
 use crate::accounts::{
-    Accounts, TEMPORARY_PASSWORD_LIFETIME, account, check_known, check_roles, check_username, existing,
-    user_view,
+    Accounts, TEMPORARY_PASSWORD_LIFETIME, account, check_known, check_roles, check_servers, check_username,
+    existing, user_view,
 };
 use crate::audit::Record;
 use crate::sessions::Caller;
@@ -30,6 +30,7 @@ impl Accounts {
         caller: &Caller,
         username: &str,
         permissions: Permissions,
+        servers: Option<Vec<String>>,
         role_ids: &[i64],
     ) -> Result<CreatedUser, Error> {
         check_username(username)?;
@@ -73,12 +74,19 @@ impl Accounts {
                     },
                 )?
                 .ok_or(ErrorCode::NameTaken)?;
+                let servers = check_servers(tx, servers, granted)?;
+                users::set_servers(tx, id, servers.as_deref())?;
                 // Checked again in the transaction: a role may have gone or changed meanwhile.
                 check_roles(tx, &role_ids)?;
                 delegation::grant(&editor, granted | roles::permissions_of(tx, &role_ids)?)?;
                 roles::set_held(tx, id, Source::Manual, &role_ids)?;
                 record
-                    .details(json!({ "userId": id, "permissions": granted.to_hex(), "roles": role_ids }))
+                    .details(json!({
+                        "userId": id,
+                        "permissions": granted.to_hex(),
+                        "servers": servers,
+                        "roles": role_ids,
+                    }))
                     .write(tx, now)?;
                 existing(tx, id)
             })
@@ -89,14 +97,15 @@ impl Accounts {
         })
     }
 
-    /// Sets an account's own permissions and the roles it holds by hand. `version` must be the one
-    /// the editor read. Every session of the account ends, so the new permissions apply from its
-    /// next login.
+    /// Sets an account's own permissions, the servers they hold on and the roles it holds by hand.
+    /// `version` must be the one the editor read. Every session of the account ends, so the new
+    /// permissions apply from its next login.
     pub async fn update_user(
         &self,
         caller: &Caller,
         id: i64,
         permissions: Permissions,
+        servers: Option<Vec<String>>,
         role_ids: &[i64],
         version: i64,
     ) -> Result<User, Error> {
@@ -114,11 +123,16 @@ impl Accounts {
                 held.extend(&role_ids);
                 let given = roles::permissions_of(tx, &held)?;
                 let next = delegation::change(&editor, &account(&user), permissions, given)?;
+                let servers = check_servers(tx, servers, next)?;
+                if servers != user.servers {
+                    // The account gains or loses all its own permissions on the servers that change.
+                    delegation::grant(&editor, user.permissions | next)?;
+                }
                 if user.version != version {
                     return Err(ErrorCode::Conflict.into());
                 }
                 let previous = user.permissions;
-                if next == previous && role_ids == user.manual_roles {
+                if next == previous && servers == user.servers && role_ids == user.manual_roles {
                     return Ok(user);
                 }
                 let mut changed = user.clone();
@@ -126,19 +140,22 @@ impl Accounts {
                 changed.version += 1;
                 changed.auth_epoch += 1;
                 users::update(tx, &changed)?;
+                users::set_servers(tx, id, servers.as_deref())?;
                 roles::set_held(tx, id, Source::Manual, &role_ids)?;
                 sessions::delete_for_user(tx, id, None)?;
-                record
-                    .target(&user.username)
-                    .details(json!({
-                        "userId": id,
-                        "added": (next & !previous).to_hex(),
-                        "removed": (previous & !next).to_hex(),
-                        "permissions": next.to_hex(),
-                        "rolesAdded": difference(&role_ids, &user.manual_roles),
-                        "rolesRemoved": difference(&user.manual_roles, &role_ids),
-                    }))
-                    .write(tx, now)?;
+                let mut details = json!({
+                    "userId": id,
+                    "added": (next & !previous).to_hex(),
+                    "removed": (previous & !next).to_hex(),
+                    "permissions": next.to_hex(),
+                    "rolesAdded": difference(&role_ids, &user.manual_roles),
+                    "rolesRemoved": difference(&user.manual_roles, &role_ids),
+                });
+                if servers != user.servers {
+                    details["servers"] = json!(servers);
+                    details["previousServers"] = json!(user.servers);
+                }
+                record.target(&user.username).details(details).write(tx, now)?;
                 existing(tx, id)
             })
             .await;

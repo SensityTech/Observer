@@ -24,7 +24,7 @@ use std::path::PathBuf;
 use std::process::ExitCode;
 use std::sync::LazyLock;
 
-use clap::{CommandFactory, FromArgMatches, Parser, Subcommand};
+use clap::{Args, CommandFactory, FromArgMatches, Parser, Subcommand};
 use observer_artifacts::{Branch, Platform};
 use observer_domain::about::Build;
 
@@ -78,12 +78,10 @@ enum Command {
     #[command(subcommand)]
     Artifacts(ArtifactsCommand),
     /// Drive FXServer by hand, without the panel.
-    #[command(subcommand)]
-    Fxserver(FxserverCommand),
+    Fxserver(FxserverArgs),
     /// Run the server tools by hand: a report at any time, a fix or an undo while Observer is
     /// stopped. Exits with 2 when duplicates are left.
-    #[command(subcommand)]
-    Tools(tools::ToolsCommand),
+    Tools(tools::ToolsArgs),
     /// Run Observer as a systemd service.
     #[cfg(target_os = "linux")]
     #[command(subcommand)]
@@ -117,6 +115,15 @@ enum ServiceCommand {
     /// What the Windows service manager starts; not for a terminal.
     #[command(hide = true)]
     Run(windows_service::ServiceArgs),
+}
+
+#[derive(Debug, Args)]
+struct FxserverArgs {
+    /// The server, by the id Settings > Servers shows; the first server when left out.
+    #[arg(long, global = true, value_name = "ID", default_value = observer_app::Servers::DEFAULT)]
+    server: String,
+    #[command(subcommand)]
+    command: FxserverCommand,
 }
 
 #[derive(Debug, Subcommand)]
@@ -244,7 +251,10 @@ async fn perform(
             branches,
             allow_end_of_life,
         }) => artifacts::install(&config, build, &branches, allow_end_of_life).await,
-        Command::Fxserver(FxserverCommand::Run(args)) => fxserver::run(config, args).await,
+        Command::Fxserver(FxserverArgs {
+            server,
+            command: FxserverCommand::Run(args),
+        }) => fxserver::run(config, &server, args).await,
         #[cfg(target_os = "linux")]
         Command::Service(ServiceCommand::PrintUnit) => systemd::print_unit(config_path),
         #[cfg(windows)]

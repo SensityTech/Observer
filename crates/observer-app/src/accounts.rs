@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::access::Access;
+use observer_domain::access::{Access, Grant, unlimitable};
 use observer_domain::accounts::{Me, User};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
 use observer_store::users::{self, UserRow};
-use observer_store::{Connection, Database, login_failures, sessions, setup_tokens};
+use observer_store::{Connection, Database, login_failures, servers, sessions, setup_tokens};
 use tokio::sync::watch;
 
 use crate::audit::{Denials, Record};
@@ -135,12 +135,14 @@ pub(crate) fn account(user: &UserRow) -> Account {
     }
 }
 
-/// What the account holds on each server: its own permissions everywhere, each role's where it
-/// holds.
+/// What the account holds on each server: its own permissions and each role's, where each holds.
 pub(crate) fn access(user: &UserRow) -> Access {
     Access {
         is_owner: user.is_owner,
-        own: user.permissions,
+        own: Grant {
+            permissions: user.permissions,
+            servers: user.servers.clone(),
+        },
         roles: user.role_grants.clone(),
     }
 }
@@ -164,6 +166,7 @@ pub(crate) fn user_view(user: &UserRow) -> User {
         is_owner: user.is_owner,
         permissions: account(user).effective(),
         own_permissions: user.permissions,
+        servers: user.servers.clone(),
         roles: user.manual_roles.clone(),
         discord_roles: user.discord_roles.clone(),
         discord_id: user.discord_id.clone(),
@@ -211,6 +214,35 @@ pub(crate) fn check_roles(conn: &Connection, ids: &[i64]) -> Result<Vec<i64>, Er
             .with("roles", unknown)
             .into())
     }
+}
+
+/// The servers a role or an account's own permissions may be limited to, sorted and once each: some
+/// that exist, and permissions with none of what Observer's own pages need.
+pub(crate) fn check_servers(
+    conn: &Connection,
+    servers: Option<Vec<String>>,
+    permissions: Permissions,
+) -> Result<Option<Vec<String>>, Error> {
+    let Some(mut servers) = servers else {
+        return Ok(None);
+    };
+    servers.sort_unstable();
+    servers.dedup();
+    if servers.is_empty() {
+        return Err(ErrorCode::InvalidRequest.into());
+    }
+    for server in &servers {
+        if servers::get(conn, server)?.is_none() {
+            return Err(ErrorCode::ServerNotFound.into());
+        }
+    }
+    let observer = unlimitable(permissions);
+    if !observer.is_empty() {
+        return Err(ApiError::new(ErrorCode::LimitedObserverPermissions)
+            .with("permissions", observer.to_hex())
+            .into());
+    }
+    Ok(Some(servers))
 }
 
 /// Permissions from a client may only name bits the catalog knows.

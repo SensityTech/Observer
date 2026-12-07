@@ -107,6 +107,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NodeOutdated
         | ErrorCode::NodeAlreadyPaired
         | ErrorCode::NodeNotPaired
+        | ErrorCode::EndpointTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
@@ -250,7 +251,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidNodeId
         | ErrorCode::InvalidNodeName
         | ErrorCode::InvalidPairing
-        | ErrorCode::RoleLimitsObserverPermissions => StatusCode::BAD_REQUEST,
+        | ErrorCode::LimitedObserverPermissions => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
         | ErrorCode::TooManyViews

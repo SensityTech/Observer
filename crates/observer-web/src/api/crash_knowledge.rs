@@ -67,28 +67,44 @@ pub(crate) async fn explain(
 
 pub(crate) async fn findings(
     State(state): State<AppState>,
+    Server(server): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<Json<CrashFindings>, Failure> {
-    Ok(Json(state.crash_notes.findings(id, caller.permissions).await?))
+    Ok(Json(
+        state
+            .crash_notes
+            .findings(&server.id, id, caller.permissions)
+            .await?,
+    ))
 }
 
 pub(crate) async fn add_finding(
     State(state): State<AppState>,
+    Server(server): Server,
     Extension(caller): Extension<Caller>,
     Id(id): Id,
     JsonBody(finding): JsonBody<CrashFindingRequest>,
 ) -> Result<Json<CrashFindings>, Failure> {
-    Ok(Json(state.crash_notes.add_finding(&caller, id, finding).await?))
+    Ok(Json(
+        state
+            .crash_notes
+            .add_finding(&caller, &server.id, id, finding)
+            .await?,
+    ))
 }
 
 pub(crate) async fn delete_finding(
     State(state): State<AppState>,
+    Server(server): Server,
     Extension(caller): Extension<Caller>,
     Params((id, finding)): Params<(i64, i64)>,
 ) -> Result<Json<CrashFindings>, Failure> {
     Ok(Json(
-        state.crash_notes.delete_finding(&caller, id, finding).await?,
+        state
+            .crash_notes
+            .delete_finding(&caller, &server.id, id, finding)
+            .await?,
     ))
 }
 

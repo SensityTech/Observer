@@ -6,16 +6,18 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ffi::OsStr;
 use std::fs;
 use std::io;
+use std::net::SocketAddr;
 use std::path::{Component, Path, PathBuf};
 
 use observer_domain::convars::CfgConvars;
 use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::launch::{self, LaunchSettings, Platform};
 use observer_domain::server_data::{
-    CfgFileProblem, CfgReport, EditionClue, FolderProblem, FolderReport, Game, ResourceSummary,
+    CfgFileProblem, CfgFinding, CfgReport, EditionClue, EndpointProtocol, FindingKind, FolderProblem,
+    FolderReport, Game, ResourceSummary,
 };
 
-use crate::cfg::{self, Context, ReadError};
+use crate::cfg::{self, Context, OtherEndpoint, ReadError, Scan};
 use crate::layout::{Flavour, Layout};
 
 const MAX_CATEGORIES: u32 = 250;
@@ -261,34 +263,7 @@ pub fn check_cfg(data_path: &str, cfg_file: &str, observer: &Path, context: &Con
 /// What the launch's cfg and the files it runs set, for the launch settings. Only files inside the
 /// data folder are read, as the setup reads them; a setting in another one is not listed.
 pub fn cfg_convars(settings: &LaunchSettings) -> CfgConvars {
-    let platform = Platform::host();
-    let mut convars = CfgConvars {
-        cfg_file: settings.cfg_file.clone(),
-        problem: None,
-        convars: Vec::new(),
-        complete: false,
-    };
-    let refused = launch::folder_problem(&settings.data_path, platform).is_some()
-        || launch::cfg_problem(&settings.cfg_file, platform).is_some();
-    if refused {
-        convars.problem = Some(CfgFileProblem::InvalidPath);
-        return convars;
-    }
-    let data = Path::new(&settings.data_path);
-    let text = match cfg::read(&data.join(&settings.cfg_file)) {
-        Ok(text) => text,
-        Err(error) => {
-            convars.problem = Some(read_problem(&error));
-            return convars;
-        }
-    };
     let context = Context {
-        edition: settings.edition,
-        panel: None,
-        onesync: settings.onesync,
-        probe_ports: false,
-        system_resources: None,
-        follow_outside: false,
         convars: Some(
             settings
                 .extra_arguments
@@ -296,11 +271,80 @@ pub fn cfg_convars(settings: &LaunchSettings) -> CfgConvars {
                 .map(|argument| argument.name.clone())
                 .collect(),
         ),
+        ..launch_context(settings)
     };
-    let scan = cfg::scan(data, &settings.cfg_file, &text, &Resources::default(), &context);
-    convars.convars = scan.convars;
-    convars.complete = scan.convars_complete;
+    let mut convars = CfgConvars {
+        cfg_file: settings.cfg_file.clone(),
+        problem: None,
+        convars: Vec::new(),
+        complete: false,
+    };
+    match scan_launch(settings, &context) {
+        Ok(scan) => {
+            convars.convars = scan.convars;
+            convars.complete = scan.convars_complete;
+        }
+        Err(problem) => convars.problem = Some(problem),
+    }
     convars
+}
+
+/// The endpoints the launch's cfg and the files it runs add, those written as addresses. Only
+/// files inside the data folder are read; none when the cfg cannot be.
+pub fn endpoints(settings: &LaunchSettings) -> Vec<(EndpointProtocol, SocketAddr)> {
+    let Ok(scan) = scan_launch(settings, &launch_context(settings)) else {
+        return Vec::new();
+    };
+    scan.facts
+        .endpoints
+        .iter()
+        .filter_map(|endpoint| Some((endpoint.protocol, endpoint.address.parse().ok()?)))
+        .collect()
+}
+
+/// The first endpoint the launch's cfg and the files it runs add that one of `others` adds too.
+/// Only files inside the data folder are read; none when the cfg cannot be.
+pub fn endpoint_taken(settings: &LaunchSettings, others: Vec<OtherEndpoint>) -> Option<CfgFinding> {
+    let context = Context {
+        others,
+        ..launch_context(settings)
+    };
+    scan_launch(settings, &context)
+        .ok()?
+        .findings
+        .into_iter()
+        .find(|finding| finding.kind == FindingKind::EndpointOnOtherServer)
+}
+
+fn launch_context(settings: &LaunchSettings) -> Context {
+    Context {
+        edition: settings.edition,
+        panel: None,
+        others: Vec::new(),
+        onesync: settings.onesync,
+        probe_ports: false,
+        system_resources: None,
+        follow_outside: false,
+        convars: None,
+    }
+}
+
+fn scan_launch(settings: &LaunchSettings, context: &Context) -> Result<Scan, CfgFileProblem> {
+    let platform = Platform::host();
+    let refused = launch::folder_problem(&settings.data_path, platform).is_some()
+        || launch::cfg_problem(&settings.cfg_file, platform).is_some();
+    if refused {
+        return Err(CfgFileProblem::InvalidPath);
+    }
+    let data = Path::new(&settings.data_path);
+    let text = cfg::read(&data.join(&settings.cfg_file)).map_err(|error| read_problem(&error))?;
+    Ok(cfg::scan(
+        data,
+        &settings.cfg_file,
+        &text,
+        &Resources::default(),
+        context,
+    ))
 }
 
 fn read_problem(error: &ReadError) -> CfgFileProblem {
@@ -657,6 +701,7 @@ mod tests {
         Context {
             edition: Edition::FivemLegacy,
             panel: None,
+            others: Vec::new(),
             onesync: launch::OneSync::On,
             probe_ports: false,
             system_resources: None,
@@ -942,10 +987,7 @@ mod tests {
         let kinds: Vec<_> = read.findings.iter().map(|finding| finding.kind).collect();
         assert_eq!(
             kinds,
-            [
-                observer_domain::server_data::FindingKind::EndpointUnpaired,
-                observer_domain::server_data::FindingKind::LicenceMissing,
-            ]
+            [FindingKind::EndpointUnpaired, FindingKind::LicenceMissing,]
         );
     }
 

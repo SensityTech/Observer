@@ -143,6 +143,7 @@ pub fn delete(tx: &Transaction<'_>, id: i64) -> Result<Option<String>, StoreErro
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct FindingRow {
     pub id: i64,
+    /// While it is a profile of the server that reads the finding.
     pub player: Option<i64>,
     /// The player's licence and latest name.
     pub license: Option<String>,
@@ -152,14 +153,15 @@ pub struct FindingRow {
     pub at: Timestamp,
 }
 
-/// An entry's findings, newest first.
-pub fn findings(conn: &Connection, note: i64) -> Result<Vec<FindingRow>, StoreError> {
+/// An entry's findings, newest first, as `server` reads them: the entries are shared, the profiles
+/// are each server's.
+pub fn findings(conn: &Connection, server: &str, note: i64) -> Result<Vec<FindingRow>, StoreError> {
     let mut statement = conn.prepare_cached(
-        "SELECT f.id, f.player, p.license, p.name, f.text, f.by, f.at
+        "SELECT f.id, CASE WHEN p.server_id = ?2 THEN f.player END, p.license, p.name, f.text, f.by, f.at
          FROM crash_finding f LEFT JOIN player p ON p.id = f.player
          WHERE f.note = ?1 ORDER BY f.at DESC, f.id DESC",
     )?;
-    let rows = statement.query_map([note], |row| {
+    let rows = statement.query_map(params![note, server], |row| {
         Ok(FindingRow {
             id: row.get(0)?,
             player: row.get(1)?,
@@ -196,10 +198,14 @@ pub fn delete_finding(tx: &Transaction<'_>, note: i64, id: i64) -> Result<bool, 
     )? == 1)
 }
 
-/// Whether the profile exists.
-pub fn player_exists(conn: &Connection, player: i64) -> Result<bool, StoreError> {
+/// Whether the server has the profile.
+pub fn player_exists(conn: &Connection, server: &str, player: i64) -> Result<bool, StoreError> {
     Ok(conn
-        .query_row("SELECT 1 FROM player WHERE id = ?1", [player], |_| Ok(()))
+        .query_row(
+            "SELECT 1 FROM player WHERE id = ?1 AND server_id = ?2",
+            params![player, server],
+            |_| Ok(()),
+        )
         .optional()?
         .is_some())
 }

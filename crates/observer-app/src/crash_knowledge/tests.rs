@@ -95,6 +95,7 @@ async fn naming_a_player_in_a_finding_needs_to_see_players() {
     let named = notes
         .add_finding(
             &writer,
+            "default",
             id,
             CrashFindingRequest {
                 player: Some(1),
@@ -106,6 +107,7 @@ async fn naming_a_player_in_a_finding_needs_to_see_players() {
     let missing = notes
         .add_finding(
             &owner,
+            "default",
             id,
             CrashFindingRequest {
                 player: Some(99),
@@ -117,6 +119,7 @@ async fn naming_a_player_in_a_finding_needs_to_see_players() {
     let found = notes
         .add_finding(
             &writer,
+            "default",
             id,
             CrashFindingRequest {
                 player: None,

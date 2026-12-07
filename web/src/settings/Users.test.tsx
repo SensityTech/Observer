@@ -40,9 +40,26 @@ const ADA: User = {
     isOwner: false,
     permissions: '20014000',
     ownPermissions: '0',
+    servers: null,
     roles: [],
     discordRoles: [7],
     discordId: '500000000000000001',
+    mustChangePassword: false,
+    version: 1,
+    createdAt: '2026-12-01T10:00:00Z',
+    lastLoginAt: null,
+};
+
+const GRACE: User = {
+    id: 5,
+    username: 'grace',
+    isOwner: false,
+    permissions: '14000',
+    ownPermissions: '4000',
+    servers: ['test'],
+    roles: [],
+    discordRoles: [],
+    discordId: null,
     mustChangePassword: false,
     version: 1,
     createdAt: '2026-12-01T10:00:00Z',
@@ -76,6 +93,7 @@ const serve = (servers = ONE_SERVER) => {
                         {
                             ...OWNER,
                             ownPermissions: '0',
+                            servers: null,
                             roles: [],
                             discordRoles: [],
                             discordId: null,
@@ -84,6 +102,7 @@ const serve = (servers = ONE_SERVER) => {
                             lastLoginAt: null,
                         },
                         ADA,
+                        GRACE,
                     ]);
                 case 'GET /roles':
                     return Response.json([MODERATORS]);
@@ -108,6 +127,13 @@ const serve = (servers = ONE_SERVER) => {
                         { ...MODERATORS, id: 8, name: 'Support', discordLinks: [], version: 1, holders: 0 },
                         { status: 201 },
                     );
+                case 'POST /users':
+                    return Response.json(
+                        { user: { ...GRACE, id: 6, username: 'linus' }, temporaryPassword: 'x'.repeat(20) },
+                        { status: 201 },
+                    );
+                case 'PATCH /users/5':
+                    return Response.json({ ...GRACE, servers: null, version: 2 });
                 case 'PUT /roles/8/discord':
                     return Response.json({
                         ...MODERATORS,
@@ -134,6 +160,7 @@ describe('Roles in Users and permissions', () => {
         HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
             this.open = false;
         };
+        HTMLElement.prototype.hidePopover ??= () => {};
     });
 
     afterEach(() => {
@@ -165,9 +192,9 @@ describe('Roles in Users and permissions', () => {
         fireEvent.click(await screen.findByRole('button', { name: words.add }));
         const dialog = within(await screen.findByRole('dialog'));
         fireEvent.change(dialog.getByLabelText(words.dialog.name), { target: { value: 'Support' } });
-        fireEvent.click(await dialog.findByRole('button', { name: words.dialog.reach.some }));
+        fireEvent.click(await dialog.findByRole('button', { name: en.users.serversChoice.reach.some }));
         fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
-        expect(await dialog.findByText(words.dialog.chooseServer)).not.toBeNull();
+        expect(await dialog.findByText(en.users.serversChoice.choose)).not.toBeNull();
         fireEvent.click(dialog.getByLabelText('Test'));
         fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
 
@@ -175,6 +202,65 @@ describe('Roles in Users and permissions', () => {
         expect(sent[0]).toEqual({
             route: 'POST /roles',
             body: { name: 'Support', permissions: '0', servers: ['test'] },
+        });
+    });
+
+    it('should say where an account limited to some servers holds its own permissions', async () => {
+        serve({ servers: [server('default', 'Los Santos'), server('test', 'Test')], several: true });
+        await openSettings('/settings/users');
+
+        const accounts = await screen.findByRole('table', { name: en.users.caption });
+        const row = within(accounts).getByText('grace').closest('tr') as HTMLElement;
+        expect(await within(row).findByText(en.users.onServers('Test'))).not.toBeNull();
+        const ada = within(accounts).getByText('ada.lovelace').closest('tr') as HTMLElement;
+        expect(within(ada).queryByText(/only$/)).toBeNull();
+    });
+
+    it('should limit a new account to the servers ticked, and to one at least', async () => {
+        const sent = serve({
+            servers: [server('default', 'Los Santos'), server('test', 'Test')],
+            several: true,
+        });
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: en.users.add }));
+        const dialog = within(await screen.findByRole('dialog'));
+        fireEvent.change(dialog.getByLabelText(en.users.create.username), { target: { value: 'linus' } });
+        fireEvent.click(await dialog.findByRole('button', { name: en.users.serversChoice.reach.some }));
+        fireEvent.click(dialog.getByRole('button', { name: en.users.create.submit }));
+        expect(await dialog.findByText(en.users.serversChoice.choose)).not.toBeNull();
+        fireEvent.click(dialog.getByLabelText('Test'));
+        fireEvent.click(dialog.getByRole('button', { name: en.users.create.submit }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'POST /users',
+            body: { username: 'linus', permissions: '0', servers: ['test'] },
+        });
+    });
+
+    it('should open an account limited to some servers with them ticked, and widen it to every one', async () => {
+        const sent = serve({
+            servers: [server('default', 'Los Santos'), server('test', 'Test')],
+            several: true,
+        });
+        await openSettings('/settings/users');
+
+        const accounts = await screen.findByRole('table', { name: en.users.caption });
+        const row = within(within(accounts).getByText('grace').closest('tr') as HTMLElement);
+        fireEvent.click(row.getByRole('button', { name: en.users.actionsFor('grace') }));
+        fireEvent.click(row.getByRole('menuitem', { name: en.users.edit, hidden: true }));
+        const dialog = within(await screen.findByRole('dialog'));
+        const test = await dialog.findByLabelText<HTMLInputElement>('Test');
+        expect(test.checked).toBe(true);
+        expect(dialog.getByLabelText<HTMLInputElement>('Los Santos').checked).toBe(false);
+        fireEvent.click(dialog.getByRole('button', { name: en.users.serversChoice.reach.every }));
+        fireEvent.click(dialog.getByRole('button', { name: en.users.editDialog.submit }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'PATCH /users/5',
+            body: { permissions: '4000', servers: null, roles: [], version: 1 },
         });
     });
 
