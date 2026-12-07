@@ -10,7 +10,8 @@ use observer_domain::launch::{LaunchChange, StoredLaunch};
 use observer_domain::server::{CommandAck, ConsoleCommand, ConsoleWords, LogFile, StartWarnings};
 use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
-    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, Prerequisites,
+    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, NewServer, NewServerCheck, NewServerReport,
+    Prerequisites,
 };
 use tokio_util::io::ReaderStream;
 
@@ -102,6 +103,23 @@ pub(crate) async fn prerequisites(State(state): State<AppState>) -> Result<Json<
 /// The search takes a few seconds: the panel asks for it once and when the owner asks again.
 pub(crate) async fn discover(State(state): State<AppState>) -> Result<Json<Discovery>, Failure> {
     Ok(Json(state.supervision.discover().await?))
+}
+
+/// Whether Observer can write a new server in a folder. It changes nothing.
+pub(crate) async fn check_new_server(
+    State(state): State<AppState>,
+    JsonBody(check): JsonBody<NewServerCheck>,
+) -> Result<Json<NewServerReport>, Failure> {
+    Ok(Json(state.supervision.check_new_server(check).await?))
+}
+
+/// Writes a new server in an empty folder, and answers that folder's check.
+pub(crate) async fn create_server(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(server): JsonBody<NewServer>,
+) -> Result<Json<FolderReport>, Failure> {
+    Ok(Json(state.supervision.create_server(&caller, server).await?))
 }
 
 /// The setup's save checks the folder and its cfg again before it stores the settings.

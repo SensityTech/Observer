@@ -1,7 +1,6 @@
 import type { Feature } from '../../api/generated/Feature';
 import type { PlayersFileProblem } from '../../api/generated/PlayersFileProblem';
-import type { SpawnFailure } from '../../api/generated/SpawnFailure';
-import { parsePermissions, permissionKeys, type PermissionKey } from '../../auth/permissions';
+import { parsePermissions, permissionKeys } from '../../auth/permissions';
 import { formatBytes, formatDuration } from '../format';
 import { numberParam, stringParam } from '../params';
 import { section } from '../translation';
@@ -183,7 +182,7 @@ const PERMISSIONS = {
     },
 };
 
-const isPermissionKey = (key: string): key is PermissionKey => Object.hasOwn(PERMISSIONS, key);
+const isPermissionKey = (key: string): key is keyof typeof PERMISSIONS => Object.hasOwn(PERMISSIONS, key);
 
 const permissionNames = (hex: string) =>
     list(
@@ -192,7 +191,7 @@ const permissionNames = (hex: string) =>
         ),
     );
 
-const FEATURES: Record<Feature, string> = {
+const FEATURES: Partial<Record<Feature, string>> = {
     sftp: 'L’accès aux fichiers en SFTP',
     changes: 'Les fichiers modifiés',
     tools: 'Les outils serveur',
@@ -207,7 +206,8 @@ const FEATURES: Record<Feature, string> = {
     clothing: 'Les vêtements',
 };
 
-const isFeature = (key: string): key is Feature => Object.hasOwn(FEATURES, key);
+const featureName = (key: string) =>
+    (Object.hasOwn(FEATURES, key) ? FEATURES[key as Feature] : undefined) ?? 'Cette partie d’Observer';
 
 const UPDATE_BLOCKS: Record<string, string> = {
     developmentBuild:
@@ -225,7 +225,7 @@ const COMMAND_REFUSALS: Record<string, string> = {
     reserved: 'observer_cmd est réservée à Observer\u00a0: aucun compte ne peut l’envoyer.',
 };
 
-const PLAYERS_FILE_PROBLEMS: Record<PlayersFileProblem, string> = {
+const PLAYERS_FILE_PROBLEMS: Partial<Record<PlayersFileProblem, string>> = {
     missing: 'Rien ne se trouve à ce chemin sur l’hôte.',
     notAFile: 'Ce n’est pas un fichier ordinaire\u00a0: un dossier, un lien ou un périphérique.',
     tooLarge: 'Ce fichier dépasse 512 Mo, plus que ce que contient une base des joueurs.',
@@ -362,7 +362,7 @@ export const errors = section('errors', {
     launch_failed: (params) => {
         const reason = stringParam(params, 'reason');
         return Object.hasOwn(SPAWN_FAILURES, reason)
-            ? `FXServer n’a pas pu démarrer\u00a0: ${SPAWN_FAILURES[reason as SpawnFailure]}`
+            ? `FXServer n’a pas pu démarrer\u00a0: ${(SPAWN_FAILURES as Partial<Record<string, string>>)[reason] ?? reason}`
             : 'FXServer n’a pas pu démarrer. La console dit pourquoi.';
     },
     server_running: 'FXServer tourne déjà.',
@@ -597,7 +597,7 @@ export const errors = section('errors', {
         'Cet outil ne fonctionne que sur les serveurs GTA V\u00a0: ce serveur fait tourner RedM.',
     feature_disabled: (params) => {
         const key = stringParam(params, 'feature');
-        const name = isFeature(key) ? FEATURES[key] : 'Cette partie d’Observer';
+        const name = featureName(key);
         switch (stringParam(params, 'held')) {
             case 'host':
                 return `${name}\u00a0: désactivé dans observer.toml sur l’hôte.`;
@@ -613,7 +613,7 @@ export const errors = section('errors', {
     },
     feature_locked: (params) => {
         const key = stringParam(params, 'feature');
-        const name = isFeature(key) ? FEATURES[key] : 'Cette partie d’Observer';
+        const name = featureName(key);
         return `${name}\u00a0: désactivé dans observer.toml sur l’hôte. Seule une modification de ce fichier le réactive.`;
     },
     sftp_listen_pinned:

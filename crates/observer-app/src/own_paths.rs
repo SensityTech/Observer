@@ -1,11 +1,12 @@
 //! Observer's own folders and files, should a server folder hold them: its data folder, the folder
-//! of its program and its configuration file. Neither SFTP sessions, the server tools nor a
-//! clothing deployment ever reach them, wherever the server folder is, so all take the one list
-//! this module makes.
+//! of its program and its configuration file. Neither SFTP sessions, the server tools, a clothing
+//! deployment nor a new server ever reach them, wherever the server folder is, so all take the one
+//! list this module makes.
 //!
 //! In the server folder, Observer writes SFTP's uploads, the tools' fixes, and the resources of its
 //! clothing projects: each under `resources/`, with its next build and the resource it replaced
-//! kept under `.observer/clothing/<project>/` of the server folder.
+//! kept under `.observer/clothing/<project>/` of the server folder. A new server's files it writes
+//! only in a folder that was empty or missing.
 
 use std::path::{MAIN_SEPARATOR, Path, PathBuf};
 
@@ -17,11 +18,23 @@ impl OwnPaths {
     /// The data folder `data_dir`, the configuration file `config`, and the folder of the program
     /// running now.
     pub fn new(data_dir: &Path, config: &Path) -> Self {
-        let program = std::env::current_exe()
-            .ok()
-            .and_then(|exe| exe.parent().map(Path::to_path_buf));
         Self(
-            [Some(data_dir.to_path_buf()), program, Some(config.to_path_buf())]
+            [
+                Some(data_dir.to_path_buf()),
+                program_folder(),
+                Some(config.to_path_buf()),
+            ]
+            .into_iter()
+            .flatten()
+            .collect(),
+        )
+    }
+
+    /// The data folder `data_dir` and the folder of the program running now: what a new server's
+    /// folder, which is made or empty and so holds no file of Observer's, must lie outside.
+    pub fn folders(data_dir: &Path) -> Self {
+        Self(
+            [Some(data_dir.to_path_buf()), program_folder()]
                 .into_iter()
                 .flatten()
                 .collect(),
@@ -42,6 +55,12 @@ impl OwnPaths {
     pub fn inside(&self, root: &Path) -> Vec<Vec<String>> {
         paths_inside(root, &self.0)
     }
+}
+
+fn program_folder() -> Option<PathBuf> {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
 }
 
 /// The paths of `refused` that lie inside `root`, as components below it. Both sides are resolved

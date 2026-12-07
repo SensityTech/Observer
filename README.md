@@ -31,6 +31,9 @@ server events, and your own resources decide what to do with them.
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
+- **Player views.** What a connected player sees, live, opened from their profile, the players list
+  or the live map. Their game sends its view to FXServer's own port: no streaming server, nothing to
+  install, no port to open. Off until the owner turns it on.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
@@ -149,8 +152,9 @@ observer user unlock <name>           # lift the login locks on an account
 
 ## The server setup page
 
-Observer runs an existing server in place. The setup opens by itself for the owner while nothing is
-configured, and again from **Server → Run the setup**. It has four steps:
+Observer runs an existing server in place, or [writes a new one](#a-new-server) in an empty folder. The
+setup opens by itself for the owner while nothing is configured, and again from **Server → Run the
+setup**. It has four steps:
 
 1. **Server folder.** The full path on the host of the folder that holds `resources` and the cfg, such
    as `C:\FXServer\server-data` or `/srv/fxserver/server-data`. Network paths are not supported.
@@ -173,6 +177,26 @@ configured, and again from **Server → Run the setup**. It has four steps:
    **Save and start** (**Save and restart** when FXServer runs) saves the settings and starts FXServer,
    and the **First launch** checklist follows it: started, port open, licence accepted, Observer bridge
    connected, server ready. Without a build, **Save only** keeps the settings for later.
+
+### A new server
+
+At the **Server folder** step, **A new server** writes one from nothing in place of a server found. It
+asks for the folder, empty or not there yet inside a folder that is, the port players connect on over
+TCP and UDP (30120 at first), and the players (48 at first). Observer writes two things in that
+folder, and nothing outside it:
+
+- `server.cfg`: `endpoint_add_tcp` and `endpoint_add_udp` on the port, `sv_maxclients`,
+  `set gamename rdr3` for RedM, `ensure chat` (FXServer's and cfx-server's builds carry the chat) and
+  `ensure observer_example`. OneSync stays with the launch settings.
+- [`resource/observer_example`](resource/observer_example), under `resources/[local]/`: it prints the
+  events Observer raises, for your own resources to follow. Remove it once they do.
+
+It refuses a folder that holds anything, a link, a folder whose parent is missing, and Observer's own
+folders; a write that fails takes back what it wrote. The setup then goes on with the new folder as
+with one it found: the **Config file** step asks for the licence key, as for any cfg without one, and
+writes it in `server.cfg`. Observer downloads nothing for a new server: Cfx.re's `cfx-server-data` is
+archived and carries no licence, so a map, a spawn and a game mode come with the resources or the
+framework you add.
 
 The **Server** page holds the same settings, [hang detection](#hang-detection), and convars that go on
 the command line as `+set <name> <value>`. A name field suggests the convars FXServer declares, from a
@@ -518,7 +542,7 @@ The backups are complete snapshots of the state database:
 |---|---|
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
-| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. |
+| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The [player views](#player-views) go through the same endpoint. |
 
 ### Outbound connections
 
@@ -1254,8 +1278,9 @@ host is known are the owner's.
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
-update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`) and the
-clothing projects (`clothing`) can each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
+update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
+clothing projects (`clothing`) and the [player views](#player-views) (`views`) can each be turned off;
+Debug and the player views start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1268,7 +1293,8 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
   off too: they are drawn from the players' sessions and from the runs the statistics record.
 - **On applies at the next start of Observer,** which restarts FXServer, with three exceptions: the
-  server tools and Debug apply from the next start of FXServer, and SFTP opens its port at once.
+  server tools, Debug and the player views apply from the next start of FXServer, and SFTP opens its
+  port at once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1540,6 +1566,41 @@ back in between, and stops at 50 ms of work, its list then partial. When a sweep
 of that, the server spaces the next ones out by itself, up to once a minute, and comes back to its
 cadence once they are cheap again. Observer keeps the list in memory only: nothing of it is written.
 
+## Player views
+
+**Watch** shows what a connected player sees in their game, live, in a window of the panel: on their
+profile, beside them in the players list, and on the [live map](#live-map) once they are selected.
+The window says where the view stands, its picture size, frame rate and data rate, who else of the
+staff watches, and goes full screen. Watching takes **Watch a player's view**, a permission of its own.
+
+While the feature is on, Observer writes a second resource into FXServer's build at each start, beside
+the bridge, under a name drawn for that start. It has a client script and a page, which every player
+loads and which does nothing until a view is asked. A watched player's page reads the game's picture,
+the way FiveM lets a page read it in GTA V, encodes it to VP8 with the browser of the game, 960 × 540 at
+20 frames a second and about a megabit a second, and sends it to that resource on FXServer's own port,
+the one the player reached the server through, four times a second. Observer takes it there through
+loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
+streaming server, no relay outside the host.
+
+- **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
+  the view, which can cost them a few frames a second. Filming what a player sees is processing their
+  personal data: say so in your server's rules.
+- **Every view is in the audit log,** twice: who began watching whom, and when they stopped, with how
+  long they watched and why it ended. The audit log's entries reach the `observer.staff` log channel.
+- **Limits.** Three players watched at once, ten members of the staff watching one player, and 30
+  minutes for a view, after which the staff watch again for a new one. A view lasts as long as
+  someone watches it, and ten seconds more, so that a reload finds it running.
+- **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the
+  feature off, and when the watcher's account loses the permission. Observer asks FXServer for the
+  views four times a second; without an ask for 15 seconds, the resource stops every view.
+- **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
+  picture in GTA V only. In the panel, a browser with WebCodecs: a recent Chrome, Edge, Firefox or Safari.
+  The feature applies from the next start of FXServer.
+
+Not measured yet on a real server with a real player: the game's picture read by the page, the encode
+in FiveM's browser, and the cost to the player's frame rate. FiveM for GTAV Enhanced is not known to
+give a page the game's picture.
+
 ## Logs
 
 The Logs page shows the lines of the log channels as they are written, newest first: what the server's
@@ -1662,8 +1723,8 @@ newer glibc. While working on the panel, `npm run dev` in `web/` serves it on ht
 with hot reload and forwards `/api` to a running Observer (`OBSERVER_URL` names another one).
 `cargo xtask bindings` regenerates the TypeScript types of the API from the Rust ones.
 `cargo xtask e2e` runs the browser tests against a debug Observer built with a test catalog, from which
-the flows install a build; a release never has that catalog, and `cargo xtask dist` refuses a binary
-that does.
+the flows install a build, and a fake Discord they sign in through; a release never has either, and
+`cargo xtask dist` refuses a binary that does.
 `cargo xtask convars` rewrites `crates/observer-domain/convars.json`, the catalog of FXServer's convars:
 it fetches the sources of citizenfx/fivem at a pinned commit with git (a shallow, sparse checkout under
 `target/fivem/`) and reads every convar the server components declare, with its type, default, values

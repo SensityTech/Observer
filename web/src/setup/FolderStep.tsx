@@ -42,6 +42,7 @@ import { StepPage } from './StepPage';
 export function FolderStep({
     titleRef,
     banner,
+    modes,
     draft,
     checked,
     checking,
@@ -53,6 +54,8 @@ export function FolderStep({
 }: {
     titleRef: Ref<HTMLHeadingElement>;
     banner?: ReactNode;
+    /** The choice between a server of the machine and a new one. */
+    modes?: ReactNode;
     draft: LaunchSettings;
     checked: Checked<FolderCheck, FolderReport> | null;
     checking: boolean;
@@ -164,6 +167,7 @@ export function FolderStep({
                 />
             ) : (
                 <div className="flex max-w-250 flex-col gap-7 max-md:gap-5">
+                    {modes}
                     {discovery.isPending && (
                         <div className="grid gap-3 md:grid-cols-2">
                             {[0, 1].map((index) => (

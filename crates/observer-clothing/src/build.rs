@@ -219,8 +219,14 @@ pub fn write(
         // The manifest goes first: a folder left half changed is never taken for that build.
         let path = manifest_of(earlier);
         fs::remove_file(&path).map_err(io_error(&path))?;
-        fs::rename(earlier, &temporary).map_err(io_error(&temporary))?;
-        held = manifest;
+        if fs::rename(earlier, &temporary).is_ok() {
+            held = manifest;
+        } else {
+            // Windows refuses to move a folder while another program holds one of its files, as a
+            // scanner does right after a build: this one is written whole, the earlier one stays.
+            let bytes = serde_json::to_vec(&manifest).unwrap_or_default();
+            fs::write(&path, bytes).map_err(io_error(&path))?;
+        }
     }
     let streamed: usize = plan
         .genders

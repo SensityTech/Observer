@@ -88,6 +88,7 @@ import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
+import type { NewFolderProblem } from '../api/generated/NewFolderProblem';
 import type { NoticeReason } from '../api/generated/NoticeReason';
 import type { NotWritable } from '../api/generated/NotWritable';
 import type { OneSync } from '../api/generated/OneSync';
@@ -95,7 +96,9 @@ import type { Outcome } from '../api/generated/Outcome';
 import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
+import type { PlayerViewEnd } from '../api/generated/PlayerViewEnd';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
+import type { PortProblem } from '../api/generated/PortProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
@@ -379,6 +382,11 @@ const permissions = {
         name: 'Deploy the clothing',
         description: 'Put back the resource before the latest deployment, at the next start.',
     },
+    playersWatch: {
+        name: "Watch a player's view",
+        description:
+            'See live what a connected player sees in their game, and who else watches. The player is not told.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -399,6 +407,7 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    views: 'Player views',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -2807,6 +2816,7 @@ export const en = {
             session: 'This session',
             total: 'Total play time',
             serverId: (id: number) => `ID ${id}`,
+            actions: 'Actions',
             confirming: 'Confirming',
             confirmingHint: 'FXServer has not listed this player yet.',
             unconfirmed: 'Unconfirmed',
@@ -3594,6 +3604,55 @@ export const en = {
             }
             return count(minutes, { one: 'minute', other: 'minutes' });
         },
+    },
+    views: {
+        watch: 'Watch',
+        watchName: (name: string) => `Watch what ${name} sees`,
+        title: (name: string) => `${name}'s view`,
+        close: 'Close',
+        fullscreen: 'Full screen',
+        picture: (name: string) => `What ${name} sees, live`,
+        states: {
+            connecting: 'Connecting',
+            asking: "Waiting for the player's game",
+            live: 'Live',
+            stalled: 'Paused',
+            ended: 'Ended',
+        },
+        askingHint: 'Their game starts sending its view within a few seconds.',
+        stalledHint:
+            "Nothing came from the player's game for a few seconds: a loading screen, the pause menu, or a game that stopped answering.",
+        facts: {
+            picture: 'Picture',
+            frameRate: 'Frame rate',
+            dataRate: 'Data rate',
+            watching: 'Watching',
+            endsAt: 'Ends at the latest',
+        },
+        size: (width: number, height: number) =>
+            `${formatNumber('en', width)} × ${formatNumber('en', height)}`,
+        frameRate: (fps: number) => `${formatNumber('en', fps)} fps`,
+        watching: (viewers: number) =>
+            count(viewers, { one: 'member of the staff', other: 'members of the staff' }),
+        unknown: '—',
+        privacy: (name: string) =>
+            `${name} is not told and sees nothing on screen. Their game encodes this view, which can cost them a few frames per second. No sound is sent.`,
+        ended: {
+            left: (name: string) => `${name} left the server.`,
+            serverStopped: () => 'FXServer stopped or restarted.',
+            timeUp: () => 'A view lasts 30 minutes at most. Watch again to start a new one.',
+            unsupported: (name: string) =>
+                `${name}'s game cannot encode video: its browser lacks the encoder, or WebGL, or the game's picture.`,
+            captureFailed: (name: string) => `${name}'s game reported an error while it captured.`,
+            noAnswer: (name: string) =>
+                `${name}'s game sent nothing. The view's resource may not have reached it: it starts with the server.`,
+            off: () => 'The owner turned the player views off.',
+            forbidden: () => 'Your account may no longer watch players.',
+        } satisfies Record<PlayerViewEnd, (name: string) => string>,
+        lost: 'The connection to Observer was lost.',
+        browser:
+            'This browser cannot show the view: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+        watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,
     },
     moderation: {
         actions: (name: string) => `Actions for ${name}`,
@@ -5778,7 +5837,7 @@ export const en = {
         } satisfies Record<SetupStep, string>,
         stepHints: {
             edition: 'FiveM Legacy, Enhanced or RedM',
-            folder: 'Pick one Observer found, or another',
+            folder: 'Pick one Observer found, or a new one',
             cfg: 'Read from the folder',
             build: 'Install one, or import yours',
             start: 'Nothing runs before this',
@@ -5797,6 +5856,8 @@ export const en = {
         leave: 'Back to the panel',
         promise:
             'Observer runs your server where it is. It copies nothing into the folder, and changes your cfg only to write a licence key you give it.',
+        promiseNew:
+            'Observer writes a new server only in the empty folder you name: its server.cfg and one example resource. It downloads nothing.',
         said: { passed: 'done', failed: 'failed' },
         back: 'Back',
         continue: 'Continue',
@@ -5972,6 +6033,46 @@ export const en = {
                 `Without fxmanifest.lua or __resource.lua, FXServer does not start ${list(names)}.`,
             cfgFiles: 'Config files found',
             noCfgFile: 'No cfg was found at the root or one folder down: name yours in the next step.',
+            modes: { existing: 'A server on this machine', new: 'A new server' },
+            modeLabel: 'Which server',
+            newServer: {
+                lead: 'Observer writes a server from nothing in an empty folder: a server.cfg and one example resource. The config file step then takes your licence key, and FXServer comes with the build you pick after it. Observer downloads nothing else.',
+                label: 'Folder of the new server',
+                hint: 'An empty folder, or a new one inside a folder that exists. Observer lists the folders on this machine as you type.',
+                port: 'Port',
+                portHint: 'Players connect on it, over TCP and UDP.',
+                players: 'Players',
+                playersHint: '1 to 2,048. More than 32 need OneSync, which you set at the last step.',
+                checking: 'Checking the folder',
+                exists: 'This folder is empty: Observer writes the server in it.',
+                made: (name: string) => `Observer makes the folder ${name} and writes the server in it.`,
+                writes: 'What Observer writes',
+                cfg: 'The endpoints on your port, the players, and the resources it starts: chat, which comes with the build, and the example. The licence key goes in at the next step.',
+                example:
+                    'Prints the events Observer raises, for your own resources to follow. Remove it once yours do.',
+                game: 'gamename rdr3, which RedM needs.',
+                create: 'Create the server',
+                problems: {
+                    invalidPath: 'This path cannot be used.',
+                    parentMissing:
+                        'The folder above it does not exist: Observer makes one folder, not the ones above it.',
+                    notAFolder: 'This is a file, not a folder.',
+                    link: 'This is a link to a folder elsewhere: name the folder itself.',
+                    notEmpty: 'This folder holds files already: pick an empty one, or a new name.',
+                    unreadable:
+                        'Observer cannot read this folder or the one above it: check their permissions.',
+                    insideObserver:
+                        "This is one of Observer's own folders, or inside one: pick another place.",
+                } satisfies Record<NewFolderProblem, string>,
+                portProblems: {
+                    invalid: 'Port 0 is no port players can connect on.',
+                    panel: "This is the panel's port: pick another.",
+                    reserved: "Ports 40120 to 40150 are txAdmin's: pick another.",
+                } satisfies Record<PortProblem, string>,
+                pathMissing: 'Name the folder of the new server.',
+                portRange: 'A port is a number from 1 to 65,535.',
+                playersRange: 'Between 1 and 2,048.',
+            },
         },
         cfg: {
             lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, but for a licence key you give it, and fixes are made in your files.',
@@ -6692,6 +6793,10 @@ export const en = {
             switchClothing: {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
+            },
+            switchViews: {
+                label: 'Player views',
+                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
             },
             switchUpdates: {
                 label: 'Updates',
@@ -7453,6 +7558,8 @@ export const en = {
                 logsUpkeep: 'the retention of the log channels',
                 clothingBuilds: 'building each clothing project after a change',
                 clothingDeploy: 'putting the clothing builds in place before a start',
+                viewResource: "writing the player views' resource into FXServer's build",
+                viewRelay: "relaying a player's view while someone watches it",
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -7656,6 +7763,7 @@ export const en = {
             server_stop_hold_skipped: 'Wait for resources skipped',
             server_cfg_changed: 'server.cfg saved',
             server_cfg_restored: 'server.cfg version put back',
+            server_created: 'New server written',
             tool_fix_staged: 'Tool fix staged for the next start',
             tool_fix_unstaged: 'Staged tool fix dropped',
             console_command_sent: 'Console command',
@@ -7799,6 +7907,8 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            player_view_started: "Player's view watched",
+            player_view_ended: "Player's view closed",
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9853,6 +9963,15 @@ export const en = {
                 ? 'The cfg now keeps FXServer from starting under Observer, so nothing was saved: the check below says what blocks.'
                 : 'The server folder or its cfg keeps FXServer from starting under Observer. Check them again, fix what blocks, then save.';
         },
+        new_server_refused: (params) => {
+            if (typeof params.folder === 'string') {
+                return 'Observer does not write a new server in this folder: the field says why.';
+            }
+            if (typeof params.port === 'string') {
+                return 'Players cannot connect on this port: the field says why.';
+            }
+            return 'A server takes 1 to 2,048 players.';
+        },
         invalid_rule: (params) =>
             typeof params.index === 'number'
                 ? `Rule ${params.index + 1} needs fixing: check its ${String(params.field ?? 'fields')}.`
@@ -9926,6 +10045,16 @@ export const en = {
                 ? `Write a refusal message of ${formatNumber('en', params.maxMessage)} characters at most, ask for 0 to ${formatNumber('en', params.maxTokens)} tokens, and keep to ${formatNumber('en', params.maxTemplates)} templates, each with a reason and a length a ban can take.`
                 : 'These settings are out of range.',
         player_not_connected: 'This player is no longer connected.',
+        too_many_views: (params) =>
+            typeof params.max === 'number'
+                ? `The staff already watch ${count(params.max, { one: 'player', other: 'players' })}, as many as Observer lets at once. Close one of those views first.`
+                : 'The staff already watch as many players as Observer lets at once.',
+        too_many_viewers: (params) =>
+            typeof params.max === 'number'
+                ? `${count(params.max, { one: 'member', other: 'members' })} of the staff already watch this player, as many as Observer lets.`
+                : 'As many members of the staff as Observer lets already watch this player.',
+        views_not_started:
+            "FXServer was started before the player views were turned on: they work from its next start. RedM's servers have none.",
         invalid_kick: (params) =>
             typeof params.max === 'number'
                 ? `Give a reason of ${formatNumber('en', params.max)} characters at most: the player reads it.`

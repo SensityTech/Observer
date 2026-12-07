@@ -205,6 +205,7 @@ const AUDIT_ACTIONS = {
     server_stop_hold_skipped: true,
     server_cfg_changed: true,
     server_cfg_restored: true,
+    server_created: true,
     tool_fix_staged: true,
     tool_fix_unstaged: true,
     console_command_sent: true,
@@ -348,6 +349,8 @@ const AUDIT_ACTIONS = {
     clothing_store_checked: true,
     clothing_ped_set: true,
     clothing_ped_clips_set: true,
+    player_view_started: true,
+    player_view_ended: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

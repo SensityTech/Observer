@@ -410,6 +410,22 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
 }
 
 #[tokio::test]
+async fn a_deployment_whose_start_ended_before_fxserver_listed_its_resources_is_judged_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let placed = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(placed.len(), 1, "{placed:?}");
+
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, true).await;
+
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments.len(), 1, "{deployments:?}");
+    assert_eq!(deployments[0].outcome, DeployOutcome::Failed);
+}
+
+#[tokio::test]
 async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
@@ -1484,6 +1500,63 @@ async fn a_build_after_an_edit_takes_the_earlier_build_and_holds_what_a_whole_bu
         let bytes = fs::read(folder.join(relative)).unwrap();
         assert_eq!(&observer_clothing::store::digest_of(&bytes), digest, "{relative}");
     }
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_build_whose_earlier_build_another_program_holds_is_written_whole_and_leaves_that_one_as_it_was() {
+    use std::os::windows::fs::OpenOptionsExt;
+
+    const FILE_SHARE_READ: u32 = 1;
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let builds = store.project_folder(&id).unwrap().join("builds");
+    let earlier = fs::read_dir(&builds)
+        .unwrap()
+        .flatten()
+        .map(|entry| entry.path())
+        .find(|path| path.is_dir())
+        .unwrap();
+    let mut inside = Vec::new();
+    files_under(&earlier, &earlier, &mut inside);
+    let holder = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(earlier.join(&inside[0]))
+        .unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: head.project.items[0].id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+
+    lab.clothing.build(&id).await.unwrap();
+    drop(holder);
+
+    let view = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        matches!(view.state, ClothingState::Ready { version, .. } if version == view.revision),
+        "{:?}",
+        view.state
+    );
+    let folder = builds.join(format!("{:06}", view.revision));
+    let manifest = build::read_manifest(&folder).unwrap();
+    let mut on_disk = Vec::new();
+    files_under(&folder, &folder, &mut on_disk);
+    on_disk.sort();
+    assert_eq!(on_disk, manifest.files.keys().cloned().collect::<Vec<_>>());
 }
 
 #[tokio::test]

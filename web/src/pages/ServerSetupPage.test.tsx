@@ -147,6 +147,9 @@ const LICENCE_ROUTE = 'PUT /servers/default/setup/licence';
 const SAVE_ROUTE = 'PUT /servers/default/setup';
 const DISCOVER_ROUTE = 'POST /servers/default/setup/discover';
 const FOLDERS_ROUTE = 'POST /servers/default/setup/folders';
+const NEW_CHECK_ROUTE = 'POST /servers/default/setup/new/check';
+const NEW_ROUTE = 'POST /servers/default/setup/new';
+const NEW_PATH = 'D:\\FiveM\\fresh';
 
 const PLACES: Discovery['places'] = [
     { kind: 'drive', path: 'C:\\' },
@@ -1052,5 +1055,95 @@ describe('ServerSetupPage', () => {
         expect(api.of(CFG_ROUTE)).toEqual([
             { dataPath: DATA_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
         ]);
+    });
+
+    describe('a new server', () => {
+        const newWords = words.folder.newServer;
+        const CLEAR = {
+            problem: null,
+            pathProblem: null,
+            exists: false,
+            portProblem: null,
+            portHolder: null,
+        };
+        /** The folder step, turned to a new server, with its path typed and checked. */
+        const toNewServer = async (view: Awaited<ReturnType<typeof page>>) => {
+            await view.press(words.folder.modes.new);
+            const folder = view.getByRole('combobox', { name: newWords.label });
+            fireEvent.change(folder, { target: { value: NEW_PATH } });
+            fireEvent.keyDown(folder, { key: 'Enter' });
+            await settle();
+        };
+
+        it('should write the server in the folder checked, then ask its cfg for the licence key', async () => {
+            const keyless: CfgReport = {
+                ...CFG,
+                facts: CFG.facts === null ? null : { ...CFG.facts, licence: 'missing' },
+                findings: [finding('licenceMissing', 'warning', null)],
+            };
+            const api = serve({
+                [NEW_CHECK_ROUTE]: json(CLEAR),
+                [NEW_ROUTE]: json({ ...FOLDER, resources: { ...FOLDER.resources, resources: 1 } }),
+                [CFG_ROUTE]: json(keyless),
+            });
+            const view = await page();
+
+            await toNewServer(view);
+            expect(view.getByText(newWords.made('fresh'))).toBeTruthy();
+            expect(view.getByText(words.promiseNew)).toBeTruthy();
+            fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '64' } });
+            await view.press(newWords.create);
+
+            expect(api.of(NEW_CHECK_ROUTE)).toEqual([{ dataPath: NEW_PATH, port: 30120 }]);
+            expect(api.of(NEW_ROUTE)).toEqual([
+                { dataPath: NEW_PATH, edition: 'fivemLegacy', port: 30120, maxClients: 64 },
+            ]);
+            expect(api.of(CFG_ROUTE)).toEqual([
+                { dataPath: NEW_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
+            ]);
+            expect(view.getByRole('heading', { level: 1 }).textContent).toBe(words.headings.cfg);
+            expect(view.getByLabelText(words.cfg.licenceForm.key)).toBeTruthy();
+            expect(view.queryByText(words.promiseNew)).toBeNull();
+        });
+
+        it('should say under each field what keeps the server from being made, and send nothing until it is fixed', async () => {
+            const api = serve({
+                [NEW_CHECK_ROUTE]: [
+                    json({ ...CLEAR, problem: 'notEmpty', exists: true }),
+                    json({ ...CLEAR, portProblem: 'reserved' }),
+                    json(CLEAR),
+                ],
+                [NEW_ROUTE]: () =>
+                    Response.json(
+                        { code: 'new_server_refused', params: { folder: 'notEmpty', pathProblem: null } },
+                        { status: 422 },
+                    ),
+            });
+            const view = await page();
+
+            await toNewServer(view);
+            const folder = view.getByRole('combobox', { name: newWords.label });
+            expect(described(folder)).toBe(newWords.problems.notEmpty);
+            fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '0' } });
+            await view.press(newWords.create);
+            expect(described(view.getByLabelText(newWords.players))).toBe(newWords.playersRange);
+            expect(api.of(NEW_ROUTE)).toEqual([]);
+
+            const port = view.getByLabelText(newWords.port);
+            fireEvent.change(port, { target: { value: '40120' } });
+            fireEvent.blur(port);
+            await settle();
+            expect(described(port)).toBe(newWords.portProblems.reserved);
+            expect(described(folder)).not.toBe(newWords.problems.notEmpty);
+
+            fireEvent.change(port, { target: { value: '30130' } });
+            fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '48' } });
+            await view.press(newWords.create);
+            expect(api.of(NEW_ROUTE)).toEqual([
+                { dataPath: NEW_PATH, edition: 'fivemLegacy', port: 30130, maxClients: 48 },
+            ]);
+            expect(described(folder)).toBe(newWords.problems.notEmpty);
+            expect(view.getByRole('heading', { level: 1 }).textContent).toBe(words.headings.folder);
+        });
     });
 });

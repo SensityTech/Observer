@@ -13,7 +13,7 @@ use observer_app::{
     Drops, DropsSetup, Entities, EntitiesSetup, Features, FeaturesSetup, LiveMap, Logs, LogsSetup, MapSetup,
     Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, PasswordCost, Players,
     PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Statistics,
-    Supervision, Switched, Takeover, Tools, ToolsHook, ToolsSetup, Updates, UpdatesSetup,
+    Supervision, Switched, Takeover, Tools, ToolsHook, ToolsSetup, Updates, UpdatesSetup, Views, ViewsSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -21,7 +21,7 @@ use observer_artifacts::releases::{ReleaseKey, Releases};
 use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_fxserver::console::{ConsoleLog, LogLimits};
-use observer_fxserver::supervisor::Counting;
+use observer_fxserver::supervisor::Switch;
 use observer_store::{BackupKind, ChangesDatabase, Database, LogsDatabase};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -222,7 +222,9 @@ async fn run_until_stopped(
                 settings.run_as.clone_from(&run_as);
             }
             let switches = features.clone();
-            settings.counting = Some(Counting::new(move || switches.runs(Feature::Debug)));
+            settings.counting = Some(Switch::new(move || switches.runs(Feature::Debug)));
+            let switches = features.clone();
+            settings.views = Some(Switch::new(move || switches.runs(Feature::Views)));
             // A hung server's snapshot is the diagnostics' to read.
             if !diagnosing_at_start {
                 settings.hang_snapshot = None;
@@ -423,6 +425,14 @@ async fn run_until_stopped(
         supervision: supervision.clone(),
         schedule: schedule.status(),
     });
+    // Nothing of it runs before a member of the staff watches a player.
+    let views = Views::new(ViewsSetup {
+        db: db.clone(),
+        clock: clock.clone(),
+        supervision: supervision.clone(),
+        bans: bans.clone(),
+        features: features.clone(),
+    });
     // Before FXServer boots too: it answers every connecting player, the bans' verdict included.
     let (admission, admitting) = Admission::start(AdmissionSetup {
         db: db.clone(),
@@ -518,6 +528,21 @@ async fn run_until_stopped(
     let stop = CancellationToken::new();
     let discord =
         observer_app::discord::Discord::new(db.clone(), clock.clone(), accounts.clone(), &config.http.hosts)?;
+    // Kept until Observer stops, which stops it.
+    #[cfg(feature = "test-catalog")]
+    let (discord, _fake_discord) = match test_discord().await {
+        Some(fake) => (
+            observer_app::discord::Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &config.http.hosts,
+                fake.port,
+            ),
+            Some(fake),
+        ),
+        None => (discord, None),
+    };
     let statistics = Statistics::new(
         features.clone(),
         metrics.clone(),
@@ -537,6 +562,7 @@ async fn run_until_stopped(
         clothing,
         features: features.clone(),
         debug,
+        views: views.clone(),
         diagnostics,
         metrics: metrics.clone(),
         players,
@@ -663,6 +689,8 @@ async fn run_until_stopped(
     // After the supervision, so that FXServer's stop closes the sessions.
     close(mapping).await;
     close(listing).await;
+    // After the supervision: who still watched a player is audited as FXServer stopped.
+    views.close().await;
     close(playing).await;
     close(dropping).await;
     // After the supervision: the bridge answers no one once FXServer is down.
@@ -962,6 +990,29 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
     };
     warn!(port, "builds come from the test catalog, not Cfx.re");
     Ok((Catalog::fixed(Ok(listing)), Http::local(port)))
+}
+
+/// The browser tests' Discord when `OBSERVER_TEST_DISCORD` is set: the fake one, on a port of this
+/// host, whose server holds the roles Staff and Moderator, and whose consent page lets its member
+/// `e2e-mod`, a Moderator, in at once. Discord itself is never reached.
+#[cfg(feature = "test-catalog")]
+async fn test_discord() -> Option<observer_app::discord::fake::FakeDiscord> {
+    use observer_app::discord::fake::{FakeDiscord, FakeUser};
+
+    const STAFF: &str = "1400000000000000004";
+    const MODERATOR: &str = "1400000000000000005";
+
+    std::env::var_os("OBSERVER_TEST_DISCORD")?;
+    let fake = FakeDiscord::start().await;
+    fake.set_roles(&[(STAFF, "Staff"), (MODERATOR, "Moderator")]);
+    let member = FakeUser::new("1300000000000000003", "e2e-mod");
+    fake.set_member(&member, Some(&[MODERATOR]));
+    fake.consent_as(&member);
+    warn!(
+        port = fake.port,
+        "Discord is a fake one on this host, not discord.com"
+    );
+    Some(fake)
 }
 
 /// Says which optional features this Observer starts without.

@@ -30,6 +30,8 @@ pub struct Prepared {
     pub layout: Layout,
     /// The name the bridge takes in this start, which the launch ensures.
     pub bridge: String,
+    /// The name the player views' resource takes in this start, when it has it.
+    pub view: Option<String>,
     /// What the cfg does that works against Observer, notes left out. The setup refused what
     /// blocks when it saved; a cfg edited since still starts, as FXServer will say.
     pub warnings: Vec<CfgFinding>,
@@ -206,11 +208,30 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
         },
         layout,
         bridge: bridge.to_owned(),
+        view: None,
         warnings,
         endpoint,
         scan,
         plan,
     })
+}
+
+impl Prepared {
+    /// Has the start ensure the player views' resource as `name`, right after the bridge.
+    #[must_use]
+    pub fn with_view(mut self, name: &str) -> Self {
+        let bridge = self
+            .launch
+            .args
+            .iter()
+            .position(|argument| argument.as_os_str() == self.bridge.as_str())
+            .map_or(self.launch.args.len(), |at| at + 1);
+        self.launch
+            .args
+            .splice(bridge..bridge, ["+ensure".into(), name.into()]);
+        self.view = Some(name.to_owned());
+        self
+    }
 }
 
 fn resolve(path: &Path) -> Result<PathBuf, LaunchError> {
@@ -348,6 +369,27 @@ mod tests {
         assert_eq!(prepared.launch.cwd, fixture.data());
         assert_eq!(prepared.launch.program, prepared.layout.program().0);
         assert_eq!(prepared.warnings, []);
+    }
+
+    #[test]
+    fn the_player_views_resource_starts_right_after_the_bridge() {
+        let fixture = Fixture::new(QUIET);
+        let prepared = prepare(&fixture.launch(), Flavour::HOST, BRIDGE)
+            .unwrap()
+            .with_view("sys_viewviewview");
+        let args = server_args(&prepared);
+        assert_eq!(
+            args[..6],
+            [
+                "+ensure",
+                BRIDGE,
+                "+ensure",
+                "sys_viewviewview",
+                "+exec",
+                "server.cfg"
+            ]
+        );
+        assert_eq!(prepared.view.as_deref(), Some("sys_viewviewview"));
     }
 
     /// Each rule has its tests in `observer_domain::launch`; here, that the builder applies them

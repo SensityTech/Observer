@@ -327,7 +327,7 @@ export function HistoryView({ view, manage }: { view: ClothingProjectView; manag
                                         {version.head && <Chip tone="accent">{words.head}</Chip>}
                                         {version.deployed && <Chip tone="success">{words.inPlace}</Chip>}
                                     </span>
-                                    <span className="truncate text-meta text-ink-3">
+                                    <span className="text-meta text-pretty text-ink-3">
                                         {words.by(
                                             version.by,
                                             t.clothing.causes(version.cause),
@@ -386,7 +386,7 @@ export function HistoryView({ view, manage }: { view: ClothingProjectView; manag
                                 </span>
                                 <span className="flex min-w-0 flex-1 flex-col">
                                     <span className="truncate text-ui font-medium">{entry.item.label}</span>
-                                    <span className="truncate text-meta text-ink-3">
+                                    <span className="text-meta text-pretty text-ink-3">
                                         {words.deleted(
                                             t.clothing.slots[entry.item.slot],
                                             format.timestamp(entry.at, { seconds: false }),

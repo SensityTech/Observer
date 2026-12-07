@@ -66,7 +66,8 @@ export const server_state = section('server_state', {
     shutdown: 'Observer s’arrête, et FXServer avec lui.',
     crashLoop: (failures) =>
         `${count(failures, { one: 'échec', other: 'échecs' })} d’affilée\u00a0: les redémarrages automatiques sont coupés jusqu’à ce que quelqu’un démarre FXServer.`,
-    spawnFailed: (reason) => `FXServer n’a pas pu démarrer\u00a0: ${SPAWN_FAILURES[reason]}`,
+    spawnFailed: (reason) =>
+        `FXServer n’a pas pu démarrer\u00a0: ${(SPAWN_FAILURES as Partial<Record<string, string>>)[reason] ?? reason}`,
     restartIn: (delay) => `Redémarrage dans ${delay}.`,
 });
 

@@ -56,6 +56,9 @@ pub enum AuditAction {
     /// The owner put an earlier version of the cfg back. `details` holds the `version` and the
     /// lines `added` and `removed`.
     ServerCfgRestored,
+    /// The owner had Observer write a new server in an empty folder. The target is the folder;
+    /// `details` holds the `edition`, the `port` and `maxClients`, never the licence key.
+    ServerCreated,
     /// Written before the command reaches FXServer, with the `command` as the console shows it,
     /// secrets masked. `observer_cmd` is denied, with its `refusal`.
     ConsoleCommandSent,
@@ -379,10 +382,17 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A member of the staff began watching a player's view. The target is the player's name,
+    /// when the server gave one; `details` hold their `serverId` and their `license`.
+    PlayerViewStarted,
+    /// A member of the staff stopped watching a player's view. The target is the player's name;
+    /// `details` hold their `serverId`, their `license`, the `seconds` watched and the `reason`
+    /// the view ended for them, `closed` when they closed it.
+    PlayerViewEnded,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 168] = [
+    pub const ALL: [Self; 171] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -408,6 +418,7 @@ impl AuditAction {
         Self::ServerStopHoldSkipped,
         Self::ServerCfgChanged,
         Self::ServerCfgRestored,
+        Self::ServerCreated,
         Self::ConsoleCommandSent,
         Self::ConsoleLogDownloaded,
         Self::ServerCrashLoop,
@@ -551,6 +562,8 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::PlayerViewStarted,
+        Self::PlayerViewEnded,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -581,6 +594,7 @@ impl AuditAction {
             Self::ServerStopHoldSkipped => "server_stop_hold_skipped",
             Self::ServerCfgChanged => "server_cfg_changed",
             Self::ServerCfgRestored => "server_cfg_restored",
+            Self::ServerCreated => "server_created",
             Self::ConsoleCommandSent => "console_command_sent",
             Self::ConsoleLogDownloaded => "console_log_downloaded",
             Self::ServerCrashLoop => "server_crash_loop",
@@ -724,6 +738,8 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::PlayerViewStarted => "player_view_started",
+            Self::PlayerViewEnded => "player_view_ended",
         }
     }
 
