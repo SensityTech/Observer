@@ -1,13 +1,14 @@
-//! The builds Cfx.re publishes for a platform, gathered from five sources: the docs download page,
-//! the changelogs API, the listings of the branches the caller names, the builds the support policy
-//! mentions, and the builds the caller saw listed before. Each source has its own parser, so a
-//! change in one leaves the others working, and a source that fails is replaced by its last good
-//! answer for a day. cfx-server, FiveM for GTAV Enhanced's server, has builds of its own, which only
-//! the docs page lists.
+//! The builds Cfx.re publishes for a platform, gathered from six sources: Cfx.re's versions
+//! document on txApi, the docs download page, the changelogs API, the listings of the branches the
+//! caller names, the builds the support policy mentions, and the builds the caller saw listed
+//! before. Each source has its own parser, so a change in one leaves the others working, and a
+//! source that fails is replaced by its last good answer for a day. cfx-server, FiveM for GTAV
+//! Enhanced's server, has builds of its own, which the versions document and the docs page list.
 
 mod changelog;
 mod docs_page;
 mod listing;
+mod versions;
 
 use std::collections::{BTreeMap, HashMap};
 use std::fmt;
@@ -22,6 +23,7 @@ use tokio::task::JoinSet;
 use self::changelog::Changelog;
 use self::docs_page::{DocsBuild, DocsPage};
 use self::listing::ListedBuild;
+use self::versions::{Channel, Channels, Versions};
 use crate::archive::Located;
 use crate::error::Error;
 use crate::http::{Head, Http};
@@ -30,6 +32,8 @@ use crate::{ArchiveKind, Branch, CommitSha, Platform};
 
 const DOCS_PAGE: &str = "https://docs.fivem.net/docs/server-download/?platform=legacy&os=";
 const CHANGELOG: &str = "https://changelogs-live.fivem.net/api/changelog/versions/";
+/// The only txApi path Observer asks for, with a `GET`.
+const VERSIONS: &str = "https://txapi.cfx-services.net/versions/v1/all";
 const LAST_GOOD_FOR: SignedDuration = SignedDuration::from_hours(24);
 const PAGE_TIMEOUT: Duration = Duration::from_secs(60);
 const API_TIMEOUT: Duration = Duration::from_secs(30);
@@ -39,6 +43,7 @@ const PARALLEL_HEADS: usize = 6;
 /// One of the places the catalog reads.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Source {
+    TxApi,
     DocsPage,
     Changelog(Platform),
     Branch(Platform, Branch),
@@ -47,6 +52,7 @@ pub enum Source {
 impl fmt::Display for Source {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Self::TxApi => f.write_str("Cfx.re's versions document"),
             Self::DocsPage => f.write_str("the docs download page"),
             Self::Changelog(platform) => write!(f, "the {platform} changelogs API"),
             Self::Branch(platform, branch) => write!(f, "the {platform} listing of branch {branch}"),
@@ -94,6 +100,9 @@ pub enum Availability {
         url: Url,
         kind: ArchiveKind,
         size: Option<u64>,
+        /// The SHA-256 Cfx.re publishes for this archive, in lower-case hexadecimal: the versions
+        /// document gives cfx-server's.
+        sha256: Option<String>,
     },
     /// Only the support policy names the build, so its folder on runtime.fivem.net is unknown.
     /// Failed builds and builds of branches nobody named look like this.
@@ -158,6 +167,7 @@ impl CatalogBuild {
                 url: location.url(),
                 kind: location.kind(),
                 size: None,
+                sha256: None,
             },
             published_at: None,
             end_of_support: None,
@@ -165,6 +175,14 @@ impl CatalogBuild {
             predates_policy: false,
             listed: true,
         }
+    }
+
+    fn named(named: &versions::Entry) -> Self {
+        let mut build = Self::known(&named.located);
+        if let Availability::Downloadable { sha256, .. } = &mut build.availability {
+            sha256.clone_from(&named.sha256);
+        }
+        build
     }
 
     /// A build a source lists, with no archive Observer installs: the docs page links FXServer's
@@ -295,6 +313,8 @@ pub struct Listing {
     /// Newest first.
     pub builds: Vec<CatalogBuild>,
     pub warnings: Vec<Warning>,
+    /// The sources this listing was put together from, an answer of the last day included.
+    pub answered: Vec<Source>,
 }
 
 impl Listing {
@@ -305,7 +325,7 @@ impl Listing {
     /// What installing `build` takes, when it can be downloaded.
     pub fn install_request(&self, build: u32) -> Option<InstallRequest> {
         let entry = self.find(build)?;
-        let Availability::Downloadable { url, .. } = &entry.availability else {
+        let Availability::Downloadable { url, sha256, .. } = &entry.availability else {
             return None;
         };
         Some(InstallRequest {
@@ -315,6 +335,7 @@ impl Listing {
             branch: entry.branch.clone(),
             platform: self.platform,
             url: url.clone(),
+            sha256: sha256.clone(),
             fingerprint: None,
             installed_by: None,
         })
@@ -337,6 +358,7 @@ pub struct Catalog {
 struct LastGood {
     docs: HashMap<Source, Answer<DocsPage>>,
     changelogs: HashMap<Source, Answer<Changelog>>,
+    versions: HashMap<Source, Answer<Versions>>,
     branches: HashMap<Source, Answer<Vec<ListedBuild>>>,
 }
 
@@ -367,8 +389,9 @@ impl Catalog {
         }
     }
 
-    /// Fails only when neither the docs page nor the API has an answer, fresh or from the last day;
-    /// for cfx-server, when the docs page has none. The `seen` builds no source lists any more come
+    /// Fails only when none of the versions document, the docs page and the API has an answer,
+    /// fresh or from the last day; for cfx-server, when neither the versions document nor the docs
+    /// page has one. The `seen` builds no source lists any more come
     /// last, with `listed` false.
     pub async fn list(
         &self,
@@ -389,6 +412,7 @@ impl Catalog {
                             platform,
                             builds: Vec::new(),
                             warnings: Vec::new(),
+                            answered: Vec::new(),
                         }
                     };
                     remember(&mut listing.builds, platform, seen);
@@ -408,33 +432,60 @@ impl Catalog {
         Ok(listing)
     }
 
-    /// cfx-server's builds: the docs page alone lists them, one per platform, with neither date
-    /// nor support policy.
+    /// cfx-server's builds: the versions document and the docs page list one per platform, with
+    /// neither date nor support policy.
     async fn fetch_cfx_server(&self, platform: Platform) -> Result<Listing, Error> {
-        let fetched = self.docs_page(platform).await;
+        let program = ServerProgram::CfxServer;
+        let (docs, versions) = tokio::join!(self.docs_page(platform), self.versions());
+        let now = Timestamp::now();
         let mut warnings = Vec::new();
-        let docs = {
+        let (docs, versions) = {
             let mut last_good = self.last_good.lock().expect("the catalog lock is never poisoned");
-            fall_back(
-                &mut last_good.docs,
-                Source::DocsPage,
-                fetched,
-                Timestamp::now(),
+            let docs = fall_back(&mut last_good.docs, Source::DocsPage, docs, now, &mut warnings);
+            let versions = fall_back(
+                &mut last_good.versions,
+                Source::TxApi,
+                versions,
+                now,
                 &mut warnings,
-            )?
+            );
+            (docs, versions)
         };
+        let docs = docs.and_then(|docs| cfx_server_builds(&docs, platform));
+        let versions = versions.and_then(|versions| naming(versions, program, platform));
+        let (docs, versions) = match (docs, versions) {
+            (Err(docs), Err(versions)) => return Err(worst(docs, [versions])),
+            (docs, versions) => (
+                without(docs, Source::DocsPage, &mut warnings),
+                without(versions, Source::TxApi, &mut warnings),
+            ),
+        };
+        let channels = versions
+            .as_ref()
+            .map(|versions| versions.channels(program, platform))
+            .unwrap_or_default();
+        let answered = answered([
+            (Source::TxApi, versions.is_some()),
+            (Source::DocsPage, docs.is_some()),
+        ]);
         let mut listing = Listing {
-            program: ServerProgram::CfxServer,
+            program,
             platform,
-            builds: cfx_server_builds(&docs, platform)?,
+            builds: merge_cfx_server(docs, &channels),
             warnings,
+            answered,
         };
         self.probe(&mut listing.builds).await;
         Ok(listing)
     }
 
     async fn fetch(&self, platform: Platform, branches: &[Branch]) -> Result<Listing, Error> {
-        let (docs, changelog) = tokio::join!(self.docs_page(platform), self.changelog(platform));
+        let program = ServerProgram::FxServer;
+        let (docs, changelog, versions) = tokio::join!(
+            self.docs_page(platform),
+            self.changelog(platform),
+            self.versions()
+        );
         let mut fetched = Vec::with_capacity(branches.len());
         for branch in branches {
             fetched.push((branch.clone(), self.branch(platform, branch).await));
@@ -443,8 +494,15 @@ impl Catalog {
         let now = Timestamp::now();
         let mut warnings = Vec::new();
         let mut listed = Vec::with_capacity(fetched.len());
-        let (docs, changelog) = {
+        let (docs, changelog, versions) = {
             let mut last_good = self.last_good.lock().expect("the catalog lock is never poisoned");
+            let versions = fall_back(
+                &mut last_good.versions,
+                Source::TxApi,
+                versions,
+                now,
+                &mut warnings,
+            );
             let docs = fall_back(&mut last_good.docs, Source::DocsPage, docs, now, &mut warnings);
             let changelog = fall_back(
                 &mut last_good.changelogs,
@@ -470,27 +528,46 @@ impl Catalog {
                     }),
                 }
             }
-            (docs, changelog)
+            (docs, changelog, versions)
         };
-        let (docs, changelog) = match (docs, changelog) {
-            (Err(docs), Err(changelog)) => {
-                return Err(if Failure::of(&changelog) == Failure::Unreadable {
-                    changelog
-                } else {
-                    docs
-                });
+        let versions = versions.and_then(|versions| naming(versions, program, platform));
+        let (docs, changelog, versions) = match (docs, changelog, versions) {
+            (Err(docs), Err(changelog), Err(versions)) => return Err(worst(docs, [versions, changelog])),
+            (docs, changelog, versions) => {
+                let versions = without(versions, Source::TxApi, &mut warnings);
+                let docs = without(docs, Source::DocsPage, &mut warnings);
+                let changelog = without(changelog, Source::Changelog(platform), &mut warnings);
+                (docs, changelog, versions)
             }
-            (docs, changelog) => (
-                without(docs, Source::DocsPage, &mut warnings),
-                without(changelog, Source::Changelog(platform), &mut warnings),
-            ),
         };
+        let channels = versions
+            .as_ref()
+            .map(|versions| versions.channels(program, platform))
+            .unwrap_or_default();
 
-        let mut listing = merge(platform, docs.as_ref(), changelog.as_ref(), &listed);
+        let mut listing = merge(platform, &channels, docs.as_ref(), changelog.as_ref(), &listed);
         warnings.append(&mut listing.warnings);
         listing.warnings = warnings;
+        listing.answered = answered(
+            [
+                (Source::TxApi, versions.is_some()),
+                (Source::DocsPage, docs.is_some()),
+                (Source::Changelog(platform), changelog.is_some()),
+            ]
+            .into_iter()
+            .chain(
+                listed
+                    .iter()
+                    .map(|(branch, _)| (Source::Branch(platform, branch.clone()), true)),
+            ),
+        );
         self.probe(&mut listing.builds).await;
         Ok(listing)
+    }
+
+    async fn versions(&self) -> Result<Versions, Error> {
+        let url = Url::parse(VERSIONS).expect("the versions document URL parses");
+        versions::parse(&self.http.page(&url, API_TIMEOUT).await?)
     }
 
     async fn docs_page(&self, platform: Platform) -> Result<DocsPage, Error> {
@@ -568,17 +645,79 @@ impl Catalog {
 
 /// cfx-server's builds on the docs page, the newest taken for latest: Cfx.re names no recommended
 /// one.
-fn cfx_server_builds(docs: &DocsPage, platform: Platform) -> Result<Vec<CatalogBuild>, Error> {
+fn cfx_server_builds(docs: &DocsPage, platform: Platform) -> Result<BTreeMap<u32, CatalogBuild>, Error> {
     let listed = docs.enhanced(platform).ok_or_else(|| Error::FormatChanged {
         origin: Source::DocsPage,
         reason: "it lists no build of FiveM for GTAV Enhanced".to_owned(),
     })?;
-    let mut builds: Vec<CatalogBuild> = listed.iter().map(CatalogBuild::from_docs).collect();
-    builds.sort_by_key(|entry| std::cmp::Reverse(entry.build));
-    if let Some(newest) = builds.first_mut() {
+    let mut builds: BTreeMap<u32, CatalogBuild> = listed
+        .iter()
+        .map(|listed| (listed.build, CatalogBuild::from_docs(listed)))
+        .collect();
+    if let Some(newest) = builds.values_mut().next_back() {
         newest.latest = true;
     }
     Ok(builds)
+}
+
+/// cfx-server's builds, newest first: the versions document names latest when it answers.
+fn merge_cfx_server(docs: Option<BTreeMap<u32, CatalogBuild>>, versions: &Channels<'_>) -> Vec<CatalogBuild> {
+    let mut builds = docs.unwrap_or_default();
+    if versions.latest.is_some() {
+        for entry in builds.values_mut() {
+            entry.latest = false;
+        }
+    }
+    from_versions(&mut builds, versions);
+    builds.into_values().rev().collect()
+}
+
+/// The builds the versions document names, with their archive: one that carries a checksum
+/// replaces the archive another source linked, as the checksum describes its own link alone.
+fn from_versions(builds: &mut BTreeMap<u32, CatalogBuild>, channels: &Channels<'_>) {
+    for named in channels.entries() {
+        let build = named.located.build();
+        let entry = builds.entry(build).or_insert_with(|| CatalogBuild::named(named));
+        if !entry.downloadable() || named.sha256.is_some() {
+            *entry = CatalogBuild {
+                recommended: entry.recommended,
+                commit: entry.commit.or(named.located.commit()),
+                branch: entry.branch.clone().or_else(|| named.located.branch().cloned()),
+                ..CatalogBuild::named(named)
+            };
+        }
+        match named.channel {
+            Channel::Recommended => entry.recommended = true,
+            Channel::Latest => entry.latest = true,
+        }
+    }
+}
+
+/// The document, when it names a build of `program` for `platform`.
+fn naming(versions: Versions, program: ServerProgram, platform: Platform) -> Result<Versions, Error> {
+    if versions.channels(program, platform).is_empty() {
+        return Err(Error::FormatChanged {
+            origin: Source::TxApi,
+            reason: format!("it names no {} build for {platform}", program.name()),
+        });
+    }
+    Ok(versions)
+}
+
+/// The error to report when no source answered: one that says Cfx.re changed a source, before
+/// one that says it could not be reached.
+fn worst<const N: usize>(first: Error, others: [Error; N]) -> Error {
+    others
+        .into_iter()
+        .find(|error| Failure::of(error) == Failure::Unreadable)
+        .unwrap_or(first)
+}
+
+fn answered(sources: impl IntoIterator<Item = (Source, bool)>) -> Vec<Source> {
+    sources
+        .into_iter()
+        .filter_map(|(source, answered)| answered.then_some(source))
+        .collect()
 }
 
 /// Adds the builds seen before that no source lists now, and gives a build only the policy names
@@ -601,6 +740,7 @@ fn remember(builds: &mut Vec<CatalogBuild>, platform: Platform, seen: &[SeenBuil
                 url: seen.url.clone(),
                 kind: platform.archive(),
                 size: seen.size,
+                sha256: None,
             },
             published_at: seen.published_at,
             listed: false,
@@ -708,6 +848,7 @@ fn from_docs_page(builds: &mut BTreeMap<u32, CatalogBuild>, platform: Platform, 
 /// Puts the sources together into one entry per build, newest first.
 fn merge(
     platform: Platform,
+    versions: &Channels<'_>,
     docs: Option<&DocsPage>,
     changelog: Option<&Changelog>,
     branches: &[(Branch, Vec<ListedBuild>)],
@@ -718,6 +859,7 @@ fn merge(
     if let Some(docs) = docs {
         from_docs_page(&mut builds, platform, docs);
     }
+    from_versions(&mut builds, versions);
 
     let mut first_tracked = None;
     if let Some(changelog) = changelog {
@@ -742,9 +884,10 @@ fn merge(
                     changelog,
                 });
             }
-            if recommended {
+            // The versions document, which txAdmin follows, names them first.
+            if recommended && versions.recommended.is_none() {
                 entry.recommended = true;
-            } else {
+            } else if !recommended && versions.latest.is_none() {
                 entry.latest = true;
             }
         }
@@ -766,13 +909,15 @@ fn merge(
             .chain(changelog.end_of_life.keys())
             .min()
             .copied();
-    } else if let Some(newest) = docs.and_then(|docs| {
-        docs.lists(platform)
-            .latest
-            .iter()
-            .map(|listed| listed.build)
-            .max()
-    }) && let Some(entry) = builds.get_mut(&newest)
+    } else if versions.latest.is_none()
+        && let Some(newest) = docs.and_then(|docs| {
+            docs.lists(platform)
+                .latest
+                .iter()
+                .map(|listed| listed.build)
+                .max()
+        })
+        && let Some(entry) = builds.get_mut(&newest)
     {
         // Without the API, the newest build the docs page lists stands in for latest.
         entry.latest = true;
@@ -808,6 +953,7 @@ fn merge(
         platform,
         builds: builds.into_values().rev().collect(),
         warnings,
+        answered: Vec::new(),
     }
 }
 
@@ -865,6 +1011,7 @@ mod tests {
     fn the_catalog_joins_the_docs_page_the_api_and_the_policy() {
         let listing = merge(
             Platform::Windows,
+            &Channels::default(),
             Some(&docs()),
             Some(&api(Platform::Windows)),
             &[],
@@ -888,6 +1035,7 @@ mod tests {
                     .unwrap(),
                 kind: ArchiveKind::Zip,
                 size: None,
+                sha256: None,
             }
         );
         assert!(listing.find(35245).unwrap().recommended);
@@ -903,8 +1051,20 @@ mod tests {
         let windows_api = changelog::parse(CDN_WINDOWS, Platform::Windows).unwrap();
         let linux_api = changelog::parse(CDN_LINUX, Platform::Linux).unwrap();
 
-        let windows = merge(Platform::Windows, Some(&docs), Some(&windows_api), &[]);
-        let linux = merge(Platform::Linux, Some(&docs), Some(&linux_api), &[]);
+        let windows = merge(
+            Platform::Windows,
+            &Channels::default(),
+            Some(&docs),
+            Some(&windows_api),
+            &[],
+        );
+        let linux = merge(
+            Platform::Linux,
+            &Channels::default(),
+            Some(&docs),
+            Some(&linux_api),
+            &[],
+        );
 
         let downloadable = |listing: &Listing| -> Vec<u32> {
             listing
@@ -935,7 +1095,7 @@ mod tests {
         let builds = cfx_server_builds(&docs, Platform::Windows).unwrap();
 
         assert_eq!(builds.len(), 1);
-        let build = &builds[0];
+        let build = &builds[&182];
         assert_eq!(build.build, 182);
         assert!(build.latest && !build.recommended);
         assert_eq!(build.support(at("2026-12-06T12:00:00Z")), Support::Unknown);
@@ -947,6 +1107,7 @@ mod tests {
                     .unwrap(),
                 kind: ArchiveKind::Zip,
                 size: None,
+                sha256: None,
             }
         );
         let without = docs_page::parse(&CDN_DOCS.replacen("\"enhanced\":", "\"retired\":", 1)).unwrap();
@@ -960,6 +1121,7 @@ mod tests {
     fn builds_only_the_policy_names_are_marked_not_downloadable() {
         let listing = merge(
             Platform::Windows,
+            &Channels::default(),
             Some(&docs()),
             Some(&api(Platform::Windows)),
             &[],
@@ -976,7 +1138,13 @@ mod tests {
 
     #[test]
     fn a_build_listed_for_the_other_platform_only_is_kept_for_a_head_to_settle() {
-        let listing = merge(Platform::Linux, Some(&docs()), Some(&api(Platform::Linux)), &[]);
+        let listing = merge(
+            Platform::Linux,
+            &Channels::default(),
+            Some(&docs()),
+            Some(&api(Platform::Linux)),
+            &[],
+        );
 
         assert_eq!(
             listing.find(36727).unwrap().availability,
@@ -986,13 +1154,20 @@ mod tests {
                     .unwrap(),
                 kind: ArchiveKind::TarXz,
                 size: None,
+                sha256: None,
             }
         );
     }
 
     #[test]
     fn recommended_and_latest_stay_installable_when_the_docs_page_breaks() {
-        let listing = merge(Platform::Linux, None, Some(&api(Platform::Linux)), &[]);
+        let listing = merge(
+            Platform::Linux,
+            &Channels::default(),
+            None,
+            Some(&api(Platform::Linux)),
+            &[],
+        );
 
         let request = listing.install_request(37872).unwrap();
         assert_eq!(
@@ -1012,7 +1187,7 @@ mod tests {
 
     #[test]
     fn without_the_api_the_newest_listed_build_is_latest_and_support_is_unknown() {
-        let listing = merge(Platform::Windows, Some(&docs()), None, &[]);
+        let listing = merge(Platform::Windows, &Channels::default(), Some(&docs()), None, &[]);
 
         let newest = listing.find(37872).unwrap();
         assert!(newest.latest);
@@ -1024,6 +1199,7 @@ mod tests {
     fn support_follows_the_policy_dates() {
         let listing = merge(
             Platform::Windows,
+            &Channels::default(),
             Some(&docs()),
             Some(&api(Platform::Windows)),
             &[],
@@ -1043,7 +1219,13 @@ mod tests {
         changelog.end_of_support.retain(|build, _| *build >= 35000);
         changelog.end_of_life.retain(|build, _| *build >= 35000);
 
-        let listing = merge(Platform::Windows, Some(&docs()), Some(&changelog), &[]);
+        let listing = merge(
+            Platform::Windows,
+            &Channels::default(),
+            Some(&docs()),
+            Some(&changelog),
+            &[],
+        );
 
         let old = listing.find(34629).unwrap();
         assert!(old.predates_policy);
@@ -1057,7 +1239,13 @@ mod tests {
             location.commit = "1111111111111111111111111111111111111111".parse().unwrap();
         }
 
-        let listing = merge(Platform::Windows, Some(&docs()), Some(&changelog), &[]);
+        let listing = merge(
+            Platform::Windows,
+            &Channels::default(),
+            Some(&docs()),
+            Some(&changelog),
+            &[],
+        );
 
         assert_eq!(
             listing.warnings,
@@ -1075,6 +1263,7 @@ mod tests {
 
         let listing = merge(
             Platform::Windows,
+            &Channels::default(),
             Some(&docs()),
             Some(&api(Platform::Windows)),
             &[(feature(), branch)],
@@ -1157,6 +1346,7 @@ mod tests {
     fn a_build_seen_before_is_offered_unlisted_and_one_still_listed_is_left_as_it_is() {
         let mut listing = merge(
             Platform::Windows,
+            &Channels::default(),
             Some(&docs()),
             Some(&api(Platform::Windows)),
             &[],
@@ -1182,6 +1372,7 @@ mod tests {
                 url: seen(36000).url,
                 kind: ArchiveKind::Zip,
                 size: Some(66_000_000),
+                sha256: None,
             }
         );
         let latest = listing.find(37872).unwrap();
@@ -1213,6 +1404,7 @@ mod tests {
             url: server.url(path),
             kind: ArchiveKind::Zip,
             size: None,
+            sha256: None,
         };
         let mut builds = vec![
             CatalogBuild {
@@ -1236,6 +1428,7 @@ mod tests {
                 url: server.url("/37872/server.zip"),
                 kind: ArchiveKind::Zip,
                 size: Some(1234),
+                sha256: None,
             }
         );
         assert_eq!(builds[1].availability, Availability::NoArchive);
@@ -1246,5 +1439,181 @@ mod tests {
             2,
             "the second probe answers from what the first learned"
         );
+    }
+
+    const VERSIONS_DOCUMENT: &str = include_str!("../../tests/fixtures/txapi-versions.json");
+
+    fn versions() -> Versions {
+        versions::parse(VERSIONS_DOCUMENT).unwrap()
+    }
+
+    #[test]
+    fn the_versions_document_names_recommended_and_latest_and_the_other_sources_add_without_duplicates() {
+        const CDN_DOCS: &str = include_str!("../../tests/fixtures/docs-page-cdn.html");
+        const CDN_WINDOWS: &str = include_str!("../../tests/fixtures/changelog-win32-cdn.json");
+        let docs = docs_page::parse(CDN_DOCS).unwrap();
+        let changelog = changelog::parse(CDN_WINDOWS, Platform::Windows).unwrap();
+        let versions = versions();
+
+        let listing = merge(
+            Platform::Windows,
+            &versions.channels(ServerProgram::FxServer, Platform::Windows),
+            Some(&docs),
+            Some(&changelog),
+            &[],
+        );
+
+        let flagged = |flag: fn(&CatalogBuild) -> bool| -> Vec<u32> {
+            listing
+                .builds
+                .iter()
+                .filter(|entry| flag(entry))
+                .map(|entry| entry.build)
+                .collect()
+        };
+        assert_eq!(flagged(|entry| entry.latest), [38784]);
+        assert_eq!(flagged(|entry| entry.recommended), [38435]);
+        assert_eq!(flagged(CatalogBuild::downloadable), [38784, 38783, 38435]);
+        let mut numbers: Vec<u32> = listing.builds.iter().map(|entry| entry.build).collect();
+        numbers.dedup();
+        assert_eq!(numbers.len(), listing.builds.len());
+        assert_eq!(
+            listing.find(38435).unwrap().end_of_support,
+            Some(PolicyDate::Never)
+        );
+        assert_eq!(
+            listing.install_request(38784).unwrap().url.as_str(),
+            "https://cfx-downloads.akamaized.net/prod/01a2500a-7a78-7005-aeee-5275cba3a8fd/server.zip"
+        );
+        assert_eq!(listing.install_request(38784).unwrap().sha256, None);
+    }
+
+    #[test]
+    fn the_versions_document_alone_keeps_recommended_and_latest_installable() {
+        let versions = versions();
+
+        let listing = merge(
+            Platform::Linux,
+            &versions.channels(ServerProgram::FxServer, Platform::Linux),
+            None,
+            None,
+            &[],
+        );
+
+        assert_eq!(listing.builds.len(), 2);
+        assert!(listing.find(38784).unwrap().latest);
+        assert!(listing.find(38435).unwrap().recommended);
+        assert_eq!(listing.install_request(38435).unwrap().platform, Platform::Linux);
+        assert_eq!(
+            listing.find(38784).unwrap().support(at("2026-12-07T12:00:00Z")),
+            Support::Unknown
+        );
+    }
+
+    #[test]
+    fn cfx_server_takes_its_archive_and_checksum_from_the_versions_document() {
+        const CDN_DOCS: &str = include_str!("../../tests/fixtures/docs-page-cdn.html");
+        let docs = docs_page::parse(CDN_DOCS).unwrap();
+        let versions = versions();
+        let channels = versions.channels(ServerProgram::CfxServer, Platform::Linux);
+
+        let both = merge_cfx_server(
+            Some(cfx_server_builds(&docs, Platform::Linux).unwrap()),
+            &channels,
+        );
+        let alone = merge_cfx_server(None, &channels);
+        let docs_only = merge_cfx_server(
+            Some(cfx_server_builds(&docs, Platform::Linux).unwrap()),
+            &Channels::default(),
+        );
+
+        for builds in [&both, &alone] {
+            assert_eq!(builds.len(), 1);
+            assert!(builds[0].latest);
+            assert!(matches!(
+                &builds[0].availability,
+                Availability::Downloadable { sha256: Some(sha256), .. }
+                    if sha256 == "5a5f0f7fb72bced9016cef497533d8978da940cfb2532217f534f4f1ebac0f4e"
+            ));
+        }
+        assert!(docs_only[0].latest);
+        assert!(matches!(
+            docs_only[0].availability,
+            Availability::Downloadable { sha256: None, .. }
+        ));
+    }
+
+    #[test]
+    fn a_checksum_comes_with_its_own_link_and_replaces_another_sources_archive() {
+        let mut builds = BTreeMap::new();
+        builds.insert(
+            182,
+            CatalogBuild {
+                availability: Availability::Downloadable {
+                    url: "https://downloads.cfx-services.net/prod/01a241fc-e1f1-7c70-9946-dd8a5dd97ba9/cfx-server_win_x64.zip"
+                        .parse()
+                        .unwrap(),
+                    kind: ArchiveKind::Zip,
+                    size: None,
+                    sha256: None,
+                },
+                ..CatalogBuild::policy_only(182)
+            },
+        );
+        let versions = versions();
+
+        let builds = merge_cfx_server(
+            Some(builds),
+            &versions.channels(ServerProgram::CfxServer, Platform::Windows),
+        );
+
+        let Availability::Downloadable { url, sha256, .. } = &builds[0].availability else {
+            panic!("{:?}", builds[0].availability);
+        };
+        assert_eq!(url.host_str(), Some("cfx-downloads.akamaized.net"));
+        assert!(sha256.is_some());
+    }
+
+    #[test]
+    fn when_no_source_answers_a_changed_one_is_reported_before_an_unreachable_one() {
+        let down = || Error::Network {
+            url: VERSIONS.to_owned(),
+            reason: "timed out".to_owned(),
+        };
+        let changed = versions::parse("null").unwrap_err();
+
+        assert!(matches!(
+            worst(down(), [changed, down()]),
+            Error::FormatChanged {
+                origin: Source::TxApi,
+                ..
+            }
+        ));
+        assert!(matches!(worst(down(), [down()]), Error::Network { .. }));
+    }
+
+    #[test]
+    fn a_document_that_names_nothing_for_the_platform_counts_as_changed() {
+        let document = VERSIONS_DOCUMENT.replace("legacy:linux:", "legacy:freebsd:");
+
+        let error = naming(
+            versions::parse(&document).unwrap(),
+            ServerProgram::FxServer,
+            Platform::Linux,
+        )
+        .unwrap_err();
+
+        assert_eq!(
+            error.to_string(),
+            "Cfx.re's versions document changed format: it names no FXServer build for linux"
+        );
+    }
+
+    #[test]
+    fn observer_asks_txapi_for_its_versions_document_alone() {
+        let url = Url::parse(VERSIONS).unwrap();
+
+        assert_eq!(url.host_str(), Some("txapi.cfx-services.net"));
+        assert_eq!(url.path(), "/versions/v1/all");
     }
 }

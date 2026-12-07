@@ -81,6 +81,7 @@ pub(crate) fn failure(error: &InstallError) -> InstallFailure {
         | InstallError::BadRange { .. } => InstallFailure::BadLength,
         InstallError::Truncated { .. } => InstallFailure::Truncated,
         InstallError::ArchiveChanged { .. } => InstallFailure::ArchiveChanged,
+        InstallError::PublishedChecksum { .. } => InstallFailure::ChecksumMismatch,
         InstallError::DiskSpace {
             needed_mib,
             available_mib,
@@ -185,6 +186,7 @@ pub(crate) fn catalog(
         fetched_at,
         builds,
         warnings: listing.warnings.iter().map(warning).collect(),
+        answered: listing.answered.iter().map(source).collect(),
     }
 }
 
@@ -225,14 +227,18 @@ fn day(date: PolicyDate) -> PolicyDay {
     }
 }
 
-fn warning(warning: &catalog::Warning) -> CatalogWarning {
-    let source = |source: &Source| match source {
+fn source(source: &Source) -> CatalogSource {
+    match source {
+        Source::TxApi => CatalogSource::TxApi,
         Source::DocsPage => CatalogSource::DocsPage,
         Source::Changelog(_) => CatalogSource::Changelog,
         Source::Branch(_, branch) => CatalogSource::Branch {
             name: branch.to_string(),
         },
-    };
+    }
+}
+
+fn warning(warning: &catalog::Warning) -> CatalogWarning {
     let failure = |failure: &catalog::Failure| match failure {
         catalog::Failure::Unreachable => SourceFailure::Unreachable,
         catalog::Failure::Status(code) => SourceFailure::Status { code: *code },
