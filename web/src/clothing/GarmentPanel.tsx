@@ -41,7 +41,9 @@ import { EnhancedFilesSection } from './EnhancedFilesSection';
 import { useClothingFeatures } from './features';
 import { GarmentJournal } from './GarmentJournal';
 import { GarmentPicker } from './GarmentPicker';
+import { ModelTools } from './ModelTools';
 import { OptimiseDialog } from './OptimiseDialog';
+import { PedToggle, usePedLayers } from './ped';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 import { send } from './upload';
@@ -105,6 +107,7 @@ export function GarmentPanel({
     const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const [optimising, setOptimising] = useState<string[] | null>(null);
+    const ped = usePedLayers(item.gender, item.slot);
     const project = useContext(AssetsProject);
     const client = useQueryClient();
     const features = useClothingFeatures();
@@ -219,10 +222,20 @@ export function GarmentPanel({
                             <Preview3D
                                 key={item.asset}
                                 model={item.asset}
+                                layers={ped.layers}
+                                ped={ped.gender}
                                 texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
                                 fallback={flat}
                             />
                         </Suspense>
+                    )}
+                    {!dummy && item.asset !== null && (ped.available || ped.missing) && (
+                        <PedToggle
+                            on={ped.on}
+                            missing={ped.missing}
+                            onToggle={ped.toggle}
+                            className="absolute top-2.5 left-2.5"
+                        />
                     )}
                     {!dummy && textures.length > 1 && (
                         <fieldset className="absolute bottom-2.5 left-2.5 flex flex-wrap gap-1.5">
@@ -534,6 +547,18 @@ export function GarmentPanel({
                             </Setting>
                         )}
                     </dl>
+                    {details !== null &&
+                        details.length > 0 &&
+                        project !== null &&
+                        (readOnly ? (
+                            details.some((drawable) => drawable.keyedAlike) && (
+                                <p className="text-meta text-pretty text-ink-3">
+                                    {t.clothing.modelTools.keyedAlike}
+                                </p>
+                            )
+                        ) : (
+                            <ModelTools project={project} itemId={item.id} details={details} />
+                        ))}
                 </Section>
             )}
 

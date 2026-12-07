@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from 'react';
 
 /** The clothing tools the panel offers beyond Vestium's, each turned on or off in this browser. */
-export const CLOTHING_FEATURES = ['search', 'batch', 'journal', 'gen9'] as const;
+export const CLOTHING_FEATURES = ['search', 'batch', 'journal', 'gen9', 'ped'] as const;
 export type ClothingFeature = (typeof CLOTHING_FEATURES)[number];
 
 const KEY = 'observer.clothing.off';
@@ -33,7 +33,7 @@ const subscribe = (listener: () => void) => {
 };
 
 /** Tools off until someone turns them on. */
-const OFF_FIRST: ReadonlySet<ClothingFeature> = new Set(['gen9']);
+const OFF_FIRST: ReadonlySet<ClothingFeature> = new Set(['gen9', 'ped']);
 
 /** Which clothing tools are on: each its default, until someone switches it. */
 export function useClothingFeatures() {

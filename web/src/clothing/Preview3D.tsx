@@ -22,6 +22,7 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 
 import { assetUrl, modelBytes } from '../api/clothing';
+import type { Gender } from '../api/generated/clothing/Gender';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { useMedia } from '../lib/useMedia';
@@ -98,12 +99,15 @@ export function Preview3D({
     model,
     texture,
     layers = NO_LAYERS,
+    ped = null,
     fallback,
 }: {
     /** The digest of the garment's `.ydd`. */
     model: string;
     /** Other models drawn with it in the same space: the rest of an outfit, or the ped. */
     layers?: readonly PreviewLayer[];
+    /** The ped of this gender it is drawn on: the garment comes bound to its skeleton. */
+    ped?: Gender | null;
     /** The digest of the texture to wear, a to z. */
     texture: string | null;
     /** Shown when the model cannot be drawn. */
@@ -170,7 +174,7 @@ export function Preview3D({
 
         setState('loading');
         Promise.all([
-            modelBytes(project, model).then(ready),
+            modelBytes(project, model, ped).then(ready),
             ...latestLayers.current
                 .filter((layer) => layersKey.split('|').includes(layer.key))
                 .map(async (layer) => {
@@ -232,7 +236,7 @@ export function Preview3D({
             renderer.domElement.remove();
             stage.current = null;
         };
-    }, [model, project, label, layersKey]);
+    }, [model, project, label, layersKey, ped]);
 
     useEffect(() => {
         const current = stage.current;

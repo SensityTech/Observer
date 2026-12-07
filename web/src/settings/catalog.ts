@@ -112,7 +112,9 @@ export type SettingId =
     | 'clothingStreamBudget'
     | 'clothingPrune'
     | 'clothingDropFolder'
-    | 'clothingStore';
+    | 'clothingStore'
+    | 'clothingPedPreview'
+    | 'clothingPed';
 
 export type CategoryId =
     | 'launch'
@@ -262,6 +264,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'clothingTextureBudget', applies: 'now' },
             { id: 'clothingStreamBudget', applies: 'now' },
             { id: 'clothingDropFolder', applies: 'now' },
+            { id: 'clothingPedPreview', applies: 'now' },
+            { id: 'clothingPed' },
             { id: 'clothingPrune' },
             { id: 'clothingStore' },
         ],

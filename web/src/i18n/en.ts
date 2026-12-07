@@ -6851,6 +6851,14 @@ export const en = {
                 label: 'Drop folder',
                 about: 'A folder under the server data folder, which SFTP reaches: files left there go into a resource once they stop changing, then move to imported/ or refused/.',
             },
+            clothingPedPreview: {
+                label: 'Draw garments on the ped',
+                about: 'The 3D previews offer the freemode ped under each garment, once its files are sent below.',
+            },
+            clothingPed: {
+                label: 'Freemode ped files',
+                about: 'The ped each garment is drawn on, for each gender.',
+            },
             clothingStore: {
                 label: 'Check the store',
                 about: 'Reads every file of the clothing store again against its digest and looks for every file a garment names. Repair puts back what it can from a kept build or the server’s resource.',
@@ -7113,6 +7121,14 @@ export const en = {
             kept: 'Kept and warned about',
             none: 'No limit',
             prune: 'Sweep now',
+            pedAbout:
+                'These are files of your own game install: the freemode ped’s .yft, with its skeleton, and its body parts, such as uppr_000_r.ydd, with their textures. Observer ships none of them and keeps them for the previews only. Send the folder that holds them.',
+            pedNone: 'No ped sent yet.',
+            pedHeld: (parts: number, textured: number) =>
+                `Skeleton read, ${count(parts, { one: 'body part', other: 'body parts' })}, ${formatNumber('en', textured)} with a texture.`,
+            pedSend: 'Send the files…',
+            pedReplace: 'Send them again…',
+            pedSendFor: (gender: string) => `Send the ${gender} ped’s files`,
             check: 'Check',
             repair: 'Repair',
             checked: (files: number, bytes: string) =>
@@ -8826,6 +8842,10 @@ export const en = {
             turn: 'Turn',
             wireframe: 'Wireframe',
             reset: 'Back to the first view',
+            onPed: 'On the ped',
+            noPed: 'No ped sent: send its files in Settings',
+            onPedAbout:
+                'Draws the garment on the freemode ped, from the files of your game sent in the clothing settings.',
             hint: 'Drag to turn · wheel to zoom',
         },
         formats: {
@@ -9166,6 +9186,10 @@ export const en = {
                     title: 'Each garment’s history',
                     about: 'In a garment’s panel, the versions that changed it: who, when and how.',
                 },
+                ped: {
+                    title: 'Draw garments on the ped',
+                    about: 'Each preview starts on the freemode ped, once its files are sent in Settings › Clothing.',
+                },
                 gen9: {
                     title: 'Show Gen9 coverage for Legacy resources too',
                     about: 'How many garments have their FiveM Enhanced files, before a resource streams to it. Resources that stream to Enhanced always show it.',
@@ -9175,6 +9199,27 @@ export const en = {
                     about: 'Tags, shops, sound, flags and creator for a selection in the editor.',
                 },
             } satisfies Record<ClothingFeature, { title: string; about: string }>,
+        },
+        modelTools: {
+            lods: 'LOD distances…',
+            lodsTitle: 'Distances of the levels of detail',
+            lodsAbout: 'How far, in metres, each level of detail is drawn before the next takes over.',
+            embedded: 'Embedded textures',
+            replace: (name: string) => `Replace ${name} from an image…`,
+            rename: (name: string) => `Rename ${name}…`,
+            remove: (name: string) => `Take ${name} out`,
+            add: 'Add an embedded texture…',
+            addTitle: 'Add an embedded texture',
+            renameTitle: (name: string) => `Rename ${name}`,
+            name: 'Name',
+            nameHint: 'Letters, digits and underscores, as the shaders name it.',
+            pickImage: 'Image for the embedded texture',
+            apply: 'Apply',
+            working: 'Remaking the model…',
+            done: (before: string, after: string) =>
+                `Model remade: ${before} before, ${after} now. Undo takes it back.`,
+            keyedAlike:
+                'This model’s embedded textures share a code: which one a shader binds is not known, so Observer leaves the model as it is.',
         },
         optimise: {
             title: (garments: number) =>
@@ -9759,15 +9804,39 @@ export const en = {
             'The resource was started or stopped since: it is no longer as this order needs it.',
         edition_in_setup_only:
             'The edition changes only in the server setup, which reads the server folder and its cfg for it.',
-        clothing_edit_refused: 'This change was refused: the project is left as it was.',
+        clothing_edit_refused: (params) => {
+            const refusal = params.refusal as Record<string, unknown> | undefined;
+            const why: Record<string, string> = {
+                notFound: 'a garment, texture or pack it names is no longer there',
+                frozen: 'the numbers are frozen, and it would move garments',
+                noChange: 'it changes nothing',
+                tooManyTextures: 'a garment would pass 26 textures',
+                slotFull: 'a slot of a pack would hold more than the game reads',
+                packNotEmpty: 'the pack still holds garments',
+                invalidName: 'the name holds letters a resource cannot',
+                packTaken: 'another pack already has this name or replaces this collection',
+                formatInvalid: 'the format does not render, or its output is not valid',
+            };
+            const reason = typeof refusal?.reason === 'string' ? why[refusal.reason] : undefined;
+            return reason === undefined
+                ? 'This change was refused: the project is left as it was.'
+                : `This change was refused, as ${reason}. The project is left as it was.`;
+        },
         clothing_revision_moved:
             'Someone changed this project meanwhile. It was read again: check it and try again.',
         clothing_resource_unreadable:
             'This resource could not be taken over: it streams no clothing of the freemode peds Observer can read.',
         clothing_upload_refused: (params) =>
-            stringParam(params, 'reason') === 'notEnhanced'
-                ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
-                : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
+            ({
+                notEnhanced:
+                    'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.',
+                notTextures: 'These files hold no image or texture dictionary Observer reads.',
+                notAPackage:
+                    'These files are not Vestium .vestfile or DurtyClothTool .dctpackage files Observer reads.',
+                notAPed:
+                    'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
+            })[stringParam(params, 'reason')] ??
+            'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',

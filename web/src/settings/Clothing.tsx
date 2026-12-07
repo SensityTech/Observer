@@ -1,14 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Brush, ShieldCheck, Wrench } from 'lucide-react';
-import { useState } from 'react';
+import { Brush, ShieldCheck, Upload, Wrench } from 'lucide-react';
+import { useRef, useState } from 'react';
 
 import {
     checkClothingStore,
     clothingOverviewQuery,
     clothingSettingsQuery,
+    pedQuery,
     pruneClothing,
     saveClothingSettings,
+    setPed,
 } from '../api/clothing';
+import type { Gender } from '../api/generated/clothing/Gender';
+import { send as sendFiles } from '../clothing/upload';
 import type { DropFolder } from '../api/generated/clothing/DropFolder';
 import type { ClothingSettings as Settings } from '../api/generated/clothing/ClothingSettings';
 import type { PruneReport } from '../api/generated/clothing/PruneReport';
@@ -37,6 +41,7 @@ const NUMBERS = {
 const SWITCHES = {
     clothingExports: 'exports',
     clothingLogBuilds: 'logBuilds',
+    clothingPedPreview: 'pedPreview',
 } as const satisfies Partial<Record<SettingId, keyof Settings>>;
 
 /** What the clothing feature keeps, offers and warns about, and a sweep of what it no longer keeps. */
@@ -118,21 +123,23 @@ function ClothingForm({ stored }: { stored: Settings }) {
             {!canManage && <Notice>{words.readOnly}</Notice>}
             {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
             <SettingsGroup title={words.offered}>
-                {(Object.entries(SWITCHES) as [SettingId, 'exports' | 'logBuilds'][]).map(([id, key]) => (
-                    <SettingRow key={id} id={id} changed={changed.includes(id)}>
-                        {(ids) => (
-                            <Switch
-                                id={ids.control}
-                                aria-labelledby={ids.label}
-                                aria-describedby={ids.about}
-                                checked={draft[key]}
-                                onChange={(event) =>
-                                    setDraft({ ...draft, [key]: event.currentTarget.checked })
-                                }
-                            />
-                        )}
-                    </SettingRow>
-                ))}
+                {(Object.entries(SWITCHES) as [SettingId, 'exports' | 'logBuilds' | 'pedPreview'][]).map(
+                    ([id, key]) => (
+                        <SettingRow key={id} id={id} changed={changed.includes(id)}>
+                            {(ids) => (
+                                <Switch
+                                    id={ids.control}
+                                    aria-labelledby={ids.label}
+                                    aria-describedby={ids.about}
+                                    checked={draft[key]}
+                                    onChange={(event) =>
+                                        setDraft({ ...draft, [key]: event.currentTarget.checked })
+                                    }
+                                />
+                            )}
+                        </SettingRow>
+                    ),
+                )}
             </SettingsGroup>
             <SettingsGroup title={words.kept}>
                 {(Object.entries(NUMBERS) as [SettingId, keyof typeof RANGES][]).map(([id, key]) => (
@@ -170,6 +177,7 @@ function ClothingForm({ stored }: { stored: Settings }) {
                         />
                     )}
                 </SettingRow>
+                <SettingRow id="clothingPed">{() => <PedFiles />}</SettingRow>
                 <SettingRow id="clothingStore">{() => <StoreCheck />}</SettingRow>
                 <SettingRow id="clothingPrune">
                     {() => (
@@ -330,6 +338,83 @@ function StoreCheck() {
                 </Notice>
             )}
             {check.isError && <Notice tone="danger">{errorMessage(t, check.error)}</Notice>}
+        </div>
+    );
+}
+
+/** The freemode ped of each gender, sent once from the owner's own game: Observer ships none of it. */
+function PedFiles() {
+    const { t } = useI18n();
+    const words = t.settings.clothing;
+    return (
+        <div className="flex w-full max-w-xl flex-col gap-3">
+            <p className="text-small text-pretty text-ink-2">{words.pedAbout}</p>
+            {(['male', 'female'] as const).map((gender) => (
+                <PedGender key={gender} gender={gender} />
+            ))}
+        </div>
+    );
+}
+
+function PedGender({ gender }: { gender: Gender }) {
+    const { t } = useI18n();
+    const words = t.settings.clothing;
+    const client = useQueryClient();
+    const ped = useQuery(pedQuery(gender));
+    const input = useRef<HTMLInputElement>(null);
+    const send = useMutation({
+        mutationFn: async (files: File[]) =>
+            setPed(
+                gender,
+                await sendFiles(
+                    files.map((file) => ({ file, path: file.webkitRelativePath || file.name })),
+                    () => {},
+                ),
+            ),
+        onSuccess: (view) => client.setQueryData(pedQuery(gender).queryKey, view),
+    });
+    const view = ped.data;
+    return (
+        <div className="flex flex-wrap items-center gap-x-3 gap-y-1.5 rounded-box border border-line px-3.5 py-2.5">
+            <span className="flex min-w-0 flex-1 flex-col">
+                <span className="text-ui font-medium">{t.clothing.genders[gender]}</span>
+                <span className="text-small text-ink-3">
+                    {view === undefined
+                        ? t.common.loading
+                        : view.skeleton
+                          ? words.pedHeld(
+                                view.parts.length,
+                                view.parts.filter((part) => part.textured).length,
+                            )
+                          : words.pedNone}
+                </span>
+            </span>
+            <Button size="sm" icon={Upload} pending={send.isPending} onClick={() => input.current?.click()}>
+                {view?.skeleton === true ? words.pedReplace : words.pedSend}
+            </Button>
+            <input
+                ref={(element) => {
+                    input.current = element;
+                    element?.setAttribute('webkitdirectory', '');
+                }}
+                type="file"
+                multiple
+                aria-label={words.pedSendFor(t.clothing.genders[gender])}
+                className="sr-only"
+                tabIndex={-1}
+                onChange={(event) => {
+                    const files = [...(event.currentTarget.files ?? [])];
+                    event.currentTarget.value = '';
+                    if (files.length > 0) {
+                        send.mutate(files);
+                    }
+                }}
+            />
+            {send.isError && (
+                <div className="w-full">
+                    <Notice tone="danger">{errorMessage(t, send.error)}</Notice>
+                </div>
+            )}
         </div>
     );
 }
