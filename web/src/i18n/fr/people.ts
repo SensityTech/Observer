@@ -139,7 +139,7 @@ export const users = section('users', {
         choose: 'Choisissez au moins un serveur.',
     },
     onServers: (names) => `Sur ${names} seulement`,
-    ownOnServers: (names) => `Propres permissions sur ${names} seulement`,
+    ownOnServers: (names) => `Ses propres permissions sur ${names} seulement`,
     resetDialog: {
         title: (username) => `Réinitialiser le mot de passe de ${username}\u202f?`,
         body: 'Ses sessions se terminent maintenant, et il se reconnecte avec un mot de passe temporaire que vous lui donnez.',
