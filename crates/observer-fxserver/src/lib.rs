@@ -17,6 +17,7 @@ pub mod hook;
 pub mod launch;
 pub mod layout;
 pub mod logs;
+pub mod new_server;
 pub mod perf;
 pub mod players;
 pub mod pre_launch;
