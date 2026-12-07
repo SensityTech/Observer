@@ -743,6 +743,14 @@ impl Clothing {
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
+        // Only a resource kept from before can go back.
+        let kept = self
+            .server_folder()
+            .await
+            .is_ok_and(|server| files::places(&server, &project).previous.is_dir());
+        if !kept {
+            return Err(ErrorCode::ClothingNothingToRollBack.into());
+        }
         self.blocking(move |store| {
             let mut history = files::deployments(store, &project_id);
             let Some(latest) = history.first_mut() else {

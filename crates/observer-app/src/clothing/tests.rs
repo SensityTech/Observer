@@ -1099,3 +1099,21 @@ async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
     );
     assert_eq!(cleaned.view.project.items[0], item);
 }
+
+#[tokio::test]
+async fn a_roll_back_with_nothing_kept_from_before_is_refused_at_once() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let refused = lab.clothing.roll_back(&caller, &id).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingNothingToRollBack),
+        "the first deployment replaced nothing"
+    );
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::Started);
+}

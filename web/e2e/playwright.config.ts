@@ -24,5 +24,6 @@ export default defineConfig({
         trace: 'retain-on-failure',
         screenshot: 'only-on-failure',
     },
-    projects: [{ name: 'chromium', use: { browserName: 'chromium' } }],
+    // E2E_CHANNEL runs an installed Chrome or Edge instead of Playwright's own Chromium.
+    projects: [{ name: 'chromium', use: { browserName: 'chromium', channel: process.env.E2E_CHANNEL } }],
 });
