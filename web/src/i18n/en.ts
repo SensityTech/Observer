@@ -9220,7 +9220,7 @@ export const en = {
             done: (before: string, after: string) =>
                 `Model remade: ${before} before, ${after} now. Undo takes it back.`,
             keyedAlike:
-                'This model’s embedded textures share a code: which one a shader binds is not known, so Observer leaves the model as it is.',
+                'This model’s embedded textures share a code, and its file does not say which one each shader binds: Observer leaves the model as it is.',
         },
         optimise: {
             title: (garments: number) =>
