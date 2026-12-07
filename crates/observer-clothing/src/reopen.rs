@@ -797,6 +797,7 @@ fn reopen_collection(
         replace_target: info.replace_target,
         gen9_locks: locks,
         auto_split: false,
+        kept_suites: Vec::new(),
     };
     Ok((pack, placed))
 }

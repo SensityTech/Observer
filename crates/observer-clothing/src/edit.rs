@@ -329,6 +329,7 @@ fn project_edits(
                 },
                 gen9_locks: Vec::new(),
                 auto_split: *auto_split && *mode == PackMode::Addon,
+                kept_suites: Vec::new(),
             });
         }
         Edit::UpdatePack { id, name, auto_split } => {
@@ -896,6 +897,7 @@ mod tests {
                 replace_target: None,
                 gen9_locks: Vec::new(),
                 auto_split: false,
+                kept_suites: Vec::new(),
             }],
             items,
             duplicate_exclusions: Vec::new(),
