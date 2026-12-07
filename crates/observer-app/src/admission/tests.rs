@@ -12,7 +12,7 @@ use observer_domain::permissions::Permissions;
 use observer_domain::schedule::ScheduleSettings;
 use observer_fxserver::bridge::{AllowlistEvent, MaintenanceEvent};
 use observer_fxserver::players::Shown;
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, AuditLog, BansSetup, BansTask, Caller, Client, PasswordCost, Running, Servers, Setup};
@@ -22,7 +22,7 @@ const MIRA: &str = "license:00000000000000000000000000000000000000bb";
 
 /// The state database in a temporary folder, with the bans and the admission over it.
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     db: Database,
     clock: Clock,
     supervision: Supervision,
@@ -47,10 +47,8 @@ fn schedule() -> watch::Receiver<ScheduleStatus> {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-11T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

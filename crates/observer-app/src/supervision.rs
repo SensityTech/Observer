@@ -1304,16 +1304,14 @@ pub(crate) fn control_error(error: ControlError) -> Error {
 
 #[cfg(test)]
 mod tests {
-    use tempfile::TempDir;
+    use observer_store::scratch::Scratch;
 
     use super::*;
     use crate::PasswordCost;
 
-    async fn supervision() -> (TempDir, Supervision, Running) {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+    async fn supervision() -> (Scratch, Supervision, Running) {
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await

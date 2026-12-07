@@ -14,14 +14,14 @@ use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
 use observer_domain::permissions::Permissions;
 use observer_domain::resources::{ResourceOrigin, ResourceRow, ResourceState, ResourcesStage, ResourcesView};
-use observer_store::{Database, launch};
-use tempfile::TempDir;
+use observer_store::launch;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::Client;
 
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     clothing: Clothing,
     hook: ClothingHook,
 }
@@ -50,10 +50,8 @@ impl Lab {
 
     /// FXServer as an account of its own when `apart`.
     async fn with(fxserver_apart: bool) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-12-06T09:00:00Z".parse().unwrap());
         let folder = dir.path().join("server-data");
         fs::create_dir_all(folder.join("resources")).unwrap();

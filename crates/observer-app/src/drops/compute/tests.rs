@@ -5,7 +5,7 @@ use observer_store::MetricsDatabase;
 use observer_store::metrics::drops::{Grouping, NewSignature, Unclassified};
 use observer_store::metrics::runs::{EndCause, RunKey, StartCause};
 use observer_store::metrics::sessions::{self, Closure, NewSession};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 
@@ -14,17 +14,18 @@ const NOW_MS: i64 = 1_761_912_000_000;
 const ADA: [u8; 16] = [1; 16];
 
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     metrics: MetricsDatabase,
     next: i64,
 }
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let metrics = MetricsDatabase::open(dir.path().join("metrics.sqlite3"))
             .await
             .unwrap();
+        dir.closes(metrics.clone().close());
         Self {
             _dir: dir,
             metrics,

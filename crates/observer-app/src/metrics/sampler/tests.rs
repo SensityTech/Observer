@@ -6,7 +6,8 @@ use observer_domain::server::ServerState;
 use observer_fxserver::health::{PlayerList, Players};
 use observer_fxserver::supervisor::Stamped;
 use observer_platform::{Clock as CpuClock, Member, Memory};
-use observer_store::{Database, StoreError};
+use observer_store::StoreError;
+use observer_store::scratch::Scratch;
 use tokio::sync::{oneshot, watch};
 
 use super::*;
@@ -1265,9 +1266,9 @@ fn a_database_s_size_includes_its_write_ahead_log() {
 
 #[tokio::test]
 async fn a_write_that_outlasts_the_next_slot_does_not_cost_that_slot() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = Scratch::new();
     let state = dir.path().join("observer.sqlite3");
-    let db = Database::open(&state, dir.path().join("backups")).await.unwrap();
+    let db = dir.database().await;
     let services = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
     let accounts = Accounts::new(db.clone(), services.clone(), PasswordCost::TEST)
         .await
@@ -1298,6 +1299,7 @@ async fn a_write_that_outlasts_the_next_slot_does_not_cost_that_slot() {
     })
     .await
     .unwrap();
+    dir.closes(metrics.clone().close());
     let (_, mut live) = metrics.live();
     let (_sockets, sockets) = watch::channel(0);
     let sampling = metrics.start(Sources {

@@ -8,7 +8,7 @@ use observer_domain::edition::Edition;
 use observer_fxserver::crashes::report::{HangReport, VERSION};
 use observer_fxserver::health;
 use observer_fxserver::supervisor::{Cause, State};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{Accounts, PasswordCost, Running, Servers, Setup};
@@ -16,7 +16,7 @@ use crate::{Accounts, PasswordCost, Running, Servers, Setup};
 const MAIN: u32 = 3312;
 
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     clock: Clock,
     db: Database,
     data_dir: PathBuf,
@@ -28,10 +28,8 @@ struct Lab {
 }
 
 async fn lab() -> Lab {
-    let dir = tempfile::tempdir().unwrap();
-    let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-        .await
-        .unwrap();
+    let dir = Scratch::new();
+    let db = dir.database().await;
     let clock = Clock::manual("2026-10-29T10:00:00Z".parse().unwrap());
     let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
         .await
