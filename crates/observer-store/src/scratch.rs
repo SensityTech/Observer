@@ -83,11 +83,10 @@ impl Drop for Scratch {
         }
         let failures = failures.unwrap();
         assert!(failures.is_empty(), "a database did not close: {failures:?}");
-        match removed {
-            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
-                panic!("{} stays behind: {error}", self.path.display());
-            }
-            _ => {}
+        if let Err(error) = removed
+            && error.kind() != std::io::ErrorKind::NotFound
+        {
+            panic!("{} stays behind: {error}", self.path.display());
         }
     }
 }
