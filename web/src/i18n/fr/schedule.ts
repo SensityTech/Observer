@@ -120,6 +120,29 @@ export const schedule = section('schedule', {
     },
 });
 
+export const notify = section('notify', {
+    titles: {
+        crash: 'FXServer a planté',
+        hang: 'FXServer ne répond plus',
+        restartFailed: 'FXServer n’a pas redémarré',
+        unreachable: 'FXServer ne répond pas',
+        probationFailed: 'Un nouveau build a échoué à sa période d’essai',
+    },
+    bodies: {
+        crash: (event) => `${event.server ?? 'Le serveur'} s’est arrêté de lui-même. Observer le redémarre.`,
+        hang: (event) => `${event.server ?? 'Le serveur'} ne répond plus. Observer l’arrête et le redémarre.`,
+        restartFailed: (event) =>
+            event.failures === null
+                ? `${event.server ?? 'Le serveur'} n’a pas pu démarrer.`
+                : `${event.server ?? 'Le serveur'} a planté ${count(event.failures, { one: 'fois', other: 'fois' })} de suite\u00a0: Observer a cessé de le démarrer.`,
+        unreachable: (event) => `${event.server ?? 'Le serveur'} ne répond pas aux vérifications d’Observer.`,
+        probationFailed: (event) =>
+            event.other === null
+                ? `Le build ${event.build ?? ''} a planté ou ne répondait plus avant de tenir 10 minutes.`
+                : `Le build ${event.build ?? ''} a planté ou ne répondait plus avant de tenir 10 minutes\u00a0: FXServer est revenu au build ${event.other}.`,
+    },
+});
+
 export const alerts = section('alerts', {
     title: 'Alertes',
     meta: 'Dernières 24 heures',

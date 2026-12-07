@@ -1,5 +1,5 @@
 import { section } from '../translation';
-import { count, number } from './words';
+import { count, list, number } from './words';
 
 const player = (value: number) => count(value, { one: 'joueur', other: 'joueurs' });
 
@@ -33,6 +33,7 @@ export const players = section('players', {
         session: 'Cette session',
         total: 'Temps de jeu total',
         serverId: (id) => `ID ${id}`,
+        actions: 'Actions',
         confirming: 'Confirmation',
         confirmingHint: 'FXServer n’a pas encore listé ce joueur.',
         unconfirmed: 'Non confirmé',
@@ -301,4 +302,52 @@ export const players = section('players', {
         stopped: (at, written, read) =>
             `L’import du ${at} s’est arrêté après ${number(written)} sur ${player(read)}. Importez de nouveau le fichier pour terminer\u00a0: ce qui a été écrit reste.`,
     },
+});
+
+export const views = section('views', {
+    watch: 'Regarder',
+    watchName: (name) => `Regarder ce que voit ${name}`,
+    title: (name) => `La vue de ${name}`,
+    close: 'Fermer',
+    fullscreen: 'Plein écran',
+    picture: (name) => `Ce que voit ${name}, en direct`,
+    states: {
+        connecting: 'Connexion',
+        asking: 'En attente du jeu du joueur',
+        live: 'En direct',
+        stalled: 'En pause',
+        ended: 'Terminée',
+    },
+    askingHint: 'Son jeu commence à envoyer sa vue d’ici quelques secondes.',
+    stalledHint:
+        'Rien n’est venu du jeu du joueur depuis quelques secondes\u00a0: un écran de chargement, le menu pause, ou un jeu qui ne répond plus.',
+    facts: {
+        picture: 'Image',
+        frameRate: 'Fréquence d’images',
+        dataRate: 'Débit',
+        watching: 'Regardée par',
+        endsAt: 'Fin au plus tard',
+    },
+    size: (width, height) => `${number(width)} × ${number(height)}`,
+    frameRate: (fps) => `${number(fps)}\u00a0i/s`,
+    watching: (viewers) => count(viewers, { one: 'membre du staff', other: 'membres du staff' }),
+    unknown: '—',
+    privacy: (name) =>
+        `Rien n’avertit ${name}, et rien ne s’affiche sur son écran. Son jeu encode cette vue, ce qui peut lui coûter quelques images par seconde. Aucun son n’est envoyé.`,
+    ended: {
+        left: (name) => `${name} a quitté le serveur.`,
+        serverStopped: () => 'FXServer s’est arrêté ou a redémarré.',
+        timeUp: () => 'Une vue dure 30 minutes au plus. Regardez de nouveau pour en commencer une autre.',
+        unsupported: (name) =>
+            `Le jeu de ${name} ne peut pas encoder de vidéo\u00a0: il manque à son navigateur l’encodeur, WebGL ou l’image du jeu.`,
+        captureFailed: (name) => `Le jeu de ${name} a signalé une erreur pendant la capture.`,
+        noAnswer: (name) =>
+            `Le jeu de ${name} n’a rien envoyé. La ressource de la vue ne l’a peut-être pas atteint\u00a0: elle démarre avec le serveur.`,
+        off: () => 'Le propriétaire a désactivé les vues des joueurs.',
+        forbidden: () => 'Votre compte ne peut plus regarder les joueurs.',
+    },
+    lost: 'La connexion à Observer a été perdue.',
+    browser:
+        'Ce navigateur ne peut pas afficher la vue\u00a0: il n’a pas WebCodecs. Un Chrome, Edge, Firefox ou Safari récent l’a.',
+    watchedBy: (names) => `Regardée en ce moment par ${list(names)}.`,
 });

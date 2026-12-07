@@ -58,7 +58,7 @@ export const settings = section('settings', {
         },
         logs: {
             name: 'Canaux de journaux',
-            about: 'Combien de temps les lignes de la page Journaux sont gardées, et quels canaux des ressources seule une partie du staff lit.',
+            about: 'Combien de temps les lignes de la page Journaux sont gardées, qui lit chaque canal, et les règles qui lèvent des alertes au fil des lignes.',
         },
         restarts: {
             name: 'Redémarrages',
@@ -75,6 +75,10 @@ export const settings = section('settings', {
         features: {
             name: 'Fonctionnalités',
             about: 'Désactivez ce que vous n’utilisez pas. Une fonctionnalité désactivée n’exécute rien\u00a0: aucune tâche en arrière-plan, aucun port ouvert, aucune page, et ses routes répondent qu’elle est désactivée. Ce qu’elle a gardé reste jusqu’à ce que vous le supprimiez.',
+        },
+        servers: {
+            name: 'Serveurs',
+            about: 'Les serveurs de jeu que fait tourner cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements. Le premier garde tout ce qu’Observer avait avant qu’il y en ait d’autres.',
         },
         data: {
             name: 'Données gardées',
@@ -194,6 +198,10 @@ export const settings = section('settings', {
             label: 'Revenir au dernier build sain',
             about: 'Un nouveau build qui plante ou ne répond plus avant d’être resté en ligne 10 minutes est remplacé par le dernier build sain, et FXServer redémarre dessus.',
         },
+        followLatest: {
+            label: 'Suivre le dernier build',
+            about: 'Toutes les heures, Observer cherche le build le plus récent listé par Cfx.re, le télécharge et le fait tourner dès le prochain redémarrage planifié, en période d’essai comme tout nouveau build. Un build qui a déjà tourné ici, y compris un build qui a échoué à sa période d’essai, n’est jamais repris. Demande des redémarrages planifiés.',
+        },
         branches: {
             label: 'Branches de test',
             about: 'Les builds de ces branches de runtime.fivem.net sont listés à côté de ceux de master sur la page Builds FXServer, pour en essayer un avant sa sortie. 10 au plus.',
@@ -254,9 +262,25 @@ export const settings = section('settings', {
             label: 'Canaux de journaux',
             about: 'Ce que les ressources du serveur écrivent dans leurs canaux, et les connexions, bans, kicks, messages, commandes console, démarrages et crashs vus par Observer, gardés dans logs.sqlite3 et cherchés sur la page Journaux. Désactivé, les lignes que les ressources écrivent sont ignorées.',
         },
+        switchRestore: {
+            label: 'Restaurations de la base',
+            about: 'Remet une sauvegarde sur la base de données du jeu depuis la page Sauvegardes, FXServer arrêté, après une sauvegarde de la base telle qu’elle est. Désactivé, personne ne peut restaurer, quelles que soient ses permissions.',
+        },
+        switchServers: {
+            label: 'Plusieurs serveurs',
+            about: 'Plus d’un serveur de jeu dans cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements, choisi en haut de la barre latérale. Le premier serveur garde tout ce qu’il avait. Désactivé, les autres serveurs tournent jusqu’au prochain démarrage d’Observer, puis seul le premier tourne.',
+        },
         switchClothing: {
             label: 'Vêtements',
             about: 'Des projets de vêtements pour les peds freemode, gardés avec leurs versions dans le dossier de données d’Observer et construits en une ressource du dossier serveur, mise en place avant le prochain démarrage. Désactivé, rien n’est construit ni déployé, et les ressources restent telles quelles.',
+        },
+        switchViews: {
+            label: 'Vues des joueurs',
+            about: 'Ce que voit un joueur connecté, regardé en direct depuis le panel. À chaque démarrage, une ressource d’Observer fait encoder sa vue par le jeu du joueur regardé et l’envoie au port de FXServer lui-même. Le joueur n’est pas averti. Désactivé, aucune ressource de ce genre n’est écrite et aucun joueur n’est jamais sollicité.',
+        },
+        switchCrashKnowledge: {
+            label: 'Explications des crashs',
+            about: 'Ce que le staff a découvert sur les signatures de crash, affiché à côté de chaque crash sur la page Déconnexions, et partagé avec d’autres serveurs sous forme de fichier. Ses entrées sont gardées dans observer.sqlite3. Désactivé tant que vous ne l’activez pas, car il affiche des textes écrits par le staff et par d’autres communautés\u202f; désactivé, la page et les explications disparaissent, et les entrées restent.',
         },
         switchUpdates: {
             label: 'Mises à jour',
@@ -430,6 +454,10 @@ export const settings = section('settings', {
             label: 'Mes clés SSH',
             about: 'Les clés avec lesquelles vous vous connectez en SFTP.',
         },
+        notifications: {
+            label: 'Notifications du navigateur',
+            about: 'Dans ce navigateur, tant que le panel est ouvert dans un onglet que vous ne regardez pas\u00a0: FXServer a planté, ne répond plus, n’a pas redémarré ou ne répond pas aux vérifications, un nouveau build a échoué à sa période d’essai, ou une règle d’alerte des canaux de journaux a reconnu une ligne que vous lisez. Seulement ce que votre compte peut voir.',
+        },
         refusalMessage: {
             label: 'Message de refus',
             about: 'Ce que lit un joueur banni quand le serveur le refuse, ou le déconnecte. {reason}, {ends}, {id}, {name} et {by} sont remplis.',
@@ -460,11 +488,19 @@ export const settings = section('settings', {
         },
         logsRetention: {
             label: 'Garder les lignes pendant',
-            about: 'Les lignes plus anciennes sont supprimées toutes les heures, y compris celles d’Observer. Oublier un joueur supprime les siennes tout de suite.',
+            about: 'Les lignes plus anciennes sont supprimées toutes les heures, y compris celles d’Observer, sauf dans les canaux qui gardent les leurs une autre durée. Oublier un joueur supprime les siennes tout de suite.',
         },
         logsPrivate: {
             label: 'Canaux privés',
             about: 'Seul le staff autorisé à lire les canaux privés les voit, comme les commandes console et les actions du staff vues par Observer, et les lignes qu’une ressource marque privées.',
+        },
+        logsAlerts: {
+            label: 'Règles d’alerte',
+            about: 'Chaque ligne est confrontée à ces règles dès qu’elle arrive, celles d’Observer comprises. Une règle qui reconnaît une ligne prévient le staff qui la lit, une fois pour les lignes arrivées ensemble, et peut noter un constat.',
+        },
+        logsChannels: {
+            label: 'Réglages par canal',
+            about: 'Qui lit un canal, et combien de temps ses lignes restent. Un canal auquel vous donnez des rôles ne s’affiche qu’aux comptes qui ont l’un d’eux, à la main ou par Discord, et au propriétaire, en plus des permissions qu’il demande déjà. Sa propre conservation s’applique au prochain passage horaire.',
         },
         clothingExports: {
             label: 'Télécharger une ressource construite',
@@ -665,6 +701,15 @@ export const settings = section('settings', {
         memoryNeedsStatistics:
             'Les statistiques sont désactivées\u00a0: Observer ne lit pas la mémoire de FXServer et cette limite ne fait rien.',
     },
+    notifications: {
+        group: 'Ce navigateur',
+        blocked: {
+            insecure:
+                'Les navigateurs n’affichent de notifications qu’à un panel joint en HTTPS, ou ouvert sur la machine où tourne Observer.',
+            unsupported: 'Ce navigateur n’affiche pas de notifications.',
+            denied: 'Ce navigateur bloque les notifications du panel\u00a0: autorisez-les dans les paramètres du site, puis activez ceci.',
+        },
+    },
     builds: {
         openArtifacts: 'Ouvrir la page Builds FXServer',
     },
@@ -762,6 +807,60 @@ export const settings = section('settings', {
         invalid: 'Le canal d’une ressource\u00a0: lettres minuscules, chiffres, - et _, 32 au plus.',
         remove: (name) => `Rendre ${name} de nouveau public`,
         none: 'Aucun canal n’est privé, à part la console et les actions du staff.',
+        noChannelSettings:
+            'Chaque canal est lu par le staff qui lit les canaux de journaux, et garde ses lignes aussi longtemps que les autres.',
+        addChannelPlaceholder: 'Ajouter un canal…',
+        addChannel: 'Ajouter le canal',
+        invalidChannel:
+            'Le nom d’un canal\u00a0: lettres minuscules, chiffres, - et _, 32 au plus, ou l’un de ceux d’Observer.',
+        forgetChannel: (name) => `Rendre à ${name} les réglages par défaut`,
+        keepFor: (name) => `Garder les lignes de ${name} pendant`,
+        defaultDays: (days) => `Comme les autres (${day(days)})`,
+        keptDays: (days) => day(days),
+        everyReader: 'Tous ceux qui lisent les canaux de journaux',
+        readers: (name) => `Rôles qui lisent ${name}`,
+        addRole: (name) => `Donner ${name} à un rôle`,
+        addRolePlaceholder: 'Ajouter un rôle…',
+        removeRole: (role, name) => `Retirer ${name} à ${role}`,
+        deletedRole: 'Rôle supprimé',
+        noRoles: 'Aucun rôle n’existe encore\u00a0: les rôles se créent dans Utilisateurs et permissions.',
+        alerts: {
+            none: 'Aucune règle pour l’instant\u00a0: les lignes passent sans prévenir personne.',
+            everyChannel: 'Tous les canaux',
+            atLeast: {
+                info: 'tout niveau',
+                success: 'tout niveau',
+                warning: 'avertissements et erreurs',
+                error: 'erreurs seulement',
+            },
+            notifies: 'Prévient le staff',
+            notes: 'Constats',
+            enabled: (name) => `La règle ${name} lit les lignes`,
+            edit: (name) => `Modifier ${name}`,
+            remove: (name) => `Supprimer ${name}`,
+            add: 'Ajouter une règle',
+            addTitle: 'Nouvelle règle d’alerte',
+            editTitle: 'Modifier la règle',
+            submitAdd: 'Ajouter la règle',
+            submitEdit: 'Garder les changements',
+            name: 'Nom',
+            nameMissing: 'Donnez un nom à la règle, 64 caractères au plus.',
+            channels: 'Canaux',
+            channelsHint: 'Leurs noms, séparés par des espaces. Vide pour tous les canaux.',
+            channelWrong: (name) => `${name} n’est le nom d’aucun canal.`,
+            search: 'Mots',
+            searchHint:
+                'Chacun doit commencer un mot de la ligne, comme cherche la page Journaux. Vide pour toute ligne.',
+            narrowsNothing:
+                'Donnez-lui un canal, des mots ou un niveau\u00a0: une règle qui reconnaîtrait chaque ligne inonderait le panel.',
+            notify: 'Prévenir le staff',
+            notifyAbout:
+                'Chaque correspondance apparaît dans le panel du staff qui lit la ligne, et en notification dans les navigateurs qui en ont demandé.',
+            finding: 'La noter dans les constats',
+            findingAbout:
+                'Compte les correspondances par règle et par ressource, avec leur canal, jusqu’au prochain démarrage. La ligne elle-même reste dans son canal.',
+            doesNothing: 'Une règle prévient le staff, note un constat, ou les deux.',
+        },
         saved: 'Enregistré.',
         discarded: 'Changements abandonnés.',
         readOnly: READ_ONLY,
@@ -1022,6 +1121,8 @@ export const settings = section('settings', {
             logsUpkeep: 'la conservation des canaux de journaux',
             clothingBuilds: 'la construction de chaque projet de vêtements après un changement',
             clothingDeploy: 'la mise en place des constructions de vêtements avant un démarrage',
+            viewResource: 'l’écriture de la ressource des vues des joueurs dans le build de FXServer',
+            viewRelay: 'le relais de la vue d’un joueur pendant que quelqu’un la regarde',
         },
         turnedOn: (name) => `${name} est activée.`,
         turnedOnLater: (name, state) => `${name}\u00a0: ${state}.`,
@@ -1066,6 +1167,32 @@ export const settings = section('settings', {
         again: 'Réessayer',
         close: 'Fermer le port',
         applies: 'S’applique tout de suite\u00a0: ni Observer ni FXServer ne redémarrent.',
+    },
+    servers: {
+        list: 'Serveurs',
+        off: 'Plusieurs serveurs est désactivé\u00a0: Observer fait tourner son premier serveur seul. Activez-le sous Fonctionnalités pour en ajouter.',
+        loadFailed: 'Les serveurs n’ont pas pu être lus.',
+        notRunning: 'Arrêté',
+        rename: 'Renommer',
+        name: 'Nom',
+        save: 'Enregistrer',
+        renamed: 'Renommé.',
+        moved: 'Ordre enregistré.',
+        up: (name) => `Monter ${name}`,
+        down: (name) => `Descendre ${name}`,
+        remove: (name) => `Retirer ${name}…`,
+        removeTitle: (name) => `Retirer ${name}\u202f?`,
+        removeAbout:
+            'Ses réglages de lancement, son planning, son choix de build, ses réglages de sauvegarde, ses outils et ses enregistrements s’en vont. Son dossier dans le dossier de données d’Observer est mis de côté sous servers/.removed, et son dossier serveur reste tel quel. Son FXServer doit d’abord être arrêté.',
+        removeConfirm: 'Retirer le serveur',
+        removed: 'Retiré.',
+        add: 'Ajouter un serveur',
+        id: 'ID',
+        idHint: 'Dans les adresses du panel et le dossier de données\u00a0: il ne change jamais.',
+        idRule: (max) => `Lettres minuscules, chiffres et tirets, ${max} au plus, ni au début ni à la fin.`,
+        nameMissing: 'Donnez un nom au serveur.',
+        addButton: 'Ajouter',
+        added: (name) => `${name} ajouté. Configurez son dossier sous Lancement, puis choisissez son build.`,
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

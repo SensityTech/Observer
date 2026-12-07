@@ -103,6 +103,7 @@ export const findings = section('findings', {
     noMatch: 'Aucun constat ne correspond.',
     engine: 'Le serveur lui-même',
     showLine: 'Afficher la ligne',
+    openChannel: 'Ouvrir le canal dans Journaux',
     times: (lines) => (lines === 1 ? 'une fois' : `${number(lines)} fois`),
     last: (time) => `dernier à ${time}`,
     severities: { error: 'Erreur', warning: 'Avertissement', notice: 'Remarque' },
@@ -123,6 +124,10 @@ export const findings = section('findings', {
         resourceStartFailed: {
             name: 'N’a pas démarré',
             about: 'FXServer n’a pas pu démarrer cette ressource.',
+        },
+        logAlert: {
+            name: 'Alerte des journaux',
+            about: 'Une règle d’alerte des canaux de journaux a reconnu des lignes que cette ressource a écrites, dans le canal nommé. Les lignes sont sur la page Journaux.',
         },
         resourceNotFound: {
             name: 'Introuvable',
@@ -187,7 +192,7 @@ export const starts = section('starts', {
         lastAbout: (change) => `${change} par rapport au précédent`,
         lastFirst: 'le premier gardé',
         median: 'Démarrage médian',
-        medianAbout: (kept) => `sur les ${number(kept)} derniers`,
+        medianAbout: (kept) => (kept === 1 ? 'sur le dernier' : `sur les ${number(kept)} derniers`),
         slowest: 'Ressource la plus lente',
         slowestAbout: (resource) => `${resource}, au dernier démarrage`,
         slowestNone: 'aucune mesurée',

@@ -119,7 +119,7 @@ export const console = section('console', {
     title: 'Console',
     gloss: 'La sortie de FXServer, en direct.',
     card: 'Console',
-    search: 'Chercher dans la sortie',
+    search: 'Filtrer la sortie',
     streams: 'Flux affichés',
     kinds: {
         stdout: 'stdout',
@@ -329,6 +329,45 @@ export const resources = section('resources', {
     orderFailed: (what, why) => `${what} n’a pas abouti. ${why}`,
     truncated: (listed) => `FXServer connaît plus de ressources que les ${number(listed)} listées ici.`,
     unavailable: 'Les ressources reviennent dès que le lien en direct est rétabli.',
+    disk: {
+        lead: 'FXServer est arrêté. Voici son dossier serveur tel que FXServer le lirait à son prochain démarrage\u00a0: aucune de ces ressources ne tourne.',
+        build: 'Les ressources propres au build apparaissent une fois qu’il tourne.',
+        readAgain: 'Relire',
+        readFailed: 'Le dossier serveur n’a pas pu être lu.',
+        filters: {
+            all: 'Toutes',
+            starts: 'Démarrent avec le cfg',
+            notStarted: 'Non démarrées',
+            problems: 'Problèmes',
+        },
+        notRunning: 'Ne tourne pas',
+        starts: {
+            starts: 'Démarre avec le cfg',
+            notStarted: 'Le cfg ne la démarre pas',
+            refused: 'FXServer refuse son manifeste',
+            noManifest: 'Pas de fxmanifest.lua\u00a0: FXServer ne la charge pas',
+            duplicate: 'Un autre dossier porte son nom\u00a0: FXServer charge le premier qu’il trouve',
+        },
+        folder: (starts, total) => `${number(starts)} sur ${number(total)} démarrent`,
+        cfg: {
+            incomplete:
+                'Le cfg exécute un fichier qu’Observer n’a pas pu lire\u00a0: plus de ressources peuvent démarrer que ne le dit cette liste.',
+            unreadable: 'Le cfg n’a pas pu être lu\u00a0: on ne sait pas ce qui démarre.',
+        },
+        missing: (names) =>
+            `Le cfg démarre ${list(names)}, qu’aucun dossier ne contient\u00a0: FXServer dira ${names.length === 1 ? 'qu’il ne la trouve pas' : 'qu’il ne les trouve pas'}.`,
+        truncated: (listed) =>
+            `Le dossier contient plus de ressources que les ${number(listed)} listées ici.`,
+        none: 'Le dossier serveur ne contient aucune ressource.',
+        problems: {
+            launchNotConfigured:
+                'Configurez d’abord le serveur\u00a0: ses ressources apparaissent ici une fois qu’Observer connaît son dossier.',
+            folderUnreadable:
+                'Le dossier serveur n’a pas pu être lu\u00a0: ses ressources apparaissent une fois que FXServer tourne.',
+            unsupportedGame:
+                'Observer ne lit que les dossiers des serveurs GTA V\u00a0: les ressources de ce serveur apparaissent une fois que FXServer tourne.',
+        },
+    },
     empty: {
         stopped: {
             title: 'Le serveur ne tourne pas',

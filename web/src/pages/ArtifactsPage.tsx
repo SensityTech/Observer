@@ -1140,10 +1140,14 @@ function AvailableCard({
                                                 </Chip>
                                                 <div className={table.sub}>
                                                     {supportEnds !== null && (
-                                                        <span>{words.supportEnds(supportEnds)}</span>
+                                                        <span className="whitespace-nowrap">
+                                                            {words.supportEnds(supportEnds)}
+                                                        </span>
                                                     )}
                                                     {lifeEnds !== null && (
-                                                        <span>{words.lifeEnds(lifeEnds)}</span>
+                                                        <span className="whitespace-nowrap">
+                                                            {words.lifeEnds(lifeEnds)}
+                                                        </span>
                                                     )}
                                                 </div>
                                             </td>

@@ -95,6 +95,10 @@ type TileProps = {
     trend: (series: HourSeries) => readonly (number | null)[];
 };
 
+/** A chip beside a tile's name: on its own line when the name leaves no room, and wrapped in a narrow tile. */
+export const TILE_CHIP =
+    'ml-auto h-auto min-h-5.5 max-w-full py-0.5 text-left leading-tight whitespace-normal';
+
 /** A fact of a tile: its term, its value, and whether it is the one that warns. */
 export type Fact = { term: string; detail: ReactNode; warning?: boolean };
 
@@ -386,7 +390,7 @@ function MemoryTile({ latest, trend, growth }: TileProps & { growth: RunGrowth |
             label={t.tiles.memory.label}
             aside={
                 (leaking || handles?.leak === true) && (
-                    <Chip tone="warning" icon={TriangleAlert} className="ml-auto">
+                    <Chip tone="warning" icon={TriangleAlert} className={TILE_CHIP}>
                         {t.tiles.memory.possibleLeak}
                     </Chip>
                 )
@@ -615,7 +619,11 @@ function DropsTileShown() {
             icon={Unplug}
             label={words.label}
             aside={
-                <VerdictChip trend={tile.trend} windows={trendWindows(t, locale, data)} className="ml-auto" />
+                <VerdictChip
+                    trend={tile.trend}
+                    windows={trendWindows(t, locale, data)}
+                    className={TILE_CHIP}
+                />
             }
             value={tile.rate === null ? t.drops.unknown : formatRate(locale, tile.rate)}
             unit={tile.rate === null ? undefined : t.drops.unit}
