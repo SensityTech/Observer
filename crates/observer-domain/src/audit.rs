@@ -361,10 +361,19 @@ pub enum AuditAction {
     ClothingRollBackAsked,
     /// The resource before the latest deployment went back. The target is the resource.
     ClothingRolledBack,
+    /// The clothing settings changed; `details` hold them before and after.
+    ClothingSettingsChanged,
+    /// The clothing store was swept; `details` hold what went.
+    ClothingPruned,
+    /// A project's built resource was downloaded as a zip. The target is the resource.
+    ClothingExported,
+    /// A version was built, when the clothing settings write builds. The target is the resource;
+    /// `details` hold the version, its files and its warnings.
+    ClothingBuilt,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 160] = [
+    pub const ALL: [Self; 164] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -525,6 +534,10 @@ impl AuditAction {
         Self::ClothingDeployFailed,
         Self::ClothingRollBackAsked,
         Self::ClothingRolledBack,
+        Self::ClothingSettingsChanged,
+        Self::ClothingPruned,
+        Self::ClothingExported,
+        Self::ClothingBuilt,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -690,6 +703,10 @@ impl AuditAction {
             Self::ClothingDeployFailed => "clothing_deploy_failed",
             Self::ClothingRollBackAsked => "clothing_roll_back_asked",
             Self::ClothingRolledBack => "clothing_rolled_back",
+            Self::ClothingSettingsChanged => "clothing_settings_changed",
+            Self::ClothingPruned => "clothing_pruned",
+            Self::ClothingExported => "clothing_exported",
+            Self::ClothingBuilt => "clothing_built",
         }
     }
 

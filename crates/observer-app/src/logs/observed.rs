@@ -147,6 +147,7 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
         | A::ServerStopHoldSkipped
         | A::ServerCrashLoop
         | A::ObserverStopped => ObserverChannel::Server,
+        _ if entry.action.as_str().starts_with("clothing_") => ObserverChannel::Clothing,
         // A wrong password is the audit log's to show; a password typed again says nothing done.
         A::LoginFailed | A::FileLoginFailed | A::Reauthenticated => return None,
         _ if entry.actor_kind == ActorKind::User => ObserverChannel::Staff,

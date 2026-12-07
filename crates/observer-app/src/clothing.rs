@@ -35,8 +35,8 @@ use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
 use observer_domain::clothing::{
     AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectSummary, ClothingProjectView,
-    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Item,
-    LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
+    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Issue,
+    Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
     Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
 };
 use observer_domain::error::{ApiError, ErrorCode};
@@ -262,12 +262,20 @@ impl Clothing {
         let mut projects = self
             .blocking(move |store| {
                 let mut summaries = Vec::new();
+                let streamed = streamed(store);
                 for id in store.project_ids().map_err(store_error)? {
                     let Ok((record, project)) = store.head(&id) else {
                         continue;
                     };
                     let deployments = files::deployments(store, &id);
-                    summaries.push(summary(store, &record, &project, builds.get(&id), &deployments));
+                    summaries.push(summary(
+                        store,
+                        &record,
+                        &project,
+                        builds.get(&id),
+                        &deployments,
+                        streamed,
+                    ));
                 }
                 Ok(summaries)
             })
@@ -751,10 +759,20 @@ impl Clothing {
     /// stops.
     pub async fn run_builds(&self) {
         self.inner.wake.notify_one();
+        let mut swept: Option<std::time::Instant> = None;
         loop {
-            self.inner.wake.notified().await;
+            tokio::select! {
+                () = self.inner.wake.notified() => {}
+                () = tokio::time::sleep(std::time::Duration::from_hours(1)) => {}
+            }
             if self.inner.stopping.load(Ordering::Relaxed) {
                 return;
+            }
+            if swept.is_none_or(|at| at.elapsed() >= std::time::Duration::from_hours(24)) {
+                swept = Some(std::time::Instant::now());
+                if let Err(error) = self.prune(None).await {
+                    warn!(%error, "the clothing store could not be swept");
+                }
             }
             let Ok(ids) = self
                 .blocking(|store| store.project_ids().map_err(store_error))
@@ -773,9 +791,171 @@ impl Clothing {
         }
     }
 
+    /// The garments of every project that every word of `query` matches, up to `limit`.
+    pub async fn search(
+        &self,
+        query: &str,
+        limit: usize,
+    ) -> Result<observer_domain::clothing::SearchResults, Error> {
+        let words = observer_clothing::search::words(query);
+        self.blocking(move |store| {
+            let mut ids = store.project_ids().map_err(store_error)?;
+            ids.sort();
+            let mut hits = Vec::new();
+            for id in ids {
+                let Ok((_, project)) = store.head(&id) else {
+                    continue;
+                };
+                hits.extend(observer_clothing::search::hits(&project, &words));
+                if hits.len() > limit {
+                    break;
+                }
+            }
+            let truncated = hits.len() > limit;
+            hits.truncate(limit);
+            Ok(observer_domain::clothing::SearchResults { hits, truncated })
+        })
+        .await
+    }
+
+    /// The project's latest build as a zip, its file name and its length, unless the settings
+    /// turned exports off.
+    pub async fn export_zip(
+        &self,
+        caller: &Caller,
+        id: &str,
+    ) -> Result<(String, tokio::fs::File, u64), Error> {
+        let (record, project) = self.head(id).await?;
+        let built = match self.builds().get(id) {
+            Some(Build::Built { version, .. }) => Some(*version),
+            _ => record.deployed,
+        };
+        let Some(version) = built else {
+            return Err(ErrorCode::ClothingNotExportable.into());
+        };
+        let project_id = id.to_owned();
+        let resource = project.resource.clone();
+        let path = self
+            .blocking(move |store| {
+                if !store.settings().exports {
+                    return Err(ErrorCode::ClothingNotExportable.into());
+                }
+                let folder = files::build_folder(store, &project_id, version)?;
+                if !folder.is_dir() {
+                    return Err(ErrorCode::ClothingNotExportable.into());
+                }
+                files::export_zip(store, &project_id, &resource, &folder, version)
+            })
+            .await?;
+        let file = tokio::fs::File::open(&path).await?;
+        let length = file.metadata().await?.len();
+        self.audit(
+            Record::by(caller, AuditAction::ClothingExported)
+                .target(project.resource.clone())
+                .details(json!({ "project": id, "version": version, "bytes": length })),
+        )
+        .await?;
+        Ok((format!("{}-v{version}.zip", project.resource), file, length))
+    }
+
+    pub async fn settings(&self) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        self.blocking(|store| Ok(store.settings())).await
+    }
+
+    pub async fn change_settings(
+        &self,
+        caller: &Caller,
+        settings: observer_domain::clothing::ClothingSettings,
+    ) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        if !settings.is_valid() {
+            return Err(ErrorCode::InvalidClothingSettings.into());
+        }
+        let _writer = self.inner.writer.lock().await;
+        let saved = settings.clone();
+        let before = self
+            .blocking(move |store| {
+                let before = store.settings();
+                store.save_settings(&saved).map_err(store_error)?;
+                Ok(before)
+            })
+            .await?;
+        if before != settings {
+            self.audit(
+                Record::by(caller, AuditAction::ClothingSettingsChanged)
+                    .details(json!({ "from": before, "to": settings })),
+            )
+            .await?;
+        }
+        Ok(settings)
+    }
+
+    /// Sweeps the store as the settings say: old versions, old trash, files nothing names.
+    pub async fn prune(
+        &self,
+        caller: Option<&Caller>,
+    ) -> Result<observer_domain::clothing::PruneReport, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let now = self.inner.clock.now();
+        let report = self
+            .blocking(move |store| {
+                let settings = store.settings();
+                let retention = observer_clothing::store::Retention {
+                    versions: settings.keep_versions,
+                    trash_before: settings.keep_trash_days.map(|days| {
+                        now.checked_sub(jiff::SignedDuration::from_hours(i64::from(days) * 24))
+                            .unwrap_or(now)
+                    }),
+                    files_before: std::time::SystemTime::now() - std::time::Duration::from_hours(24),
+                };
+                store.prune(&retention).map_err(store_error)
+            })
+            .await?;
+        if report != observer_domain::clothing::PruneReport::default() {
+            let record = match caller {
+                Some(caller) => Record::by(caller, AuditAction::ClothingPruned),
+                None => Record::operator(
+                    observer_domain::audit::ActorKind::System,
+                    AuditAction::ClothingPruned,
+                ),
+            };
+            self.audit(record.details(json!(report))).await?;
+        }
+        self.publish();
+        Ok(report)
+    }
+
     pub fn stop(&self) {
         self.inner.stopping.store(true, Ordering::Relaxed);
         self.changed();
+    }
+
+    /// A build in the audit log, and so in the clothing channel, when the settings ask for it.
+    async fn record_build(
+        &self,
+        resource: &str,
+        id: &str,
+        version: u32,
+        built: &build::Built,
+        prepared: bool,
+    ) {
+        if !self.inner.store.settings().log_builds {
+            return;
+        }
+        let record = Record::operator(
+            observer_domain::audit::ActorKind::System,
+            AuditAction::ClothingBuilt,
+        )
+        .target(resource.to_owned())
+        .details(json!({
+            "project": id,
+            "version": version,
+            "files": built.files,
+            "warnings": built.warnings.len(),
+            "prepared": prepared,
+        }));
+        if let Err(error) = self.audit(record).await {
+            warn!(%error, "a clothing build could not be written to the audit log");
+        }
     }
 
     async fn build(&self, id: &str) -> Result<(), Error> {
@@ -821,6 +1001,7 @@ impl Clothing {
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
         let builder = self.clone();
+        let resource = project.resource.clone();
         let result = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
@@ -853,6 +1034,7 @@ impl Clothing {
             .await;
         match result {
             Ok((built, prepared)) => {
+                self.record_build(&resource, id, version, &built, prepared).await;
                 self.set_build(
                     id,
                     Build::Built {
@@ -988,11 +1170,81 @@ fn assets_of(project: &Project) -> BTreeSet<&str> {
     assets
 }
 
-fn findings(store: &Store, project: &Project) -> Vec<Finding> {
+/// What every project streams together: texture dictionaries and bytes.
+#[derive(Debug, Clone, Copy, Default)]
+struct Streamed {
+    dictionaries: u32,
+    bytes: u64,
+}
+
+/// What every project streams, when the settings set a budget for it.
+fn streamed(store: &Store) -> Option<Streamed> {
+    let settings = store.settings();
+    if settings.texture_dictionary_budget.is_none() && settings.stream_budget_mb.is_none() {
+        return None;
+    }
+    let mut total = Streamed::default();
+    for id in store.project_ids().unwrap_or_default() {
+        let Ok((_, project)) = store.head(&id) else {
+            continue;
+        };
+        for item in project
+            .items
+            .iter()
+            .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        {
+            let textures: Vec<&String> = item
+                .textures
+                .iter()
+                .filter_map(|texture| texture.asset.as_ref())
+                .collect();
+            total.dictionaries += count(textures.len());
+            let files = item
+                .asset
+                .iter()
+                .chain(item.first_person.iter())
+                .chain(item.alternates.iter())
+                .chain(item.physics.iter())
+                .chain(textures);
+            total.bytes += files
+                .filter_map(|digest| store.blob_path(digest).ok())
+                .filter_map(|path| std::fs::metadata(path).ok())
+                .map(|metadata| metadata.len())
+                .sum::<u64>();
+        }
+    }
+    Some(total)
+}
+
+/// The budgets of the settings that every project together passes.
+fn over_budget(store: &Store, streamed: Option<Streamed>) -> Vec<Issue> {
+    let Some(streamed) = streamed else {
+        return Vec::new();
+    };
+    let settings = store.settings();
+    let megabytes = u32::try_from(streamed.bytes / (1024 * 1024)).unwrap_or(u32::MAX);
+    let mut issues = Vec::new();
+    if let Some(budget) = settings
+        .texture_dictionary_budget
+        .filter(|budget| streamed.dictionaries > *budget)
+    {
+        issues.push(Issue::TextureDictionariesOverBudget {
+            count: streamed.dictionaries,
+            budget,
+        });
+    }
+    if let Some(budget) = settings.stream_budget_mb.filter(|budget| megabytes > *budget) {
+        issues.push(Issue::StreamOverBudget { megabytes, budget });
+    }
+    issues
+}
+
+fn findings(store: &Store, project: &Project, streamed: Option<Streamed>) -> Vec<Finding> {
     rules::check(project, &|digest| {
         observer_clothing::facts::current(store, digest)
     })
     .into_iter()
+    .chain(over_budget(store, streamed))
     .map(|issue| Finding {
         severity: rules::severity(&issue),
         issue,
@@ -1073,6 +1325,7 @@ fn summary(
     project: &Project,
     build: Option<&Build>,
     deployments: &[Deployment],
+    streamed: Option<Streamed>,
 ) -> ClothingProjectSummary {
     let garments: Vec<&Item> = project
         .items
@@ -1128,7 +1381,7 @@ fn summary(
         garments: count(garments.len()),
         textures: count(garments.iter().map(|item| item.textures.len()).sum()),
         bytes,
-        findings: finding_counts(&findings(store, project)),
+        findings: finding_counts(&findings(store, project, streamed)),
         packs,
         thumbnails: garments
             .iter()
@@ -1211,7 +1464,7 @@ fn view(
         revision: record.head,
         positions,
         budgets: budgets(store, &project, &facts),
-        findings: findings(store, &project),
+        findings: findings(store, &project, streamed(store)),
         state: state(record, build, &deployments),
         history,
         changed,
