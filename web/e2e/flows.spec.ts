@@ -5,6 +5,7 @@ import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
 import { logFlows } from './logs';
 import { PASSWORD, passwordIfAsked } from './panel';
+import { readinessFlows } from './readiness';
 
 const setup = en.serverSetup;
 const artifacts = en.artifacts;
@@ -353,6 +354,7 @@ test.describe.serial('Observer in a browser', () => {
 
     // On the fake as the global setup installed it, before the catalog's build replaces it on Linux.
     logFlows(() => page);
+    readinessFlows(() => page, env);
 
     test('a build from the catalog downloads, unpacks and installs', async () => {
         test.skip(windows, 'Windows refuses the unsigned fake at validation, as the next flow shows');
