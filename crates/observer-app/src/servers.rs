@@ -1,17 +1,17 @@
 use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{ExtraArgument, LaunchSettings, Platform, StoredLaunch};
+use observer_domain::servers::{ServerEntry, ServerList};
 use std::sync::Arc;
 
-use observer_store::{Database, launch};
+use observer_store::{Database, launch, servers};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
 
 use crate::audit::Record;
 use crate::{Caller, Clock, Error};
 
-/// The game servers Observer runs. For now there is one, and what it keeps is how FXServer is
-/// launched.
+/// The game servers Observer runs: which there are, and how FXServer is launched for each.
 #[derive(Clone)]
 pub struct Servers {
     db: Database,
@@ -20,9 +20,8 @@ pub struct Servers {
 }
 
 impl Servers {
-    /// The server of a single-server Observer. Routes already name it, so a second one changes
-    /// no path.
-    pub const DEFAULT: &str = "default";
+    /// The first server of every Observer, and its only one while the `servers` feature is off.
+    pub const DEFAULT: &str = observer_domain::servers::DEFAULT;
 
     pub fn new(db: Database, clock: Clock) -> Self {
         Self {
@@ -30,6 +29,22 @@ impl Servers {
             clock,
             changes: Arc::new(watch::Sender::new(())),
         }
+    }
+
+    /// Every server, in the panel's order.
+    pub async fn list(&self) -> Result<ServerList, Error> {
+        let rows = self.db.read(servers::list).await?;
+        Ok(ServerList {
+            servers: rows
+                .into_iter()
+                .map(|row| ServerEntry {
+                    id: row.id,
+                    name: row.name,
+                    version: row.version,
+                    created_at: row.created_at,
+                })
+                .collect(),
+        })
     }
 
     /// Changes after each save that changed the launch settings or the selected build.

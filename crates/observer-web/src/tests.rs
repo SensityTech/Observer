@@ -592,6 +592,7 @@ async fn every_gated_route_refuses_a_request_without_a_session() {
             "/api{}",
             route
                 .path
+                .replace("{server}", "default")
                 .replace("{id}", "1")
                 .replace("{build}", "37872")
                 .replace("{name}", "console-2026-10-28.log")
@@ -626,6 +627,7 @@ async fn no_method_on_an_api_path_skips_the_gate() {
             "/api{}",
             route
                 .path
+                .replace("{server}", "default")
                 .replace("{id}", "1")
                 .replace("{build}", "37872")
                 .replace("{name}", "console-2026-10-28.log")

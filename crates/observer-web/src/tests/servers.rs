@@ -597,3 +597,85 @@ async fn the_consoles_findings_are_read_with_the_console_permission() {
     );
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
 }
+
+#[tokio::test]
+async fn any_account_lists_the_servers_and_a_new_observer_has_the_default_one() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "grace", "0").await;
+
+    let listed = server
+        .call(Method::GET, "/api/servers", Some(&viewer), None)
+        .await;
+
+    assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
+    let servers = listed.json()["servers"].clone();
+    assert_eq!(servers.as_array().unwrap().len(), 1);
+    assert_eq!(servers[0]["id"], "default");
+    assert_eq!(servers[0]["version"], 1);
+}
+
+#[tokio::test]
+async fn a_server_observer_does_not_run_is_not_found_once_the_caller_may_use_the_route() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let stranger = server.member(&owner, "kenji", "0").await;
+
+    for path in [
+        "/api/servers/other/console/logs",
+        "/api/servers/Default/console/logs",
+        "/api/servers/..%2Fdefault/console/logs",
+    ] {
+        let unknown = server.call(Method::GET, path, Some(&owner), None).await;
+        assert_eq!(unknown.status, StatusCode::NOT_FOUND, "{path}");
+        assert_eq!(unknown.code(), "server_not_found", "{path}");
+        let refused = server.call(Method::GET, path, Some(&stranger), None).await;
+        assert_eq!(refused.code(), "forbidden", "{path}");
+    }
+    let unknown = server
+        .call(
+            Method::GET,
+            "/api/servers/other/cfg/versions/1",
+            Some(&owner),
+            None,
+        )
+        .await;
+    assert_eq!(unknown.code(), "server_not_found");
+    let known = server.call(Method::GET, LOGS, Some(&owner), None).await;
+    assert_eq!(known.status, StatusCode::OK, "{}", known.text);
+}
+
+#[tokio::test]
+async fn a_refusal_names_the_server_it_runs_and_only_that() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let stranger = server.member(&owner, "kenji", "0").await;
+
+    for path in [CONSOLE, "/api/servers/elsewhere/console"] {
+        let body = json!({ "line": "status" });
+        let refused = server.call(Method::POST, path, Some(&stranger), Some(body)).await;
+        assert_eq!(refused.code(), "forbidden", "{path}");
+    }
+
+    let denied = server
+        .call(
+            Method::GET,
+            "/api/audit?action=permission_denied",
+            Some(&owner),
+            None,
+        )
+        .await;
+    let targets: Vec<Value> = denied.json()["entries"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|entry| entry["target"].clone())
+        .collect();
+    assert_eq!(
+        targets,
+        [
+            json!("POST /api/servers/{server}/console"),
+            json!("POST /api/servers/default/console"),
+        ]
+    );
+}

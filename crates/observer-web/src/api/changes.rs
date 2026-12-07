@@ -174,7 +174,13 @@ pub(crate) async fn diff(
         .diff(&caller, from, to, (path, from_path), options)
         .await;
     Ok(Json(
-        owner_only(&state, &caller, "/api/servers/default/changes/diff", diff).await?,
+        owner_only(
+            &state,
+            &caller,
+            &crate::gate::audited("/servers/{server}/changes/diff", observer_app::Servers::DEFAULT),
+            diff,
+        )
+        .await?,
     ))
 }
 
@@ -188,7 +194,13 @@ pub(crate) async fn file(
     let path = path(query.path)?;
     let file = state.changes()?.file(&caller, start, path, page).await;
     Ok(Json(
-        owner_only(&state, &caller, "/api/servers/default/changes/file", file).await?,
+        owner_only(
+            &state,
+            &caller,
+            &crate::gate::audited("/servers/{server}/changes/file", observer_app::Servers::DEFAULT),
+            file,
+        )
+        .await?,
     ))
 }
 

@@ -4,7 +4,7 @@
 //! deploy.
 
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use observer_app::Caller;
@@ -17,21 +17,7 @@ use serde::Deserialize;
 
 use crate::AppState;
 use crate::error::Failure;
-use crate::extract::{JsonBody, Name, QueryParams};
-
-fn path_and_number(
-    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
-) -> Result<(String, u32), Failure> {
-    path.map(|Path(pair)| pair)
-        .map_err(|_| ErrorCode::NotFound.into())
-}
-
-fn path_pair(
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
-) -> Result<(String, String), Failure> {
-    path.map(|Path(pair)| pair)
-        .map_err(|_| ErrorCode::NotFound.into())
-}
+use crate::extract::{JsonBody, Name, Params, QueryParams};
 
 /// A body past the uploads' cap is refused as too large, like a file the service refuses.
 async fn received(body: Body) -> Result<Vec<u8>, Failure> {
@@ -168,9 +154,8 @@ pub(crate) async fn versions(
 pub(crate) async fn restore_version(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
+    Params((id, version)): Params<(String, u32)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
-    let (id, version) = path_and_number(path)?;
     Ok(Json(
         state.clothing()?.restore_version(&caller, &id, version).await?,
     ))
@@ -186,9 +171,8 @@ pub(crate) async fn trash(
 pub(crate) async fn restore_from_trash(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, entry)): Params<(String, String)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
-    let (id, entry) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?
@@ -267,19 +251,17 @@ pub(crate) async fn open_archive(
 /// and the files that need a decision.
 pub(crate) async fn analyse_import(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, upload)): Params<(String, String)>,
 ) -> Result<Json<ImportAnalysis>, Failure> {
-    let (id, upload) = path_pair(path)?;
     Ok(Json(state.clothing()?.analyse_import(&id, &upload).await?))
 }
 
 pub(crate) async fn apply_import(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, upload)): Params<(String, String)>,
     JsonBody(apply): JsonBody<ImportApply>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
-    let (id, upload) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?
@@ -332,10 +314,9 @@ fn clip_of(file: Option<String>, name: Option<String>) -> Option<observer_app::c
 
 pub(crate) async fn model(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, digest)): Params<(String, String)>,
     QueryParams(query): QueryParams<ModelQuery>,
 ) -> Result<axum::response::Response, Failure> {
-    let (id, digest) = path_pair(path)?;
     let clothing = state.clothing()?;
     let glb = match query.ped.as_deref() {
         Some(gender) => {
@@ -366,10 +347,9 @@ pub(crate) struct SizeQuery {
 /// A texture as PNG; `size` caps its sides, 2048 when not given.
 pub(crate) async fn texture(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, digest)): Params<(String, String)>,
     QueryParams(query): QueryParams<SizeQuery>,
 ) -> Result<axum::response::Response, Failure> {
-    let (id, digest) = path_pair(path)?;
     let most = query.size.unwrap_or(2048).clamp(16, 4096);
     Ok(file(
         state.clothing()?.texture_png(&id, &digest, most).await?,
@@ -380,9 +360,8 @@ pub(crate) async fn texture(
 /// A texture's thumbnail, made once and kept.
 pub(crate) async fn thumbnail(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, digest)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
-    let (id, digest) = path_pair(path)?;
     let most = observer_clothing::preview::THUMBNAIL;
     Ok(file(
         state.clothing()?.texture_png(&id, &digest, most).await?,
@@ -394,11 +373,8 @@ pub(crate) async fn thumbnail(
 pub(crate) async fn attach_enhanced(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, item, upload)): Params<(String, String, String)>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
-    let (id, item, upload) = path
-        .map(|Path(triple)| triple)
-        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
     Ok(Json(
         state
             .clothing()?
@@ -411,12 +387,9 @@ pub(crate) async fn attach_enhanced(
 pub(crate) async fn attach_textures(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, item, upload)): Params<(String, String, String)>,
     JsonBody(attach): JsonBody<observer_domain::clothing::TexturesAttach>,
 ) -> Result<Json<ClothingProjectView>, Failure> {
-    let (id, item, upload) = path
-        .map(|Path(triple)| triple)
-        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
     Ok(Json(
         state
             .clothing()?
@@ -428,9 +401,8 @@ pub(crate) async fn attach_textures(
 /// A file of the project as it is stored, to save it.
 pub(crate) async fn asset_file(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, digest)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
-    let (id, digest) = path_pair(path)?;
     let bytes = state.clothing()?.asset_file(&id, &digest).await?;
     Ok((
         [
@@ -460,9 +432,8 @@ pub(crate) async fn plan_packs(
 /// A garment as Vestium's `.vestfile`.
 pub(crate) async fn export_vestfile(
     State(state): State<AppState>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, item)): Params<(String, String)>,
 ) -> Result<axum::response::Response, Failure> {
-    let (id, item) = path_pair(path)?;
     let (name, bytes) = state.clothing()?.export_vestfile(&id, &item).await?;
     Ok((
         [
@@ -484,10 +455,9 @@ pub(crate) async fn export_vestfile(
 pub(crate) async fn import_packages(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, upload)): Params<(String, String)>,
     JsonBody(request): JsonBody<observer_domain::clothing::PackagesImport>,
 ) -> Result<Json<observer_domain::clothing::PackagesImported>, Failure> {
-    let (id, upload) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?
@@ -582,9 +552,8 @@ pub(crate) async fn clean_models(
 /// The project as one of its versions holds it.
 pub(crate) async fn version(
     State(state): State<AppState>,
-    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
+    Params((id, version)): Params<(String, u32)>,
 ) -> Result<Json<observer_domain::clothing::VersionView>, Failure> {
-    let (id, version) = path_and_number(path)?;
     Ok(Json(state.clothing()?.version(&id, version).await?))
 }
 
@@ -617,9 +586,8 @@ pub(crate) async fn ped(
 pub(crate) async fn set_ped(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((gender, upload)): Params<(String, String)>,
 ) -> Result<Json<observer_domain::clothing::PedView>, Failure> {
-    let (gender, upload) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?
@@ -702,10 +670,9 @@ pub(crate) async fn preview_levels(
 pub(crate) async fn replace_embedded(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    Params((id, upload)): Params<(String, String)>,
     JsonBody(request): JsonBody<observer_domain::clothing::EmbeddedReplace>,
 ) -> Result<Json<observer_domain::clothing::ModelsCleaned>, Failure> {
-    let (id, upload) = path_pair(path)?;
     Ok(Json(
         state
             .clothing()?

@@ -42,11 +42,17 @@ const MAX_BODY_BYTES: usize = 1024 * 1024;
 /// The files a clothing import sends, one at a time or a zip in parts: the only bodies past the
 /// limit above, and only on their own routes.
 pub(crate) const MAX_UPLOAD_BYTES: usize = 64 * 1024 * 1024;
-const UPLOADS: &str = "/servers/default/clothing/uploads/";
+/// Under `/servers/{server}/`.
+const UPLOADS: &str = "clothing/uploads/";
 
-/// Whether a path, under `/api` or relative to it, is one of the clothing uploads' routes.
+/// Whether a path, under `/api` or relative to it, is one of the clothing uploads' routes, of
+/// whichever server.
 pub(crate) fn is_upload(path: &str) -> bool {
-    path.strip_prefix("/api").unwrap_or(path).starts_with(UPLOADS)
+    path.strip_prefix("/api")
+        .unwrap_or(path)
+        .strip_prefix("/servers/")
+        .and_then(|rest| rest.split_once('/'))
+        .is_some_and(|(_, rest)| rest.starts_with(UPLOADS))
 }
 
 #[derive(Clone)]
@@ -203,6 +209,15 @@ impl AppState {
 }
 
 impl AppState {
+    /// Whether this Observer runs the server `id`, whose routes then answer.
+    #[expect(
+        clippy::unused_self,
+        reason = "the default server alone runs until each server has services of its own"
+    )]
+    pub(crate) fn serves(&self, id: &str) -> bool {
+        id == observer_domain::servers::DEFAULT
+    }
+
     /// The cookie binding a Discord sign-in to its browser, named after the session's.
     pub(crate) fn discord_cookie(&self) -> String {
         format!("{}_discord", self.cookie)

@@ -39,7 +39,7 @@ impl Server {
 fn the_route_table_keeps_contents_behind_the_critical_bit_and_settings_for_the_owner() {
     let gates: Vec<_> = routes()
         .into_iter()
-        .filter(|route| route.path.starts_with("/servers/default/changes"))
+        .filter(|route| route.path.starts_with("/servers/{server}/changes"))
         .map(|route| (route.method, route.path, route.gate))
         .collect();
     let view = Gate::Permission(Permissions::CHANGES_VIEW);
@@ -48,27 +48,27 @@ fn the_route_table_keeps_contents_behind_the_critical_bit_and_settings_for_the_o
     assert_eq!(
         gates,
         [
-            (Method::GET, "/servers/default/changes", view),
-            (Method::GET, "/servers/default/changes/starts", view),
-            (Method::GET, "/servers/default/changes/resource", view),
-            (Method::GET, "/servers/default/changes/history", view),
-            (Method::POST, "/servers/default/changes/check", view),
-            (Method::GET, "/servers/default/changes/diff", contents),
-            (Method::GET, "/servers/default/changes/file", contents),
-            (Method::GET, "/servers/default/changes/settings", Gate::Owner),
+            (Method::GET, "/servers/{server}/changes", view),
+            (Method::GET, "/servers/{server}/changes/starts", view),
+            (Method::GET, "/servers/{server}/changes/resource", view),
+            (Method::GET, "/servers/{server}/changes/history", view),
+            (Method::POST, "/servers/{server}/changes/check", view),
+            (Method::GET, "/servers/{server}/changes/diff", contents),
+            (Method::GET, "/servers/{server}/changes/file", contents),
+            (Method::GET, "/servers/{server}/changes/settings", Gate::Owner),
             (
                 Method::PUT,
-                "/servers/default/changes/settings",
+                "/servers/{server}/changes/settings",
                 Gate::ReauthenticatedOwner
             ),
             (
                 Method::POST,
-                "/servers/default/changes/verify",
+                "/servers/{server}/changes/verify",
                 Gate::ReauthenticatedOwner
             ),
             (
                 Method::DELETE,
-                "/servers/default/changes/contents",
+                "/servers/{server}/changes/contents",
                 Gate::ReauthenticatedOwner
             ),
         ]

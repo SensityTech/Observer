@@ -9623,6 +9623,7 @@ export const en = {
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',
+        server_not_found: 'This server no longer exists. Someone may have removed it.',
         name_taken: 'This username is taken.',
         invalid_username: 'Use 3 to 32 letters, digits, dots, dashes or underscores.',
         password_too_short: (params) =>

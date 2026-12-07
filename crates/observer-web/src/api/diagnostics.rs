@@ -1,5 +1,5 @@
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::http::header;
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
@@ -10,13 +10,13 @@ use tokio_util::io::ReaderStream;
 
 use crate::AppState;
 use crate::error::Failure;
-use crate::extract::Id;
+use crate::extract::{Id, Params};
 
 /// Streams one of a crash's files, by the name its record lists: never a path.
 pub(crate) async fn download_file(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    Path((id, name)): Path<(String, String)>,
+    Params((id, name)): Params<(String, String)>,
 ) -> Result<Response, Failure> {
     let id: i64 = id.parse().map_err(|_| ErrorCode::CrashNotFound)?;
     let (file, opened) = state.diagnostics()?.open_file(&caller, id, &name).await?;

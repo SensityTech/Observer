@@ -1,7 +1,7 @@
 //! The launch's cfg, edited from the panel: the owner's to read, with its secrets as marks, and
 //! theirs to write once the password is given again.
 
-use axum::extract::{Path, State};
+use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::cfg::{CfgDocument, CfgDraft, CfgRestore, CfgReview, CfgSave, CfgVersion};
@@ -9,7 +9,7 @@ use observer_domain::changes::TextDiff;
 
 use crate::AppState;
 use crate::error::Failure;
-use crate::extract::JsonBody;
+use crate::extract::{Id, JsonBody};
 
 pub(crate) async fn document(State(state): State<AppState>) -> Result<Json<CfgDocument>, Failure> {
     Ok(Json(state.supervision.cfg_document().await?))
@@ -46,7 +46,7 @@ pub(crate) async fn versions(State(state): State<AppState>) -> Result<Json<Vec<C
 /// The lines putting the version back would change.
 pub(crate) async fn version_diff(
     State(state): State<AppState>,
-    Path(id): Path<i64>,
+    Id(id): Id,
 ) -> Result<Json<TextDiff>, Failure> {
     Ok(Json(state.supervision.cfg_version_diff(id).await?))
 }
@@ -54,7 +54,7 @@ pub(crate) async fn version_diff(
 pub(crate) async fn restore(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    Path(id): Path<i64>,
+    Id(id): Id,
     JsonBody(restore): JsonBody<CfgRestore>,
 ) -> Result<Json<CfgDocument>, Failure> {
     Ok(Json(state.supervision.restore_cfg(&caller, id, restore).await?))

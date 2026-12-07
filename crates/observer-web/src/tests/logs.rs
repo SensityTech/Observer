@@ -196,7 +196,7 @@ async fn new_lines_are_followed_with_their_permissions_and_go_with_their_feature
     assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);
     let logs = &switched.json()["features"][10];
     assert_eq!(logs["feature"], "logs");
-    assert_eq!(logs["reach"]["routes"], json!(["/servers/default/logs"]));
+    assert_eq!(logs["reach"]["routes"], json!(["/servers/{server}/logs"]));
     assert_eq!(
         logs["reach"]["topics"],
         json!(["server.logs", "server.logs.private"])

@@ -12,6 +12,7 @@ use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
     FolderListing, FolderQuery, FolderReport, Prerequisites,
 };
+use observer_domain::servers::ServerList;
 use tokio_util::io::ReaderStream;
 
 use crate::AppState;
@@ -19,7 +20,11 @@ use crate::error::Failure;
 use crate::extract::{JsonBody, Name};
 
 /// The console route as the table declares it, which a refused `SERVER_CONTROL` is audited as.
-const CONSOLE_ROUTE: &str = "/api/servers/default/console";
+const CONSOLE_ROUTE: &str = "/servers/{server}/console";
+
+pub(crate) async fn list(State(state): State<AppState>) -> Result<Json<ServerList>, Failure> {
+    Ok(Json(state.servers.list().await?))
+}
 
 /// Null until the owner first saves them.
 pub(crate) async fn launch_settings(
@@ -161,7 +166,12 @@ pub(crate) async fn command(
 ) -> Result<Json<CommandAck>, Failure> {
     let ack = state
         .supervision
-        .command(&caller, &command.line, "POST", CONSOLE_ROUTE)
+        .command(
+            &caller,
+            &command.line,
+            "POST",
+            &crate::gate::audited(CONSOLE_ROUTE, Servers::DEFAULT),
+        )
         .await?;
     Ok(Json(ack))
 }

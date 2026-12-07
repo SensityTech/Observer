@@ -15,7 +15,7 @@ use crate::error::Failure;
 use crate::extract::{Id, JsonBody, QueryParams};
 
 /// The selection route as the table declares it, which a refused `SERVER_CONTROL` is audited as.
-const SELECTION_ROUTE: &str = "/api/servers/default/artifacts/selection";
+const SELECTION_ROUTE: &str = "/servers/{server}/artifacts/selection";
 
 pub(crate) async fn catalog(
     State(state): State<AppState>,
@@ -64,7 +64,12 @@ pub(crate) async fn select(
 ) -> Result<Json<ArtifactsStatus>, Failure> {
     let status = state
         .artifacts
-        .select(&caller, request, "PUT", SELECTION_ROUTE)
+        .select(
+            &caller,
+            request,
+            "PUT",
+            &crate::gate::audited(SELECTION_ROUTE, observer_app::Servers::DEFAULT),
+        )
         .await?;
     Ok(Json(status))
 }

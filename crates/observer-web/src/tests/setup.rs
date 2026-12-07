@@ -563,21 +563,21 @@ async fn only_the_owner_checks_and_saves_and_the_save_takes_the_password_again()
 fn the_route_table_declares_the_setup_routes_owner_only() {
     let gates: Vec<_> = routes()
         .into_iter()
-        .filter(|route| route.path.starts_with("/servers/default/setup"))
+        .filter(|route| route.path.starts_with("/servers/{server}/setup"))
         .map(|route| (route.method, route.path, route.gate))
         .collect();
 
     assert_eq!(
         gates,
         [
-            (Method::POST, "/servers/default/setup/folder", Gate::Owner),
-            (Method::POST, "/servers/default/setup/cfg", Gate::Owner),
-            (Method::POST, "/servers/default/setup/folders", Gate::Owner),
-            (Method::POST, "/servers/default/setup/files", Gate::Owner),
-            (Method::POST, "/servers/default/setup/cfg/text", Gate::Owner),
-            (Method::POST, "/servers/default/setup/discover", Gate::Owner),
-            (Method::GET, "/servers/default/setup/prerequisites", Gate::Owner),
-            (Method::PUT, "/servers/default/setup", Gate::ReauthenticatedOwner),
+            (Method::POST, "/servers/{server}/setup/folder", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/cfg", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/folders", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/files", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/cfg/text", Gate::Owner),
+            (Method::POST, "/servers/{server}/setup/discover", Gate::Owner),
+            (Method::GET, "/servers/{server}/setup/prerequisites", Gate::Owner),
+            (Method::PUT, "/servers/{server}/setup", Gate::ReauthenticatedOwner),
         ]
     );
 }

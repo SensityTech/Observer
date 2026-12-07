@@ -367,18 +367,18 @@ impl Feature {
     /// The API paths it answers, relative to `/api`: each route under one of them is its.
     pub const fn routes(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp => &["/files", "/account/files", "/servers/default/files"],
-            Self::Changes => &["/servers/default/changes"],
+            Self::Sftp => &["/files", "/account/files", "/servers/{server}/files"],
+            Self::Changes => &["/servers/{server}/changes"],
             Self::Tools => &["/tools"],
-            Self::Diagnostics => &["/servers/default/crashes"],
+            Self::Diagnostics => &["/servers/{server}/crashes"],
             Self::Metrics => &["/metrics"],
-            Self::Players => &["/servers/default/players"],
-            Self::Drops => &["/servers/default/drops"],
+            Self::Players => &["/servers/{server}/players"],
+            Self::Drops => &["/servers/{server}/drops"],
             Self::Updates => &["/updates"],
             Self::Debug => &["/debug"],
-            Self::Entities => &["/servers/default/entities"],
-            Self::Logs => &["/servers/default/logs"],
-            Self::Clothing => &["/servers/default/clothing"],
+            Self::Entities => &["/servers/{server}/entities"],
+            Self::Logs => &["/servers/{server}/logs"],
+            Self::Clothing => &["/servers/{server}/clothing"],
         }
     }
 
@@ -551,14 +551,14 @@ mod tests {
         );
         assert_eq!(Feature::of_route("/account/files/keys/{id}"), Some(Feature::Sftp));
         assert_eq!(
-            Feature::of_route("/servers/default/drops/log.csv"),
+            Feature::of_route("/servers/{server}/drops/log.csv"),
             Some(Feature::Drops)
         );
         assert_eq!(Feature::of_route("/toolsets"), None);
         assert_eq!(Feature::of_route("/debug/threads"), Some(Feature::Debug));
         assert_eq!(Feature::of_route("/debug/status"), None, "it says Debug is off");
         assert_eq!(Feature::of_route("/account/sessions"), None);
-        assert_eq!(Feature::of_route("/servers/default/launch"), None);
+        assert_eq!(Feature::of_route("/servers/{server}/launch"), None);
     }
 
     #[test]

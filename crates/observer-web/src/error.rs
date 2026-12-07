@@ -67,6 +67,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::DiscordOtherAccount => StatusCode::FORBIDDEN,
         ErrorCode::DiscordUnavailable => StatusCode::BAD_GATEWAY,
         ErrorCode::NotFound
+        | ErrorCode::ServerNotFound
         | ErrorCode::CfgVersionNotFound
         | ErrorCode::BuildNotListed
         | ErrorCode::CrashNotFound

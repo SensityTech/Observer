@@ -36,6 +36,8 @@ pub enum ErrorCode {
     /// The account changed since it was read; reload it and try again.
     Conflict,
     NotFound,
+    /// The path names a server this Observer does not run.
+    ServerNotFound,
     NameTaken,
     InvalidUsername,
     /// Params: `min`, in characters.

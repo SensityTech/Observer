@@ -44,6 +44,7 @@ pub mod resources;
 pub mod schedule;
 pub mod server;
 pub mod server_data;
+pub mod servers;
 pub mod settings;
 pub mod statistics;
 pub mod tools;

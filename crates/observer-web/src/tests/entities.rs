@@ -246,7 +246,7 @@ async fn the_list_is_followed_with_its_permission_and_goes_with_its_feature() {
         (&entities["enabled"], &entities["running"]),
         (&json!(false), &json!(false))
     );
-    assert_eq!(entities["reach"]["routes"], json!(["/servers/default/entities"]));
+    assert_eq!(entities["reach"]["routes"], json!(["/servers/{server}/entities"]));
     assert_eq!(entities["reach"]["topics"], json!(["server.entities"]));
     assert_eq!(entities["reach"]["serverFolder"], "untouched");
     assert_eq!(
