@@ -18,6 +18,7 @@ import { restartServer, startServer } from '../api/server';
 import { checkCfg, checkFolder, discoveryQuery, saveSetup } from '../api/serverSetup';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
+import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { ProgramWords } from '../i18n/program';
@@ -30,6 +31,7 @@ import { CfgStep } from '../setup/CfgStep';
 import { EditionStep } from '../setup/EditionStep';
 import { FirstLaunch } from '../setup/FirstLaunch';
 import { FolderStep } from '../setup/FolderStep';
+import { NewServerStep } from '../setup/NewServerStep';
 import { SetupLayout } from '../setup/SetupLayout';
 import { StartStep, type AfterSave } from '../setup/StartStep';
 import {
@@ -44,6 +46,9 @@ import {
 /** The settings the setup keeps as saved, and does not show. */
 const ARGUMENT_FIELDS = new Set<LaunchField>(['extraArguments', 'argumentName', 'argumentValue']);
 
+const SERVER_MODES = ['existing', 'new'] as const;
+type ServerMode = (typeof SERVER_MODES)[number];
+
 type Outcome = {
     tone: 'success' | 'warning' | 'danger';
     message: string;
@@ -51,7 +56,10 @@ type Outcome = {
     toServer?: boolean;
 };
 
-/** Points Observer at an existing server: its folder, its cfg, a build, then the first start. */
+/**
+ * Points Observer at a server, one of the machine's or a new one it writes: its folder, its cfg, a
+ * build, then the first start.
+ */
 export function ServerSetupPage() {
     const { t } = useI18n();
     const launch = useQuery(launchQuery);
@@ -89,6 +97,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
     const [shown, setShown] = useState(saved);
     const [draft, setDraft] = useState<LaunchSettings>(saved?.settings ?? DEFAULT_LAUNCH);
     const [step, setStep] = useState<SetupStep>('edition');
+    const [mode, setMode] = useState<ServerMode>('existing');
     const [folder, setFolder] = useState<Checked<FolderCheck, FolderReport> | null>(null);
     const [cfg, setCfg] = useState<Checked<CfgCheck, CfgReport> | null>(null);
     // Until the owner picks one, the OneSync follows the cfg.
@@ -218,6 +227,19 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         }
     };
 
+    // A new server is a folder checked like any other: the setup goes on with it to its cfg.
+    const created = (dataPath: string, report: FolderReport) => {
+        const cfgFile = report.detectedCfg ?? DEFAULT_LAUNCH.cfgFile;
+        const request = { dataPath };
+        lastFolderCheck.current = request;
+        taken.current = cfgFile;
+        setFolder({ request, report });
+        setMode('existing');
+        const settings = { ...draft, dataPath, cfgFile };
+        setDraft(settings);
+        enterCfg(settings);
+    };
+
     // The build step lists the builds of the program the saved edition runs: a setup moving the
     // server to another program saves first.
     const moveProgram = useMutation({
@@ -312,6 +334,7 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         taken.current = null;
         setOnesyncPicked(false);
         setLaunched(null);
+        setMode('existing');
         go('edition');
     };
 
@@ -323,6 +346,19 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
         cfg: draft.cfgFile.trim(),
         build: builds?.selected == null ? t.serverSetup.start.noBuild : String(builds.selected),
     };
+    const modes = (
+        <Segmented
+            label={t.serverSetup.folder.modeLabel}
+            choices={SERVER_MODES}
+            value={mode}
+            words={t.serverSetup.folder.modes}
+            className="self-start"
+            onChange={(next) => {
+                setMode(next);
+                setOutcome(null);
+            }}
+        />
+    );
     const banner = outcome !== null && (
         <Notice tone={outcome.tone}>
             <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
@@ -348,7 +384,12 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
 
     return (
         <ProgramWords program={programOf(draft.edition)}>
-            <SetupLayout current={launched === null ? step : 'launch'} chosen={chosen} saved={shown !== null}>
+            <SetupLayout
+                current={launched === null ? step : 'launch'}
+                chosen={chosen}
+                saved={shown !== null}
+                creating={launched === null && step === 'folder' && mode === 'new'}
+            >
                 {launched !== null && (
                     <FirstLaunch before={launched.before} onBack={() => setLaunched(null)} />
                 )}
@@ -366,10 +407,11 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                         onContinue={() => go('folder')}
                     />
                 )}
-                {launched === null && step === 'folder' && (
+                {launched === null && step === 'folder' && mode === 'existing' && (
                     <FolderStep
                         titleRef={title}
                         banner={banner}
+                        modes={modes}
                         draft={draft}
                         checked={folder}
                         checking={folderCheck.isPending}
@@ -378,6 +420,16 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                         onEdition={pickEdition}
                         onBack={() => go('edition')}
                         onContinue={continueFromFolder}
+                    />
+                )}
+                {launched === null && step === 'folder' && mode === 'new' && (
+                    <NewServerStep
+                        titleRef={title}
+                        banner={banner}
+                        modes={modes}
+                        edition={draft.edition}
+                        onBack={() => go('edition')}
+                        onCreated={created}
                     />
                 )}
                 {launched === null && step === 'cfg' && (

@@ -88,6 +88,7 @@ import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
+import type { NewFolderProblem } from '../api/generated/NewFolderProblem';
 import type { NoticeReason } from '../api/generated/NoticeReason';
 import type { NotWritable } from '../api/generated/NotWritable';
 import type { OneSync } from '../api/generated/OneSync';
@@ -96,6 +97,7 @@ import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
+import type { PortProblem } from '../api/generated/PortProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
@@ -5735,7 +5737,7 @@ export const en = {
         } satisfies Record<SetupStep, string>,
         stepHints: {
             edition: 'FiveM Legacy, Enhanced or RedM',
-            folder: 'Pick one Observer found, or another',
+            folder: 'Pick one Observer found, or a new one',
             cfg: 'Read from the folder',
             build: 'Install one, or import yours',
             start: 'Nothing runs before this',
@@ -5754,6 +5756,8 @@ export const en = {
         leave: 'Back to the panel',
         promise:
             'Observer runs your server where it is. It copies nothing into the folder and never changes your cfg.',
+        promiseNew:
+            'Observer writes a new server only in the empty folder you name: its server.cfg and one example resource. It downloads nothing.',
         said: { passed: 'done', failed: 'failed' },
         back: 'Back',
         continue: 'Continue',
@@ -5929,6 +5933,50 @@ export const en = {
                 `Without fxmanifest.lua or __resource.lua, FXServer does not start ${list(names)}.`,
             cfgFiles: 'Config files found',
             noCfgFile: 'No cfg was found at the root or one folder down: name yours in the next step.',
+            modes: { existing: 'A server on this machine', new: 'A new server' },
+            modeLabel: 'Which server',
+            newServer: {
+                lead: 'Observer writes a server from nothing in an empty folder: a server.cfg with your licence key, and one example resource. It downloads nothing: FXServer comes with the build you pick after the config file.',
+                label: 'Folder of the new server',
+                hint: 'An empty folder, or a new one inside a folder that exists. Observer lists the folders on this machine as you type.',
+                port: 'Port',
+                portHint: 'Players connect on it, over TCP and UDP.',
+                players: 'Players',
+                playersHint: '1 to 2,048. More than 32 need OneSync, which you set at the last step.',
+                key: 'Licence key',
+                keyHint: 'From the Cfx.re portal. Observer writes it in server.cfg and shows it nowhere.',
+                portal: 'Get a key on the Cfx.re portal',
+                checking: 'Checking the folder',
+                exists: 'This folder is empty: Observer writes the server in it.',
+                made: (name: string) => `Observer makes the folder ${name} and writes the server in it.`,
+                writes: 'What Observer writes',
+                cfg: 'The endpoints on your port, the licence key, the players, and the resources it starts: chat, which comes with the build, and the example.',
+                example:
+                    'Prints the events Observer raises, for your own resources to follow. Remove it once yours do.',
+                game: 'gamename rdr3, which RedM needs.',
+                create: 'Create the server',
+                problems: {
+                    invalidPath: 'This path cannot be used.',
+                    parentMissing:
+                        'The folder above it does not exist: Observer makes one folder, not the ones above it.',
+                    notAFolder: 'This is a file, not a folder.',
+                    link: 'This is a link to a folder elsewhere: name the folder itself.',
+                    notEmpty: 'This folder holds files already: pick an empty one, or a new name.',
+                    unreadable:
+                        'Observer cannot read this folder or the one above it: check their permissions.',
+                    insideObserver:
+                        "This is one of Observer's own folders, or inside one: pick another place.",
+                } satisfies Record<NewFolderProblem, string>,
+                portProblems: {
+                    invalid: 'Port 0 is no port players can connect on.',
+                    panel: "This is the panel's port: pick another.",
+                    reserved: "Ports 40120 to 40150 are txAdmin's: pick another.",
+                } satisfies Record<PortProblem, string>,
+                pathMissing: 'Name the folder of the new server.',
+                portRange: 'A port is a number from 1 to 65,535.',
+                playersRange: 'Between 1 and 2,048.',
+                keyMissing: 'Paste the key Cfx.re gave you.',
+            },
         },
         cfg: {
             lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, and fixes are made in your files.',
