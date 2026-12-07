@@ -167,6 +167,10 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     if (isChange(value)) {
         return `${word(t, format, key, value.before)} → ${word(t, format, key, value.after)}`;
     }
+    // A ban's length, none for good, and how long a start was given more.
+    if (key === 'minutes' && (value === null || typeof value === 'number')) {
+        return t.bans.lengthOf(value);
+    }
     if (value === null) {
         if (key === 'profileDays') {
             return t.audit.keptForGood;
@@ -338,6 +342,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     }
     if (key === 'edition' && has(t.server.editions, value)) {
         return t.server.editions[value];
+    }
+    if (key === 'applies' && has(t.audit.applies, value)) {
+        return t.audit.applies[value];
     }
     if (key === 'apply' && has(t.audit.applyModes, value)) {
         return t.audit.applyModes[value];

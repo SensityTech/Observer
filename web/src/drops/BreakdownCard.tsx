@@ -113,7 +113,8 @@ function Ranking({
     // The table's column names the unit; a phone's line says it.
     const rate = (row: CategoryShare, unit: boolean) => {
         if (row.rate === null) {
-            return <span className="text-ink-3">{words.notPlayers}</span>;
+            // Words, unlike a figure, may take two lines for the table to fit beside the uptime.
+            return <span className="whitespace-normal text-ink-3">{words.notPlayers}</span>;
         }
         const figure = formatRate(locale, row.rate);
         return unit ? t.drops.rate(figure) : figure;
@@ -153,7 +154,7 @@ function Ranking({
                             <th scope="col" className={cn(table.th, 'text-right')}>
                                 {words.drops}
                             </th>
-                            <th scope="col" className={cn(table.th, 'w-[26%]')}>
+                            <th scope="col" className={cn(table.th, 'w-[18%]')}>
                                 <span className="sr-only">{words.share}</span>
                             </th>
                             <th scope="col" className={cn(table.th, 'text-right')}>
@@ -196,9 +197,11 @@ function Ranking({
                                     </td>
                                     <td className={cn(table.td, 'align-top')}>
                                         <div className="flex items-center gap-2.5 pt-1.5">
+                                            {/* It gives way first, for the table to fit beside the uptime. */}
                                             <ShareBar
                                                 share={row.share}
                                                 first={!group.expected && index === 0}
+                                                className="min-w-8 flex-1"
                                             />
                                             <span className="w-10 text-right text-small">
                                                 {formatShare(locale, row.share)}
