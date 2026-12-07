@@ -99,7 +99,9 @@ export function LogRow({
                                 <span className="whitespace-nowrap text-ink-3">
                                     {fieldName(t, line, field.key)}
                                 </span>
-                                <span className="truncate text-ink">{field.value}</span>
+                                <span className="truncate text-ink" title={field.value}>
+                                    {field.value}
+                                </span>
                             </li>
                         ))}
                         {line.resource !== null && (

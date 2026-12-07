@@ -6,6 +6,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { CategoryHead, SettingRow, SettingsGroup } from './Row';
+import { fold } from '../lib/fold';
 
 /** Where the panel listens and whom it trusts, as `observer.toml` said at start: read here, changed there. */
 export function PanelSettings() {
@@ -39,7 +40,7 @@ export function PanelSettings() {
                             aria-hidden="true"
                         />
                         <span className="min-w-0 [overflow-wrap:anywhere]">
-                            {words.file(values.configFile)}
+                            {fold(words.file(values.configFile))}
                         </span>
                     </p>
                     <SettingRow id="listen">
@@ -64,7 +65,7 @@ function Values({ values, none }: { values: string[]; none: string }) {
         <ul className="flex flex-col gap-1">
             {values.map((value) => (
                 <li key={value} className="font-mono text-ui text-ink [overflow-wrap:anywhere]">
-                    {value}
+                    {fold(value)}
                 </li>
             ))}
         </ul>

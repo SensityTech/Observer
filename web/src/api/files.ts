@@ -17,5 +17,5 @@ export const fileAccessesQuery = queryOptions({
 
 export const myFileAccessQuery = queryOptions({
     queryKey: ['account', 'files'],
-    queryFn: ({ signal }) => getJson<MyFileAccess>('/account/files', signal),
+    queryFn: ({ signal }) => getJson<MyFileAccess | null>('/account/files', signal),
 });

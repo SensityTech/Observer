@@ -469,7 +469,7 @@ function PlayerRow({ player, onAct }: { player: OnlinePlayer; onAct: (acting: Ac
                     'min-w-0 flex-1 truncate text-ui',
                     confirmed && shown ? 'text-ink-2' : 'text-ink-3',
                 )}
-                title={labelled ? t.players.label.fivem(player.name || t.players.noName) : undefined}
+                title={labelled ? t.players.label.fivem(player.name || t.players.noName) : name}
             >
                 {labelled && (
                     <Tag size={11} strokeWidth={2} className="mr-1 inline text-ink-3" aria-hidden="true" />
@@ -563,11 +563,12 @@ function LastJoin({ players }: { players: readonly OnlinePlayer[] }) {
     }
     const shown = nameOf(last.name, last.label);
     const name = last.confirmation === 'confirmed' && shown ? shown : t.online.someone(last.netId);
+    const joined = t.online.joined(name, format.duration(secondsSince(last.since, now)));
     return (
         <p className="mt-auto flex items-center gap-2 border-t border-line bg-bg-subtle px-4 py-2.5 text-small text-ink-3">
             <span className="led led-ok" aria-hidden="true" />
-            <span className="min-w-0 truncate">
-                {t.online.joined(name, format.duration(secondsSince(last.since, now)))}
+            <span className="min-w-0 truncate" title={joined}>
+                {joined}
             </span>
         </p>
     );

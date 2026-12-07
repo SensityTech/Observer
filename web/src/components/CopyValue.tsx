@@ -20,7 +20,7 @@ export function CopyValue({ value, shown, label }: { value: string; shown: strin
                 title={value}
                 aria-label={label}
                 aria-describedby={id}
-                className="inline-flex items-center gap-1 self-start rounded-xs font-mono text-small whitespace-nowrap text-ink [font-variant-ligatures:none] hover:text-ink-2 max-md:min-h-11"
+                className="inline-flex items-center gap-1 self-start rounded-xs font-mono text-small whitespace-nowrap text-ink [font-variant-ligatures:none] hover:text-ink-2 relative max-md:after:absolute max-md:after:inset-x-0 max-md:after:-inset-y-3 max-md:after:content-['']"
                 onClick={() => void copy(value)}
             >
                 {shown}

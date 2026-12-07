@@ -3,6 +3,7 @@ import { Fragment, createContext, use, type ReactNode } from 'react';
 import { table } from '../components/table';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { parseInline, plainText, type Block, type Inline } from '../lib/markdown';
 import { Anchor } from './Anchor';
 import { CodeBlock } from './CodeBlock';
@@ -23,20 +24,8 @@ export const ReadingContext = createContext<Reading>({ anchors: new Map(), paths
 const link =
     'font-medium text-ink underline decoration-line-strong underline-offset-3 hover:decoration-ink-3';
 
-/** A long name folds after a colon before it folds anywhere else. */
-const foldable = (text: string) => {
-    let at = 0;
-    return text.split(/(?<=:)(?=\w)/).map((piece) => {
-        const start = at;
-        at += piece.length;
-        return (
-            <Fragment key={start}>
-                {start > 0 && <wbr />}
-                {piece}
-            </Fragment>
-        );
-    });
-};
+/** A long name folds after a colon, or between the words of a camelCase name, before anywhere else. */
+const foldable = (text: string) => fold(text, /(?<=:)(?=\w)|(?<=[a-z])(?=[A-Z])/);
 
 function Nodes({ nodes, folding }: { nodes: Inline[]; folding: boolean }): ReactNode {
     const { anchors, paths, own } = use(ReadingContext);

@@ -17,6 +17,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Messages } from '../i18n/en';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { useTopic } from '../live/context';
 
 const OUTCOME_TONE = { success: 'success', failure: 'danger', denied: 'warning' } as const;
@@ -313,7 +314,7 @@ function EntryRow({ entry }: { entry: AuditEntry }) {
                 <Chip tone={OUTCOME_TONE[entry.outcome]}>{t.audit.outcomes[entry.outcome]}</Chip>
             </td>
             <td className={cn(table.td, 'min-w-60 font-mono text-meta text-ink-3 [overflow-wrap:anywhere]')}>
-                {auditDetails(t, format, entry.details, entry.action)}
+                {fold(auditDetails(t, format, entry.details, entry.action))}
             </td>
         </tr>
     );

@@ -386,6 +386,7 @@ impl Feature {
     pub const fn open_routes(self) -> &'static [&'static str] {
         match self {
             Self::Debug => &["/debug/status"],
+            Self::Sftp => &["/account/files"],
             _ => &[],
         }
     }

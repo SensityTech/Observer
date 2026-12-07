@@ -20,6 +20,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { Confirm } from '../users/UserDialogs';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, GroupNotice, SettingRow, SettingsGroup } from './Row';
@@ -162,8 +163,8 @@ function DiscordForm({
                         <li>{words.steps.application}</li>
                         <li>
                             {words.steps.redirect}{' '}
-                            <code className="rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-meta break-all">
-                                {redirect}
+                            <code className="rounded-sm border border-line bg-surface-2 px-1.5 font-mono text-meta [overflow-wrap:anywhere]">
+                                {fold(redirect)}
                             </code>
                         </li>
                         <li>{words.steps.bot}</li>

@@ -141,7 +141,9 @@ function EntryRow({ entry, depth, ...props }: TreeProps & { entry: FileEntry; de
                         className={cn('flex-none', open ? 'text-ink-2' : 'text-ink-3')}
                         aria-hidden="true"
                     />
-                    <span className="truncate text-ink">{entry.name}</span>
+                    <span className="truncate text-ink" title={entry.name}>
+                        {entry.name}
+                    </span>
                 </button>
                 {open && (
                     <ul className="flex flex-col gap-px">
