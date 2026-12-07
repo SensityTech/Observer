@@ -1,8 +1,10 @@
-//! The catalog as the panel reads it: one fetch at a time, answered from memory while it is
-//! fresh, and the downloadable builds it lists remembered as seen.
+//! The catalog as the panel, the servers' builds and the build archive read it: one fetch at a
+//! time, answered from memory while it is fresh, and the downloadable builds it lists remembered as
+//! seen. One for all of Observer, so that the hourly looks of the servers and of the archive share
+//! their answers.
 
 use std::sync::{Arc, Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use jiff::Timestamp;
 use observer_artifacts::catalog::{
@@ -17,17 +19,55 @@ use observer_store::artifacts as stored;
 use tokio::sync::Mutex as AsyncMutex;
 use tracing::warn;
 
-use super::ArtifactTimings;
 use crate::{Clock, Error};
 
-pub(crate) struct CatalogCache {
+/// How long a listing is answered from memory.
+const FRESH_FOR: Duration = Duration::from_mins(10);
+/// How old a listing must be before a refresh fetches again.
+const REFRESH_AFTER: Duration = Duration::from_secs(30);
+/// The listings kept, one per program and set of branches.
+const LISTINGS: usize = 8;
+
+/// The catalog of Observer's builds. Clones share it.
+#[derive(Clone)]
+pub struct BuildCatalog(Arc<CatalogCache>);
+
+impl BuildCatalog {
+    pub fn new(catalog: Catalog, db: Database, clock: Clock) -> Self {
+        Self(Arc::new(CatalogCache {
+            catalog,
+            db,
+            clock,
+            fetching: AsyncMutex::new(()),
+            latest: Mutex::new(Vec::new()),
+        }))
+    }
+
+    /// The last listing of `program`'s builds for these branches, whatever its age.
+    pub(crate) fn latest(&self, program: ServerProgram, branches: &[String]) -> Option<Arc<Fetched>> {
+        self.0.latest(program, branches)
+    }
+
+    /// A listing of `program`'s builds younger than ten minutes for these branches, or a new one.
+    /// `refresh` fetches again once the last listing is thirty seconds old.
+    pub(crate) async fn listing(
+        &self,
+        program: ServerProgram,
+        branches: &[String],
+        refresh: bool,
+    ) -> Result<Arc<Fetched>, Error> {
+        self.0.listing(program, branches, refresh).await
+    }
+}
+
+struct CatalogCache {
     catalog: Catalog,
     db: Database,
     clock: Clock,
-    timings: ArtifactTimings,
     /// Held during a fetch, so that requests arriving meanwhile get its answer.
     fetching: AsyncMutex<()>,
-    latest: Mutex<Option<Arc<Fetched>>>,
+    /// The newest last.
+    latest: Mutex<Vec<Arc<Fetched>>>,
 }
 
 pub(crate) struct Fetched {
@@ -56,41 +96,26 @@ impl Fetched {
 }
 
 impl CatalogCache {
-    pub fn new(catalog: Catalog, db: Database, clock: Clock, timings: ArtifactTimings) -> Self {
-        Self {
-            catalog,
-            db,
-            clock,
-            timings,
-            fetching: AsyncMutex::new(()),
-            latest: Mutex::new(None),
-        }
+    fn latest(&self, program: ServerProgram, branches: &[String]) -> Option<Arc<Fetched>> {
+        self.latest
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .iter()
+            .rev()
+            .find(|fetched| fetched.program == program && fetched.branches == branches)
+            .cloned()
     }
 
-    /// The last listing fetched, whatever its age.
-    pub fn latest(&self) -> Option<Arc<Fetched>> {
-        self.latest.lock().unwrap_or_else(PoisonError::into_inner).clone()
-    }
-
-    /// A listing of `program`'s builds younger than ten minutes for these branches, or a new one.
-    /// `refresh` fetches again once the last listing is thirty seconds old.
-    pub async fn listing(
+    async fn listing(
         &self,
         program: ServerProgram,
         branches: &[String],
         refresh: bool,
     ) -> Result<Arc<Fetched>, Error> {
         let _one = self.fetching.lock().await;
-        if let Some(current) = self
-            .latest()
-            .filter(|current| current.program == program && current.branches == branches)
-        {
+        if let Some(current) = self.latest(program, branches) {
             let age = current.at.elapsed();
-            let limit = if refresh {
-                self.timings.refresh_after
-            } else {
-                self.timings.catalog_fresh_for
-            };
+            let limit = if refresh { REFRESH_AFTER } else { FRESH_FOR };
             if age < limit {
                 return Ok(current);
             }
@@ -142,7 +167,13 @@ impl CatalogCache {
             program,
             branches: branches.to_vec(),
         });
-        *self.latest.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::clone(&fetched));
+        let mut latest = self.latest.lock().unwrap_or_else(PoisonError::into_inner);
+        latest.retain(|kept| kept.program != program || kept.branches != branches);
+        latest.push(Arc::clone(&fetched));
+        if latest.len() > LISTINGS {
+            latest.remove(0);
+        }
+        drop(latest);
         Ok(fetched)
     }
 }
@@ -178,12 +209,7 @@ mod tests {
         let dir = Scratch::new();
         let db = dir.database().await;
         let clock = Clock::manual("2026-12-06T12:00:00Z".parse().unwrap());
-        let cache = CatalogCache::new(
-            Catalog::fixed(Err(Source::DocsPage)),
-            db,
-            clock,
-            ArtifactTimings::default(),
-        );
+        let cache = BuildCatalog::new(Catalog::fixed(Err(Source::DocsPage)), db, clock);
 
         let Err(error) = cache.listing(ServerProgram::FxServer, &[], false).await else {
             panic!("a catalog without an answer lists nothing");

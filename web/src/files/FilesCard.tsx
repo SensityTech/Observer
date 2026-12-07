@@ -55,6 +55,13 @@ export function FilesCard() {
                                   mine.data.groups.map((group) => group.name).join(', '),
                               )}
                     </p>
+                    {mine.data.folders.length > 1 && (
+                        <p className="text-body text-ink-2">
+                            {t.myAccount.files.folders(
+                                mine.data.folders.map((folder) => `/${folder}`).join(', '),
+                            )}
+                        </p>
+                    )}
                     {mine.data.keys.length > 0 && (
                         <div className={table.scroll}>
                             <table className={table.table}>

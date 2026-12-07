@@ -9,6 +9,7 @@ mod artifacts;
 mod audit;
 mod backups;
 mod bans;
+mod build_archive;
 mod changes;
 mod clock;
 pub mod clothing;
@@ -50,13 +51,14 @@ mod watching;
 
 pub use accounts::Accounts;
 pub use admission::{Admission, AdmissionSetup, AdmissionTask};
-pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, builds_root};
+pub use artifacts::{ArtifactTimings, Artifacts, ArtifactsSetup, ArtifactsTask, BuildCatalog, builds_root};
 pub use audit::AuditLog;
 pub use backups::{
     Backups, BackupsHook, BackupsSetup, BackupsTask, BackupsTimings, BeforeSpawn, Download, PRE_LAUNCH_LIMIT,
     TOOLS_LIMIT,
 };
 pub use bans::{Bans, BansSetup, BansTask};
+pub use build_archive::{BuildArchive, BuildArchiveSetup, BuildArchiveTask};
 pub use changes::{Changes, ChangesSetup, ChangesTask, ComparedTo, DiffOptions};
 pub use clock::Clock;
 pub use clothing::{Clothing, ClothingHook, ClothingSetup};
@@ -68,7 +70,7 @@ pub use drops::{DayRates, Drops, DropsSetup, DropsTask, LogQuery};
 pub use entities::{Entities, EntitiesSetup, EntitiesTask};
 pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
-pub use files::{CommitGate, Files, Grant, Group, Login, SERVER as FILES_SERVER, file_group};
+pub use files::{CommitGate, Files, Grant, Group, Login, Site, file_group};
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};
 pub use metrics::{DatabaseFiles, Metrics, MetricsSetup, Sampling, Sources};

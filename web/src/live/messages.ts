@@ -235,6 +235,11 @@ const AUDIT_ACTIONS = {
     build_rolled_back: true,
     build_deleted: true,
     artifact_settings_changed: true,
+    build_archived: true,
+    build_archive_pruned: true,
+    archived_build_removed: true,
+    archived_build_pinned: true,
+    build_archive_settings_changed: true,
     observer_stopped: true,
     tree_process_started: true,
     hang_snapshot_taken: true,
@@ -447,7 +452,7 @@ const NOTICE_REASONS = {
     replaced: true,
 } satisfies Record<NoticeReason, true>;
 
-const JOB_KINDS = { install: true, import: true } satisfies Record<JobKind, true>;
+const JOB_KINDS = { install: true, import: true, fromArchive: true } satisfies Record<JobKind, true>;
 
 const JOB_STEPS = {
     preCheck: true,

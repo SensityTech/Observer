@@ -610,6 +610,9 @@ pub struct FindingParams {
     /// What to set in place of a convar FiveM Enhanced reads otherwise, when Cfx.re says.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub instead: Option<String>,
+    /// The name of another server of this Observer.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
 }
 
 /// What a finding means for the setup: `blocking` keeps it from saving.
@@ -632,6 +635,9 @@ pub enum FindingKind {
     EndpointInvalid,
     /// On the panel's port, at an address that overlaps the panel's.
     EndpointOnPanel,
+    /// On a port the cfg of another server of this Observer adds, at an address that overlaps:
+    /// `server` names it.
+    EndpointOnOtherServer,
     /// A TCP address without its UDP twin, or the reverse: players cannot connect.
     EndpointUnpaired,
     EndpointDuplicate,
@@ -689,10 +695,11 @@ pub enum FindingKind {
 }
 
 impl FindingKind {
-    pub const ALL: [Self; 32] = [
+    pub const ALL: [Self; 33] = [
         Self::NoEndpoint,
         Self::EndpointInvalid,
         Self::EndpointOnPanel,
+        Self::EndpointOnOtherServer,
         Self::EndpointUnpaired,
         Self::EndpointDuplicate,
         Self::EndpointReserved,
@@ -728,7 +735,10 @@ impl FindingKind {
     /// leave as it is.
     pub const fn severity(self) -> Severity {
         match self {
-            Self::NoEndpoint | Self::EndpointInvalid | Self::EndpointOnPanel => Severity::Blocking,
+            Self::NoEndpoint
+            | Self::EndpointInvalid
+            | Self::EndpointOnPanel
+            | Self::EndpointOnOtherServer => Severity::Blocking,
             Self::EndpointUnpaired
             | Self::EndpointDuplicate
             | Self::EndpointReserved
@@ -798,6 +808,7 @@ mod tests {
                 (json!("noEndpoint"), blocking),
                 (json!("endpointInvalid"), blocking),
                 (json!("endpointOnPanel"), blocking),
+                (json!("endpointOnOtherServer"), blocking),
                 (json!("endpointUnpaired"), warning),
                 (json!("endpointDuplicate"), warning),
                 (json!("endpointReserved"), warning),

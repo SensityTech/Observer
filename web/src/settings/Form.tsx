@@ -15,7 +15,16 @@ import { useI18n } from '../i18n/I18nProvider';
 import { APPLIES, type Applies, type SettingId } from './catalog';
 
 /** The order the save bar names when changes apply in, soonest first. */
-const SOONEST: Applies[] = ['now', 'withinHour', 'nextRun', 'nextStart', 'observerStart', 'cleanup', 'file'];
+const SOONEST: Applies[] = [
+    'now',
+    'nextDownload',
+    'withinHour',
+    'nextRun',
+    'nextStart',
+    'observerStart',
+    'cleanup',
+    'file',
+];
 
 type Actions = { save: () => void; discard: () => void };
 

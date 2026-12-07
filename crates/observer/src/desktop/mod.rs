@@ -33,6 +33,7 @@ use tokio::task::JoinHandle as TaskHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
+use crate::server_run::ServerLine;
 use crate::setup;
 use crate::shutdown::StopRequests;
 
@@ -43,7 +44,10 @@ const SETUP_CHECK_EVERY: Duration = Duration::from_secs(5);
 
 pub struct DesktopSetup {
     pub runtime: Handle,
+    /// The default server's, whose controls the window has.
     pub supervision: Supervision,
+    /// Every server that runs, each on a line of its own once there are several.
+    pub servers: watch::Receiver<Vec<ServerLine>>,
     pub schedule: Schedule,
     pub accounts: Accounts,
     pub listen: SocketAddr,
@@ -146,6 +150,7 @@ pub(crate) struct Shared {
     supervision: Supervision,
     accounts: Accounts,
     status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     schedule: watch::Receiver<ScheduleStatus>,
     setup: watch::Sender<Option<SetupToken>>,
     panel: String,
@@ -187,6 +192,7 @@ impl Desktop {
         let data_dir = std::path::absolute(&setup.data_dir).unwrap_or(setup.data_dir);
         let shared = Arc::new(Shared {
             status: setup.supervision.status(),
+            servers: setup.servers,
             schedule: setup.schedule.status(),
             setup: watch::Sender::new(setup.setup),
             panel: setup::panel_url(setup.listen),
@@ -379,6 +385,28 @@ impl Shared {
     fn open_data_folder(&self) {
         open(&self.data_dir.display().to_string());
     }
+
+    /// Each server that runs, by its name, with its status as it stands.
+    fn servers(&self) -> Vec<Running> {
+        self.servers
+            .borrow()
+            .iter()
+            .map(|line| Running {
+                first: line.id == observer_app::Servers::DEFAULT,
+                name: line.name.clone(),
+                status: line.status.borrow().clone(),
+            })
+            .collect()
+    }
+}
+
+/// A server that runs, as one frame of the window shows it.
+#[derive(Debug, Clone)]
+pub(crate) struct Running {
+    /// The default server, whose controls the window has.
+    pub first: bool,
+    pub name: String,
+    pub status: ServerStatus,
 }
 
 fn word(action: Action) -> &'static str {

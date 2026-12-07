@@ -17,7 +17,7 @@ use crate::extract::{self, Track};
 use crate::http::{ARCHIVE_LIMIT, Head, Http, MIB, too_large};
 use crate::layout::{self, MANIFEST_FORMAT, Manifest, Origin};
 
-use crate::{Branch, CommitSha, Platform, disk};
+use crate::{ArchiveKind, Branch, CommitSha, Platform, disk};
 
 pub(crate) const STAGING: &str = ".staging";
 /// Far longer than an install takes: three download attempts of two hours at most, then seconds.
@@ -235,41 +235,29 @@ impl Installer {
 
         progress(Progress::Verifying);
         check_fingerprint(request, &downloaded)?;
-        let platform = request.platform;
-        let (root, archive, tree) = (self.root.clone(), archive.to_path_buf(), tree.to_path_buf());
-        let unpacking = archive.clone();
-        let unpack = blocking(move || prepare(platform, &root, &unpacking, downloaded.bytes)).await?;
-        stop_if(cancel)?;
-
-        let track = Track {
-            cancel: cancel.clone(),
-            done: Arc::default(),
+        let origin = Origin::Download {
+            commit: request.commit,
+            branch: request.branch.clone(),
+            source_url: request.url.to_string(),
+            archive_bytes: downloaded.bytes,
+            archive_sha256: hex(&downloaded.sha256),
         };
-        progress(Progress::Extracting {
-            total: unpack.entries(),
-            done: Arc::clone(&track.done),
-        });
-        let extracted = tree.clone();
-        blocking(move || unpack.into(&archive, &extracted, &track)).await?;
-        stop_if(cancel)?;
-
-        progress(Progress::Validating);
-        let request = request.clone();
-        blocking(move || {
-            let origin = Origin::Download {
-                commit: request.commit,
-                branch: request.branch,
-                source_url: request.url.to_string(),
-                archive_bytes: downloaded.bytes,
-                archive_sha256: hex(&downloaded.sha256),
-            };
-            let target = Target {
-                build: request.build,
-                program: request.program,
-                platform,
-            };
-            validate(&tree, target, request.installed_by, origin)
-        })
+        let target = Target {
+            build: request.build,
+            program: request.program,
+            platform: request.platform,
+        };
+        unpack_and_validate(
+            request.platform.archive(),
+            &self.root,
+            archive,
+            tree,
+            target,
+            request.installed_by.clone(),
+            origin,
+            cancel,
+            progress,
+        )
         .await
     }
 
@@ -289,6 +277,72 @@ impl Installer {
             }
         }
     }
+}
+
+/// Extracts a verified archive into the staging tree `tree` and validates it there, the signature
+/// included, writing its manifest.
+#[expect(
+    clippy::too_many_arguments,
+    reason = "what an extraction needs and what the manifest says"
+)]
+pub(crate) async fn unpack_and_validate(
+    kind: ArchiveKind,
+    root: &Path,
+    archive: &Path,
+    tree: &Path,
+    target: Target,
+    installed_by: Option<String>,
+    origin: Origin,
+    cancel: &CancellationToken,
+    progress: &mut (dyn FnMut(Progress) + Send),
+) -> Result<Manifest, Error> {
+    let bytes = match &origin {
+        Origin::Download { archive_bytes, .. } => *archive_bytes,
+        Origin::Import { .. } => 0,
+    };
+    let (root, archive, tree) = (root.to_path_buf(), archive.to_path_buf(), tree.to_path_buf());
+    let unpacking = archive.clone();
+    let unpack = blocking(move || prepare(kind, &root, &unpacking, bytes)).await?;
+    stop_if(cancel)?;
+
+    let track = Track {
+        cancel: cancel.clone(),
+        done: Arc::default(),
+    };
+    progress(Progress::Extracting {
+        total: unpack.entries(),
+        done: Arc::clone(&track.done),
+    });
+    let extracted = tree.clone();
+    blocking(move || unpack.into(&archive, &extracted, &track)).await?;
+    stop_if(cancel)?;
+
+    progress(Progress::Validating);
+    blocking(move || validate(&tree, target, installed_by, origin)).await
+}
+
+/// Proves an archive by extracting it into `tree` and validating what came out, as an install
+/// would, without installing it. The caller removes `tree`.
+pub(crate) async fn trial(
+    kind: ArchiveKind,
+    root: &Path,
+    archive: &Path,
+    tree: &Path,
+    target: Target,
+    cancel: &CancellationToken,
+    progress: &mut (dyn FnMut(Progress) + Send),
+) -> Result<(), Error> {
+    let bytes = tokio::fs::metadata(archive).await.map_err(io(archive))?.len();
+    let origin = Origin::Download {
+        commit: None,
+        branch: None,
+        source_url: String::new(),
+        archive_bytes: bytes,
+        archive_sha256: String::new(),
+    };
+    unpack_and_validate(kind, root, archive, tree, target, None, origin, cancel, progress)
+        .await
+        .map(|_| ())
 }
 
 /// Commits a staged build, or removes what is left of it. The commit step is reported before
@@ -354,6 +408,7 @@ pub(crate) fn stop_if(cancel: &CancellationToken) -> Result<(), Error> {
 /// How an archive is unpacked, once its index or header was read and the room for it checked.
 enum Unpack {
     Zip(extract::Plan),
+    SevenZip(extract::SevenZipPlan),
     TarXz { space: u64 },
 }
 
@@ -361,6 +416,7 @@ impl Unpack {
     fn entries(&self) -> Option<u64> {
         match self {
             Self::Zip(plan) => Some(plan.entries() as u64),
+            Self::SevenZip(plan) => Some(plan.entries() as u64),
             Self::TarXz { .. } => None,
         }
     }
@@ -368,19 +424,25 @@ impl Unpack {
     fn into(self, archive: &Path, tree: &Path, track: &Track) -> Result<(), Error> {
         match self {
             Self::Zip(plan) => extract::extract_zip(archive, &plan, tree, track),
+            Self::SevenZip(plan) => extract::extract_seven_zip(archive, &plan, tree, track),
             Self::TarXz { space } => extract::extract_tar_xz(archive, tree, space, track),
         }
     }
 }
 
-fn prepare(platform: Platform, root: &Path, archive: &Path, archive_bytes: u64) -> Result<Unpack, Error> {
-    match platform {
-        Platform::Windows => {
+fn prepare(kind: ArchiveKind, root: &Path, archive: &Path, archive_bytes: u64) -> Result<Unpack, Error> {
+    match kind {
+        ArchiveKind::Zip => {
             let plan = extract::plan_zip(archive)?;
             disk::require_space(root, plan.unpacked + disk::SPACE_MARGIN)?;
             Ok(Unpack::Zip(plan))
         }
-        Platform::Linux => {
+        ArchiveKind::SevenZip => {
+            let plan = extract::plan_seven_zip(archive)?;
+            disk::require_space(root, plan.unpacked + disk::SPACE_MARGIN)?;
+            Ok(Unpack::SevenZip(plan))
+        }
+        ArchiveKind::TarXz => {
             let mut magic = [0; 6];
             let read = fs::File::open(archive).and_then(|mut file| file.read_exact(&mut magic));
             if read.is_err() || magic != XZ_MAGIC {

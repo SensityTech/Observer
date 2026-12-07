@@ -19,6 +19,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
+import { BuildArchiveSettings } from './BuildArchive';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, SettingRow, SettingsGroup } from './Row';
 
@@ -68,6 +69,7 @@ export function BuildSettings() {
             ) : (
                 <SettingsForm>
                     <BuildsForm status={status} />
+                    <BuildArchiveSettings />
                 </SettingsForm>
             )}
         </>

@@ -1,6 +1,7 @@
 //! The SFTP server: SSH with Observer's own algorithm lists, logins by key checked by
-//! `observer-app`, and each session's requests served from a `ConfinedTree` under its access's
-//! rules. The SSH stack stays in this crate.
+//! `observer-app`, and each session's requests served from a `ConfinedTree` per server folder it
+//! reaches, under the rules of its access's groups on that server. The SSH stack stays in this
+//! crate.
 
 mod handler;
 
@@ -229,18 +230,29 @@ impl russh::server::Handler for Connection {
             refuse(session, id);
             return Ok(());
         };
-        let root = grant.root.clone();
+        let sites = grant.sites.clone();
         let refused = Arc::clone(&self.refused);
         let opened = tokio::task::spawn_blocking(move || {
-            ConfinedTree::open(Path::new(&root))
-                .map(|tree| (tree, observer_app::paths_inside(Path::new(&root), &refused)))
+            sites
+                .into_iter()
+                .map(|site| {
+                    let root = Path::new(&site.root);
+                    let tree = ConfinedTree::open(root)?;
+                    let refused = observer_app::paths_inside(root, &refused);
+                    Ok(handler::Reached {
+                        tree: Arc::new(tree),
+                        refused,
+                        site,
+                    })
+                })
+                .collect::<std::io::Result<Vec<_>>>()
         })
         .await
         .map_err(std::io::Error::other)?;
-        let (tree, refused) = match opened {
-            Ok((tree, refused)) => (Arc::new(tree), refused),
+        let reached = match opened {
+            Ok(reached) => reached,
             Err(error) => {
-                tracing::warn!(%error, "the server folder cannot be opened for SFTP");
+                tracing::warn!(%error, "a server folder cannot be opened for SFTP");
                 refuse(session, id);
                 return Ok(());
             }
@@ -260,8 +272,7 @@ impl russh::server::Handler for Connection {
             self.files.clone(),
             grant,
             self.ip.to_string(),
-            tree,
-            refused,
+            reached,
             watch.drop_guard(),
             self.session.clone(),
         );

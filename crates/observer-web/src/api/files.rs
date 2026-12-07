@@ -2,7 +2,6 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::{Caller, file_group};
-use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::files::{
     AccessKey, AddKeyRequest, CreateServiceRequest, CreatedServiceAccess, FileAccesses, FileGroup,
@@ -14,7 +13,7 @@ use crate::error::Failure;
 use crate::extract::{Id, JsonBody, Server};
 
 pub(crate) async fn groups(Server(state): Server) -> Result<Json<Vec<FileGroup>>, Failure> {
-    let groups = state.files.groups().await?;
+    let groups = state.files.groups(&state.id).await?;
     Ok(Json(groups.into_iter().map(file_group).collect()))
 }
 
@@ -25,7 +24,13 @@ pub(crate) async fn create_group(
 ) -> Result<(StatusCode, Json<FileGroup>), Failure> {
     let group = state
         .files
-        .create_group(&caller, request.name, request.description, request.rules)
+        .create_group(
+            &caller,
+            &state.id,
+            request.name,
+            request.description,
+            request.rules,
+        )
         .await?;
     Ok((StatusCode::CREATED, Json(file_group(group))))
 }
@@ -36,18 +41,7 @@ pub(crate) async fn update_group(
     Id(id): Id,
     JsonBody(request): JsonBody<FileGroupRequest>,
 ) -> Result<Json<FileGroup>, Failure> {
-    let version = request.version.ok_or(ErrorCode::InvalidRequest)?;
-    let group = state
-        .files
-        .update_group(
-            &caller,
-            id,
-            version,
-            request.name,
-            request.description,
-            request.rules,
-        )
-        .await?;
+    let group = state.files.update_group(&caller, &state.id, id, request).await?;
     Ok(Json(file_group(group)))
 }
 
@@ -56,7 +50,7 @@ pub(crate) async fn delete_group(
     Extension(caller): Extension<Caller>,
     Id(id): Id,
 ) -> Result<StatusCode, Failure> {
-    state.files.delete_group(&caller, id).await?;
+    state.files.delete_group(&caller, &state.id, id).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

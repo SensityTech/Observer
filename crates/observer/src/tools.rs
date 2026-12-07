@@ -2,8 +2,8 @@
 //! the database included, whether Observer runs or not. A fix and an undo write into the server
 //! folder, so they take Observer's lock: while Observer runs, they belong to its Tools page, which
 //! runs them with FXServer stopped. The settings change while Observer runs too: they carry a
-//! version. The folder and the cfg are those of the launch settings unless the command names
-//! others.
+//! version. The folder and the cfg are those of the launch settings of the server `--server`
+//! names, the first by default, unless the command names others.
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -28,7 +28,7 @@ use observer_tools::fix::Outcome;
 use serde_json::{Value, json};
 
 use crate::config::{Config, DataPaths};
-use crate::lock;
+use crate::{db, lock};
 
 mod readiness;
 
@@ -36,6 +36,15 @@ mod readiness;
 /// report finds, since it fixes none, and the groups a fix did not fix. An error, or a fix that
 /// stopped before the end, exits with 1.
 const GROUPS_LEFT: u8 = 2;
+
+#[derive(Debug, Args)]
+pub struct ToolsArgs {
+    /// The server, by the id Settings > Servers shows; the first server when left out.
+    #[arg(long, global = true, value_name = "ID", default_value = Servers::DEFAULT)]
+    server: String,
+    #[command(subcommand)]
+    command: ToolsCommand,
+}
 
 #[derive(Debug, Subcommand)]
 pub enum ToolsCommand {
@@ -213,27 +222,24 @@ impl From<EscrowPolicy> for EscrowedArg {
     }
 }
 
-pub async fn command(config: &Config, command: ToolsCommand) -> anyhow::Result<ExitCode> {
-    match command {
-        ToolsCommand::Run(args) if args.fix => fix(config, &args).await,
-        ToolsCommand::Run(args) => report(config, &args).await,
-        ToolsCommand::Undo(args) => undo(config, &args).await.map(|()| ExitCode::SUCCESS),
-        ToolsCommand::Config(args) => configure(config, &args).await.map(|()| ExitCode::SUCCESS),
-        ToolsCommand::Readiness(args) => readiness::readiness(config, &args).await,
+pub async fn command(config: &Config, args: ToolsArgs) -> anyhow::Result<ExitCode> {
+    let server = args.server.as_str();
+    match args.command {
+        ToolsCommand::Run(args) if args.fix => fix(config, server, &args).await,
+        ToolsCommand::Run(args) => report(config, server, &args).await,
+        ToolsCommand::Undo(args) => undo(config, server, &args).await.map(|()| ExitCode::SUCCESS),
+        ToolsCommand::Config(args) => configure(config, server, &args).await.map(|()| ExitCode::SUCCESS),
+        ToolsCommand::Readiness(args) => readiness::readiness(config, server, &args).await,
     }
 }
 
 /// `observer tools run`: a report, which takes no lock and never writes.
-async fn report(config: &Config, args: &RunArgs) -> anyhow::Result<ExitCode> {
+async fn report(config: &Config, server: &str, args: &RunArgs) -> anyhow::Result<ExitCode> {
     let paths = config.paths();
-    let db = if paths.database.exists() {
-        readable(&paths).await?
-    } else {
-        None
-    };
-    let tools = db.as_ref().map(|db| service(config, &paths, db.clone()));
+    let db = report_database(&paths, server).await?;
+    let tools = db.as_ref().map(|db| service(config, &paths, db.clone(), server));
     let stored = match &db {
-        Some(db) => stored(db).await?,
+        Some(db) => stored(db, server).await?,
         None => None,
     };
     let saved = match &tools {
@@ -268,12 +274,12 @@ async fn report(config: &Config, args: &RunArgs) -> anyhow::Result<ExitCode> {
 }
 
 /// `observer tools run --fix`: Observer's lock, then the fresh plan applied.
-async fn fix(config: &Config, args: &RunArgs) -> anyhow::Result<ExitCode> {
+async fn fix(config: &Config, server: &str, args: &RunArgs) -> anyhow::Result<ExitCode> {
     let paths = config.paths();
     let _lock = observer_lock(&paths)?;
-    let db = open(&paths).await?;
-    let tools = service(config, &paths, db.clone());
-    let stored = stored(&db).await?;
+    let db = open(&paths, server).await?;
+    let tools = service(config, &paths, db.clone(), server);
+    let stored = stored(&db, server).await?;
     let target = target(args, stored.as_ref(), &paths)?;
     let saved = tools.settings().await?.0;
     if let Err(error) = lasting(&saved, args) {
@@ -313,8 +319,9 @@ async fn fix(config: &Config, args: &RunArgs) -> anyhow::Result<ExitCode> {
                         fixed: &fixed,
                         written: &written,
                         open: summary.open_changes,
-                        backups: paths.root.join("tools").join("backups"),
+                        backups: paths.server(server).dir.join("tools").join("backups"),
                         data: undo_data.as_deref(),
+                        server,
                     }
                 )
             ),
@@ -326,7 +333,7 @@ async fn fix(config: &Config, args: &RunArgs) -> anyhow::Result<ExitCode> {
 }
 
 /// `observer tools undo`: Observer's lock, then the removals put back.
-async fn undo(config: &Config, args: &UndoArgs) -> anyhow::Result<()> {
+async fn undo(config: &Config, server: &str, args: &UndoArgs) -> anyhow::Result<()> {
     let paths = config.paths();
     let scope = match args.run {
         Some(run) if !args.all => ToolUndoScope::Run(run),
@@ -341,8 +348,8 @@ async fn undo(config: &Config, args: &UndoArgs) -> anyhow::Result<()> {
         None => None,
     };
     let _lock = observer_lock(&paths)?;
-    let db = open(&paths).await?;
-    let tools = service(config, &paths, db.clone());
+    let db = open(&paths, server).await?;
+    let tools = service(config, &paths, db.clone(), server);
     let ran = tools.undo_from_cli(target, scope).await;
     db.close().await?;
     let ran = ran.map_err(refusal)?;
@@ -363,13 +370,13 @@ async fn undo(config: &Config, args: &UndoArgs) -> anyhow::Result<()> {
 
 /// `observer tools config`: the settings, changed when an option says so. Works while Observer
 /// runs: the settings carry a version, and a running Observer reads them at every start.
-async fn configure(config: &Config, args: &ConfigArgs) -> anyhow::Result<()> {
+async fn configure(config: &Config, server: &str, args: &ConfigArgs) -> anyhow::Result<()> {
     if let Some(name) = args.exclude.iter().find(|name| args.include.contains(name)) {
         bail!("{name} cannot be excluded and included at once");
     }
     let paths = config.paths();
-    let db = open(&paths).await?;
-    let tools = service(config, &paths, db.clone());
+    let db = open(&paths, server).await?;
+    let tools = service(config, &paths, db.clone(), server);
     let settings: anyhow::Result<ToolSettings> = async {
         let (saved, version) = tools.settings().await?;
         let asked = configured(saved.clone(), args);
@@ -443,11 +450,43 @@ fn observer_lock(paths: &DataPaths) -> anyhow::Result<lock::DataDirLock> {
     )
 }
 
-/// The database alongside a running Observer, as the other commands open it.
-async fn open(paths: &DataPaths) -> anyhow::Result<Database> {
-    Database::open_existing(&paths.database, &paths.backups)
+/// The database alongside a running Observer, as the other commands open it, once it has
+/// `server`.
+async fn open(paths: &DataPaths, server: &str) -> anyhow::Result<Database> {
+    let db = Database::open_existing(&paths.database, &paths.backups)
         .await
-        .with_context(|| format!("cannot open {}", paths.database.display()))
+        .with_context(|| format!("cannot open {}", paths.database.display()))?;
+    if server != Servers::DEFAULT
+        && let Err(error) = db::known_server(&db, server).await
+    {
+        db.close().await?;
+        return Err(error);
+    }
+    Ok(db)
+}
+
+/// The database for a report, when there is one it can read; a server other than the first
+/// must be in it.
+async fn report_database(paths: &DataPaths, server: &str) -> anyhow::Result<Option<Database>> {
+    let db = if paths.database.exists() {
+        readable(paths).await?
+    } else {
+        None
+    };
+    if server == Servers::DEFAULT {
+        return Ok(db);
+    }
+    let Some(db) = db else {
+        bail!(
+            "cannot tell whether Observer has a server with the id {server}: {} is not read",
+            paths.database.display()
+        );
+    };
+    if let Err(error) = db::known_server(&db, server).await {
+        db.close().await?;
+        return Err(error);
+    }
+    Ok(Some(db))
 }
 
 /// The database for a report, which needs none: one this build cannot read, before its first
@@ -469,12 +508,12 @@ async fn readable(paths: &DataPaths) -> anyhow::Result<Option<Database>> {
     }
 }
 
-fn service(config: &Config, paths: &DataPaths, db: Database) -> Tools {
+fn service(config: &Config, paths: &DataPaths, db: Database, server: &str) -> Tools {
     Tools::new(ToolsSetup {
-        server: Servers::DEFAULT.to_owned(),
+        server: server.to_owned(),
         db,
         clock: Clock::system(),
-        data_dir: paths.root.clone(),
+        data_dir: paths.server(server).dir,
         artifacts: paths.artifacts.clone(),
         status: None,
         gate: CommitGate::default(),
@@ -482,15 +521,16 @@ fn service(config: &Config, paths: &DataPaths, db: Database) -> Tools {
     })
 }
 
-/// The launch settings, and the selected build.
-async fn stored(db: &Database) -> anyhow::Result<Option<(StoredLaunch, Option<u32>)>> {
+/// The launch settings of `server`, and its selected build.
+async fn stored(db: &Database, server: &str) -> anyhow::Result<Option<(StoredLaunch, Option<u32>)>> {
+    let server = server.to_owned();
     Ok(db
-        .read(|conn| -> Result<_, StoreError> {
-            let stored = launch::get(conn, Servers::DEFAULT)?;
+        .read(move |conn| -> Result<_, StoreError> {
+            let stored = launch::get(conn, &server)?;
             let program = stored.as_ref().map_or(ServerProgram::FxServer, |stored| {
                 stored.settings.edition.program()
             });
-            let selected = artifacts::state(conn, Servers::DEFAULT, program)?.selected;
+            let selected = artifacts::state(conn, &server, program)?.selected;
             Ok(stored.map(|stored| (stored, selected)))
         })
         .await?)
@@ -677,6 +717,8 @@ enum Done<'a> {
         backups: PathBuf,
         /// The folder `--data` named, which the undo names too.
         data: Option<&'a Path>,
+        /// The server `--server` named, which the undo names too.
+        server: &'a str,
     },
 }
 
@@ -752,6 +794,7 @@ fn describe(report: &ArchetypeReport, done: &Done<'_>) -> String {
             written,
             backups,
             data,
+            server,
             ..
         } if !written.is_empty() => {
             text.push_str("\nwritten:\n");
@@ -763,10 +806,15 @@ fn describe(report: &ArchetypeReport, done: &Done<'_>) -> String {
                 let data = data
                     .map(|data| format!(" --data {}", shell_path(data)))
                     .unwrap_or_default();
+                let server = if *server == Servers::DEFAULT {
+                    String::new()
+                } else {
+                    format!(" --server {server}")
+                };
                 let _ = writeln!(
                     text,
                     "to put back what run {run} took out: observer tools undo duplicate-archetypes --run \
-                     {run}{data}"
+                     {run}{data}{server}"
                 );
             }
         }
@@ -1030,17 +1078,19 @@ mod tests {
             timings: ToolTimings::default(),
         };
         let fixed = ["resources/props/stream/camp.ytyp".to_owned()];
-        let done = |data| Done::Fix {
+        let done = |data, server| Done::Fix {
             run: 12,
             fixed: &fixed,
             written: &fixed,
             open: 1,
             backups: PathBuf::from("data/tools/backups"),
             data,
+            server,
         };
 
-        let named = describe(&report, &done(Some(Path::new("/srv/my copy"))));
-        let launched = describe(&report, &done(None));
+        let named = describe(&report, &done(Some(Path::new("/srv/my copy")), Servers::DEFAULT));
+        let launched = describe(&report, &done(None, Servers::DEFAULT));
+        let other = describe(&report, &done(None, "test"));
 
         assert!(
             named.contains("observer tools undo duplicate-archetypes --run 12 --data \"/srv/my copy\"\n"),
@@ -1049,6 +1099,10 @@ mod tests {
         assert!(
             launched.contains("observer tools undo duplicate-archetypes --run 12\n"),
             "{launched}"
+        );
+        assert!(
+            other.contains("observer tools undo duplicate-archetypes --run 12 --server test\n"),
+            "{other}"
         );
     }
 

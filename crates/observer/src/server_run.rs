@@ -9,14 +9,17 @@ use anyhow::Context;
 use jiff::tz::TimeZone;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, ArtifactsTask, AuditLog, Backups, BackupsHook,
-    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, Changes, ChangesSetup, Clock,
-    Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, DebugTask, Diagnostics,
-    DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup,
-    MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, Players,
-    PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace, Servers, Setup, Sources,
-    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
+    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, BuildArchive, BuildCatalog, Changes,
+    ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup,
+    DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files,
+    LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
+    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace,
+    Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views,
+    ViewsSetup, updates,
 };
 use observer_domain::features::Feature;
+use observer_domain::server::ServerStatus;
+use observer_domain::servers::ServerEntry;
 use observer_fxserver::bridge::Bridges;
 use observer_fxserver::console::{ConsoleLog, LogLimits};
 use observer_fxserver::supervisor::Switch;
@@ -28,6 +31,7 @@ use tracing::{error, info, warn};
 
 use crate::config::DataPaths;
 use crate::shutdown::{Signals, StopRequest};
+use crate::update::RanBefore;
 
 /// What the services of every server share.
 pub struct Shared {
@@ -40,6 +44,10 @@ pub struct Shared {
     pub files: Files,
     pub own_paths: OwnPaths,
     pub paths: DataPaths,
+    /// Where builds are listed from and downloaded from, for every server and the archive.
+    pub catalog: BuildCatalog,
+    pub http: observer_artifacts::Http,
+    pub archive: BuildArchive,
     pub panel: SocketAddr,
     /// The bridge each server drew: servers on the same build leave each other's in place.
     pub bridges: Bridges,
@@ -101,6 +109,9 @@ impl ServerRun {
             files,
             own_paths,
             paths,
+            catalog,
+            http,
+            archive,
             panel,
             bridges,
             #[cfg(windows)]
@@ -237,8 +248,19 @@ impl ServerRun {
         )
         .await?;
         backups_hook.bind(backups.clone());
-        let (artifacts, building) =
-            crate::run::builds(db, clock, accounts, servers, &supervision, &schedule, paths).await?;
+        let (artifacts, building) = crate::run::builds(crate::run::Builds {
+            db,
+            clock,
+            accounts,
+            servers,
+            supervision: &supervision,
+            schedule: &schedule,
+            paths,
+            catalog,
+            http,
+            archive,
+        })
+        .await?;
         // Before FXServer boots, so that the first run's players are followed from its start.
         let (players, playing) = match &metrics {
             Some(metrics) if features.runs(Feature::Players) => {
@@ -667,11 +689,25 @@ pub async fn close(switched: Option<Switched>) {
     }
 }
 
+/// A server that runs, as the status window and systemd show it.
+#[derive(Clone)]
+pub struct ServerLine {
+    #[cfg_attr(
+        not(windows),
+        expect(dead_code, reason = "the window tells the default server by it")
+    )]
+    pub id: String,
+    pub name: String,
+    pub status: watch::Receiver<ServerStatus>,
+}
+
 /// The servers Observer runs, the default one first, each with its services.
 #[derive(Default)]
 pub struct Runs {
-    runs: Vec<ServerRun>,
+    servers: Vec<ServerRun>,
     closed: Vec<Closed>,
+    /// The servers that run, in the panel's order, with their names.
+    lines: watch::Sender<Vec<ServerLine>>,
 }
 
 impl Runs {
@@ -680,7 +716,7 @@ impl Runs {
     pub async fn start(&mut self, shared: &Shared, id: &str) -> anyhow::Result<()> {
         match ServerRun::start(shared, id).await {
             Ok(run) => {
-                self.runs.push(run);
+                self.servers.push(run);
                 Ok(())
             }
             Err(error) if id != Servers::DEFAULT => {
@@ -691,31 +727,64 @@ impl Runs {
         }
     }
 
-    /// The default server's, which the window, systemd and the updates follow.
+    /// The default server's, whose controls the window has, and which the updates follow.
     pub fn first(&self) -> &ServerRun {
-        &self.runs[0]
+        &self.servers[0]
+    }
+
+    /// The servers that run, as they change.
+    pub fn lines(&self) -> watch::Receiver<Vec<ServerLine>> {
+        self.lines.subscribe()
+    }
+
+    /// Names the servers that run as `rows`, the registry's, name them, in their order.
+    pub fn publish(&self, rows: &[ServerEntry]) {
+        let lines = rows
+            .iter()
+            .filter_map(|row| {
+                let run = self.servers.iter().find(|run| run.id == row.id)?;
+                Some(ServerLine {
+                    id: row.id.clone(),
+                    name: row.name.clone(),
+                    status: run.supervision.status(),
+                })
+            })
+            .collect();
+        self.lines.send_replace(lines);
     }
 }
 
 impl Runs {
     /// Settles each server's tools' writes an earlier Observer cut short.
     pub async fn recover(&self, observer_started: jiff::Timestamp) {
-        for run in &self.runs {
+        for run in &self.servers {
             run.recover(observer_started).await;
         }
     }
 
     /// Serves each server's routes, and samples its statistics from now on.
     pub fn serve(&mut self, shared: &Shared, state: &AppState) {
-        for run in &mut self.runs {
+        for run in &mut self.servers {
             run.serve(shared, state);
         }
     }
 
-    pub async fn boot(&self, after_update: bool) {
-        for run in &self.runs {
-            run.boot(after_update).await;
+    /// Starts each FXServer its settings start with Observer, or that ran before an update.
+    pub async fn boot(&self, ran_before: &RanBefore) {
+        for run in &self.servers {
+            run.boot(ran_before.ran(&run.id)).await;
         }
+    }
+
+    /// The servers besides the first whose FXServer runs now.
+    pub fn others_running(&self) -> Vec<String> {
+        self.servers
+            .iter()
+            .filter(|run| {
+                run.id != Servers::DEFAULT && updates::runs(run.supervision.status().borrow().state)
+            })
+            .map(|run| run.id.clone())
+            .collect()
     }
 
     /// Starts the servers the registry gained and stops those it lost, while Observer runs.
@@ -727,10 +796,10 @@ impl Runs {
                 return;
             }
         };
-        let (kept, gone): (Vec<ServerRun>, Vec<ServerRun>) = std::mem::take(&mut self.runs)
+        let (kept, gone): (Vec<ServerRun>, Vec<ServerRun>) = std::mem::take(&mut self.servers)
             .into_iter()
             .partition(|run| wanted.iter().any(|row| row.id == run.id));
-        self.runs = kept;
+        self.servers = kept;
         for run in gone {
             state.remove_server(&run.id);
             shared.bridges.release(&run.dir);
@@ -739,24 +808,26 @@ impl Runs {
                 error!(server = %id, "the removed server did not stop cleanly: {error:#}");
             }
         }
-        for row in wanted {
-            if self.runs.iter().any(|run| run.id == row.id) {
+        for row in &wanted {
+            if self.servers.iter().any(|run| run.id == row.id) {
                 continue;
             }
             if let Err(error) = self.start(shared, &row.id).await {
                 error!(server = %row.id, "the new server's services did not start: {error:#}");
                 continue;
             }
-            if let Some(run) = self.runs.last_mut().filter(|run| run.id == row.id) {
+            if let Some(run) = self.servers.last_mut().filter(|run| run.id == row.id) {
                 run.recover(shared.clock.now()).await;
                 run.serve(shared, state);
                 run.boot(false).await;
             }
         }
+        // After a rename too, which changes the registry and nothing else.
+        self.publish(&wanted);
     }
 
     pub async fn stopping(&mut self) {
-        for run in &mut self.runs {
+        for run in &mut self.servers {
             run.stopping().await;
         }
     }
@@ -765,7 +836,7 @@ impl Runs {
     /// shortens each.
     pub async fn stop_fxservers(&mut self, signals: &mut Signals, first: StopRequest, scheduled: bool) {
         let (shorten, shortened) = watch::channel(first.shortened);
-        let stops: Vec<JoinHandle<ServerRun>> = std::mem::take(&mut self.runs)
+        let stops: Vec<JoinHandle<ServerRun>> = std::mem::take(&mut self.servers)
             .into_iter()
             .map(|mut run| {
                 let shortened = shortened.clone();
@@ -779,7 +850,7 @@ impl Runs {
             .collect();
         let mut stops = std::pin::pin!(join_runs(stops));
         let mut short = first.shortened;
-        self.runs = loop {
+        self.servers = loop {
             tokio::select! {
                 runs = &mut stops => break runs,
                 // A console closed during a graceful stop leaves Windows' few seconds only.
@@ -796,7 +867,7 @@ impl Runs {
 
     /// Closes each server's services once every FXServer is down.
     pub async fn close(&mut self) {
-        for run in std::mem::take(&mut self.runs) {
+        for run in std::mem::take(&mut self.servers) {
             self.closed.push(run.close().await);
         }
     }

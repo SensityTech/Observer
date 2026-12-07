@@ -5,8 +5,9 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Context;
 use axum::Router;
 use observer_app::{
-    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths,
-    PasswordCost, Schedule, Servers, Supervision, Takeover, Updates, UpdatesSetup,
+    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, BuildArchive, BuildArchiveSetup,
+    BuildCatalog, Clock, Features, FeaturesSetup, OwnPaths, PasswordCost, Schedule, Servers, Supervision,
+    Takeover, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -15,15 +16,15 @@ use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_store::{BackupKind, Database};
 use tokio::net::TcpListener;
-use tokio::sync::mpsc;
+use tokio::sync::{mpsc, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::config::{Config, DataPaths, HttpConfig};
-use crate::server_run::{Runs, Shared, close};
+use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
-use crate::update::{self, Arrival, Probation, Relaunch, Returned};
+use crate::update::{self, Arrival, Probation, RanBefore, Relaunch, Returned};
 use crate::{BUILD, lock, logging, setup, sftp};
 
 /// In a build with the `test-catalog` feature, the version this Observer takes itself for, so
@@ -170,9 +171,28 @@ async fn run_until_stopped(
     let audit = AuditLog::new(db.clone(), clock.clone());
     let servers = Servers::new(db.clone(), clock.clone());
     let instance_id = db.instance_id().await?;
-    let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
+    let files =
+        observer_app::Files::new(db.clone(), clock.clone(), accounts.clone()).with_features(features.clone());
     // Observer's own folders and files, which neither SFTP nor the tools reach.
     let own_paths = OwnPaths::new(&paths.root, &config.path);
+    // Before the servers, whose builds are installed from it once Cfx.re no longer offers them,
+    // and which share its catalog.
+    let (catalog, http) = sources()?;
+    let catalog = BuildCatalog::new(catalog, db.clone(), clock.clone());
+    let (archive, archiving) = BuildArchive::start(BuildArchiveSetup {
+        db: db.clone(),
+        clock: clock.clone(),
+        default_root: paths.root.join("build-archive"),
+        artifacts: paths.artifacts.clone(),
+        catalog: catalog.clone(),
+        http: http.clone(),
+        servers: servers.clone(),
+        own: own_paths.paths().to_vec(),
+    })
+    .await
+    .context("cannot start the build archive")?;
+    // A folder the owner named outside the data folder is Observer's too.
+    let own_paths = own_paths.with(archive.root().to_path_buf());
     // Before the servers' supervisions, which start FXServer as this account from its first spawn.
     #[cfg(windows)]
     let run_as = match args
@@ -197,18 +217,23 @@ async fn run_until_stopped(
         files: files.clone(),
         own_paths: own_paths.clone(),
         paths: paths.clone(),
+        catalog,
+        http,
+        archive: archive.clone(),
         panel: config.http.listen,
         bridges: observer_fxserver::bridge::Bridges::default(),
         #[cfg(windows)]
         run_as,
         fxserver_apart,
     };
-    // Each server's services, before FXServer boots: the default server first, which the window,
-    // systemd and the updates follow.
+    // Each server's services, before FXServer boots: the default server first, whose controls the
+    // window has, and which the updates follow.
     let mut runs = Runs::default();
-    for server in servers.list(features.runs(Feature::Servers)).await?.servers {
+    let listed = servers.list(features.runs(Feature::Servers)).await?.servers;
+    for server in &listed {
         runs.start(&shared, &server.id).await?;
     }
+    runs.publish(&listed);
     let first = runs.first();
     let (updates, updating, mut takeovers) = if features.runs(Feature::Updates) {
         let (releases, testing) = releases()?;
@@ -286,6 +311,7 @@ async fn run_until_stopped(
         updates: updates.clone(),
         discord: discord.clone(),
         crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
+        build_archive: Some(archive.clone()),
     };
     let state = observer_web::AppState::new(
         BUILD,
@@ -318,6 +344,7 @@ async fn run_until_stopped(
     let mut host = Host::start(HostSetup {
         args,
         supervision: &first.supervision,
+        servers: runs.lines(),
         schedule: first.schedule.clone(),
         accounts,
         listen: config.http.listen,
@@ -325,13 +352,13 @@ async fn run_until_stopped(
         setup_token,
         signals,
     });
-    // After an update, FXServer comes back if it ran before, whatever the settings say.
-    let after_update = probation.as_ref().is_some_and(Probation::fxserver)
-        || started
-            .returned
-            .as_ref()
-            .is_some_and(|returned| returned.fxserver);
-    runs.boot(after_update).await;
+    // After an update, each FXServer comes back if it ran before, whatever the settings say.
+    let ran_before = match (&probation, &started.returned) {
+        (Some(probation), _) => probation.ran_before(),
+        (None, Some(returned)) => returned.ran.clone(),
+        (None, None) => RanBefore::default(),
+    };
+    runs.boot(&ran_before).await;
     if let Some(probation) = probation.take()
         && let Some(outcome) = probation.confirm(&db, &clock).await
         && let Some(updates) = &updates
@@ -363,8 +390,12 @@ async fn run_until_stopped(
         warn!(%error, "cannot audit the stop of Observer");
     }
     let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
+    // Before they stop: the next Observer starts again those that ran.
+    let others_ran = runs.others_running();
     runs.stop_fxservers(signals, first, scheduled).await;
     runs.close().await;
+    // Its download stops with Observer; the job's end is audited.
+    archiving.close().await;
     stop.cancel();
     if let Err(error) = sftp.await {
         error!(%error, "the task that keeps SFTP's port failed");
@@ -381,7 +412,12 @@ async fn run_until_stopped(
 
     Ok(match takeover {
         // Once nothing holds the data folder's files, the database included.
-        Some(takeover) => Exit::Relaunch(update::hand_over(&takeover, paths, &started.executable)),
+        Some(takeover) => Exit::Relaunch(update::hand_over(
+            &takeover,
+            others_ran,
+            paths,
+            &started.executable,
+        )),
         None => Exit::Stopped,
     })
 }
@@ -441,6 +477,7 @@ struct Host {
 struct HostSetup<'a> {
     args: RunArgs,
     supervision: &'a Supervision,
+    servers: watch::Receiver<Vec<ServerLine>>,
     schedule: Schedule,
     accounts: Accounts,
     listen: SocketAddr,
@@ -452,7 +489,7 @@ struct HostSetup<'a> {
 impl Host {
     /// Once the panel listens, before FXServer starts with Observer.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "linux")),
         expect(clippy::needless_pass_by_value, reason = "the window takes what Linux leaves")
     )]
     fn start(setup: HostSetup<'_>) -> Self {
@@ -463,7 +500,7 @@ impl Host {
                     desktop: None,
                     service: Some(crate::windows_service::ServiceHost::start(
                         managed.report,
-                        setup.supervision.status(),
+                        setup.servers,
                     )),
                 };
             }
@@ -471,6 +508,7 @@ impl Host {
                 crate::desktop::Desktop::start(crate::desktop::DesktopSetup {
                     runtime: tokio::runtime::Handle::current(),
                     supervision: setup.supervision.clone(),
+                    servers: setup.servers,
                     schedule: setup.schedule,
                     accounts: setup.accounts,
                     listen: setup.listen,
@@ -489,7 +527,11 @@ impl Host {
         {
             Self {
                 #[cfg(target_os = "linux")]
-                readiness: crate::systemd::Readiness::start(setup.supervision, setup.listen.port()),
+                readiness: crate::systemd::Readiness::start(
+                    setup.supervision,
+                    setup.servers,
+                    setup.listen.port(),
+                ),
             }
         }
     }
@@ -521,19 +563,36 @@ impl Host {
     }
 }
 
+/// What a server's builds stand on.
+pub(crate) struct Builds<'a> {
+    pub db: &'a Database,
+    pub clock: &'a Clock,
+    pub accounts: &'a Accounts,
+    pub servers: &'a Servers,
+    pub supervision: &'a Supervision,
+    pub schedule: &'a Schedule,
+    pub paths: &'a DataPaths,
+    pub catalog: &'a BuildCatalog,
+    pub http: &'a Http,
+    pub archive: &'a BuildArchive,
+}
+
 /// FXServer's builds, listed and downloaded from Cfx.re. After the schedule, whose next restart a
 /// build can wait for.
-pub(crate) async fn builds(
-    db: &Database,
-    clock: &Clock,
-    accounts: &Accounts,
-    servers: &Servers,
-    supervision: &Supervision,
-    schedule: &Schedule,
-    paths: &DataPaths,
-) -> anyhow::Result<(Artifacts, ArtifactsTask)> {
+pub(crate) async fn builds(builds: Builds<'_>) -> anyhow::Result<(Artifacts, ArtifactsTask)> {
+    let Builds {
+        db,
+        clock,
+        accounts,
+        servers,
+        supervision,
+        schedule,
+        paths,
+        catalog,
+        http,
+        archive,
+    } = builds;
     let root = &paths.artifacts;
-    let (catalog, http) = sources()?;
     #[cfg(feature = "test-catalog")]
     let probation = test_probation()?;
     #[cfg(not(feature = "test-catalog"))]
@@ -546,8 +605,9 @@ pub(crate) async fn builds(
         servers: servers.clone(),
         supervision: supervision.clone(),
         schedule: schedule.status(),
-        catalog,
-        http,
+        catalog: catalog.clone(),
+        http: http.clone(),
+        archive: Some(archive.clone()),
     };
     Artifacts::start(setup, |timings| {
         if let Some(stable_for) = probation {

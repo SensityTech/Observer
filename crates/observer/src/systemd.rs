@@ -20,7 +20,8 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
-use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime};
+use crate::server_run::ServerLine;
+use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 
 /// The status line changes at most this often.
 const STATUS_EVERY: Duration = Duration::from_secs(1);
@@ -219,32 +220,31 @@ impl Notifier {
 pub struct Readiness {
     notifier: Option<Arc<Notifier>>,
     follower: Option<JoinHandle<()>>,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     stop: CancellationToken,
     closed: CancellationToken,
 }
 
 impl Readiness {
-    pub fn start(supervision: &Supervision, port: u16) -> Self {
+    pub fn start(supervision: &Supervision, servers: watch::Receiver<Vec<ServerLine>>, port: u16) -> Self {
         let stop = CancellationToken::new();
         let closed = CancellationToken::new();
-        let status = supervision.status();
         let Some(notifier) = Notifier::from_env().map(Arc::new) else {
             return Self {
                 notifier: None,
                 follower: None,
-                status,
+                servers,
                 stop,
                 closed,
             };
         };
-        let state = state(&status.borrow());
+        let state = state(&supervision.status().borrow());
         notifier.notify(&format!("READY=1\nSTATUS=Panel on port {port}, FXServer {state}"));
-        let follower = tokio::spawn(follow(Arc::clone(&notifier), status.clone(), stop.clone()));
+        let follower = tokio::spawn(follow(Arc::clone(&notifier), servers.clone(), stop.clone()));
         Self {
             notifier: Some(notifier),
             follower: Some(follower),
-            status,
+            servers,
             stop,
             closed,
         }
@@ -256,7 +256,7 @@ impl Readiness {
             notifier.notify("STOPPING=1\nSTATUS=Stopping FXServer");
             tokio::spawn(ask_for_time(
                 Arc::clone(notifier),
-                self.status.clone(),
+                self.servers.clone(),
                 self.closed.clone(),
             ));
         }
@@ -275,18 +275,13 @@ impl Readiness {
 /// `TimeoutStopSec` does not count on: see [`StopTime`]. systemd takes the ask from 236 on.
 async fn ask_for_time(
     notifier: Arc<Notifier>,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     closed: CancellationToken,
 ) {
     let mut time = StopTime::default();
     let mut told = String::new();
     loop {
-        let holding = status
-            .borrow()
-            .stop
-            .as_ref()
-            .map(|stop| stop.holding.join(", "))
-            .unwrap_or_default();
+        let holding = holding(&servers.borrow()).join(", ");
         if time.asks(!holding.is_empty(), std::time::Instant::now()) {
             notifier.notify(&format!("EXTEND_TIMEOUT_USEC={}", EXTEND_BY.as_micros()));
         }
@@ -303,30 +298,49 @@ async fn ask_for_time(
     }
 }
 
-async fn follow(notifier: Arc<Notifier>, mut status: watch::Receiver<ServerStatus>, stop: CancellationToken) {
+/// Reads the servers again every [`STATUS_EVERY`], and tells systemd when their line changed.
+async fn follow(notifier: Arc<Notifier>, servers: watch::Receiver<Vec<ServerLine>>, stop: CancellationToken) {
     let mut sent = String::new();
     loop {
         tokio::select! {
             () = stop.cancelled() => return,
-            changed = status.changed() => if changed.is_err() {
-                return;
-            },
+            () = tokio::time::sleep(STATUS_EVERY) => {}
         }
-        let line = status_line(&status.borrow_and_update());
-        if line != sent {
+        let shown: Vec<(String, ServerStatus)> = servers
+            .borrow()
+            .iter()
+            .map(|line| (line.name.clone(), line.status.borrow().clone()))
+            .collect();
+        let line = servers_line(&shown);
+        if !line.is_empty() && line != sent {
             notifier.notify(&format!("STATUS={line}"));
             sent = line;
         }
-        tokio::select! {
-            () = stop.cancelled() => return,
-            () = tokio::time::sleep(STATUS_EVERY) => {}
-        }
+    }
+}
+
+/// [`status_line`] for one server; each by its name for several:
+/// `Live: online · 12 / 64 players; Test: stopped`.
+fn servers_line(servers: &[(String, ServerStatus)]) -> String {
+    match servers {
+        [] => String::new(),
+        [(_, status)] => status_line(status),
+        several => several
+            .iter()
+            .map(|(name, status)| format!("{name}: {}{}", state(status), players(status)))
+            .collect::<Vec<_>>()
+            .join("; "),
     }
 }
 
 /// `FXServer online · 12 / 64 players`.
 fn status_line(status: &ServerStatus) -> String {
-    let mut line = format!("FXServer {}", state(status));
+    format!("FXServer {}{}", state(status), players(status))
+}
+
+/// ` · 12 / 64 players`, or nothing while FXServer has not told.
+fn players(status: &ServerStatus) -> String {
+    let mut line = String::new();
     match status.players {
         Some(PlayerCount {
             online,
@@ -507,5 +521,18 @@ mod tests {
         };
 
         assert_eq!(status_line(&status), "FXServer online · 12 / 64 players");
+        let stopped = ServerStatus {
+            state: ServerState::Stopped,
+            players: None,
+            ..status.clone()
+        };
+        assert_eq!(
+            servers_line(&[("Live".to_owned(), status.clone())]),
+            "FXServer online · 12 / 64 players"
+        );
+        assert_eq!(
+            servers_line(&[("Live".to_owned(), status), ("Test".to_owned(), stopped)]),
+            "Live: online · 12 / 64 players; Test: stopped"
+        );
     }
 }

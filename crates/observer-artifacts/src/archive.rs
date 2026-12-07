@@ -71,13 +71,15 @@ impl FromStr for Platform {
     }
 }
 
-/// The archive Observer downloads for a platform. Windows builds also come as `server.7z`, which the
-/// docs page links, but `server.zip` sits next to it and needs no 7-Zip decoder.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+/// The archive of a build. Observer downloads a platform's own to install; FXServer's Windows
+/// builds also come as `server.7z`, which Cfx.re publishes alone for most of them since the end of
+/// 2026 and which Observer installs only from its build archive.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum ArchiveKind {
     Zip,
     TarXz,
+    SevenZip,
 }
 
 impl ArchiveKind {
@@ -85,6 +87,7 @@ impl ArchiveKind {
         match self {
             Self::Zip => "server.zip",
             Self::TarXz => "fx.tar.xz",
+            Self::SevenZip => "server.7z",
         }
     }
 }

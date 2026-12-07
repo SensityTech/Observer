@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use observer_app::{Accounts, Clock, Files, PasswordCost};
+use observer_app::{Accounts, Clock, Features, FeaturesSetup, Files, PasswordCost};
 use observer_domain::audit::AuditAction;
 use observer_domain::edition::Edition;
 use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
@@ -135,6 +135,16 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
 impl Lab {
     /// `linus` holds a group that edits `resources` but never a `*.cfg`, and one key.
     async fn new() -> Self {
+        Self::serving(false).await
+    }
+
+    /// [`Lab::new`], with only the first server served while the `servers` feature, off in a new
+    /// database, stays off.
+    async fn first_server_only() -> Self {
+        Self::serving(true).await
+    }
+
+    async fn serving(first_only: bool) -> Self {
         let dir = Scratch::new();
         let root = dir.path().join("server-data");
         std::fs::create_dir_all(root.join("resources/[maps]/harbour")).unwrap();
@@ -149,7 +159,19 @@ impl Lab {
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
             .unwrap();
-        let files = Files::new(db.clone(), clock, accounts);
+        let mut files = Files::new(db.clone(), clock.clone(), accounts);
+        if first_only {
+            let features = Features::load(FeaturesSetup {
+                db: db.clone(),
+                clock,
+                host_off: std::collections::BTreeSet::new(),
+                sftp: None,
+                data_dir: dir.path().join("observer-data"),
+            })
+            .await
+            .unwrap();
+            files = files.with_features(features);
+        }
 
         let key =
             PrivateKey::new(KeypairData::Ed25519(Ed25519Keypair::from_seed(&[7; 32])), "linus").unwrap();
@@ -391,7 +413,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
         server: None,
         access: observer_domain::access::Access::default(),
     };
-    let group = lab.files.groups().await.unwrap().remove(0);
+    let group = lab.files.groups("default").await.unwrap().remove(0);
 
     let created = lab
         .files
@@ -467,4 +489,279 @@ async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put()
         .collect();
     assert_eq!(left, ["fxmanifest.lua"]);
     lab.close().await;
+}
+
+impl Lab {
+    /// A second server, `test`, with a folder of its own and a group there that reaches all of it,
+    /// which `linus` holds beside his group on the first server.
+    async fn second_server(&self) -> std::path::PathBuf {
+        let root = self.root.with_file_name("test-data");
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("readme.txt"), "second").unwrap();
+        std::fs::write(self.root.join("readme.txt"), "first").unwrap();
+        let data_path = root.to_string_lossy().into_owned();
+        let linus = self.linus;
+        self.db
+            .write(move |tx| {
+                let now = jiff::Timestamp::now();
+                observer_store::servers::insert(tx, "test", "Test", now)?.unwrap();
+                let rules = vec![rule(Effect::Allow, "", &[], Rights::FULL)];
+                let group = file_store::insert_group(tx, "test", "Testers", "", &rules, now)?.unwrap();
+                let access = file_store::user_access_or_new(tx, linus, now)?;
+                let mut held: Vec<i64> = file_store::access_groups(tx, access.id)?
+                    .into_iter()
+                    .map(|group| group.id)
+                    .collect();
+                held.push(group);
+                file_store::set_access_groups(tx, access.id, &held)?;
+                launch::save(
+                    tx,
+                    "test",
+                    &StoredLaunch {
+                        settings: LaunchSettings {
+                            edition: Edition::FivemLegacy,
+                            data_path,
+                            cfg_file: "server.cfg".to_owned(),
+                            onesync: OneSync::On,
+                            auto_start: false,
+                            txadmin_events: false,
+                            extra_arguments: Vec::new(),
+                            hang_detection: true,
+                            hang_timeout_seconds: 360,
+                            stop_hold_seconds: 60,
+                        },
+                        version: 1,
+                        legacy_build_path: None,
+                    },
+                    now,
+                )?;
+                Ok::<_, StoreError>(())
+            })
+            .await
+            .unwrap();
+        root
+    }
+
+    async fn servers_of(&self, action: AuditAction) -> Vec<Option<String>> {
+        let action = action.as_str();
+        self.db
+            .read(move |conn| {
+                let mut statement =
+                    conn.prepare("SELECT server FROM audit_log WHERE action = ?1 ORDER BY id")?;
+                let rows = statement.query_map([action], |row| row.get::<_, Option<String>>(0))?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(StoreError::from)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn an_access_with_groups_on_two_servers_reaches_each_folder_under_its_own_rules() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
+
+    let top: Vec<String> = sftp
+        .read_dir("/")
+        .await
+        .unwrap()
+        .map(|entry| entry.file_name())
+        .collect();
+    assert_eq!(top, ["default", "test"], "a folder per server, named by its id");
+    assert!(sftp.metadata("/").await.unwrap().is_dir());
+    assert_eq!(
+        sftp.read("/default/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .unwrap(),
+        b"fx_version 'cerulean'"
+    );
+    assert!(
+        sftp.read("/default/readme.txt").await.is_err(),
+        "the group on the first server reaches its resources only"
+    );
+    assert_eq!(
+        sftp.read("/test/readme.txt").await.unwrap(),
+        b"second",
+        "the group on the second server reaches all of it"
+    );
+    assert!(
+        sftp.read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+    );
+    assert!(
+        sftp.create("/notes.lua").await.is_err(),
+        "nothing is written above the folders"
+    );
+
+    let mut upload = sftp.create("/test/notes.lua").await.unwrap();
+    upload.write_all(b"-- notes").await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    assert_eq!(
+        std::fs::read_to_string(test_root.join("notes.lua")).unwrap(),
+        "-- notes"
+    );
+    assert!(
+        sftp.rename("/test/notes.lua", "/default/resources/[maps]/harbour/notes.lua")
+            .await
+            .is_err(),
+        "a file never moves from one server's folder to another's"
+    );
+    assert!(test_root.join("notes.lua").exists());
+    assert_eq!(
+        lab.servers_of(AuditAction::FileWritten).await,
+        [Some("test".to_owned())]
+    );
+    lab.close().await;
+}
+
+impl Lab {
+    async fn connect_linus(&self) -> SftpSession {
+        self.connect("linus", Arc::clone(&self.key)).await.unwrap()
+    }
+
+    /// The temporary uploads recorded, each with its server and the folder it is in.
+    async fn uploads(&self) -> Vec<(String, String)> {
+        self.db
+            .read(|conn| {
+                let mut statement = conn.prepare("SELECT server_id, root FROM file_uploads ORDER BY id")?;
+                let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(StoreError::from)
+            })
+            .await
+            .unwrap()
+    }
+}
+
+async fn names(sftp: &SftpSession, path: &str) -> Vec<String> {
+    sftp.read_dir(path)
+        .await
+        .unwrap()
+        .map(|entry| entry.file_name())
+        .collect()
+}
+
+#[tokio::test]
+async fn nothing_is_made_renamed_or_removed_above_the_server_folders() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.create("/notes.lua").await.is_err());
+    assert!(sftp.create_dir("/staging").await.is_err());
+    assert!(sftp.create_dir("/test").await.is_err());
+    assert!(sftp.remove_dir("/test").await.is_err());
+    assert!(sftp.remove_file("/test").await.is_err());
+    assert!(sftp.rename("/test", "/renamed").await.is_err());
+    assert!(sftp.rename("/default", "/test/default").await.is_err());
+
+    assert_eq!(names(&sftp, "/").await, ["default", "test"]);
+    assert!(test_root.join("readme.txt").exists());
+    let above = test_root.parent().unwrap();
+    for name in ["notes.lua", "staging", "renamed"] {
+        assert!(!above.join(name).exists(), "{name} was made beside the folders");
+    }
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_file_never_moves_from_one_servers_folder_to_anothers() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    let sftp = lab.connect_linus().await;
+
+    let moved = sftp
+        .rename("/test/readme.txt", "/default/resources/readme.txt")
+        .await;
+    let back = sftp
+        .rename(
+            "/default/resources/[maps]/harbour/fxmanifest.lua",
+            "/test/fxmanifest.lua",
+        )
+        .await;
+
+    assert!(moved.is_err());
+    assert!(back.is_err());
+    assert!(test_root.join("readme.txt").exists());
+    assert!(!lab.root.join("resources/readme.txt").exists());
+    assert!(!test_root.join("fxmanifest.lua").exists());
+    assert_eq!(lab.entries(AuditAction::FileRenamed).await, 0);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_removed_server_leaves_the_root_and_the_folder_left_is_the_root_as_before() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    lab.db
+        .write(|tx| observer_store::servers::delete(tx, "test"))
+        .await
+        .unwrap();
+
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(names(&sftp, "/").await, ["resources"]);
+    assert!(
+        sftp.read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    assert!(sftp.read("/test/readme.txt").await.is_err());
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn with_the_servers_feature_off_a_login_sees_only_the_first_servers_folder_as_before() {
+    let lab = Lab::first_server_only().await;
+    lab.second_server().await;
+
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(names(&sftp, "/").await, ["resources"]);
+    assert!(
+        sftp.read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    assert!(sftp.read("/test/readme.txt").await.is_err());
+    assert!(
+        sftp.read("/default/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_cut_short_in_a_servers_folder_is_recorded_for_it_and_removed_with_the_session() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    let sftp = lab.connect_linus().await;
+    let mut upload = sftp.create("/test/big.bin").await.unwrap();
+    upload.write_all(b"half of it").await.unwrap();
+    upload.flush().await.unwrap();
+    let temporary = || {
+        std::fs::read_dir(&test_root)
+            .unwrap()
+            .filter(|entry| {
+                let name = entry.as_ref().unwrap().file_name();
+                name.to_string_lossy().starts_with(".observer-upload-")
+            })
+            .count()
+    };
+    let recorded = lab.uploads().await;
+    let in_test = temporary();
+
+    lab.stop.cancel();
+    lab.serving.await.unwrap().unwrap();
+
+    assert_eq!(
+        recorded,
+        [("test".to_owned(), test_root.to_string_lossy().into_owned())]
+    );
+    assert_eq!(in_test, 1);
+    assert_eq!(temporary(), 0, "the session took its upload away as it ended");
+    assert!(!test_root.join("big.bin").exists());
 }

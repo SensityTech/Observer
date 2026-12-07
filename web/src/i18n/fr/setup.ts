@@ -16,6 +16,8 @@ const CFG_FINDINGS = {
         `Ajoute ${endpointOf(params)}, qui n’est pas une seule adresse ip:port.`,
     endpointOnPanel: (params: FindingParams) =>
         `Ajoute ${endpointOf(params)} sur le port du panel\u00a0: FXServer et Observer ne peuvent pas y écouter tous les deux.`,
+    endpointOnOtherServer: (params: FindingParams) =>
+        `Ajoute ${endpointOf(params)}, que le serveur ${params.server ?? ''} ajoute aussi\u00a0: un seul des deux peut y écouter.`,
     endpointUnpaired: (params: FindingParams) =>
         `Ajoute ${endpointOf(params)} sans son jumeau ${params.protocol === 'udp' ? 'TCP' : 'UDP'}\u00a0: les joueurs ne peuvent pas se connecter.`,
     endpointDuplicate: (params: FindingParams) => `Ajoute de nouveau ${endpointOf(params)}.`,

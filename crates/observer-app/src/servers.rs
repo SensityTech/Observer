@@ -2,12 +2,15 @@ use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{ExtraArgument, LaunchSettings, Platform, StoredLaunch};
 use observer_domain::permissions::Permissions;
+use observer_domain::server_data::FindingParams;
 use observer_domain::servers::{
     MAX_ID_CHARS, MAX_NAME_CHARS, ServerAdd, ServerEntry, ServerList, ServerOrder, ServerRename, valid_id,
     valid_name,
 };
 use std::sync::Arc;
 
+use observer_fxserver::cfg::OtherEndpoint;
+use observer_fxserver::server_data;
 use observer_store::{Database, launch, servers};
 use serde_json::{Map, Value, json};
 use tokio::sync::watch;
@@ -208,7 +211,59 @@ impl Servers {
         settings: LaunchSettings,
         version: Option<i64>,
     ) -> Result<StoredLaunch, Error> {
+        follow_rules(&settings)?;
+        let others = self.other_endpoints(server).await?;
+        if !others.is_empty() {
+            let checked = settings.clone();
+            let taken = tokio::task::spawn_blocking(move || server_data::endpoint_taken(&checked, others))
+                .await
+                .map_err(std::io::Error::other)?;
+            if let Some(taken) = taken {
+                return Err(endpoint_taken(taken.params).into());
+            }
+        }
         self.save_launch(caller, server, settings, version, false).await
+    }
+
+    /// The endpoints the cfgs of the other servers add, read where their saved launch settings
+    /// say: a server whose cfg cannot be read adds none.
+    pub(crate) async fn other_endpoints(&self, server: &str) -> Result<Vec<OtherEndpoint>, Error> {
+        let server = server.to_owned();
+        let others = self
+            .db
+            .read(move |conn| -> Result<_, Error> {
+                let mut others = Vec::new();
+                for row in servers::list(conn)? {
+                    if row.id == server {
+                        continue;
+                    }
+                    if let Some(stored) = launch::get(conn, &row.id)? {
+                        others.push((row.name, stored.settings));
+                    }
+                }
+                Ok(others)
+            })
+            .await?;
+        if others.is_empty() {
+            return Ok(Vec::new());
+        }
+        let endpoints = tokio::task::spawn_blocking(move || {
+            others
+                .into_iter()
+                .flat_map(|(name, settings)| {
+                    server_data::endpoints(&settings)
+                        .into_iter()
+                        .map(move |(protocol, address)| OtherEndpoint {
+                            protocol,
+                            address,
+                            server: name.clone(),
+                        })
+                })
+                .collect()
+        })
+        .await
+        .map_err(std::io::Error::other)?;
+        Ok(endpoints)
     }
 
     /// [`Servers::change_launch_settings`] for the server setup, which checked the folder and its
@@ -271,6 +326,17 @@ impl Servers {
         self.changes.send_replace(());
         Ok(saved)
     }
+}
+
+/// The refusal of an endpoint another server adds, from the finding that says so.
+pub(crate) fn endpoint_taken(params: FindingParams) -> ApiError {
+    ApiError::new(ErrorCode::EndpointTaken)
+        .with("server", params.server.unwrap_or_default())
+        .with(
+            "protocol",
+            serde_json::to_value(params.protocol).unwrap_or_default(),
+        )
+        .with("address", params.address.unwrap_or_default())
 }
 
 fn taken(taken: servers::Taken) -> Error {

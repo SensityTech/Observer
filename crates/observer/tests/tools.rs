@@ -2,7 +2,8 @@
 //! nothing, needs no database it can read, and exits with 2 while duplicates are left; a fix takes
 //! Observer's lock, and an undo puts back what it took out, in the folder it was taken out of; the
 //! settings, excluded resources included, change from the command line; RedM is refused even with
-//! every resource taken as started.
+//! every resource taken as started; `--server` picks the server, and one Observer does not have
+//! is refused, by `observer fxserver` too.
 // The helpers below are test code too, though not inside a `#[test]` function.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
@@ -12,7 +13,7 @@ use std::process::{Command, Output};
 
 use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
-use observer_store::{Database, launch};
+use observer_store::{Database, StoreError, launch, servers};
 use serde_json::Value;
 use tempfile::TempDir;
 
@@ -66,9 +67,16 @@ impl Host {
 
     /// The database a first start of Observer makes, with the launch settings naming the folder.
     fn database(&self) {
+        self.server("default", &self.folder());
+    }
+
+    /// Adds `id` to the servers of the database, made first when missing, its launch settings
+    /// naming `folder`.
+    fn server(&self, id: &str, folder: &Path) {
         let data = self.dir.path().join("data");
         fs::create_dir_all(&data).unwrap();
-        let folder = self.folder().to_string_lossy().into_owned();
+        let folder = folder.to_string_lossy().into_owned();
+        let id = id.to_owned();
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -93,9 +101,15 @@ impl Host {
                 version: 1,
                 legacy_build_path: None,
             };
-            db.write(move |tx| launch::save(tx, "default", &stored, jiff::Timestamp::now()))
-                .await
-                .unwrap();
+            db.write(move |tx| -> Result<(), StoreError> {
+                let now = jiff::Timestamp::now();
+                if id != "default" {
+                    servers::insert(tx, &id, &id.to_uppercase(), now)?.unwrap();
+                }
+                launch::save(tx, &id, &stored, now)
+            })
+            .await
+            .unwrap();
             db.close().await.unwrap();
         });
     }
@@ -241,6 +255,78 @@ fn a_fix_takes_observer_s_lock_and_an_undo_puts_back_what_it_took_out() {
         text(&undone)
     );
     assert_eq!(host.read(CAMP), camp);
+}
+
+#[test]
+fn a_command_works_on_the_server_it_names_and_refuses_one_observer_does_not_have() {
+    let host = Host::new();
+    let camp = host.read(CAMP);
+    host.database();
+    let copy = host.copy();
+    host.server("test", &copy);
+
+    let unknown = host.observer(&["tools", "run", "duplicate-archetypes", "--server", "nope"]);
+    let folder = host.folder();
+    let by_hand = host.observer(&[
+        "fxserver",
+        "run",
+        "--server",
+        "nope",
+        "--build",
+        folder.to_str().unwrap(),
+        "--data",
+        folder.to_str().unwrap(),
+    ]);
+    let fixed = host.observer(&[
+        "tools",
+        "--server",
+        "test",
+        "run",
+        "duplicate-archetypes",
+        "--fix",
+    ]);
+    let after_fix = archetypes(&copy.join(CAMP));
+    let default = host.observer(&["tools", "run", "duplicate-archetypes"]);
+    let run = undo_run(&fixed);
+    let undone = host.observer(&[
+        "tools",
+        "undo",
+        "duplicate-archetypes",
+        "--run",
+        &run,
+        "--server",
+        "test",
+    ]);
+
+    for refused in [&unknown, &by_hand] {
+        assert_eq!(refused.status.code(), Some(1), "{}", text(refused));
+        assert!(
+            text(refused).contains("Observer has no server with the id nope; its servers are: default, test"),
+            "{}",
+            text(refused)
+        );
+    }
+    assert_eq!(fixed.status.code(), Some(0), "{}", text(&fixed));
+    assert_eq!(after_fix, 2, "{}", text(&fixed));
+    assert_eq!(host.read(CAMP), camp, "the first server's folder is left alone");
+    let backups = ["data", "servers", "test", "tools", "backups"]
+        .iter()
+        .fold(host.dir.path().to_path_buf(), |path, part| path.join(part));
+    let words = text(&fixed);
+    assert!(
+        words.contains(&format!("the originals are kept in {}", backups.display())),
+        "{words}"
+    );
+    assert!(
+        words.contains(&format!(
+            "observer tools undo duplicate-archetypes --run {run} --server test"
+        )),
+        "{words}"
+    );
+    assert!(backups.is_dir());
+    assert_eq!(default.status.code(), Some(2), "{}", text(&default));
+    assert_eq!(undone.status.code(), Some(0), "{}", text(&undone));
+    assert_eq!(archetypes(&copy.join(CAMP)), 3);
 }
 
 #[test]

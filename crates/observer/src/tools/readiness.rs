@@ -12,7 +12,7 @@ use observer_domain::edition::Edition;
 use observer_domain::readiness::{ReadinessReport, ReadinessSeverity};
 use observer_tools::enhanced::{self, Input};
 
-use super::{GROUPS_LEFT, readable, stored, system_resources};
+use super::{GROUPS_LEFT, report_database, stored, system_resources};
 use crate::config::Config;
 
 #[derive(Debug, Args)]
@@ -30,15 +30,11 @@ pub struct ReadinessArgs {
 }
 
 /// Exits with 2 while something blocks, 1 on an error.
-pub async fn readiness(config: &Config, args: &ReadinessArgs) -> anyhow::Result<ExitCode> {
+pub async fn readiness(config: &Config, server: &str, args: &ReadinessArgs) -> anyhow::Result<ExitCode> {
     let paths = config.paths();
-    let db = if paths.database.exists() {
-        readable(&paths).await?
-    } else {
-        None
-    };
+    let db = report_database(&paths, server).await?;
     let stored = match &db {
-        Some(db) => stored(db).await?,
+        Some(db) => stored(db, server).await?,
         None => None,
     };
     if let Some(db) = db {

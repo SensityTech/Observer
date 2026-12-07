@@ -107,6 +107,17 @@ pub enum AuditAction {
     BuildDeleted,
     /// `details` holds each changed setting with its value before and after.
     ArtifactSettingsChanged,
+    /// A build's archive or copy went into the build archive, by the archive itself or by the
+    /// owner's import, with its `kind`; a failure when it did not, with the `step` and the `reason`.
+    BuildArchived,
+    /// The build archive removed a build to stay within its budget.
+    BuildArchivePruned,
+    /// Someone removed a build from the build archive; `lastCopy` when Cfx.re no longer offered it.
+    ArchivedBuildRemoved,
+    /// Someone pinned a kept build, or let it go (`pinned`).
+    ArchivedBuildPinned,
+    /// `details` holds each changed setting with its value before and after.
+    BuildArchiveSettingsChanged,
     /// Observer began to stop, and FXServer with it. `details` says where the request came
     /// `from`: someone at the host (its window or its console) or a signal.
     ObserverStopped,
@@ -428,7 +439,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 187] = [
+    pub const ALL: [Self; 192] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -478,6 +489,11 @@ impl AuditAction {
         Self::BuildRolledBack,
         Self::BuildDeleted,
         Self::ArtifactSettingsChanged,
+        Self::BuildArchived,
+        Self::BuildArchivePruned,
+        Self::ArchivedBuildRemoved,
+        Self::ArchivedBuildPinned,
+        Self::BuildArchiveSettingsChanged,
         Self::ObserverStopped,
         Self::TreeProcessStarted,
         Self::HangSnapshotTaken,
@@ -670,6 +686,11 @@ impl AuditAction {
             Self::BuildRolledBack => "build_rolled_back",
             Self::BuildDeleted => "build_deleted",
             Self::ArtifactSettingsChanged => "artifact_settings_changed",
+            Self::BuildArchived => "build_archived",
+            Self::BuildArchivePruned => "build_archive_pruned",
+            Self::ArchivedBuildRemoved => "archived_build_removed",
+            Self::ArchivedBuildPinned => "archived_build_pinned",
+            Self::BuildArchiveSettingsChanged => "build_archive_settings_changed",
             Self::ObserverStopped => "observer_stopped",
             Self::TreeProcessStarted => "tree_process_started",
             Self::HangSnapshotTaken => "hang_snapshot_taken",

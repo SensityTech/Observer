@@ -44,6 +44,9 @@ pub enum ErrorCode {
     InvalidServerName,
     ServerIdTaken,
     ServerNameTaken,
+    /// The cfg adds an endpoint the cfg of another server of this Observer adds too. Params:
+    /// `server`, that server's name; `protocol`, `tcp` or `udp`; `address`, as written.
+    EndpointTaken,
     /// The first server keeps everything kept before there could be another: it stays.
     DefaultServerKept,
     /// Params: `permissions`, those that only Observer's own pages use, which a role or an account
@@ -175,6 +178,16 @@ pub enum ErrorCode {
     BuildInUse,
     /// Params: `issues`, the `ArtifactSettingsIssue`s found.
     InvalidArtifactSettings,
+    /// The build archive keeps no such build.
+    ArchivedBuildNotFound,
+    /// The build archive keeps this build already.
+    AlreadyKept,
+    /// The build archive will not remove it. Params: `reasons`, its `ArchiveProtection`s.
+    ArchivedBuildProtected,
+    /// The build archive downloads or imports a build already; one at a time.
+    ArchiveBusy,
+    /// Params: `issues`, the `ArchiveSettingsIssue`s found.
+    InvalidArchiveSettings,
     /// FXServer cannot start before a build is installed or imported and selected.
     NoBuildSelected,
     /// The folder of an import is not a path FXServer can run a build from. Params: `problem`, a

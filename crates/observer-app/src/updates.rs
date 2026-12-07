@@ -387,8 +387,8 @@ impl Inner {
 }
 
 /// Whether FXServer runs, or comes back by itself: an install that waits for a restart keeps
-/// waiting meanwhile.
-fn runs(state: ServerState) -> bool {
+/// waiting meanwhile, and the next Observer starts it again.
+pub fn runs(state: ServerState) -> bool {
     !matches!(state, ServerState::Stopped | ServerState::CrashLoop)
 }
 

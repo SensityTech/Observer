@@ -1,4 +1,4 @@
-import { useEffect, type ReactNode } from 'react';
+import { Fragment, useEffect, type ReactNode } from 'react';
 
 import { AdmissionProvider } from '../admission/context';
 import { MeContext, useShownAccount } from '../auth/me';
@@ -9,6 +9,7 @@ import { ArtifactsProvider } from '../artifacts/context';
 import { Notifier } from '../notify/Notifier';
 import { ScheduleProvider } from '../schedule/context';
 import { ServerStatusProvider } from '../server/context';
+import { useCurrentServer } from '../servers/current';
 
 /**
  * What every signed-in screen stands on, the panel's shell or a full-screen flow: the account, the
@@ -17,6 +18,7 @@ import { ServerStatusProvider } from '../server/context';
 export function SignedIn({ children }: { children: ReactNode }) {
     const me = useShownAccount();
     const live = useRealtime();
+    const server = useCurrentServer();
 
     // The socket lives as long as a signed-in screen: signing out unmounts it, and closes it.
     useEffect(() => {
@@ -30,18 +32,21 @@ export function SignedIn({ children }: { children: ReactNode }) {
     }
     return (
         <MeContext value={me}>
-            <ServerStatusProvider>
-                <ScheduleProvider>
-                    <ArtifactsProvider>
-                        <AlertsProvider>
-                            <AdmissionProvider>
-                                <Notifier />
-                                <LogAlertsProvider>{children}</LogAlertsProvider>
-                            </AdmissionProvider>
-                        </AlertsProvider>
-                    </ArtifactsProvider>
-                </ScheduleProvider>
-            </ServerStatusProvider>
+            {/* Mounted again for another server: nothing below keeps what the previous one showed. */}
+            <Fragment key={server}>
+                <ServerStatusProvider>
+                    <ScheduleProvider>
+                        <ArtifactsProvider>
+                            <AlertsProvider>
+                                <AdmissionProvider>
+                                    <Notifier />
+                                    <LogAlertsProvider>{children}</LogAlertsProvider>
+                                </AdmissionProvider>
+                            </AlertsProvider>
+                        </ArtifactsProvider>
+                    </ScheduleProvider>
+                </ServerStatusProvider>
+            </Fragment>
         </MeContext>
     );
 }

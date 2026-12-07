@@ -183,6 +183,7 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
     let context = cfg::Context {
         edition: settings.edition,
         panel: None,
+        others: Vec::new(),
         onesync: settings.onesync,
         probe_ports: false,
         system_resources: Some(layout.system_resources()),

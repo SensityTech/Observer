@@ -9,7 +9,7 @@ publish.workspace = true
 # A local archive server, crafted archives and a catalog that answers a fixed listing, for the tests
 # of the crates above this one. Their dev-dependencies turn it on, and so does the test-catalog
 # feature of observer; a release build never does.
-test-support = ["lzma-rust2/encoder", "tokio/net"]
+test-support = ["lzma-rust2/encoder", "sevenz-rust2/compress", "tokio/net"]
 
 # A releases server that answers as GitHub's API does, with a release signed by the test key.
 [[bin]]
@@ -26,6 +26,7 @@ observer-domain.workspace = true
 observer-platform.workspace = true
 reqwest.workspace = true
 semver.workspace = true
+sevenz-rust2.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
@@ -38,6 +39,7 @@ zip.workspace = true
 
 [dev-dependencies]
 lzma-rust2 = { workspace = true, features = ["encoder"] }
+sevenz-rust2 = { workspace = true, features = ["compress"] }
 tempfile.workspace = true
 tokio = { workspace = true, features = ["macros", "net", "rt"] }
 

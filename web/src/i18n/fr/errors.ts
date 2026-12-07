@@ -449,7 +449,9 @@ export const errors = section('errors', {
     not_downloadable: (params) =>
         stringParam(params, 'reason') === 'noArchive'
             ? 'Cfx.re n’a pas d’archive de ce build pour ce système.'
-            : 'Ce build ne peut pas être téléchargé\u00a0: seule la politique de support le nomme.',
+            : stringParam(params, 'reason') === 'packed'
+              ? 'Cfx.re ne propose ce build qu’en 7z, qu’Observer n’installe que depuis son archive des builds. Gardez-le d’abord dans l’archive.'
+              : 'Ce build ne peut pas être téléchargé\u00a0: seule la politique de support le nomme.',
     already_installed: 'Ce build est déjà installé.',
     end_of_life:
         'Ce build est en fin de vie\u00a0: les joueurs ne peuvent pas rejoindre un serveur qui tourne dessus. Autorisez-le pour continuer quand même.',
@@ -467,6 +469,17 @@ export const errors = section('errors', {
     build_protected: 'Ce build est utilisé\u00a0: il ne peut pas être supprimé.',
     build_in_use: 'Un processus tourne encore depuis ce build. Arrêtez-le, puis supprimez le build.',
     invalid_artifact_settings: 'Certains réglages sont à corriger. Chacun dit pourquoi à côté de son champ.',
+    archived_build_not_found: 'L’archive des builds ne garde plus ce build. Rechargez la page.',
+    already_kept: 'L’archive des builds garde déjà ce build.',
+    archive_busy: 'L’archive des builds est en train de garder ce build. Attendez qu’elle ait fini.',
+    archived_build_protected: (params) => {
+        const reasons = Array.isArray(params.reasons) ? params.reasons : [];
+        if (reasons.includes('pinned')) return 'Ce build est épinglé. Désépinglez-le d’abord.';
+        if (reasons.includes('installing'))
+            return 'Un serveur installe ce build depuis l’archive en ce moment.';
+        return 'Cfx.re ne propose plus ce build : cette copie est la dernière. Confirmez pour la retirer pour de bon.';
+    },
+    invalid_archive_settings: 'Certains réglages sont à corriger. Chacun dit pourquoi à côté de son champ.',
     invalid_import_folder:
         'Ce dossier ne peut pas contenir un build que FXServer fait tourner\u00a0: le champ dit pourquoi.',
     no_build_selected:
@@ -725,6 +738,8 @@ export const errors = section('errors', {
         `Le nom d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus, sans espace autour.`,
     server_id_taken: 'Un autre serveur a déjà cet ID.',
     server_name_taken: 'Un autre serveur a déjà ce nom.',
+    endpoint_taken: (params) =>
+        `Le cfg ajoute le point d’accès ${stringParam(params, 'protocol') === 'udp' ? 'UDP' : 'TCP'} ${stringParam(params, 'address')}, que le serveur ${stringParam(params, 'server')} ajoute aussi. Donnez à ce serveur un autre port dans son cfg, puis enregistrez.`,
     default_server_kept:
         'Le premier serveur garde tout ce qu’Observer avait avant qu’il y en ait d’autres\u00a0: il ne peut pas être retiré.',
     new_server_refused: (params) => {

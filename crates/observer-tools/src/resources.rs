@@ -127,6 +127,7 @@ pub fn scan_cfg(
     let context = cfg::Context {
         edition,
         panel: None,
+        others: Vec::new(),
         onesync: OneSync::On,
         probe_ports: false,
         system_resources,

@@ -5,6 +5,7 @@ mod allowlist;
 mod artifacts;
 mod backups;
 mod bans;
+mod build_archive;
 mod cfg;
 mod changes;
 mod clothing;
@@ -46,12 +47,12 @@ use http_body_util::BodyExt;
 use jiff::SignedDuration;
 use observer_app::{
     Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Backups, BackupsSetup, BackupsTask, Bans,
-    BansSetup, BansTask, Changes, ChangesSetup, ChangesTask, Clock, Diagnostics, DiagnosticsSetup,
-    DiagnosticsTask, Drops, DropsSetup, DropsTask, Entities, EntitiesSetup, EntitiesTask, Features,
-    FeaturesSetup, LiveMap, Logs, LogsSetup, LogsTask, MapSetup, MapTask, Metrics, MetricsSetup, Moderation,
-    ModerationSetup, OwnPaths, PasswordCost, Players, PlayersSetup, PlayersTask, Running, Schedule,
-    ScheduleSetup, ScheduleTask, Servers, Setup, Statistics, Supervision, Tools, ToolsSetup, Updates,
-    UpdatesSetup, UpdatesTask,
+    BansSetup, BansTask, BuildArchive, BuildArchiveSetup, BuildCatalog, Changes, ChangesSetup, ChangesTask,
+    Clock, Diagnostics, DiagnosticsSetup, DiagnosticsTask, Drops, DropsSetup, DropsTask, Entities,
+    EntitiesSetup, EntitiesTask, Features, FeaturesSetup, LiveMap, Logs, LogsSetup, LogsTask, MapSetup,
+    MapTask, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PasswordCost, Players,
+    PlayersSetup, PlayersTask, Running, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Statistics,
+    Supervision, Tools, ToolsSetup, Updates, UpdatesSetup, UpdatesTask,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::{Catalog, Listing};
@@ -216,6 +217,19 @@ impl Server {
         )
         .await
         .unwrap();
+        let catalog = BuildCatalog::new(empty_catalog(), db.clone(), clock.clone());
+        let (archive, _archiving) = BuildArchive::start(BuildArchiveSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            default_root: dir.path().join("data/build-archive"),
+            artifacts: dir.path().join("data/artifacts"),
+            catalog: catalog.clone(),
+            http: Http::new().unwrap(),
+            servers: servers.clone(),
+            own: vec![dir.path().join("data")],
+        })
+        .await
+        .unwrap();
         let (artifacts, building) = Artifacts::start(
             ArtifactsSetup {
                 db: db.clone(),
@@ -225,8 +239,9 @@ impl Server {
                 servers: servers.clone(),
                 supervision: supervision.clone(),
                 schedule: schedule.status(),
-                catalog: empty_catalog(),
+                catalog,
                 http: Http::new().unwrap(),
+                archive: Some(archive.clone()),
             },
             |_| {},
         )
@@ -407,6 +422,7 @@ impl Server {
             files: files.clone(),
             features: features.clone(),
             updates: Some(updates),
+            build_archive: Some(archive),
             discord: Discord::local(
                 db.clone(),
                 clock.clone(),

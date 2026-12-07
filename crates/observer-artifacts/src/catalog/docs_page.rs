@@ -3,6 +3,7 @@
 //! current build of cfx-server, FiveM for GTAV Enhanced's server, for each. None is dated.
 
 use observer_domain::edition::ServerProgram;
+use reqwest::Url;
 use serde::Deserialize;
 
 use super::Source;
@@ -16,6 +17,8 @@ use crate::error::Error;
 pub(crate) struct DocsBuild {
     pub build: u32,
     pub located: Option<Located>,
+    /// The `server.7z` the page links when it links no archive Observer installs.
+    pub packed: Option<Url>,
 }
 
 /// The builds the page lists for one platform, newest first.
@@ -168,6 +171,7 @@ fn read(link: &Link, platform: Platform, program: ServerProgram) -> Read {
         return Read::Build(DocsBuild {
             build: location.build,
             located: Some(Located::Runtime(location)),
+            packed: None,
         });
     }
     let Some(build) = link
@@ -178,21 +182,25 @@ fn read(link: &Link, platform: Platform, program: ServerProgram) -> Read {
     else {
         return Read::Unknown;
     };
-    let located = match CdnArchive::parse(url, build, program) {
-        Some(archive) if archive.platform == platform => Some(Located::Cdn(archive)),
-        // FXServer's Windows builds come as `server.7z` alone: a build, without an archive Observer
-        // installs.
+    let (located, packed) = match CdnArchive::parse(url, build, program) {
+        Some(archive) if archive.platform == platform => (Some(Located::Cdn(archive)), None),
+        // FXServer's Windows builds come as `server.7z` alone: a build without an archive Observer
+        // installs from Cfx.re, which its build archive can keep.
         None if program == ServerProgram::FxServer
             && platform == Platform::Windows
             && url.strip_suffix("/server.7z").is_some_and(|folder| {
                 CdnArchive::parse(&format!("{folder}/server.zip"), build, program).is_some()
             }) =>
         {
-            None
+            (None, Url::parse(url).ok())
         }
         _ => return Read::Unknown,
     };
-    Read::Build(DocsBuild { build, located })
+    Read::Build(DocsBuild {
+        build,
+        located,
+        packed,
+    })
 }
 
 #[cfg(test)]
@@ -247,8 +255,14 @@ mod tests {
         assert_eq!(builds(&windows.recommended), [38435]);
         assert_eq!(windows.latest.len(), 33);
         assert_eq!(windows.latest[0].build, 38783);
-        // `server.7z` only: listed, with no archive Observer installs.
+        // `server.7z` only: listed, with no archive Observer installs, and the 7z kept aside.
         assert!(windows.latest.iter().all(|listed| listed.located.is_none()));
+        assert!(windows.latest.iter().all(|listed| {
+            listed
+                .packed
+                .as_ref()
+                .is_some_and(|url| url.as_str().ends_with("/server.7z"))
+        }));
 
         let linux = page.lists(Platform::Linux);
         assert_eq!(builds(&linux.recommended), [38435]);
