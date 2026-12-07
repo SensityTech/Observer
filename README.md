@@ -1459,22 +1459,41 @@ resources write to their own channels through the bridge (`exports[bridge]:log('
 player = source, fields = { { 'Amount', 500 } } })`, from contract 8), and Observer's own channels:
 connections and departures, bans, kicks, announcements and messages, the commands typed on the console,
 the server's starts, crashes and hangs, and what the staff does in the panel. A line shows its channel,
-its text or what Observer saw, the player it is about and its fields, and the resource that wrote it.
+its level when it is more than an information, its text or what Observer saw, the player it is about and
+a second one (from contract 10, each with what they are to the line: `Staff`, `Victim`), its fields, and
+the resource that wrote it. The bridge takes Discord's form of fields as they are, so a resource that
+posted to Discord webhooks moves with a change to its helper: see
+[Moving from Discord webhooks](resource/CONTRACT.md#moving-from-discord-webhooks).
 
-The page narrows the lines to one channel, one player or a period (the last hour, day or week, or two
-dates), and searches them by the start of any of their words, in their text, fields, player and
-resource, in any case and without accents. New lines come at the top as they are written, while no
-search is under way; **Pause** holds them back until the staff asks for them. A channel the page does not
-show counts the lines it missed. A line's player opens their lines alone, or their profile for accounts
-that see the players. The address keeps the filters, so a link opens the page as it was.
+The page narrows the lines to one channel, one player (as the line's player or its second one), a least
+level or a period (the last hour, day or week, or two dates), and searches them by the start of any of
+their words, in their text, fields, players and resource, in any case and without accents. New lines come
+at the top as they are written, while no search is under way; **Pause** holds them back until the staff
+asks for them. A channel the page does not show counts the lines it missed. A line's player opens their
+lines alone, or their profile for accounts that see the players. The address keeps the filters, so a link
+opens the page as it was.
 
 Reading the lines takes **Read the log channels**. The console's commands, the staff's actions, the
 channels the owner makes private in the settings' Log channels category, and the lines a resource marks
-private take **Read the private channels** on top. Lines are kept 30 days by default, from 7 to 365 in
-the same category, and the retention runs every hour; forgetting a player deletes every line about them
+private take **Read the private channels** on top. The same category gives a channel to some roles: only
+the accounts holding one of them, by hand or through Discord, read it, and the owner, on top of those
+permissions. Lines are kept 30 days by default, from 3 days to 2 years, and each channel can keep its own
+for longer or shorter; the retention runs every hour. Forgetting a player deletes every line about them
 at once.
 
-Each resource writes 20 lines a second and 100 at once at most, and Observer takes 400 a second in all:
+Alert rules, in the same category, read each line as it comes: a rule names channels, words that start
+words of the line, or a least level. A rule that matches tells the staff who read the line: the Logs entry
+of the rail counts the alerts, the Logs page lists the latest, and **Notify me** shows each as a
+notification of the browser while the panel is open. A rule can also note its matches on the Findings
+page, by rule, resource and channel, without the line's text.
+
+**Export** downloads what the page's filter shows, of the channels the account reads, as CSV for a
+spreadsheet or as JSON lines, newest first and 100,000 lines at most; it takes **Export the log
+channels**, and each export is in the audit log. A search the page shows can be kept under a name,
+for the account alone or shown to the whole staff: a shared search shows each account the lines it
+reads. An account keeps 50 searches at most; it deletes its own, and the owner a shared one.
+
+Each resource writes 50 lines a second and 250 at once at most, and Observer takes 400 a second in all:
 lines past that are dropped, and Observer's log counts them. A line holds 2,000 characters of text and 24
 fields at most; longer ones are cut. Lines live in `logs.sqlite3`, beside the state: Observer never backs
 it up, and sets it aside and starts a new one when it cannot read it.

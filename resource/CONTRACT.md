@@ -327,15 +327,121 @@ What Observer does with a line:
 
 - It checks the limits again, and removes control characters but line breaks. A line to a channel
   that is not a name is dropped.
-- It keeps the line for as long as the owner says, 30 days by default, and finds it by the start of
-  any of its words, in its text, fields, player, target and resource, in any case and without
-  accents. Looking for a player finds the lines where they are the player or the target.
+- It keeps the line for as long as the owner says, 30 days by default, or as long as its channel
+  says, from 3 days to 2 years. It finds the line by the start of any of its words, in its text,
+  fields, player, target and resource, in any case and without accents. Looking for a player finds
+  the lines where they are the player or the target.
 - A level Observer does not know reads as `info`.
-- The owner can make whole channels private in the panel. Observer writes its own channels beside
+- The owner can make whole channels private in the panel, or give a channel to some roles: only the
+  accounts holding one of them read it, and the owner. Observer writes its own channels beside
   yours, under names your resources cannot take (they hold a `.`): connections, bans, kicks,
   announcements and messages, console commands, the server's starts and crashes, and the staff's
   actions.
+- The owner's alert rules read each line as it comes: a rule that matches tells the staff who read
+  the line in their panel, and can note it on the Findings page.
 - Forgetting a player in the panel deletes every line about them.
+
+### Moving from Discord webhooks
+
+Each webhook a resource posts to becomes a channel, and each post one call to `log`. Nothing leaves
+the server: no URL to keep secret, no rate limit of Discord's, no message lost to a `429`.
+
+| What the webhook sent | What `log` takes |
+|---|---|
+| The webhook's URL | `channel`: one name per webhook, as `bank` or `anticheat` |
+| `content`, or the embed's `title` | `text` |
+| The embed's `description` | more `text`, after a line break |
+| The embed's `color` | `level`: red reads as `error`, orange and yellow as `warning`, green as `success`, any other as `info` |
+| The embed's `fields` | `fields`, as they are: `{ name = , value = , inline = }` |
+| A player written into a field: their id, name, Discord mention | `player = { id = source, label = 'Staff' }`: the panel links the line to their profile and finds it by their name or licence |
+| A second player: the victim, the account searched | `target = { id = targetSource, label = 'Victim' }` |
+| The embed's `image` | a field holding its address |
+| The footer's time | nothing: Observer times each line |
+| `username`, `avatar_url` | nothing: Observer notes the resource that wrote the line |
+| A webhook to a Discord server the staff does not read | `private = true`, or the channel given to some roles in the panel |
+
+A helper that posted embeds to Discord:
+
+```lua
+local function sendToDiscord(webhook, title, color, fields)
+    PerformHttpRequest(webhook, function() end, 'POST', json.encode({
+        username = 'Server',
+        embeds = { { title = title, color = color, fields = fields } },
+    }), { ['Content-Type'] = 'application/json' })
+end
+
+sendToDiscord(WEBHOOKS.bank, 'Transfer', 3066993, {
+    { name = 'From', value = GetPlayerName(source), inline = true },
+    { name = 'To', value = GetPlayerName(receiver), inline = true },
+    { name = 'Amount', value = '$' .. amount, inline = true },
+})
+```
+
+writes to the panel instead:
+
+```lua
+-- Discord's colours, as levels: any other reads as info.
+local LEVELS = { [15158332] = 'error', [15105570] = 'warning', [16776960] = 'warning', [3066993] = 'success' }
+
+local function log(channel, title, color, fields, player, target)
+    local bridge = GetConvar('observer_bridge', '')
+    if bridge == '' then
+        return -- Observer did not start this server
+    end
+    local ok, refused = exports[bridge]:log(channel, title, {
+        level = LEVELS[color] or 'info',
+        fields = fields,
+        player = player,
+        target = target,
+    })
+    if not ok then
+        print(('log to %s refused: %s'):format(channel, refused))
+    end
+end
+
+log('bank', 'Transfer', 3066993, {
+    { name = 'Amount', value = '$' .. amount, inline = true },
+}, { id = source, label = 'Sender' }, { id = receiver, label = 'Receiver' })
+```
+
+- Change the helper, not each call: a resource that sends every webhook through one function moves at
+  once. Keep both for a while if you like, and remove the webhook once the panel shows what you need.
+- A value must be a string, a number or a boolean: encode a table with `json.encode` first, or the
+  export refuses the line as `invalid`.
+- A text, a field's name or its value past its length is cut, never refused: Discord's limits (256
+  for a title, 1024 for a field) fit within them.
+- Write one line per event. A webhook that gathered lines and sent them every 30 seconds to stay
+  under Discord's rate limit can write each line as it comes: 50 a second per resource.
+- Before contract 10, the bridge ignores `level` and `target` and refuses Discord's form of fields.
+  A resource that may run on an older Observer checks first:
+
+```lua
+local bridge = GetConvar('observer_bridge', '')
+local modern = bridge ~= '' and exports[bridge]:getContractVersion() >= 10
+```
+
+- Observer has no message edited in place, as a board a webhook edits every few seconds, and does
+  not post to a Discord server the players read: those stay webhooks.
+
+A resource that already logs to several services, as lb-phone does with `Config.Logs.Service`, takes
+one more branch in its log function:
+
+```lua
+elseif Config.Logs.Service == 'observer' then
+    local fields = {}
+    if type(metadata) == 'table' then
+        for name, value in pairs(metadata) do
+            fields[#fields + 1] = { name, type(value) == 'table' and json.encode(value) or value }
+        end
+    elseif metadata then
+        fields[1] = { 'Details', metadata }
+    end
+    exports[GetConvar('observer_bridge', '')]:log('phone-' .. action:lower(), title, {
+        level = level, -- info, success, warning or error, as lb-phone names them
+        player = source,
+        fields = fields,
+    })
+```
 
 ## Bans
 
