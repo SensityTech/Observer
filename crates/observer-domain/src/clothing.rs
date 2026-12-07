@@ -1891,10 +1891,45 @@ pub struct ClothingSettings {
     /// Warn when the projects together stream more megabytes than this. From 10 to 100 000.
     #[serde(default)]
     pub stream_budget_mb: Option<u32>,
+    /// A folder of the server watched for garments to import; none when off.
+    #[serde(default)]
+    pub drop_folder: Option<DropFolder>,
 }
 
 const fn on() -> bool {
     true
+}
+
+/// A folder under the server's data folder, which SFTP can reach, whose files go into a project
+/// once they stop changing: imported by their names, then moved to `imported/` or `refused/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct DropFolder {
+    /// Below the server's data folder, with `/`, such as `clothing-drop`.
+    pub path: String,
+    pub project_id: String,
+    /// The pack to fill first; the project's first addon pack when none.
+    #[serde(default)]
+    pub pack_id: Option<String>,
+}
+
+impl DropFolder {
+    /// A relative path of plain names: no `..`, no root, no drive, no backslash.
+    pub fn is_valid(&self) -> bool {
+        let plain = |part: &str| {
+            !part.is_empty()
+                && part != "."
+                && part != ".."
+                && part.chars().all(|character| {
+                    character.is_alphanumeric() || matches!(character, '-' | '_' | ' ' | '[' | ']' | '.')
+                })
+        };
+        !self.path.is_empty()
+            && self.path.len() <= 200
+            && self.path.split('/').all(plain)
+            && !self.project_id.is_empty()
+    }
 }
 
 impl Default for ClothingSettings {
@@ -1906,6 +1941,7 @@ impl Default for ClothingSettings {
             log_builds: false,
             texture_dictionary_budget: None,
             stream_budget_mb: None,
+            drop_folder: None,
         }
     }
 }
@@ -1923,6 +1959,7 @@ impl ClothingSettings {
             && self
                 .stream_budget_mb
                 .is_none_or(|mb| (10..=100_000).contains(&mb))
+            && self.drop_folder.as_ref().is_none_or(DropFolder::is_valid)
     }
 }
 
