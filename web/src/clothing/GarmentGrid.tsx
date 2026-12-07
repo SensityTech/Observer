@@ -1,12 +1,14 @@
+import { useWindowVirtualizer } from '@tanstack/react-virtual';
 import { Layers, Lock, Shirt, TriangleAlert } from 'lucide-react';
-import type { ReactNode } from 'react';
+import { useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 
 import type { MenuPoint } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage } from './AssetImage';
 import type { Selection } from './selection';
-import { useCardGrid } from './useCardGrid';
+import { columnsOf, useCardGrid } from './useCardGrid';
+import { DRAWN_FROM, useListOffset } from './virtual';
 
 /** A garment, or a reserved place, as a grid card shows it. */
 export type GridGarment = {
@@ -43,21 +45,70 @@ export function GarmentGrid({
     onMenu?: (ids: string[], at: MenuPoint) => void;
 }) {
     const { t } = useI18n();
+    const many = garments.length > DRAWN_FROM;
+    const list = useRef<HTMLUListElement>(null);
+    const offset = useListOffset(list, null, many);
+    const [shape, setShape] = useState({ columns: 1, row: 160 });
+    const rows = Math.ceil(garments.length / shape.columns);
+    // The virtualizer draws again on its own as the page scrolls; nothing here is memoised around it.
+    // oxlint-disable-next-line react/incompatible-library
+    const virtualizer = useWindowVirtualizer({
+        count: rows,
+        estimateSize: () => shape.row,
+        overscan: 2,
+        scrollMargin: offset,
+        enabled: many,
+    });
+    const inView = virtualizer.getVirtualItems();
+    const first = many ? (inView[0]?.index ?? 0) : 0;
+    const last = many ? (inView.at(-1)?.index ?? 0) : rows - 1;
+    const drawn = many ? garments.slice(first * shape.columns, (last + 1) * shape.columns) : garments;
     const { grid, card } = useCardGrid<HTMLUListElement>({
         order: garments.map((garment) => garment.id),
         selection,
         onSelect,
         onOpen,
         onMenu,
+        drawn: many ? drawn.map((garment) => garment.id) : undefined,
+        reveal: (index) => virtualizer.scrollToIndex(Math.floor(index / shape.columns)),
+        list,
     });
+    useLayoutEffect(() => {
+        const element = grid.current;
+        if (!many || element === null) {
+            return;
+        }
+        const measure = () => {
+            const columns = columnsOf(element);
+            const cell = element.firstElementChild;
+            const gap = Number.parseFloat(getComputedStyle(element).rowGap) || 0;
+            const row = cell === null ? 160 : cell.getBoundingClientRect().height + gap;
+            setShape((was) =>
+                was.columns === columns && Math.abs(was.row - row) < 0.5 ? was : { columns, row },
+            );
+        };
+        measure();
+        const observer = new ResizeObserver(measure);
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [grid, many]);
+    useLayoutEffect(() => virtualizer.measure(), [virtualizer, shape]);
 
     return (
         <ul
             ref={grid}
             aria-label={t.clothing.grid(label)}
+            style={
+                many
+                    ? {
+                          paddingTop: first * shape.row,
+                          paddingBottom: Math.max(0, rows - 1 - last) * shape.row,
+                      }
+                    : undefined
+            }
             className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2.5 gap-y-3.5 max-md:grid-cols-3 max-md:gap-x-2"
         >
-            {garments.map((garment) => {
+            {drawn.map((garment, index) => {
                 const selected = selection.ids.has(garment.id);
                 const said = [
                     t.clothing.position(garment.position),
@@ -69,7 +120,12 @@ export function GarmentGrid({
                     .filter((part) => part !== null)
                     .join(', ');
                 return (
-                    <li key={garment.id} className="flex min-w-0">
+                    <li
+                        key={garment.id}
+                        aria-setsize={many ? garments.length : undefined}
+                        aria-posinset={many ? first * shape.columns + index + 1 : undefined}
+                        className="flex min-w-0"
+                    >
                         <button
                             type="button"
                             {...card(garment.id)}

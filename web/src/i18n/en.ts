@@ -49,6 +49,7 @@ import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { ComparedField } from '../clothing/compare';
 import type { ClothingFeature } from '../clothing/features';
 import type { GarmentSort } from '../clothing/model';
+import type { ClothingTab } from '../clothing/search';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
@@ -6859,6 +6860,14 @@ export const en = {
                 label: 'Freemode ped files',
                 about: 'The ped each garment is drawn on, for each gender.',
             },
+            clothingPedAnimations: {
+                label: 'Play clips on the ped',
+                about: 'The previews on the ped offer the clips sent below, played by the ped and the garment together. It needs the ped drawn above.',
+            },
+            clothingPedClips: {
+                label: 'Ped clips',
+                about: 'The .ycd animations the ped plays in the previews.',
+            },
             clothingStore: {
                 label: 'Check the store',
                 about: 'Reads every file of the clothing store again against its digest and looks for every file a garment names. Repair puts back what it can from a kept build or the server’s resource.',
@@ -7129,6 +7138,16 @@ export const en = {
             pedSend: 'Send the files…',
             pedReplace: 'Send them again…',
             pedSendFor: (gender: string) => `Send the ${gender} ped’s files`,
+            clipsAbout:
+                'These are files of your own game install: .ycd animation dictionaries made for the freemode ped. Observer ships none of them and keeps them for the previews only. Sending new ones replaces those sent before.',
+            clipsSend: 'Send .ycd files…',
+            clipsHeld: (clips: number) =>
+                clips === 0
+                    ? 'No clip yet, or clips are off.'
+                    : `${count(clips, { one: 'clip', other: 'clips' })} the ped plays.`,
+            clipsSent: (files: number) => `${count(files, { one: 'file', other: 'files' })} sent.`,
+            clipBound: (percent: number) =>
+                `${formatNumber('en', percent)}% of the bones it moves are the ped’s`,
             check: 'Check',
             repair: 'Repair',
             checked: (files: number, bytes: string) =>
@@ -8600,6 +8619,11 @@ export const en = {
         },
         project: {
             loadFailed: 'This clothing resource could not be read.',
+            said: {
+                done: (what: string) => `Done: ${what}`,
+                undone: (what: string) => `Undone: ${what}`,
+                redone: (what: string) => `Redone: ${what}`,
+            },
             undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
             redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
             parts: 'Parts of the resource',
@@ -8844,6 +8868,12 @@ export const en = {
             wireframe: 'Wireframe',
             reset: 'Back to the first view',
             onPed: 'On the ped',
+            clip: 'Clip the ped plays',
+            noClip: 'Standing still',
+            playClip: 'Play the clip',
+            pauseClip: 'Pause the clip',
+            clipTime: 'Time in the clip',
+            clipAt: (at: string, of: string) => `${at}/${of}s`,
             noPed: 'No ped sent: send its files in Settings',
             onPedAbout:
                 'Draws the garment on the freemode ped, from the files of your game sent in the clothing settings.',
@@ -8887,7 +8917,7 @@ export const en = {
             findings: 'Findings',
             changes: 'Changes',
             formats: 'Formats',
-            keys: 'Keys',
+            keys: 'Help',
             pages: 'Pages',
             list: 'Garments',
             preview: 'Preview',
@@ -8913,7 +8943,7 @@ export const en = {
                         [['Ctrl', 'Z'], 'Undo'],
                         [['Ctrl', 'Y'], 'Redo'],
                         [['Ctrl', 'F'], 'Find a garment'],
-                        [['?'], 'These shortcuts'],
+                        [['?'], 'These shortcuts and the help'],
                     ],
                 },
                 {
@@ -8936,6 +8966,64 @@ export const en = {
         } as {
             title: string;
             groups: { title: string; keys: [string[], string][] }[];
+        },
+        help: {
+            title: 'Help',
+            open: 'Help',
+            openAbout: 'How a clothing resource works, and its keyboard shortcuts · ?',
+            parts: 'Part of the help',
+            views: { guide: 'How it works', keys: 'Keyboard shortcuts' },
+            go: (where: string) => `Open ${where}`,
+            topics: [
+                {
+                    title: 'Packs, slots and numbers',
+                    about: 'A resource holds packs. Each pack lays its garments out by gender and slot, each at a number. A slot holds up to its limit, shown beside it: recent FiveM servers read 255, older ones and other platforms stop at 128.',
+                    tab: 'garments',
+                },
+                {
+                    title: 'Reserved places',
+                    about: 'A reserved place holds a number with no garment, so the garments after it keep theirs, and what points at them still finds them. Once players wear a garment, replace it with a reserved place rather than delete it.',
+                    tab: null,
+                },
+                {
+                    title: 'Set aside',
+                    about: 'Garments past the limit of their slot, or put back after their pack was full or gone, wait outside every pack. The build leaves them out until you move them into one.',
+                    tab: null,
+                },
+                {
+                    title: 'Findings',
+                    about: 'What each build checks. An error stops the latest changes from reaching the server; a warning does not. Each finding names its garments, and many fix in one go. A check can be turned off in the resource’s settings, except the errors.',
+                    tab: 'findings',
+                },
+                {
+                    title: 'Changes and the next start',
+                    about: 'Every change makes a version, and Undo takes it back. Observer builds it, then swaps it into the server folder before FXServer next starts, keeping the one it replaces. If FXServer reports it in error, the previous version comes back at the next start.',
+                    tab: 'changes',
+                },
+                {
+                    title: 'History and trash',
+                    about: 'Every version is kept with its files: compare two, or restore one as a new version. Deleted garments wait in the trash until someone puts them back, for the days set in Settings › Clothing.',
+                    tab: 'history',
+                },
+                {
+                    title: 'FiveM Enhanced',
+                    about: 'FiveM for GTAV Enhanced draws a garment only with a Gen9 model, its own or carried beside its Legacy one. The resource counts them, and the Without Gen9 filter shows the others.',
+                    tab: 'garments',
+                },
+                {
+                    title: 'The editor',
+                    about: 'The whole window, laid out as Vestium is: the garments by slot, the garment picked, and its preview, on the freemode ped once its files are sent. The same project and history as these pages.',
+                    tab: null,
+                },
+            ],
+        } as {
+            title: string;
+            open: string;
+            openAbout: string;
+            parts: string;
+            views: { guide: string; keys: string };
+            go: (where: string) => string;
+            topics: { title: string; about: string; tab: ClothingTab | null }[];
         },
         settings: {
             detailsTitle: 'Resource',
@@ -9378,6 +9466,9 @@ export const en = {
                 ].join(' · '),
             reserve: (label: string) => `Replace ${label} with a reserved place`,
             delete: (label: string) => `Delete ${label}, to the trash`,
+            showAll: (value: number) => `Show all ${formatNumber('en', value)}`,
+            moreGroups: (value: number) =>
+                value === 1 ? 'Show one more group' : `Show ${formatNumber('en', value)} more groups`,
         },
         setAside: {
             title: 'Set aside',

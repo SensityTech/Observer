@@ -5,7 +5,7 @@ import {
     Copy,
     FileCode2,
     GitCompare,
-    Keyboard,
+    CircleHelp,
     LayoutGrid,
     Lock,
     MoveRight,
@@ -31,14 +31,14 @@ import { BatchMore } from '../clothing/BatchMore';
 import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
-import { PedToggle, usePedLayers } from '../clothing/ped';
+import { ClipPicker, PedToggle, usePedLayers } from '../clothing/ped';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
 import { countBySeverity, lookOf, positionsOf, trianglesOf, worstFindings } from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
 import { SetAsideZone } from '../clothing/SetAsideZone';
-import { ShortcutsDialog } from '../clothing/ShortcutsDialog';
+import { HelpDialog, type HelpPart } from '../clothing/HelpDialog';
 import { StateChip } from '../clothing/StateChip';
 import { useProject } from '../clothing/useProject';
 import { Button } from '../components/Button';
@@ -64,7 +64,7 @@ export function ClothingEditorPage() {
     const { t } = useI18n();
     const words = t.clothing.editor;
     const id = useParams({ strict: false }).id ?? '';
-    const { query, catalog, manage, edit, undo, redo, canUndo, canRedo, failure } = useProject(id);
+    const { query, catalog, manage, edit, undo, redo, canUndo, canRedo, failure, said } = useProject(id);
 
     if (query.isPending) {
         return (
@@ -98,6 +98,7 @@ export function ClothingEditorPage() {
                 failure={failure}
                 words={words}
             />
+            <output className="sr-only">{said}</output>
         </AssetsProject>
     );
 }
@@ -128,12 +129,13 @@ function Editor({
     const { t, format } = useI18n();
     const { project } = view;
     const search = useRef<HTMLInputElement>(null);
+    const listScroller = useRef<HTMLDivElement>(null);
     const [packId, setPackId] = useState(project.packs[0]?.id ?? '');
     const [gender, setGender] = useState<Gender>('male');
     const [query, setQuery] = useState('');
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
-    const [keys, setKeys] = useState(false);
+    const [help, setHelp] = useState<HelpPart | null>(null);
     const [sortBy, setSortBy] = useState<GarmentSort>('place');
     const context = useContextMenu();
 
@@ -202,7 +204,7 @@ function Editor({
         'mod+f': () => search.current?.focus(),
         j: () => step(1),
         k: () => step(-1),
-        '?': () => setKeys(true),
+        '?': () => setHelp('keys'),
         delete: () => manage && picked.length > 0 && onEdit([{ kind: 'removeItems', ids: picked }]),
         r: () => manage && picked.length > 0 && onEdit([{ kind: 'replaceWithDummies', ids: picked }]),
     });
@@ -228,7 +230,7 @@ function Editor({
                     <span aria-hidden="true" className="max-md:hidden">
                         /
                     </span>
-                    <span className="truncate text-body font-semibold text-ink">{project.resource}</span>
+                    <h1 className="truncate text-body font-semibold text-ink">{project.resource}</h1>
                 </nav>
                 <StateChip state={view.state} />
                 <span className="flex-1" />
@@ -311,7 +313,7 @@ function Editor({
                     />
                 </label>
                 <span aria-hidden="true" className="mx-1.5 my-1.5 w-px bg-line" />
-                <Tool icon={Keyboard} label={words.keys} onClick={() => setKeys(true)} />
+                <Tool icon={CircleHelp} label={words.keys} onClick={() => setHelp('guide')} />
                 <ToolLink
                     icon={LayoutGrid}
                     label={words.pages}
@@ -398,7 +400,8 @@ function Editor({
                             className="w-full [&>button]:flex-1"
                         />
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto">
+                    <h2 className="sr-only">{t.clothing.project.tabs.garments}</h2>
+                    <div ref={listScroller} className="min-h-0 flex-1 overflow-y-auto">
                         {rows.length === 0 ? (
                             <p className="px-4 py-10 text-center text-ui text-ink-3">
                                 {query === ''
@@ -408,6 +411,7 @@ function Editor({
                         ) : (
                             <GarmentRows
                                 groups={rows}
+                                scroller={listScroller}
                                 selection={selection}
                                 onSelect={setSelection}
                                 onOpen={(itemId) => setSelection(select(selection, order, itemId, 'only'))}
@@ -503,7 +507,7 @@ function Editor({
                 </section>
             </div>
 
-            <footer className="flex h-7.5 flex-none items-center gap-2.5 overflow-hidden border-t border-line bg-bg-subtle px-3 text-meta text-ink-3 dark:bg-surface max-md:hidden">
+            <footer className="flex h-7.5 flex-none items-center gap-2.5 overflow-hidden border-t border-line bg-bg-subtle px-3 text-meta text-ink-3 dark:bg-surface max-md:sr-only">
                 <span className="truncate">
                     {picked.length > 1
                         ? words.selected(picked.length)
@@ -523,7 +527,7 @@ function Editor({
                 </Pill>
             </footer>
             {context.menu}
-            {keys && <ShortcutsDialog onClose={() => setKeys(false)} />}
+            {help !== null && <HelpDialog id={project.id} start={help} onClose={() => setHelp(null)} />}
         </div>
     );
 }
@@ -559,16 +563,15 @@ function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
                     texture={look.textures[0]?.thumb ?? null}
                     layers={ped.layers}
                     ped={ped.gender}
+                    clip={ped.clip}
                     fallback={flat}
                 />
             </Suspense>
             {(ped.available || ped.missing) && (
-                <PedToggle
-                    on={ped.on}
-                    missing={ped.missing}
-                    onToggle={ped.toggle}
-                    className="absolute top-2.5 left-2.5"
-                />
+                <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
+                    <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
+                    <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
+                </span>
             )}
         </>
     );
@@ -765,14 +768,20 @@ function ToolLink({
             <Icon size={18} className="text-ink-2" aria-hidden="true" />
             {label}
             {count !== undefined && count > 0 && (
-                <span
-                    className={cn(
-                        'absolute top-0.5 right-1.5 min-w-4 rounded-pill px-1 font-mono text-[10px] leading-4 font-semibold',
-                        tone === 'warn' ? 'bg-warning-soft text-warning' : 'bg-accent-soft text-accent-ink',
-                    )}
-                >
-                    {t.clothing.count(count)}
-                </span>
+                <>
+                    <span
+                        aria-hidden="true"
+                        className={cn(
+                            'absolute top-0.5 left-[calc(50%+5px)] min-w-4 rounded-pill px-1 text-center font-mono text-[10px] leading-4 font-semibold whitespace-nowrap',
+                            tone === 'warn'
+                                ? 'bg-warning-soft text-warning'
+                                : 'bg-accent-soft text-accent-ink',
+                        )}
+                    >
+                        {count > 999 ? '999+' : t.clothing.count(count)}
+                    </span>
+                    <span className="sr-only">{t.clothing.count(count)}</span>
+                </>
             )}
         </Link>
     );

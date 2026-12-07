@@ -112,8 +112,8 @@ export const setPed = (gender: Gender, upload: string) =>
 const bodies = new Map<string, Promise<ArrayBuffer>>();
 
 /** The freemode ped as glTF bytes, wearing the body parts named, `uppr_000`; its first of each slot when none. */
-export const pedBody = (gender: Gender, parts: readonly string[]) => {
-    const path = `${PATH}/ped/${gender}/body.glb?parts=${parts.join(',')}`;
+export const pedBody = (gender: Gender, parts: readonly string[], clip: PedClipChoice | null = null) => {
+    const path = `${PATH}/ped/${gender}/body.glb?parts=${parts.join(',')}${clipQuery(clip)}`;
     const known = bodies.get(path);
     if (known !== undefined) {
         return known;
@@ -123,6 +123,9 @@ export const pedBody = (gender: Gender, parts: readonly string[]) => {
     bodies.set(path, loaded);
     return loaded;
 };
+
+/** The `.ycd` files of an upload made the clips the ped plays, those sent before replaced. */
+export const setPedClips = (upload: string) => send<string[]>('POST', `${PATH}/ped-clips/${upload}`);
 
 /** A change Vestium makes to some garments' models without Blender: LOD distances, an embedded texture renamed or taken out. */
 export const changeModels = (id: string, change: ModelsChange) =>
@@ -277,8 +280,19 @@ const models = new Map<string, Promise<ArrayBuffer>>();
  * A garment's model as glTF bytes: read with the session key and handed to the loader as they are,
  * since the panel's content policy lets no script fetch a `blob:` address.
  */
-export const modelBytes = (id: string, digest: string, ped: Gender | null = null) => {
-    const path = `${PATH}/${id}/assets/${digest}/model.glb${ped === null ? '' : `?ped=${ped}`}`;
+/** A clip of a `.ycd` the owner sent, played by the ped and by a garment bound to it. */
+export type PedClipChoice = { name: string; file: string };
+
+const clipQuery = (clip: PedClipChoice | null) =>
+    clip === null ? '' : `&clip=${encodeURIComponent(clip.name)}&clipFile=${encodeURIComponent(clip.file)}`;
+
+export const modelBytes = (
+    id: string,
+    digest: string,
+    ped: Gender | null = null,
+    clip: PedClipChoice | null = null,
+) => {
+    const path = `${PATH}/${id}/assets/${digest}/model.glb${ped === null ? '' : `?ped=${ped}${clipQuery(clip)}`}`;
     const known = models.get(path);
     if (known !== undefined) {
         return known;

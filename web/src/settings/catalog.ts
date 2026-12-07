@@ -114,7 +114,9 @@ export type SettingId =
     | 'clothingDropFolder'
     | 'clothingStore'
     | 'clothingPedPreview'
-    | 'clothingPed';
+    | 'clothingPed'
+    | 'clothingPedAnimations'
+    | 'clothingPedClips';
 
 export type CategoryId =
     | 'launch'
@@ -266,6 +268,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'clothingDropFolder', applies: 'now' },
             { id: 'clothingPedPreview', applies: 'now' },
             { id: 'clothingPed' },
+            { id: 'clothingPedAnimations', applies: 'now' },
+            { id: 'clothingPedClips' },
             { id: 'clothingPrune' },
             { id: 'clothingStore' },
         ],

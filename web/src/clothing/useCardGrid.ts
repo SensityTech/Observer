@@ -1,10 +1,10 @@
-import { useRef, type KeyboardEvent, type MouseEvent } from 'react';
+import { useRef, type KeyboardEvent, type MouseEvent, type RefObject } from 'react';
 
 import type { MenuPoint } from '../components/Menu';
 import { pickOf, select, selectAll, stepOf, stepTo, type Selection } from './selection';
 
 /** How many columns the grid lays out now, read from the browser's own layout. */
-const columnsOf = (grid: HTMLElement | null) =>
+export const columnsOf = (grid: HTMLElement | null) =>
     grid === null ? 1 : Math.max(1, getComputedStyle(grid).gridTemplateColumns.split(' ').length);
 
 /**
@@ -19,6 +19,9 @@ export function useCardGrid<Grid extends HTMLElement>({
     onSelect,
     onOpen,
     onMenu,
+    drawn,
+    reveal,
+    list,
 }: {
     order: readonly string[];
     selection: Selection;
@@ -26,10 +29,31 @@ export function useCardGrid<Grid extends HTMLElement>({
     onOpen: (id: string) => void;
     /** The cards a right click acts on, in order: the selection when it holds the card, else the card. */
     onMenu?: (ids: string[], at: MenuPoint) => void;
+    /** The cards drawn, when only those in view are; every card otherwise. */
+    drawn?: readonly string[];
+    /** Brings a card not drawn into view, by its place in the order. */
+    reveal?: (index: number) => void;
+    /** The grid's element, when the caller needs it before this hook. */
+    list?: RefObject<Grid | null>;
 }) {
-    const grid = useRef<Grid>(null);
+    const own = useRef<Grid>(null);
+    const grid = list ?? own;
+    const reachable = drawn ?? order;
     const focusable =
-        selection.active !== null && order.includes(selection.active) ? selection.active : order[0];
+        selection.active !== null && reachable.includes(selection.active) ? selection.active : reachable[0];
+    const focus = (id: string, tries = 3) => {
+        const found = grid.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(id)}"]`);
+        if (found) {
+            found.focus();
+            return;
+        }
+        if (tries === 3) {
+            reveal?.(order.indexOf(id));
+        }
+        if (tries > 0) {
+            requestAnimationFrame(() => focus(id, tries - 1));
+        }
+    };
 
     const card = (id: string) => ({
         'data-id': id,
@@ -59,7 +83,7 @@ export function useCardGrid<Grid extends HTMLElement>({
                 const next = order[stepTo(order.indexOf(id), order.length, columnsOf(grid.current), step)];
                 if (next !== undefined) {
                     onSelect(select(selection, order, next, event.shiftKey ? 'range' : 'only'));
-                    grid.current?.querySelector<HTMLElement>(`[data-id="${CSS.escape(next)}"]`)?.focus();
+                    focus(next);
                 }
             } else if (event.key === ' ') {
                 event.preventDefault();

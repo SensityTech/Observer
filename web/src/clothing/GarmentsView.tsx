@@ -1,5 +1,5 @@
 import { ChevronDown, Lock, Search } from 'lucide-react';
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useDeferredValue, useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { DrawableFacts } from '../api/generated/clothing/DrawableFacts';
@@ -118,16 +118,21 @@ export function GarmentsView({
 
     const pack = project.packs.find((candidate) => candidate.id === packId) ?? project.packs[0];
     const flagged = useMemo(() => new Set(findings.keys()), [findings]);
-    const groups = groupBySlot(project, {
-        packId,
-        gender,
-        filter,
-        positions,
-        uses,
-        changed,
-        flagged,
-        noGen9: noGen9 ?? undefined,
-    });
+    const shownFilter = useDeferredValue(filter);
+    const groups = useMemo(
+        () =>
+            groupBySlot(project, {
+                packId,
+                gender,
+                filter: shownFilter,
+                positions,
+                uses,
+                changed,
+                flagged,
+                noGen9: noGen9 ?? undefined,
+            }),
+        [project, packId, gender, shownFilter, positions, uses, changed, flagged, noGen9],
+    );
     const order = groups.flatMap((group) => group.items.map((item) => item.id));
     const opened = open === null ? null : (project.items.find((item) => item.id === open) ?? null);
     const counts = (pick: (item: Item) => boolean) =>
@@ -203,7 +208,9 @@ export function GarmentsView({
                 <div className="px-4 pt-1 pb-4 max-md:px-3.5">
                     <GarmentGrid
                         label={t.clothing.slots[group.slot]}
-                        garments={(unfolded.has(group.slot) || filter.query !== '' || filter.only !== 'all'
+                        garments={(unfolded.has(group.slot) ||
+                        shownFilter.query !== '' ||
+                        shownFilter.only !== 'all'
                             ? group.items
                             : group.items.slice(0, SHOWN)
                         ).map(card)}
@@ -219,8 +226,8 @@ export function GarmentsView({
                 </div>
                 {group.items.length > SHOWN &&
                     !unfolded.has(group.slot) &&
-                    filter.query === '' &&
-                    filter.only === 'all' && (
+                    shownFilter.query === '' &&
+                    shownFilter.only === 'all' && (
                         <div className="flex justify-center px-4 pb-3.5">
                             <Button
                                 size="sm"
@@ -335,7 +342,7 @@ export function GarmentsView({
 
             {groups.length === 0 ? (
                 <p className="card px-5 py-10 text-center text-body text-ink-2">
-                    {filter.query === '' ? words.empty : words.noMatch(filter.query)}
+                    {shownFilter.query === '' ? words.empty : words.noMatch(shownFilter.query)}
                 </p>
             ) : opened === null ? (
                 slots

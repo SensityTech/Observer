@@ -324,7 +324,7 @@ describe('ClothingProjectPage', () => {
         expect(within(aside).getByRole('button', { name: 'Move lowr_005 to a pack' })).toBeTruthy();
     });
 
-    it('should keep a model worn twice on purpose, as one edit at the revision read', async () => {
+    it('should keep a model worn twice on purpose, as one edit at the revision read, and say it is done', async () => {
         const asked = serve(SERVED);
         const { findByRole } = await panel(`/clothing/${PROJECT_ID}?tab=duplicates`);
 
@@ -335,6 +335,7 @@ describe('ClothingProjectPage', () => {
             baseRevision: 7,
             edits: [{ kind: 'setDuplicateExclusions', assets: ['model-feet_000'] }],
         });
+        expect(document.querySelector('output.sr-only')?.textContent).toMatch(/^Done: \w/);
     });
 
     it('should leave out every change for someone who may only look', async () => {
@@ -586,6 +587,38 @@ describe('models and the ped', () => {
             itemIds: ['feet_000'],
             change: { kind: 'lodDistances', distances: [10, 30, 60, 120] },
         });
+    });
+});
+
+describe('ped clips', () => {
+    it('should offer the clips the ped plays once it is drawn, each with its length', async () => {
+        serve({
+            ...SERVED,
+            [`GET ${PATH}/settings`]: {
+                ...(SERVED[`GET ${PATH}/settings`] as object),
+                pedPreview: true,
+                pedAnimations: true,
+            },
+            [`GET ${PATH}/ped/male`]: {
+                gender: 'male',
+                enabled: true,
+                skeleton: true,
+                parts: [{ slot: 'uppr', number: 0, textured: true }],
+                clips: [{ file: 'move_m@generic.ycd', name: 'walk', milliseconds: 1200, boundPercent: 96 }],
+            },
+        });
+        const { findByRole, findAllByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        const toggle = (await findAllByRole('button', { name: 'On the ped' }))[0]!;
+        fireEvent.click(toggle);
+        const picker = (await findAllByRole('combobox', { name: 'Clip the ped plays' }))[0]!;
+        expect(
+            within(picker)
+                .getAllByRole('option')
+                .map((option) => option.textContent),
+        ).toEqual(['Standing still', 'walk · 1.2s']);
+        fireEvent.click(toggle);
     });
 });
 

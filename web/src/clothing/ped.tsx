@@ -2,7 +2,10 @@ import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { PersonStanding } from 'lucide-react';
 
-import { clothingSettingsQuery, pedBody, pedQuery } from '../api/clothing';
+import { useState } from 'react';
+
+import { clothingSettingsQuery, pedBody, pedQuery, type PedClipChoice } from '../api/clothing';
+import type { PedClip } from '../api/generated/clothing/PedClip';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { Slot } from '../api/generated/clothing/Slot';
 import { useI18n } from '../i18n/I18nProvider';
@@ -21,6 +24,7 @@ export function usePedLayers(gender: Gender, slot: Slot) {
     const allowed = settings.data?.pedPreview === true;
     const ped = useQuery({ ...pedQuery(gender), enabled: allowed });
     const features = useClothingFeatures();
+    const [picked, setPicked] = useState<PedClipChoice | null>(null);
     const available = allowed && ped.data?.skeleton === true;
     const missing = allowed && ped.data?.skeleton === false;
     const on = available && features.isOn('ped');
@@ -31,14 +35,23 @@ export function usePedLayers(gender: Gender, slot: Slot) {
         }
     }
     const parts = [...firsts].map(([part, number]) => `${part}_${String(number).padStart(3, '0')}`);
-    const key = `ped-${gender}-${parts.join(',')}`;
+    const clips = on ? (ped.data?.clips ?? []) : [];
+    const clip =
+        picked === null
+            ? null
+            : (clips.find((one) => one.file === picked.file && one.name === picked.name) ?? null);
+    const playing: PedClipChoice | null = clip === null ? null : { name: clip.name, file: clip.file };
+    const key = `ped-${gender}-${parts.join(',')}-${playing === null ? '' : `${playing.file}#${playing.name}`}`;
     return {
+        clips,
+        clip: playing,
+        pick: setPicked,
         available,
         missing,
         on,
         gender: on ? gender : null,
         toggle: () => features.set('ped', !on),
-        layers: on ? [{ key, load: () => pedBody(gender, parts), texture: null }] : NONE,
+        layers: on ? [{ key, load: () => pedBody(gender, parts, playing), texture: null }] : NONE,
     };
 }
 
@@ -88,5 +101,41 @@ export function PedToggle({
             <PersonStanding size={16} aria-hidden="true" />
             {t.clothing.preview.onPed}
         </button>
+    );
+}
+
+/** The clip the ped plays under the garment, picked among the ones the owner sent. */
+export function ClipPicker({
+    clips,
+    clip,
+    onPick,
+}: {
+    clips: readonly PedClip[];
+    clip: PedClipChoice | null;
+    onPick: (clip: PedClipChoice | null) => void;
+}) {
+    const { t } = useI18n();
+    const words = t.clothing.preview;
+    if (clips.length === 0) {
+        return null;
+    }
+    const value = clip === null ? '' : `${clip.file}#${clip.name}`;
+    return (
+        <select
+            aria-label={words.clip}
+            value={value}
+            onChange={(event) => {
+                const found = clips.find((one) => `${one.file}#${one.name}` === event.currentTarget.value);
+                onPick(found === undefined ? null : { name: found.name, file: found.file });
+            }}
+            className="h-8 max-w-52 truncate rounded-sm border border-line-strong bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2 text-small backdrop-blur-sm"
+        >
+            <option value="">{words.noClip}</option>
+            {clips.map((one) => (
+                <option key={`${one.file}#${one.name}`} value={`${one.file}#${one.name}`}>
+                    {`${one.name} · ${(one.milliseconds / 1000).toFixed(1)}s${one.boundPercent < 80 ? ` · ${one.boundPercent}%` : ''}`}
+                </option>
+            ))}
+        </select>
     );
 }
