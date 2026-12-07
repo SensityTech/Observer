@@ -553,6 +553,16 @@ level = "info"
 # [sftp]
 # listen = "0.0.0.0:40126"
 
+# The port a hub's nodes connect to, apart from the panel's (see "Nodes and a hub"). Without this
+# section the hub feature stays off.
+# [hub]
+# listen = "0.0.0.0:40131"
+# How nodes dial the hub. Without it, the pairing string names the host the panel was reached by.
+# url = "wss://hub.example.com:40131"
+# "own": a certificate the hub draws itself, pinned by each node. "none": plain websockets, on a
+# loopback address only, for a TLS proxy on the same host.
+# tls = "own"
+
 # Optional features the host keeps off, which the panel cannot turn on (see "Turning features off").
 # [features]
 # sftp = "off"
@@ -614,6 +624,7 @@ The backups are complete snapshots of the state database:
 |---|---|
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
+| 40131/TCP, or the port `[hub]` names | A hub's nodes, over TLS: closed unless `[hub]` names it and the hub feature is on. See [Nodes and a hub](#nodes-and-a-hub). |
 | The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The [player views](#player-views) go through the same endpoint. |
 
 ### Outbound connections
@@ -624,7 +635,8 @@ or installs an update, unless [updates](#updates) are turned off. It follows red
 same hosts and ignores proxy settings. Once the owner sets up signing in with Discord, it talks to
 Discord at each Discord sign-in and every 2 minutes, following no redirect. FXServer's own traffic
 is FXServer's. The database backups reach the database server and the SFTP hosts and S3 endpoints
-the owner adds as destinations, nothing else.
+the owner adds as destinations, nothing else. A [node](#nodes-and-a-hub) connects to its hub's
+address, the one its pairing string names.
 
 | Host | For |
 |---|---|
@@ -652,6 +664,8 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
 | `observer user unlock <name>` | Lift the login locks on an account, from every network. |
+| `observer node pair` | Pair this Observer with a hub: paste the hub's pairing string on standard input. See [Nodes and a hub](#nodes-and-a-hub). |
+| `observer node unpair` | Forget the hub and this node's key. |
 | `observer artifacts list` | This platform's builds with channel, dates and support. `--platform windows\|linux`, `--branch <name>` for a test branch, `--all` for old builds only the support policy names. |
 | `observer artifacts install <build>` | Download, verify and install a build into `data/artifacts/`. `--branch <name>`, `--allow-end-of-life`. |
 | `observer db check` | The database's integrity and schema version, while Observer is stopped. |
@@ -666,7 +680,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer tools readiness` | Report what will not pass as is on FiveM for GTAV Enhanced: `--json`, `--data <folder>`, `--cfg <file>`. Reads only. Exits with 2 while something blocks, 1 on an error. See [Enhanced readiness](#enhanced-readiness). |
 | `observer tools config duplicate-archetypes` | Print the tool's settings, or change them: `--at-start`, `--differences`, `--escrowed`, `--exclude <name>`, `--include <name>`. |
 
-The `user`, `setup-link` and `artifacts` commands, `tools run` without `--fix` and `tools config` work
+The `user`, `setup-link`, `node` and `artifacts` commands, `tools run` without `--fix` and `tools config` work
 while Observer runs. `--version` names the commit a release was built from.
 
 ## HTTPS
@@ -1433,14 +1447,85 @@ The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
 `links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
 `confirmed`. A newer `version` is refused, not guessed at.
 
+## Nodes and a hub
+
+A hub shows the servers of other Observers, its nodes, in its own panel. Each node is a whole
+Observer on its own host: it keeps its panel, its accounts and its audit log, and runs its servers
+whether the hub is there or not. Both are features that start off, `hub` and `node`, and one
+Observer can be both. Hub and node must run the same version of Observer: a node of another version
+shows as outdated at the hub, and nothing goes through until one of them is updated.
+
+**The hub** listens for its nodes on a port of its own, which `observer.toml` names:
+
+```toml
+[hub]
+listen = "0.0.0.0:40131"
+url = "wss://hub.example.com:40131"
+```
+
+Then the owner turns the hub feature on, and restarts Observer.
+
+**Pairing.** In the hub's panel, the owner adds a node with an id and a name, with the password
+again. The hub shows a pairing string once: the hub's address, a code good for one use and 30
+minutes, the hub's public key and the SHA-256 of its certificate. On the node, with the node feature
+on, the owner pastes the string under Settings, with the password again, or runs `observer node pair`
+and pastes it on standard input; the string never goes on a command line, where every user of the
+host can read it. The node draws an Ed25519 key of its own, kept in `data/node/node-key`, outside the
+database and so outside its backups, and the hub keeps the public half. Removing the node at the hub,
+or unpairing at the node, ends the pairing for good; a new string pairs again. A node whose database
+was restored without its key file has to pair again.
+
+**The link.** The node opens the connection itself, to `/api/nodes/connect` on the hub's port: no
+port opens on the game hosts. At every connection, each side sends a random nonce, and each signs
+both nonces and the connection's id with its key: a wrong signature closes the connection and goes in
+the hub's audit log, and a nonce seen before is refused. No password and no token cross. When the
+link drops, the node tries again after 1 second, then 2, 4 and so on up to a minute, plus up to a
+second drawn at random.
+
+**What the hub's users do on a node.** A request of the hub's panel for a node's server goes to the
+node, which answers it through its own API, behind the route's own permission check, with what the
+hub's account holds there and whether it entered its password lately. The node's audit log names the
+account `hub:<name>`, and the node copies its audit log to the hub, which keeps it. Only the routes of
+a server go through: the node's accounts, roles, features and settings stay in its own panel. The
+live topics of a node's servers follow the same way. A request body stops at 1 MiB, the clothing
+uploads at 64 MiB.
+
+**What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
+owner may. The node's owner can keep from the hub what runs code on the host, every route only the
+owner may use: the launch settings, the host's folders, the server tools, the crash dumps. The hub's
+owner then gets `node_capped`, and the refusal is audited. The node can also answer its own panel on
+loopback only, so that from elsewhere the hub is the way in, and the host's own browser the way in
+when the hub is gone. Both are `PUT /api/settings/node`, with the password again.
+
+**A hub that falls into the wrong hands commands its nodes**, within what each node allows: that is
+the design. Keep host code from the hub on any node whose owner is not the hub's, and give the hub's
+accounts only what they need. A node never gives its hub a password, a session, a backup's
+credentials, a setup link or a private key: its API does not give them to its own panel either. A
+node that falls into the wrong hands reaches no further than its own answers: the hub serves them as
+JSON, text, images or downloads, never as a page or a script, keeps only the servers whose ids can go
+in a path, and passes on only the live messages of the topics it asked for.
+
+**When a node is unreachable,** the hub shows it offline since it was last seen, with its servers'
+last known states, and refuses every action on it. The node goes on alone: supervision, the schedule,
+backups and bans run as before, and its audit log reaches the hub once it is back.
+
+**TLS on the hub's port.** Observer serves no TLS on its panel; the hub's port is the one exception.
+The first time, the hub draws a certificate of its own, kept in `data/hub/` beside its key, and the
+pairing string carries the certificate's SHA-256: each node pins it, whatever its names and dates.
+The Ed25519 handshake still proves which hub answers. To put the hub's port behind your own TLS proxy
+instead, listen on loopback with `tls = "none"` and give the proxy's `wss://` address as `url`; a node
+then checks the proxy's certificate against the system's authorities. Plain `ws://` is refused
+anywhere but loopback, on both sides.
+
 ## Turning features off
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
 clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
-(`restore`) and the crash knowledge (`crashKnowledge`) can each be turned off; Debug, the player views,
-the restores and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
+(`restore`), the crash knowledge (`crashKnowledge`), the [hub and the node](#nodes-and-a-hub) (`hub`,
+`node`) can each be turned off; Debug, the player views, the restores, the crash knowledge, the hub
+and the node start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
