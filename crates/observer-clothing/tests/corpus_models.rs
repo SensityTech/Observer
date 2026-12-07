@@ -604,3 +604,53 @@ fn real_models_take_the_levels_of_detail_they_lack() {
         slowest.1
     );
 }
+
+/// A level of detail made for a real model never draws more triangles than the level above it,
+/// even where the decimator cannot cut as far as asked: each model's levels before and after.
+#[test]
+#[ignore = "decimates models of a resource: minutes"]
+fn real_models_levels_made_never_draw_more_than_the_level_above() {
+    use observer_clothing::levels::{self, Levels};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let most = std::env::var("OBSERVER_CLOTHING_LEVELS_MOST")
+        .ok()
+        .and_then(|most| most.parse().ok())
+        .unwrap_or(usize::MAX);
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, most);
+    let (mut made, mut copied) = (0, 0);
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        let Ok((out, reports)) = levels::make(&bytes, Levels::Missing) else {
+            continue;
+        };
+        let before: Vec<Vec<Option<u32>>> = details(&bytes)
+            .into_iter()
+            .map(|drawable| drawable.lods)
+            .collect();
+        let after: Vec<Vec<Option<u32>>> = details(&out).into_iter().map(|drawable| drawable.lods).collect();
+        eprintln!(
+            "{}: {before:?} -> {after:?}",
+            path.file_name().unwrap_or_default().to_string_lossy()
+        );
+        for report in reports.iter().filter(|report| report.skipped.is_none()) {
+            made += 1;
+            copied += usize::from(report.copied_from.is_some());
+            let levels = &after[report.drawable];
+            let here = levels[report.level].expect("the level made is there");
+            let above = (1..report.level).rev().find_map(|above| levels[above]);
+            assert!(
+                above.is_none_or(|above| here <= above),
+                "{}: level {} draws {here} triangles, more than the {above:?} above it",
+                path.display(),
+                report.level
+            );
+        }
+    }
+    eprintln!(
+        "{} models, {made} levels made, {copied} of them copies of a lighter level above",
+        models.len()
+    );
+}

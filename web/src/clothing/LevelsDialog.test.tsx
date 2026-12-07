@@ -21,6 +21,7 @@ const PREVIEW: LevelsPreview = {
             triangles: 644,
             error: 0.0042,
             skipped: null,
+            copiedFrom: null,
         },
         {
             itemId: 'feet_000',
@@ -31,6 +32,18 @@ const PREVIEW: LevelsPreview = {
             triangles: 0,
             error: 0,
             skipped: 'the level is made already',
+            copiedFrom: null,
+        },
+        {
+            itemId: 'feet_000',
+            asset: 'model-feet_000',
+            drawable: 0,
+            level: 3,
+            highTriangles: 1288,
+            triangles: 28,
+            error: 0,
+            skipped: null,
+            copiedFrom: 2,
         },
     ],
     failed: [],
@@ -39,7 +52,7 @@ const PREVIEW: LevelsPreview = {
 const DONE: ModelsCleaned = {
     models: 1,
     textures: 0,
-    levels: 1,
+    levels: 2,
     before: 2048,
     after: 3072,
     failed: [],
@@ -87,9 +100,11 @@ describe('LevelsDialog', () => {
         expect(await screen.findByText('1,288 → 644')).toBeTruthy();
         expect(screen.getByText('4.2 mm')).toBeTruthy();
         expect(screen.getByText(/the level is made already/)).toBeTruthy();
-        fireEvent.click(screen.getByRole('button', { name: 'Make 1 level' }));
+        expect(screen.getByText('1,288 → 28')).toBeTruthy();
+        expect(screen.getByText('Copies the low level, which is lighter')).toBeTruthy();
+        fireEvent.click(screen.getByRole('button', { name: 'Make 2 levels' }));
 
-        expect(await screen.findByText(/1 level made in 1 model, as one version/)).toBeTruthy();
+        expect(await screen.findByText(/2 levels made in 1 model, as one version/)).toBeTruthy();
         expect(asked.map((one) => one.route.replace(/^.*\/clothing\/[^/]+/, ''))).toEqual([
             '/models/levels',
             '/models/change',
