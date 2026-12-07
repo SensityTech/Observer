@@ -139,6 +139,21 @@ fn take_unjudged(
     Ok(())
 }
 
+/// What the console says of a resource put in place, with the files FXServer on Windows will not
+/// stream for the length of their path.
+fn placed_line(resource: &str, version: u32, places: &deploy::Places, manifest: &Manifest) -> String {
+    let line = format!("clothing: {resource} version {version} put in place");
+    let (too_long, longest) = deploy::too_long_paths(&places.resource, manifest);
+    if !cfg!(windows) || too_long == 0 {
+        return line;
+    }
+    format!(
+        "{line}; {too_long} of its {} files lie at a path of {} characters or more (the longest {longest}), which FXServer on Windows leaves out of what it streams without a word: move the server to a shorter folder",
+        manifest.files.len(),
+        deploy::PATH_TOO_LONG
+    )
+}
+
 /// Puts one project's prepared build in place, or its previous resource back.
 fn deploy_project(
     store: &observer_clothing::store::Store,
@@ -214,10 +229,7 @@ fn deploy_project(
     record.placed = Some(files::joined(&project.category, &project.resource));
     store.save_record(&record).map_err(store_error)?;
     let _ = deploy::remove_record(places);
-    let line = format!(
-        "clothing: {} version {} put in place",
-        project.resource, prepared.version
-    );
+    let line = placed_line(&project.resource, prepared.version, places, &prepared.manifest);
     let details = json!({ "project": id, "version": prepared.version, "generation": generation });
     Ok(Some((
         line,

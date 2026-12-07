@@ -32,6 +32,37 @@ fn link_folder(link: &Path, target: &Path) {
 }
 
 #[test]
+fn the_files_of_a_resource_at_a_path_too_long_for_fxserver_on_windows_are_counted() {
+    let resource = Path::new(r"C:\servers\deep\server-data\resources\[clothes]\clothes");
+    let mut manifest = Manifest::default();
+    let short = "stream/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd".to_owned();
+    let long = format!(
+        "stream/{}/jbib/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd",
+        "x".repeat(200)
+    );
+    let longer = format!(
+        "stream/{}/jbib/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd",
+        "x".repeat(200)
+    );
+    for file in [&short, &long, &longer] {
+        manifest.files.insert(file.clone(), (String::new(), 0));
+    }
+
+    let (count, longest) = too_long_paths(resource, &manifest);
+
+    assert_eq!(count, 2);
+    let joined = longer
+        .split('/')
+        .fold(resource.to_path_buf(), |path, part| path.join(part));
+    assert_eq!(longest, joined.as_os_str().len());
+    assert!(longest >= PATH_TOO_LONG);
+    let only_short = Manifest {
+        files: [(short, (String::new(), 0))].into(),
+    };
+    assert_eq!(too_long_paths(Path::new(r"C:\s"), &only_short), (0, 0));
+}
+
+#[test]
 fn a_deployment_keeps_what_did_not_change_and_can_go_back() {
     let server = tempfile::tempdir().expect("a folder");
     let build = tempfile::tempdir().expect("a folder");

@@ -194,11 +194,13 @@ async fn the_live_topic_gives_the_newest_sample_then_each_one_taken() {
     });
     let event = receive(&mut socket).await;
     send(&mut socket, json!({ "type": "sub", "topic": "metrics.live" })).await;
+    let mut newest = event["data"]["ts"].as_i64().unwrap();
     let snapshot = loop {
         let message = receive(&mut socket).await;
         if message["type"] == "snapshot" {
             break message;
         }
+        newest = message["data"]["ts"].as_i64().unwrap();
     };
     sampling.close().await;
     ticker.abort();
@@ -219,14 +221,23 @@ async fn the_live_topic_gives_the_newest_sample_then_each_one_taken() {
     );
     assert_eq!(sample["state"], "stopped");
     assert_eq!(sample["values"]["dashboardClients"], 1.0, "this socket");
-    // A measure still running when its slot ends is left out (the sampler's `Busy`), as under load.
+    // A measure still running when its slot ends is left out (the sampler's `Busy`), as under load:
+    // Observer's own, and the host's, which gives the processors.
     if let Some(working_set) = sample["values"].get("observerWorkingSet") {
         assert!(working_set.as_f64().unwrap() > 0.0);
     }
+    if !sample["cores"].is_null() {
+        assert!(sample["cores"].as_u64().unwrap() >= 1);
+    }
     assert!(sample["values"].get("players").is_none(), "no server, no players");
     assert_eq!(sample["children"], json!([]));
-    assert!(sample["cores"].as_u64().unwrap() >= 1);
-    assert_eq!(snapshot["data"]["latest"]["ts"], sample["ts"]);
+    // The clock still runs: slots that ended since the first may come before the snapshot, which
+    // holds the newest sample, sent yet or not.
+    let latest = snapshot["data"]["latest"]["ts"].as_i64().unwrap();
+    assert!(
+        latest >= newest,
+        "the snapshot holds {latest}, older than {newest}"
+    );
 }
 
 /// Masks: the dashboard, the drops' statistics with the dashboard, and the file changes too.

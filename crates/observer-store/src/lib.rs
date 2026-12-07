@@ -29,6 +29,8 @@ pub mod moderation;
 pub mod players;
 pub mod roles;
 pub mod schedule;
+#[cfg(any(test, feature = "test-support"))]
+pub mod scratch;
 pub mod servers;
 pub mod sessions;
 pub mod settings;

@@ -640,7 +640,10 @@ impl Writer {
                     Err(RecvError::Closed) => break,
                 },
                 entry = sources.audit.recv() => match entry {
-                    Ok(entry) => self.push(observed::audit(&entry)),
+                    Ok(entry) if observed::concerns(&entry, &self.logs.server()) => {
+                        self.push(observed::audit(&entry));
+                    }
+                    Ok(_) => {}
                     Err(RecvError::Lagged(missed)) => self.drop_lines("observer:lagged", missed),
                     Err(RecvError::Closed) => break,
                 },

@@ -412,19 +412,24 @@ pub struct Interrupted {
 
 /// Ends the runs that never ended as interrupted, and their copies under way as failed, and
 /// returns them: the Observer that ran them stopped before they could.
-pub fn end_unfinished_runs(conn: &Connection, at: Timestamp) -> Result<Vec<Interrupted>, StoreError> {
+pub fn end_unfinished_runs(
+    conn: &Connection,
+    server: &str,
+    at: Timestamp,
+) -> Result<Vec<Interrupted>, StoreError> {
     let interrupted = BackupError::Interrupted.as_str();
     conn.execute(
         "UPDATE backup_copies SET state = 'failed', error = ?1
-         WHERE state = 'uploading' AND run_id IN (SELECT id FROM backup_runs WHERE finished_at IS NULL)",
-        [interrupted],
+         WHERE state = 'uploading'
+             AND run_id IN (SELECT id FROM backup_runs WHERE finished_at IS NULL AND server_id = ?2)",
+        params![interrupted, server],
     )?;
     let mut statement = conn.prepare(
         "UPDATE backup_runs SET finished_at = ?1, outcome = 'interrupted', error = ?2
-         WHERE finished_at IS NULL
+         WHERE finished_at IS NULL AND server_id = ?3
          RETURNING id, trigger, actor, database_name",
     )?;
-    let rows = statement.query_map(params![Utc(at), interrupted], |row| {
+    let rows = statement.query_map(params![Utc(at), interrupted, server], |row| {
         Ok(Interrupted {
             id: row.get(0)?,
             trigger: named(row, 1, BackupTrigger::from_name)?,

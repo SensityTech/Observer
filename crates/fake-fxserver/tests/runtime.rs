@@ -59,9 +59,9 @@ use observer_fxserver::health::HealthLimits;
 use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::supervisor::StopTimings;
 use observer_store::artifacts::{self, ArtifactState};
+use observer_store::scratch::Scratch;
 use observer_store::{Database, LogsDatabase, StoreError};
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -81,7 +81,7 @@ const FAKE: [(&str, &str); 3] = [
 static PORTS: Ports = Ports::new(3);
 
 struct Observer {
-    dir: TempDir,
+    dir: Scratch,
     port: Port,
     /// The schedule's clock, which the tests move on rather than wait.
     clock: Clock,
@@ -108,10 +108,8 @@ struct Services {
 }
 
 impl Services {
-    async fn open(dir: &Path) -> Self {
-        let db = Database::open(dir.join("observer.sqlite3"), dir.join("backups"))
-            .await
-            .unwrap();
+    async fn open(dir: &Scratch) -> Self {
+        let db = dir.database().await;
         let clock = Clock::system();
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -215,7 +213,7 @@ impl Observer {
     /// The fake takes `arguments` instead of [`FAKE`]'s.
     async fn launched(auto_start: bool, longest_sleep: Duration, arguments: &[(&str, &str)]) -> Self {
         let port = PORTS.lease().await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let build = dir.path().join("observer-data/artifacts").join(BUILD.to_string());
         let program = fake_program(&build);
         fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -231,7 +229,7 @@ impl Observer {
         )
         .unwrap();
 
-        let services = Services::open(dir.path()).await;
+        let services = Services::open(&dir).await;
         let accounts = &services.accounts;
         let client = Client::new(IpAddr::V4(Ipv4Addr::LOCALHOST), Some("test"));
         let token = accounts
@@ -432,7 +430,7 @@ fake_print running {cfg_file}
     async fn restart_observer(&mut self) {
         self.stop_observer().await;
         self.db.clone().close().await.unwrap();
-        let services = Services::open(self.dir.path()).await;
+        let services = Services::open(&self.dir).await;
         let (supervision, running, schedule, scheduling, diagnostics, diagnosing) = services
             .supervise(self.dir.path(), &self.clock, self.longest_sleep)
             .await;
@@ -823,6 +821,7 @@ async fn the_statistics_follow_a_run_from_before_its_start_to_after_its_stop() {
     })
     .await
     .unwrap();
+    observer.dir.closes(metrics.clone().close());
     let (_sockets, sockets) = watch::channel(1);
     let sampling = metrics.start(Sources {
         supervision: observer.supervision.clone(),
@@ -1441,6 +1440,7 @@ async fn follow_players(observer: &Observer) -> (Metrics, Sampling, Players, Pla
     })
     .await
     .unwrap();
+    observer.dir.closes(metrics.clone().close());
     let (_sockets, sockets) = watch::channel(1);
     let sampling = metrics.start(Sources {
         supervision: observer.supervision.clone(),
@@ -3518,11 +3518,13 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
     })
     .await
     .unwrap();
+    let logs_db = LogsDatabase::open(observer.dir.path().join("logs.sqlite3"))
+        .await
+        .unwrap();
+    observer.dir.closes(logs_db.clone().close());
     let (logs, logging) = Logs::start(LogsSetup {
         db: observer.db.clone(),
-        logs: LogsDatabase::open(observer.dir.path().join("logs.sqlite3"))
-            .await
-            .unwrap(),
+        logs: logs_db,
         clock: Clock::system(),
         supervision: observer.supervision.clone(),
         audit: observer.audit.clone(),

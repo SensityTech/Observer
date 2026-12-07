@@ -49,6 +49,30 @@ fn tree_error(path: &RelativePath) -> impl FnOnce(TreeError) -> DeployError + '_
     }
 }
 
+/// The shortest full path, in characters, FXServer on Windows cannot open: it leaves each file of a
+/// resource whose path is this long or longer out of what it streams, without a word, so the game
+/// never gets it. Measured on a resource of 39,337 files: every path of 257 characters or less
+/// streamed, none of 260 or more.
+pub const PATH_TOO_LONG: usize = 260;
+
+/// How many files of `manifest` lie at a path FXServer on Windows cannot open once in `resource`,
+/// and the longest of those paths, counted as Windows counts it, in UTF-16 units.
+pub fn too_long_paths(resource: &Path, manifest: &Manifest) -> (usize, usize) {
+    manifest
+        .files
+        .keys()
+        .map(|relative| {
+            let path = relative
+                .split('/')
+                .fold(resource.to_path_buf(), |path, part| path.join(part));
+            path.to_string_lossy().encode_utf16().count()
+        })
+        .filter(|length| *length >= PATH_TOO_LONG)
+        .fold((0, 0), |(count, longest), length| {
+            (count + 1, longest.max(length))
+        })
+}
+
 /// How the files a build adds come into the prepared resource.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FromBuild {

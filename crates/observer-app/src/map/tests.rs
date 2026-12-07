@@ -3,7 +3,7 @@ use std::net::{IpAddr, SocketAddr};
 use observer_domain::map::{MapBounds, MapImagery};
 use observer_domain::permissions::Permissions;
 use observer_domain::schedule::{ScheduleSettings, ScheduleStatus};
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 
 use super::*;
 use crate::{
@@ -12,7 +12,7 @@ use crate::{
 
 /// The state database in a temporary folder, with the services the live map stands on.
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     clock: Clock,
     supervision: Supervision,
@@ -23,10 +23,8 @@ struct Lab {
 
 impl Lab {
     async fn new() -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-09T20:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -54,6 +52,7 @@ impl Lab {
         })
         .await
         .unwrap();
+        dir.closes(metrics.clone().close());
         let status = ScheduleStatus {
             settings: ScheduleSettings::default(),
             version: None,
@@ -119,6 +118,7 @@ fn owner() -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
     }
 }
 

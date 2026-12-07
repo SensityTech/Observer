@@ -40,6 +40,7 @@ pub(crate) struct Record {
     target: Option<String>,
     outcome: Outcome,
     details: Value,
+    server: Option<String>,
 }
 
 impl Record {
@@ -54,11 +55,16 @@ impl Record {
             target: None,
             outcome: Outcome::Success,
             details: json!({}),
+            server: None,
         }
     }
 
+    /// About the server of the route the caller went through, if any.
     pub(crate) fn by(caller: &Caller, action: AuditAction) -> Self {
-        Self::user(caller.user_id, &caller.username, &caller.client, action)
+        Self {
+            server: caller.server.clone(),
+            ..Self::user(caller.user_id, &caller.username, &caller.client, action)
+        }
     }
 
     /// For the moment a user signs in, before there is a caller.
@@ -154,6 +160,12 @@ impl Record {
         self
     }
 
+    /// About server `server`.
+    pub(crate) fn on(mut self, server: &str) -> Self {
+        self.server = Some(server.to_owned());
+        self
+    }
+
     pub(crate) fn target(mut self, target: impl Into<String>) -> Self {
         self.target = Some(target.into());
         self
@@ -186,6 +198,7 @@ impl Record {
                 target: self.target,
                 outcome: self.outcome,
                 details: self.details,
+                server: self.server,
                 expires_at,
             },
         )?;

@@ -59,9 +59,9 @@ use observer_artifacts::releases::Releases;
 use observer_domain::about::Build;
 use observer_domain::audit::ActorKind;
 use observer_domain::edition::ServerProgram;
+use observer_store::scratch::Scratch;
 use observer_store::{ChangesDatabase, Database, LogsDatabase};
 use serde_json::{Value, json};
-use tempfile::TempDir;
 use tower::ServiceExt;
 
 use crate::api::routes;
@@ -80,7 +80,7 @@ const BUILD: Build = Build {
 };
 
 struct Server {
-    dir: TempDir,
+    dir: Scratch,
     app: Router,
     clock: Clock,
     accounts: Accounts,
@@ -180,11 +180,9 @@ impl Server {
         reason = "every service the API stands on, started as Observer starts them"
     )]
     async fn built(peer: SocketAddr, proxies: &[TrustedProxy], sftp: Option<SocketAddr>) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let discord = FakeDiscord::start().await;
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let db = dir.database().await;
         let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
@@ -242,6 +240,7 @@ impl Server {
         })
         .await
         .unwrap();
+        dir.closes(metrics.clone().close());
         let (diagnostics, diagnosing) = Diagnostics::start(DiagnosticsSetup {
             db: db.clone(),
             clock: clock.clone(),
@@ -250,11 +249,13 @@ impl Server {
         })
         .await
         .unwrap();
+        let changes_db = ChangesDatabase::open(dir.path().join("changes.sqlite3"))
+            .await
+            .unwrap();
+        dir.closes(changes_db.clone().close());
         let (changes, following) = Changes::start(ChangesSetup {
             db: db.clone(),
-            store: ChangesDatabase::open(dir.path().join("changes.sqlite3"))
-                .await
-                .unwrap(),
+            store: changes_db,
             clock: clock.clone(),
             supervision: supervision.clone(),
             data_dir: dir.path().join("data"),
@@ -323,9 +324,11 @@ impl Server {
         })
         .await
         .unwrap();
+        let logs_db = LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap();
+        dir.closes(logs_db.clone().close());
         let (logs, logging) = Logs::start(LogsSetup {
             db: db.clone(),
-            logs: LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap(),
+            logs: logs_db,
             clock: clock.clone(),
             supervision: supervision.clone(),
             audit: audit.clone(),
@@ -1472,4 +1475,45 @@ async fn a_user_holding_every_permission_still_cannot_touch_the_launch_settings(
     assert_eq!(entries.as_array().unwrap().len(), 1);
     assert_eq!(entries[0]["target"], "PUT /api/servers/default/launch");
     assert_eq!(entries[0]["actorName"], "grace");
+    assert_eq!(entries[0]["server"], "default");
+}
+
+#[tokio::test]
+async fn what_is_done_through_a_server_s_route_is_audited_against_that_server() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.member(&owner, "grace", "1").await;
+    server
+        .call(
+            Method::PUT,
+            LAUNCH,
+            Some(&owner),
+            Some(change(launch_settings(), None)),
+        )
+        .await;
+
+    let entries = |query: &'static str| {
+        let server = &server;
+        let owner = &owner;
+        async move {
+            let page = server.call(Method::GET, query, Some(owner), None).await;
+            page.json()["entries"].as_array().unwrap().clone()
+        }
+    };
+    let all = entries("/api/audit?limit=100").await;
+    let about = |action: &str| {
+        all.iter()
+            .find(|entry| entry["action"] == action)
+            .map(|entry| entry["server"].clone())
+    };
+    let default = entries("/api/audit?server=default&limit=100").await;
+
+    assert_eq!(about("launch_settings_changed"), Some(json!("default")));
+    assert_eq!(about("user_created"), Some(Value::Null));
+    assert!(default.iter().all(|entry| entry["server"] == "default"));
+    assert!(
+        default
+            .iter()
+            .any(|entry| entry["action"] == "launch_settings_changed")
+    );
 }

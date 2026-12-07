@@ -8,4 +8,9 @@ export type AuditEntry = { id: number, at: string, actorKind: ActorKind,
  * The user's id when the actor was a user, or the file access's id for a service. It outlives
  * the account, unlike a foreign key.
  */
-actorId: number | null, actorName: string | null, ip: string | null, userAgent: string | null, action: AuditAction, target: string | null, outcome: Outcome, details: Record<string, unknown>, };
+actorId: number | null, actorName: string | null, ip: string | null, userAgent: string | null, action: AuditAction, target: string | null, outcome: Outcome, details: Record<string, unknown>, 
+/**
+ * The id of the server the entry is about, as it was then; null for Observer itself and for
+ * the entries written before servers were told apart.
+ */
+server: string | null, };

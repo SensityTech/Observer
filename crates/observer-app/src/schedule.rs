@@ -389,7 +389,7 @@ impl Driver {
                             schedule::save_plan(tx, &server, plan, now)?;
                         }
                         for record in records {
-                            record.write(tx, now)?;
+                            record.on(&server).write(tx, now)?;
                         }
                         Ok(())
                     })

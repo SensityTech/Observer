@@ -23,10 +23,10 @@ use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::pre_launch::{PreLaunch, PreLaunchRequest};
 use observer_fxserver::supervisor::Cause;
 use observer_gamefiles::hash::name_hash;
+use observer_store::scratch::Scratch;
 use observer_store::tools::{self as stored, BeginWrite, NewRun};
 use observer_store::{Database, StoreError, launch};
 use serde_json::Value;
-use tempfile::TempDir;
 use tokio::sync::watch;
 
 use super::*;
@@ -41,7 +41,7 @@ const TENT: &str = "resources/props/stream/tent.ytyp";
 /// `camp.ytyp` and a gift in both `gift.ytyp` and `gift2.ytyp`, the marshmallow's model beside
 /// them, its launch settings saved, and the tools over them with FXServer stopped.
 struct Lab {
-    dir: TempDir,
+    dir: Scratch,
     db: Database,
     status: watch::Sender<ServerStatus>,
     tools: Tools,
@@ -54,10 +54,8 @@ impl Lab {
     }
 
     async fn with_cfg(cfg: &str) -> Self {
-        let dir = tempfile::tempdir().unwrap();
-        let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-            .await
-            .unwrap();
+        let dir = Scratch::new();
+        let db = dir.database().await;
         let clock = Clock::manual("2026-11-01T09:00:00Z".parse().unwrap());
         let folder = dir.path().join("server-data");
         props(&folder, cfg);
@@ -285,6 +283,7 @@ fn owner() -> Caller {
             ip: IpAddr::from([127, 0, 0, 1]),
             user_agent: None,
         },
+        server: None,
     }
 }
 

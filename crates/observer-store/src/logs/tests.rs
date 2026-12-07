@@ -2,6 +2,7 @@ use rusqlite_migration::Migrations;
 
 use super::*;
 use crate::database::memory;
+use crate::scratch::Scratch;
 
 fn database() -> Connection {
     let mut conn = Connection::open_in_memory().unwrap();
@@ -301,7 +302,7 @@ fn settings_come_back_as_saved_and_fall_back_to_the_default() {
 
 #[tokio::test]
 async fn the_file_opens_searches_and_shrinks_and_a_corrupt_one_is_set_aside() {
-    let dir = tempfile::tempdir().unwrap();
+    let dir = Scratch::new();
     let path = dir.path().join("logs.sqlite3");
     std::fs::write(&path, vec![0x42; 8192]).unwrap();
 

@@ -1,4 +1,4 @@
-import { useInfiniteQuery, useMutation } from '@tanstack/react-query';
+import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, Clock, Download, Filter } from 'lucide-react';
 import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
 
@@ -8,6 +8,7 @@ import type { AuditAction } from '../api/generated/AuditAction';
 import type { AuditEntry } from '../api/generated/AuditEntry';
 import type { AuditFilter } from '../api/generated/AuditFilter';
 import type { Outcome } from '../api/generated/Outcome';
+import { serversQuery } from '../api/servers';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
@@ -22,15 +23,23 @@ import { useTopic } from '../live/context';
 
 const OUTCOME_TONE = { success: 'success', failure: 'danger', denied: 'warning' } as const;
 
-type Draft = { actor: string; action: AuditAction | ''; outcome: Outcome | ''; from: string; to: string };
+type Draft = {
+    actor: string;
+    action: AuditAction | '';
+    outcome: Outcome | '';
+    server: string;
+    from: string;
+    to: string;
+};
 
-const EMPTY: Draft = { actor: '', action: '', outcome: '', from: '', to: '' };
+const EMPTY: Draft = { actor: '', action: '', outcome: '', server: '', from: '', to: '' };
 
 /** The form's local date and time inputs as the API's filter, in UTC. */
 const toFilter = (draft: Draft): AuditFilter => ({
     actor: draft.actor.trim() || undefined,
     action: draft.action || undefined,
     outcome: draft.outcome || undefined,
+    server: draft.server || undefined,
     from: draft.from ? new Date(draft.from).toISOString() : undefined,
     to: draft.to ? new Date(draft.to).toISOString() : undefined,
 });
@@ -40,6 +49,11 @@ export function AuditPage() {
     const [draft, setDraft] = useState<Draft>(EMPTY);
     const [filter, setFilter] = useState<AuditFilter>({});
     const audit = useInfiniteQuery(auditQuery(filter));
+    const servers = useQuery(serversQuery).data;
+    // Told apart once there is more than one; a removed server's entries keep its id.
+    const serverNames = servers?.several
+        ? new Map(servers.servers.map((server) => [server.id, server.name]))
+        : undefined;
     const loaded = audit.data?.pages.flatMap((page) => page.entries) ?? [];
     // Entries written since the pages were read, newest first, kept while their filter applies.
     const [live, setLive] = useState<{ filter: AuditFilter; entries: AuditEntry[] }>({ filter, entries: [] });
@@ -159,6 +173,18 @@ export function AuditPage() {
                             />
                         )}
                     </FilterField>
+                    {serverNames !== undefined && (
+                        <FilterField label={t.audit.server} className="w-44 max-md:w-full">
+                            {(id) => (
+                                <Select
+                                    id={id}
+                                    value={draft.server}
+                                    onChange={(server) => setDraft({ ...draft, server })}
+                                    options={[['', t.audit.anyServer], ...serverNames.entries()]}
+                                />
+                            )}
+                        </FilterField>
+                    )}
                     <FilterField label={t.audit.from} className="w-52 max-md:w-full">
                         {(id) => (
                             <input
@@ -250,7 +276,7 @@ export function AuditPage() {
                                 </thead>
                                 <tbody>
                                     {entries.map((entry) => (
-                                        <EntryRow key={entry.id} entry={entry} />
+                                        <EntryRow key={entry.id} entry={entry} serverNames={serverNames} />
                                     ))}
                                 </tbody>
                             </table>
@@ -280,7 +306,7 @@ export function AuditPage() {
     );
 }
 
-function EntryRow({ entry }: { entry: AuditEntry }) {
+function EntryRow({ entry, serverNames }: { entry: AuditEntry; serverNames?: Map<string, string> }) {
     const { t, format } = useI18n();
     return (
         <tr className={table.row}>
@@ -307,6 +333,12 @@ function EntryRow({ entry }: { entry: AuditEntry }) {
                         ) : (
                             <span className="font-mono">{entry.target}</span>
                         )}
+                    </div>
+                )}
+                {serverNames !== undefined && entry.server !== null && (
+                    <div className={table.sub}>
+                        <span className="sr-only">{t.audit.server}: </span>
+                        {serverNames.get(entry.server) ?? entry.server}
                     </div>
                 )}
             </td>

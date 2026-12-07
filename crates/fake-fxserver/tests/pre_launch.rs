@@ -25,7 +25,7 @@ use observer_fxserver::stdin::UserCommand;
 use observer_fxserver::supervisor::{
     Cause, ControlError, Event, EventKind, Settings, State, StopTimings, Supervisor,
 };
-use tempfile::TempDir;
+use observer_store::scratch::Scratch;
 use tokio::sync::broadcast;
 use tokio::task::JoinHandle;
 use tokio::time::timeout;
@@ -137,7 +137,7 @@ impl PreLaunch for Work {
 }
 
 struct Lab {
-    _dir: TempDir,
+    _dir: Scratch,
     launch: ServerLaunch,
     console: Arc<ConsoleHub>,
     supervisor: Supervisor,
@@ -155,7 +155,7 @@ impl Lab {
     /// A lab whose supervisor runs `work` before each spawn, with settings `tune` adjusts.
     async fn tuned(work: &Arc<Work>, tune: impl FnOnce(&mut Settings)) -> Self {
         let port = PORTS.lease().await;
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let program = fake_program(&dir.path().join("build"));
         fs::create_dir_all(program.parent().unwrap()).unwrap();
         fs::copy(env!("CARGO_BIN_EXE_fake-fxserver"), &program).unwrap();

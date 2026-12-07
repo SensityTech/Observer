@@ -251,6 +251,7 @@ impl Clothing {
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
         let now = self.inner.clock.now();
+        let record = record.on(&self.server());
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> { Ok(record.write(tx, now)?) })

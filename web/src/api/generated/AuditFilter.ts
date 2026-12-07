@@ -6,4 +6,8 @@ import type { Outcome } from "./Outcome";
  * The query of `GET /api/audit` and `GET /api/audit/export.csv`. `from` is inclusive, `to`
  * exclusive; `before` and `limit` only apply to the page.
  */
-export type AuditFilter = { actor?: string, action?: AuditAction, outcome?: Outcome, from?: string, to?: string, before?: number, limit?: number, };
+export type AuditFilter = { actor?: string, action?: AuditAction, outcome?: Outcome, 
+/**
+ * The entries about this server only.
+ */
+server?: string, from?: string, to?: string, before?: number, limit?: number, };
