@@ -182,6 +182,31 @@ describe('LogsPage', () => {
         expect(screen.getByText(words.live)).toBeTruthy();
     });
 
+    it("should word a staff action's details as the audit log does, never as the JSON they are kept in", async () => {
+        const launch = line(4, {
+            channel: 'observer.staff',
+            event: { kind: 'audit', action: 'launch_settings_changed', outcome: 'success' },
+            text: '',
+            fields: [
+                { key: 'autoStart', value: '{"after":true,"before":false}' },
+                { key: 'cfgFile', value: 'true' },
+                { key: 'target', value: '1440' },
+                { key: 'minutes', value: '1440' },
+            ],
+            actor: 'ada',
+            resource: null,
+        });
+        await open(READER, api([launch]));
+
+        const [staff] = items();
+        const audit = en.audit;
+        expect(staff?.textContent).toContain(`${audit.detail.autoStart}${audit.no} → ${audit.yes}`);
+        expect(staff?.textContent).toContain(`${audit.detail.cfgFile}${audit.changed}`);
+        expect(staff?.textContent).toContain(`${words.fieldNames.target ?? ''}1440`);
+        expect(staff?.textContent).toContain(`${audit.detail.minutes}1 day`);
+        expect(staff?.textContent).not.toContain('"after"');
+    });
+
     it('should list the channels, private ones marked, and narrow the lines to the one picked', async () => {
         const { fetch, router } = await open(READER);
 

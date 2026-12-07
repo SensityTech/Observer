@@ -7,8 +7,11 @@ import { Button, buttonVariants } from '../components/Button';
 import { chipVariants } from '../components/Chip';
 import { Menu } from '../components/Menu';
 import { Toggletip } from '../components/Toggletip';
+import { useNumbers } from '../debug/parts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useWhen } from '../lib/useWhen';
+import { costOf, type Cost, type Costs } from './costs';
 import { didNotStart, type Group } from './list';
 import { changeLine, warningLines, type Order } from './words';
 
@@ -27,6 +30,8 @@ type Ask = (verb: ResourceVerb, row: ResourceRow) => void;
 type RowProps = {
     row: ResourceRow;
     now: number;
+    /** What Debug measured, null while it measured nothing: the column shows only then. */
+    costs: Costs | null;
     /** The order FXServer has not answered on it: no other is taken meanwhile. */
     order: Order | null;
     /** Null for an account that reads the list without starting or stopping anything. */
@@ -68,20 +73,73 @@ function Warnings({ row }: { row: ResourceRow }) {
     );
 }
 
-function Row({ row, now, order, onAsk }: RowProps) {
+/** A resource's server time, with what measured it and how in its tip. */
+function CostFigure({ cost, costs }: { cost: Cost; costs: Costs }) {
+    const { t, format } = useI18n();
+    const words = t.resources.cost;
+    const numbers = useNumbers(1);
+    const when = useWhen();
+    const { capture, seconds } = costs.data;
+    const lines: string[] = [];
+    if (cost.of.threadsUs !== null) {
+        lines.push(words.threads(numbers.ms(cost.of.threadsUs), format.elapsed(seconds)));
+    }
+    if (cost.of.paused) {
+        lines.push(words.paused);
+    }
+    if (!cost.of.reliable) {
+        lines.push(words.doubt);
+    }
+    if (cost.of.captureUs !== null && capture !== null) {
+        lines.push(
+            words.capture(
+                numbers.ms(cost.of.captureUs),
+                when(capture.at).inline,
+                format.number(capture.ticks),
+            ),
+        );
+    }
+    return (
+        <span className="flex min-w-0 flex-col items-end max-md:flex-row max-md:items-baseline max-md:gap-1.5">
+            <span className="text-meta text-ink-3 md:hidden">{words.label}</span>
+            <Toggletip
+                className="rounded-xs font-mono text-meta whitespace-nowrap text-ink-2 tabular-nums underline decoration-dotted underline-offset-2"
+                tip={
+                    <>
+                        {lines.map((line) => (
+                            <span key={line}>{line}</span>
+                        ))}
+                    </>
+                }
+            >
+                {words.figure(numbers.ms(cost.us))}
+            </Toggletip>
+            {cost.source === 'capture' && (
+                <span className="font-mono text-micro text-ink-3">{words.fromCapture}</span>
+            )}
+        </span>
+    );
+}
+
+function Row({ row, now, costs, order, onAsk }: RowProps) {
     const { t, format } = useI18n();
     const words = t.resources;
     const failed = didNotStart(row);
     const change = changeLine(t, format, row, now, order);
     const verbs = verbsOf(row);
+    const cost = costOf(row, costs);
     return (
         <li
             className={cn(
                 'relative border-b border-line px-5 last:border-b-0 hover:bg-surface-2 max-md:flex max-md:flex-col max-md:gap-1 max-md:py-2.5 max-md:pr-14 max-md:pl-4',
                 'md:grid md:min-h-11 md:items-center md:gap-x-4 md:py-1.5',
-                onAsk === null
-                    ? 'md:grid-cols-[minmax(0,1fr)_5rem_14.5rem]'
-                    : 'md:grid-cols-[minmax(0,1fr)_5rem_14.5rem_10.75rem]',
+                costs === null
+                    ? onAsk === null
+                        ? 'md:grid-cols-[minmax(0,1fr)_5rem_14.5rem]'
+                        : 'md:grid-cols-[minmax(0,1fr)_5rem_14.5rem_10.75rem]'
+                    : onAsk === null
+                      ? 'md:grid-cols-[minmax(0,1fr)_5rem_6rem_14.5rem]'
+                      : 'md:grid-cols-[minmax(0,1fr)_5rem_6rem_14.5rem_10.75rem]',
             )}
         >
             <div className="flex min-w-0 items-center gap-2">
@@ -91,6 +149,12 @@ function Row({ row, now, order, onAsk }: RowProps) {
                 <Warnings row={row} />
             </div>
             <span className="truncate font-mono text-meta text-ink-3 max-md:hidden">{row.version ?? ''}</span>
+            {costs !== null &&
+                (cost === null ? (
+                    <span className="max-md:hidden" />
+                ) : (
+                    <CostFigure cost={cost} costs={costs} />
+                ))}
             <div className="flex min-w-0 flex-col max-md:flex-row max-md:flex-wrap max-md:items-center max-md:gap-x-2">
                 <span
                     className={cn(
@@ -171,6 +235,7 @@ function Row({ row, now, order, onAsk }: RowProps) {
 type FolderProps = {
     group: Group;
     now: number;
+    costs: Costs | null;
     folded: boolean;
     onFold: (folded: boolean) => void;
     orderOf: (row: ResourceRow) => Order | null;
@@ -181,7 +246,7 @@ type FolderProps = {
  * The resources of one folder, under a line that folds them and counts those started among all it
  * holds, whatever the filters show.
  */
-export function Folder({ group, now, folded, onFold, orderOf, onAsk }: FolderProps) {
+export function Folder({ group, now, costs, folded, onFold, orderOf, onAsk }: FolderProps) {
     const { t } = useI18n();
     const words = t.resources;
     return (
@@ -218,10 +283,57 @@ export function Folder({ group, now, folded, onFold, orderOf, onAsk }: FolderPro
             {!folded && (
                 <ul>
                     {group.rows.map((row) => (
-                        <Row key={row.name} row={row} now={now} order={orderOf(row)} onAsk={onAsk} />
+                        <Row
+                            key={row.name}
+                            row={row}
+                            now={now}
+                            costs={costs}
+                            order={orderOf(row)}
+                            onAsk={onAsk}
+                        />
                     ))}
                 </ul>
             )}
+        </section>
+    );
+}
+
+type RankedProps = {
+    /** Those the filters keep, the costliest first. */
+    rows: ResourceRow[];
+    /** Of every resource, whatever is shown. */
+    started: number;
+    total: number;
+    now: number;
+    costs: Costs;
+    orderOf: (row: ResourceRow) => Order | null;
+    onAsk: Ask | null;
+};
+
+/** Every folder's resources in one list, by what they cost the server. */
+export function Ranked({ rows, started, total, now, costs, orderOf, onAsk }: RankedProps) {
+    const { t } = useI18n();
+    const words = t.resources;
+    return (
+        <section className="card overflow-hidden">
+            <h2 className="flex min-h-11 items-center gap-2.5 border-b border-line px-5 text-small font-medium text-ink max-md:px-4">
+                {words.cost.ranked}
+                <span className="ml-auto flex-none text-meta font-normal text-ink-3">
+                    {words.folder.started(started, total)}
+                </span>
+            </h2>
+            <ul>
+                {rows.map((row) => (
+                    <Row
+                        key={row.name}
+                        row={row}
+                        now={now}
+                        costs={costs}
+                        order={orderOf(row)}
+                        onAsk={onAsk}
+                    />
+                ))}
+            </ul>
         </section>
     );
 }

@@ -1,10 +1,15 @@
+pub mod account;
+pub mod acl;
 pub mod authenticode;
 pub(crate) mod confined;
 pub mod console;
+pub mod event_log;
 pub(crate) mod files;
 pub mod message_loop;
 pub(crate) mod processes;
 pub(crate) mod registry;
+pub mod scm;
+pub mod service;
 mod session;
 pub(crate) mod sockets;
 pub(crate) mod tree;
@@ -22,8 +27,9 @@ use std::sync::Arc;
 use std::{ptr, thread};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_MORE_DATA, HANDLE_FLAG_INHERIT, SetHandleInformation, TRUE, WAIT_OBJECT_0,
+    ERROR_MORE_DATA, FALSE, HANDLE_FLAG_INHERIT, SetHandleInformation, TRUE, WAIT_OBJECT_0,
 };
+use windows_sys::Win32::System::Environment::{CreateEnvironmentBlock, DestroyEnvironmentBlock};
 use windows_sys::Win32::System::JobObjects::{
     AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
     JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_PROCESS_ID_LIST,
@@ -33,11 +39,11 @@ use windows_sys::Win32::System::JobObjects::{
 };
 use windows_sys::Win32::System::Pipes::CreatePipe;
 use windows_sys::Win32::System::Threading::{
-    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT, CreateProcessW,
-    DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT, GetExitCodeProcess, INFINITE,
-    InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
-    PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES, STARTUPINFOEXW, STARTUPINFOW, TerminateProcess,
-    UpdateProcThreadAttribute, WaitForSingleObject,
+    CREATE_NEW_PROCESS_GROUP, CREATE_NO_WINDOW, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
+    CreateProcessAsUserW, CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
+    GetExitCodeProcess, INFINITE, InitializeProcThreadAttributeList, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROCESS_INFORMATION, ResumeThread, STARTF_USESTDHANDLES,
+    STARTUPINFOEXW, STARTUPINFOW, TerminateProcess, UpdateProcThreadAttribute, WaitForSingleObject,
 };
 
 use self::tree::Port;
@@ -52,7 +58,8 @@ const FPIPE: u8 = 0x08;
 /// The exit code of every process killed with the tree.
 const KILLED: u32 = 1;
 
-pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
+/// Starts the process as this process's account, or as `account`'s logon.
+pub(crate) fn spawn(launch: &Launch, account: Option<&account::Logon>) -> Result<Spawned, SpawnError> {
     let (child_stdin, stdin) = pipe().map_err(SpawnError::Pipes)?;
     let (stdout, child_stdout) = pipe().map_err(SpawnError::Pipes)?;
     let (stderr, child_stderr) = pipe().map_err(SpawnError::Pipes)?;
@@ -62,7 +69,7 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
 
     let inherited =
         [&child_stdin, &child_stdout, &child_stderr, &child_traces].map(AsRawHandle::as_raw_handle);
-    let created = create_suspended(launch, inherited);
+    let created = create_suspended(launch, inherited, account);
     // The parent must not keep the child's ends, or the pipes never report end of file.
     drop((child_stdin, child_stdout, child_stderr, child_traces));
     let Created {
@@ -237,7 +244,11 @@ struct Created {
 
 /// Starts the process suspended, so that it joins the job before it runs a single instruction and
 /// anything it starts lands in the job too.
-fn create_suspended(launch: &Launch, inherited: [RawHandle; 4]) -> Result<Created, SpawnError> {
+fn create_suspended(
+    launch: &Launch,
+    inherited: [RawHandle; 4],
+    account: Option<&account::Logon>,
+) -> Result<Created, SpawnError> {
     let application = wide(launch.program.as_os_str())?;
     let mut command_line = command_line(&launch.program, &launch.args)?;
     let cwd = wide(launch.cwd.as_os_str())?;
@@ -267,6 +278,16 @@ fn create_suspended(launch: &Launch, inherited: [RawHandle; 4]) -> Result<Create
         .map_err(start)?;
     startup.StartupInfo.lpReserved2 = descriptors.as_ptr().cast_mut();
     startup.lpAttributeList = attributes.as_ptr();
+    // Another account's process gets a window station of its own logon, which it may use: an
+    // empty name asks for it, where none would leave it this process's.
+    let mut own_desktop = [0u16];
+    let environment = match account {
+        Some(account) => {
+            startup.StartupInfo.lpDesktop = own_desktop.as_mut_ptr();
+            Some(Environment::of(account).map_err(start)?)
+        }
+        None => None,
+    };
 
     let flags = CREATE_SUSPENDED
         | CREATE_NO_WINDOW
@@ -276,21 +297,38 @@ fn create_suspended(launch: &Launch, inherited: [RawHandle; 4]) -> Result<Create
     let mut created = PROCESS_INFORMATION::default();
     // SAFETY: every string is NUL-terminated and outlives the call, the command line is a mutable
     // buffer as CreateProcessW requires, `descriptors` and `attributes` (and the handles the list
-    // points to) are alive, and a null environment means the parent's.
+    // points to) are alive, and a null environment means the parent's. The account's token and
+    // environment block stay open until the call returns.
     let ok = unsafe {
-        CreateProcessW(
-            application.as_ptr(),
-            command_line.as_mut_ptr(),
-            ptr::null(),
-            ptr::null(),
-            TRUE,
-            flags,
-            ptr::null(),
-            cwd.as_ptr(),
-            (&raw const startup).cast::<STARTUPINFOW>(),
-            &raw mut created,
-        )
+        match (account, &environment) {
+            (Some(account), Some(environment)) => CreateProcessAsUserW(
+                account.token(),
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                TRUE,
+                flags,
+                environment.0,
+                cwd.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &raw mut created,
+            ),
+            _ => CreateProcessW(
+                application.as_ptr(),
+                command_line.as_mut_ptr(),
+                ptr::null(),
+                ptr::null(),
+                TRUE,
+                flags,
+                ptr::null(),
+                cwd.as_ptr(),
+                (&raw const startup).cast::<STARTUPINFOW>(),
+                &raw mut created,
+            ),
+        }
     };
+    drop(environment);
     if ok == 0 {
         return Err(start(io::Error::last_os_error()));
     }
@@ -306,6 +344,26 @@ fn create_suspended(launch: &Launch, inherited: [RawHandle; 4]) -> Result<Create
         main_thread,
         pid: created.dwProcessId,
     })
+}
+
+/// The variables an account's processes start with, its profile's folders among them.
+struct Environment(*mut core::ffi::c_void);
+
+impl Environment {
+    fn of(account: &account::Logon) -> io::Result<Self> {
+        let mut block = ptr::null_mut();
+        // SAFETY: the token is open; the block the call allocates is destroyed in `Drop`. Nothing
+        // of this process's own variables is passed on.
+        check(unsafe { CreateEnvironmentBlock(&raw mut block, account.token(), FALSE) })?;
+        Ok(Self(block))
+    }
+}
+
+impl Drop for Environment {
+    fn drop(&mut self) {
+        // SAFETY: allocated by CreateEnvironmentBlock, destroyed once.
+        unsafe { DestroyEnvironmentBlock(self.0) };
+    }
 }
 
 /// The block the C runtime reads from `lpReserved2` to rebuild its descriptor table in the child:
@@ -535,7 +593,7 @@ mod tests {
 
     #[tokio::test]
     async fn descriptor_3_reaches_the_child_and_the_streams_stay_apart() {
-        let mut spawned = spawn(&cmd("echo out& echo err 1>&2& echo trace 1>&3& exit 7")).unwrap();
+        let mut spawned = spawn(&cmd("echo out& echo err 1>&2& echo trace 1>&3& exit 7"), None).unwrap();
 
         assert_eq!(read_all(&mut spawned.stdout).await, b"out\r\n");
         assert_eq!(read_all(&mut spawned.stderr).await, b"err \r\n");
@@ -545,7 +603,7 @@ mod tests {
 
     #[tokio::test]
     async fn killing_the_tree_ends_every_process_in_it() {
-        let mut spawned = spawn(&cmd("echo ready& ping -n 30 127.0.0.1 >nul")).unwrap();
+        let mut spawned = spawn(&cmd("echo ready& ping -n 30 127.0.0.1 >nul"), None).unwrap();
         assert!(spawned.stdout.next().await.is_some());
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
         while spawned.tree.members().unwrap().len() < 2 && std::time::Instant::now() < deadline {
@@ -572,7 +630,7 @@ mod tests {
 
     #[tokio::test]
     async fn stdin_reaches_the_child() {
-        let mut spawned = spawn(&cmd("set /p line=& call echo got %line%")).unwrap();
+        let mut spawned = spawn(&cmd("set /p line=& call echo got %line%"), None).unwrap();
 
         spawned.stdin.write(b"quit\r\n".to_vec()).await.unwrap();
 
@@ -587,7 +645,33 @@ mod tests {
             cwd: std::env::temp_dir(),
         };
 
-        assert!(matches!(spawn(&launch), Err(SpawnError::Start { .. })));
+        assert!(matches!(spawn(&launch, None), Err(SpawnError::Start { .. })));
+    }
+
+    #[tokio::test]
+    async fn a_process_started_as_an_account_gets_its_pipes_its_tree_and_its_variables() {
+        let account = account::Logon::own_restricted().unwrap();
+        let mut spawned = spawn(
+            &cmd("echo out& echo trace 1>&3& echo %USERPROFILE%& exit 3"),
+            Some(&account),
+        )
+        .unwrap();
+
+        let stdout = String::from_utf8(read_all(&mut spawned.stdout).await).unwrap();
+        assert!(stdout.starts_with("out\r\n"), "{stdout:?}");
+        assert!(
+            !stdout.contains("%USERPROFILE%"),
+            "the account's own variables are set: {stdout:?}"
+        );
+        assert_eq!(read_all(&mut spawned.traces).await, b"trace \r\n");
+        assert_eq!(spawned.exit.wait().await, Exit::Code(3));
+        assert!(
+            spawned
+                .tree
+                .wait_empty(std::time::Duration::from_secs(5))
+                .await
+                .unwrap()
+        );
     }
 
     #[test]

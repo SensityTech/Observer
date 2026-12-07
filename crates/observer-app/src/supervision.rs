@@ -17,7 +17,8 @@ use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
-use observer_domain::edition::ServerProgram;
+use observer_domain::convars::{self, ConvarPlatform};
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{Platform, StoredLaunch};
@@ -25,7 +26,7 @@ use observer_domain::permissions::Permissions;
 use observer_domain::resources::ResourcesView;
 use observer_domain::schedule::RestartSource;
 use observer_domain::server::{
-    AssetMemory, CommandAck, CommandRefusal, ConsoleLine, ConsoleSnapshot, Delivery, HangCause,
+    AssetMemory, CommandAck, CommandRefusal, ConsoleLine, ConsoleSnapshot, ConsoleWords, Delivery, HangCause,
     HealthProblem, HeavyAsset, LINE_MASKED, LINE_NO_EOL, LINE_TRUNCATED, LaunchReadiness, LineKind, LogFile,
     MissingFile, PlayerCount, ReleasedHold, ServerState, ServerStatus, SlowResource, StartCommand,
     StartProgress, StartWarnings, StartedResource, StateCause, StopProgress,
@@ -377,7 +378,7 @@ impl Supervision {
             warn!("FXServer was not started: no build is selected");
             self.note(
                 OBSERVER,
-                "FXServer was not started: no build is selected; install or import one on the Artifacts page",
+                "FXServer was not started: no build is selected; install or import one on the FXServer builds page",
             );
             return Ok(());
         }
@@ -710,6 +711,33 @@ impl Supervision {
             Err(error) => return Err(control_error(error)),
         };
         Ok(CommandAck { delivery, masked })
+    }
+
+    /// What the console's command line completes: FXServer's commands and convars for this host
+    /// and the server's edition, and the resources of the run that is up.
+    pub async fn console_words(&self) -> Result<ConsoleWords, Error> {
+        let (stored, _) = read_launch(&self.inner.db).await?;
+        let edition = stored.map_or(Edition::FivemLegacy, |stored| stored.settings.edition);
+        let platform = if cfg!(windows) {
+            ConvarPlatform::Windows
+        } else {
+            ConvarPlatform::Linux
+        };
+        let names = convars::catalog().console_names(platform, edition);
+        let resources = self
+            .inner
+            .resources
+            .borrow()
+            .resources
+            .iter()
+            .map(|row| row.name.clone())
+            .collect();
+        Ok(ConsoleWords {
+            commands: names.commands,
+            convars: names.convars,
+            set_only: names.set_only,
+            resources,
+        })
     }
 
     /// The status as it changes.

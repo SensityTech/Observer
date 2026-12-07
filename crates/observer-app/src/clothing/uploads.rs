@@ -6,7 +6,7 @@
 //! holds at most [`MAX_FILES`] files and [`MAX_UPLOAD`] bytes, and a zip is read entry by entry with
 //! its sizes counted as they inflate, never taken from its headers. An entry whose name climbs out
 //! of the archive, is absolute or names a drive is refused, and so is one that inflates more than
-//! [`MAX_RATIO`] times its packed size.
+//! [`MAX_RATIO`] times its packed size, and a zip whose entries share bytes.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -226,6 +226,11 @@ impl<'a> Uploads<'a> {
         if archive.len() > MAX_FILES {
             return Err(UploadError::Refused(UploadRefusal::TooManyFiles));
         }
+        // Entries sharing their packed bytes would each pass the ratio while the whole inflates
+        // without bound.
+        if archive.has_overlapping_entries().unwrap_or(true) {
+            return Err(UploadError::Refused(UploadRefusal::Ratio));
+        }
         for index in 0..archive.len() {
             let entry = archive
                 .by_index(index)
@@ -280,6 +285,37 @@ mod tests {
         assert_eq!(clean_path("/etc/passwd"), None);
         assert_eq!(clean_path("C:/Windows/x.ydd"), None);
         assert_eq!(clean_path("a/./b.ydd"), None);
+    }
+
+    #[test]
+    fn a_zip_whose_entries_share_their_packed_bytes_is_refused() {
+        const ID: &str = "0123456789abcdef01234567";
+        let folder = tempfile::tempdir().unwrap();
+        let store = Store::open(folder.path()).unwrap();
+        let uploads = Uploads::of(&store);
+        let mut seed = 7_u32;
+        let noise: Vec<u8> = (0..4096)
+            .map(|_| {
+                seed = seed.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                seed.to_be_bytes()[0]
+            })
+            .collect();
+        let mut zip = zip::ZipWriter::new(io::Cursor::new(Vec::new()));
+        zip.start_file("male/jbib_000_u.ydd", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        zip.write_all(&noise).unwrap();
+        for copy in 1..50 {
+            zip.shallow_copy_file("male/jbib_000_u.ydd", &format!("male/jbib_{copy:03}_u.ydd"))
+                .unwrap();
+        }
+        let bytes = zip.finish().unwrap().into_inner();
+        uploads.create(ID).unwrap();
+        uploads.add_part(ID, 0, &bytes).unwrap();
+
+        assert!(matches!(
+            uploads.open_archive(ID),
+            Err(UploadError::Refused(UploadRefusal::Ratio))
+        ));
     }
 
     #[test]

@@ -567,6 +567,41 @@ async fn the_convar_catalog_and_what_the_cfg_sets_are_the_owners_to_read() {
 }
 
 #[tokio::test]
+async fn the_command_lines_words_are_given_to_whoever_may_type_a_command() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let writer = server.member(&owner, "grace", "6").await;
+    let reader = server.member(&owner, "kenji", "2").await;
+
+    let words = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/words",
+            Some(&writer),
+            None,
+        )
+        .await;
+    let refused = server
+        .call(
+            Method::GET,
+            "/api/servers/default/console/words",
+            Some(&reader),
+            None,
+        )
+        .await;
+
+    assert_eq!(words.status, StatusCode::OK, "{}", words.text);
+    let words = words.json();
+    let has = |list: &str, name: &str| words[list].as_array().unwrap().iter().any(|word| word == name);
+    assert!(has("commands", "ensure") && has("commands", "refresh"));
+    assert!(has("convars", "sv_hostname"), "a convar is a command too");
+    assert!(has("setOnly", "sv_licenseKey"));
+    assert!(!has("commands", "sv_hostname"));
+    assert_eq!(words["resources"], json!([]), "no server runs");
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn the_consoles_findings_are_read_with_the_console_permission() {
     let server = Server::new().await;
     let owner = server.owner().await;

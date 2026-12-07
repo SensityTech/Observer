@@ -28,6 +28,25 @@ pub fn valid_name(name: &str) -> bool {
             .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
+/// The folders under `resources/` a project's resource goes in, `/` separated, each a bracketed
+/// category as FiveM names them (`[clothes]`) or a plain folder; none goes up or out.
+pub fn clean_category(category: &str) -> Option<String> {
+    let parts: Vec<&str> = category
+        .split(['/', '\\'])
+        .filter(|part| !part.is_empty())
+        .collect();
+    let fine = parts.len() <= 8
+        && parts.iter().all(|part| {
+            part.len() <= 64
+                && *part != "."
+                && *part != ".."
+                && part.bytes().all(|byte| {
+                    byte.is_ascii_alphanumeric() || matches!(byte, b'[' | b']' | b'_' | b'-' | b'.')
+                })
+        });
+    fine.then(|| parts.join("/"))
+}
+
 pub fn severity(issue: &Issue) -> Severity {
     match issue {
         Issue::TextureOrderMismatch { .. }

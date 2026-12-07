@@ -576,7 +576,7 @@ describe('ArtifactsPage', () => {
             },
         );
 
-        expect(getByRole('heading', { level: 1 }).textContent).toContain('The cfx-server builds');
+        expect(getByRole('heading', { level: 1 }).textContent).toMatch(/^cfx-server builds/);
         getByText(en.server.editions.fivemEnhanced);
         getByText(en.artifacts.available.nothingToFilter);
         expect(queryByRole('checkbox', { name: en.artifacts.available.supportedOnly })).toBeNull();
