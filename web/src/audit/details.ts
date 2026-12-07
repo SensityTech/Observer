@@ -3,7 +3,7 @@ import { parsePermissions, permissionKeys } from '../auth/permissions';
 import { GB, MB, MIB } from '../changes/units';
 import type { Messages } from '../i18n/en';
 
-type Format = {
+export type DetailFormat = {
     number: (value: number) => string;
     bytes: (bytes: number) => string;
     timestamp: (rfc3339: string) => string;
@@ -123,7 +123,7 @@ const HIDDEN = new Set<string>(['buildPath', 'dataPath', 'cfgFile']);
  */
 export const auditDetails = (
     t: Messages,
-    format: Format,
+    format: DetailFormat,
     details: Record<string, unknown>,
     action?: AuditAction,
 ) =>
@@ -134,7 +134,13 @@ export const auditDetails = (
         action === 'change_contents_viewed',
     ).join(' · ');
 
-const pairs = (t: Messages, format: Format, details: Record<string, unknown>, snapshots = false) =>
+/** One detail of an entry, its name and its value, as the audit log words them. */
+export const auditDetail = (t: Messages, format: DetailFormat, key: string, value: unknown) => ({
+    label: label(t, key, value, false),
+    value: word(t, format, key, value),
+});
+
+const pairs = (t: Messages, format: DetailFormat, details: Record<string, unknown>, snapshots = false) =>
     Object.entries(details).map(
         ([key, value]) => `${label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
     );
@@ -157,7 +163,7 @@ const label = (t: Messages, key: string, value: unknown, snapshots: boolean) => 
     return has(t.audit.detail, key) ? t.audit.detail[key] : key;
 };
 
-const word = (t: Messages, format: Format, key: string, value: unknown): string => {
+const word = (t: Messages, format: DetailFormat, key: string, value: unknown): string => {
     if (isChange(value)) {
         return `${word(t, format, key, value.before)} → ${word(t, format, key, value.after)}`;
     }
