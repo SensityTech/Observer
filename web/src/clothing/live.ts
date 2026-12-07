@@ -5,6 +5,9 @@ import { clothingOverviewQuery, clothingProjectQuery } from '../api/clothing';
 import type { ClothingLive } from '../api/generated/clothing/ClothingLive';
 import { useTopic } from '../live/context';
 
+/** The key of the edits, Undos and Redos moving a project: its head is theirs to tell until they end. */
+export const movingKey = (id: string) => ['clothing', id, 'moving'] as const;
+
 /** How often a page reads again while a resource builds and the live link is down. */
 const FALLBACK_EVERY_MS = 2000;
 
@@ -44,7 +47,10 @@ export function useClothingLive(building: boolean) {
                 continue;
             }
             if (view.revision !== live.revision) {
-                void client.invalidateQueries({ queryKey: key });
+                // A move of this page's own answers with the new head: reading it whole meanwhile is waste.
+                if (client.isMutating({ mutationKey: movingKey(live.id) }) === 0) {
+                    void client.invalidateQueries({ queryKey: key });
+                }
             } else if (JSON.stringify(view.state) !== JSON.stringify(live.state)) {
                 client.setQueryData(key, { ...view, state: live.state });
                 void client.invalidateQueries({ queryKey: [...key, 'deployments'] });

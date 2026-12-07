@@ -10,6 +10,7 @@ import {
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
+import type { ClothingProjectDelta } from '../api/generated/clothing/ClothingProjectDelta';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import {
@@ -60,6 +61,17 @@ const answer = (status: number, body?: unknown) =>
     });
 
 const PATH = '/servers/default/clothing';
+/** An edit's answer that changes nothing of the view held: what a delta reads when it fits. */
+const NOTHING_CHANGED: ClothingProjectDelta = {
+    ...VIEW,
+    project: { ...VIEW.project, items: [] },
+    items: [],
+    removed: [],
+    order: null,
+    facts: {},
+    forgotten: [],
+};
+
 const SERVED: Record<string, unknown> = {
     [`GET ${PATH}`]: OVERVIEW,
     [`GET ${PATH}/catalog`]: CATALOG,
@@ -91,7 +103,7 @@ const SERVED: Record<string, unknown> = {
     [`GET ${PATH}/${PROJECT_ID}/deployments`]: DEPLOYMENTS,
     [`GET ${PATH}/${PROJECT_ID}/versions`]: VERSIONS,
     [`GET ${PATH}/${PROJECT_ID}/trash`]: [],
-    [`POST ${PATH}/${PROJECT_ID}/edits`]: VIEW,
+    [`POST ${PATH}/${PROJECT_ID}/edits`]: NOTHING_CHANGED,
     [`GET ${PATH}/${PROJECT_ID}/versions/6`]: {
         info: VERSIONS[1],
         project: {
@@ -293,7 +305,9 @@ describe('clothing tools', () => {
         fireEvent.keyDown(tag, { key: 'Enter' });
         await settle();
 
-        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits?delta=1`)?.body,
+        ).toEqual({
             baseRevision: 7,
             edits: [{ kind: 'setTags', ids: ['feet_000', 'feet_001'], tags: ['summer'] }],
         });
@@ -331,7 +345,9 @@ describe('ClothingProjectPage', () => {
         fireEvent.click(await findByRole('button', { name: 'Keep them all' }));
         await settle();
 
-        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits?delta=1`)?.body,
+        ).toEqual({
             baseRevision: 7,
             edits: [{ kind: 'setDuplicateExclusions', assets: ['model-feet_000'] }],
         });
@@ -504,7 +520,9 @@ describe('merging the addon packs', () => {
         ).toBeTruthy();
         fireEvent.click(within(dialog).getByRole('button', { name: 'Move 1 garment' }));
         await settle();
-        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits?delta=1`)?.body,
+        ).toEqual({
             baseRevision: 7,
             edits: [{ kind: 'mergeAddonPacks' }],
         });
