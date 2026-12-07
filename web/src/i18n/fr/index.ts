@@ -8,6 +8,7 @@ import { cfg, overview } from './cfg';
 import { changes } from './changes';
 import { clothing } from './clothing';
 import { console, controls, resources, server_state } from './console';
+import { crashKnowledge } from './crash-knowledge';
 import { debug } from './debug';
 import { drops } from './drops';
 import { danger, errors, failure, permissionAreas, permissions, validation } from './errors';
@@ -58,6 +59,7 @@ export const fr = {
     maintenance,
     bans,
     moderation,
+    crashKnowledge,
     drops,
     changes,
     backups,
