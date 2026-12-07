@@ -495,3 +495,13 @@ pub(crate) async fn export_zip(
     )
         .into_response())
 }
+
+/// Takes the embedded textures no shader binds out of some garments' models.
+pub(crate) async fn clean_models(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::ModelsClean>,
+) -> Result<Json<observer_domain::clothing::ModelsCleaned>, Failure> {
+    Ok(Json(state.clothing()?.clean_models(&caller, &id, request).await?))
+}

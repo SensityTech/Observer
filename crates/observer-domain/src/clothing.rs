@@ -1813,6 +1813,38 @@ pub struct TexturesOptimise {
     pub options: TextureOptimise,
 }
 
+/// The models of some garments without the embedded textures no shader binds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelsClean {
+    pub item_ids: Vec<String>,
+}
+
+/// A model left as it was, and why: `or-io` does not read it, or will not write it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelNotCleaned {
+    pub item_id: String,
+    pub asset: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelsCleaned {
+    /// Models remade.
+    pub models: u32,
+    /// Embedded textures taken out.
+    pub textures: u32,
+    pub before: u64,
+    pub after: u64,
+    pub failed: Vec<ModelNotCleaned>,
+    pub view: ClothingProjectView,
+}
+
 /// A texture the optimiser could not remake, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

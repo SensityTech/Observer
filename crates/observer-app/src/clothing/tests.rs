@@ -1072,3 +1072,30 @@ async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed
         "nothing twice"
     );
 }
+
+#[tokio::test]
+async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let item = head.project.items[0].clone();
+    let cleaned = lab
+        .clothing
+        .clean_models(
+            &caller,
+            &id,
+            observer_domain::clothing::ModelsClean {
+                item_ids: vec![item.id.clone()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((cleaned.models, cleaned.textures), (0, 0));
+    assert_eq!(cleaned.failed.len(), 2, "the model and its first-person one");
+    assert_eq!(
+        cleaned.view.revision, head.revision,
+        "no version for nothing done"
+    );
+    assert_eq!(cleaned.view.project.items[0], item);
+}
