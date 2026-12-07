@@ -50,12 +50,20 @@ impl Lab {
 
     /// FXServer as an account of its own when `apart`.
     async fn with(fxserver_apart: bool) -> Self {
+        Self::with_server(&["server-data"], fxserver_apart).await
+    }
+
+    /// A lab whose server folder lies at `parts` under its folder, FXServer as an account of its
+    /// own when `fxserver_apart`.
+    async fn with_server(parts: &[&str], fxserver_apart: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
             .unwrap();
         let clock = Clock::manual("2026-12-06T09:00:00Z".parse().unwrap());
-        let folder = dir.path().join("server-data");
+        let folder = parts
+            .iter()
+            .fold(dir.path().to_path_buf(), |path, part| path.join(part));
         fs::create_dir_all(folder.join("resources")).unwrap();
         let stored = StoredLaunch {
             settings: LaunchSettings {
@@ -444,6 +452,32 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
     assert!(
         lab.resource().join(top).is_file(),
         "the resource FXServer started is back"
+    );
+}
+
+#[cfg(windows)]
+#[tokio::test]
+async fn a_deployment_says_how_many_files_lie_at_a_path_too_long_for_fxserver_on_windows() {
+    let short = Lab::new().await;
+    let id = short.project_with_a_top().await;
+    short.clothing.build(&id).await.unwrap();
+    let lines = short.hook.before_spawn(&short.server(), 1).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(!lines[0].contains("FXServer on Windows"), "{lines:?}");
+
+    let deep_folder = ["d".repeat(120), "e".repeat(60), "server-data".to_owned()];
+    let deep = Lab::with_server(&deep_folder.iter().map(String::as_str).collect::<Vec<_>>(), false).await;
+    let id = deep.project_with_a_top().await;
+    deep.clothing.build(&id).await.unwrap();
+    let server = deep_folder
+        .iter()
+        .fold(deep.dir.path().to_path_buf(), |path, part| path.join(part));
+    let lines = deep.hook.before_spawn(&server, 1).await;
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("put in place; "), "{lines:?}");
+    assert!(
+        lines[0].contains("characters or more") && lines[0].contains("move the server to a shorter folder"),
+        "{lines:?}"
     );
 }
 

@@ -1903,7 +1903,8 @@ pub enum ModelChangeKind {
     #[serde(rename_all = "camelCase")]
     RenameEmbedded { from: String, to: String },
     /// Each level of detail a drawable lacks, or that copies its high level, made from the high
-    /// level at 50, 25 and 10 percent of its triangles, as Vestium makes them.
+    /// level at 50, 25 and 10 percent of its triangles, as Vestium makes them; a copy of the level
+    /// above it where that one draws no more than the decimator could leave.
     GenerateLods,
     /// One level made again from the high level: 1 medium, 2 low, 3 very low, keeping `ratio` of
     /// its triangles, above 0 and at most 1.
@@ -1928,6 +1929,9 @@ pub struct LevelPreview {
     pub error: f32,
     /// Why the level is not made.
     pub skipped: Option<String>,
+    /// The level it is a copy of, 1 medium or 2 low: one above it that draws no more triangles
+    /// than the decimator could leave, so that a level never draws more than the one above it.
+    pub copied_from: Option<u8>,
 }
 
 /// `POST /servers/default/clothing/{id}/models/levels`: what a `generateLods` or `decimateLod`
