@@ -368,6 +368,16 @@
     .controls-hold {
         flex-basis: 100%;
     }
+    /* The build and the next restart, above the phone's actions. */
+    .status-details {
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+        padding: 6px 10px 10px;
+    }
+    .status-details .status-cell {
+        justify-content: space-between;
+    }
 
     .mobilebar {
         display: none;
@@ -584,33 +594,30 @@
         .topbar {
             padding-top: 12px;
         }
+        /* One line: the state, cut short when long, and every action in one menu. */
         .status-card {
-            padding: 12px;
+            gap: 8px 12px;
+            min-height: 0;
+            padding: 6px 6px 6px 12px;
         }
         .status {
+            flex: 1 1 0;
+            flex-wrap: nowrap;
             gap: 6px 16px;
-        }
-        .status-cell {
-            white-space: normal;
+            overflow: hidden;
         }
         .status-cell > dd {
-            flex-wrap: wrap;
-            gap: 2px 6px;
+            min-width: 0;
         }
-        .controls {
-            flex-wrap: wrap;
-            width: 100%;
-            margin-left: 0;
+        .status-lasted {
+            min-width: 0;
+            overflow: hidden;
+            text-overflow: ellipsis;
         }
-        .controls > button {
-            flex: 1 1 0;
-        }
-        .controls > .controls-more {
-            flex: 0 0 auto;
-        }
-        .controls > .controls-maintenance {
-            flex-basis: 100%;
-            order: 1;
+        .controls-actions {
+            flex: none;
+            height: 44px;
+            margin-left: auto;
         }
         .content {
             padding-top: 16px;

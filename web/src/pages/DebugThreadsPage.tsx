@@ -14,7 +14,7 @@ import { Chip } from '../components/Chip';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
 import { Toggletip } from '../components/Toggletip';
-import { DebugFrame } from '../debug/DebugFrame';
+import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Share, Tile, Tiles, useNumbers } from '../debug/parts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -47,11 +47,17 @@ export function DebugThreadsPage() {
     const words = t.debug.threads;
     const [window, setWindow] = useState<DebugWindow>('5m');
     const [paused, setPaused] = useState(false);
-    const threads = useQuery({ ...debugThreadsQuery(window, !paused), placeholderData: keepPreviousData });
+    const debug = useDebug();
+    const threads = useQuery({
+        ...debugThreadsQuery(window, !paused),
+        placeholderData: keepPreviousData,
+        enabled: debug.runs,
+    });
     return (
         <DebugFrame
             title={words.title}
             lead={words.lead}
+            debug={debug}
             query={threads}
             window={window}
             onWindow={setWindow}

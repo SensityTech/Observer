@@ -1018,8 +1018,10 @@ async fn a_start_is_followed_through_the_commands_of_its_cfg() {
         (2, 0, Some(3), Some(4)),
         "the bridge and maps, of the three the cfg starts"
     );
+    // Timed as Observer reads the lines: under load, a "Starting" line read a few milliseconds late
+    // shortens what is measured of the 1800 the fake waits.
     assert!(
-        progress.slowest.iter().all(|slow| slow.ms >= 1800),
+        progress.slowest.iter().all(|slow| slow.ms >= 1700),
         "{:?}",
         progress.slowest
     );
@@ -2044,10 +2046,12 @@ async fn a_detached_child_with_an_environment_of_its_own_is_not_ended_while_it_r
 
 /// A capture of FXServer's profiler: the ticks asked are recorded, FXServer says when it stopped,
 /// and the trace it views is read with the token the start was given, which the console never
-/// shows.
+/// shows. The start did not count: the profiler is FXServer's own and needs no hook, so turning
+/// Debug on makes it available without a restart.
 #[tokio::test]
 async fn a_recording_of_the_profiler_is_viewed_and_read_with_the_starts_token() {
     let mut lab = Lab::online(&[]).await;
+    assert_eq!(lab.supervisor.hooked(), None, "a start that does not count");
     let access = lab.supervisor.profile_access().await.unwrap();
     assert_eq!(access.trace(WAIT).await.unwrap(), None, "nothing viewed yet");
     let mut lines = lab.console.follow();

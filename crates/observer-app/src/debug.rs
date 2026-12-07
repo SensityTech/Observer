@@ -866,6 +866,7 @@ impl DebugCounts {
             silent_count: small(silent.len()),
             silent: silent.into_iter().take(SILENT_NAMES).collect(),
             refused: hooked.and_then(|hooked| hooked.refused),
+            held: None,
         }
     }
 

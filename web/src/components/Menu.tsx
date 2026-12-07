@@ -19,6 +19,8 @@ type MenuProps = {
     items: MenuItem[];
     /** below-end under a toolbar button; above-stretch over the rail's footer, at its width. */
     placement: 'below-end' | 'above-stretch';
+    /** What the menu shows above its items, read but not picked. */
+    header?: ReactNode;
 };
 
 const GAP = 6;
@@ -27,7 +29,7 @@ const GAP = 6;
  * A menu in the browser's top layer (the popover attribute), so no scrolling card clips it. The
  * browser closes it on Escape and on a click outside.
  */
-export function Menu({ label, buttonClassName, children, items, placement }: MenuProps) {
+export function Menu({ label, buttonClassName, children, items, placement, header }: MenuProps) {
     const id = useId();
     const menu = useRef<HTMLDivElement>(null);
     const button = useRef<HTMLButtonElement>(null);
@@ -110,7 +112,7 @@ export function Menu({ label, buttonClassName, children, items, placement }: Men
             >
                 {children}
             </button>
-            <MenuPopover ref={menu} id={id} items={items} onPick={select} />
+            <MenuPopover ref={menu} id={id} label={label} items={items} header={header} onPick={select} />
         </>
     );
 }
@@ -211,12 +213,16 @@ const moveFocus = (event: KeyboardEvent<HTMLDivElement>) => {
 function MenuPopover({
     ref,
     id,
+    label,
     items,
+    header,
     onPick,
 }: {
     ref: Ref<HTMLDivElement>;
     id: string;
+    label?: string;
     items: MenuItem[];
+    header?: ReactNode;
     onPick: (item: MenuItem) => void;
 }) {
     return (
@@ -224,28 +230,28 @@ function MenuPopover({
             ref={ref}
             id={id}
             popover="auto"
-            role="menu"
-            tabIndex={-1}
-            onKeyDown={moveFocus}
             className="fixed inset-auto m-0 min-w-60 rounded-box border border-line-strong bg-surface p-1.5 text-ink shadow-pop open:animate-pop"
         >
-            {items.map((item) => (
-                <button
-                    key={item.label}
-                    type="button"
-                    role="menuitem"
-                    className={cn(
-                        'flex min-h-8.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-nav hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:min-h-11',
-                        item.danger
-                            ? 'text-danger-ink'
-                            : 'text-ink-2 hover:text-ink focus-visible:text-ink [&>svg]:text-ink-3',
-                    )}
-                    onClick={() => onPick(item)}
-                >
-                    <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />
-                    {item.label}
-                </button>
-            ))}
+            {header !== undefined && <div className="mb-1.5 border-b border-line">{header}</div>}
+            <div role="menu" aria-label={label} tabIndex={-1} onKeyDown={moveFocus}>
+                {items.map((item) => (
+                    <button
+                        key={item.label}
+                        type="button"
+                        role="menuitem"
+                        className={cn(
+                            'flex min-h-8.5 w-full items-center gap-2.5 rounded-sm px-2.5 text-left text-nav hover:bg-hover focus-visible:bg-hover focus-visible:outline-none max-md:min-h-11',
+                            item.danger
+                                ? 'text-danger-ink'
+                                : 'text-ink-2 hover:text-ink focus-visible:text-ink [&>svg]:text-ink-3',
+                        )}
+                        onClick={() => onPick(item)}
+                    >
+                        <item.icon size={16} strokeWidth={1.5} aria-hidden="true" />
+                        {item.label}
+                    </button>
+                ))}
+            </div>
         </div>
     );
 }

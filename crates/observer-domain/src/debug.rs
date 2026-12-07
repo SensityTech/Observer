@@ -6,6 +6,8 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::features::FeatureHold;
+
 /// How far back a page looks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
@@ -43,6 +45,8 @@ pub struct DebugQuery {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum DebugState {
+    /// Turned off, or held off by the host: nothing runs, and the other Debug routes are refused.
+    Off,
     /// On, but FXServer started before it was, or does not run: it counts from the next start.
     Waiting,
     /// The server that runs was started to count.
@@ -71,6 +75,23 @@ pub struct DebugStatus {
     pub silent_count: u32,
     /// Why the scheduler was left as it was, in the host's words.
     pub refused: Option<String>,
+    /// What holds Debug off when the owner left it on.
+    pub held: Option<FeatureHold>,
+}
+
+impl DebugStatus {
+    pub fn off(held: Option<FeatureHold>) -> Self {
+        Self {
+            state: DebugState::Off,
+            running: false,
+            since: None,
+            reporting: 0,
+            silent: Vec::new(),
+            silent_count: 0,
+            refused: None,
+            held,
+        }
+    }
 }
 
 /// Which way an event went.

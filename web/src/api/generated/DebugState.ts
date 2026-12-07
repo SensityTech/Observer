@@ -3,4 +3,4 @@
 /**
  * Where the counting stands.
  */
-export type DebugState = "waiting" | "counting" | "refused" | "notInEdition";
+export type DebugState = "off" | "waiting" | "counting" | "refused" | "notInEdition";

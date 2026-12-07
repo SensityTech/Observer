@@ -34,9 +34,21 @@ fn every_prefix_of_a_feature_holds_routes_and_the_switches_belong_to_no_feature(
             let gated = routes
                 .iter()
                 .filter(|route| route.path.starts_with(prefix))
+                .filter(|route| !feature.open_routes().contains(&route.path))
                 .all(|route| Feature::of_route(route.path) == Some(feature));
             let any = routes.iter().any(|route| route.path.starts_with(prefix));
             assert!(any && gated, "{prefix} must gate routes of {feature:?} only");
+        }
+        for open in feature.open_routes() {
+            assert!(
+                routes.iter().any(|route| route.path == *open),
+                "{open} is a route"
+            );
+            assert_eq!(
+                Feature::of_route(open),
+                None,
+                "{open} answers while {feature:?} is off"
+            );
         }
     }
     for route in routes

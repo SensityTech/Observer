@@ -12,7 +12,7 @@ import { Button, buttonVariants } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
-import { DebugFrame } from '../debug/DebugFrame';
+import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Tile, Tiles, useNumbers } from '../debug/parts';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
@@ -28,11 +28,17 @@ export function DebugHttpPage() {
     const words = t.debug.http;
     const [window, setWindow] = useState<DebugWindow>('15m');
     const [paused, setPaused] = useState(false);
-    const http = useQuery({ ...debugHttpQuery(window, !paused), placeholderData: keepPreviousData });
+    const debug = useDebug();
+    const http = useQuery({
+        ...debugHttpQuery(window, !paused),
+        placeholderData: keepPreviousData,
+        enabled: debug.runs,
+    });
     return (
         <DebugFrame
             title={words.title}
             lead={words.lead}
+            debug={debug}
             query={http}
             window={window}
             onWindow={setWindow}
