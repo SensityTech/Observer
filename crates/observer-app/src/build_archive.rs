@@ -1053,6 +1053,10 @@ impl Driver {
                     }
                 }
                 self.failed.remove(&(program, build));
+                // Whether Cfx.re offers what the owner brought is the catalog's to say, at once.
+                if kind == ArchiveJobKind::Import {
+                    self.next_look = Instant::now();
+                }
                 self.shared
                     .kept
                     .lock()
