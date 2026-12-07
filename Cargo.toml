@@ -66,6 +66,9 @@ rusqlite_migration = "2.6.0"
 rust-embed = { version = "8.13.0", features = ["mime-guess"] }
 rustix = { version = "1.1.6", features = ["fs", "pipe", "process"] }
 semver = "1.0.28"
+# FXServer's Windows builds that Cfx.re publishes as `server.7z` alone, which the build archive keeps
+# and installs from; the version on the lzma-rust2 the xz decoder already is.
+sevenz-rust2 = { version = "0.25.0", default-features = false }
 serde = { version = "1.0.228", features = ["derive"] }
 serde_json = "1.0.145"
 sha2 = "0.11.1"

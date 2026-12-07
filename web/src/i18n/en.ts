@@ -9,6 +9,11 @@ import type { ApplyMode } from '../api/generated/ApplyMode';
 import type { ArchetypeType } from '../api/generated/ArchetypeType';
 import type { ArgumentChangeKind } from '../api/generated/ArgumentChangeKind';
 import type { ArtifactSettingsProblem } from '../api/generated/ArtifactSettingsProblem';
+import type { KeptSource } from '../api/generated/KeptSource';
+import type { KeptKind } from '../api/generated/KeptKind';
+import type { KeepMode } from '../api/generated/KeepMode';
+import type { ArchiveSettingsProblem } from '../api/generated/ArchiveSettingsProblem';
+import type { ArchiveJobKind } from '../api/generated/ArchiveJobKind';
 import type { AuditAction } from '../api/generated/AuditAction';
 import type { BackupError } from '../api/generated/BackupError';
 import type { BackupPhase } from '../api/generated/BackupPhase';
@@ -1633,6 +1638,7 @@ export const en = {
             title: 'Job',
             install: (build: string) => `Install of build ${build}`,
             import: (build: string) => `Import of build ${build}`,
+            fromArchive: (build: string) => `Install of build ${build} from the archive`,
             steps: {
                 preCheck: 'Checking',
                 download: 'Downloading',
@@ -1691,6 +1697,11 @@ export const en = {
                 insideArtifacts: "the folder is inside Observer's artifacts folder.",
                 tooManyFiles: 'the folder holds more than 20,000 entries.',
                 tooLarge: 'the folder is larger than 2 GB.',
+                notAnArchive:
+                    "the file is not a build's archive: a .zip or a .7z on Windows, a .tar.xz on Linux.",
+                alreadyKept: 'the build archive keeps this build already.',
+                keptChanged:
+                    'the archive in the build archive changed since it was kept, so it is not trusted.',
             } satisfies Record<InstallFailure['code'], string>,
             httpStatus: (status: number) => `Cfx.re answered HTTP ${status}.`,
             layout: {
@@ -1792,6 +1803,8 @@ export const en = {
             install: 'Install…',
             isInstalled: 'Installed',
             noArchive: (platform: string) => `No archive for ${platform}`,
+            packed: 'Cfx.re offers it as a 7z only',
+            kept: 'Kept here',
             noCommit: 'Its commit is unknown',
             unknownDate: 'unknown',
             never: 'never',
@@ -1904,6 +1917,93 @@ export const en = {
         },
         failed: (action: string, reason: string) => `${action} failed: ${reason}`,
         cancel: 'Cancel',
+    },
+    buildArchive: {
+        title: 'Build archive',
+        loading: 'Reading the build archive',
+        intro: "Cfx.re only offers the builds under its support policy. Observer keeps each build's archive as Cfx.re served it, as soon as Cfx.re offers it, so that the build stays installable once Cfx.re stops offering it.",
+        used: (bytes: string) => `${bytes} kept`,
+        usedOf: (bytes: string, budget: string) => `${bytes} kept of ${budget}`,
+        import: 'Import…',
+        look: 'Look now',
+        off: 'The archive downloads nothing: its mode is off in Settings, FXServer builds.',
+        checkFailed:
+            "Cfx.re's catalog could not be read at the last look: what it offers is as the look before found it.",
+        overBudget: (builds: string) =>
+            `${builds} builds the archive should keep do not fit its disk budget. Raise the budget in Settings, FXServer builds.`,
+        jobs: {
+            download: (build: string) => `Downloading build ${build} from Cfx.re`,
+            import: (build: string) => `Importing build ${build}`,
+            copy: (build: string) => `Copying build ${build}, installed here`,
+        } satisfies Record<ArchiveJobKind, (build: string) => string>,
+        queued: (builds: string) => `${builds} more to come`,
+        lastFailed: (build: string, reason: string) => `Build ${build} was not kept: ${reason}`,
+        empty: 'The archive keeps no build of this edition yet.',
+        kept: 'Kept as',
+        cfx: 'Cfx.re',
+        kinds: {
+            zip: 'server.zip',
+            sevenZip: 'server.7z',
+            tarXz: 'fx.tar.xz',
+            folder: 'Folder copy',
+        } satisfies Record<KeptKind, string>,
+        sources: {
+            cfx: 'from Cfx.re',
+            import: 'imported',
+            installed: 'from this host',
+        } satisfies Record<KeptSource, string>,
+        offered: 'Offered',
+        noLongerOffered: 'No longer offered',
+        supportEnds: (date: string) => `support ends ${date}`,
+        pinned: 'Pinned',
+        install: 'Install',
+        pin: 'Pin',
+        unpin: 'Unpin',
+        pinBuild: (build: string) => `Pin build ${build}`,
+        unpinBuild: (build: string) => `Unpin build ${build}`,
+        remove: 'Remove',
+        removeBuild: (build: string) => `Remove build ${build} from the archive`,
+        importDialog: {
+            title: 'Import into the build archive',
+            about: 'An archive Cfx.re served, server.zip or server.7z on Windows, fx.tar.xz on Linux, or a build folder you already have. Observer checks it as an install would, its signature included, then keeps a copy: the original is only read.',
+            path: 'Archive or folder',
+            pathHint: 'A full path on this host.',
+            confirm: 'Import',
+            started: (build: string) => `The import of build ${build} into the archive started.`,
+        },
+        removeDialog: {
+            title: (build: string) => `Remove build ${build} from the archive?`,
+            frees: (bytes: string) => `This frees ${bytes}.`,
+            lastCopy:
+                'Cfx.re no longer offers this build: this copy is the last one, and nothing can download it again. Remove it anyway.',
+            downloadedAgain: 'Cfx.re still offers it: the archive downloads it again if its mode wants it.',
+            confirm: 'Remove',
+            removed: (build: string) => `Build ${build} was removed from the archive.`,
+        },
+        ownerOnly: 'Only the owner changes the build archive.',
+        changedElsewhere:
+            'Someone changed these settings meanwhile. Save to replace their change, or discard yours to see it.',
+        saved: 'The build archive settings are saved.',
+        discarded: 'Your changes were discarded.',
+        modes: {
+            off: 'Off',
+            current: 'Current and installed',
+            every: 'Every build',
+        } satisfies Record<KeepMode, string>,
+        gib: 'GB',
+        mibPerSecond: 'MB/s',
+        defaultFolder: 'build-archive, in the data folder',
+        folderInUse: (folder: string) => `Builds are kept in ${folder}.`,
+        folderPending: (folder: string) =>
+            `Builds are kept in ${folder} until Observer starts again, when it takes the new folder. Move the kept builds there to keep them.`,
+        problems: {
+            tooLong: 'This path is too long.',
+            outOfRange: 'Out of range.',
+            notAbsolute: 'Give a full path, from a drive letter or from /.',
+            ownFolder:
+                "This folder is Observer's own, its artifacts folder or a server's folder, or holds one of them.",
+            invalid: 'This is not a path Observer can use.',
+        } satisfies Record<ArchiveSettingsProblem, string>,
     },
     tiles: {
         unknown: 'n/a',
@@ -7046,6 +7146,22 @@ export const en = {
                 label: 'Go back to the last healthy build',
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
             },
+            archiveMode: {
+                label: 'What it keeps',
+                about: 'The build archive downloads each build Cfx.re offers as soon as it does, and keeps it once Cfx.re no longer offers it. Current and installed: the recommended and latest builds, and every build installed here. Every build: all those Cfx.re offers for this system. Shared by every server.',
+            },
+            archiveBudget: {
+                label: 'Disk budget',
+                about: 'The most the kept builds may take. Past it, the oldest go first, never a build a server uses or goes back to, a pinned one, or one Cfx.re no longer offers. 0 for no limit.',
+            },
+            archiveRate: {
+                label: 'Download rate',
+                about: 'The most a download of the archive takes of the line, so that players do not feel it. One build at a time.',
+            },
+            archiveFolder: {
+                label: 'Folder',
+                about: "Where the builds are kept: empty for build-archive in Observer's data folder, or a full path of yours, on another disk for instance. Never one of Observer's own folders or a server's folder.",
+            },
             followLatest: {
                 label: 'Follow the latest build',
                 about: 'Observer looks for the newest build Cfx.re lists every hour, downloads it, and runs it from the next scheduled restart, on trial as any new build. A build that already ran here, one that failed its trial included, is never taken again. Needs restarts on a schedule.',
@@ -7437,6 +7553,7 @@ export const en = {
         } satisfies Record<SettingId, { label: string; about: string }>,
         applies: {
             now: 'Applies at once',
+            nextDownload: 'From the next download',
             nextStart: 'At the next start of FXServer',
             observerStart: 'At the next start of Observer',
             withinHour: 'Within the hour',
@@ -7447,6 +7564,7 @@ export const en = {
         /** How the save bar says when the changes apply, joined: `applies at once and at the next start`. */
         appliesWhen: {
             now: 'at once',
+            nextDownload: 'from the next download',
             nextStart: 'at the next start',
             observerStart: 'when Observer next starts',
             withinHour: 'within the hour',
@@ -8267,6 +8385,11 @@ export const en = {
             build_rolled_back: 'Went back to the last healthy build',
             build_deleted: 'Build deleted',
             artifact_settings_changed: 'Artifact settings changed',
+            build_archived: 'Build kept in the archive',
+            build_archive_pruned: 'Build let go from the archive for its budget',
+            archived_build_removed: 'Build removed from the archive',
+            archived_build_pinned: 'Archived build pinned',
+            build_archive_settings_changed: 'Build archive settings changed',
             observer_stopped: 'Observer stopped',
             tree_process_started: 'Process started by FXServer',
             hang_snapshot_taken: 'Hung server pictured',
@@ -8436,7 +8559,11 @@ export const en = {
             skip: 'a skip',
             delay: 'a delay',
         },
-        buildKinds: { install: 'Install', import: 'Import' } satisfies Record<JobKind, string>,
+        buildKinds: {
+            install: 'Install',
+            import: 'Import',
+            fromArchive: 'From the archive',
+        } satisfies Record<JobKind, string>,
         // When a feature switched or an update applies.
         applies: {
             now: 'At once',
@@ -8480,6 +8607,9 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            notAnArchive: 'not an archive',
+            alreadyKept: 'kept already',
+            keptChanged: 'kept archive changed',
             followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
@@ -10455,7 +10585,9 @@ export const en = {
         not_downloadable: (params) =>
             stringParam(params, 'reason') === 'noArchive'
                 ? 'Cfx.re has no archive of this build for this system.'
-                : 'This build cannot be downloaded: only the support policy names it.',
+                : stringParam(params, 'reason') === 'packed'
+                  ? 'Cfx.re offers this build as a 7z only, which Observer installs from its build archive alone. Keep it there first.'
+                  : 'This build cannot be downloaded: only the support policy names it.',
         already_installed: 'This build is installed already.',
         end_of_life:
             'This build is past its end of life: players cannot join a server running it. Allow it to go on anyway.',
@@ -10472,6 +10604,17 @@ export const en = {
         build_protected: 'This build is in use: it cannot be deleted.',
         build_in_use: 'A process still runs from this build. Stop it, then delete the build.',
         invalid_artifact_settings: 'Some settings need fixing. Each one says why next to its field.',
+        archived_build_not_found: 'The build archive no longer keeps this build. Reload the page.',
+        already_kept: 'The build archive keeps this build already.',
+        archive_busy: 'The build archive is keeping this build right now. Wait for it to end.',
+        archived_build_protected: (params) => {
+            const reasons = Array.isArray(params.reasons) ? params.reasons : [];
+            if (reasons.includes('pinned')) return 'This build is pinned. Unpin it first.';
+            if (reasons.includes('installing'))
+                return 'A server is installing this build from the archive right now.';
+            return 'Cfx.re no longer offers this build: this copy is the last one. Confirm to remove it for good.';
+        },
+        invalid_archive_settings: 'Some settings need fixing. Each one says why next to its field.',
         invalid_import_folder: 'This folder cannot hold a build FXServer runs: the field says why.',
         no_build_selected: 'No build is selected yet. Install or import one on the FXServer builds page.',
         crash_not_found: 'This crash is no longer recorded.',

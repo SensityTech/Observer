@@ -76,6 +76,7 @@ export const artifacts = section('artifacts', {
         title: 'Tâche',
         install: (build) => `Installation du build ${build}`,
         import: (build) => `Import du build ${build}`,
+        fromArchive: (build) => `Installation du build ${build} depuis l’archive`,
         steps: {
             preCheck: 'Vérification',
             download: 'Téléchargement',
@@ -135,6 +136,11 @@ export const artifacts = section('artifacts', {
             insideArtifacts: 'le dossier est dans le dossier des artifacts d’Observer.',
             tooManyFiles: 'le dossier contient plus de 20 000 entrées.',
             tooLarge: 'le dossier dépasse 2 Go.',
+            notAnArchive:
+                'le fichier n’est pas l’archive d’un build : un .zip ou un .7z sous Windows, un .tar.xz sous Linux.',
+            alreadyKept: 'l’archive des builds garde déjà ce build.',
+            keptChanged:
+                'l’archive gardée a changé depuis qu’elle a été gardée : elle n’est plus digne de confiance.',
         },
         httpStatus: (status) => `Cfx.re a répondu HTTP ${status}.`,
         layout: {
@@ -235,6 +241,8 @@ export const artifacts = section('artifacts', {
         install: 'Installer…',
         isInstalled: 'Installé',
         noArchive: (platform) => `Pas d’archive pour ${platform}`,
+        packed: 'Cfx.re ne le propose qu’en 7z',
+        kept: 'Gardé ici',
         noCommit: 'Son commit est inconnu',
         unknownDate: 'inconnue',
         never: 'jamais',
@@ -348,6 +356,95 @@ export const artifacts = section('artifacts', {
     },
     failed: (action, reason) => `${action} a échoué\u00a0: ${reason}`,
     cancel: 'Annuler',
+});
+
+export const buildArchive = section('buildArchive', {
+    title: 'Archive des builds',
+    loading: 'Lecture de l’archive des builds',
+    intro: 'Cfx.re ne propose que les builds couverts par sa politique de support. Observer garde l’archive de chaque build telle que Cfx.re l’a servie, dès que Cfx.re la propose, pour que le build reste installable une fois que Cfx.re ne le propose plus.',
+    used: (bytes) => `${bytes} gardés`,
+    usedOf: (bytes, budget) => `${bytes} gardés sur ${budget}`,
+    import: 'Importer…',
+    look: 'Regarder maintenant',
+    off: 'L’archive ne télécharge rien\u00a0: son mode est désactivé dans Réglages, Builds FXServer.',
+    checkFailed:
+        'Le catalogue de Cfx.re n’a pas pu être lu au dernier regard\u00a0: ce qu’il propose est ce que le regard précédent a trouvé.',
+    overBudget: (builds) =>
+        `${builds} builds que l’archive devrait garder ne tiennent pas dans son budget disque. Augmentez-le dans Réglages, Builds FXServer.`,
+    jobs: {
+        download: (build) => `Téléchargement du build ${build} depuis Cfx.re`,
+        import: (build) => `Import du build ${build}`,
+        copy: (build) => `Copie du build ${build}, installé ici`,
+    },
+    queued: (builds) => `encore ${builds} à venir`,
+    lastFailed: (build, reason) => `Le build ${build} n’a pas été gardé\u00a0: ${reason}`,
+    empty: 'L’archive ne garde encore aucun build de cette édition.',
+    kept: 'Gardé en',
+    cfx: 'Cfx.re',
+    kinds: {
+        zip: 'server.zip',
+        sevenZip: 'server.7z',
+        tarXz: 'fx.tar.xz',
+        folder: 'Copie de dossier',
+    },
+    sources: {
+        cfx: 'depuis Cfx.re',
+        import: 'importé',
+        installed: 'depuis cet hôte',
+    },
+    offered: 'Proposé',
+    noLongerOffered: 'Plus proposé',
+    supportEnds: (date) => `fin de support ${date}`,
+    pinned: 'Épinglé',
+    install: 'Installer',
+    pin: 'Épingler',
+    unpin: 'Désépingler',
+    pinBuild: (build) => `Épingler le build ${build}`,
+    unpinBuild: (build) => `Désépingler le build ${build}`,
+    remove: 'Retirer',
+    removeBuild: (build) => `Retirer le build ${build} de l’archive`,
+    importDialog: {
+        title: 'Importer dans l’archive des builds',
+        about: 'Une archive servie par Cfx.re, server.zip ou server.7z sous Windows, fx.tar.xz sous Linux, ou un dossier de build que vous avez déjà. Observer la vérifie comme une installation, signature comprise, puis en garde une copie\u00a0: l’original n’est que lu.',
+        path: 'Archive ou dossier',
+        pathHint: 'Un chemin complet sur cet hôte.',
+        confirm: 'Importer',
+        started: (build) => `L’import du build ${build} dans l’archive a commencé.`,
+    },
+    removeDialog: {
+        title: (build) => `Retirer le build ${build} de l’archive\u00a0?`,
+        frees: (bytes) => `Cela libère ${bytes}.`,
+        lastCopy:
+            'Cfx.re ne propose plus ce build\u00a0: cette copie est la dernière, et plus rien ne peut le télécharger. Le retirer quand même.',
+        downloadedAgain:
+            'Cfx.re le propose encore\u00a0: l’archive le télécharge à nouveau si son mode le demande.',
+        confirm: 'Retirer',
+        removed: (build) => `Le build ${build} a été retiré de l’archive.`,
+    },
+    ownerOnly: 'Seul le propriétaire modifie l’archive des builds.',
+    changedElsewhere:
+        'Quelqu’un a modifié ces réglages entre-temps. Enregistrez pour remplacer sa modification, ou abandonnez la vôtre pour la voir.',
+    saved: 'Les réglages de l’archive des builds sont enregistrés.',
+    discarded: 'Vos modifications ont été abandonnées.',
+    modes: {
+        off: 'Désactivée',
+        current: 'Actuels et installés',
+        every: 'Tous les builds',
+    },
+    gib: 'Go',
+    mibPerSecond: 'Mo/s',
+    defaultFolder: 'build-archive, dans le dossier de données',
+    folderInUse: (folder) => `Les builds sont gardés dans ${folder}.`,
+    folderPending: (folder) =>
+        `Les builds sont gardés dans ${folder} jusqu’au prochain démarrage d’Observer, qui prend alors le nouveau dossier. Déplacez-y les builds gardés pour les conserver.`,
+    problems: {
+        tooLong: 'Ce chemin est trop long.',
+        outOfRange: 'Hors limites.',
+        notAbsolute: 'Indiquez un chemin complet, depuis une lettre de lecteur ou depuis /.',
+        ownFolder:
+            'Ce dossier est à Observer, son dossier des artifacts ou le dossier d’un serveur, ou en contient un.',
+        invalid: 'Ce n’est pas un chemin qu’Observer peut utiliser.',
+    },
 });
 
 export const tiles = section('tiles', {

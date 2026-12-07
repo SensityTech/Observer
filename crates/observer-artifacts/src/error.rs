@@ -81,6 +81,12 @@ pub enum Error {
     AlreadyInstalled(u32),
     #[error("build {0} is not installed")]
     NotInstalled(u32),
+    #[error("build {0} is already in the build archive")]
+    AlreadyKept(u32),
+    #[error(
+        "the archive of build {build} in the build archive has sha256 {now}, not the {kept} it was kept with"
+    )]
+    KeptChanged { build: u32, kept: String, now: String },
     #[error("a {0} build can only be installed on {0}")]
     WrongPlatform(Platform),
     #[error("{} is a link; it must be a plain folder on the same volume as the builds", .0.display())]
@@ -161,6 +167,8 @@ pub enum ImportRefusal {
     InsideArtifacts,
     TooManyFiles,
     TooLarge,
+    /// Not a `server.zip`, `server.7z` or `fx.tar.xz` of the host's platform, or not a plain file.
+    NotAnArchive,
 }
 
 impl fmt::Display for ImportRefusal {
@@ -172,6 +180,7 @@ impl fmt::Display for ImportRefusal {
             Self::InsideArtifacts => "is inside the artifacts folder already",
             Self::TooManyFiles => "has more than 20000 entries",
             Self::TooLarge => "is larger than 2 GiB",
+            Self::NotAnArchive => "is not a build's archive file (.zip or .7z on Windows, .tar.xz on Linux)",
         })
     }
 }

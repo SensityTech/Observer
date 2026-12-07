@@ -89,6 +89,10 @@ fn row(entry: &CatalogBuild, platform: Platform, now: Timestamp) -> [String; 8] 
             "not downloadable: no source gives its commit".to_owned(),
         ),
         Availability::NoArchive => ("-".to_owned(), format!("not downloadable: no {platform} archive")),
+        Availability::Packed { size, .. } => (
+            size.map_or_else(|| "-".to_owned(), mebibytes),
+            "server.7z only: installed from the build archive".to_owned(),
+        ),
     };
     [
         entry.build.to_string(),
@@ -142,6 +146,9 @@ pub async fn install(
              name its branch with --branch if it is a test build"
         ),
         Availability::NoArchive => bail!("build {build} has no {platform} archive on runtime.fivem.net"),
+        Availability::Packed { .. } => bail!(
+            "build {build} comes as server.7z alone, which Observer installs only from its build archive:              install it from the panel once the archive keeps it"
+        ),
     }
     ensure!(
         allow_end_of_life || entry.support(Timestamp::now()) != Support::EndOfLife,

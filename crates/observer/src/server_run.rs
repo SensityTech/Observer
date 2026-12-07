@@ -9,12 +9,13 @@ use anyhow::Context;
 use jiff::tz::TimeZone;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, ArtifactsTask, AuditLog, Backups, BackupsHook,
-    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, Changes, ChangesSetup, Clock,
-    Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup, DebugTask, Diagnostics,
-    DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup,
-    MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, Players,
-    PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace, Servers, Setup, Sources,
-    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup, updates,
+    BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, BuildArchive, BuildCatalog, Changes,
+    ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup,
+    DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files,
+    LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
+    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace,
+    Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views,
+    ViewsSetup, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -43,6 +44,10 @@ pub struct Shared {
     pub files: Files,
     pub own_paths: OwnPaths,
     pub paths: DataPaths,
+    /// Where builds are listed from and downloaded from, for every server and the archive.
+    pub catalog: BuildCatalog,
+    pub http: observer_artifacts::Http,
+    pub archive: BuildArchive,
     pub panel: SocketAddr,
     /// The bridge each server drew: servers on the same build leave each other's in place.
     pub bridges: Bridges,
@@ -104,6 +109,9 @@ impl ServerRun {
             files,
             own_paths,
             paths,
+            catalog,
+            http,
+            archive,
             panel,
             bridges,
             #[cfg(windows)]
@@ -240,8 +248,19 @@ impl ServerRun {
         )
         .await?;
         backups_hook.bind(backups.clone());
-        let (artifacts, building) =
-            crate::run::builds(db, clock, accounts, servers, &supervision, &schedule, paths).await?;
+        let (artifacts, building) = crate::run::builds(crate::run::Builds {
+            db,
+            clock,
+            accounts,
+            servers,
+            supervision: &supervision,
+            schedule: &schedule,
+            paths,
+            catalog,
+            http,
+            archive,
+        })
+        .await?;
         // Before FXServer boots, so that the first run's players are followed from its start.
         let (players, playing) = match &metrics {
             Some(metrics) if features.runs(Feature::Players) => {

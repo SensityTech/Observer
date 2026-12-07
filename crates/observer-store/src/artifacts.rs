@@ -91,6 +91,36 @@ pub fn held_elsewhere(
     Ok(held)
 }
 
+/// The builds the servers' states hold for `program`: those in use, selected, waiting or on
+/// probation, and the last healthy ones. The build archive keeps both.
+pub fn held(conn: &Connection, program: ServerProgram) -> Result<(Vec<u32>, Vec<u32>), StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT selected_build, pending_build, probation_build, last_healthy FROM artifact_state
+         WHERE program = ?1",
+    )?;
+    let rows = statement.query_map(params![program.as_str()], |row| {
+        Ok((
+            [
+                row.get::<_, Option<u32>>(0)?,
+                row.get::<_, Option<u32>>(1)?,
+                row.get::<_, Option<u32>>(2)?,
+            ],
+            row.get::<_, Option<u32>>(3)?,
+        ))
+    })?;
+    let (mut in_use, mut healthy) = (Vec::new(), Vec::new());
+    for row in rows {
+        let (used, last_healthy) = row?;
+        in_use.extend(used.into_iter().flatten());
+        healthy.extend(last_healthy);
+    }
+    for builds in [&mut in_use, &mut healthy] {
+        builds.sort_unstable();
+        builds.dedup();
+    }
+    Ok((in_use, healthy))
+}
+
 pub fn save_state(
     conn: &Connection,
     server_id: &str,
