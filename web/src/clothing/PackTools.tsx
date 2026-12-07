@@ -1,5 +1,5 @@
 import { useQuery } from '@tanstack/react-query';
-import { Layers, Shuffle } from 'lucide-react';
+import { Layers, Merge, Shuffle } from 'lucide-react';
 import { useState } from 'react';
 
 import { planPacks } from '../api/clothing';
@@ -45,8 +45,9 @@ const usePlan = (id: string, request: PacksPlanRequest) =>
 export function PackTools({ view, onEdit }: { view: ClothingProjectView; onEdit: (edits: Edit[]) => void }) {
     const { t } = useI18n();
     const words = t.clothing.packTools;
-    const [open, setOpen] = useState<'compact' | 'rebalance' | null>(null);
+    const [open, setOpen] = useState<'compact' | 'rebalance' | 'merge' | null>(null);
     const frozen = view.project.options.frozen;
+    const addons = view.project.packs.filter((pack) => pack.mode === 'addon');
     return (
         <div className="flex flex-col gap-2 border-t border-line pt-3.5">
             <div className="flex flex-wrap gap-2">
@@ -56,6 +57,11 @@ export function PackTools({ view, onEdit }: { view: ClothingProjectView; onEdit:
                 <Button size="sm" icon={Shuffle} disabled={frozen} onClick={() => setOpen('rebalance')}>
                     {words.rebalance}
                 </Button>
+                {addons.length > 1 && (
+                    <Button size="sm" icon={Merge} disabled={frozen} onClick={() => setOpen('merge')}>
+                        {words.merge}
+                    </Button>
+                )}
             </div>
             <p className="text-meta text-ink-3">{frozen ? words.frozen : words.about}</p>
             {open === 'compact' && (
@@ -63,6 +69,13 @@ export function PackTools({ view, onEdit }: { view: ClothingProjectView; onEdit:
                     view={view}
                     onClose={() => setOpen(null)}
                     onApply={(options) => onEdit([{ kind: 'compactPacks', options }])}
+                />
+            )}
+            {open === 'merge' && (
+                <MergePacks
+                    view={view}
+                    onClose={() => setOpen(null)}
+                    onApply={() => onEdit([{ kind: 'mergeAddonPacks' }])}
                 />
             )}
             {open === 'rebalance' && (
@@ -256,6 +269,71 @@ function Rebalance({
                             ))}
                         </ul>
                     )}
+                </section>
+            </div>
+        </Dialog>
+    );
+}
+
+/** Every addon pack's garments into the first, previewed: their numbers change, and the reserved places of the others go. */
+function MergePacks({
+    view,
+    onClose,
+    onApply,
+}: {
+    view: ClothingProjectView;
+    onClose: () => void;
+    onApply: () => void;
+}) {
+    const { t } = useI18n();
+    const words = t.clothing.packTools;
+    const [kept, ...merged] = view.project.packs.filter((pack) => pack.mode === 'addon');
+    const moving = merged.map((pack) => {
+        const items = view.project.items.filter((item) => item.packId === pack.id);
+        return {
+            pack,
+            garments: items.filter((item) => item.kind !== 'dummy').length,
+            reserved: items.filter((item) => item.kind === 'dummy').length,
+        };
+    });
+    const garments = moving.reduce((sum, one) => sum + one.garments, 0);
+    return (
+        <Dialog
+            title={words.mergeTitle(kept?.name ?? '')}
+            onClose={onClose}
+            footer={
+                <>
+                    <Button tone="ghost" onClick={onClose}>
+                        {t.common.cancel}
+                    </Button>
+                    <Button
+                        tone="ink"
+                        icon={Merge}
+                        disabled={garments === 0}
+                        onClick={() => {
+                            onApply();
+                            onClose();
+                        }}
+                    >
+                        {words.mergeConfirm(garments)}
+                    </Button>
+                </>
+            }
+        >
+            <div className="flex flex-col gap-4">
+                <Notice tone="warning">{words.mergeWarning}</Notice>
+                <section
+                    aria-label={words.preview}
+                    className="flex flex-col gap-1.5 rounded-box border border-line bg-surface-2 p-3.5"
+                >
+                    <h3 className="text-ui font-semibold">{words.preview}</h3>
+                    <ul className="flex list-disc flex-col gap-1 pl-5 text-small text-ink-2">
+                        {moving.map((one) => (
+                            <li key={one.pack.id}>
+                                {words.mergeLine(one.pack.name, kept?.name ?? '', one.garments, one.reserved)}
+                            </li>
+                        ))}
+                    </ul>
                 </section>
             </div>
         </Dialog>

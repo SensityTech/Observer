@@ -21,6 +21,7 @@ import { useClothingLive } from '../clothing/live';
 import { ToolsCard } from '../clothing/ToolsCard';
 import { StateChip } from '../clothing/StateChip';
 import { Button } from '../components/Button';
+import { Checkbox } from '../components/Checkbox';
 import { Chip } from '../components/Chip';
 import { Dialog } from '../components/Dialog';
 import { TextField } from '../components/Field';
@@ -305,8 +306,9 @@ function Candidates({ onDone }: { onDone?: () => void }) {
     const client = useQueryClient();
     const navigate = useNavigate();
     const candidates = useQuery(clothingCandidatesQuery);
+    const [single, setSingle] = useState(false);
     const take = useMutation({
-        mutationFn: takeOverResource,
+        mutationFn: (path: string) => takeOverResource(path, single),
         onSuccess: (taken) => {
             void client.invalidateQueries({ queryKey: ['clothing'] });
             onDone?.();
@@ -322,6 +324,21 @@ function Candidates({ onDone }: { onDone?: () => void }) {
     const free = candidates.data.filter((candidate) => !candidate.managed);
     return (
         <div className="-mx-4.5 mt-1.5 flex flex-col border-t border-line">
+            {free.length > 0 && (
+                <div className="flex items-start gap-2.5 border-b border-line px-4.5 py-3">
+                    <Checkbox
+                        id="clothing-single-pack"
+                        checked={single}
+                        onChange={(event) => setSingle(event.currentTarget.checked)}
+                    />
+                    <label htmlFor="clothing-single-pack" className="flex flex-col gap-0.5">
+                        <span className="text-ui font-medium">{words.singlePack}</span>
+                        <span className={single ? 'text-small text-warning' : 'text-small text-ink-3'}>
+                            {words.singlePackAbout}
+                        </span>
+                    </label>
+                </div>
+            )}
             {free.length === 0 && <p className="px-4.5 py-3 text-small text-ink-3">{words.noCandidates}</p>}
             {free.map((candidate) => (
                 <div
