@@ -3815,6 +3815,7 @@ dependencies = [
 name = "observer-clothing"
 version = "0.1.0"
 dependencies = [
+ "flate2",
  "glam",
  "image",
  "jiff",
