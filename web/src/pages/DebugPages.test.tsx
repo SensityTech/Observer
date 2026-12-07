@@ -545,6 +545,8 @@ describe('Debug pages', () => {
         expect(within(rows[2] as HTMLElement).getByText(events.staysHere)).not.toBeNull();
         const name = getAllByRole('button', { name: 'pma-voice:setTalkingOnRadio' })[1] as HTMLElement;
         expect(name.getAttribute('aria-expanded')).toBe('false');
+        // A phone folds the name after its colon and between its words, never inside one.
+        expect(name.querySelectorAll('wbr')).toHaveLength(4);
         expect(table.queryByText(events.picked.senders)).toBeNull();
         fireEvent.click(name);
 

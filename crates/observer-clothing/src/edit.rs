@@ -372,8 +372,13 @@ fn project_edits(
                     value: resource.clone(),
                 });
             }
+            let Some(category) = rules::clean_category(category.trim()) else {
+                return Err(EditRefusal::InvalidName {
+                    value: category.clone(),
+                });
+            };
             after.resource.clone_from(resource);
-            category.trim().clone_into(&mut after.category);
+            after.category = category;
             after.target = *target;
             after.description.clone_from(description);
         }
@@ -924,6 +929,28 @@ mod tests {
         let positions = places::positions(&after.items, &after.packs);
         assert_eq!(positions.get("b"), Some(&1));
         assert!(after.items[0].is_dummy());
+    }
+
+    #[test]
+    fn a_category_never_leaves_resources() {
+        let before = project(Vec::new());
+        let details = |category: &str| Edit::SetDetails {
+            resource: "clothes".to_owned(),
+            category: category.to_owned(),
+            target: observer_domain::clothing::ClothingTarget::Legacy,
+            description: String::new(),
+        };
+        for category in ["../outside", "[clothes]/../../x", r"..\..\x", "C:/Windows", "a b"] {
+            assert!(
+                matches!(
+                    apply(&before, &details(category), &mut ids()),
+                    Err(EditRefusal::InvalidName { .. })
+                ),
+                "{category}"
+            );
+        }
+        let after = apply(&before, &details(r" [clothes]\[mp] "), &mut ids()).unwrap();
+        assert_eq!(after.category, "[clothes]/[mp]");
     }
 
     #[test]
