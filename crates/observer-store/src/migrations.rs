@@ -44,7 +44,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0033_server_rows.sql")),
     M::up(include_str!("../migrations/0034_audit_server.sql")),
     M::up(include_str!("../migrations/0035_role_servers.sql")),
-    M::up(include_str!("../migrations/0036_server_players.sql")).foreign_key_check(),
+    M::up(include_str!("../migrations/0037_server_players.sql")).foreign_key_check(),
 ];
 
 /// The schema version this build migrates to.
