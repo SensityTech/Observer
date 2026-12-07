@@ -151,6 +151,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NoBuildSelected
         | ErrorCode::CrashFileTooLarge
         | ErrorCode::SetupBlocked
+        | ErrorCode::NewServerRefused
         | ErrorCode::InvalidRule
         | ErrorCode::InvalidPublicKey
         | ErrorCode::TooManyKeys

@@ -88,6 +88,7 @@ import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
+import type { NewFolderProblem } from '../api/generated/NewFolderProblem';
 import type { NoticeReason } from '../api/generated/NoticeReason';
 import type { NotWritable } from '../api/generated/NotWritable';
 import type { OneSync } from '../api/generated/OneSync';
@@ -96,6 +97,7 @@ import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
+import type { PortProblem } from '../api/generated/PortProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
 import type { Protection } from '../api/generated/Protection';
 import type { Range } from '../api/generated/Range';
@@ -1513,10 +1515,10 @@ export const en = {
         invalidOwner: 'Fix them in Settings, under Launch, before the next start.',
         invalidOther: 'The owner fixes them in Settings, under Launch.',
         noBuild: 'No build is selected yet.',
-        noBuildHint: 'Install or import one on the Artifacts page.',
+        noBuildHint: 'Install or import one on the FXServer builds page.',
         openServer: 'Open the launch settings',
         openSetup: 'Set up the server',
-        openArtifacts: 'Open the Artifacts page',
+        openArtifacts: 'Open the FXServer builds page',
         buildProbation: (build: string, until: string) => `Build ${build}, on probation until ${until}`,
         buildProbationWaiting: (build: string) => `Build ${build}, on probation`,
         buildBack: (build: string, from: string) => `Build ${build}, back from ${from}`,
@@ -1527,8 +1529,8 @@ export const en = {
         utcClock: (clock: string) => `${clock} UTC`,
     },
     artifacts: {
-        title: 'Artifacts',
-        gloss: 'The FXServer builds Observer installs and runs.',
+        title: 'FXServer builds',
+        gloss: 'What Observer installs and runs.',
         zone: (times: string) => `${times} · dates in UTC`,
         utcTimes: 'Times in UTC',
         loading: 'Reading the builds',
@@ -1566,9 +1568,13 @@ export const en = {
             },
             commitMismatch: (build: string) =>
                 `The docs page and the changelogs name different commits for build ${build}.`,
+            txApi: "Cfx.re's versions document",
             docsPage: 'the docs page',
             changelog: 'the changelogs',
             branch: (name: string) => `branch ${name}`,
+            answered: (sources: string[]) =>
+                `The builds listed come from ${new Intl.ListFormat('en', { type: 'conjunction' }).format(sources)}.`,
+            noneAnswered: 'No source of builds answered.',
             longPath: (length: string) =>
                 `The data folder is ${length} characters long: FXServer fails on paths past 260.`,
             lowDisk: (free: string) => `Only ${free} are free on the disk of the data folder.`,
@@ -1639,6 +1645,7 @@ export const en = {
                 truncated: 'the download was cut short.',
                 archiveChanged:
                     'the archive differs from the one first installed for this build, so it is not trusted.',
+                checksumMismatch: 'the archive is not the one whose checksum Cfx.re publishes.',
                 diskSpace: 'the disk is too full.',
                 unsafeEntry: 'the archive holds an entry Observer refuses.',
                 damaged: 'the archive is damaged.',
@@ -2504,7 +2511,7 @@ export const en = {
         },
     },
     schedule: {
-        title: 'Schedule',
+        title: 'Restarts',
         gloss: 'When FXServer restarts by itself.',
         zone: (zone: string, offset: string) => `Times in ${zone} (${offset})`,
         zoneUnknown: (zone: string) => `Times in UTC: this browser does not know ${zone}`,
@@ -4071,7 +4078,7 @@ export const en = {
         profileLog: 'Open in the drop log',
     },
     changes: {
-        title: 'Changes',
+        title: 'File changes',
         gloss: 'What each start of the server ran from.',
         timeNote: 'Times in your time zone',
         loading: 'Reading the changes',
@@ -5343,7 +5350,7 @@ export const en = {
         unknown: 'The state of FXServer is not known yet.',
         notConfigured: 'FXServer has no launch settings yet.',
         invalid: 'The launch settings need fixing in Settings, under Launch.',
-        noBuild: 'No build is selected: install or import one on the Artifacts page.',
+        noBuild: 'No build is selected: install or import one on the FXServer builds page.',
         running: 'FXServer is already running.',
         notRunning: 'FXServer is not running.',
         stopping: 'FXServer is stopping.',
@@ -5795,11 +5802,12 @@ export const en = {
         unsaved: 'Nothing is saved yet: Observer needs these settings to start FXServer.',
         changedElsewhere:
             'These settings were changed in another session since you opened them. Discard your changes to see theirs, then make yours again.',
-        buildSelected: (build: string) => `FXServer starts build ${build}, chosen on the Artifacts page.`,
+        buildSelected: (build: string) =>
+            `FXServer starts build ${build}, chosen on the FXServer builds page.`,
         buildNone: 'No build is selected yet.',
         buildUnknown: 'The selected build is not known while the live link is down.',
         legacyBuild:
-            'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it on the Artifacts page to keep using it.',
+            'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it on the FXServer builds page to keep using it.',
         onesync: 'OneSync',
         onesyncModes: { off: 'Off', on: 'On', legacy: 'Legacy' } satisfies Record<OneSync, string>,
         editions: {
@@ -5870,7 +5878,7 @@ export const en = {
         } satisfies Record<SetupStep, string>,
         stepHints: {
             edition: 'FiveM Legacy, Enhanced or RedM',
-            folder: 'Pick one Observer found, or another',
+            folder: 'Pick one Observer found, or a new one',
             cfg: 'Read from the folder',
             build: 'Install one, or import yours',
             start: 'Nothing runs before this',
@@ -5889,6 +5897,8 @@ export const en = {
         leave: 'Back to the panel',
         promise:
             'Observer runs your server where it is. It copies nothing into the folder, and changes your cfg only to write a licence key you give it.',
+        promiseNew:
+            'Observer writes a new server only in the empty folder you name: its server.cfg and one example resource. It downloads nothing.',
         said: { passed: 'done', failed: 'failed' },
         back: 'Back',
         continue: 'Continue',
@@ -6064,6 +6074,46 @@ export const en = {
                 `Without fxmanifest.lua or __resource.lua, FXServer does not start ${list(names)}.`,
             cfgFiles: 'Config files found',
             noCfgFile: 'No cfg was found at the root or one folder down: name yours in the next step.',
+            modes: { existing: 'A server on this machine', new: 'A new server' },
+            modeLabel: 'Which server',
+            newServer: {
+                lead: 'Observer writes a server from nothing in an empty folder: a server.cfg and one example resource. The config file step then takes your licence key, and FXServer comes with the build you pick after it. Observer downloads nothing else.',
+                label: 'Folder of the new server',
+                hint: 'An empty folder, or a new one inside a folder that exists. Observer lists the folders on this machine as you type.',
+                port: 'Port',
+                portHint: 'Players connect on it, over TCP and UDP.',
+                players: 'Players',
+                playersHint: '1 to 2,048. More than 32 need OneSync, which you set at the last step.',
+                checking: 'Checking the folder',
+                exists: 'This folder is empty: Observer writes the server in it.',
+                made: (name: string) => `Observer makes the folder ${name} and writes the server in it.`,
+                writes: 'What Observer writes',
+                cfg: 'The endpoints on your port, the players, and the resources it starts: chat, which comes with the build, and the example. The licence key goes in at the next step.',
+                example:
+                    'Prints the events Observer raises, for your own resources to follow. Remove it once yours do.',
+                game: 'gamename rdr3, which RedM needs.',
+                create: 'Create the server',
+                problems: {
+                    invalidPath: 'This path cannot be used.',
+                    parentMissing:
+                        'The folder above it does not exist: Observer makes one folder, not the ones above it.',
+                    notAFolder: 'This is a file, not a folder.',
+                    link: 'This is a link to a folder elsewhere: name the folder itself.',
+                    notEmpty: 'This folder holds files already: pick an empty one, or a new name.',
+                    unreadable:
+                        'Observer cannot read this folder or the one above it: check their permissions.',
+                    insideObserver:
+                        "This is one of Observer's own folders, or inside one: pick another place.",
+                } satisfies Record<NewFolderProblem, string>,
+                portProblems: {
+                    invalid: 'Port 0 is no port players can connect on.',
+                    panel: "This is the panel's port: pick another.",
+                    reserved: "Ports 40120 to 40150 are txAdmin's: pick another.",
+                } satisfies Record<PortProblem, string>,
+                pathMissing: 'Name the folder of the new server.',
+                portRange: 'A port is a number from 1 to 65,535.',
+                playersRange: 'Between 1 and 2,048.',
+            },
         },
         cfg: {
             lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, but for a licence key you give it, and fixes are made in your files.',
@@ -6583,11 +6633,11 @@ export const en = {
             },
             restarts: {
                 name: 'Restarts',
-                about: 'When FXServer restarts by itself, and how long before your resources hear of it. Skipping or delaying one restart is on the Schedule page.',
+                about: 'When FXServer restarts by itself, and how long before your resources hear of it. Skipping or delaying one restart is on the Restarts page.',
             },
             builds: {
                 name: 'FXServer builds',
-                about: 'Which builds Observer lists, keeps and falls back to. Installing and choosing a build is on the Artifacts page.',
+                about: 'Which builds Observer lists, keeps and falls back to. Installing and choosing a build is on the FXServer builds page.',
             },
             backups: {
                 name: 'Backups',
@@ -6637,7 +6687,7 @@ export const en = {
             },
             build: {
                 label: 'FXServer build',
-                about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the Artifacts page.',
+                about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the FXServer builds page.',
             },
             edition: {
                 label: 'Edition',
@@ -6709,7 +6759,7 @@ export const en = {
             },
             keepBuilds: {
                 label: 'Builds to keep',
-                about: 'Only used when you press Clean up on the Artifacts page: it deletes the oldest builds past this count, besides those in use. Observer never deletes a build by itself.',
+                about: 'Only used when you press Clean up on the FXServer builds page: it deletes the oldest builds past this count, besides those in use. Observer never deletes a build by itself.',
             },
             autoRollback: {
                 label: 'Go back to the last healthy build',
@@ -6717,7 +6767,7 @@ export const en = {
             },
             branches: {
                 label: 'Test branches',
-                about: "Builds of these runtime.fivem.net branches are listed next to master's on the Artifacts page, to try one before it is released. 10 at most.",
+                about: "Builds of these runtime.fivem.net branches are listed next to master's on the FXServer builds page, to try one before it is released. 10 at most.",
             },
             backupsBeforeRestarts: {
                 label: 'Before restarts',
@@ -6789,7 +6839,7 @@ export const en = {
             },
             changesEnabled: {
                 label: 'Take a snapshot at each start',
-                about: 'Observer lists the server folder as FXServer starts, then reads what changed once it is up: the Changes page compares two starts with it.',
+                about: 'Observer lists the server folder as FXServer starts, then reads what changed once it is up: the File changes page compares two starts with it.',
             },
             startEvent: {
                 label: 'Raise observer:startChanges',
@@ -7112,7 +7162,7 @@ export const en = {
         },
         launch: {
             runSetup: 'Run the setup',
-            openArtifacts: 'Open the Artifacts page',
+            openArtifacts: 'Open the FXServer builds page',
             groups: { files: 'Files', game: 'Game', hang: 'Hang detection', stop: 'Stop' },
             stopHoldRange: 'A whole number of seconds, from 5 to 600.',
             heldBy: (resources: string[]) =>
@@ -7181,14 +7231,14 @@ export const en = {
             },
         },
         restarts: {
-            openSchedule: 'Open the Schedule page',
+            openSchedule: 'Open the Restarts page',
             groups: { when: 'When', around: 'Around each restart' },
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
         },
         builds: {
-            openArtifacts: 'Open the Artifacts page',
+            openArtifacts: 'Open the FXServer builds page',
         },
         map: {
             openMap: 'Open the Live map',
@@ -7450,7 +7500,7 @@ export const en = {
             drops: 'Player drops',
             players: 'Players',
             statistics: 'Statistics',
-            openChanges: 'Open the Changes page',
+            openChanges: 'Open the File changes page',
             samples: (days: number) => `Five-second samples · ${count(days, { one: 'day', other: 'days' })}`,
             minutes: (days: number) => `Minute averages · ${count(days, { one: 'day', other: 'days' })}`,
             hours: 'Hour averages and runs · kept for good',
@@ -7741,6 +7791,7 @@ export const en = {
             server_stop_hold_skipped: 'Wait for resources skipped',
             server_cfg_changed: 'server.cfg saved',
             server_cfg_restored: 'server.cfg version put back',
+            server_created: 'New server written',
             tool_fix_staged: 'Tool fix staged for the next start',
             tool_fix_unstaged: 'Staged tool fix dropped',
             console_command_sent: 'Console command',
@@ -7948,6 +7999,7 @@ export const en = {
             badLength: 'wrong length',
             truncated: 'cut short',
             archiveChanged: 'archive changed',
+            checksumMismatch: 'checksum mismatch',
             diskSpace: 'disk full',
             unsafeEntry: 'unsafe entry',
             damaged: 'damaged archive',
@@ -9734,8 +9786,8 @@ export const en = {
         dashboard: 'Dashboard',
         console: 'Console',
         server: 'Server',
-        schedule: 'Schedule',
-        artifacts: 'Builds',
+        schedule: 'Restarts',
+        artifacts: 'FXServer builds',
         users: 'Users',
         audit: 'Audit log',
         settings: 'Settings',
@@ -9744,7 +9796,7 @@ export const en = {
         files: 'Files',
         players: 'Players',
         drops: 'Player drops',
-        changes: 'Changes',
+        changes: 'File changes',
         backups: 'Backups',
         entities: 'Entities',
         clothing: 'Clothing',
@@ -9923,7 +9975,7 @@ export const en = {
         build_in_use: 'A process still runs from this build. Stop it, then delete the build.',
         invalid_artifact_settings: 'Some settings need fixing. Each one says why next to its field.',
         invalid_import_folder: 'This folder cannot hold a build FXServer runs: the field says why.',
-        no_build_selected: 'No build is selected yet. Install or import one on the Artifacts page.',
+        no_build_selected: 'No build is selected yet. Install or import one on the FXServer builds page.',
         crash_not_found: 'This crash is no longer recorded.',
         crash_file_not_found: 'This file is no longer on the host.',
         crash_file_too_large: (params) =>
@@ -9938,6 +9990,15 @@ export const en = {
             return Array.isArray(params.findings)
                 ? 'The cfg now keeps FXServer from starting under Observer, so nothing was saved: the check below says what blocks.'
                 : 'The server folder or its cfg keeps FXServer from starting under Observer. Check them again, fix what blocks, then save.';
+        },
+        new_server_refused: (params) => {
+            if (typeof params.folder === 'string') {
+                return 'Observer does not write a new server in this folder: the field says why.';
+            }
+            if (typeof params.port === 'string') {
+                return 'Players cannot connect on this port: the field says why.';
+            }
+            return 'A server takes 1 to 2,048 players.';
         },
         invalid_rule: (params) =>
             typeof params.index === 'number'

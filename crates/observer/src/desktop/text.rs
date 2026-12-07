@@ -62,7 +62,7 @@ pub const CONFIRM_QUIT: &str = "Quit Observer";
 
 pub const NOT_CONFIGURED: &str = "FXServer has no launch settings yet.";
 pub const INVALID: &str = "The launch settings need fixing in Settings, under Launch.";
-pub const NO_BUILD: &str = "No build is selected: install or import one on the Artifacts page.";
+pub const NO_BUILD: &str = "No build is selected: install or import one on the FXServer builds page.";
 pub const RUNNING: &str = "FXServer is already running.";
 pub const NOT_RUNNING: &str = "FXServer is not running.";
 pub const SERVER_STOPPING: &str = "FXServer is stopping.";
@@ -71,7 +71,7 @@ pub const OBSERVER_STOPPING: &str = "Observer is stopping.";
 pub const LAUNCH_NOT_CONFIGURED: &str =
     "FXServer has no launch settings yet. The owner saves them in the server setup.";
 pub const LAUNCH_FAILED: &str = "FXServer could not start. The console says why.";
-pub const NO_BUILD_SELECTED: &str = "No build is selected yet. Install or import one on the Artifacts page.";
+pub const NO_BUILD_SELECTED: &str = "No build is selected yet. Install or import one on the FXServer builds page.";
 pub const STOPPING_REFUSAL: &str = "FXServer is stopping. Start it again once it has stopped.";
 pub const SHUTTING_DOWN: &str = "Observer is stopping, and FXServer with it.";
 pub const INTERNAL: &str = "Observer hit an internal error. Its log has the details.";
@@ -387,7 +387,7 @@ mod tests {
             ),
             (
                 ErrorCode::NoBuildSelected,
-                "No build is selected yet. Install or import one on the Artifacts page.",
+                "No build is selected yet. Install or import one on the FXServer builds page.",
             ),
             (ErrorCode::ServerRunning, "FXServer is already running."),
             (ErrorCode::ServerNotRunning, "FXServer is not running."),
@@ -426,7 +426,7 @@ mod tests {
         );
         assert_eq!(
             unavailable(START, NO_BUILD),
-            "Start is not available. No build is selected: install or import one on the Artifacts page."
+            "Start is not available. No build is selected: install or import one on the FXServer builds page."
         );
         assert_eq!(
             unavailable(QUIT, OBSERVER_STOPPING),

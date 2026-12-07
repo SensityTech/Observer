@@ -192,6 +192,7 @@ async fn start(
         platform: Platform::host(),
         builds,
         warnings: Vec::new(),
+        answered: Vec::new(),
     };
     let next = ScheduleStatus {
         settings: ScheduleSettings::default(),
@@ -249,6 +250,7 @@ fn listed(server: &TestServer, build: u32, path: &str) -> CatalogBuild {
             url: server.url(path),
             kind: Platform::host().archive(),
             size: None,
+            sha256: None,
         },
         published_at: None,
         end_of_support: None,

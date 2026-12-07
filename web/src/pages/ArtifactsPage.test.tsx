@@ -103,6 +103,7 @@ const CATALOG: CatalogView = {
         }),
     ],
     warnings: [],
+    answered: [],
 };
 
 /** The page and the status bar, for the owner, with the builds as the topic says. */
@@ -440,6 +441,26 @@ describe('ArtifactsPage', () => {
         expect(view.queryByText(/did not answer/)).toBeNull();
     });
 
+    it('should say which sources answered when one fails', async () => {
+        const failing = {
+            ...CATALOG,
+            warnings: [
+                { kind: 'missing', source: { kind: 'txApi' }, failure: { kind: 'status', code: 502 } },
+            ] satisfies CatalogView['warnings'],
+        };
+        const view = await page(STATUS, 'fff', {
+            ...failing,
+            answered: [{ kind: 'docsPage' }, { kind: 'changelog' }],
+        });
+
+        await view.findByText(/Cfx\.re's versions document answered HTTP 502/);
+        view.getByText('The builds listed come from the docs page and the changelogs.');
+        cleanup();
+        const alone = await page(STATUS, 'fff', CATALOG);
+        await alone.findAllByText(String(CATALOG.builds[0]!.build));
+        expect(alone.queryByText(/The builds listed come from/)).toBeNull();
+    });
+
     it('should say whether a commit was copied', async () => {
         const writeText = vi.fn(async () => {});
         vi.stubGlobal('navigator', { ...navigator, clipboard: { writeText } });
@@ -576,7 +597,7 @@ describe('ArtifactsPage', () => {
             },
         );
 
-        expect(getByRole('heading', { level: 1 }).textContent).toContain('The cfx-server builds');
+        expect(getByRole('heading', { level: 1 }).textContent).toMatch(/^cfx-server builds/);
         getByText(en.server.editions.fivemEnhanced);
         getByText(en.artifacts.available.nothingToFilter);
         expect(queryByRole('checkbox', { name: en.artifacts.available.supportedOnly })).toBeNull();

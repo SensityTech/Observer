@@ -521,6 +521,21 @@ async fn run_until_stopped(
     let stop = CancellationToken::new();
     let discord =
         observer_app::discord::Discord::new(db.clone(), clock.clone(), accounts.clone(), &config.http.hosts)?;
+    // Kept until Observer stops, which stops it.
+    #[cfg(feature = "test-catalog")]
+    let (discord, _fake_discord) = match test_discord().await {
+        Some(fake) => (
+            observer_app::discord::Discord::local(
+                db.clone(),
+                clock.clone(),
+                accounts.clone(),
+                &config.http.hosts,
+                fake.port,
+            ),
+            Some(fake),
+        ),
+        None => (discord, None),
+    };
     let statistics = Statistics::new(
         features.clone(),
         metrics.clone(),
@@ -950,6 +965,7 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
             url,
             kind,
             size: None,
+            sha256: None,
         },
         published_at: None,
         end_of_support: Some(PolicyDate::Never),
@@ -962,9 +978,33 @@ fn test_catalog(port: &std::ffi::OsStr) -> anyhow::Result<(Catalog, Http)> {
         platform: Platform::host(),
         builds: vec![build],
         warnings: Vec::new(),
+        answered: Vec::new(),
     };
     warn!(port, "builds come from the test catalog, not Cfx.re");
     Ok((Catalog::fixed(Ok(listing)), Http::local(port)))
+}
+
+/// The browser tests' Discord when `OBSERVER_TEST_DISCORD` is set: the fake one, on a port of this
+/// host, whose server holds the roles Staff and Moderator, and whose consent page lets its member
+/// `e2e-mod`, a Moderator, in at once. Discord itself is never reached.
+#[cfg(feature = "test-catalog")]
+async fn test_discord() -> Option<observer_app::discord::fake::FakeDiscord> {
+    use observer_app::discord::fake::{FakeDiscord, FakeUser};
+
+    const STAFF: &str = "1400000000000000004";
+    const MODERATOR: &str = "1400000000000000005";
+
+    std::env::var_os("OBSERVER_TEST_DISCORD")?;
+    let fake = FakeDiscord::start().await;
+    fake.set_roles(&[(STAFF, "Staff"), (MODERATOR, "Moderator")]);
+    let member = FakeUser::new("1300000000000000003", "e2e-mod");
+    fake.set_member(&member, Some(&[MODERATOR]));
+    fake.consent_as(&member);
+    warn!(
+        port = fake.port,
+        "Discord is a fake one on this host, not discord.com"
+    );
+    Some(fake)
 }
 
 /// Says which optional features this Observer starts without.

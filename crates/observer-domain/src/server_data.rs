@@ -1,6 +1,7 @@
 //! The server setup: what Observer finds in the folder of an existing server and in its cfg before
-//! it saves launch settings for them. The setup only reads that folder; the reports name each
-//! problem with its file and line, and the owner fixes the cfg.
+//! it saves launch settings for them, or the new server it writes in an empty folder. The setup
+//! only reads an existing server's folder; the reports name each problem with its file and line,
+//! and the owner fixes the cfg.
 
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -221,6 +222,80 @@ impl VcRuntime {
             enough: (major, minor) >= (14, 10),
         }
     }
+}
+
+/// `POST /api/servers/default/setup/new/check`: whether Observer can make a new server in a
+/// folder, its players connecting on a port.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct NewServerCheck {
+    pub data_path: String,
+    pub port: u16,
+}
+
+/// What stands in the way of a new server. Observer makes it only where nothing does.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NewServerReport {
+    /// Null when Observer can write the server in the folder.
+    pub problem: Option<NewFolderProblem>,
+    /// Why the path rules refuse it, with `invalidPath`.
+    pub path_problem: Option<LaunchProblem>,
+    /// The folder is there and empty; otherwise Observer makes it in its parent.
+    pub exists: bool,
+    /// Null when the server may take the port.
+    pub port_problem: Option<PortProblem>,
+    /// A program listens on the port's TCP now. Checked only while FXServer is stopped.
+    pub port_holder: Option<PortHolder>,
+}
+
+/// Why Observer does not make a new server in a folder. The checks run in this order.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum NewFolderProblem {
+    /// The path rules refuse it: `pathProblem` says why.
+    InvalidPath,
+    /// Its parent folder is missing: Observer makes the folder itself, never the ones above it.
+    ParentMissing,
+    /// A file, not a folder.
+    NotAFolder,
+    /// A link or a junction, whose files would be written elsewhere.
+    Link,
+    /// It holds files or folders already.
+    NotEmpty,
+    /// It, or its parent, cannot be read.
+    Unreadable,
+    /// It is one of Observer's own folders, or lies inside one.
+    InsideObserver,
+}
+
+/// Why a new server does not take a port.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum PortProblem {
+    /// Port 0, which is no port to connect to.
+    Invalid,
+    /// The panel's port.
+    Panel,
+    /// Among 40120 to 40150, which txAdmin uses.
+    Reserved,
+}
+
+/// `POST /api/servers/default/setup/new`: a new server Observer writes in an empty folder, or in a
+/// folder it makes. Answered with the folder's check, as the setup goes on with it. Its cfg has no
+/// licence key: the cfg step takes one, as for any cfg without it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct NewServer {
+    pub data_path: String,
+    pub edition: Edition,
+    pub port: u16,
+    pub max_clients: u16,
 }
 
 /// What tells the edition of a server folder, the strongest first.
