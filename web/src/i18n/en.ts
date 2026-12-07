@@ -541,6 +541,8 @@ const cfgFindings = {
     endpointInvalid: (params) => `Adds ${endpointOf(params)}, which is not one ip:port address.`,
     endpointOnPanel: (params) =>
         `Adds ${endpointOf(params)} on the panel's port: FXServer and Observer cannot both listen there.`,
+    endpointOnOtherServer: (params) =>
+        `Adds ${endpointOf(params)}, which the server ${params.server ?? ''} adds too: only one of them can listen there.`,
     endpointUnpaired: (params) =>
         `Adds ${endpointOf(params)} without its ${params.protocol === 'udp' ? 'TCP' : 'UDP'} twin: players cannot connect.`,
     endpointDuplicate: (params) => `Adds ${endpointOf(params)} again.`,
@@ -10310,6 +10312,8 @@ export const en = {
             `A server's name is ${numberParam(params, 'max')} characters at most, without spaces around it.`,
         server_id_taken: 'Another server already has this id.',
         server_name_taken: 'Another server already has this name.',
+        endpoint_taken: (params) =>
+            `The cfg adds the ${stringParam(params, 'protocol') === 'udp' ? 'UDP' : 'TCP'} endpoint ${stringParam(params, 'address')}, which the server ${stringParam(params, 'server')} adds too. Give this server another port in its cfg, then save.`,
         default_server_kept:
             'The first server keeps everything Observer had before there were others: it cannot be removed.',
         name_taken: 'This username is taken.',

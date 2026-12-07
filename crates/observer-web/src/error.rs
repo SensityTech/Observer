@@ -95,6 +95,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NameTaken
         | ErrorCode::ServerIdTaken
         | ErrorCode::ServerNameTaken
+        | ErrorCode::EndpointTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved

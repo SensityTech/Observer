@@ -560,6 +560,7 @@ async fn the_work_before_a_spawn_backs_up_from_the_cfg_that_spawn_read() {
         &cfg::Context {
             edition: Edition::FivemLegacy,
             panel: None,
+            others: Vec::new(),
             onesync: OneSync::On,
             probe_ports: false,
             system_resources: None,

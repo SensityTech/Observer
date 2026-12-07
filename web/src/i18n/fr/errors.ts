@@ -725,6 +725,8 @@ export const errors = section('errors', {
         `Le nom d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus, sans espace autour.`,
     server_id_taken: 'Un autre serveur a déjà cet ID.',
     server_name_taken: 'Un autre serveur a déjà ce nom.',
+    endpoint_taken: (params) =>
+        `Le cfg ajoute le point d’accès ${stringParam(params, 'protocol') === 'udp' ? 'UDP' : 'TCP'} ${stringParam(params, 'address')}, que le serveur ${stringParam(params, 'server')} ajoute aussi. Donnez à ce serveur un autre port dans son cfg, puis enregistrez.`,
     default_server_kept:
         'Le premier serveur garde tout ce qu’Observer avait avant qu’il y en ait d’autres\u00a0: il ne peut pas être retiré.',
     new_server_refused: (params) => {

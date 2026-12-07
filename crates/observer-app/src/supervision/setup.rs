@@ -200,9 +200,11 @@ impl Supervision {
                 let folder = builds_root(&self.inner.artifacts, program).join(build.to_string());
                 Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
             });
+        let others = self.inner.servers.other_endpoints(self.server()).await?;
         Ok(Context {
             edition,
             panel: Some(self.inner.panel),
+            others,
             onesync,
             probe_ports: self.inner.supervisor.status().borrow().pid.is_none(),
             system_resources,
@@ -240,6 +242,7 @@ pub(super) async fn blocking<T: Send + 'static>(
 
 /// What the console says of a finding of the cfg as FXServer starts: `server.cfg:2 starts
 /// txAdmin's monitor resource`. Its words come from the finding, which holds no secret.
+#[expect(clippy::too_many_lines, reason = "one arm per finding kind, read best as one list")]
 pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> String {
     let program = program.name();
     let at = match finding.line {
@@ -261,6 +264,9 @@ pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> Stri
         FindingKind::NoEndpoint => "adds no endpoint: players cannot connect".to_owned(),
         FindingKind::EndpointInvalid => format!("adds {endpoint}, which is not one ip:port address"),
         FindingKind::EndpointOnPanel => format!("adds {endpoint} on the panel's port"),
+        FindingKind::EndpointOnOtherServer => {
+            format!("adds {endpoint}, which server {} adds too", text(&params.server))
+        }
         FindingKind::EndpointUnpaired => {
             format!("adds {endpoint} without its {twin} twin: players cannot connect")
         }
@@ -354,6 +360,7 @@ mod tests {
     use observer_domain::edition::ServerProgram;
     use observer_domain::launch::{ExtraArgument, LaunchSettings, StoredLaunch};
     use observer_domain::server_data::{FindingParams, FolderProblem};
+    use observer_domain::servers::ServerAdd;
     use observer_store::artifacts::{self, ArtifactState};
     use observer_store::scratch::Scratch;
     use serde_json::json;
@@ -374,6 +381,7 @@ mod tests {
     struct Lab {
         dir: Scratch,
         supervision: Supervision,
+        servers: Servers,
         audit: AuditLog,
         owner: Caller,
         _running: Running,
@@ -404,8 +412,9 @@ mod tests {
                 .unwrap();
             let observer = dir.path().join("observer-data");
             fs::create_dir_all(&observer).unwrap();
+            let servers = Servers::new(db.clone(), clock.clone());
             let setup = Setup {
-                servers: Servers::new(db.clone(), clock.clone()),
+                servers: servers.clone(),
                 db: db.clone(),
                 clock: clock.clone(),
                 accounts,
@@ -420,6 +429,7 @@ mod tests {
                 audit: AuditLog::new(db, clock),
                 dir,
                 supervision,
+                servers,
                 owner,
                 _running: running,
             }
@@ -613,6 +623,54 @@ mod tests {
             [("server.cfg".to_owned(), Some(1))]
         );
         assert_eq!(refused.params["findings"], json!(["endpointOnPanel"]));
+    }
+
+    #[tokio::test]
+    async fn an_endpoint_another_server_adds_blocks_the_setup_and_the_launch_settings() {
+        let lab = Lab::new().await;
+        let address = free_address();
+        let added = ServerAdd {
+            id: "test".to_owned(),
+            name: "Test".to_owned(),
+        };
+        lab.servers.add(&lab.owner, added).await.unwrap();
+        let test = lab.server("test", &endpoints(&address));
+        lab.servers
+            .change_launch_settings(&lab.owner, "test", settings(&test), None)
+            .await
+            .unwrap();
+        let live = lab.server("live", &endpoints(&address));
+
+        let report = lab.check(&live).await;
+        let setup = refusal(lab.save(&live, None).await);
+        let page = refusal(
+            lab.servers
+                .change_launch_settings(&lab.owner, Servers::DEFAULT, settings(&live), None)
+                .await,
+        );
+        let elsewhere = lab.server("elsewhere", &endpoints(&free_address()));
+        let saved = lab.save(&elsewhere, None).await;
+
+        assert_eq!(
+            places(&report, FindingKind::EndpointOnOtherServer),
+            [
+                ("server.cfg".to_owned(), Some(1)),
+                ("server.cfg".to_owned(), Some(2))
+            ]
+        );
+        let named: Vec<_> = report
+            .findings
+            .iter()
+            .filter_map(|finding| finding.params.server.as_deref())
+            .collect();
+        assert_eq!(named, ["Test", "Test"]);
+        assert_eq!(setup.params["findings"], json!(["endpointOnOtherServer"]));
+        assert_eq!(page.code, ErrorCode::EndpointTaken);
+        assert_eq!(
+            json!(page.params),
+            json!({ "server": "Test", "protocol": "tcp", "address": address })
+        );
+        assert!(saved.is_ok(), "another port is the server's own: {saved:?}");
     }
 
     #[tokio::test]

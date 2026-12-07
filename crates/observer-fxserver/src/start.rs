@@ -697,6 +697,7 @@ mod tests {
         let context = cfg::Context {
             edition: Edition::FivemLegacy,
             panel: None,
+            others: Vec::new(),
             onesync: OneSync::On,
             probe_ports: false,
             system_resources: None,

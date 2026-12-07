@@ -486,6 +486,7 @@ mod tests {
             let context = cfg::Context {
                 edition,
                 panel: Some(SocketAddr::from(([127, 0, 0, 1], 40125))),
+                others: Vec::new(),
                 onesync: OneSync::On,
                 probe_ports: false,
                 system_resources: Some(system.clone()),
