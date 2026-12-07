@@ -630,7 +630,7 @@ impl Hub {
         }
         // Proven: what it says of itself is now worth keeping.
         let now = self.inner.clock.now();
-        let (said, _) = inventory(version.to_owned(), Vec::new());
+        let (said, _) = inventory(version, Vec::new());
         let id = row.id.clone();
         let kept = said.clone();
         self.inner
@@ -846,7 +846,7 @@ impl Hub {
                 }
             }
             ToHub::Inventory { version, servers } => {
-                let (version, servers) = inventory(version, servers);
+                let (version, servers) = inventory(&version, servers);
                 let json = serde_json::to_string(&servers).unwrap_or_else(|_| "[]".to_owned());
                 *link.servers.lock().unwrap_or_else(PoisonError::into_inner) = servers;
                 let (id, now) = (link.node.clone(), self.inner.clock.now());
@@ -1020,7 +1020,7 @@ impl Hub {
 
 /// What a node says it runs, as the hub's panel may use it: a server whose id could not go in a
 /// path, or whose name could not show, is left out, and a version is a short word.
-fn inventory(version: String, servers: Vec<NodeServer>) -> (String, Vec<NodeServer>) {
+fn inventory(version: &str, servers: Vec<NodeServer>) -> (String, Vec<NodeServer>) {
     let version = version
         .chars()
         .filter(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '+'))
@@ -1096,7 +1096,7 @@ mod tests {
             server("Upper", "Upper"),
         ];
 
-        let (version, kept) = inventory("1.0.0<script>".to_owned(), said);
+        let (version, kept) = inventory("1.0.0<script>", said);
 
         assert_eq!(version, "1.0.0script");
         assert_eq!(kept, [server("default", "Main")]);
