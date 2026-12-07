@@ -40,7 +40,8 @@ pub async fn pair(config: &Config) -> anyhow::Result<()> {
     let link = paired.map_err(|error| refusal(&error))?;
     let hub = hub_of(&link)?;
     println!(
-        "Paired with {} as node `{}` (hub key {}). Turn the node feature on, then start or restart Observer.",
+        "Paired with {} as node `{}` (hub key {}). With the node feature on, a running Observer links \
+         to the hub within half a minute; otherwise turn the feature on and restart Observer.",
         hub.0, hub.1, hub.2
     );
     Ok(())

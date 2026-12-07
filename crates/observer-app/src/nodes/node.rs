@@ -432,6 +432,12 @@ impl Node {
         Ok(entries.into_iter().map(copy).collect())
     }
 
+    /// The key the hub knows for this node, while it is paired: a pairing or an unpairing from
+    /// the command line, another process, changes it under a running link.
+    pub async fn paired_key(&self) -> Result<Option<[u8; 32]>, Error> {
+        Ok(self.inner.db.read(nodes::hub).await?.map(|hub| hub.node_key))
+    }
+
     /// The last entry the hub acknowledged.
     pub async fn acknowledged(&self) -> Result<i64, Error> {
         Ok(self

@@ -162,6 +162,8 @@ async fn session(state: &AppState, node: &Node, opened: Opened, stop: &Cancellat
     };
     let mut pairings = node.pairings();
     pairings.borrow_and_update();
+    let paired = node.paired_key().await.ok().flatten();
+    let mut pairing_check = interval_at(Instant::now() + UNPAIRED_CHECK, UNPAIRED_CHECK);
     let mut inventory = interval(INVENTORY_EVERY);
     let mut audit = interval(AUDIT_EVERY);
     let mut sent_inventory: Option<Vec<NodeServer>> = None;
@@ -172,6 +174,12 @@ async fn session(state: &AppState, node: &Node, opened: Opened, stop: &Cancellat
             () = stop.cancelled() => break,
             () = closed.cancelled() => break,
             Ok(()) = pairings.changed() => break,
+            // Unpaired, or paired again, from the command line: the link this key opened ends.
+            _ = pairing_check.tick() => {
+                if node.paired_key().await.ok().flatten() != paired {
+                    break;
+                }
+            }
             _ = inventory.tick() => {
                 let servers = inventory_of(state).await;
                 if sent_inventory.as_ref() != Some(&servers) {

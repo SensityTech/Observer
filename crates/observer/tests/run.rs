@@ -1019,6 +1019,54 @@ impl HubAndNode {
             "the refusal of the hub's limits too: {copied:?}"
         );
     }
+
+    /// The node's owner unpairs from the host's command line while the node runs: its link ends.
+    /// Then a new string, pasted on the command line's standard input, links it again, unrestarted.
+    fn pair_again_from_the_command_line(&self) {
+        let unpaired = self.node_command(&["node", "unpair"], "");
+        assert!(
+            unpaired.status.success(),
+            "{}",
+            String::from_utf8_lossy(&unpaired.stderr)
+        );
+        assert!(!self.node.dir.path().join("data/node/node-key").exists());
+        waits_long("the node offline after unpairing", || self.state() != "online");
+
+        let renewed = self.at_hub("POST", "/nodes/paris/pairing", None);
+        assert_eq!(renewed.status, 200, "{}", renewed.body);
+        let pairing = format!("{}\n", renewed.body["pairing"].as_str().unwrap());
+        let paired = self.node_command(&["node", "pair"], &pairing);
+        assert!(
+            paired.status.success(),
+            "{}",
+            String::from_utf8_lossy(&paired.stderr)
+        );
+        waits_long("the node online after pairing again", || self.state() == "online");
+    }
+
+    /// `observer` on the node's configuration, `input` on its standard input.
+    fn node_command(&self, args: &[&str], input: &str) -> std::process::Output {
+        let config = self.node.dir.path().join("observer.toml");
+        let mut command = Command::new(env!("CARGO_BIN_EXE_observer"))
+            .args(["--config", config.to_str().unwrap()])
+            .args(args)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        command.stdin.take().unwrap().write_all(input.as_bytes()).unwrap();
+        command.wait_with_output().unwrap()
+    }
+}
+
+/// [`wait_for`], for what a running node looks at every half minute only.
+fn waits_long(what: &str, mut done: impl FnMut() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(90);
+    while !done() {
+        assert!(Instant::now() < deadline, "{what} never happened");
+        std::thread::sleep(Duration::from_millis(200));
+    }
 }
 
 #[test]
@@ -1031,4 +1079,5 @@ fn a_hub_runs_a_node_s_server_through_the_node_s_own_gates_and_keeps_its_audit_l
     lab.keep_host_code_back();
     lab.cut_the_node(&mut socket);
     lab.cut_the_hub();
+    lab.pair_again_from_the_command_line();
 }
