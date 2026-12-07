@@ -1,5 +1,7 @@
-// French. Each file holds a few sections of the catalog; whatever they lack reads in English.
+// French. Each file holds sections of the catalog; whatever they lack reads in English.
 
+import { cfg, overview } from './cfg';
+import { debug } from './debug';
 import { account, app, common, language, nav, online, palette, shell, status, theme } from './shell';
 
 export const fr = {
@@ -13,4 +15,7 @@ export const fr = {
     online,
     account,
     palette,
+    debug,
+    cfg,
+    overview,
 };
