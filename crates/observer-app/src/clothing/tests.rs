@@ -1173,6 +1173,58 @@ async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
     assert!(lab.server().join("logs/fxserver.log").is_file());
 }
 
+/// FXServer may run as an account that writes the server folder, Observer as the system: a
+/// junction it plants where dropped files go never leads Observer elsewhere.
+#[tokio::test]
+async fn a_junction_planted_where_dropped_files_go_never_takes_them_elsewhere() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let file = drop.join("male/jbib_001_u.ydd");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"another model").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), drop.join("imported")).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(drop.join("imported"))
+            .arg(elsewhere.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    lab.clothing.take_drops().await;
+
+    assert_eq!(
+        fs::read_dir(elsewhere.path()).unwrap().count(),
+        0,
+        "nothing went through the junction"
+    );
+    assert!(file.is_file(), "the file waits where it was dropped");
+}
+
 #[tokio::test]
 async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
     let lab = Lab::new().await;

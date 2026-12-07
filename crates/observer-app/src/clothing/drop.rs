@@ -1,11 +1,17 @@
 //! The drop folder: a folder of the server, which SFTP reaches, whose files go into a project once
 //! they stopped changing. Loose files are imported together, each zip on its own; what came in
 //! moves to `imported/<time>/`, what did not to `refused/<time>/` with a `reason.txt`.
+//!
+//! FXServer may run as an account of its own that writes the server folder while Observer runs as
+//! the system: every step goes through a [`ConfinedTree`] of the server folder, which follows no
+//! link nor junction, so that nothing planted there leads Observer anywhere else.
 
-use std::path::{Path, PathBuf};
+use std::io::Read as _;
+use std::path::Path;
 use std::time::{Duration, SystemTime};
 
 use observer_domain::clothing::{DropFolder, ImportApply};
+use observer_platform::{ConfinedTree, EntryKind, RelativePath, TreeError};
 use tracing::{info, warn};
 
 use super::{Clothing, new_id, uploads};
@@ -16,66 +22,134 @@ const SETTLED: Duration = Duration::from_secs(30);
 const IMPORTED: &str = "imported";
 const REFUSED: &str = "refused";
 
-/// The files of the folder that stopped changing, by their paths below it, outside `imported/`
-/// and `refused/`. A link or a junction is never followed nor taken: it could name any file of
-/// the host.
-fn settled(folder: &Path, now: SystemTime) -> Vec<(String, PathBuf)> {
+/// A file of the drop folder: its path below the folder, and below the server folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Dropped {
+    relative: String,
+    path: RelativePath,
+}
+
+/// The drop folder's path below the server folder.
+fn drop_path(drop: &DropFolder) -> Option<RelativePath> {
+    RelativePath::new(drop.path.split('/')).ok()
+}
+
+/// The files of the folder that stopped changing, outside `imported/` and `refused/`. A link or a
+/// junction is never followed nor taken: it could name any file of the host.
+fn settled(tree: &ConfinedTree, root: &RelativePath, now: SystemTime) -> Vec<Dropped> {
     let mut found = Vec::new();
-    let mut pending = vec![folder.to_path_buf()];
+    let mut pending = vec![root.clone()];
     while let Some(current) = pending.pop() {
-        let Ok(entries) = std::fs::read_dir(&current) else {
+        let Ok(folder) = tree.open_folder(&current) else {
             continue;
         };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            let Ok(relative) = path.strip_prefix(folder) else {
+        let Ok(entries) = tree.list(&folder) else {
+            continue;
+        };
+        for entry in entries {
+            let Ok(path) = current.join(&entry.name) else {
                 continue;
             };
-            let relative = relative.to_string_lossy().replace('\\', "/");
+            let relative = path.components()[root.components().len()..].join("/");
             if relative == IMPORTED || relative == REFUSED {
                 continue;
             }
-            let Ok(metadata) = entry.metadata() else {
-                continue;
-            };
-            if metadata.is_dir() {
-                pending.push(path);
-            } else if metadata.is_file()
-                && metadata
-                    .modified()
-                    .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED))
-            {
-                found.push((relative, path));
+            let old = entry
+                .modified
+                .is_some_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED));
+            match entry.kind {
+                EntryKind::Folder => pending.push(path),
+                EntryKind::File if old => found.push(Dropped { relative, path }),
+                EntryKind::File | EntryKind::ReparsePoint => {}
             }
         }
     }
-    found.sort();
+    found.sort_by(|a, b| a.relative.cmp(&b.relative));
     found
 }
 
-/// Moves files below `to`, keeping their paths below the folder.
-fn file_away(folder: &Path, to: &Path, files: &[(String, PathBuf)], reason: Option<&str>) {
-    for (relative, path) in files {
-        let target = to.join(relative);
-        if let Some(parent) = target.parent() {
-            let _ = std::fs::create_dir_all(parent);
+/// The folder `name` in `parent`, made when it is not there; a link in its place is refused.
+fn folder_in(tree: &ConfinedTree, parent: &RelativePath, name: &str) -> Result<RelativePath, TreeError> {
+    let path = parent
+        .join(name)
+        .map_err(|error| TreeError::Io(std::io::Error::other(error.to_string())))?;
+    match tree.make_folder(&tree.open_folder(parent)?, name) {
+        Ok(()) | Err(TreeError::Exists) => {}
+        Err(error) => return Err(error),
+    }
+    tree.open_folder(&path)?;
+    Ok(path)
+}
+
+/// Moves the files below `root/<to>/<stamp>/`, keeping their paths below the folder.
+fn file_away(
+    tree: &ConfinedTree,
+    root: &RelativePath,
+    to: &str,
+    stamp: &str,
+    files: &[Dropped],
+    reason: Option<&str>,
+) -> Result<(), TreeError> {
+    let destination = folder_in(tree, &folder_in(tree, root, to)?, stamp)?;
+    for file in files {
+        let Some((from, name)) = file.path.split_last() else {
+            continue;
+        };
+        let relative = RelativePath::new(file.relative.split('/'))
+            .map_err(|error| TreeError::Io(std::io::Error::other(error.to_string())))?;
+        let mut target = destination.clone();
+        if let Some((parents, _)) = relative.split_last() {
+            for part in parents.components() {
+                target = folder_in(tree, &target, part)?;
+            }
         }
-        if let Err(error) = std::fs::rename(path, &target) {
-            warn!(%error, file = %relative, "a dropped clothing file could not be moved");
+        let moved = tree.open_folder(&from).and_then(|source| {
+            let target = tree.open_folder(&target)?;
+            tree.rename(&source, name, &target, name, false)
+        });
+        if let Err(error) = moved {
+            warn!(%error, file = %file.relative, "a dropped clothing file could not be moved");
         }
     }
     if let Some(reason) = reason {
-        let _ = std::fs::create_dir_all(to);
-        let _ = std::fs::write(to.join("reason.txt"), reason);
+        let folder = tree.open_folder(&destination)?;
+        let mut temporary = tree.create_temporary(&folder, ".reason.txt.part")?;
+        std::io::Write::write_all(temporary.file(), reason.as_bytes()).map_err(TreeError::Io)?;
+        tree.commit(&folder, temporary, "reason.txt", true)?;
     }
     // Empty folders the files left behind go, the folder itself stays.
-    for (relative, _) in files {
-        let mut parent = Path::new(relative).parent();
-        while let Some(part) = parent.filter(|part| !part.as_os_str().is_empty()) {
-            let _ = std::fs::remove_dir(folder.join(part));
-            parent = part.parent();
+    for file in files {
+        let mut current = file.path.split_last().map(|(parent, _)| parent);
+        while let Some(folder) = current.filter(|folder| folder.components().len() > root.components().len())
+        {
+            let Some((parent, name)) = folder.split_last() else {
+                break;
+            };
+            let removed = tree
+                .open_folder(&parent)
+                .and_then(|parent| tree.remove_folder(&parent, name));
+            if removed.is_err() {
+                break;
+            }
+            current = Some(parent);
         }
     }
+    Ok(())
+}
+
+/// A file of the tree, read whole, `limit` bytes at most.
+fn read(tree: &ConfinedTree, path: &RelativePath, limit: u64) -> Result<Vec<u8>, Error> {
+    let file = tree
+        .open_file(path)
+        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+    let mut bytes = Vec::new();
+    file.take(limit + 1).read_to_end(&mut bytes)?;
+    if u64::try_from(bytes.len()).unwrap_or(u64::MAX) > limit {
+        return Err(uploads::to_error(uploads::UploadError::Refused(
+            uploads::UploadRefusal::TooLarge,
+        )));
+    }
+    Ok(bytes)
 }
 
 fn is_zip(relative: &str) -> bool {
@@ -101,67 +175,101 @@ impl Clothing {
             .paths()
             .iter()
             .any(|path| folder.starts_with(path) || path.starts_with(&folder));
-        if own || !folder.is_dir() {
+        let Some(root) = drop_path(&drop) else {
             return;
-        }
-        let files = settled(&folder, SystemTime::now());
-        if files.is_empty() {
+        };
+        if own {
             return;
         }
         let stamp = self.inner.clock.now().strftime("%Y%m%d-%H%M%S").to_string();
-        let (zips, loose): (Vec<_>, Vec<_>) = files.into_iter().partition(|(relative, _)| is_zip(relative));
+        let found = {
+            let (server, root) = (server.clone(), root.clone());
+            tokio::task::spawn_blocking(move || -> Option<Vec<Dropped>> {
+                let tree = ConfinedTree::open(&server).ok()?;
+                tree.open_folder(&root).ok()?;
+                let files = settled(&tree, &root, SystemTime::now());
+                // Where the files go must be plain folders before any is taken.
+                for to in [IMPORTED, REFUSED].into_iter().filter(|_| !files.is_empty()) {
+                    if let Err(error) = folder_in(&tree, &root, to) {
+                        warn!(%error, "the drop folder's {to}/ is not a folder Observer may write");
+                        return None;
+                    }
+                }
+                Some(files)
+            })
+            .await
+            .ok()
+            .flatten()
+        };
+        let Some(files) = found.filter(|files| !files.is_empty()) else {
+            return;
+        };
+        let (zips, loose): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| is_zip(&file.relative));
         if !loose.is_empty() {
-            self.take_batch(&drop, &folder, &stamp, loose, false).await;
+            self.take_batch(&drop, &server, &root, &stamp, loose, false).await;
         }
         for zip in zips {
-            self.take_batch(&drop, &folder, &stamp, vec![zip], true).await;
+            self.take_batch(&drop, &server, &root, &stamp, vec![zip], true)
+                .await;
         }
     }
 
     async fn take_batch(
         &self,
         drop: &DropFolder,
-        folder: &Path,
+        server: &Path,
+        root: &RelativePath,
         stamp: &str,
-        files: Vec<(String, PathBuf)>,
+        files: Vec<Dropped>,
         zip: bool,
     ) {
-        let outcome = self.import_drop(drop, &files, zip).await;
+        let outcome = self.import_drop(drop, server, &files, zip).await;
         let (to, reason) = match &outcome {
             Ok(()) => {
                 info!(files = files.len(), "clothing: dropped files imported");
-                (folder.join(IMPORTED).join(stamp), None)
+                (IMPORTED, None)
             }
             Err(error) => {
                 warn!(%error, files = files.len(), "clothing: dropped files refused");
-                (folder.join(REFUSED).join(stamp), Some(error.to_string()))
+                (REFUSED, Some(error.to_string()))
             }
         };
-        let folder = folder.to_path_buf();
-        let _ = tokio::task::spawn_blocking(move || file_away(&folder, &to, &files, reason.as_deref())).await;
+        let (server, root, stamp) = (server.to_path_buf(), root.clone(), stamp.to_owned());
+        let moved = tokio::task::spawn_blocking(move || {
+            let tree = ConfinedTree::open(&server)?;
+            file_away(&tree, &root, to, &stamp, &files, reason.as_deref())
+                .map_err(|error| std::io::Error::other(error.to_string()))
+        })
+        .await;
+        if let Ok(Err(error)) = moved {
+            warn!(%error, "dropped clothing files could not be filed away");
+        }
     }
 
     /// The files as one upload, imported into the drop folder's project.
     async fn import_drop(
         &self,
         drop: &DropFolder,
-        files: &[(String, PathBuf)],
+        server: &Path,
+        files: &[Dropped],
         zip: bool,
     ) -> Result<(), Error> {
         let upload = new_id()?;
         let id = upload.clone();
-        let files = files.to_vec();
+        let (server, files) = (server.to_path_buf(), files.to_vec());
         self.blocking(move |store| {
+            let tree = ConfinedTree::open(&server)?;
             let uploads = uploads::Uploads::of(store);
             uploads.create(&id).map_err(uploads::to_error)?;
-            for (relative, path) in &files {
-                let bytes = std::fs::read(path)?;
+            for file in &files {
                 if zip {
+                    let bytes = read(&tree, &file.path, uploads::MAX_PART)?;
                     uploads.add_part(&id, 0, &bytes).map_err(uploads::to_error)?;
                     uploads.open_archive(&id).map_err(uploads::to_error)?;
                 } else {
+                    let bytes = read(&tree, &file.path, uploads::MAX_FILE)?;
                     uploads
-                        .add_file(&id, relative, &bytes)
+                        .add_file(&id, &file.relative, &bytes)
                         .map_err(uploads::to_error)?;
                 }
             }
@@ -187,21 +295,52 @@ impl Clothing {
 mod tests {
     use super::*;
 
+    fn tree_of(folder: &Path) -> (ConfinedTree, RelativePath) {
+        let tree = ConfinedTree::open(folder.parent().unwrap()).unwrap();
+        let root = RelativePath::new([folder.file_name().unwrap().to_string_lossy().into_owned()]).unwrap();
+        (tree, root)
+    }
+
+    fn found(folder: &Path, now: SystemTime) -> Vec<String> {
+        let (tree, root) = tree_of(folder);
+        settled(&tree, &root, now)
+            .into_iter()
+            .map(|file| file.relative)
+            .collect()
+    }
+
+    /// A link to a folder any account may make: a symbolic link on Unix, a junction on Windows.
+    fn link_folder(target: &Path, link: &Path) {
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(target, link).unwrap();
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(link)
+                .arg(target)
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+    }
+
     #[test]
     fn only_files_that_stopped_changing_are_taken_and_filed_folders_are_left_alone() {
-        let folder = tempfile::tempdir().unwrap();
-        std::fs::create_dir_all(folder.path().join("imported/old")).unwrap();
-        std::fs::write(folder.path().join("imported/old/x.ydd"), b"old").unwrap();
-        std::fs::create_dir_all(folder.path().join("male")).unwrap();
-        std::fs::write(folder.path().join("male/jbib_000_u.ydd"), b"model").unwrap();
+        let server = tempfile::tempdir().unwrap();
+        let folder = server.path().join("drop");
+        std::fs::create_dir_all(folder.join("imported/old")).unwrap();
+        std::fs::write(folder.join("imported/old/x.ydd"), b"old").unwrap();
+        std::fs::create_dir_all(folder.join("male")).unwrap();
+        std::fs::write(folder.join("male/jbib_000_u.ydd"), b"model").unwrap();
         let later = SystemTime::now() + Duration::from_secs(60);
-        let found: Vec<String> = settled(folder.path(), later)
-            .into_iter()
-            .map(|(relative, _)| relative)
-            .collect();
-        assert_eq!(found, ["male/jbib_000_u.ydd"]);
+
+        assert_eq!(found(&folder, later), ["male/jbib_000_u.ydd"]);
         assert_eq!(
-            settled(folder.path(), SystemTime::now()).len(),
+            found(&folder, SystemTime::now()).len(),
             0,
             "a file just written waits"
         );
@@ -209,32 +348,31 @@ mod tests {
 
     #[test]
     fn a_link_in_the_folder_is_never_taken() {
-        let folder = tempfile::tempdir().unwrap();
+        let server = tempfile::tempdir().unwrap();
+        let folder = server.path().join("drop");
+        std::fs::create_dir_all(&folder).unwrap();
         let elsewhere = tempfile::tempdir().unwrap();
         std::fs::write(elsewhere.path().join("server.cfg"), b"sv_licenseKey secret").unwrap();
-        #[cfg(unix)]
-        std::os::unix::fs::symlink(
-            elsewhere.path().join("server.cfg"),
-            folder.path().join("jbib_000_u.ydd"),
-        )
-        .unwrap();
-        // A junction asks for no privilege, unlike a symbolic link.
-        #[cfg(windows)]
-        assert!(
-            std::process::Command::new("cmd")
-                .arg("/C")
-                .arg("mklink")
-                .arg("/J")
-                .arg(folder.path().join("male"))
-                .arg(elsewhere.path())
-                .output()
-                .unwrap()
-                .status
-                .success()
-        );
+        link_folder(elsewhere.path(), &folder.join("male"));
 
         let later = SystemTime::now() + Duration::from_secs(60);
 
-        assert_eq!(settled(folder.path(), later), []);
+        assert_eq!(found(&folder, later), Vec::<String>::new());
+    }
+
+    #[test]
+    fn files_are_never_filed_through_a_link() {
+        let server = tempfile::tempdir().unwrap();
+        let folder = server.path().join("drop");
+        std::fs::create_dir_all(&folder).unwrap();
+        std::fs::write(folder.join("jbib_000_u.ydd"), b"model").unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        link_folder(elsewhere.path(), &folder.join("imported"));
+        let (tree, root) = tree_of(&folder);
+        let files = settled(&tree, &root, SystemTime::now() + Duration::from_secs(60));
+
+        assert!(file_away(&tree, &root, IMPORTED, "20261207-120000", &files, None).is_err());
+        assert!(folder.join("jbib_000_u.ydd").is_file());
+        assert_eq!(std::fs::read_dir(elsewhere.path()).unwrap().count(), 0);
     }
 }
