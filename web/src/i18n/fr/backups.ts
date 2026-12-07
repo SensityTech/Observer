@@ -132,6 +132,9 @@ export const backups = section('backups', {
         insideServerFolder: 'Le dossier est dans celui du serveur, que ses ressources lisent.',
         cancelled: 'Annulée.',
         interrupted: 'Observer s’est arrêté pendant la sauvegarde.',
+        safetyBackupFailed:
+            'La sauvegarde de la base telle qu’elle était n’a pas pu être faite\u00a0: rien n’a été restauré.',
+        restoreFailed: 'La base de données a refusé le SQL de la sauvegarde.',
     },
     short: {
         launchNotConfigured: 'pas de serveur',
@@ -155,6 +158,8 @@ export const backups = section('backups', {
         insideServerFolder: 'dans le dossier serveur',
         cancelled: 'annulée',
         interrupted: 'interrompue',
+        safetyBackupFailed: 'pas de sauvegarde avant',
+        restoreFailed: 'restauration refusée',
     },
     fieldProblems: {
         required: 'Obligatoire.',
@@ -283,6 +288,48 @@ export const backups = section('backups', {
         loose: (tables) => `${count(tables, { one: 'table', other: 'tables' })} sans transactions`,
         download: 'Télécharger',
         downloadOf: (when) => `Télécharger la sauvegarde du ${when}`,
+        restore: 'Restaurer',
+        restoreOf: (when) => `Restaurer la sauvegarde du ${when}`,
+        restoreOff: 'Les restaurations sont désactivées. Activez-les dans Paramètres, sous Fonctionnalités.',
+        openFeatures: 'Ouvrir Fonctionnalités',
         more: 'Afficher les plus anciennes',
+    },
+    restore: {
+        title: (when) => `Restaurer la sauvegarde du ${when}\u202f?`,
+        stopFirst:
+            'Arrêtez d’abord FXServer\u00a0: une restauration écrit sur la base de données qu’il utilise.',
+        body: (database, when) =>
+            `Observer écrit cette sauvegarde sur ${database}. Chaque table qu’elle contient revient à son état du ${when}\u202f; les tables créées depuis restent telles quelles.`,
+        otherDatabase: (made, target) =>
+            `Cette sauvegarde a été faite de ${made}. Elle va dans ${target}, la base que nomment à présent les réglages des sauvegardes.`,
+        steps: [
+            'D’abord, Observer sauvegarde la base telle qu’elle est, vers vos destinations. Restaurez cette sauvegarde pour annuler celle-ci.',
+            'Puis il lit la copie et vérifie que c’est bien le fichier qu’Observer a fait.',
+            'Puis il envoie le SQL à la base. Un démarrage de FXServer attend que ce soit fini.',
+        ],
+        from: 'Lire la copie depuis',
+        confirm: (database) => `Tapez ${database} pour confirmer`,
+        submit: 'Restaurer',
+        reauth: 'Votre mot de passe est demandé à la restauration.',
+        phases: {
+            safetyBackup: 'sauvegarde de la base telle qu’elle est',
+            fetching: 'lecture de la copie',
+            restoring: 'écriture dans la base',
+        },
+        underWay: (when, database, phase) =>
+            `Restauration de la sauvegarde du ${when} dans ${database}\u00a0: ${phase}.`,
+        amount: (done, total) => (total === null ? done : `${done} sur ${total}`),
+        cancel: 'Annuler la restauration',
+        cancelWrites:
+            'Annuler maintenant laisse la base restaurée en partie\u00a0: restaurez la sauvegarde faite juste avant pour revenir en arrière.',
+        succeeded: (when, database) =>
+            `La sauvegarde du ${when} est restaurée dans ${database}. La sauvegarde faite juste avant est dans l’historique.`,
+        failed: (when, problem) => `La restauration de la sauvegarde du ${when} a échoué. ${problem}`,
+        cancelled: (when) => `La restauration de la sauvegarde du ${when} a été annulée.`,
+        interrupted: (when) => `Observer s’est arrêté pendant la restauration de la sauvegarde du ${when}.`,
+        untouched: 'La base de données n’a pas été modifiée.',
+        partial:
+            'La base est restaurée en partie\u00a0: restaurez la sauvegarde faite juste avant, ou celle-ci de nouveau, avant de démarrer FXServer.',
+        dismiss: 'Fermer',
     },
 });
