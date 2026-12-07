@@ -168,6 +168,8 @@ const panel = async (path: string, me: Me) => {
         </I18nProvider>,
     );
     live.start();
+    // The latest comparison waits for the starts, which say whether there is one.
+    await settle();
     await settle();
     await settle();
     act(() => socket?.message(JSON.stringify({ type: 'hello', connectionId: 1, contract: 1 })));
@@ -362,7 +364,7 @@ describe('ChangesPage', () => {
     });
 
     it('should say snapshots start with the next start when no start was recorded yet', async () => {
-        serve({
+        const asked = serve({
             ...SERVED,
             'GET /servers/default/changes': answer(404, { code: 'start_not_found' }),
             'GET /servers/default/changes/starts': { starts: [], next: null, check: null },
@@ -371,10 +373,11 @@ describe('ChangesPage', () => {
 
         expect(getByRole('heading', { name: en.changes.empty.title })).not.toBeNull();
         expect(getByText(en.changes.empty.body)).not.toBeNull();
+        expect(asked).not.toContain('GET /servers/default/changes');
     });
 
     it('should read a first start as the baseline, never as every resource added', async () => {
-        serve({
+        const asked = serve({
             ...SERVED,
             'GET /servers/default/changes': answer(404, { code: 'start_not_found' }),
             'GET /servers/default/changes/starts': { starts: [STARTS.starts[2]], next: null, check: null },
@@ -385,6 +388,8 @@ describe('ChangesPage', () => {
         const start = card(en.changes.starts.title);
         expect(start.getByText(en.changes.baseline)).not.toBeNull();
         expect(start.queryByText(/added/)).toBeNull();
+        // Nothing comes before a first start: asking would only log a refusal in the console.
+        expect(asked).not.toContain('GET /servers/default/changes');
     });
 
     it('should lead the owner alone to the settings, now on the Settings page', async () => {
