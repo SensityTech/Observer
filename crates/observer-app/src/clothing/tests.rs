@@ -1117,3 +1117,46 @@ async fn a_roll_back_with_nothing_kept_from_before_is_refused_at_once() {
     let deployments = lab.clothing.deployments(&id).await.unwrap();
     assert_eq!(deployments[0].outcome, DeployOutcome::Started);
 }
+
+#[tokio::test]
+async fn each_version_names_the_garments_it_touched_and_shows_the_project_as_it_held_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let top = head.project.items[0].id.clone();
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: top.clone(),
+                    label: "Hoodie".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let versions = lab.clothing.versions(&id).await.unwrap();
+    assert_eq!(versions[0].touched, std::slice::from_ref(&top), "the rename");
+    assert_eq!(versions[1].touched, std::slice::from_ref(&top), "the import");
+    assert_eq!(versions[2].touched, Vec::<String>::new(), "the empty project");
+
+    let imported = lab.clothing.version(&id, versions[1].number).await.unwrap();
+    assert_eq!(imported.project.items[0].label, "jbib_000");
+    assert_eq!(imported.positions, [Some(0)]);
+    assert_eq!(imported.info.number, versions[1].number);
+    let missing = lab.clothing.version(&id, 99).await.unwrap_err();
+    assert_eq!(missing.code(), Some(ErrorCode::NotFound));
+
+    let summary = lab.clothing.overview().await.unwrap().projects.remove(0);
+    assert_eq!(
+        summary.gen9,
+        observer_domain::clothing::Gen9Coverage {
+            covered: 0,
+            garments: 1
+        }
+    );
+}

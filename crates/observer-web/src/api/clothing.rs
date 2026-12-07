@@ -505,3 +505,12 @@ pub(crate) async fn clean_models(
 ) -> Result<Json<observer_domain::clothing::ModelsCleaned>, Failure> {
     Ok(Json(state.clothing()?.clean_models(&caller, &id, request).await?))
 }
+
+/// The project as one of its versions holds it.
+pub(crate) async fn version(
+    State(state): State<AppState>,
+    path: Result<Path<(String, u32)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<observer_domain::clothing::VersionView>, Failure> {
+    let (id, version) = path_and_number(path)?;
+    Ok(Json(state.clothing()?.version(&id, version).await?))
+}

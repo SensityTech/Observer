@@ -605,6 +605,31 @@ fn check_duplicates(project: &Project, issues: &mut Vec<Issue>) {
 
 /// A project for FiveM for GTAV Enhanced needs a Gen9 model for each garment: its own, or the one
 /// it carries beside the Legacy one.
+/// Whether a garment streams a Gen9 model: one it carries beside its Legacy one, or its own.
+pub fn has_gen9_model(item: &Item, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> bool {
+    let carried = item.enhanced.as_ref().is_some_and(|files| files.asset.is_some());
+    carried
+        || item
+            .asset
+            .as_deref()
+            .and_then(facts)
+            .is_some_and(|found| matches!(found, AssetFacts::Model { enhanced: true, .. }))
+}
+
+/// The garments in a pack, dummies left out, and how many of them stream a Gen9 model.
+pub fn gen9_coverage(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> (u32, u32) {
+    let garments: Vec<&Item> = project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        .collect();
+    let covered = garments.iter().filter(|item| has_gen9_model(item, facts)).count();
+    (
+        u32::try_from(covered).unwrap_or(u32::MAX),
+        u32::try_from(garments.len()).unwrap_or(u32::MAX),
+    )
+}
+
 fn check_enhanced(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>, issues: &mut Vec<Issue>) {
     if project.target == ClothingTarget::Legacy {
         return;
@@ -614,13 +639,7 @@ fn check_enhanced(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>,
         .iter()
         .filter(|item| !item.is_dummy() && item.set_aside.is_none())
     {
-        let carried = item.enhanced.as_ref().is_some_and(|files| files.asset.is_some());
-        let own = item
-            .asset
-            .as_deref()
-            .and_then(facts)
-            .is_some_and(|found| matches!(found, AssetFacts::Model { enhanced: true, .. }));
-        if !carried && !own {
+        if !has_gen9_model(item, facts) {
             issues.push(Issue::EnhancedModelMissing {
                 item_id: item.id.clone(),
             });

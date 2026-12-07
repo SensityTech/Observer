@@ -352,6 +352,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/clothing/{id}/undo",                        change_clothing, clothing::undo),
         route(M::POST,   "/servers/default/clothing/{id}/redo",                        change_clothing, clothing::redo),
         route(M::GET,    "/servers/default/clothing/{id}/versions",                    read_clothing,   clothing::versions),
+        route(M::GET,    "/servers/default/clothing/{id}/versions/{version}",          read_clothing,   clothing::version),
         route(M::POST,   "/servers/default/clothing/{id}/versions/{version}/restore",  change_clothing, clothing::restore_version),
         route(M::GET,    "/servers/default/clothing/{id}/trash",                       read_clothing,   clothing::trash),
         route(M::POST,   "/servers/default/clothing/{id}/trash/{entry}/restore",       change_clothing, clothing::restore_from_trash),

@@ -13,4 +13,9 @@ head: boolean,
 /**
  * The version the server's resource was built from.
  */
-deployed: boolean, };
+deployed: boolean, 
+/**
+ * The items this version added, changed or took out against the version kept before it,
+ * in the project's order then the removed ones; every item for the first.
+ */
+touched: Array<string>, };

@@ -619,6 +619,36 @@ impl Clothing {
             .await
     }
 
+    /// The project as `version` holds it.
+    pub async fn version(
+        &self,
+        id: &str,
+        version: u32,
+    ) -> Result<observer_domain::clothing::VersionView, Error> {
+        let id = id.to_owned();
+        self.blocking(move |store| {
+            let info = store
+                .versions(&id)
+                .map_err(store_error)?
+                .into_iter()
+                .find(|info| info.number == version)
+                .ok_or(ErrorCode::NotFound)?;
+            let project = store.load(&id, version).map_err(store_error)?;
+            let placed = places::positions(&project.items, &project.packs);
+            let positions = project
+                .items
+                .iter()
+                .map(|item| placed.get(item.id.as_str()).copied())
+                .collect();
+            Ok(observer_domain::clothing::VersionView {
+                info,
+                project,
+                positions,
+            })
+        })
+        .await
+    }
+
     /// Makes an earlier version the head again, as a new version.
     pub async fn restore_version(
         &self,
@@ -1419,6 +1449,12 @@ fn summary(
         bytes,
         findings: finding_counts(&findings(store, project, streamed)),
         packs,
+        gen9: {
+            let (covered, garments) = rules::gen9_coverage(project, &|digest| {
+                observer_clothing::facts::current(store, digest)
+            });
+            observer_domain::clothing::Gen9Coverage { covered, garments }
+        },
         thumbnails: garments
             .iter()
             .filter_map(|item| item.textures.iter().find_map(|texture| texture.asset.clone()))
