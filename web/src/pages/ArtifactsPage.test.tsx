@@ -454,7 +454,7 @@ describe('ArtifactsPage', () => {
         });
 
         await view.findByText(/Cfx\.re's versions document answered HTTP 502/);
-        view.getByText('The builds listed come from the docs page, the changelogs.');
+        view.getByText('The builds listed come from the docs page and the changelogs.');
         cleanup();
         const alone = await page(STATUS, 'fff', CATALOG);
         await alone.findAllByText(String(CATALOG.builds[0]!.build));

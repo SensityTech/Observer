@@ -418,9 +418,7 @@ function Notices({
             ))}
             {warnings.some((warning) => warning.kind !== 'commitMismatch') && (
                 <Notice tone="warning">
-                    {answered.length > 0
-                        ? words.answered(answered.map(sourceName).join(', '))
-                        : words.noneAnswered}
+                    {answered.length > 0 ? words.answered(answered.map(sourceName)) : words.noneAnswered}
                 </Notice>
             )}
             {status.longPath !== null && (

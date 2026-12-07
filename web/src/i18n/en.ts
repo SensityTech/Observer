@@ -1533,7 +1533,8 @@ export const en = {
             docsPage: 'the docs page',
             changelog: 'the changelogs',
             branch: (name: string) => `branch ${name}`,
-            answered: (sources: string) => `The builds listed come from ${sources}.`,
+            answered: (sources: string[]) =>
+                `The builds listed come from ${new Intl.ListFormat('en', { type: 'conjunction' }).format(sources)}.`,
             noneAnswered: 'No source of builds answered.',
             longPath: (length: string) =>
                 `The data folder is ${length} characters long: FXServer fails on paths past 260.`,
