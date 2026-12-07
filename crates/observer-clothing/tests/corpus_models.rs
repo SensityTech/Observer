@@ -537,6 +537,16 @@ fn real_models_take_the_levels_of_detail_they_lack() {
         match outcome {
             Ok((out, reports)) => {
                 changed += 1;
+                if let Ok(folder) = std::env::var("OBSERVER_LEVELS_OUT")
+                    && changed == 1
+                {
+                    let folder = Path::new(&folder);
+                    let before = observer_clothing::preview::model_glb(&bytes, true).expect("it draws");
+                    let after = observer_clothing::preview::model_glb(&out, true).expect("it draws");
+                    std::fs::write(folder.join("before.glb"), before).expect("written");
+                    std::fs::write(folder.join("after.glb"), after).expect("written");
+                    eprintln!("drew {} before and after", path.display());
+                }
                 for report in &reports {
                     if let Some(why) = &report.skipped {
                         skipped += 1;

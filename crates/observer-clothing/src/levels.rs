@@ -11,6 +11,9 @@ use crate::models::{self, ModelError};
 /// The share of the high level's triangles each level keeps: medium, low, very low.
 pub const RATIOS: [f32; 3] = [0.5, 0.25, 0.1];
 
+/// The distance a ped component's levels carry when none is set.
+const UNSET: f32 = 9998.0;
+
 /// A level at least this share of the high level's vertices is a copy of it, which saves nothing.
 const COPY: f32 = 0.9;
 
@@ -67,6 +70,10 @@ pub fn make(bytes: &[u8], asked: Levels) -> Result<(Vec<u8>, Vec<LevelMade>), Mo
             }
             Levels::One { level, ratio } => vec![(level, ratio)],
         };
+        // A ped component's level is chosen by the ped, not by these distances: OpenRage makes a
+        // level only where none is set, so they stand aside while it does and come back after.
+        let distances = drawable.base.lod_group.lod_distances;
+        drawable.base.lod_group.lod_distances = [UNSET; 4];
         for (level, ratio) in wanted {
             let request = LevelRequest {
                 level,
@@ -90,6 +97,7 @@ pub fn make(bytes: &[u8], asked: Levels) -> Result<(Vec<u8>, Vec<LevelMade>), Mo
                 }),
             }
         }
+        drawable.base.lod_group.lod_distances = distances;
     }
     if reports.is_empty() {
         return Err(ModelError::NoLevel(
