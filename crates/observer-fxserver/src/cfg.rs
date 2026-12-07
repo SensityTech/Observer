@@ -983,6 +983,11 @@ fn overlaps(endpoint: SocketAddr, panel: SocketAddr) -> bool {
         && (endpoint.ip() == panel.ip() || endpoint.ip().is_unspecified() || panel.ip().is_unspecified())
 }
 
+/// Whether `key` has the shape of a key Cfx.re gives, the rule the cfg's check reads it by.
+pub fn licence_usable(key: &str) -> bool {
+    licence_state(key) == LicenceState::Set
+}
+
 fn licence_state(key: &str) -> LicenceState {
     let word = |byte: u8| byte.is_ascii_alphanumeric() || byte == b'_';
     let key = key.trim();

@@ -154,12 +154,15 @@ configured, and again from **Server → Run the setup**. It has four steps:
    FXServer runs from this folder. Observer copies nothing into it, and writes there only what people
    upload over [SFTP](#file-access-over-sftp), the fixes of the [server tools](#server-tools) the
    owner runs or turns on, which the **Tools** page lists each with its backup, and the cfg when the
-   owner saves it from the [server.cfg page](#editing-servercfg).
+   owner saves it from the [server.cfg page](#editing-servercfg) or gives the setup a licence key.
 2. **Config file.** The cfg FXServer executes, relative to the folder, such as `server.cfg`. The setup
-   reads it and the cfgs it runs in turn, never changes them, and lists what it finds with file and line:
-   blocking problems, warnings and notes, and what the cfg sets (game, endpoints, slots, OneSync,
-   hostname, whether a licence key is set). Fix your files, then **Check again**; only a blocking problem
-   stops the setup.
+   reads it and the cfgs it runs in turn, changes none of them but for the licence key below, and
+   lists what it finds with file and line: blocking problems, warnings and notes, and what the cfg sets
+   (game, endpoints, slots, OneSync, hostname, whether a licence key is set). Fix your files, then
+   **Check again**; only a blocking problem stops the setup. A cfg without a working licence key gets
+   a field for one, with a link to the [Cfx.re portal](https://portal.cfx.re/servers/registration-keys):
+   the key is written in the chosen cfg, whose previous text joins its versions, and goes nowhere else,
+   not even the audit log.
 3. **Build.** Install the build Cfx.re recommends, or import a folder of FXServer you already have. On
    Windows, `FXServer.exe` must carry a valid Rockstar Games signature, and so must `cfx-server.exe`
    for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **Artifacts** page.
