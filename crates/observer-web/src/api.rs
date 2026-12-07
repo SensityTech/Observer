@@ -458,6 +458,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/debug/bags",         read_debug,      debug::bags),
         route(M::GET,    "/debug/http",         read_debug,      debug::http),
         route(M::GET,    "/debug/threads",      read_debug,      debug::threads),
+        route(M::GET,    "/debug/costs",        read_debug,      debug::costs),
         route(M::GET,    "/debug/profiler",     read_debug,      debug::profiler),
         route(M::POST,   "/debug/profiler",     profile,         debug::record),
         route(M::GET,    "/debug/profiler/{id}", read_debug,     debug::profile),
