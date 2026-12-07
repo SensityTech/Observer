@@ -6641,6 +6641,10 @@ export const en = {
                 label: 'Go back to the last healthy build',
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
             },
+            followLatest: {
+                label: 'Follow the latest build',
+                about: 'Observer looks for the newest build Cfx.re lists every hour, downloads it, and runs it from the next scheduled restart, on trial as any new build. A build that already ran here, one that failed its trial included, is never taken again. Needs restarts on a schedule.',
+            },
             branches: {
                 label: 'Test branches',
                 about: "Builds of these runtime.fivem.net branches are listed next to master's on the Artifacts page, to try one before it is released. 10 at most.",
@@ -7030,7 +7034,8 @@ export const en = {
         movedAbout: {
             schedule:
                 'Restart times or interval, time zone, warnings, and when a restart is skipped or added: after a start, with no one online, past a memory limit.',
-            artifacts: 'Builds to keep, going back to the last healthy build, test branches.',
+            artifacts:
+                'Builds to keep, going back to the last healthy build, following the latest, test branches.',
             changes: 'What a snapshot looks at, what it keeps, and how long starts stay.',
             drops: 'How long player sessions and their crash and kick texts stay.',
             players: "How long player data stays, and taking in txAdmin's players.",
@@ -7889,6 +7894,7 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
@@ -7946,6 +7952,7 @@ export const en = {
             keepBuilds: 'Builds kept',
             autoRollback: 'Automatic return',
             branches: 'Test branches',
+            followLatest: 'Follow the latest build',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
             edition: 'Edition',

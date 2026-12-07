@@ -12,4 +12,10 @@ autoRollback: boolean,
 /**
  * Test branches of runtime.fivem.net the catalog also lists, `master` aside.
  */
-branches: Array<string>, };
+branches: Array<string>, 
+/**
+ * Download the newest build Cfx.re lists, and run it from the next scheduled restart under
+ * the probation. A build that already ran here, one that failed its probation included, is
+ * never taken again.
+ */
+followLatest: boolean, };

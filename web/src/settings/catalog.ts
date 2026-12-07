@@ -33,6 +33,7 @@ export type SettingId =
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
+    | 'followLatest'
     | 'backupsBeforeRestarts'
     | 'backupsTimes'
     | 'backupsDestinations'
@@ -197,6 +198,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'keepBuilds', applies: 'cleanup' },
             { id: 'autoRollback', applies: 'now' },
+            { id: 'followLatest', applies: 'now' },
             { id: 'branches', applies: 'now' },
         ],
     },

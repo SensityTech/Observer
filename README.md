@@ -24,7 +24,7 @@ server events, and your own resources decide what to do with them.
   is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
   ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
-  probation, and a return to the last healthy build.
+  probation, and a return to the last healthy build. Optionally, the latest build is followed.
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
   FXServer's threads and connections, crash dumps and hangs.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
@@ -188,6 +188,12 @@ stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the la
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
 hang that began within them fails the probation however long the [hang delay](#hang-detection). With
 hang detection off, only a crash fails it, and a silent server still waits to answer before it passes.
+
+**Follow the latest build** (Settings → FXServer builds, off by default) has Observer look for the
+newest build Cfx.re lists every hour. It downloads it, as Observer in the audit log, and sets it to wait
+for the next scheduled restart, where it starts on probation as any new build. A build that already ran
+here, one that failed its probation included, is never taken again. Without a scheduled restart ahead,
+nothing is downloaded.
 
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists

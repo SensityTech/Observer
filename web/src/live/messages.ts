@@ -756,6 +756,7 @@ export const isArtifactsStatus = (value: unknown): value is ArtifactsStatus =>
     isRecord(value.settings) &&
     isCount(value.settings.keepBuilds) &&
     typeof value.settings.autoRollback === 'boolean' &&
+    typeof value.settings.followLatest === 'boolean' &&
     Array.isArray(value.settings.branches) &&
     value.settings.branches.every(isText) &&
     orNull(isCount)(value.version) &&
