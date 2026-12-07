@@ -5,6 +5,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::fs;
+use std::hash::BuildHasher;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
@@ -116,7 +117,7 @@ impl Bridges {
 /// Puts the bridge into the build's `system_resources` as `name`, where `+ensure <name>` finds it.
 /// The bridges of earlier starts are removed first, so that this one is the only one a command
 /// can start, and the folder holds exactly this version; those in `kept`, another server's, stay.
-pub fn install(layout: &Layout, name: &str, kept: &HashSet<String>) -> io::Result<()> {
+pub fn install<S: BuildHasher>(layout: &Layout, name: &str, kept: &HashSet<String, S>) -> io::Result<()> {
     let system = layout.system_resources();
     fs::create_dir_all(&system)?;
     for entry in fs::read_dir(&system)? {
