@@ -8974,6 +8974,7 @@ export const en = {
             parts: 'Part of the help',
             views: { guide: 'How it works', keys: 'Keyboard shortcuts' },
             go: (where: string) => `Open ${where}`,
+            docs: 'Open the documentation',
             topics: [
                 {
                     title: 'Packs, slots and numbers',
@@ -9011,6 +9012,11 @@ export const en = {
                     tab: 'garments',
                 },
                 {
+                    title: 'What your scripts read',
+                    about: 'A built resource carries observer_clothing.lua: its exports GetHiddenIndexes, GetDump and GetCollections tell your other resources what it streams, read from the resource itself. They change at its next start, never while it runs.',
+                    tab: 'docs',
+                },
+                {
                     title: 'The editor',
                     about: 'The whole window, laid out as Vestium is: the garments by slot, the garment picked, and its preview, on the freemode ped once its files are sent. The same project and history as these pages.',
                     tab: null,
@@ -9023,7 +9029,9 @@ export const en = {
             parts: string;
             views: { guide: string; keys: string };
             go: (where: string) => string;
-            topics: { title: string; about: string; tab: ClothingTab | null }[];
+            docs: string;
+            /** Where each topic leads: a part of the resource, the contract's clothing section, or nowhere. */
+            topics: { title: string; about: string; tab: ClothingTab | 'docs' | null }[];
         },
         settings: {
             detailsTitle: 'Resource',

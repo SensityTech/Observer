@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
+import { anchorOf } from '../docs/model';
 import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
 
@@ -62,7 +63,20 @@ function Guide({ id, onClose }: { id: string; onClose: () => void }) {
                 >
                     <dt className="text-ui font-semibold text-ink">{topic.title}</dt>
                     <dd className="text-ui text-pretty text-ink-2">{topic.about}</dd>
-                    {topic.tab !== null && (
+                    {topic.tab === 'docs' && (
+                        <dd>
+                            <Link
+                                to="/docs"
+                                hash={anchorOf('Clothing resources')}
+                                onClick={onClose}
+                                className="inline-flex items-center gap-1 rounded-xs text-small font-medium text-accent-ink hover:underline"
+                            >
+                                {words.docs}
+                                <ArrowRight size={13} aria-hidden="true" />
+                            </Link>
+                        </dd>
+                    )}
+                    {topic.tab !== null && topic.tab !== 'docs' && (
                         <dd>
                             <Link
                                 to="/clothing/$id"
