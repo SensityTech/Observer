@@ -187,6 +187,7 @@ const AUDIT_ACTIONS = {
     logout: true,
     session_revoked: true,
     password_changed: true,
+    language_changed: true,
     user_created: true,
     user_deleted: true,
     user_permissions_changed: true,

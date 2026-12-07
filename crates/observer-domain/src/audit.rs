@@ -18,6 +18,8 @@ pub enum AuditAction {
     Logout,
     SessionRevoked,
     PasswordChanged,
+    /// A user picked the language they read the panel in, which `details` names.
+    LanguageChanged,
     UserCreated,
     UserDeleted,
     UserPermissionsChanged,
@@ -380,7 +382,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 167] = [
+    pub const ALL: [Self; 168] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -388,6 +390,7 @@ impl AuditAction {
         Self::Logout,
         Self::SessionRevoked,
         Self::PasswordChanged,
+        Self::LanguageChanged,
         Self::UserCreated,
         Self::UserDeleted,
         Self::UserPermissionsChanged,
@@ -560,6 +563,7 @@ impl AuditAction {
             Self::Logout => "logout",
             Self::SessionRevoked => "session_revoked",
             Self::PasswordChanged => "password_changed",
+            Self::LanguageChanged => "language_changed",
             Self::UserCreated => "user_created",
             Self::UserDeleted => "user_deleted",
             Self::UserPermissionsChanged => "user_permissions_changed",

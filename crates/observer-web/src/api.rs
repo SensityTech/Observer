@@ -220,6 +220,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/roles/{id}/discord",         change_discord, discord::set_links),
         route(M::GET,    "/ws",                         Ticket,       live::open),
         route(M::POST,   "/account/password",           Account,      account::change_password),
+        route(M::PUT,    "/account/language",           Session,      account::set_language),
         route(M::GET,    "/account/sessions",           Session,      account::sessions),
         route(M::GET,    "/account/files",              Session,      files::my_access),
         // A key added logs in as its holder: the password again first.

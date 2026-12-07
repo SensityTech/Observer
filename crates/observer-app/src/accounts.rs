@@ -136,6 +136,7 @@ pub(crate) fn me(user: &UserRow) -> Me {
         permissions: account(user).effective(),
         must_change_password: user.must_change_password,
         discord: user.discord_id.is_some(),
+        language: user.language,
     }
 }
 

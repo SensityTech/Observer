@@ -7586,6 +7586,7 @@ export const en = {
             logout: 'Signed out',
             session_revoked: 'Session ended',
             password_changed: 'Password changed',
+            language_changed: 'Language changed',
             user_created: 'User created',
             user_deleted: 'User deleted',
             user_permissions_changed: 'Permissions changed',
