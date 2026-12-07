@@ -136,6 +136,16 @@ fn deploy_project(
             )),
         )));
     }
+    if let Some(latest) = history.first_mut()
+        && latest.outcome == DeployOutcome::Placed
+        && record.deployed == Some(latest.version)
+        && latest.generation != Some(generation)
+    {
+        // The start it was put in place for ended before FXServer listed its resources: this
+        // start, which runs the same files, says whether FXServer starts it.
+        latest.generation = Some(generation);
+        files::save_deployments(store, id, &history)?;
+    }
     let Some(prepared) = std::fs::read(prepared_path(places))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())

@@ -333,6 +333,22 @@ async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_
 }
 
 #[tokio::test]
+async fn a_deployment_whose_start_ended_before_fxserver_listed_its_resources_is_judged_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let placed = lab.hook.before_spawn(&lab.server(), 1).await;
+    assert_eq!(placed.len(), 1, "{placed:?}");
+
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, true).await;
+
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments.len(), 1, "{deployments:?}");
+    assert_eq!(deployments[0].outcome, DeployOutcome::Failed);
+}
+
+#[tokio::test]
 async fn a_roll_back_asked_is_its_own_state_and_happens_at_the_next_start() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
