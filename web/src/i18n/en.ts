@@ -8647,6 +8647,10 @@ export const en = {
             identifiers: 'Identifiers',
             tokens: 'Hardware tokens',
             applies: 'Applies',
+            seconds: 'Watched for',
+            title: 'Title',
+            version: 'Version',
+            language: 'Language',
         },
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
@@ -8656,6 +8660,18 @@ export const en = {
         noTemplate: 'none',
         template: (reason: string, length: string) => `${reason} (${length})`,
         snapshotKinds: { dump: 'a stack dump', report: 'a thread report' },
+        // Why a player view ended, as the audit log keeps it.
+        viewEnds: {
+            closed: 'closed by the staff',
+            left: 'the player left',
+            server_stopped: 'FXServer stopped',
+            time_up: 'it reached its longest length',
+            unsupported: "the player's game cannot send video",
+            capture_failed: "the player's game reported an error",
+            no_answer: "the player's game did not answer",
+            off: 'player views were turned off',
+            forbidden: 'the right to watch was taken away',
+        },
         snapshotFailures: {
             lowDisk: 'less than 1 GB free',
             timeout: 'it took over 15 s',

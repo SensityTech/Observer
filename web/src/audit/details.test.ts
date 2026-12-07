@@ -18,6 +18,19 @@ describe('auditDetails', () => {
         );
     });
 
+    it('should word a player view, a crash note and a language change rather than show their keys', () => {
+        expect(auditDetails(en, format, { seconds: 95, reason: 'closed' })).toBe(
+            'Watched for: 95 s · Reason: closed by the staff',
+        );
+        expect(auditDetails(en, format, { reason: 'no_answer' })).toBe(
+            "Reason: the player's game did not answer",
+        );
+        expect(auditDetails(en, format, { title: 'Pool full', version: 2 })).toBe(
+            'Title: Pool full · Version: 2',
+        );
+        expect(auditDetails(en, format, { language: 'fr' })).toBe('Language: Français');
+    });
+
     it('should give the size of a build as the panel shows sizes', () => {
         expect(auditDetails(en, format, { build: 38004, bytes: 196_642_542 })).toBe(
             'Build: 38004 · Size: 188 MB',

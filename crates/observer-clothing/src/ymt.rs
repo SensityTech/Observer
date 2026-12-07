@@ -35,6 +35,8 @@ pub enum YmtError {
     TooManyDrawables { component: u8, count: usize },
     #[error(transparent)]
     Write(#[from] or_io::Error),
+    #[error("the YMT could not be named: {0}")]
+    Named(String),
 }
 
 /// Durty Cloth Tool's `propMask`: 17 for a drawable with skin tone data, and for the others 11 on
@@ -184,7 +186,64 @@ pub fn variation(plan: &GenderPlan) -> Result<CPedVariationInfo, YmtError> {
 }
 
 pub fn variation_bytes(plan: &GenderPlan) -> Result<Vec<u8>, YmtError> {
-    Ok(variation(plan)?.to_bytes()?)
+    named(&variation(plan)?.to_bytes()?, &plan.dlc_name)
+}
+
+/// Where the game lays a meta resource's page.
+const VIRTUAL_BASE: u64 = 0x5000_0000;
+/// The resource header's pointer to its name.
+const NAME_POINTER: usize = 0x38;
+
+/// `bytes`, an RSC7 meta resource, named `name` in its header, after its last data block. The game
+/// knows a collection only by that name: its `dlcName` is a hash, and without the name it finds no
+/// model of the collection, so it draws none (Durty Cloth Tool's packs carry it; or-io writes none).
+fn named(bytes: &[u8], name: &str) -> Result<Vec<u8>, YmtError> {
+    use std::io::{Read, Write};
+    let unnamed = |why: &str| YmtError::Named(why.to_owned());
+    if bytes.len() < 16 || &bytes[..4] != b"RSC7" {
+        return Err(unnamed("it is no RSC7 resource"));
+    }
+    let mut page = Vec::new();
+    flate2::read::DeflateDecoder::new(&bytes[16..])
+        .read_to_end(&mut page)
+        .map_err(|error| unnamed(&error.to_string()))?;
+    let word =
+        |at: usize| -> Option<u64> { Some(u64::from_le_bytes(page.get(at..at + 8)?.try_into().ok()?)) };
+    let offset = |address: u64| usize::try_from(address.checked_sub(VIRTUAL_BASE)?).ok();
+    let blocks = page
+        .get(0x4C..0x4E)
+        .map(|count| usize::from(u16::from_le_bytes([count[0], count[1]])))
+        .ok_or_else(|| unnamed("its header is cut"))?;
+    let table = word(0x30)
+        .and_then(offset)
+        .ok_or_else(|| unnamed("its block table lies outside its page"))?;
+    let mut used = table + blocks * 16;
+    for block in 0..blocks {
+        let at = table + block * 16;
+        let size = page
+            .get(at + 4..at + 8)
+            .and_then(|size| Some(u32::from_le_bytes(size.try_into().ok()?)))
+            .ok_or_else(|| unnamed("its block table is cut"))?;
+        let start = word(at + 8)
+            .and_then(offset)
+            .ok_or_else(|| unnamed("a block lies outside its page"))?;
+        used = used.max(start + usize::try_from(size).unwrap_or(usize::MAX));
+    }
+    let place = used.next_multiple_of(16);
+    let end = place + name.len() + 1;
+    if end > page.len() || page[place..end].iter().any(|byte| *byte != 0) {
+        return Err(unnamed("its page has no room left for a name"));
+    }
+    page[place..place + name.len()].copy_from_slice(name.as_bytes());
+    let address = VIRTUAL_BASE + u64::try_from(place).unwrap_or(u64::MAX);
+    page[NAME_POINTER..NAME_POINTER + 8].copy_from_slice(&address.to_le_bytes());
+    let mut out = bytes[..16].to_vec();
+    let mut encoder = flate2::write::DeflateEncoder::new(&mut out, flate2::Compression::best());
+    encoder
+        .write_all(&page)
+        .and_then(|()| encoder.finish().map(|_| ()))
+        .map_err(|error| unnamed(&error.to_string()))?;
+    Ok(out)
 }
 
 /// The creature metadata: the heel expression on every feet drawable, and the hair squash on every
@@ -369,4 +428,36 @@ pub fn read_creature(bytes: &[u8]) -> Result<CreatureMeta, or_io::Error> {
                 .collect(),
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+
+    use or_io::decl::File;
+    use or_io::meta::instance::value::HashedString;
+    use or_io::meta::typed::CPedVariationInfo;
+
+    use super::named;
+
+    #[test]
+    fn a_collection_ymt_carries_its_name_where_the_game_reads_it_and_reads_back_the_same() {
+        let mut info = CPedVariationInfo::default();
+        info.dlc_name = HashedString::new("mp_m_clothes");
+        let written = info.to_bytes().expect("it writes");
+
+        let bytes = named(&written, "mp_m_clothes").expect("it is named");
+
+        let mut page = Vec::new();
+        flate2::read::DeflateDecoder::new(&bytes[16..])
+            .read_to_end(&mut page)
+            .expect("it inflates");
+        let address = u64::from_le_bytes(page[0x38..0x40].try_into().expect("8 bytes"));
+        let at = usize::try_from(address - 0x5000_0000).expect("in the page");
+        assert_eq!(&page[at..at + 13], b"mp_m_clothes ");
+        assert_eq!(&bytes[..16], &written[..16], "the same pages");
+        let back = CPedVariationInfo::from_bytes(&bytes).expect("it reads back");
+        assert_eq!(back.dlc_name.hash, info.dlc_name.hash);
+        assert!(named(b"not a resource", "x").is_err());
+    }
 }
