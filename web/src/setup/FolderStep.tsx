@@ -24,6 +24,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { FolderBrowser } from './FolderBrowser';
 import { FolderField } from './FolderField';
 import { FolderVerdict } from './FolderVerdict';
@@ -298,7 +299,7 @@ function ServerCard({
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">
                     <b className="truncate text-card text-ink">{folderName(server.path)}</b>
                     <span className="font-mono text-meta text-ink-3 [overflow-wrap:anywhere]">
-                        {server.path}
+                        {fold(server.path)}
                     </span>
                 </span>
                 {selected && (

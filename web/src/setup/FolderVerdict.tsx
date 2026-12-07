@@ -3,6 +3,7 @@ import { Check, CircleX, FolderSearch, TriangleAlert } from 'lucide-react';
 import type { FolderReport } from '../api/generated/FolderReport';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
+import { fold } from '../lib/fold';
 
 /**
  * What the folder check found: what FXServer will run from the folder, or why it cannot and a
@@ -44,7 +45,9 @@ export function FolderVerdict({
                     <div className="flex flex-col items-start gap-2">
                         <p className="text-small text-ink-2">
                             {words.suggestion}{' '}
-                            <span className="font-mono text-ink [overflow-wrap:anywhere]">{suggestion}</span>
+                            <span className="font-mono text-ink [overflow-wrap:anywhere]">
+                                {fold(suggestion)}
+                            </span>
                         </p>
                         <Button
                             size="sm"

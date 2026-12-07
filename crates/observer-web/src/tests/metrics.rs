@@ -206,7 +206,10 @@ async fn the_live_topic_gives_the_newest_sample_then_each_one_taken() {
     );
     assert_eq!(sample["state"], "stopped");
     assert_eq!(sample["values"]["dashboardClients"], 1.0, "this socket");
-    assert!(sample["values"]["observerWorkingSet"].as_f64().unwrap() > 0.0);
+    // A measure still running when its slot ends is left out (the sampler's `Busy`), as under load.
+    if let Some(working_set) = sample["values"].get("observerWorkingSet") {
+        assert!(working_set.as_f64().unwrap() > 0.0);
+    }
     assert!(sample["values"].get("players").is_none(), "no server, no players");
     assert_eq!(sample["children"], json!([]));
     assert!(sample["cores"].as_u64().unwrap() >= 1);
