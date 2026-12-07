@@ -1192,3 +1192,30 @@ async fn a_file_lost_from_the_store_comes_back_from_the_deployed_resource() {
     assert_eq!(repaired.repaired, std::slice::from_ref(&model));
     assert_eq!(store.read_blob(&model).unwrap(), b"model");
 }
+
+#[tokio::test]
+async fn a_new_resource_holds_its_first_addon_pack_named_after_it() {
+    let lab = Lab::new().await;
+    let view = lab
+        .clothing
+        .create(
+            &owner(),
+            NewProject {
+                resource: "lab_clothes".to_owned(),
+                category: "[clothes]".to_owned(),
+                target: observer_domain::clothing::ClothingTarget::Both,
+            },
+        )
+        .await
+        .unwrap();
+    let packs: Vec<(&str, observer_domain::clothing::PackMode)> = view
+        .project
+        .packs
+        .iter()
+        .map(|pack| (pack.name.as_str(), pack.mode))
+        .collect();
+    assert_eq!(
+        packs,
+        [("lab_clothes", observer_domain::clothing::PackMode::Addon)]
+    );
+}
