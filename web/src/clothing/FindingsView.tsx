@@ -1,16 +1,19 @@
+import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { BellOff, CircleAlert, EyeOff, Info, OctagonAlert, Wrench } from 'lucide-react';
 import { useState } from 'react';
 
+import { cleanModels, clothingProjectQuery } from '../api/clothing';
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
 import type { Edit } from '../api/generated/clothing/Edit';
 import type { Finding } from '../api/generated/clothing/Finding';
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { Severity } from '../api/generated/clothing/Severity';
 import { Button } from '../components/Button';
-import { Menu } from '../components/Menu';
 import { Chip } from '../components/Chip';
+import { Menu } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { AssetImage } from './AssetImage';
 import { countBySeverity, itemsOf, lookOf, positionsOf } from './project';
@@ -77,6 +80,11 @@ export function FindingsView({
     const positions = positionsOf(view);
     const look = lookOf(view, t);
     const items = new Map(view.project.items.map((item) => [item.id, item]));
+    const client = useQueryClient();
+    const clean = useMutation({
+        mutationFn: (ids: string[]) => cleanModels(view.project.id, ids),
+        onSuccess: (done) => client.setQueryData(clothingProjectQuery(view.project.id).queryKey, done.view),
+    });
 
     const groups: Group[] = [];
     for (const finding of view.findings) {
@@ -122,6 +130,18 @@ export function FindingsView({
                     </Button>
                 )}
             </div>
+            {clean.isSuccess && (
+                <Notice tone={clean.data.failed.length > 0 ? 'warning' : 'success'}>
+                    {words.cleaned(
+                        clean.data.models,
+                        clean.data.textures,
+                        format.bytes(clean.data.before),
+                        format.bytes(clean.data.after),
+                        clean.data.failed.length,
+                    )}
+                </Notice>
+            )}
+            {clean.isError && <Notice tone="danger">{errorMessage(t, clean.error)}</Notice>}
             {groups.length === 0 ? (
                 <p className="card px-5 py-10 text-center text-body text-ink-2">{words.none}</p>
             ) : (
@@ -186,58 +206,72 @@ export function FindingsView({
                                         </div>
                                     )}
                                 </div>
-                                {!readOnly && (fixes.length > 0 || group.severity !== 'error') && (
-                                    <div className="flex flex-wrap items-center gap-1.5 justify-self-end max-md:justify-self-start">
-                                        {fixes.length > 0 && (
-                                            <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
-                                                {words.fix(group.code, group.findings.length)}
-                                            </Button>
-                                        )}
-                                        {group.severity !== 'error' && (
-                                            <Menu
-                                                label={words.passLabel(about.title)}
-                                                buttonClassName="inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui font-medium text-ink-2 hover:bg-hover hover:text-ink"
-                                                placement="below-end"
-                                                items={[
-                                                    ...(targets.length === 0
-                                                        ? []
-                                                        : [
-                                                              {
-                                                                  label: words.waive(targets.length),
-                                                                  icon: EyeOff,
-                                                                  onSelect: () =>
-                                                                      onEdit([
-                                                                          {
-                                                                              kind: 'setWaiver',
-                                                                              code: group.code,
-                                                                              ids: targets,
-                                                                              waived: true,
-                                                                          },
-                                                                      ]),
-                                                              },
-                                                          ]),
-                                                    {
-                                                        label: words.turnOff,
-                                                        icon: BellOff,
-                                                        onSelect: () =>
-                                                            onEdit([
-                                                                {
-                                                                    kind: 'setDisabledRules',
-                                                                    codes: [
-                                                                        ...view.project.rules.disabled,
-                                                                        group.code,
-                                                                    ],
-                                                                },
-                                                            ]),
-                                                    },
-                                                ]}
-                                            >
-                                                <EyeOff size={15} aria-hidden="true" />
-                                                {words.pass}
-                                            </Menu>
-                                        )}
-                                    </div>
-                                )}
+                                {!readOnly &&
+                                    (fixes.length > 0 ||
+                                        group.severity !== 'error' ||
+                                        group.code === 'embedded-unused') && (
+                                        <div className="flex flex-wrap items-center gap-1.5 justify-self-end max-md:justify-self-start">
+                                            {fixes.length > 0 && (
+                                                <Button size="sm" icon={Wrench} onClick={() => onEdit(fixes)}>
+                                                    {words.fix(group.code, group.findings.length)}
+                                                </Button>
+                                            )}
+                                            {group.code === 'embedded-unused' && targets.length > 0 && (
+                                                <Button
+                                                    size="sm"
+                                                    icon={Wrench}
+                                                    title={words.cleanAbout}
+                                                    pending={clean.isPending}
+                                                    onClick={() => clean.mutate(targets)}
+                                                >
+                                                    {words.clean(targets.length)}
+                                                </Button>
+                                            )}
+                                            {group.severity !== 'error' && (
+                                                <Menu
+                                                    label={words.passLabel(about.title)}
+                                                    buttonClassName="inline-flex h-8 items-center gap-1.5 rounded-sm px-2.5 text-ui font-medium text-ink-2 hover:bg-hover hover:text-ink"
+                                                    placement="below-end"
+                                                    items={[
+                                                        ...(targets.length === 0
+                                                            ? []
+                                                            : [
+                                                                  {
+                                                                      label: words.waive(targets.length),
+                                                                      icon: EyeOff,
+                                                                      onSelect: () =>
+                                                                          onEdit([
+                                                                              {
+                                                                                  kind: 'setWaiver',
+                                                                                  code: group.code,
+                                                                                  ids: targets,
+                                                                                  waived: true,
+                                                                              },
+                                                                          ]),
+                                                                  },
+                                                              ]),
+                                                        {
+                                                            label: words.turnOff,
+                                                            icon: BellOff,
+                                                            onSelect: () =>
+                                                                onEdit([
+                                                                    {
+                                                                        kind: 'setDisabledRules',
+                                                                        codes: [
+                                                                            ...view.project.rules.disabled,
+                                                                            group.code,
+                                                                        ],
+                                                                    },
+                                                                ]),
+                                                        },
+                                                    ]}
+                                                >
+                                                    <EyeOff size={15} aria-hidden="true" />
+                                                    {words.pass}
+                                                </Menu>
+                                            )}
+                                        </div>
+                                    )}
                             </article>
                         );
                     })}

@@ -38,6 +38,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { AssetImage, AssetsProject } from './AssetImage';
 import { EnhancedFilesSection } from './EnhancedFilesSection';
+import { useClothingFeatures } from './features';
+import { GarmentJournal } from './GarmentJournal';
 import { GarmentPicker } from './GarmentPicker';
 import { OptimiseDialog } from './OptimiseDialog';
 import { isProp, SLOTS } from './model';
@@ -105,6 +107,7 @@ export function GarmentPanel({
     const [optimising, setOptimising] = useState<string[] | null>(null);
     const project = useContext(AssetsProject);
     const client = useQueryClient();
+    const features = useClothingFeatures();
     const ytd = useMutation({
         mutationFn: async ({ files, replace }: { files: File[]; replace: string | null }) => {
             const upload = await send(
@@ -630,6 +633,10 @@ export function GarmentPanel({
                         </Setting>
                     </dl>
                 </Section>
+            )}
+
+            {project !== null && features.isOn('journal') && (
+                <GarmentJournal project={project} itemId={item.id} />
             )}
 
             {!readOnly && (

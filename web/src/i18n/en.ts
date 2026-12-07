@@ -46,6 +46,7 @@ import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { ComparedField } from '../clothing/compare';
 import type { ClothingFeature } from '../clothing/features';
 import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
@@ -190,6 +191,11 @@ const EDIT_NAMES: Record<string, string> = {
     setDuplicateExclusions: 'the duplicates kept',
     setFormat: 'an output format',
     removeFormat: 'an output format removed',
+    duplicateTexture: 'a texture duplicated',
+    optimiseTextures: 'textures optimised',
+    cleanModels: 'models cleaned',
+    setDisabledRules: 'the checks turned off',
+    setWaiver: 'a check let pass',
 };
 
 const list = (items: string[]) => new Intl.ListFormat('en', { type: 'conjunction' }).format(items);
@@ -8471,6 +8477,10 @@ export const en = {
                 `${count(names.length, { one: 'resource changes', other: 'resources change' })} at the next restart: ${list(names)}.`,
             garments: (value: number) => count(value, { one: 'garment', other: 'garments' }),
             textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
+            gen9: (covered: number, garments: number) =>
+                `Gen9 ${formatNumber('en', covered)}/${formatNumber('en', garments)}`,
+            gen9About:
+                'Garments FiveM for GTAV Enhanced can draw: with a Gen9 model of their own or carried beside the Legacy one.',
             frozen: 'frozen',
             open: 'Open',
             addon: 'Addon',
@@ -8604,6 +8614,11 @@ export const en = {
                 `${formatNumber('en', width)} × ${formatNumber('en', height)} · ${kind} · ${size}`,
         },
         findingsView: {
+            clean: (models: number) => `Clean ${count(models, { one: 'model', other: 'models' })}`,
+            cleanAbout:
+                'Remakes each model without the embedded textures no shader binds. It makes a version, which Undo takes back.',
+            cleaned: (models: number, textures: number, before: string, after: string, failed: number) =>
+                `${count(models, { one: 'model', other: 'models' })} cleaned, ${count(textures, { one: 'embedded texture', other: 'embedded textures' })} taken out: ${before} before, ${after} now.${failed > 0 ? ` ${count(failed, { one: 'model', other: 'models' })} could not be remade.` : ''}`,
             pass: 'Let it pass',
             passLabel: (rule: string) => `Let “${rule}” pass`,
             waive: (garments: number) =>
@@ -9059,6 +9074,42 @@ export const en = {
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
         },
+        compare: {
+            title: 'Compare two versions',
+            about: 'What changed between them, garment by garment.',
+            from: 'From',
+            to: 'To',
+            version: (number: number, at: string, cause: string) =>
+                `v${formatNumber('en', number, { useGrouping: false })} · ${at} · ${cause}`,
+            same: 'No garment differs between these two versions.',
+            summary: (added: number, changed: number, removed: number) =>
+                `${formatNumber('en', added)} added, ${formatNumber('en', changed)} changed, ${formatNumber('en', removed)} taken out.`,
+            kinds: { added: 'Added', changed: 'Changed', removed: 'Taken out' },
+            fields: {
+                label: 'Name',
+                slot: 'Slot',
+                gender: 'Gender',
+                place: 'Number',
+                pack: 'Pack',
+                model: 'Model',
+                textures: 'Textures',
+                skin: 'Skin tone',
+                sound: 'Sound',
+                flags: 'Flags',
+                shops: 'Shops',
+                tags: 'Tags',
+                creator: 'Creator',
+                gen9: 'Gen9 model',
+            } satisfies Record<ComparedField, string>,
+            empty: 'none',
+            more: (value: number) => `${formatNumber('en', value)} more garments changed.`,
+        },
+        journal: {
+            title: 'History',
+            none: 'No version kept changes this garment.',
+            by: (by: string | null, at: string) => (by === null ? `Observer · ${at}` : `${by} · ${at}`),
+            more: (value: number) => `${formatNumber('en', value)} older versions in the History tab.`,
+        },
         everySearch: {
             title: 'Find a garment in every resource',
             placeholder: 'Find a garment in every resource: name, number, file or tag',
@@ -9084,6 +9135,10 @@ export const en = {
                 search: {
                     title: 'Find a garment in every resource',
                     about: 'A search above the resources, through every garment of each.',
+                },
+                journal: {
+                    title: 'Each garment’s history',
+                    about: 'In a garment’s panel, the versions that changed it: who, when and how.',
                 },
                 gen9: {
                     title: 'Show Gen9 coverage for Legacy resources too',
