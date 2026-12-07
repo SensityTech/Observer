@@ -448,6 +448,9 @@ impl Clothing {
                 })?;
                 reopened.project.id = project_id;
                 reopened.project.category = category;
+                if request.single_pack {
+                    observer_clothing::compaction::merge_addon_packs(&mut reopened.project);
+                }
                 store
                     .create(
                         &reopened.project,
@@ -909,6 +912,44 @@ impl Clothing {
         )
         .await?;
         Ok((format!("{}-v{version}.zip", project.resource), file, length))
+    }
+
+    /// Checks every file of the store against its digest and looks for the ones garments name;
+    /// with `repair`, puts back what a kept build or the server's resource still holds.
+    pub async fn check_store(
+        &self,
+        caller: &Caller,
+        repair: bool,
+    ) -> Result<observer_domain::clothing::StoreHealth, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let server = self.server_folder().await.ok();
+        let health = self
+            .blocking(move |store| {
+                let mut elsewhere = Vec::new();
+                if let Some(server) = &server {
+                    for id in store.project_ids().map_err(store_error)? {
+                        let Ok((_, project)) = store.head(&id) else {
+                            continue;
+                        };
+                        if let Some(manifest) = files::deployed_manifest(store, &id) {
+                            elsewhere.push((files::places(server, &project).resource, manifest));
+                        }
+                    }
+                }
+                store.check_health(repair, &elsewhere).map_err(store_error)
+            })
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingStoreChecked).details(json!({
+                "repair": repair,
+                "files": health.files,
+                "damaged": health.damaged.len(),
+                "missing": health.missing.len(),
+                "repaired": health.repaired.len(),
+            })),
+        )
+        .await?;
+        Ok(health)
     }
 
     pub async fn settings(&self) -> Result<observer_domain::clothing::ClothingSettings, Error> {

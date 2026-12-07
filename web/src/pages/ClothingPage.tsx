@@ -97,6 +97,7 @@ function ProjectCard({ project }: { project: ClothingProjectSummary }) {
     const { t, format } = useI18n();
     const words = t.clothing.list;
     const path = ['resources', project.category, project.resource].filter((part) => part !== '').join('/');
+    const features = useClothingFeatures();
     const counts = [
         project.findings.errors > 0 ? words.errors(project.findings.errors) : null,
         project.findings.warnings > 0 ? words.warnings(project.findings.warnings) : null,
@@ -120,6 +121,21 @@ function ProjectCard({ project }: { project: ClothingProjectSummary }) {
                         <p className="truncate font-mono text-meta text-ink-3">{path}</p>
                         <p className="mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 text-meta text-ink-3">
                             <Chip>{t.clothing.targets[project.target]}</Chip>
+                            {(project.target !== 'legacy' || features.isOn('gen9')) && (
+                                <span title={words.gen9About} className="inline-flex">
+                                    <Chip
+                                        tone={
+                                            project.gen9.covered === project.gen9.garments
+                                                ? 'success'
+                                                : project.target === 'enhanced'
+                                                  ? 'danger'
+                                                  : 'warning'
+                                        }
+                                    >
+                                        {words.gen9(project.gen9.covered, project.gen9.garments)}
+                                    </Chip>
+                                </span>
+                            )}
                             <span>{words.garments(project.garments)}</span>
                             <span className="max-md:hidden">· {words.textures(project.textures)}</span>
                             <span className="max-md:hidden">· {format.bytes(project.bytes)}</span>
