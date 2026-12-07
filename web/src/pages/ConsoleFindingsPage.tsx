@@ -236,7 +236,7 @@ function Row({ finding, open, onOpen }: { finding: ConsoleFinding; open: boolean
     return (
         <li
             className={cn(
-                'flex flex-col gap-1.5 border-b border-line px-5 py-3.5 last:border-b-0 max-md:px-4',
+                'flex flex-col gap-1.5 border-b border-line px-5 py-3.5 last:rounded-b-card last:border-b-0 max-md:px-4',
                 open && 'bg-surface-2',
             )}
         >

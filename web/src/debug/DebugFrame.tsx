@@ -14,6 +14,7 @@ import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useWhen } from '../lib/useWhen';
 
 export const WINDOWS = ['1m', '5m', '15m'] as const satisfies readonly DebugWindow[];
 
@@ -129,17 +130,15 @@ export function DebugFrame({
 
 /** Since when the server counts, how many resources report, and those that do not on a click. */
 function Counting({ status }: { status: DebugStatus }) {
-    const { t, format } = useI18n();
+    const { t } = useI18n();
+    const when = useWhen();
     const words = t.debug;
     const [open, setOpen] = useState(false);
     return (
         <div className="flex flex-col gap-1.5">
             <p className="flex flex-wrap items-center gap-x-1.5 gap-y-1 font-mono text-meta text-ink-3 max-md:flex-col max-md:items-start">
                 <span>
-                    {words.counting(
-                        status.since === null ? '' : format.timestamp(status.since, { seconds: false }),
-                        status.reporting,
-                    )}
+                    {words.counting(status.since === null ? '' : when(status.since).inline, status.reporting)}
                 </span>
                 {status.silentCount > 0 && (
                     <>

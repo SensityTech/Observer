@@ -15,6 +15,7 @@ import { Find, Share, Tile, Tiles, useNumbers, useResources, useRoomy } from '..
 import { Client, useOnline, type Online } from '../debug/players';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useWhen } from '../lib/useWhen';
 
 const VIEWS = ['events', 'resources', 'players', 'refused'] as const;
 type View = (typeof VIEWS)[number];
@@ -141,6 +142,7 @@ function Events({ data, window }: { data: DebugEvents; window: DebugWindow }) {
 /** The bytes a second to clients and from clients over the window, on one scale from zero. */
 function Traffic({ series, title }: { series: TrafficPoint[]; title: string }) {
     const { t, format } = useI18n();
+    const when = useWhen();
     const words = t.debug.events;
     const titleId = useId();
     const to = series.map((point) => point.toClients / point.seconds);
@@ -203,8 +205,8 @@ function Traffic({ series, title }: { series: TrafficPoint[]; title: string }) {
             </svg>
             {first !== undefined && last !== undefined && (
                 <div className="flex justify-between font-mono text-micro text-ink-3">
-                    <span>{format.timestamp(first.at)}</span>
-                    <span>{format.timestamp(last.at)}</span>
+                    <span>{when(first.at).time}</span>
+                    <span>{when(last.at).time}</span>
                 </div>
             )}
         </section>
