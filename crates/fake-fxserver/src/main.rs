@@ -112,6 +112,11 @@
 //!   starts its crash dump server; `fake_connect <address>` and `fake_udp <address>`, which open and
 //!   hold a TCP connection or a connected UDP socket, and `fake_disconnect`, which closes them.
 //!
+//! - a started folder of `system_resources` holding the player views' resource answers Observer's
+//!   asks on `/<resource>/pull`, behind the key Observer sets in `observer_view_key`, and plays
+//!   each watched player as a test card in a loop; `fake_view silent|unsupported|stalls` (see
+//!   `views.rs`) makes the watched games never upload, report they cannot encode, or stop.
+//!
 //! The main loop runs in a thread named `UV loop: svMain`, as FXServer's does.
 //!
 //! The bridge's `observer_cmd <hex>` prints the event it decodes, which the real bridge does not, so
@@ -129,6 +134,7 @@ mod profiler;
 mod resources;
 #[allow(unsafe_code)]
 mod traces;
+mod views;
 
 use std::collections::{BTreeSet, HashMap};
 use std::io::{self, BufRead};
@@ -174,6 +180,8 @@ pub struct Server {
     input_stalled_until: AtomicU64,
     /// The trace the last `profiler view` made, which `/profileData.json` serves.
     profile: Mutex<Option<String>>,
+    /// The player views' resource, once started, and the views Observer asks it for.
+    views: views::Views,
 }
 
 impl Server {
@@ -209,6 +217,19 @@ impl Server {
 
     pub fn players(&self) -> std::sync::MutexGuard<'_, Players> {
         self.players.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Whether a player who joined holds `id`, with `license` among their identifiers when one is
+    /// named, as the view resource's script checks.
+    pub fn holds(&self, id: u32, license: Option<&str>) -> bool {
+        self.players().get(id).is_some_and(|player| {
+            license.is_none_or(|license| {
+                player
+                    .identifiers
+                    .iter()
+                    .any(|identifier| identifier.eq_ignore_ascii_case(license))
+            })
+        })
     }
 
     pub fn main_ticks(&self) -> u64 {
@@ -467,6 +488,7 @@ fn main() {
                 started: Instant::now(),
                 input_stalled_until: AtomicU64::new(0),
                 profile: Mutex::new(None),
+                views: views::Views::default(),
             }),
             traces,
             waiting: Vec::new(),
@@ -802,6 +824,7 @@ impl Fake {
         }
         console::line(RESOURCES, &format!("Stopping resource {resource}"));
         self.resource_event(resource, "stop");
+        self.server.views.stopped(resource);
         self.stopped(resource);
     }
 
@@ -878,6 +901,9 @@ impl Fake {
         }
         if listed("fake_holders") {
             self.hold(resource);
+        }
+        if self.view_script(resource) {
+            self.server.views.started(resource);
         }
         let script = self.bridge_script(resource);
         if let Some(contract) = script.as_deref().and_then(contract_version) {
@@ -1431,6 +1457,13 @@ impl Fake {
             return Some(program.parent()?.join("system_resources"));
         }
         Some(self.citizen()?.join("system_resources"))
+    }
+
+    fn view_script(&self, resource: &str) -> bool {
+        self.system_resources()
+            .map(|folder| folder.join(resource).join("server.js"))
+            .and_then(|script| std::fs::read_to_string(script).ok())
+            .is_some_and(|script| script.contains(views::KEY_CONVAR))
     }
 
     fn bridge_script(&self, resource: &str) -> Option<String> {

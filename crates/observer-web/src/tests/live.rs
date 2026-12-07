@@ -22,13 +22,13 @@ use tokio_tungstenite::tungstenite::{self, Message};
 
 use super::{HOST, ORIGIN, OWNER_PASSWORD, Server, Session};
 
-type Socket = WebSocketStream<DuplexStream>;
+pub(super) type Socket = WebSocketStream<DuplexStream>;
 
 /// How long a test waits for the socket to say something.
 const PATIENCE: Duration = Duration::from_secs(5);
 
 impl Server {
-    async fn ticket(&self, session: &Session) -> String {
+    pub(super) async fn ticket(&self, session: &Session) -> String {
         let reply = self
             .call(Method::POST, "/api/auth/ws-ticket", Some(session), None)
             .await;
@@ -58,7 +58,7 @@ impl Server {
     }
 
     /// Sends the upgrade over a connection of its own.
-    async fn handshake(&self, request: ClientRequest) -> Result<Socket, StatusCode> {
+    pub(super) async fn handshake(&self, request: ClientRequest) -> Result<Socket, StatusCode> {
         let (client, server) = tokio::io::duplex(64 * 1024);
         let service = TowerToHyperService::new(self.app.clone());
         tokio::spawn(

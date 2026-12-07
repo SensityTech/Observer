@@ -22,15 +22,22 @@ impl From<ErrorCode> for Failure {
     }
 }
 
-impl IntoResponse for Failure {
-    fn into_response(self) -> Response {
-        let body = match self.0 {
+impl Failure {
+    /// What the client is told: the refusal, or `internal` for Observer's own failures, logged.
+    pub(crate) fn told(self) -> ApiError {
+        match self.0 {
             Error::Refused(refusal) => refusal,
             failure => {
                 error!(error = %failure, "an API request failed");
                 ApiError::new(ErrorCode::Internal)
             }
-        };
+        }
+    }
+}
+
+impl IntoResponse for Failure {
+    fn into_response(self) -> Response {
+        let body = self.told();
         let retry_after = body.params.get("retryAfter").and_then(serde_json::Value::as_u64);
 
         let mut response = (status(body.code), Json(body)).into_response();
@@ -126,6 +133,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::BackupCopyUnavailable
         | ErrorCode::BanNotActive
         | ErrorCode::PlayerNotConnected
+        | ErrorCode::ViewsNotStarted
         | ErrorCode::AlreadyApproved
         | ErrorCode::PassExists
         | ErrorCode::UpdateNotAvailable
@@ -207,6 +215,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidBackupDestination => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
+        | ErrorCode::TooManyViews
+        | ErrorCode::TooManyViewers
         | ErrorCode::TooManyCommands
         | ErrorCode::CheckTooSoon => StatusCode::TOO_MANY_REQUESTS,
         ErrorCode::Busy
