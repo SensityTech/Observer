@@ -9402,6 +9402,9 @@ export const en = {
                 ].join(' · '),
             reserve: (label: string) => `Replace ${label} with a reserved place`,
             delete: (label: string) => `Delete ${label}, to the trash`,
+            showAll: (value: number) => `Show all ${formatNumber('en', value)}`,
+            moreGroups: (value: number) =>
+                value === 1 ? 'Show one more group' : `Show ${formatNumber('en', value)} more groups`,
         },
         setAside: {
             title: 'Set aside',

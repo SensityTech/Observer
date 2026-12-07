@@ -14,8 +14,17 @@ export const plural = (locale: string, count: number, forms: PluralForms) => {
     return forms[rules.select(count)] ?? forms.other;
 };
 
-export const formatNumber = (locale: string, value: number, options?: Intl.NumberFormatOptions) =>
-    new Intl.NumberFormat(locale, options).format(value);
+const numberFormats = new Map<string, Intl.NumberFormat>();
+
+export const formatNumber = (locale: string, value: number, options?: Intl.NumberFormatOptions) => {
+    const key = options === undefined ? locale : `${locale} ${JSON.stringify(options)}`;
+    let format = numberFormats.get(key);
+    if (format === undefined) {
+        format = new Intl.NumberFormat(locale, options);
+        numberFormats.set(key, format);
+    }
+    return format.format(value);
+};
 
 /** Three significant digits and one decimal at most: `6.8 ms`, `22.1 GB`, `412 ms`, `182%`. */
 export const FIGURE = {
@@ -37,13 +46,13 @@ export const formatBytes = (locale: string, bytes: number, { signed = false } = 
     const signDisplay = signed ? 'exceptZero' : 'auto';
     // Rates come with decimals: 1023.6 bytes a second would read `1,024 bytes` once rounded.
     if (Math.round(Math.abs(bytes)) < 1024) {
-        return new Intl.NumberFormat(locale, {
+        return formatNumber(locale, bytes, {
             style: 'unit',
             unit: 'byte',
             unitDisplay: 'long',
             maximumFractionDigits: 0,
             signDisplay,
-        }).format(bytes);
+        });
     }
     let value = bytes / 1024;
     let unit = 0;

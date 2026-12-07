@@ -79,10 +79,19 @@ export function matches(item: Item, position: string, query: string) {
     if (words.length === 0) {
         return true;
     }
-    const haystack = folded(
-        [item.label, position, item.slot, item.sourceFileName ?? '', ...item.tags].join(' '),
-    );
-    return words.every((word) => haystack.includes(word));
+    return words.every((word) => haystackOf(item, position).includes(word));
+}
+
+const haystacks = new WeakMap<Item, { position: string; text: string }>();
+
+function haystackOf(item: Item, position: string) {
+    const known = haystacks.get(item);
+    if (known !== undefined && known.position === position) {
+        return known.text;
+    }
+    const text = folded([item.label, position, item.slot, item.sourceFileName ?? '', ...item.tags].join(' '));
+    haystacks.set(item, { position, text });
+    return text;
 }
 
 /**

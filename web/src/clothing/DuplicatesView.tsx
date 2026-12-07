@@ -1,4 +1,5 @@
-import { Check, Lock, RotateCcw, Shirt, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Lock, RotateCcw, Shirt, Trash2 } from 'lucide-react';
+import { useState, type ReactNode } from 'react';
 
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
 import type { Edit } from '../api/generated/clothing/Edit';
@@ -17,7 +18,12 @@ export function duplicateGroups(project: Project): DuplicateGroup[] {
     const byModel = new Map<string, Item[]>();
     for (const item of project.items) {
         if (item.kind !== 'dummy' && item.asset !== null) {
-            byModel.set(item.asset, [...(byModel.get(item.asset) ?? []), item]);
+            const wearers = byModel.get(item.asset);
+            if (wearers === undefined) {
+                byModel.set(item.asset, [item]);
+            } else {
+                wearers.push(item);
+            }
         }
     }
     return [...byModel.entries()]
@@ -25,9 +31,13 @@ export function duplicateGroups(project: Project): DuplicateGroup[] {
         .map(([asset, items]) => ({ asset, items, kept: project.duplicateExclusions.includes(asset) }));
 }
 
+const GROUPS_SHOWN = 40;
+const WEARERS_SHOWN = 6;
+
 /**
  * The garments that wear the same model, by model: each group kept on purpose, or cut down to its
  * first garment, or each garment opened, reserved or deleted. The groups kept can be checked again.
+ * Many groups come forty at a time, and a large group shows its first garments until unfolded.
  */
 export function DuplicatesView({
     view,
@@ -43,9 +53,11 @@ export function DuplicatesView({
     const { t, format } = useI18n();
     const words = t.clothing.duplicates;
     const { project } = view;
+    const [shown, setShown] = useState(GROUPS_SHOWN);
     const groups = duplicateGroups(project);
     const open = groups.filter((group) => !group.kept);
     const kept = groups.filter((group) => group.kept);
+    const positions = positionsOf(view);
     const exclusions = (assets: string[]) => onEdit([{ kind: 'setDuplicateExclusions', assets }]);
 
     return (
@@ -56,10 +68,11 @@ export function DuplicatesView({
                     {kept.length === 0 ? words.none : words.noneLeft}
                 </p>
             ) : (
-                open.map((group) => (
+                open.slice(0, shown).map((group) => (
                     <Group
                         key={group.asset}
                         view={view}
+                        positions={positions}
                         group={group}
                         readOnly={readOnly}
                         onEdit={onEdit}
@@ -96,6 +109,14 @@ export function DuplicatesView({
                     </Group>
                 ))
             )}
+            {open.length > shown && (
+                <div className="flex justify-center">
+                    <Button size="sm" tone="ghost" onClick={() => setShown((was) => was + GROUPS_SHOWN)}>
+                        {words.moreGroups(Math.min(GROUPS_SHOWN, open.length - shown))}
+                        <ChevronDown size={14} aria-hidden="true" />
+                    </Button>
+                </div>
+            )}
             {kept.length > 0 && (
                 <section aria-label={words.keptTitle} className="flex flex-col gap-3">
                     <h2 className="text-card">
@@ -108,6 +129,7 @@ export function DuplicatesView({
                         <Group
                             key={group.asset}
                             view={view}
+                            positions={positions}
                             group={group}
                             readOnly={readOnly}
                             onEdit={onEdit}
@@ -139,6 +161,7 @@ export function DuplicatesView({
 
 function Group({
     view,
+    positions,
     group,
     readOnly,
     onEdit,
@@ -146,15 +169,17 @@ function Group({
     children,
 }: {
     view: ClothingProjectView;
+    positions: Readonly<Record<string, number>>;
     group: DuplicateGroup;
     readOnly: boolean;
     onEdit: (edits: Edit[]) => void;
     onOpen: (itemId: string) => void;
-    children: React.ReactNode;
+    children: ReactNode;
 }) {
     const { t, format } = useI18n();
     const words = t.clothing.duplicates;
-    const positions = positionsOf(view);
+    const [unfolded, setUnfolded] = useState(false);
+    const wearers = unfolded ? group.items : group.items.slice(0, WEARERS_SHOWN);
     const size = view.facts[group.asset]?.size ?? null;
     const packOf = (item: Item) =>
         view.project.packs.find((pack) => pack.id === item.packId)?.name ?? words.noPack;
@@ -174,7 +199,7 @@ function Group({
                 aria-label={words.group(group.items.length)}
                 className="flex flex-col border-t border-line px-3 py-1.5"
             >
-                {group.items.map((item, index) => {
+                {wearers.map((item, index) => {
                     const picture = item.textures.find((texture) => texture.asset !== null)?.asset;
                     return (
                         <li key={item.id} className="flex items-center gap-2.5 px-1.5 py-1.5">
@@ -243,6 +268,14 @@ function Group({
                     );
                 })}
             </ul>
+            {wearers.length < group.items.length && (
+                <div className="flex justify-center border-t border-line px-4 py-2">
+                    <Button size="sm" tone="ghost" onClick={() => setUnfolded(true)}>
+                        {words.showAll(group.items.length)}
+                        <ChevronDown size={14} aria-hidden="true" />
+                    </Button>
+                </div>
+            )}
         </section>
     );
 }

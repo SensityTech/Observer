@@ -128,6 +128,7 @@ function Editor({
     const { t, format } = useI18n();
     const { project } = view;
     const search = useRef<HTMLInputElement>(null);
+    const listScroller = useRef<HTMLDivElement>(null);
     const [packId, setPackId] = useState(project.packs[0]?.id ?? '');
     const [gender, setGender] = useState<Gender>('male');
     const [query, setQuery] = useState('');
@@ -398,7 +399,7 @@ function Editor({
                             className="w-full [&>button]:flex-1"
                         />
                     </div>
-                    <div className="min-h-0 flex-1 overflow-y-auto">
+                    <div ref={listScroller} className="min-h-0 flex-1 overflow-y-auto">
                         {rows.length === 0 ? (
                             <p className="px-4 py-10 text-center text-ui text-ink-3">
                                 {query === ''
@@ -408,6 +409,7 @@ function Editor({
                         ) : (
                             <GarmentRows
                                 groups={rows}
+                                scroller={listScroller}
                                 selection={selection}
                                 onSelect={setSelection}
                                 onOpen={(itemId) => setSelection(select(selection, order, itemId, 'only'))}

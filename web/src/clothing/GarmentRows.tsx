@@ -1,4 +1,6 @@
+import { useVirtualizer } from '@tanstack/react-virtual';
 import { ChevronDown, ChevronRight, Lock, Shirt } from 'lucide-react';
+import { useEffect, useRef, type RefObject } from 'react';
 
 import type { MenuPoint } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
@@ -7,6 +9,10 @@ import { AssetImage } from './AssetImage';
 import type { GridGarment } from './GarmentGrid';
 import type { Selection } from './selection';
 import { useCardGrid } from './useCardGrid';
+import { DRAWN_FROM, useListOffset } from './virtual';
+
+const ROW = 34;
+const HEADING = 28;
 
 /** A garment as the editor's list shows it: the grid's card, with its weight and skin. */
 export type RowGarment = GridGarment & {
@@ -29,6 +35,7 @@ export type RowGroup = {
 /**
  * The editor's list, as Vestium lays it out: each slot under a heading that folds, a garment a row
  * with its place, picture, name, weight and badges. One keyboard path runs through every row shown.
+ * Given what scrolls it, a slot of many garments draws only the rows in view.
  */
 export function GarmentRows({
     groups,
@@ -37,6 +44,7 @@ export function GarmentRows({
     onOpen,
     onFold,
     onMenu,
+    scroller = null,
 }: {
     groups: readonly RowGroup[];
     selection: Selection;
@@ -44,18 +52,30 @@ export function GarmentRows({
     onOpen: (id: string) => void;
     onFold: (key: string, folded: boolean) => void;
     onMenu?: (ids: string[], at: MenuPoint) => void;
+    /** What scrolls the list; without it every row is drawn. */
+    scroller?: RefObject<HTMLElement | null> | null;
 }) {
     const { t } = useI18n();
     const words = t.clothing.rows;
-    const shown = groups.flatMap((group) =>
-        group.folded ? [] : group.garments.map((garment) => garment.id),
-    );
+    const open = groups.filter((group) => !group.folded);
+    const shown = open.flatMap((group) => group.garments.map((garment) => garment.id));
+    const reveals = useRef(new Map<string, (index: number) => void>());
     const { grid, card } = useCardGrid<HTMLDivElement>({
         order: shown,
         selection,
         onSelect,
         onOpen,
         onMenu,
+        reveal: (index) => {
+            let left = index;
+            for (const group of open) {
+                if (left < group.garments.length) {
+                    reveals.current.get(group.key)?.(left);
+                    return;
+                }
+                left -= group.garments.length;
+            }
+        },
     });
 
     return (
@@ -90,22 +110,77 @@ export function GarmentRows({
                             </button>
                         </h3>
                         {!group.folded && (
-                            <ul aria-label={t.clothing.grid(group.name)}>
-                                {group.garments.map((garment) => (
-                                    <li key={garment.id}>
-                                        <Row
-                                            garment={garment}
-                                            selected={selection.ids.has(garment.id)}
-                                            card={card(garment.id)}
-                                        />
-                                    </li>
-                                ))}
-                            </ul>
+                            <RowList
+                                group={group}
+                                label={t.clothing.grid(group.name)}
+                                scroller={scroller}
+                                selection={selection}
+                                card={card}
+                                onReveal={(reveal) => reveals.current.set(group.key, reveal)}
+                            />
                         )}
                     </section>
                 );
             })}
         </div>
+    );
+}
+
+function RowList({
+    group,
+    label,
+    scroller,
+    selection,
+    card,
+    onReveal,
+}: {
+    group: RowGroup;
+    label: string;
+    scroller: RefObject<HTMLElement | null> | null;
+    selection: Selection;
+    card: ReturnType<typeof useCardGrid>['card'];
+    onReveal: (reveal: (index: number) => void) => unknown;
+}) {
+    const list = useRef<HTMLUListElement>(null);
+    const many = scroller !== null && group.garments.length > DRAWN_FROM;
+    const offset = useListOffset(list, scroller, many);
+    // The virtualizer draws again on its own as the list scrolls; nothing here is memoised around it.
+    // oxlint-disable-next-line react/incompatible-library
+    const virtualizer = useVirtualizer({
+        count: group.garments.length,
+        getScrollElement: () => scroller?.current ?? null,
+        estimateSize: () => ROW,
+        overscan: 12,
+        scrollMargin: offset,
+        scrollPaddingStart: HEADING,
+        enabled: many,
+    });
+    const inView = virtualizer.getVirtualItems();
+    const first = many ? (inView[0]?.index ?? 0) : 0;
+    const last = many ? (inView.at(-1)?.index ?? -1) : group.garments.length - 1;
+    const garments = group.garments.slice(first, last + 1);
+    useEffect(() => {
+        onReveal((index) => virtualizer.scrollToIndex(index));
+    });
+    return (
+        <ul
+            ref={list}
+            aria-label={label}
+            style={
+                many
+                    ? {
+                          paddingTop: first * ROW,
+                          paddingBottom: Math.max(0, group.garments.length - 1 - last) * ROW,
+                      }
+                    : undefined
+            }
+        >
+            {garments.map((garment) => (
+                <li key={garment.id}>
+                    <Row garment={garment} selected={selection.ids.has(garment.id)} card={card(garment.id)} />
+                </li>
+            ))}
+        </ul>
     );
 }
 
