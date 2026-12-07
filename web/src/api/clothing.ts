@@ -175,7 +175,7 @@ export const checkClothingStore = (repair: boolean) =>
 
 export const deleteClothingProject = (id: string) => send('DELETE', `${PATH}/${id}`);
 
-/** Refused with `conflict` when the head moved since `baseRevision`: read the project again. */
+/** Refused with `clothing_revision_moved` when the head moved since `baseRevision`: read the project again. */
 export const editClothing = (id: string, baseRevision: number, edits: Edit[]) =>
     send<ClothingProjectView>('POST', `${PATH}/${id}/edits`, { baseRevision, edits });
 
@@ -187,9 +187,15 @@ export const redoClothing = (id: string) => send<ClothingProjectView>('POST', `$
 export const editClothingDelta = (id: string, baseRevision: number, edits: Edit[]) =>
     send<ClothingProjectDelta>('POST', `${PATH}/${id}/edits?delta=1`, { baseRevision, edits });
 
-/** An Undo, or a Redo when `back` is false, answered with what it changed of the view. */
-export const stepClothingDelta = (id: string, back: boolean) =>
-    send<ClothingProjectDelta>('POST', `${PATH}/${id}/${back ? 'undo' : 'redo'}?delta=1`);
+/**
+ * An Undo, or a Redo when `back` is false, answered with what it changed of the view. Refused with
+ * `clothing_revision_moved` when the head moved since `baseRevision`, as an edit is.
+ */
+export const stepClothingDelta = (id: string, back: boolean, baseRevision: number) =>
+    send<ClothingProjectDelta>(
+        'POST',
+        `${PATH}/${id}/${back ? 'undo' : 'redo'}?delta=1&base=${baseRevision}`,
+    );
 
 export const restoreClothingVersion = (id: string, version: number) =>
     send<ClothingProjectView>('POST', `${PATH}/${id}/versions/${version}/restore`);

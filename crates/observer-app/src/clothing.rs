@@ -515,6 +515,16 @@ impl Clothing {
         id: &str,
         batch: EditBatch,
     ) -> Result<ClothingProjectView, Error> {
+        self.edit_from(caller, id, batch).await.map(|(_, view)| view)
+    }
+
+    /// [`Self::edit`], with the project as the head held it, read under the same lock.
+    async fn edit_from(
+        &self,
+        caller: &Caller,
+        id: &str,
+        batch: EditBatch,
+    ) -> Result<(Project, ClothingProjectView), Error> {
         let _writer = self.inner.writer.lock().await;
         let (record, project) = self.head(id).await?;
         if batch.base_revision != record.head {
@@ -547,7 +557,7 @@ impl Clothing {
                 .details(json!({ "project": id, "version": record.head, "edits": batch.edits })),
         )
         .await?;
-        self.view(id).await
+        Ok((project, self.view(id).await?))
     }
 
     async fn commit(
@@ -600,8 +610,8 @@ impl Clothing {
         id: &str,
         batch: EditBatch,
     ) -> Result<ClothingProjectDelta, Error> {
-        let (_, before) = self.head(id).await?;
-        Ok(delta(&before, self.edit(caller, id, batch).await?))
+        let (before, after) = self.edit_from(caller, id, batch).await?;
+        Ok(delta(&before, after))
     }
 
     /// [`Self::undo`] or [`Self::redo`], answered with what changed of the view.
@@ -610,21 +620,45 @@ impl Clothing {
         caller: &Caller,
         id: &str,
         back: bool,
+        base: Option<u32>,
     ) -> Result<ClothingProjectDelta, Error> {
-        let (_, before) = self.head(id).await?;
-        Ok(delta(&before, self.step(caller, id, back).await?))
+        let (before, after) = self.step(caller, id, back, base).await?;
+        Ok(delta(&before, after))
     }
 
-    pub async fn undo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
-        self.step(caller, id, true).await
+    /// Moves the head back; refused when `base` names a head someone else moved since.
+    pub async fn undo(
+        &self,
+        caller: &Caller,
+        id: &str,
+        base: Option<u32>,
+    ) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, true, base).await.map(|(_, view)| view)
     }
 
-    pub async fn redo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
-        self.step(caller, id, false).await
+    pub async fn redo(
+        &self,
+        caller: &Caller,
+        id: &str,
+        base: Option<u32>,
+    ) -> Result<ClothingProjectView, Error> {
+        self.step(caller, id, false, base).await.map(|(_, view)| view)
     }
 
-    async fn step(&self, caller: &Caller, id: &str, back: bool) -> Result<ClothingProjectView, Error> {
+    async fn step(
+        &self,
+        caller: &Caller,
+        id: &str,
+        back: bool,
+        base: Option<u32>,
+    ) -> Result<(Project, ClothingProjectView), Error> {
         let _writer = self.inner.writer.lock().await;
+        let (record, before) = self.head(id).await?;
+        if base.is_some_and(|base| base != record.head) {
+            return Err(ApiError::new(ErrorCode::ClothingRevisionMoved)
+                .with("revision", record.head)
+                .into());
+        }
         let project = id.to_owned();
         let moved = self
             .blocking(move |store| {
@@ -647,7 +681,7 @@ impl Clothing {
         self.audit(Record::by(caller, action).details(json!({ "project": id, "head": record.head })))
             .await?;
         self.changed();
-        self.view(id).await
+        Ok((before, self.view(id).await?))
     }
 
     pub async fn versions(&self, id: &str) -> Result<Vec<VersionInfo>, Error> {

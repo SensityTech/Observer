@@ -190,10 +190,24 @@ async fn every_change_is_a_version_that_undo_and_redo_move_between() {
         "an edit over an old head is refused"
     );
 
-    let undone = lab.clothing.undo(&caller, &id).await.unwrap();
+    let behind = lab
+        .clothing
+        .undo(&caller, &id, Some(head.revision))
+        .await
+        .unwrap_err();
+    assert_eq!(
+        behind.code(),
+        Some(ErrorCode::ClothingRevisionMoved),
+        "an Undo of a head someone else moved since is refused"
+    );
+    let undone = lab
+        .clothing
+        .undo(&caller, &id, Some(renamed.revision))
+        .await
+        .unwrap();
     assert_eq!(undone.project.items[0].label, "jbib_000");
     assert!(undone.history.redo.is_some());
-    let redone = lab.clothing.redo(&caller, &id).await.unwrap();
+    let redone = lab.clothing.redo(&caller, &id, None).await.unwrap();
     assert_eq!(redone.project.items[0].label, "Hoodie");
 }
 
@@ -1642,7 +1656,7 @@ async fn a_delta_laid_over_the_view_before_gives_the_view_after() {
     let emptied = lab.clothing.view(&id).await.unwrap();
     assert_eq!(applied(&after, gone), emptied);
 
-    let back = lab.clothing.step_delta(&caller, &id, true).await.unwrap();
+    let back = lab.clothing.step_delta(&caller, &id, true, None).await.unwrap();
     assert_eq!(back.items.len(), 1, "the garment comes back");
     assert_eq!(applied(&emptied, back), lab.clothing.view(&id).await.unwrap());
 }

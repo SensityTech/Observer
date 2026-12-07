@@ -54,35 +54,40 @@ export function useProject(id: string) {
             });
         }
     };
+    // Someone else moved the head meanwhile, which the live topic left to this move: read it whole.
+    const moved = (error: Error) => {
+        if (error instanceof ApiError && error.code === 'clothing_revision_moved') {
+            void client.invalidateQueries({ queryKey: key });
+        }
+    };
+    const revision = query.data?.revision ?? 0;
     const edit = useMutation({
         mutationKey: movingKey(id),
-        mutationFn: (edits: Edit[]) => editClothingDelta(id, query.data?.revision ?? 0, edits),
+        mutationFn: (edits: Edit[]) => editClothingDelta(id, revision, edits),
         onSuccess: (delta) => {
             settle(delta);
             say(t.clothing.project.said.done, delta.history.undo);
         },
-        onError: (error) => {
-            if (error instanceof ApiError && error.code === 'conflict') {
-                void client.invalidateQueries({ queryKey: ['clothing'] });
-            }
-        },
+        onError: moved,
         onSettled: () => client.invalidateQueries({ queryKey: ['clothing'], exact: true }),
     });
     const undo = useMutation({
         mutationKey: movingKey(id),
-        mutationFn: () => stepClothingDelta(id, true),
+        mutationFn: () => stepClothingDelta(id, true, revision),
         onSuccess: (delta) => {
             settle(delta);
             say(t.clothing.project.said.undone, delta.history.redo);
         },
+        onError: moved,
     });
     const redo = useMutation({
         mutationKey: movingKey(id),
-        mutationFn: () => stepClothingDelta(id, false),
+        mutationFn: () => stepClothingDelta(id, false, revision),
         onSuccess: (delta) => {
             settle(delta);
             say(t.clothing.project.said.redone, delta.history.undo);
         },
+        onError: moved,
     });
     const history = query.data?.history;
     const canUndo = manage && history?.undo != null && !undo.isPending;

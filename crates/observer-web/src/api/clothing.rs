@@ -100,6 +100,9 @@ pub(crate) struct DeltaQuery {
     /// `1`: the answer is what changed of the view, a `ClothingProjectDelta`, not the whole view.
     #[serde(default)]
     delta: Option<String>,
+    /// The head the panel shows: an Undo or a Redo is refused once someone else moved it.
+    #[serde(default)]
+    base: Option<u32>,
 }
 
 impl DeltaQuery {
@@ -132,11 +135,11 @@ async fn step(
 ) -> Result<axum::response::Response, Failure> {
     let clothing = state.clothing()?;
     Ok(if query.wanted() {
-        Json(clothing.step_delta(caller, id, back).await?).into_response()
+        Json(clothing.step_delta(caller, id, back, query.base).await?).into_response()
     } else if back {
-        Json(clothing.undo(caller, id).await?).into_response()
+        Json(clothing.undo(caller, id, query.base).await?).into_response()
     } else {
-        Json(clothing.redo(caller, id).await?).into_response()
+        Json(clothing.redo(caller, id, query.base).await?).into_response()
     })
 }
 
