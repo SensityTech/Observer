@@ -113,12 +113,54 @@ fn rekey(drawable: &mut GtaDrawable, bindings: &crate::bindings::DrawableBinding
         })
         .collect::<Option<_>>()
         .ok_or(ModelError::KeyedAlike)?;
-    if codes.iter().collect::<BTreeSet<_>>().len() != codes.len()
-        || group.shaders.len() != bindings.shaders.len()
-    {
+    if group.shaders.len() != bindings.shaders.len() {
         return Err(ModelError::KeyedAlike);
     }
+    // A texture the dictionary holds twice under one name: the copy no shader points at is never
+    // drawn, and goes; two copies both bound leave the model as it is.
+    let bound: BTreeSet<usize> = bindings.shaders.iter().flatten().flatten().copied().collect();
+    let mut kept = vec![true; codes.len()];
+    for (at, code) in codes.iter().enumerate() {
+        let alike: Vec<usize> = (0..codes.len()).filter(|other| codes[*other] == *code).collect();
+        if alike.len() < 2 || alike[0] != at {
+            continue;
+        }
+        let used: Vec<usize> = alike
+            .iter()
+            .copied()
+            .filter(|place| bound.contains(place))
+            .collect();
+        if used.len() > 1 {
+            return Err(ModelError::KeyedAlike);
+        }
+        let stays = used.first().copied().unwrap_or(at);
+        for place in alike.into_iter().filter(|place| *place != stays) {
+            kept[place] = false;
+        }
+    }
+    let mut remap = vec![None; codes.len()];
+    let mut next = 0;
+    for (place, stays) in kept.iter().enumerate() {
+        if *stays {
+            remap[place] = Some(next);
+            next += 1;
+        }
+    }
+    let mut at = 0;
+    textures.entries.retain(|_| {
+        at += 1;
+        kept[at - 1]
+    });
+    let codes: Vec<u32> = codes
+        .iter()
+        .zip(&kept)
+        .filter_map(|(code, stays)| stays.then_some(*code))
+        .collect();
     for (shader, bound) in group.shaders.iter_mut().zip(&bindings.shaders) {
+        let bound: Vec<Option<usize>> = bound
+            .iter()
+            .map(|place| place.and_then(|place| remap[place]))
+            .collect();
         let slots: Vec<_> = shader.textures_mut().collect();
         if slots.len() != bound.len() {
             return Err(ModelError::KeyedAlike);
@@ -126,7 +168,7 @@ fn rekey(drawable: &mut GtaDrawable, bindings: &crate::bindings::DrawableBinding
         for (slot, place) in slots.into_iter().zip(bound) {
             match (&*slot, place) {
                 (TextureSlot::Embedded(_), Some(place)) => {
-                    *slot = TextureSlot::Embedded(Keyed::to(codes[*place]));
+                    *slot = TextureSlot::Embedded(Keyed::to(codes[place]));
                 }
                 (TextureSlot::Embedded(_), None) | (_, Some(_)) => return Err(ModelError::KeyedAlike),
                 _ => {}

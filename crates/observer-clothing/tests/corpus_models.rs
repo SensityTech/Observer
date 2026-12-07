@@ -356,3 +356,148 @@ fn models_keying_textures_alike_are_written_binding_the_same() {
     eprintln!("{tried} models keying embedded textures alike: {written} written again; refused {reasons:#?}");
     assert!(tried == 0 || written > 0);
 }
+
+/// Why a model keying embedded textures alike is still refused: each condition the rekeying needs,
+/// checked apart.
+#[test]
+#[ignore = "reads every model of a resource: minutes"]
+fn models_keying_textures_alike_that_stay_refused_say_why() {
+    use observer_clothing::models::{ModelChange, change};
+    use or_io::decl::File as _;
+    use or_io::gta5::gen8::EntryData;
+    use or_io::gta5::{GtaDrawable, PgDictionary, TextureSlot};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, usize::MAX);
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        let Ok(dictionary) = PgDictionary::<GtaDrawable>::from_bytes(&bytes) else {
+            continue;
+        };
+        if !dictionary
+            .entries
+            .iter()
+            .flatten()
+            .any(|drawable| facts::keyed_alike(drawable))
+        {
+            continue;
+        }
+        if change(&bytes, &ModelChange::LodDistances([10.0, 20.0, 40.0, 80.0])).is_ok() {
+            continue;
+        }
+        eprintln!("REFUSED {}", path.display());
+        let Some(bindings) = observer_clothing::bindings::of(&bytes) else {
+            eprintln!("  the pointers do not read in place");
+            continue;
+        };
+        let drawables: Vec<_> = dictionary.entries.iter().flatten().collect();
+        eprintln!(
+            "  drawables: or-io {}, in place {}",
+            drawables.len(),
+            bindings.len()
+        );
+        for (at, (drawable, bound)) in drawables.iter().zip(&bindings).enumerate() {
+            if !facts::keyed_alike(drawable) {
+                continue;
+            }
+            let Some(group) = drawable.shader_group.as_deref() else {
+                continue;
+            };
+            let names: Vec<Option<String>> = group
+                .texture_dictionary
+                .as_deref()
+                .map(|textures| {
+                    textures
+                        .entries
+                        .iter()
+                        .map(|texture| texture.as_ref().map(|texture| texture.name.clone()))
+                        .collect()
+                })
+                .unwrap_or_default();
+            let mut lower: Vec<String> = names
+                .iter()
+                .flatten()
+                .map(|name| name.to_ascii_lowercase())
+                .collect();
+            let count = lower.len();
+            lower.sort();
+            lower.dedup();
+            eprintln!(
+                "  drawable {at}: names agree {}, {} names of which {} distinct, codes {:x?}",
+                names == bound.textures,
+                count,
+                lower.len(),
+                group
+                    .texture_dictionary
+                    .as_deref()
+                    .map(|textures| textures.codes.clone())
+                    .unwrap_or_default()
+            );
+            eprintln!("    textures {names:?}");
+            for (shader, places) in group.shaders.iter().zip(&bound.shaders) {
+                let slots: Vec<String> = shader
+                    .entries
+                    .iter()
+                    .filter_map(|entry| match &entry.data {
+                        EntryData::Texture(TextureSlot::Embedded(key)) => {
+                            Some(format!("embedded {:x?}", key.key))
+                        }
+                        EntryData::Texture(TextureSlot::Reference(reference)) => {
+                            Some(format!("by name {}", reference.name))
+                        }
+                        EntryData::Texture(TextureSlot::Unbound) => Some("unbound".to_owned()),
+                        EntryData::Float(_) => None,
+                    })
+                    .collect();
+                eprintln!("    shader slots {slots:?}, pointers {places:?}");
+            }
+        }
+    }
+}
+
+/// Where a take-over's time goes, on the first files of a resource's stream: the store's copy of
+/// each, and the facts read of each.
+#[test]
+#[ignore = "copies files of a resource: minutes"]
+fn a_take_over_s_time_splits_between_the_copy_and_the_facts() {
+    fn all(folder: &Path, found: &mut Vec<PathBuf>, most: usize) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            if found.len() >= most {
+                return;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                all(&path, found, most);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let mut found = Vec::new();
+    all(&Path::new(&resource).join("stream"), &mut found, 3000);
+    let dir = tempfile::tempdir().expect("a folder");
+    let store = observer_clothing::store::Store::open(dir.path()).expect("a store");
+    let started = std::time::Instant::now();
+    let mut bytes_total = 0_u64;
+    for path in &found {
+        store.add_file(path).expect("it copies");
+        bytes_total += std::fs::metadata(path).map_or(0, |meta| meta.len());
+    }
+    let copied = started.elapsed();
+    let started = std::time::Instant::now();
+    for path in &found {
+        let bytes = std::fs::read(path).expect("it reads");
+        let _ = facts::read(FileKind::of_name(&path.to_string_lossy()), &bytes);
+    }
+    let read = started.elapsed();
+    eprintln!(
+        "{} files, {} MB: copied with their digests in {copied:.1?}, facts read in {read:.1?}",
+        found.len(),
+        bytes_total / 1_000_000
+    );
+}
