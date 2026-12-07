@@ -62,7 +62,7 @@ export const crashKnowledge = section('crashKnowledge', {
         'Écrite par une personne\u00a0: lisez-la comme tout conseil, et vérifiez un lien avant de l’ouvrir.',
     match: {
         signature: 'Cette signature',
-        form: (form) => `forme ${form}`,
+        form: (form) => `forme «\u00a0${form}\u00a0»`,
         label: (label) => `nom de code ${label}`,
         module: (module) => `module ${module}`,
         build: (build) => `build du jeu ${build}`,

@@ -192,7 +192,7 @@ export const starts = section('starts', {
         lastAbout: (change) => `${change} par rapport au précédent`,
         lastFirst: 'le premier gardé',
         median: 'Démarrage médian',
-        medianAbout: (kept) => `sur les ${number(kept)} derniers`,
+        medianAbout: (kept) => (kept === 1 ? 'sur le dernier' : `sur les ${number(kept)} derniers`),
         slowest: 'Ressource la plus lente',
         slowestAbout: (resource) => `${resource}, au dernier démarrage`,
         slowestNone: 'aucune mesurée',

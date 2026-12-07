@@ -119,7 +119,7 @@ export const console = section('console', {
     title: 'Console',
     gloss: 'La sortie de FXServer, en direct.',
     card: 'Console',
-    search: 'Chercher dans la sortie',
+    search: 'Filtrer la sortie',
     streams: 'Flux affichés',
     kinds: {
         stdout: 'stdout',

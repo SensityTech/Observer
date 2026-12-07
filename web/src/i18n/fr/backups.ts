@@ -45,7 +45,7 @@ export const backups = section('backups', {
             choices: {
                 off: 'Jamais',
                 scheduled: 'Planifiés',
-                allRestarts: 'Tous les redémarrages',
+                allRestarts: 'Tous',
             },
             choiceHints: {
                 off: 'Les redémarrages n’attendent jamais de sauvegarde.',
