@@ -551,14 +551,16 @@ mod tests {
 
     use super::*;
     use crate::Database;
+    use crate::scratch::Scratch;
 
     const T0: &str = "2026-10-29T10:00:00Z";
 
-    async fn database() -> (tempfile::TempDir, Database) {
-        let dir = tempfile::tempdir().unwrap();
+    async fn database() -> (Scratch, Database) {
+        let dir = Scratch::new();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
             .unwrap();
+        dir.closes(db.clone().close());
         (dir, db)
     }
 

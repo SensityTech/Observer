@@ -107,6 +107,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
+    use crate::scratch::Scratch;
 
     #[test]
     fn migrations_are_valid() {
@@ -243,7 +244,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_database_is_in_wal_mode_with_incremental_vacuum() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("metrics.sqlite3");
 
         MetricsDatabase::open(&path).await.unwrap().close().await.unwrap();
@@ -261,7 +262,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_read_does_not_wait_for_a_write_under_way() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let db = MetricsDatabase::open(dir.path().join("metrics.sqlite3"))
             .await
             .unwrap();
@@ -314,11 +315,12 @@ mod tests {
 
     #[tokio::test]
     async fn a_file_that_is_not_a_database_is_set_aside_and_replaced() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("metrics.sqlite3");
         std::fs::write(&path, vec![0x42; 8192]).unwrap();
 
         let db = MetricsDatabase::open(&path).await.unwrap();
+        dir.closes(db.clone().close());
 
         let rows: i64 = db
             .read(|conn| {
@@ -338,7 +340,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_database_from_a_newer_observer_is_set_aside() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("metrics.sqlite3");
         MetricsDatabase::open(&path).await.unwrap().close().await.unwrap();
         Connection::open(&path)

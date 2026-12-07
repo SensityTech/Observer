@@ -278,6 +278,7 @@ pub(crate) fn memory() -> Connection {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::scratch::Scratch;
 
     fn paths(dir: &Path) -> (PathBuf, PathBuf) {
         (dir.join("observer.sqlite3"), dir.join("backups"))
@@ -285,7 +286,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_new_database_gets_an_instance_id_that_survives_a_reopen() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
 
         let db = Database::open(&path, &backups).await.unwrap();
@@ -293,23 +294,25 @@ mod tests {
         db.close().await.unwrap();
 
         let db = Database::open(&path, &backups).await.unwrap();
+        dir.closes(db.clone().close());
         assert_eq!(db.instance_id().await.unwrap(), first);
         assert_eq!(first.len(), 16);
     }
 
     #[tokio::test]
     async fn opening_a_new_database_writes_no_backup() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
 
         let db = Database::open(&path, &backups).await.unwrap();
+        dir.closes(db.clone().close());
 
         assert_eq!(db.newest_backup(BackupKind::PreMigration).await.unwrap(), None);
     }
 
     #[tokio::test]
     async fn a_database_from_a_newer_build_is_refused() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         Database::open(&path, &backups)
             .await
@@ -329,9 +332,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_backup_is_a_readable_copy_of_the_database() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         let db = Database::open(&path, &backups).await.unwrap();
+        dir.closes(db.clone().close());
 
         let backup = db.backup(BackupKind::Daily).await.unwrap();
 
@@ -345,7 +349,7 @@ mod tests {
 
     #[tokio::test]
     async fn inspect_reports_the_schema_without_migrating() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         Database::open(&path, &backups)
             .await
@@ -371,7 +375,7 @@ mod tests {
 
     #[tokio::test]
     async fn inspecting_a_missing_database_says_so_instead_of_creating_one() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, _) = paths(dir.path());
 
         let error = Database::inspect(&path).await.err().unwrap();
@@ -382,7 +386,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_existing_database_opens_without_migrating_only_at_this_builds_schema() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         assert!(matches!(
             Database::open_existing(&path, &backups).await.err().unwrap(),
@@ -408,9 +412,10 @@ mod tests {
 
     #[tokio::test]
     async fn a_failed_write_rolls_back_everything_it_did() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         let db = Database::open(&path, &backups).await.unwrap();
+        dir.closes(db.clone().close());
 
         let result: Result<(), StoreError> = db
             .write(|tx| {
@@ -426,7 +431,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_closed_database_can_be_backed_up_read_only() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let (path, backups) = paths(dir.path());
         Database::open(&path, &backups)
             .await

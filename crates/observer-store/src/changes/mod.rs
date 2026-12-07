@@ -166,6 +166,7 @@ mod tests {
     use rusqlite_migration::Migrations;
 
     use super::*;
+    use crate::scratch::Scratch;
 
     #[test]
     fn migrations_are_valid() {
@@ -174,7 +175,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_snapshots_take_cfx_server_builds_and_keep_their_resources_through_the_migration() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("changes.sqlite3");
         {
             let mut conn = Connection::open(&path).unwrap();
@@ -192,6 +193,7 @@ mod tests {
         }
 
         let db = ChangesDatabase::open(&path).await.unwrap();
+        dir.closes(db.clone().close());
 
         let (resources, builds) = db
             .write(|tx| -> Result<(i64, Vec<i64>), StoreError> {
@@ -233,7 +235,7 @@ mod tests {
 
     #[tokio::test]
     async fn the_database_opens_with_foreign_keys_on_both_connections() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let db = ChangesDatabase::open(dir.path().join("changes.sqlite3"))
             .await
             .unwrap();
@@ -257,7 +259,7 @@ mod tests {
 
     #[tokio::test]
     async fn a_corrupt_file_is_set_aside_and_listed() {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let path = dir.path().join("changes.sqlite3");
         std::fs::write(&path, vec![0x42; 8192]).unwrap();
 
