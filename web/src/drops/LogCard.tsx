@@ -591,6 +591,7 @@ function Detail({ row, onFilter }: { row: DropLogRow; onFilter: OnFilter }) {
             {row.signatureId !== null && <Explained signature={row.signatureId} player={row.player} />}
             {row.signatureId !== null && row.signature !== null && (
                 <ExplainCrash
+                    className="-ml-2.5 self-start max-md:ml-0"
                     signature={row.signature}
                     explained={(knowledge?.notesFor(row.signatureId).length ?? 0) > 0}
                 />

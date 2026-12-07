@@ -200,11 +200,7 @@ function Coverage() {
                         {formatShare(locale, data.explained / data.crashes)}
                     </p>
                     <p className="text-small text-ink-2">
-                        {words.coverage(
-                            formatShare(locale, data.explained / data.crashes),
-                            t.drops.over[range],
-                        )}
-                        . {words.coverageCounts(data.explained, data.crashes)}
+                        {words.coverageCounts(data.explained, data.crashes, t.drops.over[range])}
                     </p>
                 </div>
             )}

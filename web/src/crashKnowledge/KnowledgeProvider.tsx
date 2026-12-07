@@ -12,6 +12,7 @@ import { allows, useMe } from '../auth/me';
 import { Permission } from '../api/generated/Permission';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
 import { ConfidenceChip } from './NoteBody';
 import { NoteDialog } from './NoteDialog';
 import { NoteEditor } from './NoteEditor';
@@ -119,7 +120,15 @@ export function Explained({ signature, player }: { signature: number; player: Dr
 }
 
 /** A writer's way to explain a crash nothing explains yet, from its signature. */
-export function ExplainCrash({ signature, explained }: { signature: string; explained: boolean }) {
+export function ExplainCrash({
+    signature,
+    explained,
+    className,
+}: {
+    signature: string;
+    explained: boolean;
+    className?: string;
+}) {
     const { t } = useI18n();
     const knowledge = useKnowledge();
     if (knowledge === null || !knowledge.canWrite || explained) {
@@ -130,7 +139,7 @@ export function ExplainCrash({ signature, explained }: { signature: string; expl
             size="sm"
             tone="ghost"
             icon={NotebookPen}
-            className="h-7"
+            className={cn('h-7', className)}
             onClick={() => knowledge.write(null, signature)}
         >
             {t.crashKnowledge.explain}

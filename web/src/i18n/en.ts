@@ -3666,9 +3666,8 @@ export const en = {
             'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
         count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
         coverageTitle: 'Crashes explained',
-        coverage: (share: string, range: string) => `${share} of the crashes over ${range}`,
-        coverageCounts: (explained: number, crashes: number) =>
-            `${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
+        coverageCounts: (explained: number, crashes: number, range: string) =>
+            `Over ${range}, ${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
         coverageNone: 'No crash over this range.',
         coverageOff: 'Player drops are off: which crashes the base explains is not known.',
         explainedMeta: (share: string) => `${share} explained`,
