@@ -331,6 +331,8 @@ async fn an_address_observer_toml_names_is_not_the_panels_to_change() {
 async fn ones_own_file_access_reads_as_none_while_sftp_does_not_run() {
     let server = Server::new().await;
     let owner = server.owner().await;
+    let switched = server.switch(&owner, "sftp", false).await;
+    assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);
 
     let mine = server
         .call(Method::GET, "/api/account/files", Some(&owner), None)
