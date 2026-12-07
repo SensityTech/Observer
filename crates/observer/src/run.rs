@@ -21,7 +21,7 @@ use observer_artifacts::releases::{ReleaseKey, Releases};
 use observer_domain::audit::StopSource;
 use observer_domain::features::Feature;
 use observer_fxserver::console::{ConsoleLog, LogLimits};
-use observer_fxserver::supervisor::Counting;
+use observer_fxserver::supervisor::Switch;
 use observer_store::{BackupKind, ChangesDatabase, Database, LogsDatabase};
 use tokio::net::TcpListener;
 use tokio::sync::mpsc;
@@ -166,7 +166,7 @@ async fn run_until_stopped(
             }));
             settings.pre_launch_limit = PRE_LAUNCH_LIMIT;
             let switches = features.clone();
-            settings.counting = Some(Counting::new(move || switches.runs(Feature::Debug)));
+            settings.counting = Some(Switch::new(move || switches.runs(Feature::Debug)));
             // A hung server's snapshot is the diagnostics' to read.
             if !diagnosing_at_start {
                 settings.hang_snapshot = None;

@@ -46,6 +46,7 @@ const RESERVED_NAMES: &[&str] = &[
     "sv_prometheusBasicAuthUser",
     "sv_prometheusBasicAuthPassword",
     "sv_playersToken",
+    "observer_view_key",
 ];
 
 /// Convars that hold secrets: the user's, and those FXServer derives from the licence key. The

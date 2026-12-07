@@ -7,10 +7,10 @@
 use std::net::SocketAddr;
 use std::time::{Duration, Instant};
 
-use http_body_util::{BodyExt, Empty, Limited};
+use http_body_util::{BodyExt, Full, Limited};
 use hyper::body::Bytes;
 use hyper::header::{AUTHORIZATION, HOST, USER_AGENT};
-use hyper::{Request, StatusCode};
+use hyper::{Method, Request, StatusCode};
 use hyper_util::rt::TokioIo;
 use observer_domain::launch::LaunchSettings;
 use observer_domain::metrics;
@@ -532,6 +532,18 @@ pub(crate) async fn get(
     headers: &[(&str, &str)],
     limit: usize,
 ) -> Result<(StatusCode, Bytes), ProbeError> {
+    send(address, Method::GET, path, headers, Bytes::new(), limit).await
+}
+
+/// [`get`], with any method and a body.
+pub(crate) async fn send(
+    address: SocketAddr,
+    method: Method,
+    path: &str,
+    headers: &[(&str, &str)],
+    body: Bytes,
+    limit: usize,
+) -> Result<(StatusCode, Bytes), ProbeError> {
     let http = |error: hyper::Error| ProbeError::Unreachable(error.to_string());
     let stream = TcpStream::connect(address)
         .await
@@ -539,14 +551,16 @@ pub(crate) async fn get(
     let (mut sender, connection) = hyper::client::conn::http1::handshake(TokioIo::new(stream))
         .await
         .map_err(http)?;
-    let mut request = Request::get(path)
+    let mut request = Request::builder()
+        .method(method)
+        .uri(path)
         .header(HOST, address.to_string())
         .header(USER_AGENT, "observer");
     for &(name, value) in headers {
         request = request.header(name, value);
     }
     let request = request
-        .body(Empty::<Bytes>::new())
+        .body(Full::new(body))
         .map_err(|error| ProbeError::Invalid(error.to_string()))?;
     let exchange = async move {
         let response = sender.send_request(request).await.map_err(http)?;
