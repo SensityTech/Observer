@@ -57,7 +57,7 @@ export function ChangesView({
     manage: boolean;
     deploy: boolean;
 }) {
-    const { t, format } = useI18n();
+    const { t, format, locale } = useI18n();
     const words = t.clothing.changes;
     const id = view.project.id;
     const settle = useSettle(id);
@@ -79,7 +79,7 @@ export function ChangesView({
         latest !== undefined &&
         (latest.outcome === 'placed' || latest.outcome === 'started' || latest.outcome === 'notStarted');
     const positions = positionsOf(view);
-    const look = lookOf(view, t);
+    const look = lookOf(view, t, locale);
     const changed = view.project.items.filter((item) => view.changed.includes(item.id));
     const { state } = view;
 
