@@ -14,8 +14,8 @@ import { danger, errors, failure, permissionAreas, permissions, validation } fro
 import { charts, findings, starts, threads } from './insights';
 import { allowlist, bans, entities, maintenance, map, moderation } from './moderation';
 import { files, myAccount, users } from './people';
-import { players } from './players';
-import { alerts, diagnostics, schedule } from './schedule';
+import { players, views } from './players';
+import { alerts, diagnostics, notify, schedule } from './schedule';
 import { settings } from './settings';
 import { serverSetup } from './setup';
 import { account, app, common, language, nav, online, palette, shell, status, theme } from './shell';
@@ -47,9 +47,11 @@ export const fr = {
     starts,
     statistics,
     schedule,
+    notify,
     alerts,
     diagnostics,
     players,
+    views,
     map,
     entities,
     allowlist,

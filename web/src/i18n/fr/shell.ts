@@ -69,6 +69,8 @@ export const nav = section('nav', {
     backups: 'Sauvegardes',
     clothing: 'Vêtements',
     alertCount: (value) => count(value, { one: 'alerte', other: 'alertes' }),
+    logAlertCount: (value) =>
+        count(value, { one: 'nouvelle alerte des journaux', other: 'nouvelles alertes des journaux' }),
 });
 
 export const theme = section('theme', {
@@ -87,6 +89,8 @@ export const language = section('language', {
 export const shell = section('shell', {
     server: 'Serveur de jeu',
     serverUnknown: 'port pas encore connu',
+    serverSwitch: 'Serveur',
+    serverIdle: (name) => `${name} (arrêté)`,
     port: (port) => `port ${port}`,
 });
 

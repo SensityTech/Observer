@@ -201,6 +201,7 @@ export const artifacts = section('artifacts', {
             running: 'C’est le build sur lequel tourne FXServer.',
             lastHealthy: 'C’est le dernier build sain, celui vers lequel revient un changement raté.',
             probation: 'Il est en période d’essai.',
+            otherServer: 'Un autre serveur de cet Observer l’utilise, l’attend ou y revient en cas d’échec.',
         },
         current: 'C’est déjà le build que FXServer démarre ensuite.',
         brokenReason: 'Il est cassé\u00a0: supprimez-le, puis réinstallez-le.',
