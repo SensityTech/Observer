@@ -199,6 +199,9 @@ pub struct Settings {
     pub counting: Option<Switch>,
     /// Whether a start has the player views' resource; `None` never does.
     pub views: Option<Switch>,
+    /// The account FXServer runs as, logged on; `None` runs it as Observer's.
+    #[cfg(windows)]
+    pub run_as: Option<Arc<observer_platform::account::Logon>>,
 }
 
 impl Settings {
@@ -218,6 +221,8 @@ impl Settings {
             pre_launch_limit: pre_launch::DEFAULT_LIMIT,
             counting: None,
             views: None,
+            #[cfg(windows)]
+            run_as: None,
         }
     }
 }
@@ -2727,6 +2732,25 @@ impl Actor {
         self.generation
     }
 
+    /// FXServer's process, as Observer's account or the one it was given.
+    #[cfg_attr(
+        not(windows),
+        expect(
+            clippy::unused_self,
+            reason = "only Windows runs FXServer as an account of its own"
+        )
+    )]
+    fn start_process(&self, launch: &Launch) -> Result<observer_platform::Spawned, SpawnError> {
+        #[cfg(windows)]
+        let spawned = match &self.settings.run_as {
+            Some(account) => observer_platform::spawn_as(launch, account),
+            None => observer_platform::spawn(launch),
+        };
+        #[cfg(not(windows))]
+        let spawned = observer_platform::spawn(launch);
+        spawned.map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))
+    }
+
     /// Spawns FXServer. `taken` when the pre-launch phase took the generation as it began.
     async fn launch(
         &mut self,
@@ -2741,8 +2765,7 @@ impl Actor {
         })?;
 
         let generation = self.generation_of(taken, hook);
-        let spawned = observer_platform::spawn(&prepared.launch)
-            .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?;
+        let spawned = self.start_process(&prepared.launch)?;
         let tree = Arc::new(spawned.tree);
         let fxserver_startup = tree
             .describe(spawned.pid)

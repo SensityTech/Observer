@@ -266,6 +266,83 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
 }
 
 #[tokio::test]
+async fn a_deployment_leaves_a_resource_the_project_did_not_put_in_place_alone() {
+    let lab = Lab::new().await;
+    fs::create_dir_all(lab.resource()).unwrap();
+    fs::write(lab.resource().join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(lab.resource().join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
+#[tokio::test]
+async fn a_project_whose_category_leaves_resources_is_never_put_in_place() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let (_, mut project) = store.head(&id).unwrap();
+    project.category = "../..".to_owned();
+    store
+        .commit(
+            &project,
+            lab.clothing.inner.clock.now(),
+            None,
+            VersionCause::Created,
+        )
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert!(!lab.dir.path().join("clothes").exists());
+}
+
+#[tokio::test]
+async fn a_project_moved_onto_another_resource_does_not_replace_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let other = lab.server().join("resources/[core]/core_stuff");
+    fs::create_dir_all(&other).unwrap();
+    fs::write(other.join("fxmanifest.lua"), "-- the server's own").unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetDetails {
+                    resource: "core_stuff".to_owned(),
+                    category: "[core]".to_owned(),
+                    target: head.project.target,
+                    description: String::new(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert_eq!(
+        fs::read_to_string(other.join("fxmanifest.lua")).unwrap(),
+        "-- the server's own"
+    );
+}
+
+#[tokio::test]
 async fn a_build_goes_in_place_before_the_next_start_and_back_when_fxserver_did_not_start_it() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
@@ -1072,6 +1149,28 @@ async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed
         2,
         "nothing twice"
     );
+}
+
+#[tokio::test]
+async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    fs::create_dir_all(lab.server().join("logs")).unwrap();
+    fs::write(lab.server().join("logs/fxserver.log"), "a line").unwrap();
+
+    for path in ["resources", "Resources/[clothes]", "cache", "logs"] {
+        let watched = observer_domain::clothing::ClothingSettings {
+            drop_folder: Some(observer_domain::clothing::DropFolder {
+                path: path.to_owned(),
+                project_id: id.clone(),
+                pack_id: None,
+            }),
+            ..Default::default()
+        };
+        let refused = lab.clothing.change_settings(&owner(), watched).await.unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings), "{path}");
+    }
+    assert!(lab.server().join("logs/fxserver.log").is_file());
 }
 
 #[tokio::test]
