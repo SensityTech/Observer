@@ -149,8 +149,9 @@ observer user unlock <name>           # lift the login locks on an account
 
 ## The server setup page
 
-Observer runs an existing server in place. The setup opens by itself for the owner while nothing is
-configured, and again from **Server → Run the setup**. It has four steps:
+Observer runs an existing server in place, or [writes a new one](#a-new-server) in an empty folder. The
+setup opens by itself for the owner while nothing is configured, and again from **Server → Run the
+setup**. It has four steps:
 
 1. **Server folder.** The full path on the host of the folder that holds `resources` and the cfg, such
    as `C:\FXServer\server-data` or `/srv/fxserver/server-data`. Network paths are not supported.
@@ -174,6 +175,26 @@ configured, and again from **Server → Run the setup**. It has four steps:
    and the **First launch** checklist follows it: started, port open, licence accepted, Observer bridge
    connected, server ready. Without a build, **Save only** keeps the settings for later.
 
+### A new server
+
+At the **Server folder** step, **A new server** writes one from nothing in place of a server found. It
+asks for the folder, empty or not there yet inside a folder that is, the port players connect on over
+TCP and UDP (30120 at first), and the players (48 at first). Observer writes two things in that
+folder, and nothing outside it:
+
+- `server.cfg`: `endpoint_add_tcp` and `endpoint_add_udp` on the port, `sv_maxclients`,
+  `set gamename rdr3` for RedM, `ensure chat` (FXServer's and cfx-server's builds carry the chat) and
+  `ensure observer_example`. OneSync stays with the launch settings.
+- [`resource/observer_example`](resource/observer_example), under `resources/[local]/`: it prints the
+  events Observer raises, for your own resources to follow. Remove it once they do.
+
+It refuses a folder that holds anything, a link, a folder whose parent is missing, and Observer's own
+folders; a write that fails takes back what it wrote. The setup then goes on with the new folder as
+with one it found: the **Config file** step asks for the licence key, as for any cfg without one, and
+writes it in `server.cfg`. Observer downloads nothing for a new server: Cfx.re's `cfx-server-data` is
+archived and carries no licence, so a map, a spawn and a game mode come with the resources or the
+framework you add.
+
 The **Server** page holds the same settings, [hang detection](#hang-detection), and convars that go on
 the command line as `+set <name> <value>`. A name field suggests the convars FXServer declares, from a
 catalog read in its sources, and a convar picked there starts at its default; one the catalog does not
@@ -195,6 +216,12 @@ hang detection off, only a crash fails it, and a silent server still waits to an
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
 the others without an archive it can install. Linux builds all come as `fx.tar.xz`.
+
+The catalog reads Cfx.re's versions document first, the one txAdmin reads since 8.1.3: it names the
+recommended and latest builds for each platform, and cfx-server's build with the SHA-256 of its
+archive. When it gives a checksum, a download that does not match it is refused. The download page,
+the changelogs API and the branch listings are read too, and each one stands in for another that
+fails; when one does, the Artifacts page says which sources the builds came from.
 
 ### Following a start
 
@@ -526,6 +553,7 @@ the owner adds as destinations, nothing else.
 
 | Host | For |
 |---|---|
+| `txapi.cfx-services.net` | Cfx.re's versions document, `GET /versions/v1/all`: recommended and latest builds, cfx-server's with a checksum. txApi also takes txAdmin's telemetry; Observer sends it nothing |
 | `docs.fivem.net` | the download page: recommended and latest builds, and cfx-server's |
 | `changelogs-live.fivem.net` | recommended and latest builds, end of support and end of life |
 | `runtime.fivem.net` | the build listings of test branches, and the archives of older builds |
@@ -1655,8 +1683,8 @@ newer glibc. While working on the panel, `npm run dev` in `web/` serves it on ht
 with hot reload and forwards `/api` to a running Observer (`OBSERVER_URL` names another one).
 `cargo xtask bindings` regenerates the TypeScript types of the API from the Rust ones.
 `cargo xtask e2e` runs the browser tests against a debug Observer built with a test catalog, from which
-the flows install a build; a release never has that catalog, and `cargo xtask dist` refuses a binary
-that does.
+the flows install a build, and a fake Discord they sign in through; a release never has either, and
+`cargo xtask dist` refuses a binary that does.
 `cargo xtask convars` rewrites `crates/observer-domain/convars.json`, the catalog of FXServer's convars:
 it fetches the sources of citizenfx/fivem at a pinned commit with git (a shallow, sparse checkout under
 `target/fivem/`) and reads every convar the server components declare, with its type, default, values

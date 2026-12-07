@@ -18,6 +18,7 @@ export function SetupLayout({
     current,
     chosen,
     saved,
+    creating = false,
     children,
 }: {
     /** The step shown, or the first launch once the settings are saved. */
@@ -26,6 +27,8 @@ export function SetupLayout({
     chosen: Partial<Record<SetupStep, string>>;
     /** Whether launch settings were saved before: leaving goes back to the panel, else to them. */
     saved: boolean;
+    /** A new server is being made, which Observer writes: the side says where, and what. */
+    creating?: boolean;
     children: ReactNode;
 }) {
     const { t, format } = useI18n();
@@ -70,7 +73,7 @@ export function SetupLayout({
                             className="mt-0.5 flex-none text-success"
                             aria-hidden="true"
                         />
-                        {words.promise}
+                        {creating ? words.promiseNew : words.promise}
                     </p>
                 </aside>
                 <main id="content" tabIndex={-1} className="flex min-w-0 flex-1 flex-col outline-none">
