@@ -18,7 +18,8 @@ use observer_domain::cfg::{
 use observer_domain::changes::TextDiff;
 use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
-use observer_domain::launch::{self, LaunchSettings, OneSync, Platform};
+use observer_domain::launch::{self, OneSync, Platform};
+use observer_domain::server_data::{CfgCheck, CfgReport, LicenceKeyChange};
 use observer_fxserver::cfg_edit::{self, Editable, Refused, Unreadable};
 use observer_fxserver::changes::{diff, mask};
 use observer_fxserver::server_data;
@@ -125,6 +126,32 @@ impl Supervision {
         self.cfg_document().await
     }
 
+    /// Writes a licence key in the cfg the setup checks, its launch settings not saved yet, once
+    /// the file as it was is kept. The key goes nowhere else: not in the audit log, not in a log.
+    pub async fn set_licence_key(
+        &self,
+        caller: &Caller,
+        change: LicenceKeyChange,
+    ) -> Result<CfgReport, Error> {
+        let LicenceKeyChange { cfg, key } = change;
+        if !observer_fxserver::cfg::licence_usable(&key) {
+            return Err(ErrorCode::InvalidLicenceKey.into());
+        }
+        // The folder and the cfg pass the setup's own checks first: never Observer's own folders.
+        let report = self.check_cfg(cfg.clone()).await?;
+        if report.folder.is_some() || report.problem.is_some() {
+            return Ok(report);
+        }
+        let target = cfg.clone();
+        let read = blocking(move || read(&target)).await??;
+        let text = cfg_edit::with_licence_key(&read.editable.text, key.trim());
+        let written = read.written(&text)?;
+        let record = Record::by(caller, AuditAction::ServerCfgChanged);
+        self.replace_cfg(caller, read, written, record, json!({ "licenceKey": true }))
+            .await?;
+        self.check_cfg(cfg).await
+    }
+
     /// The versions kept of the cfg, the latest first.
     pub async fn cfg_versions(&self) -> Result<Vec<CfgVersion>, Error> {
         let file = self.cfg_file().await?;
@@ -180,7 +207,14 @@ impl Supervision {
         let Some(stored) = stored else {
             return Err(refusal(CfgRefusal::NotConfigured));
         };
-        blocking(move || read(&stored.settings)).await?
+        let settings = stored.settings;
+        let target = CfgCheck {
+            data_path: settings.data_path,
+            cfg_file: settings.cfg_file,
+            edition: settings.edition,
+            onesync: settings.onesync,
+        };
+        blocking(move || read(&target)).await?
     }
 
     async fn document(&self, read: Read) -> Result<CfgDocument, Error> {
@@ -268,8 +302,8 @@ impl Supervision {
     }
 }
 
-/// Reads the launch's cfg for editing: a plain file of the server folder, never a link.
-fn read(settings: &LaunchSettings) -> Result<Read, Error> {
+/// Reads a cfg for editing: a plain file of the server folder, never a link.
+fn read(settings: &CfgCheck) -> Result<Read, Error> {
     let platform = Platform::host();
     if launch::folder_problem(&settings.data_path, platform).is_some()
         || launch::cfg_problem(&settings.cfg_file, platform).is_some()

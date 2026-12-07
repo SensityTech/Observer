@@ -296,7 +296,7 @@ function LogFilterForm({
     ].filter((each) => each !== null);
     return (
         <form
-            className="flex flex-col gap-3 border-b border-line p-5 max-md:p-4"
+            className="@container flex flex-col gap-3 border-b border-line p-5 max-md:p-4"
             aria-label={words.filters}
             noValidate
             onSubmit={(event) => {
@@ -307,7 +307,8 @@ function LogFilterForm({
                 }
             }}
         >
-            <div className="grid grid-cols-1 gap-3 sm:grid-cols-2 xl:grid-cols-3 3xl:grid-cols-6">
+            {/* Six in a row only where each select holds its longest choice, “Any signature”. */}
+            <div className="grid grid-cols-1 gap-3 @lg:grid-cols-2 @3xl:grid-cols-3 @[60rem]:grid-cols-6">
                 <FilterField label={words.category}>
                     {(id) => (
                         <Select

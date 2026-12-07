@@ -72,6 +72,12 @@ describe('auditDetails', () => {
         );
     });
 
+    it('should show where garments came from as it is written, never as a time', () => {
+        expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
+            'From: upload · garments: 32',
+        );
+    });
+
     it('should show times in local time and counts as numbers', () => {
         const first = '2026-10-28T08:01:27.884Z';
         expect(auditDetails(en, format, { network: '203.0.113.7', failures: 1200, firstAt: first })).toBe(
@@ -356,6 +362,28 @@ describe('auditDetails', () => {
         expect(
             auditDetails(en, format, { serverId: 3, license: null, message: 'Hello' }, 'direct_message_sent'),
         ).toBe('Server ID: 3 · Licence: not set · Message: Hello');
+    });
+
+    it('should word what a ban holds, its length, and when a switch applies, never by the keys they are kept under', () => {
+        const license = 'license:00000000000000000000000000000000000000aa';
+
+        expect(
+            auditDetails(
+                en,
+                format,
+                { player: 7, license, minutes: 1440, identifiers: 2, tokens: 9, dropped: 1 },
+                'player_banned',
+            ),
+        ).toBe(
+            `Profile: 7 · Licence: ${license} · Length: 1 day · Identifiers: 2 · Hardware tokens: 9 · Dropped: 1`,
+        );
+        expect(auditDetails(en, format, { minutes: null }, 'player_banned')).toBe('Length: Permanent');
+        expect(
+            auditDetails(en, format, { enabled: true, applies: 'nextServerStart' }, 'feature_changed'),
+        ).toBe('On: yes · Applies: At the next start of FXServer');
+        expect(auditDetails(en, format, { applies: 'scheduledRestart' }, 'observer_update_started')).toBe(
+            'Applies: At the next scheduled restart',
+        );
     });
 
     it('should leave a file group changed as the log stores it, not as changed settings', () => {

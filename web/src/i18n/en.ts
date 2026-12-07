@@ -144,8 +144,9 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
+import type { WordKind } from '../console/complete';
 import type { DiskFilter } from '../resources/disk';
-import type { Filter as ResourceFilter } from '../resources/list';
+import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
 import { formatBytes, formatDuration, formatNumber, plural } from './format';
@@ -5409,6 +5410,23 @@ export const en = {
         enterKey: 'Enter',
         send: 'to send',
         history: 'history',
+        complete: {
+            label: 'Suggestions',
+            hint: 'complete',
+            tabKey: 'Tab',
+            escapeKey: 'Esc',
+            kinds: {
+                command: 'command',
+                convar: 'convar',
+                resource: 'resource',
+            } satisfies Record<WordKind, string>,
+            more: (value: number) =>
+                `${formatNumber('en', value)} more: type more of the name to narrow them`,
+            move: 'move',
+            choose: 'fill in',
+            close: 'close',
+            shown: (value: number) => count(value, { one: 'suggestion', other: 'suggestions' }),
+        },
         stopped: 'FXServer is stopped.',
         notRunning: 'FXServer is not running.',
         stopping: 'FXServer is stopping: it takes commands until it has quit.',
@@ -5451,6 +5469,25 @@ export const en = {
         find: 'Find a resource',
         noMatch: 'No resource matches.',
         none: 'FXServer knows no resource.',
+        orderLabel: 'Order of the list',
+        orders: { folder: 'By folder', cost: 'By server time' } satisfies Record<ListOrder, string>,
+        cost: {
+            about: (span: string) =>
+                `Server time is how long the Lua threads of each started resource ran themselves, a second, over the last ${span}, as Debug times them.`,
+            aboutCapture: (at: string) =>
+                ` A resource whose threads Debug does not time shows its time in the profiler's capture of ${at}.`,
+            threadsPage: 'Threads',
+            figure: (ms: string) => `${ms} ms/s`,
+            fromCapture: 'profiler',
+            threads: (ms: string, span: string) =>
+                `Its Lua threads ran ${ms} ms a second themselves, over the last ${span}.`,
+            capture: (ms: string, at: string, ticks: string) =>
+                `In the profiler's capture of ${at}, over ${ticks} ticks: ${ms} ms a second, its ticks and its events.`,
+            paused: 'Its timing paused for a while: its threads ran at least that long.',
+            doubt: 'A report of it held more time than its second could: the figure is in doubt.',
+            ranked: 'Every folder',
+            label: 'Server time',
+        },
         states: {
             started: 'Started',
             starting: 'Starting',
@@ -5851,7 +5888,7 @@ export const en = {
         later: 'Set up later',
         leave: 'Back to the panel',
         promise:
-            'Observer runs your server where it is. It copies nothing into the folder and never changes your cfg.',
+            'Observer runs your server where it is. It copies nothing into the folder, and changes your cfg only to write a licence key you give it.',
         said: { passed: 'done', failed: 'failed' },
         back: 'Back',
         continue: 'Continue',
@@ -6029,7 +6066,7 @@ export const en = {
             noCfgFile: 'No cfg was found at the root or one folder down: name yours in the next step.',
         },
         cfg: {
-            lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, and fixes are made in your files.',
+            lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, but for a licence key you give it, and fixes are made in your files.',
             browser: {
                 label: 'Files of the server folder',
                 tree: 'Folders and files',
@@ -6091,6 +6128,15 @@ export const en = {
             onesync: 'OneSync',
             hostname: 'Hostname',
             licence: 'Licence key',
+            licenceForm: {
+                title: 'Add the licence key',
+                about: (file: string) =>
+                    `FXServer needs a key from Cfx.re to start. Observer writes it in ${file}, keeps the file as it was, and shows the key nowhere.`,
+                key: 'Key from Cfx.re',
+                write: 'Write it in the cfg',
+                portal: 'Get a key on the Cfx.re portal',
+                written: (file: string) => `The key is in ${file}.`,
+            },
             licences: {
                 set: 'Set',
                 missing: 'Missing',
@@ -6659,7 +6705,7 @@ export const en = {
             },
             memoryLimit: {
                 label: 'Restart past a memory limit',
-                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run: cancel it on the Restarts page and it comes back only after the next start.",
+                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run, and not in a run's first hour: a server that needs this much from its start would only restart again. Cancel it on the Restarts page and it comes back only after the next start.",
             },
             keepBuilds: {
                 label: 'Builds to keep',
@@ -7631,7 +7677,6 @@ export const en = {
         namesPlayer: ['player_banned', 'player_kicked', 'direct_message_sent'] as AuditAction[],
         fieldNames: {
             reason: 'Reason',
-            minutes: 'Minutes',
             message: 'Message',
             command: 'Command',
             description: 'Why',
@@ -7875,6 +7920,13 @@ export const en = {
             delay: 'a delay',
         },
         buildKinds: { install: 'Install', import: 'Import' } satisfies Record<JobKind, string>,
+        // When a feature switched or an update applies.
+        applies: {
+            now: 'At once',
+            nextServerStart: 'At the next start of FXServer',
+            observerRestart: 'At the next start of Observer',
+            scheduledRestart: 'At the next scheduled restart',
+        } satisfies Record<Applies | UpdateWhen, string>,
         applyModes: {
             now: 'Restart now',
             nextStart: 'At the next start',
@@ -8004,6 +8056,7 @@ export const en = {
             memoryLimitMb: 'Memory limit',
             memoryBytes: 'Memory',
             limitMb: 'Limit',
+            licenceKey: 'Licence key written',
             kind: 'Kind',
             by: 'By',
             name: 'Program',
@@ -8068,6 +8121,11 @@ export const en = {
             until: 'Tried up to',
             passes: 'On the maintenance list',
             since: 'On since',
+            player: 'Profile',
+            minutes: 'Length',
+            identifiers: 'Identifiers',
+            tokens: 'Hardware tokens',
+            applies: 'Applies',
         },
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
@@ -9794,6 +9852,8 @@ export const en = {
         stop_not_held: 'No resource holds the stop any more.',
         cfg_not_editable: 'The cfg is not edited from the panel.',
         cfg_changed: 'The cfg changed on disk since it was read.',
+        invalid_licence_key:
+            'This is not a key Cfx.re gives. Copy it whole from the portal: it starts with cfxk_.',
         invalid_cfg_text: (params) => {
             const reason = stringParam(params, 'reason');
             if (reason === 'unknownMark') {
@@ -10111,8 +10171,10 @@ export const en = {
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
             'Nothing to download: the resource is not built yet, or downloads are turned off.',
-        invalid_clothing_settings:
-            'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_clothing_settings: (params) =>
+            stringParam(params, 'field') === 'dropFolder'
+                ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
+                : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

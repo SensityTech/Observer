@@ -39,6 +39,19 @@ export const countByFilter = (rows: readonly ResourceRow[]): Record<Filter, numb
     return counts;
 };
 
+/** How the list goes: by folder, or every folder together with the costliest first. */
+export const ORDERS = ['folder', 'cost'] as const;
+export type ListOrder = (typeof ORDERS)[number];
+
+/** Whether a row shows under the search, `needle` already lowered. */
+const found = (row: { name: string }, needle: string) => row.name.toLowerCase().includes(needle);
+
+/** The resources the filter and the search keep, in the order they came. */
+export const keptRows = (rows: readonly ResourceRow[], filter: Filter, find: string): ResourceRow[] => {
+    const needle = find.trim().toLowerCase();
+    return rows.filter((row) => passes(row, filter) && found(row, needle));
+};
+
 /** What a list groups by folder: a resource FXServer lists, or one read from its folder. */
 type Foldered = { name: string; folder: string; origin: ResourceOrigin };
 
@@ -90,7 +103,7 @@ export const groupRows = <Row extends Foldered>(
         }
         group.total += 1;
         group.started += started(row) ? 1 : 0;
-        if (keep(row) && row.name.toLowerCase().includes(needle)) {
+        if (keep(row) && found(row, needle)) {
             group.rows.push(row);
         }
     }

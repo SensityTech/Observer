@@ -32,6 +32,7 @@ const convar = (fields: Partial<Convar> & Pick<Convar, 'name'>): Convar => ({
 });
 
 const CATALOG: ConvarCatalog = {
+    commands: [],
     repository: 'https://github.com/citizenfx/fivem',
     commit: '5c3065c261fb3ba82032fee6803f247198fec221',
     build: 38435,

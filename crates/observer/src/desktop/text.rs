@@ -23,6 +23,8 @@ pub const OPEN_PANEL: &str = "Open the panel";
 pub const SHOW_WINDOW: &str = "Show the window";
 pub const OPEN_DATA_FOLDER: &str = "Open the data folder";
 pub const QUIT: &str = "Quit Observer…";
+/// The icon shown while the Windows service runs Observer: closing it leaves the service.
+pub const CLOSE_ICON: &str = "Close this icon";
 pub const START: &str = "Start";
 pub const STOP: &str = "Stop";
 pub const RESTART: &str = "Restart";
@@ -231,6 +233,11 @@ pub fn tooltip(state: Option<ServerState>, players: Option<PlayerCount>, port: u
         }
     };
     text.chars().take(TOOLTIP_CHARS).collect()
+}
+
+/// `Observer · Windows service · port 40125`: the icon shown while the service runs Observer.
+pub fn service_tooltip(port: u16) -> String {
+    format!("Observer · Windows service · port {port}")
 }
 
 /// `2,048`: the panel's English grouping.
@@ -446,6 +453,7 @@ mod tests {
             "Observer · Stopped · port 40125"
         );
         assert_eq!(tooltip(None, most, 40125), "Observer · Stopping");
+        assert!(service_tooltip(65535).chars().count() <= TOOLTIP_CHARS);
     }
 
     #[test]
