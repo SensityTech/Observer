@@ -292,6 +292,9 @@ What Observer does differently for Enhanced, from Cfx.re's
   id holds it ([contract 9](resource/CONTRACT.md#version)). The statistics close a session whose id
   FXServer's list gives to another licence.
 - Debug counts nothing: a cfx-server build keeps no Lua scheduler Observer could hook.
+- The player drops count a `Client crashed` as a crash, though it carries no crash text to sign: it
+  is the whole reason cfx-server gives a player's crash. A crash text that names `GTA5_Enhanced.exe`
+  is signed under that one module, with no game build; no such text has been seen yet.
 - The [Enhanced readiness](#enhanced-readiness) report says what in a server's resources and cfg
   will not pass as is, before the move or after it.
 
