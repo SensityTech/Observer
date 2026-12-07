@@ -430,3 +430,50 @@ pub fn rebalance_props(items: &[Item], packs: &[Pack], cap: u16) -> (Vec<Item>, 
 
 #[cfg(test)]
 mod tests;
+
+/// The addon packs of a project made one, the first: its garments then the others', in the
+/// packs' order, the dummies of the others dropped since their places meant nothing outside
+/// their collection. Past a slot's limit the pack splits into further collections. Every number
+/// of the garments that moved changes. The replacement packs stay as they are. How many packs
+/// went.
+pub fn merge_addon_packs(project: &mut observer_domain::clothing::Project) -> u32 {
+    let addons: Vec<String> = project
+        .packs
+        .iter()
+        .filter(|pack| pack.mode == PackMode::Addon)
+        .map(|pack| pack.id.clone())
+        .collect();
+    let Some((kept, merged)) = addons.split_first() else {
+        return 0;
+    };
+    if merged.is_empty() {
+        return 0;
+    }
+    let (moving, staying): (Vec<Item>, Vec<Item>) = std::mem::take(&mut project.items)
+        .into_iter()
+        .partition(|item| item.pack_id.as_ref().is_some_and(|pack| merged.contains(pack)));
+    project.items = staying;
+    for pack in merged {
+        for item in moving
+            .iter()
+            .filter(|item| item.pack_id.as_ref() == Some(pack) && is_garment(item))
+        {
+            places::insert_after_group(
+                &mut project.items,
+                Item {
+                    pack_id: Some(kept.clone()),
+                    ..item.clone()
+                },
+            );
+        }
+    }
+    project.packs.retain(|pack| !merged.contains(&pack.id));
+    if let Some(pack) = project.packs.iter_mut().find(|pack| pack.id == *kept) {
+        let cap = places::slot_cap(project.options.extended_slots);
+        let fuller = places::positions(&project.items, std::slice::from_ref(pack))
+            .values()
+            .any(|position| *position >= cap);
+        pack.auto_split |= fuller;
+    }
+    u32::try_from(merged.len()).unwrap_or(u32::MAX)
+}

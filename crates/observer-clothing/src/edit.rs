@@ -455,6 +455,7 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::DuplicateTexture { .. } => "duplicateTexture",
         Edit::CompactPacks { .. } => "compactPacks",
         Edit::RebalanceProps => "rebalanceProps",
+        Edit::MergeAddonPacks => "mergeAddonPacks",
         Edit::SetDisabledRules { .. } => "setDisabledRules",
         Edit::SetWaiver { .. } => "setWaiver",
         Edit::AddPack { .. } => "addPack",
@@ -530,6 +531,12 @@ pub fn apply(
             }
             let cap = places::slot_cap(after.options.extended_slots);
             after.items = crate::compaction::compact(&after.items, &after.packs, *options, cap).0;
+        }
+        Edit::MergeAddonPacks => {
+            if after.options.frozen {
+                return Err(EditRefusal::Frozen);
+            }
+            crate::compaction::merge_addon_packs(&mut after);
         }
         Edit::RebalanceProps => {
             if after.options.frozen {

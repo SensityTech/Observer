@@ -514,3 +514,12 @@ pub(crate) async fn version(
     let (id, version) = path_and_number(path)?;
     Ok(Json(state.clothing()?.version(&id, version).await?))
 }
+
+/// Checks the clothing store, and repairs it when asked.
+pub(crate) async fn check_store(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(check): JsonBody<observer_domain::clothing::StoreCheck>,
+) -> Result<Json<observer_domain::clothing::StoreHealth>, Failure> {
+    Ok(Json(state.clothing()?.check_store(&caller, check.repair).await?))
+}

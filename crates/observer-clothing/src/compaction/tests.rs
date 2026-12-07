@@ -337,3 +337,44 @@ fn each_gender_is_rebalanced_on_its_own() {
     assert_eq!(summary.moved, 5 + 29);
     assert_eq!(summary.left, []);
 }
+
+#[test]
+fn the_addon_packs_merge_into_the_first_and_a_replacement_stays() {
+    let mut replaced = pack("r", "mp_m_replaced");
+    replaced.mode = PackMode::Replace;
+    let mut project = observer_domain::clothing::Project {
+        id: "x".to_owned(),
+        resource: "clothes".to_owned(),
+        category: String::new(),
+        target: observer_domain::clothing::ClothingTarget::Legacy,
+        description: String::new(),
+        options: observer_domain::clothing::ProjectOptions::default(),
+        packs: vec![
+            pack("p1", "one"),
+            replaced,
+            pack("p2", "two"),
+            pack("p3", "three"),
+        ],
+        items: vec![
+            garment("a", Some("p1")),
+            garment("b", Some("p2")),
+            dummy("hole", "p2"),
+            garment("c", Some("p3")),
+            garment("r1", Some("r")),
+        ],
+        duplicate_exclusions: Vec::new(),
+        formats: None,
+        rules: observer_domain::clothing::RuleSettings::default(),
+    };
+    assert_eq!(merge_addon_packs(&mut project), 2);
+    assert_eq!(ids(&project.items), ["a", "b", "c", "r1"]);
+    assert_eq!(
+        packs_of(&project.items),
+        [Some("p1"), Some("p1"), Some("p1"), Some("r")]
+    );
+    let positions = places::positions(&project.items, &project.packs);
+    assert_eq!((positions["a"], positions["b"], positions["c"]), (0, 1, 2));
+    assert_eq!(project.packs.len(), 2);
+    assert!(!project.packs[0].auto_split);
+    assert_eq!(merge_addon_packs(&mut project), 0, "one addon pack is left");
+}

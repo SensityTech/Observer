@@ -7665,6 +7665,7 @@ export const en = {
             clothing_pruned: 'Clothing store swept',
             clothing_exported: 'Clothing resource downloaded',
             clothing_built: 'Clothing built',
+            clothing_store_checked: 'Clothing store checked',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
