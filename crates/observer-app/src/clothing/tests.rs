@@ -399,6 +399,69 @@ async fn a_second_version_prepared(lab: &Lab, id: &str) -> u32 {
 }
 
 #[tokio::test]
+async fn a_build_is_prepared_only_once_the_deployment_under_way_is_done() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, project) = lab.clothing.head(&id).await.unwrap();
+    let built = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds")
+        .join(format!("{:06}", record.head));
+    let prepared = hook::prepared_path(&files::places(&lab.server(), &project));
+
+    let deploying = lab.clothing.inner.writer.lock().await;
+    let building = tokio::spawn({
+        let clothing = lab.clothing.clone();
+        let id = id.clone();
+        async move { clothing.build(&id).await }
+    });
+    let deadline = std::time::Instant::now() + std::time::Duration::from_mins(1);
+    while !built.is_dir() {
+        assert!(
+            std::time::Instant::now() < deadline,
+            "the build is written meanwhile"
+        );
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    // What the build does after writing takes milliseconds alone, longer on a loaded machine.
+    for _ in 0..50 {
+        if prepared.exists() || building.is_finished() {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+
+    assert!(!prepared.exists(), "nothing is prepared while a deployment runs");
+    drop(deploying);
+    building.await.unwrap().unwrap();
+    assert!(prepared.is_file());
+}
+
+#[tokio::test]
+async fn a_build_under_way_when_observer_stops_ends_without_writing_its_folder() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let (record, _) = lab.clothing.head(&id).await.unwrap();
+
+    lab.clothing.stop();
+    let stopped = lab.clothing.build(&id).await;
+
+    assert!(stopped.is_err(), "{stopped:?}");
+    let builds = lab
+        .clothing
+        .inner
+        .store
+        .project_folder(&id)
+        .unwrap()
+        .join("builds");
+    assert!(!builds.join(format!("{:06}", record.head)).exists());
+}
+
+#[tokio::test]
 async fn a_swap_observer_stopped_after_before_writing_it_down_is_written_down_at_the_next_start() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

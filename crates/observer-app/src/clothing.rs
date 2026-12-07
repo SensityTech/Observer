@@ -1136,22 +1136,21 @@ impl Clothing {
                 total,
             },
         );
-        let server = self.server_folder().await.ok();
         let version = record.head;
         let deployed = record.deployed;
         let project_id = id.to_owned();
         let now = self.inner.clock.now();
         let builder = self.clone();
         let resource = project.resource.clone();
-        let result = self
+        let written = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
                 let extras = extras_of(&plan::plan(&project));
-                let cancel = AtomicBool::new(false);
                 let progress = |done: u32, total: u32| {
                     builder.progressed(&project_id, version, done, total);
                 };
                 let earlier = files::earlier_build(store, &project_id, version, deployed);
+                // Observer's stop ends the build at its next file, rather than wait for it whole.
                 let (built, manifest) = build::write(
                     &project,
                     version,
@@ -1159,20 +1158,21 @@ impl Clothing {
                     &extras,
                     &folder,
                     earlier.as_deref(),
-                    &cancel,
+                    &builder.inner.stopping,
                     &progress,
                 )
                 .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
-                files::sweep_builds(store, &project_id, version, deployed);
                 files::make_thumbnails(store, &project);
-                let prepared = server.as_ref().is_some_and(|server| {
-                    files::prepare(store, server, &project, version, &folder, &manifest)
-                        .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
-                        .is_ok()
-                });
-                Ok((built, prepared))
+                Ok((built, manifest, folder, project))
             })
             .await;
+        let result = match written {
+            Ok((built, manifest, folder, project)) => {
+                let prepared = self.prepare_built(project, version, folder, manifest).await;
+                prepared.map(|prepared| (built, prepared))
+            }
+            Err(error) => Err(error),
+        };
         match result {
             Ok((built, prepared)) => {
                 self.record_build(&resource, id, version, &built, prepared).await;
@@ -1192,6 +1192,30 @@ impl Clothing {
                 Err(error)
             }
         }
+    }
+
+    /// Prepares a written build beside the server's resource, and drops the builds no longer
+    /// wanted. Under the writer lock, which the deployment before a spawn holds: a prepared
+    /// folder is never changed while it is swapped in, nor against a deployment it has not read.
+    async fn prepare_built(
+        &self,
+        project: Project,
+        version: u32,
+        folder: PathBuf,
+        manifest: build::Manifest,
+    ) -> Result<bool, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let server = self.server_folder().await.ok();
+        self.blocking(move |store| {
+            let deployed = store.record(&project.id).map_err(store_error)?.deployed;
+            files::sweep_builds(store, &project.id, version, deployed);
+            Ok(server.as_ref().is_some_and(|server| {
+                files::prepare(store, server, &project, version, &folder, &manifest)
+                    .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
+                    .is_ok()
+            }))
+        })
+        .await
     }
 
     pub async fn new_upload(&self, caller: &Caller) -> Result<observer_domain::clothing::UploadView, Error> {
