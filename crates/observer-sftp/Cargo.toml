@@ -21,7 +21,7 @@ tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
-tempfile.workspace = true
+observer-store = { workspace = true, features = ["test-support"] }
 tokio = { workspace = true, features = ["io-util", "macros", "rt-multi-thread"] }
 
 [lints]

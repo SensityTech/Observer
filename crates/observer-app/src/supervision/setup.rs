@@ -354,10 +354,9 @@ mod tests {
     use observer_domain::edition::ServerProgram;
     use observer_domain::launch::{ExtraArgument, LaunchSettings, StoredLaunch};
     use observer_domain::server_data::{FindingParams, FolderProblem};
-    use observer_store::Database;
     use observer_store::artifacts::{self, ArtifactState};
+    use observer_store::scratch::Scratch;
     use serde_json::json;
-    use tempfile::TempDir;
 
     use super::*;
     use crate::supervision::{Running, Setup};
@@ -373,7 +372,7 @@ mod tests {
     }
 
     struct Lab {
-        dir: TempDir,
+        dir: Scratch,
         supervision: Supervision,
         audit: AuditLog,
         owner: Caller,
@@ -382,10 +381,8 @@ mod tests {
 
     impl Lab {
         async fn new() -> Self {
-            let dir = tempfile::tempdir().unwrap();
-            let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
-                .await
-                .unwrap();
+            let dir = Scratch::new();
+            let db = dir.database().await;
             let clock = Clock::manual("2025-01-06T09:00:00Z".parse().unwrap());
             let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
                 .await
