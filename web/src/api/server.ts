@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, request, send } from './client';
 import type { CommandAck } from './generated/CommandAck';
+import type { ConsoleWords } from './generated/ConsoleWords';
 import type { ConsoleFindings } from './generated/ConsoleFindings';
 import type { LogFile } from './generated/LogFile';
 import type { StartWarnings } from './generated/StartWarnings';
@@ -36,6 +37,13 @@ export const consoleFindingsQuery = queryOptions({
 
 /** Audited before FXServer gets it; the answer says whether FXServer read it yet. */
 export const sendCommand = (line: string) => send<CommandAck>('POST', `${SERVER}/console`, { line });
+
+/** What the command line completes. The resources change with the run: read again once a while old. */
+export const consoleWordsQuery = queryOptions({
+    queryKey: ['console-words'],
+    queryFn: ({ signal }) => getJson<ConsoleWords>(`${SERVER}/console/words`, signal),
+    staleTime: 10_000,
+});
 
 export const logFilesQuery = queryOptions({
     queryKey: ['console-logs'],
