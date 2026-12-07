@@ -34,6 +34,46 @@ use crate::Error;
 /// Hashing waits for the server to be online, or this long after the spawn: a start reads the same
 /// files, and a big server's first one takes minutes that hashing beside it only adds to.
 const ONLINE_WAIT: Duration = Duration::from_mins(30);
+
+/// What became of a run waited for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Online {
+    /// Online or degraded: its bridge has reported, so it takes events.
+    Up,
+    /// It ended, another run replaced it, or half an hour passed.
+    Over,
+    Cancelled,
+}
+
+/// Waits for run `generation` to be online, for half an hour at most.
+pub(super) async fn online(
+    generation: u32,
+    mut status: watch::Receiver<Status>,
+    cancel: &CancellationToken,
+) -> Online {
+    let deadline = tokio::time::sleep(ONLINE_WAIT);
+    tokio::pin!(deadline);
+    loop {
+        {
+            let now = status.borrow_and_update();
+            if now.generation != generation
+                || matches!(now.state, State::Stopped | State::Crashed | State::CrashLoop)
+            {
+                return Online::Over;
+            }
+            if matches!(now.state, State::Online | State::Degraded) {
+                return Online::Up;
+            }
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return Online::Cancelled,
+            () = &mut deadline => return Online::Over,
+            changed = status.changed() => if changed.is_err() {
+                return Online::Over;
+            },
+        }
+    }
+}
 /// Below this much free space on the data folder's volume, digests only are kept.
 const DISK_FLOOR: u64 = 2_000_000_000;
 /// Files read in one go of the hashing pass, between which progress is written.
@@ -520,30 +560,10 @@ impl Work {
 
     /// Waits for the run to be online, for half an hour at most. A run that ended frees the disk,
     /// so hashing starts at once.
-    async fn wait_online(
-        &self,
-        generation: u32,
-        mut status: watch::Receiver<Status>,
-    ) -> Result<(), Interrupted> {
-        let deadline = tokio::time::sleep(ONLINE_WAIT);
-        tokio::pin!(deadline);
-        loop {
-            {
-                let now = status.borrow_and_update();
-                let up = matches!(now.state, State::Online | State::Degraded);
-                let over = now.generation != generation
-                    || matches!(now.state, State::Stopped | State::Crashed | State::CrashLoop);
-                if up || over {
-                    return Ok(());
-                }
-            }
-            tokio::select! {
-                () = self.cancel.cancelled() => return Err(Interrupted::Cancelled),
-                () = &mut deadline => return Ok(()),
-                changed = status.changed() => if changed.is_err() {
-                    return Ok(());
-                },
-            }
+    async fn wait_online(&self, generation: u32, status: watch::Receiver<Status>) -> Result<(), Interrupted> {
+        match online(generation, status, &self.cancel).await {
+            Online::Cancelled => Err(Interrupted::Cancelled),
+            Online::Up | Online::Over => Ok(()),
         }
     }
 
