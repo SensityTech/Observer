@@ -693,7 +693,7 @@ impl Tools {
                     .into_iter()
                     .filter(|run| run.finished_at.is_none() && run.started_at < observer_started)
                     .collect();
-                let ended = stored::end_unfinished_runs(tx, observer_started, now)?;
+                let ended = stored::end_unfinished_runs(tx, &server, observer_started, now)?;
                 if let Some(since) = unfinished.iter().map(|run| run.started_at).min() {
                     let changes = stored::changes(tx, &server, TOOL, since, u32::MAX)?;
                     for record in interrupted_records(&unfinished, &changes) {
