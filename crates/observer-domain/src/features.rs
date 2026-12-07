@@ -42,6 +42,10 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// Puts a backup of the game database back from the Backups page, while FXServer is stopped,
+    /// after a backup of the database as it is. Off until the owner turns it on, since it writes
+    /// over every table the backup holds.
+    Restore,
 }
 
 /// When a change of a switch takes effect.
@@ -169,7 +173,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -182,6 +186,7 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::Restore,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -199,13 +204,14 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::Restore => "restore",
         }
     }
 
-    /// Whether it is on until the owner says otherwise. Debug alone waits to be asked for: it
-    /// changes a file of the build.
+    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, as it
+    /// changes a file of the build; so do restores, which write over the game database.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug)
+        !matches!(self, Self::Debug | Self::Restore)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -221,12 +227,12 @@ impl Feature {
         }
     }
 
-    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs; the
-    /// tools' hook reads the switch before every start; the others follow FXServer from
-    /// Observer's start.
+    /// When turning it on takes effect. SFTP's port opens and closes while Observer runs, and
+    /// restores run on request only; the tools' hook reads the switch before every start; the
+    /// others follow FXServer from Observer's start.
     pub const fn turn_on(self) -> Applies {
         match self {
-            Self::Sftp => Applies::Now,
+            Self::Sftp | Self::Restore => Applies::Now,
             Self::Tools | Self::Debug => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
@@ -296,6 +302,7 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::Restore => &[],
         }
     }
 
@@ -338,7 +345,7 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities => &[],
+            Self::Sftp | Self::Debug | Self::Entities | Self::Restore => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -360,7 +367,8 @@ impl Feature {
             | Self::Updates
             | Self::Debug
             | Self::Entities
-            | Self::Logs => ServerFolder::Untouched,
+            | Self::Logs
+            | Self::Restore => ServerFolder::Untouched,
         }
     }
 
@@ -379,6 +387,7 @@ impl Feature {
             Self::Entities => &["/servers/default/entities"],
             Self::Logs => &["/servers/default/logs"],
             Self::Clothing => &["/servers/default/clothing"],
+            Self::Restore => &["/servers/default/backups/restore"],
         }
     }
 
@@ -400,7 +409,7 @@ impl Feature {
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
+            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::Restore => &[],
         }
     }
 
@@ -559,6 +568,11 @@ mod tests {
         assert_eq!(Feature::of_route("/debug/status"), None, "it says Debug is off");
         assert_eq!(Feature::of_route("/account/sessions"), None);
         assert_eq!(Feature::of_route("/servers/default/launch"), None);
+        assert_eq!(
+            Feature::of_route("/servers/default/backups/restore"),
+            Some(Feature::Restore)
+        );
+        assert_eq!(Feature::of_route("/servers/default/backups/runs"), None);
     }
 
     #[test]

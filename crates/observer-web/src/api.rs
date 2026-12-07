@@ -192,6 +192,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let download_backups = Reauthenticated(P::BACKUPS_DOWNLOAD);
     let test_backups = Owner;
     let change_backups = ReauthenticatedOwner;
+    // A restore writes a backup over the whole game database: the critical permission and the
+    // password again, to begin one or to stop it half-way.
+    let restore_backups = Reauthenticated(P::BACKUPS_RESTORE);
     // A release replaces the executable the host runs: the owner's alone, with the password again
     // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
     let read_updates = Owner;
@@ -475,6 +478,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/backups/runs/{id}",            read_backups,     backups::run),
         route(M::DELETE, "/servers/default/backups/runs/{id}",            change_backups,   backups::delete_run),
         route(M::GET,    "/servers/default/backups/copies/{id}/download", download_backups, backups::download),
+        route(M::GET,    "/servers/default/backups/restore",              read_backups,     backups::restore_view),
+        route(M::POST,   "/servers/default/backups/restore",              restore_backups,  backups::restore),
+        route(M::DELETE, "/servers/default/backups/restore",              restore_backups,  backups::cancel_restore),
         route(M::GET,    "/updates",         read_updates,   updates::view),
         route(M::POST,   "/updates/check",   read_updates,   updates::check),
         route(M::POST,   "/updates/install", install_update, updates::install),

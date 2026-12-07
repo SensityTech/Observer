@@ -238,3 +238,65 @@ async fn a_download_takes_its_permission_and_the_password_again() {
     assert_eq!(history.status, StatusCode::OK, "{}", history.text);
     assert_eq!(history.json(), json!({ "runs": [], "nextBefore": null }));
 }
+
+#[tokio::test]
+async fn a_restore_is_off_until_the_owner_turns_it_on_then_takes_its_permission_and_the_password_again() {
+    const RESTORE: &str = "/api/servers/default/backups/restore";
+    // `BACKUPS_RESTORE`, bit 39.
+    const RESTORER: &str = "8000000000";
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "viewer", VIEW).await;
+    let restorer = server.member(&owner, "restorer", RESTORER).await;
+    let request = json!({ "copy": 1, "confirm": "es_extended" });
+
+    let off = server.call(Method::GET, RESTORE, Some(&owner), None).await;
+    assert_eq!(off.status, StatusCode::NOT_FOUND, "{}", off.text);
+    assert_eq!(off.code(), "feature_disabled");
+    let page = server
+        .call(Method::GET, BACKUPS, Some(&viewer), None)
+        .await
+        .json();
+    assert_eq!(page["restores"], false);
+    server.reauthenticate_for_backups(&owner, OWNER_PASSWORD).await;
+    let on = server
+        .call(
+            Method::PUT,
+            "/api/features/restore",
+            Some(&owner),
+            Some(json!({ "enabled": true })),
+        )
+        .await;
+    assert_eq!(on.status, StatusCode::OK, "{}", on.text);
+    let page = server
+        .call(Method::GET, BACKUPS, Some(&viewer), None)
+        .await
+        .json();
+    assert_eq!(page["restores"], true);
+
+    let read = server.call(Method::GET, RESTORE, Some(&viewer), None).await;
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    assert_eq!(read.json(), json!({ "restore": null }));
+    let by_viewer = server
+        .call(Method::POST, RESTORE, Some(&viewer), Some(request.clone()))
+        .await;
+    assert_eq!(by_viewer.status, StatusCode::FORBIDDEN);
+    assert_eq!(by_viewer.json()["params"]["permission"], "backupsRestore");
+    server.clock.advance(SignedDuration::from_mins(11));
+    let early = server
+        .call(Method::POST, RESTORE, Some(&restorer), Some(request.clone()))
+        .await;
+    assert_eq!(early.status, StatusCode::FORBIDDEN);
+    assert_eq!(early.code(), "reauth_required");
+
+    server
+        .reauthenticate_for_backups(&restorer, "restorer chose this one")
+        .await;
+    let missing = server
+        .call(Method::POST, RESTORE, Some(&restorer), Some(request))
+        .await;
+    assert_eq!(missing.status, StatusCode::NOT_FOUND, "{}", missing.text);
+    assert_eq!(missing.code(), "not_found");
+    let nothing = server.call(Method::DELETE, RESTORE, Some(&restorer), None).await;
+    assert_eq!(nothing.status, StatusCode::NOT_FOUND, "{}", nothing.text);
+}

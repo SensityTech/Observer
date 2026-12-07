@@ -4,4 +4,4 @@
  * Why a run, a copy or a test failed. The panel turns it into a message; the detail beside it is
  * what the tool or the remote end said, for whoever fixes it.
  */
-export type BackupError = "launchNotConfigured" | "sourceMissing" | "sourceUnreadable" | "clientMissing" | "dumpFailed" | "dumpIncomplete" | "verifyFailed" | "diskFull" | "io" | "unreachable" | "authentication" | "hostKeyUnknown" | "hostKeyMismatch" | "hostKeyAlgorithm" | "permissionDenied" | "remote" | "tooLarge" | "timedOut" | "insideServerFolder" | "cancelled" | "interrupted";
+export type BackupError = "launchNotConfigured" | "sourceMissing" | "sourceUnreadable" | "clientMissing" | "dumpFailed" | "dumpIncomplete" | "verifyFailed" | "diskFull" | "io" | "unreachable" | "authentication" | "hostKeyUnknown" | "hostKeyMismatch" | "hostKeyAlgorithm" | "permissionDenied" | "remote" | "tooLarge" | "timedOut" | "insideServerFolder" | "cancelled" | "interrupted" | "safetyBackupFailed" | "restoreFailed";

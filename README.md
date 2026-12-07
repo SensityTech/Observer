@@ -408,7 +408,8 @@ data/
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
 ├── map/                   the live map's image, as the owner gave it
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
-├── database-backups/.work/ the game database's backup under way, emptied at every start
+├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
+├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
 ├── updates/               the release being installed (staging/), how the last install ended
 │                          (last.json), and while one restarts Observer, handover.json
 ├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
@@ -1166,8 +1167,9 @@ host is known are the owner's.
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
-update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`) and the
-clothing projects (`clothing`) can each be turned off; Debug alone starts off. A feature that is off runs none of its code: Observer does not open its port, start
+update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
+clothing projects (`clothing`) and the database restores (`restore`) can each be turned off; Debug
+and the restores start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1179,8 +1181,9 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
 - **Off applies at once.** By the time the API answers, the port is closed, the SFTP sessions have
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
   off too: they are drawn from the players' sessions and from the runs the statistics record.
-- **On applies at the next start of Observer,** which restarts FXServer, with three exceptions: the
-  server tools and Debug apply from the next start of FXServer, and SFTP opens its port at once.
+- **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
+  server tools and Debug apply from the next start of FXServer, SFTP opens its port at once, and the
+  restores are offered at once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1229,11 +1232,32 @@ Observer can back up the game server's database, the one oxmysql or mysql-async 
   S3-compatible store (AWS, Cloudflare R2, Backblaze B2, MinIO, Garage...), over HTTPS. Each keeps the
   last copies or those of the last days, as you set it, and never loses its newest: older copies go
   only after a new one arrived. Observer deletes only the files it wrote.
-- **Restoring** is by hand: download a copy from the panel, then `gunzip -c <file>.sql.gz | mariadb -u
-  <user> -p <database>`, into an empty database or one you mean to overwrite. Stop FXServer first.
+- **Restoring** from the panel is off until the owner turns **Database restores** on, in Settings,
+  under Features. Then each backup with a stored copy gets **Restore** in the history. A restore writes
+  over the database the settings name now, the one the next backup would dump:
+  - it starts only while FXServer is stopped, once the database's name is typed in, with the password
+    asked again;
+  - it first backs the database up as it is, to the destinations, like any backup: that backup is in
+    the history, by whoever restored, and restoring it undoes the restore. If it reaches no
+    destination, nothing is restored;
+  - it reads the copy into Observer's data folder and checks it is the file Observer wrote, by its size
+    and SHA-256, so that a copy changed at its destination never reaches the database;
+  - it sends the SQL to the database's own client, `mariadb` or `mysql` next to the dump tool, with
+    the password in a temporary option file, as for a dump. The client stops at the first statement
+    the database refuses, and the page shows what it said.
 
-Seeing the backups, starting one and downloading one are three permissions; the settings and the
-destinations are the owner's, with the password asked again. Passwords and keys are kept in
+  Every table the backup holds goes back to how it was; tables made since stay as they are. One restore
+  at a time, and no backup meanwhile. A start of FXServer asked for meanwhile waits for the restore to
+  end. The page shows the phase and how far it got; cancelling once the SQL goes in, or a failure then,
+  leaves the database partly restored, and the page says so. Observer's stop cancels a restore, and
+  the next start of Observer says one was cut short. Each restore is in the audit log, as it starts and
+  as it ends.
+- **By hand**, download a copy from the panel, then `gunzip -c <file>.sql.gz | mariadb -u <user> -p
+  <database>`, into an empty database or one you mean to overwrite. Stop FXServer first.
+
+Seeing the backups, starting one, downloading one and restoring one are four permissions; downloading
+and restoring take the password again. The settings and the destinations are the owner's, with the
+password asked again. Passwords and keys are kept in
 `observer.sqlite3`, apart, and never shown again.
 
 ## Integrations
@@ -1601,7 +1625,8 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
   it lets go of it.
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
-  Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; no restore from the panel.
+  Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; a restore keeps the tables made since
+  the backup, and has been tried on MariaDB alone, never on MySQL.
 - **Changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.

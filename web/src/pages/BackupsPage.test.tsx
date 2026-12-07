@@ -1,15 +1,26 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { BackupDestination } from '../api/generated/BackupDestination';
 import type { BackupRun } from '../api/generated/BackupRun';
 import type { BackupsView } from '../api/generated/BackupsView';
+import type { DatabaseRestore } from '../api/generated/DatabaseRestore';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { BackupsPage } from './BackupsPage';
+
+vi.mock('@tanstack/react-router', async (original) => ({
+    ...(await original<typeof import('@tanstack/react-router')>()),
+    Link: ({ className, children }: { className?: string; children: ReactNode }) => (
+        <a href="/settings/features" className={className}>
+            {children}
+        </a>
+    ),
+}));
 
 const words = en.backups;
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -30,6 +41,29 @@ const VIEWER: Me = {
     permissions: '80000',
     mustChangePassword: false,
     discord: false,
+};
+
+/** The owner of an Observer whose catalog reaches bit 39, `BACKUPS_RESTORE`. */
+const RESTORER: Me = { ...OWNER, permissions: 'ffffffffff' };
+
+const RESTORE: DatabaseRestore = {
+    run: 41,
+    backedUpAt: '2026-11-02T13:47:00Z',
+    copy: 101,
+    destination: 'This machine',
+    database: 'sensity_main',
+    by: 'ada',
+    startedAt: '2026-11-02T15:00:00Z',
+    phase: 'restoring',
+    safetyRun: 42,
+    fetchedBytes: 432_013_312,
+    fileBytes: 432_013_312,
+    restoredBytes: 1_073_741_824,
+    sqlBytes: 4_294_967_296,
+    finishedAt: null,
+    outcome: null,
+    error: null,
+    errorDetail: null,
 };
 
 const destination = (id: number, name: string, change: Partial<BackupDestination>): BackupDestination => ({
@@ -187,6 +221,7 @@ const VIEW: BackupsView = {
     ],
     running: null,
     recent: [RUN],
+    restores: false,
 };
 
 const answer = (status: number, body?: unknown) =>
@@ -215,6 +250,9 @@ const SERVED = {
     'GET /servers/default/backups': VIEW,
     'GET /servers/default/backups/runs': { runs: [RUN], nextBefore: null },
 };
+
+/** The same Observer with restores on. */
+const ON = { ...SERVED, 'GET /servers/default/backups': { ...VIEW, restores: true } };
 
 const page = async (me: Me) => {
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
@@ -367,5 +405,83 @@ describe('BackupsPage', () => {
         expect(after.getByText(words.dialog.added)).toBeTruthy();
         expect(after.getByLabelText(words.dialog.publicKey)).toHaveProperty('value', added.publicKey);
         expect(after.getByRole('button', { name: words.dialog.test })).toHaveProperty('disabled', false);
+    });
+
+    it("should restore a backup only once the database's name is typed, then show it under way", async () => {
+        const asked = serve({
+            ...ON,
+            'GET /servers/default/backups/restore': { restore: null },
+            'POST /servers/default/backups/restore': { restore: RESTORE },
+        });
+        const { getByRole, findByRole } = await page(RESTORER);
+
+        fireEvent.click(await findByRole('button', { name: /Restore the backup of/ }));
+        const dialog = within(getByRole('alertdialog'));
+        const submit = dialog.getByRole('button', { name: words.restore.submit });
+        expect(dialog.getByLabelText(words.restore.from)).toHaveProperty('value', '101');
+        expect(submit).toHaveProperty('disabled', true);
+        fireEvent.change(dialog.getByLabelText(words.restore.confirm('sensity_main')), {
+            target: { value: 'Sensity_Main' },
+        });
+        expect(submit).toHaveProperty('disabled', true);
+        fireEvent.change(dialog.getByLabelText(words.restore.from), { target: { value: '102' } });
+        fireEvent.change(dialog.getByLabelText(words.restore.confirm('sensity_main')), {
+            target: { value: 'sensity_main' },
+        });
+        fireEvent.click(submit);
+        await settle();
+
+        const sent = asked.find((request) => request.route === 'POST /servers/default/backups/restore');
+        expect(sent?.body).toEqual({ copy: 102, confirm: 'sensity_main' });
+    });
+
+    it('should show a restore under way to whoever reads the backups, with how far it got', async () => {
+        serve({ ...ON, 'GET /servers/default/backups/restore': { restore: RESTORE } });
+        const { container, queryByRole, findByText } = await page(VIEWER);
+
+        await findByText(/Restoring the backup of/);
+        expect(container.textContent).toMatch(
+            /Restoring the backup of .*:47 into sensity_main: writing into the database\. 1 GB of 4 GB\./,
+        );
+        expect(queryByRole('button', { name: words.restore.cancel })).toBeNull();
+        expect(queryByRole('button', { name: /Restore the backup of/ })).toBeNull();
+    });
+
+    it('should leave only the restore its stop while it backs the database up first', async () => {
+        const first: DatabaseRestore = { ...RESTORE, phase: 'safetyBackup', safetyRun: null };
+        serve({ ...ON, 'GET /servers/default/backups/restore': { restore: first } });
+        const { findByRole, queryByRole } = await page(RESTORER);
+
+        expect(await findByRole('button', { name: words.restore.cancel })).toBeTruthy();
+        expect(queryByRole('button', { name: words.backUpNow })).toBeNull();
+        expect(queryByRole('button', { name: words.cancel })).toBeNull();
+    });
+
+    it('should say a failed restore left the database partly restored, until it is dismissed', async () => {
+        const failed: DatabaseRestore = {
+            ...RESTORE,
+            finishedAt: '2026-11-02T15:02:00Z',
+            outcome: 'failed',
+            error: 'restoreFailed',
+            errorDetail: 'ERROR 1064 (42000) at line 3',
+        };
+        serve({ ...ON, 'GET /servers/default/backups/restore': { restore: failed } });
+        const { getByText, getByRole, queryByText, findByText } = await page(RESTORER);
+
+        expect(await findByText(words.restore.partial)).toBeTruthy();
+        expect(getByText('ERROR 1064 (42000) at line 3')).toBeTruthy();
+        fireEvent.click(getByRole('button', { name: words.restore.dismiss }));
+
+        expect(queryByText(words.restore.partial)).toBeNull();
+        localStorage.clear();
+    });
+
+    it('should tell the owner restores are off, and where to turn them on', async () => {
+        const asked = serve(SERVED);
+        const { findByText, queryByRole } = await page(RESTORER);
+
+        expect(await findByText(words.history.restoreOff)).toBeTruthy();
+        expect(queryByRole('button', { name: /Restore the backup of/ })).toBeNull();
+        expect(asked.map((request) => request.route)).not.toContain('GET /servers/default/backups/restore');
     });
 });

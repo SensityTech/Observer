@@ -303,6 +303,15 @@ pub enum ErrorCode {
     BackupNotConfigured,
     /// The copy is not stored: it failed, was deleted, or its destination was.
     BackupCopyUnavailable,
+    /// A restore of the database is under way: one at a time, and no backup meanwhile.
+    RestoreRunning,
+    /// A restore writes over the database FXServer uses: it starts only while FXServer is stopped.
+    RestoreNeedsStop,
+    /// The name typed in is not the one of the database the restore would write over.
+    RestoreNotConfirmed,
+    /// The database or its client cannot be reached as the backup settings say. Params: `error`,
+    /// a `BackupError`.
+    RestoreUnavailable,
     /// The version asked is not the newer release Observer found: check again.
     UpdateNotAvailable,
     /// An install of a release is under way or waits for a restart: one at a time.
