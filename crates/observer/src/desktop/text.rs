@@ -71,7 +71,8 @@ pub const OBSERVER_STOPPING: &str = "Observer is stopping.";
 pub const LAUNCH_NOT_CONFIGURED: &str =
     "FXServer has no launch settings yet. The owner saves them in the server setup.";
 pub const LAUNCH_FAILED: &str = "FXServer could not start. The console says why.";
-pub const NO_BUILD_SELECTED: &str = "No build is selected yet. Install or import one on the FXServer builds page.";
+pub const NO_BUILD_SELECTED: &str =
+    "No build is selected yet. Install or import one on the FXServer builds page.";
 pub const STOPPING_REFUSAL: &str = "FXServer is stopping. Start it again once it has stopped.";
 pub const SHUTTING_DOWN: &str = "Observer is stopping, and FXServer with it.";
 pub const INTERNAL: &str = "Observer hit an internal error. Its log has the details.";
