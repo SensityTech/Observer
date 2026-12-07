@@ -377,10 +377,17 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// Lines of the log channels were exported. `details` hold the format and the filter.
+    LogsExported,
+    /// A search of the Logs page was kept or changed. The target is its name; `details` hold its
+    /// id and whether everyone sees it.
+    LogSearchSaved,
+    /// The target is the search's name; `details` hold its id and whose it was.
+    LogSearchDeleted,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 167] = [
+    pub const ALL: [Self; 170] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -548,6 +555,9 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::LogsExported,
+        Self::LogSearchSaved,
+        Self::LogSearchDeleted,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -720,6 +730,9 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::LogsExported => "logs_exported",
+            Self::LogSearchSaved => "log_search_saved",
+            Self::LogSearchDeleted => "log_search_deleted",
         }
     }
 

@@ -85,6 +85,19 @@ impl Findings {
         );
     }
 
+    /// An alert rule of the log channels, `rule`, matched a line of `resource` in `channel`.
+    pub(crate) fn note_log_alert(&mut self, rule: &str, resource: Option<&str>, channel: &str, at_ms: i64) {
+        let hit = Hit {
+            rule: ConsoleRule::LogAlert,
+            resource: resource
+                .filter(|resource| !resource.is_empty())
+                .map(str::to_owned),
+            subject: Some(rule.to_owned()),
+            detail: Some(channel.to_owned()),
+        };
+        self.add(hit, at_ms, "");
+    }
+
     pub(crate) fn snapshot(&self) -> ConsoleFindings {
         let at = |ms: i64| Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
         let mut findings: Vec<ConsoleFinding> = self

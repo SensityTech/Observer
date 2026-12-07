@@ -329,6 +329,7 @@ async fn run_until_stopped(
             supervision: supervision.clone(),
             audit: audit.clone(),
             features: features.clone(),
+            sessions: accounts.session_changes(),
         })
         .await?;
         let switched = features.switched(Feature::Logs, move || task.close());

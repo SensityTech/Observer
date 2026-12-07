@@ -398,7 +398,11 @@ impl Feature {
             Self::Metrics => &[Topic::MetricsLive],
             Self::Players => &[Topic::ServerMap],
             Self::Entities => &[Topic::ServerEntities],
-            Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
+            Self::Logs => &[
+                Topic::ServerLogs,
+                Topic::ServerLogsPrivate,
+                Topic::ServerLogAlerts,
+            ],
             Self::Clothing => &[Topic::ServerClothing],
             Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
         }

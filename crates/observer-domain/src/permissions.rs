@@ -54,6 +54,7 @@ impl Permissions {
     pub const CLOTHING_VIEW: Self = Self(1 << 36);
     pub const CLOTHING_MANAGE: Self = Self(1 << 37);
     pub const CLOTHING_DEPLOY: Self = Self(1 << 38);
+    pub const LOGS_EXPORT: Self = Self(1 << 39);
 
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
@@ -595,6 +596,15 @@ pub const CATALOG: &[PermissionInfo] = &[
         danger: Danger::Sensitive,
         implies: Permissions::CLOTHING_VIEW,
     },
+    PermissionInfo {
+        bit: 39,
+        constant: "LOGS_EXPORT",
+        key: "logsExport",
+        area: PermissionArea::Logs,
+        // Every line the account reads, players' licences included, in a file that leaves the panel.
+        danger: Danger::Sensitive,
+        implies: Permissions::LOGS_VIEW,
+    },
 ];
 
 #[cfg(test)]
@@ -648,6 +658,7 @@ mod tests {
             (36, "CLOTHING_VIEW", Permissions::CLOTHING_VIEW),
             (37, "CLOTHING_MANAGE", Permissions::CLOTHING_MANAGE),
             (38, "CLOTHING_DEPLOY", Permissions::CLOTHING_DEPLOY),
+            (39, "LOGS_EXPORT", Permissions::LOGS_EXPORT),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());

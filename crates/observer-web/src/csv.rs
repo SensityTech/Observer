@@ -3,6 +3,7 @@
 use std::fmt::Write as _;
 
 use observer_domain::audit::AuditEntry;
+use observer_domain::logs::{LogLine, LogPlayer};
 
 pub(crate) const HEADER: &str =
     "id,at,actor_kind,actor_id,actor_name,ip,user_agent,action,target,outcome,details\r\n";
@@ -46,6 +47,62 @@ pub(crate) fn line(cells: &[String]) -> String {
     }
     line.push_str("\r\n");
     line
+}
+
+pub(crate) const LOG_HEADER: &str = "id,at,channel,level,text,event,player,player_license,player_id,player_label,\
+target,target_license,target_id,target_label,actor,resource,private,fields\r\n";
+
+/// One row per line of the log channels. Every cell but the times and ids comes from a resource or
+/// a player.
+pub(crate) fn log_rows(lines: &[LogLine]) -> String {
+    let mut rows = String::new();
+    let none = LogPlayer::default();
+    for line in lines {
+        let player = line.player.as_ref().unwrap_or(&none);
+        let target = line.target.as_ref().unwrap_or(&none);
+        let fields: serde_json::Map<String, serde_json::Value> = line
+            .fields
+            .iter()
+            .map(|field| (field.key.clone(), field.value.clone().into()))
+            .collect();
+        let cells = [
+            line.id.to_string(),
+            line.at.to_string(),
+            line.channel.clone(),
+            line.level.as_str().to_owned(),
+            line.text.clone(),
+            line.event
+                .as_ref()
+                .and_then(|event| serde_json::to_string(event).ok())
+                .unwrap_or_default(),
+            player.name.clone().unwrap_or_default(),
+            player.license.clone().unwrap_or_default(),
+            player.server_id.map(|id| id.to_string()).unwrap_or_default(),
+            player.label.clone().unwrap_or_default(),
+            target.name.clone().unwrap_or_default(),
+            target.license.clone().unwrap_or_default(),
+            target.server_id.map(|id| id.to_string()).unwrap_or_default(),
+            target.label.clone().unwrap_or_default(),
+            line.actor.clone().unwrap_or_default(),
+            line.resource.clone().unwrap_or_default(),
+            line.private.to_string(),
+            serde_json::Value::Object(fields).to_string(),
+        ];
+        rows.push_str(&self::line(&cells));
+    }
+    rows
+}
+
+/// One line of JSON per line of the log channels, as the API gives it.
+pub(crate) fn log_json_lines(lines: &[LogLine]) -> String {
+    let mut text = String::new();
+    for line in lines {
+        if let Ok(json) = serde_json::to_string(line) {
+            text.push_str(&json);
+            text.push('\n');
+        }
+    }
+    text
 }
 
 fn push_cell(line: &mut String, value: &str) {
@@ -119,5 +176,42 @@ mod tests {
 
         assert!(csv.contains(",\"Mozilla/5.0 (X11, Linux)\","));
         assert!(csv.contains(",\"two\nlines\","));
+    }
+
+    #[test]
+    fn a_log_line_is_one_row_its_cells_made_safe_and_its_fields_as_json() {
+        let line = LogLine {
+            id: 7,
+            at: "2026-12-07T12:00:00Z".parse().unwrap(),
+            channel: "bank".to_owned(),
+            event: None,
+            text: "=HYPERLINK(\"x\")\nsecond".to_owned(),
+            fields: vec![observer_domain::logs::LogField {
+                key: "Amount".to_owned(),
+                value: "500".to_owned(),
+            }],
+            level: observer_domain::logs::LogLevel::Warning,
+            player: Some(LogPlayer {
+                license: Some("license:ab".to_owned()),
+                name: Some("Ada".to_owned()),
+                server_id: Some(3),
+                profile: None,
+                label: Some("Staff".to_owned()),
+            }),
+            target: None,
+            actor: None,
+            resource: Some("sensity".to_owned()),
+            private: false,
+        };
+
+        let rows = log_rows(std::slice::from_ref(&line));
+
+        assert_eq!(
+            rows,
+            "7,2026-12-07T12:00:00Z,bank,warning,\"'=HYPERLINK(\"\"x\"\")\nsecond\",,Ada,license:ab,3,Staff,,,,,,\
+             sensity,false,\"{\"\"Amount\"\":\"\"500\"\"}\"\r\n"
+        );
+        let json: serde_json::Value = serde_json::from_str(log_json_lines(&[line]).trim_end()).unwrap();
+        assert_eq!(json["level"], "warning");
     }
 }

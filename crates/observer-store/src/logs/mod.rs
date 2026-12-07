@@ -14,6 +14,8 @@ use crate::database::StoreError;
 use crate::settings;
 use crate::side::{self, Beside, Shape};
 
+pub mod searches;
+
 const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../../migrations/logs/0001_logs.sql")),
     M::up(include_str!("../../migrations/logs/0002_levels_targets.sql")),
@@ -196,8 +198,10 @@ pub struct LineFilter {
     pub from: Option<Timestamp>,
     pub to: Option<Timestamp>,
     pub before: Option<i64>,
-    /// Leaves out these channels and the lines their resource made private.
-    pub hide_private: Option<Vec<String>>,
+    /// Leaves out these channels.
+    pub closed: Vec<String>,
+    /// Leaves out the lines a resource made private.
+    pub hide_private_lines: bool,
 }
 
 /// The lines `filter` keeps, newest first, `limit` at most.
@@ -250,26 +254,25 @@ pub fn page(conn: &Connection, filter: &LineFilter, limit: u32) -> Result<Vec<Lo
     if let Some(before) = filter.before {
         bind(&mut sql, " AND id < ?", Value::Integer(before));
     }
-    if let Some(hidden) = &filter.hide_private {
+    if filter.hide_private_lines {
         sql.push_str(" AND private = 0");
-        if !hidden.is_empty() {
-            sql.push_str(" AND channel NOT IN (");
-            for (index, channel) in hidden.iter().enumerate() {
-                bind(
-                    &mut sql,
-                    if index == 0 { "?" } else { ", ?" },
-                    Value::Text(channel.clone()),
-                );
-            }
-            sql.push(')');
+    }
+    if !filter.closed.is_empty() {
+        sql.push_str(" AND channel NOT IN (");
+        for (index, channel) in filter.closed.iter().enumerate() {
+            bind(
+                &mut sql,
+                if index == 0 { "?" } else { ", ?" },
+                Value::Text(channel.clone()),
+            );
         }
+        sql.push(')');
     }
     if !filter.words.is_empty() {
-        let terms: Vec<String> = filter.words.iter().map(|word| format!("\"{word}\"*")).collect();
         bind(
             &mut sql,
             " AND id IN (SELECT rowid FROM line_words WHERE line_words MATCH ?)",
-            Value::Text(terms.join(" ")),
+            Value::Text(terms(&filter.words)),
         );
     }
     bind(
@@ -302,6 +305,26 @@ fn player_at(
             label,
         }),
     )
+}
+
+/// Each word as the start of a word of the line.
+fn terms(words: &[String]) -> String {
+    words
+        .iter()
+        .map(|word| format!("\"{word}\"*"))
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+/// The ids from `first` to `last` whose words each of `words` starts, in order.
+pub fn matching(conn: &Connection, words: &[String], first: i64, last: i64) -> Result<Vec<i64>, StoreError> {
+    let mut statement = conn.prepare_cached(
+        "SELECT rowid FROM line_words WHERE line_words MATCH ?1 AND rowid BETWEEN ?2 AND ?3 ORDER BY rowid",
+    )?;
+    let ids = statement
+        .query_map(params![terms(words), first, last], |row| row.get(0))?
+        .collect::<Result<_, _>>()?;
+    Ok(ids)
 }
 
 fn line(row: &Row<'_>) -> rusqlite::Result<LogLine> {
@@ -344,12 +367,15 @@ pub fn channels(conn: &Connection) -> Result<Vec<LogChannel>, StoreError> {
     Ok(channels)
 }
 
-/// Deletes up to a chunk of the lines written before `before`; returns how many went.
-pub fn expire(tx: &Transaction<'_>, before: Timestamp) -> Result<usize, StoreError> {
+/// Deletes up to a chunk of the lines of `channel` written before `before`; returns how many went.
+pub fn expire(tx: &Transaction<'_>, channel: &str, before: Timestamp) -> Result<usize, StoreError> {
     let ids: Vec<i64> = {
-        let mut statement = tx.prepare_cached("SELECT id FROM line WHERE at < ?1 ORDER BY at LIMIT ?2")?;
+        let mut statement =
+            tx.prepare_cached("SELECT id FROM line WHERE channel = ?1 AND at < ?2 ORDER BY at LIMIT ?3")?;
         statement
-            .query_map(params![before.as_millisecond(), DELETE_CHUNK], |row| row.get(0))?
+            .query_map(params![channel, before.as_millisecond(), DELETE_CHUNK], |row| {
+                row.get(0)
+            })?
             .collect::<Result<_, _>>()?
     };
     delete(tx, &ids)?;

@@ -3,6 +3,7 @@
 //! each batch to the panels that follow, and keeps the lines within their retention.
 
 mod observed;
+mod searches;
 
 use std::collections::HashMap;
 use std::sync::{Arc, PoisonError, RwLock};
@@ -13,8 +14,9 @@ use observer_domain::audit::{AuditAction, AuditEntry};
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::logs::{
-    DEFAULT_PAGE, LogBatch, LogChannel, LogChannels, LogLevel, LogPage, LogQuery, LogsLive, LogsSettings,
-    MAX_PAGE, MAX_SEARCH_CHARS, ObserverChannel,
+    DEFAULT_PAGE, LogAlert, LogAlerts, LogBatch, LogChannel, LogChannels, LogExportQuery, LogLevel, LogLine,
+    LogPage, LogQuery, LogReader, LogRole, LogsLive, LogsSettings, LogsSettingsView, MAX_PAGE,
+    MAX_SEARCH_CHARS, ObserverChannel,
 };
 use observer_domain::permissions::Permissions;
 use observer_fxserver::logs::LogReport;
@@ -22,10 +24,11 @@ use observer_fxserver::players::PlayerReport;
 use observer_fxserver::supervisor::Event;
 use observer_store::logs::{self as stored, LineFilter, NewLine};
 use observer_store::players as players_store;
+use observer_store::roles;
 use observer_store::{Database, LogsDatabase, StoreError};
 use serde_json::json;
-use tokio::sync::broadcast;
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
@@ -52,6 +55,8 @@ pub struct LogsSetup {
     pub audit: AuditLog,
     /// Whether the players run, which the profiles' links need.
     pub features: Features,
+    /// Changes when an account's roles or permissions may have, so that a reader is read again.
+    pub sessions: watch::Receiver<()>,
 }
 
 /// The log channels' service. Clones share it.
@@ -65,9 +70,22 @@ struct Inner {
     logs: LogsDatabase,
     clock: Clock,
     features: Features,
+    sessions: watch::Receiver<()>,
     settings: RwLock<LogsSettings>,
     public: broadcast::Sender<Arc<LogBatch>>,
     private: broadcast::Sender<Arc<LogBatch>>,
+    alerts: broadcast::Sender<Arc<Vec<RuleMatch>>>,
+    /// Where a rule notes its findings.
+    supervision: Supervision,
+}
+
+/// What one rule matched in one batch of lines, before any reader's are kept.
+struct RuleMatch {
+    rule: u32,
+    name: String,
+    search: String,
+    level: Option<LogLevel>,
+    lines: Vec<LogLine>,
 }
 
 pub struct LogsTask {
@@ -100,9 +118,12 @@ impl Logs {
                 logs: setup.logs,
                 clock: setup.clock,
                 features: setup.features,
+                sessions: setup.sessions,
                 settings: RwLock::new(settings),
                 public: broadcast::Sender::new(FOLLOWERS_BACKLOG),
                 private: broadcast::Sender::new(FOLLOWERS_BACKLOG),
+                alerts: broadcast::Sender::new(FOLLOWERS_BACKLOG),
+                supervision: setup.supervision,
             }),
         };
         let stop = CancellationToken::new();
@@ -118,8 +139,33 @@ impl Logs {
             .clone()
     }
 
-    /// The lines `query` asks for that `held` may see, newest first.
-    pub async fn page(&self, query: LogQuery, held: Permissions) -> Result<LogPage, Error> {
+    /// Who `caller` is to the lines: the owner, or what they hold and the roles that give it.
+    pub async fn reader(&self, caller: &Caller) -> Result<LogReader, Error> {
+        reader_of(
+            &self.inner.db,
+            caller.user_id,
+            caller.is_owner,
+            caller.permissions,
+        )
+        .await
+    }
+
+    /// Checks `query` as a page's, and audits its export by `caller`, before the first line leaves.
+    pub async fn record_export(&self, caller: &Caller, query: &LogExportQuery) -> Result<(), Error> {
+        self.filter_of(&query.filter(), &LogReader::OWNER)?;
+        let record = Record::by(caller, AuditAction::LogsExported).details(json!({
+            "format": query.format,
+            "filter": query.filter(),
+        }));
+        let now = self.inner.clock.now();
+        self.inner
+            .db
+            .write(move |tx| -> Result<(), Error> { Ok(record.write(tx, now)?) })
+            .await
+    }
+
+    /// The filter of a page `reader` reads, and how many lines it holds at most.
+    fn filter_of(&self, query: &LogQuery, reader: &LogReader) -> Result<(LineFilter, u32), Error> {
         let channels = query.channel_list().ok_or(ErrorCode::InvalidLogQuery)?;
         let license = query.player.clone().filter(|player| !player.is_empty());
         if license
@@ -133,17 +179,26 @@ impl Logs {
             return Err(ErrorCode::InvalidLogQuery.into());
         }
         let limit = query.limit.unwrap_or(DEFAULT_PAGE).clamp(1, MAX_PAGE);
-        let filter = LineFilter {
-            channels,
-            license,
-            words: query.words(),
-            levels: query.level.map(LogLevel::at_least).unwrap_or_default(),
-            after: None,
-            from: query.from,
-            to: query.to,
-            before: query.before,
-            hide_private: self.hidden(held),
-        };
+        Ok((
+            LineFilter {
+                channels,
+                license,
+                words: query.words(),
+                levels: query.level.map(LogLevel::at_least).unwrap_or_default(),
+                after: None,
+                from: query.from,
+                to: query.to,
+                before: query.before,
+                closed: self.settings_now().closed_to(reader),
+                hide_private_lines: !reader.private,
+            },
+            limit,
+        ))
+    }
+
+    /// The lines `query` asks for that `reader` may see, newest first.
+    pub async fn page(&self, query: LogQuery, reader: &LogReader) -> Result<LogPage, Error> {
+        let (filter, limit) = self.filter_of(&query, reader)?;
         let mut lines = self
             .inner
             .logs
@@ -161,26 +216,8 @@ impl Logs {
         })
     }
 
-    /// The channels to leave out for `held`, with the lines a resource made private; `None` when
-    /// it sees them all.
-    fn hidden(&self, held: Permissions) -> Option<Vec<String>> {
-        if held.contains(Permissions::LOGS_PRIVATE) {
-            return None;
-        }
-        let settings = self.settings_now();
-        Some(
-            ObserverChannel::ALL
-                .into_iter()
-                .filter(|channel| channel.is_private())
-                .map(|channel| channel.as_str().to_owned())
-                .chain(settings.private_channels)
-                .collect(),
-        )
-    }
-
-    /// Observer's channels, then those that hold lines, without the private ones unless `held`
-    /// shows them.
-    pub async fn channels(&self, held: Permissions) -> Result<LogChannels, Error> {
+    /// Observer's channels, then those that hold lines, without those `reader` does not open.
+    pub async fn channels(&self, reader: &LogReader) -> Result<LogChannels, Error> {
         let settings = self.settings_now();
         let stored = self.inner.logs.read(stored::channels).await?;
         let mut kept: HashMap<String, LogChannel> = stored
@@ -202,7 +239,6 @@ impl Logs {
         let mut theirs: Vec<LogChannel> = kept.into_values().collect();
         theirs.sort_by(|a, b| a.name.cmp(&b.name));
         channels.extend(theirs);
-        let sees_private = held.contains(Permissions::LOGS_PRIVATE);
         Ok(LogChannels {
             channels: channels
                 .into_iter()
@@ -211,28 +247,67 @@ impl Logs {
                     channel.private = settings.is_private(&channel.name);
                     channel
                 })
-                .filter(|channel| sees_private || !channel.private)
+                .filter(|channel| settings.opens(reader, &channel.name))
                 .collect(),
         })
     }
 
-    /// The newest line, and the batches of lines as they are written: the private ones when
-    /// `private`, the others otherwise.
-    pub async fn follow(
-        &self,
-        private: bool,
-    ) -> Result<(LogsLive, broadcast::Receiver<Arc<LogBatch>>), Error> {
+    /// The newest line, and the batches of lines as they are written that `caller` may see: the
+    /// private ones when `private`, the others otherwise.
+    pub async fn follow(&self, private: bool, caller: &Caller) -> Result<(LogsLive, LogFollower), Error> {
         let batches = if private {
             self.inner.private.subscribe()
         } else {
             self.inner.public.subscribe()
         };
+        let mut sessions = self.inner.sessions.clone();
+        sessions.mark_unchanged();
+        let reader = self.reader(caller).await?;
         let latest_id = self.inner.logs.read(stored::latest_id).await?;
-        Ok((LogsLive { latest_id }, batches))
+        Ok((
+            LogsLive { latest_id },
+            LogFollower {
+                logs: self.clone(),
+                source: Source::Lines(batches),
+                caller: (caller.user_id, caller.is_owner, caller.permissions),
+                reader,
+                sessions,
+            },
+        ))
+    }
+
+    /// What the alert rules match as lines are written, as far as `caller` reads the lines.
+    pub async fn follow_alerts(&self, caller: &Caller) -> Result<LogFollower, Error> {
+        let alerts = self.inner.alerts.subscribe();
+        let mut sessions = self.inner.sessions.clone();
+        sessions.mark_unchanged();
+        let reader = self.reader(caller).await?;
+        Ok(LogFollower {
+            logs: self.clone(),
+            source: Source::Alerts(alerts),
+            caller: (caller.user_id, caller.is_owner, caller.permissions),
+            reader,
+            sessions,
+        })
     }
 
     pub fn settings(&self) -> LogsSettings {
         self.settings_now()
+    }
+
+    /// The settings, with the roles they can name.
+    pub async fn settings_view(&self) -> Result<LogsSettingsView, Error> {
+        let roles = self.inner.db.read(roles::list).await?;
+        Ok(LogsSettingsView {
+            settings: self.settings_now(),
+            roles: roles
+                .into_iter()
+                .map(|role| LogRole {
+                    id: role.id,
+                    name: role.name,
+                })
+                .collect(),
+        })
     }
 
     /// Changes the retention, at the next upkeep, and which channels are private, at once.
@@ -256,6 +331,16 @@ impl Logs {
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
+                let mut named: Vec<i64> = saved
+                    .channels
+                    .iter()
+                    .flat_map(|channel| channel.roles.iter().copied())
+                    .collect();
+                named.sort_unstable();
+                named.dedup();
+                if !roles::unknown(tx, &named)?.is_empty() {
+                    return Err(ErrorCode::InvalidLogsSettings.into());
+                }
                 stored::save_settings(tx, &saved)?;
                 Ok(record.write(tx, now)?)
             })
@@ -350,26 +435,141 @@ impl Logs {
         }
     }
 
+    /// Deletes each channel's lines past its retention.
     async fn upkeep(&self) -> Result<(), StoreError> {
-        let days = self.settings_now().retention_days;
-        let before = self.inner.clock.now() - SignedDuration::from_hours(24 * i64::from(days));
+        let settings = self.settings_now();
+        let now = self.inner.clock.now();
         let mut expired = 0;
-        loop {
-            let deleted = self
-                .inner
-                .logs
-                .write(move |tx| stored::expire(tx, before))
-                .await?;
-            expired += deleted;
-            if deleted == 0 {
-                break;
+        for channel in self.inner.logs.read(stored::channels).await? {
+            let days = settings.retention_of(&channel.name);
+            let before = now - SignedDuration::from_hours(24 * i64::from(days));
+            loop {
+                let name = channel.name.clone();
+                let deleted = self
+                    .inner
+                    .logs
+                    .write(move |tx| stored::expire(tx, &name, before))
+                    .await?;
+                expired += deleted;
+                if deleted == 0 {
+                    break;
+                }
+                tokio::task::yield_now().await;
             }
-            tokio::task::yield_now().await;
         }
         if expired > 0 {
             self.inner.logs.maintain(|conn| stored::shrink(conn)).await?;
         }
         Ok(())
+    }
+}
+
+/// The roles `user_id` holds, unless they are the owner, who reads every line.
+async fn reader_of(
+    db: &Database,
+    user_id: i64,
+    owner: bool,
+    permissions: Permissions,
+) -> Result<LogReader, Error> {
+    if owner {
+        return Ok(LogReader::OWNER);
+    }
+    let roles = db.read(move |conn| roles::held(conn, user_id)).await?;
+    Ok(LogReader {
+        owner: false,
+        private: permissions.contains(Permissions::LOGS_PRIVATE),
+        roles,
+    })
+}
+
+/// What one reader follows of the lines as they are written.
+pub enum Followed {
+    Lines(LogBatch),
+    Alerts(LogAlerts),
+    /// The reader fell behind, or could not be read again: it starts over from a page.
+    Missed,
+}
+
+/// The batches of lines one reader may see, as they are written. The reader's roles are read again
+/// whenever an account's may have changed.
+pub struct LogFollower {
+    logs: Logs,
+    source: Source,
+    caller: (i64, bool, Permissions),
+    reader: LogReader,
+    sessions: watch::Receiver<()>,
+}
+
+enum Source {
+    Lines(broadcast::Receiver<Arc<LogBatch>>),
+    Alerts(broadcast::Receiver<Arc<Vec<RuleMatch>>>),
+}
+
+/// What came on a source, before the reader's lines are kept.
+enum Came {
+    Lines(Arc<LogBatch>),
+    Alerts(Arc<Vec<RuleMatch>>),
+}
+
+impl Source {
+    async fn recv(&mut self) -> Result<Came, RecvError> {
+        match self {
+            Self::Lines(batches) => batches.recv().await.map(Came::Lines),
+            Self::Alerts(alerts) => alerts.recv().await.map(Came::Alerts),
+        }
+    }
+}
+
+impl LogFollower {
+    /// The next lines, or alerts, the reader may see; `None` once the service stopped.
+    pub async fn next(&mut self) -> Option<Followed> {
+        loop {
+            let came = match self.source.recv().await {
+                Ok(came) => came,
+                Err(RecvError::Lagged(_)) => return Some(Followed::Missed),
+                Err(RecvError::Closed) => return None,
+            };
+            if self.sessions.has_changed().unwrap_or(false) {
+                self.sessions.mark_unchanged();
+                let (user_id, owner, permissions) = self.caller;
+                match reader_of(&self.logs.inner.db, user_id, owner, permissions).await {
+                    Ok(reader) => self.reader = reader,
+                    Err(error) => {
+                        warn!(%error, "a reader of the log channels could not be read again");
+                        return Some(Followed::Missed);
+                    }
+                }
+            }
+            let settings = self.logs.settings_now();
+            let reads = |line: &&LogLine| settings.reads(&self.reader, &line.channel, line.private);
+            match came {
+                Came::Lines(batch) => {
+                    let lines: Vec<_> = batch.lines.iter().filter(reads).cloned().collect();
+                    if !lines.is_empty() {
+                        return Some(Followed::Lines(LogBatch { lines }));
+                    }
+                }
+                Came::Alerts(matches) => {
+                    let alerts: Vec<LogAlert> = matches
+                        .iter()
+                        .filter_map(|matched| {
+                            let seen: Vec<&LogLine> = matched.lines.iter().filter(reads).collect();
+                            Some(LogAlert {
+                                rule: matched.rule,
+                                name: matched.name.clone(),
+                                search: matched.search.clone(),
+                                level: matched.level,
+                                count: u32::try_from(seen.len()).unwrap_or(u32::MAX),
+                                line: (*seen.last()?).clone(),
+                            })
+                        })
+                        .collect();
+                    if !alerts.is_empty() {
+                        return Some(Followed::Alerts(LogAlerts { alerts }));
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -510,6 +710,7 @@ impl Writer {
         let mut batch = LogBatch { lines: written };
         self.logs.link_profiles(&mut batch).await;
         let settings = self.logs.settings_now();
+        self.alert(&settings, &batch.lines).await;
         let (private, public): (Vec<_>, Vec<_>) = batch
             .lines
             .into_iter()
@@ -521,6 +722,71 @@ impl Writer {
             if !lines.is_empty() {
                 let _ = sender.send(Arc::new(LogBatch { lines }));
             }
+        }
+    }
+}
+
+impl Writer {
+    /// Reads the lines just written against the enabled rules: notes their findings, and sends
+    /// the alerts of those that tell the staff.
+    async fn alert(&self, settings: &LogsSettings, lines: &[LogLine]) {
+        let mut raised = Vec::new();
+        for rule in &settings.alerts {
+            let candidates: Vec<&LogLine> = lines
+                .iter()
+                .filter(|line| rule.may_match(&line.channel, line.level))
+                .collect();
+            let (Some(first), Some(last)) = (candidates.first(), candidates.last()) else {
+                continue;
+            };
+            let words = rule.words();
+            let matched: Vec<LogLine> = if words.is_empty() {
+                candidates.into_iter().cloned().collect()
+            } else {
+                let (first, last) = (first.id, last.id);
+                match self
+                    .logs
+                    .inner
+                    .logs
+                    .read(move |conn| stored::matching(conn, &words, first, last))
+                    .await
+                {
+                    Ok(ids) => candidates
+                        .into_iter()
+                        .filter(|line| ids.binary_search(&line.id).is_ok())
+                        .cloned()
+                        .collect(),
+                    Err(error) => {
+                        warn!(%error, rule = rule.id, "an alert rule could not read the lines");
+                        continue;
+                    }
+                }
+            };
+            if matched.is_empty() {
+                continue;
+            }
+            if rule.finding {
+                for line in &matched {
+                    self.logs.inner.supervision.note_log_alert(
+                        &rule.name,
+                        line.resource.as_deref(),
+                        &line.channel,
+                        line.at.as_millisecond(),
+                    );
+                }
+            }
+            if rule.notify {
+                raised.push(RuleMatch {
+                    rule: rule.id,
+                    name: rule.name.clone(),
+                    search: rule.search.clone(),
+                    level: rule.level,
+                    lines: matched,
+                });
+            }
+        }
+        if !raised.is_empty() {
+            let _ = self.logs.inner.alerts.send(Arc::new(raised));
         }
     }
 }

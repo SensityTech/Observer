@@ -1,18 +1,23 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
-import { getJson, send } from './client';
+import { getJson, saveFile, send } from './client';
 import type { LogChannels } from './generated/LogChannels';
+import type { LogExportFormat } from './generated/LogExportFormat';
 import type { LogLevel } from './generated/LogLevel';
 import type { LogLine } from './generated/LogLine';
 import type { LogPage } from './generated/LogPage';
 import type { LogQuery } from './generated/LogQuery';
+import type { LogSearch } from './generated/LogSearch';
+import type { LogSearches } from './generated/LogSearches';
 import type { LogsSettings } from './generated/LogsSettings';
+import type { LogsSettingsView } from './generated/LogsSettingsView';
+import type { SaveLogSearch } from './generated/SaveLogSearch';
 
 const PATH = '/servers/default/logs';
 const PAGE_SIZE = 100;
 
 /** How long lines can be kept, in days, as the API takes it. */
-export const RETENTIONS = [7, 14, 30, 90, 180, 365] as const;
+export const RETENTIONS = [3, 7, 14, 30, 90, 180, 365, 730] as const;
 
 /** How serious each level is, as the API weighs them. */
 export const LEVEL_WEIGHT = { info: 0, success: 0, warning: 1, error: 2 } as const satisfies Record<
@@ -24,7 +29,7 @@ export const LEVEL_WEIGHT = { info: 0, success: 0, warning: 1, error: 2 } as con
 export type LogFilter = Omit<LogQuery, 'before' | 'limit'>;
 
 /** The filter as a query string, without the empty fields. */
-export const logSearch = (query: LogQuery) => {
+export const logSearch = (query: LogQuery & { format?: LogExportFormat }) => {
     const search = new URLSearchParams();
     for (const [name, value] of Object.entries(query)) {
         if (value !== undefined && value !== '') {
@@ -56,11 +61,24 @@ export const logChannelsQuery = queryOptions({
 
 export const logsSettingsQuery = queryOptions({
     queryKey: ['logs', 'settings'],
-    queryFn: ({ signal }) => getJson<LogsSettings>(`${PATH}/settings`, signal),
+    queryFn: ({ signal }) => getJson<LogsSettingsView>(`${PATH}/settings`, signal),
 });
 
 export const saveLogsSettings = (settings: LogsSettings) =>
     send<LogsSettings>('PUT', `${PATH}/settings`, settings);
+
+/** The lines the filter shows that the account reads, newest first, as a file. */
+export const downloadLogs = (filter: LogFilter, format: LogExportFormat) =>
+    saveFile(`${PATH}/export${logSearch({ ...filter, format })}`);
+
+export const logSearchesQuery = queryOptions({
+    queryKey: ['logs', 'searches'],
+    queryFn: ({ signal }) => getJson<LogSearches>(`${PATH}/searches`, signal),
+});
+
+export const saveLogSearch = (search: SaveLogSearch) => send<LogSearch>('POST', `${PATH}/searches`, search);
+
+export const deleteLogSearch = (id: number) => send('DELETE', `${PATH}/searches/${String(id)}`);
 
 /**
  * Whether the API would list a line that came live under the filter. A search is the database's to

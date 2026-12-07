@@ -1,6 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
-import { ChevronRight, Menu as MenuIcon, Search, Server, TriangleAlert, X } from 'lucide-react';
+import { Bell, ChevronRight, Menu as MenuIcon, Search, Server, TriangleAlert, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useRef, useState, type Ref } from 'react';
 
 import { useAdmission } from '../admission/context';
@@ -12,6 +12,7 @@ import { buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { PlainHttpNotice } from '../components/PlainHttpNotice';
 import { useAlerts } from '../diagnostics/alerts';
+import { useLogAlerts } from '../logs/alerts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
@@ -286,7 +287,7 @@ function NavEntries({
     return (
         <>
             {group && <p className="nav-group">{group}</p>}
-            {allowed.map(({ to, label, icon: Icon, alerts, waiting, nested }) => (
+            {allowed.map(({ to, label, icon: Icon, alerts, logAlerts, waiting, nested }) => (
                 <Link
                     key={to}
                     to={to}
@@ -297,6 +298,7 @@ function NavEntries({
                     <Icon size={16} strokeWidth={1.5} aria-hidden="true" />
                     {label}
                     {alerts === true && <AlertCount />}
+                    {logAlerts === true && <LogAlertCount />}
                     {waiting === true && <WaitingCount />}
                 </Link>
             ))}
@@ -373,6 +375,21 @@ function AlertCount() {
         <Chip tone="warning" icon={TriangleAlert} className="ml-auto">
             <span aria-hidden="true">{format.number(count)}</span>
             <span className="sr-only">{t.nav.alertCount(count)}</span>
+        </Chip>
+    );
+}
+
+/** The log channels' alerts on the Logs entry, until the Logs page shows them. */
+function LogAlertCount() {
+    const { t, format } = useI18n();
+    const count = useLogAlerts().unseen;
+    if (count === 0) {
+        return null;
+    }
+    return (
+        <Chip tone="warning" icon={Bell} className="ml-auto">
+            <span aria-hidden="true">{format.number(count)}</span>
+            <span className="sr-only">{t.nav.logAlertCount(count)}</span>
         </Chip>
     );
 }

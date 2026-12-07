@@ -192,11 +192,20 @@ fn hiding_the_private_leaves_out_private_channels_and_lines_a_resource_made_priv
     );
 
     let hidden = LineFilter {
-        hide_private: Some(vec!["admin".to_owned(), "observer.staff".to_owned()]),
+        closed: vec!["admin".to_owned(), "observer.staff".to_owned()],
+        hide_private_lines: true,
+        ..LineFilter::default()
+    };
+    let closed_only = LineFilter {
+        closed: vec!["admin".to_owned()],
         ..LineFilter::default()
     };
 
     assert_eq!(texts(&page(&conn, &hidden, 10).unwrap()), ["public"]);
+    assert_eq!(
+        texts(&page(&conn, &closed_only, 10).unwrap()),
+        ["staff", "public", "secret"]
+    );
     assert_eq!(page(&conn, &LineFilter::default(), 10).unwrap().len(), 4);
 }
 
@@ -223,7 +232,8 @@ fn channels_count_their_lines_until_the_retention_or_a_forgotten_player_takes_th
     );
 
     let tx = conn.transaction().unwrap();
-    assert_eq!(expire(&tx, at(2)).unwrap(), 1);
+    assert_eq!(expire(&tx, "garage", at(5)).unwrap(), 0, "only what came before");
+    assert_eq!(expire(&tx, "bank", at(2)).unwrap(), 1);
     assert_eq!(forget(&tx, "license:ada").unwrap(), 1);
     tx.commit().unwrap();
 
@@ -248,10 +258,12 @@ fn settings_come_back_as_saved_and_fall_back_to_the_default() {
     let saved = LogsSettings {
         retention_days: 90,
         private_channels: vec!["admin".to_owned()],
+        channels: Vec::new(),
+        alerts: Vec::new(),
     };
     save_settings(&conn, &saved).unwrap();
     assert_eq!(settings(&conn).unwrap(), saved);
-    settings::set(&conn, SETTINGS, r#"{"retentionDays":3,"privateChannels":[]}"#).unwrap();
+    settings::set(&conn, SETTINGS, r#"{"retentionDays":4,"privateChannels":[]}"#).unwrap();
     assert_eq!(settings(&conn).unwrap(), LogsSettings::default());
 }
 
@@ -273,7 +285,8 @@ async fn the_file_opens_searches_and_shrinks_and_a_corrupt_one_is_set_aside() {
                 conn,
                 &LineFilter {
                     words: vec!["depo".to_owned()],
-                    hide_private: Some(vec!["admin".to_owned()]),
+                    closed: vec!["admin".to_owned()],
+                    hide_private_lines: true,
                     ..LineFilter::default()
                 },
                 10,
@@ -282,9 +295,33 @@ async fn the_file_opens_searches_and_shrinks_and_a_corrupt_one_is_set_aside() {
         .await
         .unwrap();
     assert_eq!(texts(&found), ["Deposit"]);
-    db.write(|tx| expire(tx, at(5))).await.unwrap();
+    db.write(|tx| expire(tx, "bank", at(5))).await.unwrap();
     db.maintain(|conn| shrink(conn)).await.unwrap();
     db.close().await.unwrap();
+}
+
+#[test]
+fn a_search_reads_only_the_lines_of_a_range() {
+    let mut conn = database();
+    let written = write(
+        &mut conn,
+        vec![
+            line(1, "anticheat", "Aimbot suspected"),
+            line(2, "anticheat", "Aimbot confirmed"),
+            line(3, "bank", "Deposit"),
+            line(4, "anticheat", "aimbot again"),
+        ],
+    );
+    let ids: Vec<i64> = written.iter().map(|line| line.id).collect();
+
+    assert_eq!(
+        matching(&conn, &["aim".to_owned()], ids[1], ids[3]).unwrap(),
+        [ids[1], ids[3]]
+    );
+    assert_eq!(
+        matching(&conn, &["aimbot".to_owned(), "susp".to_owned()], ids[0], ids[3]).unwrap(),
+        [ids[0]]
+    );
 }
 
 #[test]

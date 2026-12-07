@@ -365,6 +365,11 @@ const permissions = {
         description:
             "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
     },
+    logsExport: {
+        name: 'Export the log channels',
+        description:
+            'Download the lines a filter of the Logs page shows, of the channels the account reads, as CSV or JSON lines. Each export is in the audit log.',
+    },
     clothingView: {
         name: 'See the clothing',
         description:
@@ -678,6 +683,7 @@ export const en = {
         backups: 'Backups',
         clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
+        logAlertCount: (value: number) => count(value, { one: 'new log alert', other: 'new log alerts' }),
     },
     theme: {
         label: 'Theme',
@@ -2033,6 +2039,7 @@ export const en = {
         noMatch: 'No finding matches.',
         engine: 'The server itself',
         showLine: 'Show the line',
+        openChannel: 'Open the channel in Logs',
         times: (lines: number) => (lines === 1 ? 'once' : `${formatNumber('en', lines)} times`),
         last: (time: string) => `last ${time}`,
         severities: { error: 'Error', warning: 'Warning', notice: 'Notice' } satisfies Record<
@@ -2054,6 +2061,10 @@ export const en = {
                 about: 'A script the manifest lists that FXServer could not read or load.',
             },
             resourceStartFailed: { name: 'Did not start', about: 'FXServer could not start this resource.' },
+            logAlert: {
+                name: 'Log alert',
+                about: 'An alert rule of the log channels matched lines this resource wrote, in the channel named. The lines are on the Logs page.',
+            },
             resourceNotFound: {
                 name: 'Not found',
                 about: 'A resource asked for by name that FXServer does not have.',
@@ -6840,6 +6851,14 @@ export const en = {
                 label: 'Private channels',
                 about: "Only the staff who may read the private channels see these, as they do Observer's console commands and staff actions, and the lines a resource marks private.",
             },
+            logsAlerts: {
+                label: 'Alert rules',
+                about: 'Each line is read against these as it comes, Observer’s own included. A rule that matches tells the staff who read the line, once for the lines that came together, and can note a finding.',
+            },
+            logsChannels: {
+                label: 'Channels of their own',
+                about: 'Who reads a channel, and how long its lines stay. A channel given roles shows only to the accounts that hold one of them, by hand or through Discord, and to the owner, on top of the permissions it already takes. Its own retention runs at the next hourly pass.',
+            },
             clothingExports: {
                 label: 'Download a built resource',
                 about: 'A resource’s page offers its last build as a zip, to share or keep. Off, nobody downloads one.',
@@ -7135,6 +7154,60 @@ export const en = {
             invalid: "A resource's channel: lowercase letters, digits, - and _, 32 at most.",
             remove: (name: string) => `Make ${name} public again`,
             none: 'No channel is private but the console and the staff actions.',
+            noChannelSettings:
+                'Every channel is read by the staff who read the log channels, and keeps its lines as long as the others.',
+            addChannelPlaceholder: 'Add a channel…',
+            addChannel: 'Add the channel',
+            invalidChannel:
+                "A channel's name: lowercase letters, digits, - and _, 32 at most, or one of Observer's.",
+            forgetChannel: (name: string) => `Give ${name} the default settings again`,
+            keepFor: (name: string) => `Keep the lines of ${name} for`,
+            defaultDays: (days: number) => `As the others (${count(days, { one: 'day', other: 'days' })})`,
+            keptDays: (days: number) => count(days, { one: 'day', other: 'days' }),
+            everyReader: 'Everyone who reads the log channels',
+            readers: (name: string) => `Roles that read ${name}`,
+            addRole: (name: string) => `Give a role ${name}`,
+            addRolePlaceholder: 'Add a role…',
+            removeRole: (role: string, name: string) => `Take ${name} from ${role}`,
+            deletedRole: 'Deleted role',
+            noRoles: 'No role exists yet: roles are made in Users and permissions.',
+            alerts: {
+                none: 'No rule yet: lines come and go without telling anyone.',
+                everyChannel: 'Every channel',
+                atLeast: {
+                    info: 'any level',
+                    success: 'any level',
+                    warning: 'warnings and errors',
+                    error: 'errors only',
+                } satisfies Record<LogLevel, string>,
+                notifies: 'Tells the staff',
+                notes: 'Findings',
+                enabled: (name: string) => `Rule ${name} reads the lines`,
+                edit: (name: string) => `Edit ${name}`,
+                remove: (name: string) => `Delete ${name}`,
+                add: 'Add a rule',
+                addTitle: 'New alert rule',
+                editTitle: 'Edit the rule',
+                submitAdd: 'Add the rule',
+                submitEdit: 'Keep the changes',
+                name: 'Name',
+                nameMissing: 'Give the rule a name, 64 characters at most.',
+                channels: 'Channels',
+                channelsHint: 'Their names, apart by spaces. Empty for every channel.',
+                channelWrong: (name: string) => `${name} is no channel’s name.`,
+                search: 'Words',
+                searchHint:
+                    'Each must start a word of the line, as the Logs page searches. Empty for any line.',
+                narrowsNothing:
+                    'Give it a channel, words or a level: a rule that matched every line would flood the panel.',
+                notify: 'Tell the staff',
+                notifyAbout:
+                    'Each match comes up in the panel of the staff who read the line, and as a notification in the browsers that asked for one.',
+                finding: 'Note it on the Findings page',
+                findingAbout:
+                    'Counts the matches by rule and resource, with their channel, until the next start. The line itself stays in its channel.',
+                doesNothing: 'A rule tells the staff, notes a finding, or both.',
+            },
             saved: 'Saved.',
             discarded: 'Changes discarded.',
             readOnly: 'Your account can read these; changing them takes the permission to change settings.',
@@ -7476,6 +7549,38 @@ export const en = {
             error: 'Errors only',
         } satisfies Record<'any' | LogLevelFilter, string>,
         target: 'Target',
+        export: {
+            label: 'Export',
+            csv: 'CSV, for a spreadsheet',
+            jsonl: 'JSON lines, one per line',
+            failed: 'The lines could not be exported.',
+        },
+        saved: {
+            title: 'Saved searches',
+            save: 'Save this search',
+            saveTitle: 'Save this search',
+            saveSubmit: 'Save',
+            name: 'Name',
+            nameMissing: 'Give it a name, 64 characters at most.',
+            share: 'Show it to the staff',
+            shareAbout:
+                'Everyone who reads the log channels sees it among their saved searches, each with the lines they may read.',
+            shared: '(shared)',
+            sharedBy: (name: string) => `Shared by ${name}`,
+            remove: (name: string) => `Delete the saved search ${name}`,
+        },
+        alerts: {
+            title: 'Alerts',
+            clear: 'Clear',
+            notify: 'Notify me',
+            notifying: 'Notifying',
+            notifyHint:
+                'Shows each alert of the log channels as a notification of this browser, while the panel is open in a tab.',
+            lines: (value: number) => count(value, { one: 'line', other: 'lines' }),
+            show: (name: string) => `Show the lines ${name} matched`,
+            notification: (name: string, value: number) =>
+                value > 1 ? `${name}: ${count(value, { one: 'line', other: 'lines' })}` : name,
+        },
         unseen: (value: number) => count(value, { one: 'new line', other: 'new lines' }),
         search: 'Search the lines',
         searchPlaceholder: 'Search the lines',
@@ -7751,6 +7856,9 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            logs_exported: 'Log lines exported',
+            log_search_saved: 'Log search saved',
+            log_search_deleted: 'Log search deleted',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9854,7 +9962,13 @@ export const en = {
         invalid_log_query:
             'A channel is lowercase letters, digits, - and _, a player is a licence, and a search 200 characters at most.',
         invalid_logs_settings:
-            "Lines are kept 7, 14, 30, 90, 180 or 365 days, and only the resources' channels can be made private.",
+            "Lines are kept from 3 days to 2 years, only the resources' channels can be made private, a channel names roles that exist, and an alert rule has a name and narrows to a channel, words or a level.",
+        invalid_log_search:
+            'A saved search has a name of 64 characters at most, and the filters of the Logs page.',
+        log_searches_full: (params) =>
+            typeof params.max === 'number'
+                ? `An account keeps ${formatNumber('en', params.max)} searches at most: delete one first.`
+                : 'This account keeps as many searches as it may: delete one first.',
         invalid_bans_settings: (params) =>
             typeof params.maxMessage === 'number' &&
             typeof params.maxTokens === 'number' &&

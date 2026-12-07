@@ -354,6 +354,10 @@ pub enum ErrorCode {
     /// The garments are not drawn on the ped: the settings turned it off, or the ped's files were
     /// never sent. Params: `reason`, `off` or `missing`.
     ClothingPedUnavailable,
+    /// A saved search's name is empty or too long, or its filters are not the Logs page's.
+    InvalidLogSearch,
+    /// The account keeps as many searches as it may. Params: `max`.
+    LogSearchesFull,
 }
 
 /// The body of every error response.

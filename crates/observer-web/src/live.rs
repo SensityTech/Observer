@@ -276,7 +276,7 @@ impl Connection {
                 reason: UnsubscribeReason::Disabled,
             });
         }
-        let feed = match topics::open(topic, since, &self.state).await {
+        let feed = match topics::open(topic, since, &self.state, &self.caller).await {
             Ok(feed) => feed,
             Err(failure) => {
                 error!(error = %failure, ?topic, "a live topic could not start");
