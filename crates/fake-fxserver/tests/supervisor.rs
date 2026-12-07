@@ -24,18 +24,20 @@ use observer_fxserver::bridge::{self, BridgeEvent};
 use observer_fxserver::console::{ConsoleHub, LineKind, plain};
 use observer_fxserver::crashes::analysis;
 use observer_fxserver::crashes::{HangSnapshotLimits, SnapshotFailure};
-use observer_fxserver::health::{HangCause, HealthLimits, Problem};
+use observer_fxserver::health::{HangCause, HealthLimits, ProbeError, Problem};
 use observer_fxserver::hook::{self, Way};
 use observer_fxserver::launch::ServerLaunch;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::perf::Thread;
+use observer_fxserver::players::{PlayerReport, PlayerReportKind};
 use observer_fxserver::profile;
 use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::stdin::{ProfilerLine, StdinError, UserCommand};
 use observer_fxserver::supervisor::{
-    Cause, ControlError, Counting, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION,
-    Settings, StartStatus, State, StopStatus, StopTimings, Supervisor, TreeEvent,
+    Cause, ControlError, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION, Settings,
+    StartStatus, State, StopStatus, StopTimings, Supervisor, Switch, TreeEvent,
 };
+use observer_fxserver::views::{self, Feed, FeedEnd, FeedState, RecordKind, ViewAsk, ViewEndpoint};
 use observer_platform::{ProcessInfo, Protocol, Socket, SocketState};
 use tempfile::TempDir;
 use tokio::sync::broadcast;
@@ -2102,7 +2104,7 @@ async fn a_start_that_counts_hooks_the_build_and_the_next_that_does_not_restores
     let counting = Arc::new(AtomicBool::new(true));
     let asked = Arc::clone(&counting);
     let mut lab = Lab::tuned(&[], |settings| {
-        settings.counting = Some(Counting::new(move || asked.load(Ordering::Relaxed)));
+        settings.counting = Some(Switch::new(move || asked.load(Ordering::Relaxed)));
     })
     .await;
     let scheduler = hook::scheduler(&Layout::new(&lab.launch.build, Flavour::HOST));
@@ -2195,7 +2197,7 @@ Citizen.SetEventRoutine(function() end)
 #[tokio::test]
 async fn a_build_whose_scheduler_cannot_be_hooked_starts_all_the_same() {
     let mut lab = Lab::tuned(&[], |settings| {
-        settings.counting = Some(Counting::new(|| true));
+        settings.counting = Some(Switch::new(|| true));
     })
     .await;
 
@@ -2217,7 +2219,7 @@ async fn a_build_whose_scheduler_cannot_be_hooked_starts_all_the_same() {
 #[tokio::test]
 async fn a_start_of_fivem_enhanced_counts_nothing_and_leaves_the_build_alone() {
     let mut lab = Lab::tuned(&[], |settings| {
-        settings.counting = Some(Counting::new(|| true));
+        settings.counting = Some(Switch::new(|| true));
         if let Some(launch) = settings.launch.as_mut() {
             launch.settings.edition = Edition::FivemEnhanced;
             launch.settings.onesync = OneSync::On;
@@ -2886,5 +2888,128 @@ async fn the_owners_limit_bounds_the_wait_and_a_change_reaches_the_next_stop() {
     lab.console_until("inventory did not release the stop within 5 s; FXServer quits anyway")
         .await;
     lab.state(State::Stopped).await;
+    lab.shut_down(false).await;
+}
+
+fn ask(player: u32) -> ViewAsk {
+    ViewAsk {
+        view: format!("view{player}"),
+        player,
+        license: None,
+        token: "t".repeat(32),
+        width: 960,
+        height: 540,
+        fps: 20,
+        kbps: 1000,
+        for_ms: 60_000,
+    }
+}
+
+/// Asks until `done` says the answer is the one awaited, and gives every answer's records.
+async fn pull_until(endpoint: &ViewEndpoint, asks: &[ViewAsk], done: impl Fn(&Feed) -> bool) -> Vec<Feed> {
+    let mut seen = Vec::new();
+    for _ in 0..100 {
+        let feeds = views::pull(endpoint, asks).await.unwrap();
+        let finished = feeds.first().is_some_and(&done);
+        seen.extend(feeds);
+        if finished {
+            return seen;
+        }
+        tokio::time::sleep(Duration::from_millis(100)).await;
+    }
+    panic!("the view never got where it was awaited: {seen:?}");
+}
+
+/// The player views' resource goes in beside the bridge under a name of its own, takes Observer's
+/// key on stdin, starts the views Observer asks for and stops them as the player leaves.
+#[tokio::test]
+async fn a_start_with_the_player_views_has_their_resource_answer_observer_and_no_one_else() {
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.views = Some(Switch::new(|| true));
+    })
+    .await;
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
+    let endpoint = lab
+        .supervisor
+        .readings()
+        .borrow()
+        .run
+        .as_ref()
+        .and_then(|run| run.view.clone())
+        .unwrap();
+    assert_ne!(endpoint.resource, lab.bridge());
+    assert!(
+        lab.system_resources()
+            .join(&endpoint.resource)
+            .join("page.html")
+            .is_file()
+    );
+    assert_eq!(endpoint.generation, lab.generation());
+    assert_eq!(
+        lab.console_index("observer_view_key"),
+        None,
+        "the key is a secret"
+    );
+
+    let wrong = ViewEndpoint {
+        key: "0".repeat(32),
+        ..endpoint.clone()
+    };
+    assert_eq!(
+        views::pull(&wrong, &[]).await.unwrap_err(),
+        ProbeError::Status(404)
+    );
+
+    // Asked before the player is there, the view would end at once: the bridge's report says
+    // they joined.
+    let mut reports = lab.supervisor.player_reports();
+    lab.type_command("fake_join Ada", "test").await;
+    timeout(WAIT, async {
+        while !matches!(
+            reports.recv().await,
+            Ok(PlayerReport {
+                kind: PlayerReportKind::Join(_),
+                ..
+            })
+        ) {}
+    })
+    .await
+    .unwrap();
+    let seen = pull_until(&endpoint, &[ask(1)], |feed| !feed.records.is_empty()).await;
+    let records: Vec<RecordKind> = seen
+        .iter()
+        .flat_map(|feed| feed.records.iter().map(|record| record.kind))
+        .collect();
+    assert_eq!(records[..2], [RecordKind::Settings, RecordKind::KeyFrame]);
+    assert_eq!(seen.last().unwrap().state, FeedState::Live);
+
+    lab.type_command("fake_drop 1 2 - Exiting", "test").await;
+    let seen = pull_until(&endpoint, &[ask(1)], |feed| feed.state == FeedState::Ended).await;
+    assert_eq!(seen.last().unwrap().reason, Some(FeedEnd::Left));
+    // A player nobody holds is a view that ends at once.
+    let seen = pull_until(&endpoint, &[ask(7)], |feed| feed.state == FeedState::Ended).await;
+    assert_eq!(seen.last().unwrap().view, "view7");
+    lab.shut_down(false).await;
+}
+
+#[tokio::test]
+async fn a_start_without_the_player_views_has_neither_their_resource_nor_a_key() {
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.views = Some(Switch::new(|| false));
+    })
+    .await;
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
+    let view = lab
+        .supervisor
+        .readings()
+        .borrow()
+        .run
+        .as_ref()
+        .map(|run| run.view.clone());
+    assert_eq!(view, Some(None));
+    let folders = fs::read_dir(lab.system_resources()).unwrap().count();
+    assert_eq!(folders, 1, "the bridge alone");
     lab.shut_down(false).await;
 }

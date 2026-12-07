@@ -42,6 +42,11 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// A live view of a player's game, which the staff open from the panel: a resource of
+    /// Observer's in every start has the watched player's game encode its view and upload it to
+    /// FXServer, which Observer relays. Off until the owner turns it on: it records players'
+    /// screens.
+    Views,
     /// Puts a backup of the game database back from the Backups page, while FXServer is stopped,
     /// after a backup of the database as it is. Off until the owner turns it on, since it writes
     /// over every table the backup holds.
@@ -133,6 +138,11 @@ pub enum FeatureTask {
     ClothingBuilds,
     /// Puts the prepared builds in place before a spawn, and follows whether FXServer starts them.
     ClothingDeploy,
+    /// Writes the view's resource into the build, under a name drawn for each start.
+    ViewResource,
+    /// While someone watches a player, asks FXServer for what the player's game uploaded and
+    /// sends it to the panels that watch.
+    ViewRelay,
 }
 
 /// When a task of a feature runs.
@@ -173,7 +183,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -186,6 +196,7 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::Views,
         Self::Restore,
     ];
 
@@ -204,14 +215,16 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::Views => "views",
             Self::Restore => "restore",
         }
     }
 
-    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, as it
-    /// changes a file of the build; so do restores, which write over the game database.
+    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
+    /// changes a file of the build, and so do the player views, which record players' screens,
+    /// and the restores, which write over the game database.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug | Self::Restore)
+        !matches!(self, Self::Debug | Self::Views | Self::Restore)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -223,6 +236,8 @@ impl Feature {
     pub const fn requires(self) -> &'static [Self] {
         match self {
             Self::Drops => &[Self::Players, Self::Metrics],
+            // A view is of a connected player, whom the players' sessions name and see leave.
+            Self::Views => &[Self::Players],
             _ => &[],
         }
     }
@@ -233,7 +248,7 @@ impl Feature {
     pub const fn turn_on(self) -> Applies {
         match self {
             Self::Sftp | Self::Restore => Applies::Now,
-            Self::Tools | Self::Debug => Applies::NextServerStart,
+            Self::Tools | Self::Debug | Self::Views => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
     }
@@ -289,6 +304,10 @@ impl Feature {
             run(T::ClothingBuilds, C::Continuous),
             run(T::ClothingDeploy, C::ServerStart),
         ];
+        const VIEWS: &[FeatureTaskRun] = &[
+            run(T::ViewResource, C::ServerStart),
+            run(T::ViewRelay, C::Continuous),
+        ];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -302,6 +321,7 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::Views => VIEWS,
             Self::Restore => &[],
         }
     }
@@ -345,7 +365,7 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities | Self::Restore => &[],
+            Self::Sftp | Self::Debug | Self::Entities | Self::Views | Self::Restore => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -368,6 +388,7 @@ impl Feature {
             | Self::Debug
             | Self::Entities
             | Self::Logs
+            | Self::Views
             | Self::Restore => ServerFolder::Untouched,
         }
     }
@@ -387,6 +408,7 @@ impl Feature {
             Self::Entities => &["/servers/default/entities"],
             Self::Logs => &["/servers/default/logs"],
             Self::Clothing => &["/servers/default/clothing"],
+            Self::Views => &["/servers/default/views"],
             Self::Restore => &["/servers/default/backups/restore"],
         }
     }
@@ -409,7 +431,13 @@ impl Feature {
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::Restore => &[],
+            Self::Sftp
+            | Self::Tools
+            | Self::Drops
+            | Self::Updates
+            | Self::Debug
+            | Self::Views
+            | Self::Restore => &[],
         }
     }
 

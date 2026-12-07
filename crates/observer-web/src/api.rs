@@ -35,6 +35,7 @@ mod setup;
 mod tools;
 mod updates;
 mod users;
+mod views;
 
 use axum::extract::State;
 use axum::handler::Handler;
@@ -64,7 +65,7 @@ pub(crate) struct Route {
 #[rustfmt::skip]
 #[expect(clippy::too_many_lines, reason = "every route of the API, read best as one table")]
 pub(crate) fn routes() -> Vec<Route> {
-    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket};
+    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket, TicketPermission};
     use Method as M;
     use Permissions as P;
 
@@ -154,6 +155,10 @@ pub(crate) fn routes() -> Vec<Route> {
     // The server's entities are seen under one permission and deleted under another. Who owns
     // one is told only to who also sees the live map, which the service checks. How often the
     // server lists them is a setting.
+    // What a player sees, live: who may watch also sees who else does. The view itself is a
+    // websocket, whose ticket stands in for the session key.
+    let watch = Permission(P::PLAYERS_WATCH);
+    let watch_player = TicketPermission(P::PLAYERS_WATCH);
     let entities = Permission(P::ENTITIES_VIEW);
     let delete_entities = Permission(P::ENTITIES_DELETE);
     let read_entities_settings = Permission(P::SETTINGS_VIEW);
@@ -335,6 +340,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/players/map/image",     map,        map::image),
         route(M::PUT,    "/servers/default/players/map/image",     map_image,  map::set_image),
         route(M::DELETE, "/servers/default/players/map/image",     map_image,  map::remove_image),
+        route(M::GET,    "/servers/default/views",             watch,                  views::list),
+        route(M::GET,    "/servers/default/views/{id}",        watch_player,           views::watch),
         route(M::GET,    "/servers/default/entities",          entities,               entities::page),
         route(M::GET,    "/servers/default/entities/map",      entities,               entities::map),
         route(M::POST,   "/servers/default/entities/delete",   delete_entities,        entities::delete),

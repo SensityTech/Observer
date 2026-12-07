@@ -242,8 +242,8 @@ async fn a_download_takes_its_permission_and_the_password_again() {
 #[tokio::test]
 async fn a_restore_is_off_until_the_owner_turns_it_on_then_takes_its_permission_and_the_password_again() {
     const RESTORE: &str = "/api/servers/default/backups/restore";
-    // `BACKUPS_RESTORE`, bit 39.
-    const RESTORER: &str = "8000000000";
+    // `BACKUPS_RESTORE`, bit 40.
+    const RESTORER: &str = "10000000000";
     let server = Server::new().await;
     let owner = server.owner().await;
     let viewer = server.member(&owner, "viewer", VIEW).await;

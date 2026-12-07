@@ -43,8 +43,8 @@ const VIEWER: Me = {
     discord: false,
 };
 
-/** The owner of an Observer whose catalog reaches bit 39, `BACKUPS_RESTORE`. */
-const RESTORER: Me = { ...OWNER, permissions: 'ffffffffff' };
+/** The owner of an Observer whose catalog reaches bit 40, `BACKUPS_RESTORE`. */
+const RESTORER: Me = { ...OWNER, permissions: '1ffffffffff' };
 
 const RESTORE: DatabaseRestore = {
     run: 41,

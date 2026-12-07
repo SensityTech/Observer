@@ -65,6 +65,7 @@ export type SettingId =
     | 'switchEntities'
     | 'switchLogs'
     | 'switchClothing'
+    | 'switchViews'
     | 'switchRestore'
     | 'changesEnabled'
     | 'startEvent'
@@ -305,6 +306,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchEntities' },
             { id: 'switchLogs' },
             { id: 'switchClothing' },
+            { id: 'switchViews' },
             { id: 'switchRestore' },
         ],
     },
@@ -409,6 +411,7 @@ export const SWITCH_OF = {
     entities: 'switchEntities',
     logs: 'switchLogs',
     clothing: 'switchClothing',
+    views: 'switchViews',
     restore: 'switchRestore',
 } satisfies Record<Feature, SettingId>;
 
