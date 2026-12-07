@@ -3,6 +3,7 @@ import { FolderLock, KeySquare, Plus, Users, Workflow } from 'lucide-react';
 import { useState } from 'react';
 
 import { send } from '../api/client';
+import { sftpListenQuery } from '../api/features';
 import { fileAccessesQuery, fileGroupsQuery } from '../api/files';
 import type { CreatedServiceAccess } from '../api/generated/CreatedServiceAccess';
 import type { FileGroup } from '../api/generated/FileGroup';
@@ -41,8 +42,11 @@ export function FilesSettings() {
     const { t } = useI18n();
     const me = useMe();
     const queryClient = useQueryClient();
-    const groups = useQuery(fileGroupsQuery);
-    const accesses = useQuery(fileAccessesQuery);
+    const listen = useQuery(sftpListenQuery);
+    // Its routes refuse while SFTP does not listen: they are asked once it does.
+    const listening = listen.data === undefined ? listen.isError : listen.data.open;
+    const groups = useQuery({ ...fileGroupsQuery, enabled: listening });
+    const accesses = useQuery({ ...fileAccessesQuery, enabled: listening });
     const [open, setOpen] = useState<Open | null>(null);
 
     const close = () => setOpen(null);
@@ -53,7 +57,7 @@ export function FilesSettings() {
     const names = new Map((groups.data ?? []).map((group) => [group.id, group.name]));
     // Without its address or its port SFTP answers nothing: its address takes the place of three
     // failed cards.
-    if (sftpNotListening(groups.error) || sftpNotListening(accesses.error)) {
+    if (listen.data?.open === false || sftpNotListening(groups.error) || sftpNotListening(accesses.error)) {
         return (
             <>
                 <CategoryHead category="files" />

@@ -72,7 +72,10 @@ export function CodeBlock({
                             className={cn('flex-none transition-transform', open && 'rotate-90')}
                             aria-hidden="true"
                         />
-                        <span className="min-w-0 truncate font-mono text-small text-ink [font-variant-ligatures:none]">
+                        <span
+                            className="min-w-0 truncate font-mono text-small text-ink [font-variant-ligatures:none]"
+                            title={label}
+                        >
                             {label}
                         </span>
                         <span className="flex-none">{t.docs.lines(code.trimEnd().split('\n').length)}</span>

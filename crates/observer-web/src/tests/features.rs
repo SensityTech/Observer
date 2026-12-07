@@ -326,3 +326,18 @@ async fn an_address_observer_toml_names_is_not_the_panels_to_change() {
     assert_eq!(refused.code(), "sftp_listen_pinned");
     assert_eq!(after.json(), shown.json());
 }
+
+#[tokio::test]
+async fn ones_own_file_access_reads_as_none_while_sftp_does_not_run() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+
+    let mine = server
+        .call(Method::GET, "/api/account/files", Some(&owner), None)
+        .await;
+    let groups = server.call(Method::GET, GROUPS, Some(&owner), None).await;
+
+    assert_eq!(mine.status, StatusCode::OK, "{}", mine.text);
+    assert_eq!(mine.json(), json!(null));
+    assert_eq!(groups.code(), "feature_disabled");
+}

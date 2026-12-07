@@ -3,6 +3,7 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::{Caller, file_group};
 use observer_domain::error::ErrorCode;
+use observer_domain::features::Feature;
 use observer_domain::files::{
     AccessKey, AddKeyRequest, CreateServiceRequest, CreatedServiceAccess, FileAccesses, FileGroup,
     FileGroupRequest, MyFileAccess, UserGroupsRequest,
@@ -75,8 +76,11 @@ pub(crate) async fn set_user_groups(
 pub(crate) async fn my_access(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-) -> Result<Json<MyFileAccess>, Failure> {
-    Ok(Json(state.files.my_access(&caller).await?))
+) -> Result<Json<Option<MyFileAccess>>, Failure> {
+    if !state.features.runs(Feature::Sftp) {
+        return Ok(Json(None));
+    }
+    Ok(Json(Some(state.files.my_access(&caller).await?)))
 }
 
 pub(crate) async fn add_key(

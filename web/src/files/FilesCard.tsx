@@ -39,7 +39,7 @@ export function FilesCard() {
     });
 
     // Without SFTP running there is no file access to show, and nothing is wrong with the account.
-    if (mine.error instanceof ApiError && mine.error.code === 'feature_disabled') {
+    if (mine.data === null || (mine.error instanceof ApiError && mine.error.code === 'feature_disabled')) {
         return null;
     }
     return (
