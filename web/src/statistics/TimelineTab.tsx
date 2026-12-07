@@ -15,6 +15,7 @@ import { errorMessage } from '../i18n/errors';
 import { formatTimestamp } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { keepStamps } from '../lib/fold';
 import { CodeLoadError } from '../lib/lazyCode';
 import { useNow } from '../lib/useNow';
 import { useLiveMetrics } from '../metrics/live';
@@ -269,23 +270,27 @@ export function TimelineTab({
                         {timeline !== null && measured && (
                             <div id={summaryId} className="flex flex-col gap-1 text-small text-ink-3">
                                 <p>
-                                    {summary(
-                                        t,
-                                        format,
-                                        timeline,
-                                        growth.data?.private?.perHour ?? null,
-                                        periods,
-                                        range,
+                                    {keepStamps(
+                                        summary(
+                                            t,
+                                            format,
+                                            timeline,
+                                            growth.data?.private?.perHour ?? null,
+                                            periods,
+                                            range,
+                                        ),
                                     )}
                                 </p>
                                 {timeline.frames?.since == null ? (
                                     <p>{s.noPercentiles}</p>
                                 ) : timeline.frames.since > timeline.from ? (
                                     <p>
-                                        {s.percentilesSince(
-                                            formatTimestamp(new Date(timeline.frames.since * 1000), {
-                                                seconds: false,
-                                            }),
+                                        {keepStamps(
+                                            s.percentilesSince(
+                                                formatTimestamp(new Date(timeline.frames.since * 1000), {
+                                                    seconds: false,
+                                                }),
+                                            ),
                                         )}
                                     </p>
                                 ) : null}
