@@ -308,9 +308,12 @@ pub fn prepare(
             return Err(DeployError::Cancelled);
         }
         let target = &targets[parts];
-        match tree.remove_link(target, name) {
-            Ok(()) | Err(TreeError::NotFound) => {}
-            Err(source) => return Err(tree_error(target.path())(source)),
+        // A folder prepared afresh holds nothing to take away first.
+        if held.is_some() {
+            match tree.remove_link(target, name) {
+                Ok(()) | Err(TreeError::NotFound) => {}
+                Err(source) => return Err(tree_error(target.path())(source)),
+            }
         }
         let same = deployed
             .and_then(|known| known.files.get(*relative))

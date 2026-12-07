@@ -316,3 +316,42 @@ fn a_junction_where_a_failed_resource_is_set_aside_is_neither_followed_nor_delet
         "the resource stays where it was"
     );
 }
+
+/// What preparing through the confined tree costs against plain hard links, on the same files in the
+/// same run: twenty thousand files in two folders.
+#[test]
+#[ignore = "writes twenty thousand files: seconds"]
+fn preparing_through_the_tree_costs_about_what_plain_links_do() {
+    let server = tempfile::tempdir().expect("a folder");
+    let build = tempfile::tempdir().expect("a folder");
+    let places = Places::new(server.path(), "[clothes]", "pack", "p1");
+    let mut files = Vec::new();
+    for gender in ["male", "female"] {
+        fs::create_dir_all(build.path().join("stream").join(gender)).expect("made");
+        for index in 0..10_000 {
+            let relative = format!("stream/{gender}/jbib_{index:05}_u.ydd");
+            fs::write(build.path().join(&relative), index.to_string()).expect("written");
+            files.push(relative);
+        }
+    }
+    let next = Manifest {
+        files: files
+            .iter()
+            .map(|relative| (relative.clone(), (relative.clone(), 1)))
+            .collect(),
+    };
+    let cancel = AtomicBool::new(false);
+    let started = std::time::Instant::now();
+    prepare(&places, build.path(), &next, None, None, FromBuild::Link, &cancel).expect("prepared");
+    let confined = started.elapsed();
+
+    let plain = server.path().join("plain");
+    let started = std::time::Instant::now();
+    for relative in &files {
+        let to = plain.join(relative);
+        fs::create_dir_all(to.parent().expect("a folder")).expect("made");
+        fs::hard_link(build.path().join(relative), &to).expect("linked");
+    }
+    let linked = started.elapsed();
+    eprintln!("20 000 files prepared in {confined:.1?} through the tree, linked in {linked:.1?} plainly");
+}
