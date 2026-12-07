@@ -8,10 +8,12 @@
     /* The few values the sign-in reads that the panel never needs. */
     :root {
         --r-panel: 20px;
-        /* The Union Jack's own colours, fixed in both themes: a recoloured flag is no longer the flag. */
+        /* The flags' own colours, fixed in both themes: a recoloured flag is no longer the flag. */
         --flag-blue: #012169;
         --flag-red: #c8102e;
         --flag-white: #ffffff;
+        --flag-fr-blue: #000091;
+        --flag-fr-red: #e1000f;
     }
     :root,
     [data-theme='dark'] {

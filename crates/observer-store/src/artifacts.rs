@@ -120,13 +120,15 @@ pub fn save_state(
 pub fn settings(conn: &Connection, server_id: &str) -> Result<Option<(ArtifactSettings, i64)>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT keep_builds, auto_rollback, branches, version FROM artifact_settings WHERE server_id = ?1",
+            "SELECT keep_builds, auto_rollback, branches, version, follow_latest FROM artifact_settings
+             WHERE server_id = ?1",
             [server_id],
             |row| {
                 let branches: String = row.get(2)?;
                 let settings = ArtifactSettings {
                     keep_builds: row.get(0)?,
                     auto_rollback: row.get(1)?,
+                    follow_latest: row.get(4)?,
                     branches: serde_json::from_str(&branches).map_err(|error| {
                         rusqlite::Error::FromSqlConversionFailure(2, Type::Text, Box::new(error))
                     })?,
@@ -148,18 +150,21 @@ pub fn save_settings(
     let branches = serde_json::to_string(&settings.branches)
         .map_err(|error| rusqlite::Error::ToSqlConversionFailure(Box::new(error)))?;
     conn.execute(
-        "INSERT INTO artifact_settings (server_id, keep_builds, auto_rollback, branches, version, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6)
+        "INSERT INTO artifact_settings (server_id, keep_builds, auto_rollback, branches, version, updated_at,
+             follow_latest)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)
          ON CONFLICT (server_id) DO UPDATE SET keep_builds = excluded.keep_builds,
              auto_rollback = excluded.auto_rollback, branches = excluded.branches,
-             version = excluded.version, updated_at = excluded.updated_at",
+             version = excluded.version, updated_at = excluded.updated_at,
+             follow_latest = excluded.follow_latest",
         params![
             server_id,
             settings.keep_builds,
             settings.auto_rollback,
             branches,
             version,
-            Utc(now)
+            Utc(now),
+            settings.follow_latest
         ],
     )?;
     Ok(())
@@ -483,6 +488,7 @@ mod tests {
             keep_builds: 5,
             auto_rollback: false,
             branches: vec!["feature/network-improvements-clean".to_owned()],
+            follow_latest: true,
         };
 
         save_settings(&conn, "default", &changed, 1, at("2026-10-28T09:00:00Z")).unwrap();

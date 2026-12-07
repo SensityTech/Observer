@@ -209,6 +209,23 @@ pub fn vc_runtime_x64() -> Option<(u32, u32)> {
     }
 }
 
+/// The language the session shows its own text in, as a BCP 47 tag such as `fr-FR`: Windows' display
+/// language, or on Unix the locale of `LC_ALL`, `LC_MESSAGES` or `LANG`. `None` when none is named.
+pub fn ui_language() -> Option<String> {
+    #[cfg(windows)]
+    {
+        windows::locale::ui_language()
+    }
+    #[cfg(unix)]
+    {
+        ["LC_ALL", "LC_MESSAGES", "LANG"]
+            .into_iter()
+            .filter_map(|name| std::env::var(name).ok())
+            .find(|value| !value.is_empty() && value != "C" && value != "POSIX")
+            .and_then(|value| value.split('.').next().map(|tag| tag.replace('_', "-")))
+    }
+}
+
 /// The bytes this user may still write on the volume that holds `dir`.
 pub fn available_space(dir: &Path) -> io::Result<u64> {
     Ok(volume_space(dir)?.available)

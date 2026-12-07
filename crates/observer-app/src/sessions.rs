@@ -1,7 +1,7 @@
 use std::net::IpAddr;
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::accounts::{AccountSession, Me};
+use observer_domain::accounts::{AccountSession, Language, Me};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
@@ -76,17 +76,6 @@ impl Caller {
             discord: user.discord_id.is_some(),
             reauthenticated_at: session.reauthenticated_at,
             client,
-        }
-    }
-
-    pub fn me(&self) -> Me {
-        Me {
-            id: self.user_id,
-            username: self.username.clone(),
-            is_owner: self.is_owner,
-            permissions: self.permissions,
-            must_change_password: self.must_change_password,
-            discord: self.discord,
         }
     }
 
@@ -433,6 +422,30 @@ impl Accounts {
             .await?;
         self.sessions_changed();
         Ok(())
+    }
+
+    /// The signed-in user as the panel reads them, their language included.
+    pub async fn me(&self, caller: &Caller) -> Result<Me, Error> {
+        let user_id = caller.user_id;
+        let user = self.db.read(move |conn| existing(conn, user_id)).await?;
+        Ok(accounts::me(&user))
+    }
+
+    /// Keeps the language the caller reads the panel in.
+    pub async fn set_language(&self, caller: &Caller, language: Language) -> Result<(), Error> {
+        let record = Record::by(caller, AuditAction::LanguageChanged)
+            .target(&caller.username)
+            .details(json!({ "language": language.as_str() }));
+        let user_id = caller.user_id;
+        let now = self.clock.now();
+        self.db
+            .write(move |tx| -> Result<_, Error> {
+                existing(tx, user_id)?;
+                users::set_language(tx, user_id, language)?;
+                record.write(tx, now)?;
+                Ok(())
+            })
+            .await
     }
 
     /// The caller's live sessions, the most recently used first.

@@ -31,3 +31,4 @@ pub mod stdin;
 pub mod supervisor;
 pub mod trace;
 pub mod tree;
+pub mod views;

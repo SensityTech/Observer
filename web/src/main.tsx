@@ -6,6 +6,7 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 
 import { meQuery } from './api/auth';
+import { AccountLanguage } from './i18n/AccountLanguage';
 import { ApiError, configureSession } from './api/client';
 import { openSocket, requestTicket } from './api/live';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -52,6 +53,7 @@ createRoot(root).render(
     <StrictMode>
         <I18nProvider>
             <QueryClientProvider client={queryClient}>
+                <AccountLanguage />
                 <LiveContext value={live}>
                     <RouterProvider router={router} />
                 </LiveContext>

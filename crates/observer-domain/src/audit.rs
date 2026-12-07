@@ -18,6 +18,8 @@ pub enum AuditAction {
     Logout,
     SessionRevoked,
     PasswordChanged,
+    /// A user picked the language they read the panel in, which `details` names.
+    LanguageChanged,
     UserCreated,
     UserDeleted,
     UserPermissionsChanged,
@@ -380,6 +382,13 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A member of the staff began watching a player's view. The target is the player's name,
+    /// when the server gave one; `details` hold their `serverId` and their `license`.
+    PlayerViewStarted,
+    /// A member of the staff stopped watching a player's view. The target is the player's name;
+    /// `details` hold their `serverId`, their `license`, the `seconds` watched and the `reason`
+    /// the view ended for them, `closed` when they closed it.
+    PlayerViewEnded,
     /// A crash knowledge entry was written. The target is its key; `details` hold its title.
     CrashNoteCreated,
     /// An entry was changed. The target is its key; `details` hold its title and version.
@@ -397,7 +406,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 175] = [
+    pub const ALL: [Self; 178] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -405,6 +414,7 @@ impl AuditAction {
         Self::Logout,
         Self::SessionRevoked,
         Self::PasswordChanged,
+        Self::LanguageChanged,
         Self::UserCreated,
         Self::UserDeleted,
         Self::UserPermissionsChanged,
@@ -566,6 +576,8 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::PlayerViewStarted,
+        Self::PlayerViewEnded,
         Self::CrashNoteCreated,
         Self::CrashNoteEdited,
         Self::CrashNoteDeleted,
@@ -585,6 +597,7 @@ impl AuditAction {
             Self::Logout => "logout",
             Self::SessionRevoked => "session_revoked",
             Self::PasswordChanged => "password_changed",
+            Self::LanguageChanged => "language_changed",
             Self::UserCreated => "user_created",
             Self::UserDeleted => "user_deleted",
             Self::UserPermissionsChanged => "user_permissions_changed",
@@ -746,6 +759,8 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::PlayerViewStarted => "player_view_started",
+            Self::PlayerViewEnded => "player_view_ended",
             Self::CrashNoteCreated => "crash_note_created",
             Self::CrashNoteEdited => "crash_note_edited",
             Self::CrashNoteDeleted => "crash_note_deleted",

@@ -360,6 +360,13 @@ pub enum ErrorCode {
     /// The garments are not drawn on the ped: the settings turned it off, or the ped's files were
     /// never sent. Params: `reason`, `off` or `missing`.
     ClothingPedUnavailable,
+    /// As many players as Observer lets the staff watch at once are watched. Params: `max`.
+    TooManyViews,
+    /// As many members of the staff as may watch one player do. Params: `max`.
+    TooManyViewers,
+    /// The server under way started without the player views' resource: they were turned on
+    /// since, and work from its next start. RedM's starts never have it.
+    ViewsNotStarted,
     /// A crash knowledge entry was refused. Params: `problem`, a `NoteProblem`.
     InvalidCrashNote,
     CrashNoteNotFound,

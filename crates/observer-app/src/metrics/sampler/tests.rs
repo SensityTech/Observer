@@ -57,6 +57,7 @@ fn run(generation: u32, readings: Readings) -> RunReadings {
         dynamic: readings.dynamic,
         perf: readings.perf,
         players: readings.players,
+        view: None,
     }
 }
 

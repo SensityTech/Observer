@@ -42,6 +42,11 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// A live view of a player's game, which the staff open from the panel: a resource of
+    /// Observer's in every start has the watched player's game encode its view and upload it to
+    /// FXServer, which Observer relays. Off until the owner turns it on: it records players'
+    /// screens.
+    Views,
     /// What the staff found out about crash signatures, kept here and shared as a file with other
     /// servers. Off until the owner turns it on: it shows text the staff and other communities
     /// wrote. Runs no task; its entries live in Observer's state, and which crashes they explain
@@ -134,6 +139,11 @@ pub enum FeatureTask {
     ClothingBuilds,
     /// Puts the prepared builds in place before a spawn, and follows whether FXServer starts them.
     ClothingDeploy,
+    /// Writes the view's resource into the build, under a name drawn for each start.
+    ViewResource,
+    /// While someone watches a player, asks FXServer for what the player's game uploaded and
+    /// sends it to the panels that watch.
+    ViewRelay,
 }
 
 /// When a task of a feature runs.
@@ -174,7 +184,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 13] = [
+    pub const ALL: [Self; 14] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -187,6 +197,7 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::Views,
         Self::CrashKnowledge,
     ];
 
@@ -205,14 +216,16 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::Views => "views",
             Self::CrashKnowledge => "crashKnowledge",
         }
     }
 
     /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
-    /// changes a file of the build; the crash knowledge too, since it shows what others wrote.
+    /// changes a file of the build, and so do the player views, which record players' screens;
+    /// the crash knowledge too, since it shows what others wrote.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug | Self::CrashKnowledge)
+        !matches!(self, Self::Debug | Self::Views | Self::CrashKnowledge)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -224,6 +237,8 @@ impl Feature {
     pub const fn requires(self) -> &'static [Self] {
         match self {
             Self::Drops => &[Self::Players, Self::Metrics],
+            // A view is of a connected player, whom the players' sessions name and see leave.
+            Self::Views => &[Self::Players],
             _ => &[],
         }
     }
@@ -235,7 +250,7 @@ impl Feature {
         match self {
             // The crash knowledge runs nothing: its routes are all it has.
             Self::Sftp | Self::CrashKnowledge => Applies::Now,
-            Self::Tools | Self::Debug => Applies::NextServerStart,
+            Self::Tools | Self::Debug | Self::Views => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
     }
@@ -291,6 +306,10 @@ impl Feature {
             run(T::ClothingBuilds, C::Continuous),
             run(T::ClothingDeploy, C::ServerStart),
         ];
+        const VIEWS: &[FeatureTaskRun] = &[
+            run(T::ViewResource, C::ServerStart),
+            run(T::ViewRelay, C::Continuous),
+        ];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -304,6 +323,7 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::Views => VIEWS,
             Self::CrashKnowledge => &[],
         }
     }
@@ -347,7 +367,7 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities | Self::CrashKnowledge => &[],
+            Self::Sftp | Self::Debug | Self::Entities | Self::Views | Self::CrashKnowledge => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -370,6 +390,7 @@ impl Feature {
             | Self::Debug
             | Self::Entities
             | Self::Logs
+            | Self::Views
             | Self::CrashKnowledge => ServerFolder::Untouched,
         }
     }
@@ -389,6 +410,7 @@ impl Feature {
             Self::Entities => &["/servers/default/entities"],
             Self::Logs => &["/servers/default/logs"],
             Self::Clothing => &["/servers/default/clothing"],
+            Self::Views => &["/servers/default/views"],
             Self::CrashKnowledge => &["/servers/default/crash-knowledge"],
         }
     }
@@ -411,9 +433,13 @@ impl Feature {
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::CrashKnowledge => {
-                &[]
-            }
+            Self::Sftp
+            | Self::Tools
+            | Self::Drops
+            | Self::Updates
+            | Self::Debug
+            | Self::Views
+            | Self::CrashKnowledge => &[],
         }
     }
 

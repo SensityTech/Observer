@@ -284,7 +284,7 @@ fn candidate(folder: &Path, relative: &str, managed: &BTreeSet<String>) -> Optio
         };
         for entry in entries.flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if observer_clothing::work::is_folder(&entry) {
                 queue.push(path);
                 continue;
             }
@@ -409,7 +409,7 @@ pub fn export_zip(
 fn walk(root: &Path, folder: &Path, found: &mut Vec<String>) -> Result<(), Error> {
     for entry in std::fs::read_dir(folder)?.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        if observer_clothing::work::is_folder(&entry) {
             walk(root, &path, found)?;
         } else if let Ok(relative) = path.strip_prefix(root) {
             found.push(relative.to_string_lossy().replace('\\', "/"));

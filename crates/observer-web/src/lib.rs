@@ -24,7 +24,7 @@ use observer_app::discord::Discord;
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, CrashNotes, DebugCounts,
     Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players,
-    Schedule, Servers, Statistics, Supervision, Tools, Updates,
+    Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
@@ -63,6 +63,8 @@ pub struct AppState {
     pub statistics: Statistics,
     pub features: Features,
     pub debug: DebugCounts,
+    /// Refused through the feature's routes while it does not run: it runs nothing until a view.
+    pub views: Views,
     /// The services of the features Observer started without are absent. Their routes and topics
     /// are refused before anything reaches for them, through the accessors below.
     diagnostics: Option<Diagnostics>,
@@ -112,6 +114,7 @@ pub struct Services {
     pub statistics: Statistics,
     pub features: Features,
     pub debug: DebugCounts,
+    pub views: Views,
     /// `None` for each feature that does not run at Observer's start.
     pub diagnostics: Option<Diagnostics>,
     pub metrics: Option<Metrics>,
@@ -151,6 +154,7 @@ impl AppState {
             tools,
             features,
             debug,
+            views,
             diagnostics,
             metrics,
             players,
@@ -181,6 +185,7 @@ impl AppState {
             tools,
             features,
             debug,
+            views,
             diagnostics,
             metrics,
             players,

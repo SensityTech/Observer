@@ -42,6 +42,8 @@ pub(crate) enum Gate {
     /// panel's own origin. A browser sends no header of its choosing with a websocket request, so
     /// the ticket stands in for the session key.
     Ticket,
+    /// A websocket ticket, as [`Gate::Ticket`], and the permission.
+    TicketPermission(Permissions),
 }
 
 #[derive(Clone)]
@@ -69,8 +71,18 @@ pub(crate) async fn enforce(
     // The route rather than the path asked for: a refusal is audited, and the audit log must not
     // take whatever a client puts in a URL.
     let path = format!("/api{}", guard.path);
-    let admitted = if guard.gate == Gate::Ticket {
-        admit_ticket(&guard, remote, client, request.uri(), request.headers()).await
+    let admitted = if let Gate::Ticket | Gate::TicketPermission(_) = guard.gate {
+        let admitted = admit_ticket(&guard, remote, client, request.uri(), request.headers()).await;
+        match (admitted, guard.gate) {
+            (Ok(caller), Gate::TicketPermission(permission)) => guard
+                .state
+                .accounts
+                .authorize(&caller, permission, &method, &path)
+                .await
+                .map(|()| caller)
+                .map_err(Failure::from),
+            (admitted, _) => admitted,
+        }
     } else {
         admit(&guard, client, request.headers(), &method, &path).await
     };
@@ -121,7 +133,7 @@ async fn admit(
         }
         Gate::Owner => accounts.authorize_owner(&caller, method, path, false).await?,
         Gate::ReauthenticatedOwner => accounts.authorize_owner(&caller, method, path, true).await?,
-        Gate::Public | Gate::Account | Gate::Session | Gate::Ticket => {}
+        Gate::Public | Gate::Account | Gate::Session | Gate::Ticket | Gate::TicketPermission(_) => {}
     }
     if let Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner = guard.gate {
         accounts.require_reauthentication(&caller)?;

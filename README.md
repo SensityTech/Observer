@@ -24,13 +24,16 @@ server events, and your own resources decide what to do with them.
   is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
   ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
-  probation, and a return to the last healthy build.
+  probation, and a return to the last healthy build. Optionally, the latest build is followed.
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
   FXServer's threads and connections, crash dumps and hangs.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
+- **Player views.** What a connected player sees, live, opened from their profile, the players list
+  or the live map. Their game sends its view to FXServer's own port: no streaming server, nothing to
+  install, no port to open. Off until the owner turns it on.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
@@ -212,6 +215,12 @@ stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the la
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
 hang that began within them fails the probation however long the [hang delay](#hang-detection). With
 hang detection off, only a crash fails it, and a silent server still waits to answer before it passes.
+
+**Follow the latest build** (Settings → FXServer builds, off by default) has Observer look for the
+newest build Cfx.re lists every hour. It downloads it, as Observer in the audit log, and sets it to wait
+for the next scheduled restart, where it starts on probation as any new build. A build that already ran
+here, one that failed its probation included, is never taken again. Without a scheduled restart ahead,
+nothing is downloaded.
 
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
@@ -539,7 +548,7 @@ The backups are complete snapshots of the state database:
 |---|---|
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
-| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. |
+| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The [player views](#player-views) go through the same endpoint. |
 
 ### Outbound connections
 
@@ -636,6 +645,11 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
   would no longer open in that browser.
 - The setup link names the `listen` address. Behind the proxy, open the same path and fragment on the
   public name: `https://panel.example.com/setup#<token>`.
+- Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
+  on under **Settings → My account → Browser notifications**, for the browser they use: while the
+  panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
+  not start again, stopped answering, or that a new build failed its trial. Over HTTPS, a phone can
+  add the panel to its home screen from the browser's menu.
 
 ### Traefik
 
@@ -1341,8 +1355,8 @@ The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
-clothing projects (`clothing`) and the crash knowledge (`crashKnowledge`) can each be turned off; Debug
-and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
+clothing projects (`clothing`), the [player views](#player-views) (`views`) and the crash knowledge
+(`crashKnowledge`) can each be turned off; Debug, the player views and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1355,8 +1369,8 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
   off too: they are drawn from the players' sessions and from the runs the statistics record.
 - **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
-  server tools and Debug apply from the next start of FXServer, SFTP opens its port at once, and the
-  crash knowledge, which runs no task, answers at once.
+  server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its
+  port at once, and the crash knowledge, which runs no task, answers at once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1627,6 +1641,41 @@ seconds after the last one leaves. A sweep works a millisecond at a time and giv
 back in between, and stops at 50 ms of work, its list then partial. When a sweep costs more than half
 of that, the server spaces the next ones out by itself, up to once a minute, and comes back to its
 cadence once they are cheap again. Observer keeps the list in memory only: nothing of it is written.
+
+## Player views
+
+**Watch** shows what a connected player sees in their game, live, in a window of the panel: on their
+profile, beside them in the players list, and on the [live map](#live-map) once they are selected.
+The window says where the view stands, its picture size, frame rate and data rate, who else of the
+staff watches, and goes full screen. Watching takes **Watch a player's view**, a permission of its own.
+
+While the feature is on, Observer writes a second resource into FXServer's build at each start, beside
+the bridge, under a name drawn for that start. It has a client script and a page, which every player
+loads and which does nothing until a view is asked. A watched player's page reads the game's picture,
+the way FiveM lets a page read it in GTA V, encodes it to VP8 with the browser of the game, 960 × 540 at
+20 frames a second and about a megabit a second, and sends it to that resource on FXServer's own port,
+the one the player reached the server through, four times a second. Observer takes it there through
+loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
+streaming server, no relay outside the host.
+
+- **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
+  the view, which can cost them a few frames a second. Filming what a player sees is processing their
+  personal data: say so in your server's rules.
+- **Every view is in the audit log,** twice: who began watching whom, and when they stopped, with how
+  long they watched and why it ended. The audit log's entries reach the `observer.staff` log channel.
+- **Limits.** Three players watched at once, ten members of the staff watching one player, and 30
+  minutes for a view, after which the staff watch again for a new one. A view lasts as long as
+  someone watches it, and ten seconds more, so that a reload finds it running.
+- **It ends** when the player leaves, when FXServer stops or restarts, when the owner turns the
+  feature off, and when the watcher's account loses the permission. Observer asks FXServer for the
+  views four times a second; without an ask for 15 seconds, the resource stops every view.
+- **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
+  picture in GTA V only. In the panel, a browser with WebCodecs: a recent Chrome, Edge, Firefox or Safari.
+  The feature applies from the next start of FXServer.
+
+Not measured yet on a real server with a real player: the game's picture read by the page, the encode
+in FiveM's browser, and the cost to the player's frame rate. FiveM for GTAV Enhanced is not known to
+give a page the game's picture.
 
 ## Logs
 
