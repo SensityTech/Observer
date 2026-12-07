@@ -160,10 +160,11 @@ pub fn swap(places: &Places) -> Result<(), DeployError> {
     if !places.prepared.is_dir() {
         return Err(DeployError::NothingPrepared);
     }
-    if places.previous.exists() {
+    let had = places.resource.exists();
+    // Without a resource, the previous is the one a swap stopped between its renames set aside.
+    if had && places.previous.exists() {
         fs::remove_dir_all(&places.previous).map_err(io_error(&places.previous))?;
     }
-    let had = places.resource.exists();
     if had {
         fs::rename(&places.resource, &places.previous).map_err(io_error(&places.resource))?;
     } else if let Some(parent) = places.resource.parent() {
@@ -272,5 +273,27 @@ mod tests {
             "old"
         );
         assert!(places.failed.join("fxmanifest.lua").is_file());
+    }
+
+    #[test]
+    fn a_swap_stopped_between_its_renames_keeps_the_resource_it_set_aside_to_go_back_to() {
+        let server = tempfile::tempdir().expect("a folder");
+        let places = Places::new(server.path(), "[clothes]", "pack", "p1");
+        fs::create_dir_all(&places.previous).expect("made");
+        fs::write(places.previous.join("fxmanifest.lua"), "started").expect("written");
+        fs::create_dir_all(&places.prepared).expect("made");
+        fs::write(places.prepared.join("fxmanifest.lua"), "next").expect("written");
+
+        swap(&places).expect("swapped");
+
+        assert_eq!(
+            fs::read_to_string(places.resource.join("fxmanifest.lua")).expect("read"),
+            "next"
+        );
+        roll_back(&places).expect("the resource FXServer last started is still kept");
+        assert_eq!(
+            fs::read_to_string(places.resource.join("fxmanifest.lua")).expect("read"),
+            "started"
+        );
     }
 }
