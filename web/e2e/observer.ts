@@ -63,7 +63,10 @@ const installFake = (artifacts: string, fake: string) => {
     const build = join(artifacts, String(BUILD));
     const server = windows ? build : join(build, 'alpine/opt/cfx-server');
     const program = join(server, windows ? 'FXServer.exe' : 'ld-musl-x86_64.so.1');
-    mkdirSync(join(server, 'citizen'), { recursive: true });
+    // The Lua scheduler every server runtime runs first, where the Debug feature adds its two lines.
+    const lua = join(server, 'citizen', 'scripting', 'lua');
+    mkdirSync(lua, { recursive: true });
+    writeFileSync(join(lua, 'scheduler.lua'), 'Citizen.SetEventRoutine(function() end)\n');
     copyFileSync(fake, program);
     chmodSync(program, 0o755);
     if (!windows) {
