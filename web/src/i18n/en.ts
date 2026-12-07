@@ -7012,7 +7012,7 @@ export const en = {
             },
             notifications: {
                 label: 'Browser notifications',
-                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, or a new build failed its trial. Only what your account can see.',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, or an alert rule of the log channels matched a line you read. Only what your account can see.',
             },
             refusalMessage: {
                 label: 'Refusal message',
@@ -7783,10 +7783,6 @@ export const en = {
         alerts: {
             title: 'Alerts',
             clear: 'Clear',
-            notify: 'Notify me',
-            notifying: 'Notifying',
-            notifyHint:
-                'Shows each alert of the log channels as a notification of this browser, while the panel is open in a tab.',
             lines: (value: number) => count(value, { one: 'line', other: 'lines' }),
             show: (name: string) => `Show the lines ${name} matched`,
             notification: (name: string, value: number) =>

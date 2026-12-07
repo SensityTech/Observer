@@ -3,7 +3,6 @@ import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import {
     ArrowUp,
     Bell,
-    BellOff,
     Braces,
     Calendar,
     ChevronDown,
@@ -34,7 +33,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useLinkState } from '../live/context';
-import { alertSearch, canNotify, useLogAlerts } from '../logs/alerts';
+import { alertSearch, useLogAlerts } from '../logs/alerts';
 import { ChannelList, ChannelSelect } from '../logs/ChannelList';
 import { useLogLines } from '../logs/live';
 import { LogRow, lineTime } from '../logs/LogRow';
@@ -248,18 +247,6 @@ export function LogsPage() {
                     {t.logs.title} <span className="gloss max-md:hidden">{t.logs.gloss}</span>
                 </h1>
                 <div className="flex flex-wrap items-center gap-2">
-                    {canNotify() && (
-                        <Button
-                            tone="ghost"
-                            size="sm"
-                            icon={alerts.notifies ? Bell : BellOff}
-                            aria-pressed={alerts.notifies}
-                            title={t.logs.alerts.notifyHint}
-                            onClick={() => alerts.setNotifies(!alerts.notifies)}
-                        >
-                            {alerts.notifies ? t.logs.alerts.notifying : t.logs.alerts.notify}
-                        </Button>
-                    )}
                     {allows(me, Permission.LogsExport) && (
                         <Menu
                             label={t.logs.export.label}

@@ -648,7 +648,8 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
 - Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
   on under **Settings → My account → Browser notifications**, for the browser they use: while the
   panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
-  not start again, stopped answering, or that a new build failed its trial. Over HTTPS, a phone can
+  not start again, stopped answering, that a new build failed its trial, or that an alert rule of the
+  log channels matched a line they read. Over HTTPS, a phone can
   add the panel to its home screen from the browser's menu.
 
 ### Traefik
@@ -1643,9 +1644,10 @@ at once.
 
 Alert rules, in the same category, read each line as it comes: a rule names channels, words that start
 words of the line, or a least level. A rule that matches tells the staff who read the line: the Logs entry
-of the rail counts the alerts, the Logs page lists the latest, and **Notify me** shows each as a
-notification of the browser while the panel is open. A rule can also note its matches on the Findings
-page, by rule, resource and channel, without the line's text.
+of the rail counts the alerts, the Logs page lists the latest, and an account that turned on its
+browser notifications gets each as one while the panel is open in a tab it is not looking at. A rule
+can also note its matches on the Findings page, by rule, resource and channel, without the line's
+text.
 
 **Export** downloads what the page's filter shows, of the channels the account reads, as CSV for a
 spreadsheet or as JSON lines, newest first and 100,000 lines at most; it takes **Export the log
