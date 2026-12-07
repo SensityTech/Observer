@@ -8500,6 +8500,7 @@ export const en = {
         yes: 'yes',
         no: 'no',
         detail: {
+            holdsOn: 'Holds on',
             userId: 'Account id',
             sessionId: 'Session id',
             sessions: 'Sessions ended',
@@ -8660,6 +8661,8 @@ export const en = {
         keptForGood: 'kept for good',
         // A permanent ban has no end.
         neverEnds: 'never',
+        // A ban made for every server names none.
+        everyServer: 'every server',
         noTemplate: 'none',
         template: (reason: string, length: string) => `${reason} (${length})`,
         snapshotKinds: { dump: 'a stack dump', report: 'a thread report' },

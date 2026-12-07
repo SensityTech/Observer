@@ -394,7 +394,7 @@ impl Bans {
                         "license": license,
                         "reason": reason,
                         "minutes": minutes,
-                        "server": limited,
+                        "holdsOn": limited,
                         "identifiers": held.len() - tokens,
                         "tokens": tokens,
                         "dropped": dropped.len(),
