@@ -32,7 +32,7 @@ import { AppShell } from './shell/AppShell';
 import { FocusShell } from './shell/FocusShell';
 import type { Me } from './api/generated/Me';
 import { serversQuery } from './api/servers';
-import { currentServer } from './servers/current';
+import { currentServer, setCurrentServer } from './servers/current';
 
 // Pages beyond the Overview load when someone opens them: the statistics and their charts, the
 // console's virtual list and colour parser, the restart schedule, the diagnostics, the players and
@@ -208,9 +208,19 @@ const passwordRoute = createRoute({
     component: PasswordChangePage,
 });
 
-/** The account with what it holds on the server shown, once the list of servers is read. */
-const onShownServer = async (queryClient: QueryClient, me: Me) =>
-    shownOn(me, await queryClient.ensureQueryData(serversQuery).catch(() => undefined), currentServer());
+/**
+ * The account with what it holds on the server shown, once the list of servers is read. A server it
+ * may not see gives way to the first it may, as the rail's switcher would, before the landing is
+ * chosen: an account limited to some servers holds nothing on the others.
+ */
+const onShownServer = async (queryClient: QueryClient, me: Me) => {
+    const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
+    const first = list?.servers[0]?.id;
+    if (first !== undefined && !list?.servers.some((server) => server.id === currentServer())) {
+        setCurrentServer(first);
+    }
+    return shownOn(me, list, currentServer());
+};
 
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */
 const signedIn = async ({ context: { queryClient } }: { context: RouterContext }) => {

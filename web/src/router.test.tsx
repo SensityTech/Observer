@@ -11,6 +11,7 @@ import { serversQuery } from './api/servers';
 import { en } from './i18n/en';
 import { I18nProvider } from './i18n/I18nProvider';
 import { createPanelRouter } from './router';
+import { currentServer, setCurrentServer } from './servers/current';
 
 // The shell and the pages stand in by their headings: what is tested is where the panel goes.
 vi.mock('./shell/AppShell', async () => {
@@ -125,6 +126,7 @@ describe('the panel router', () => {
         cleanup();
         vi.unstubAllGlobals();
         localStorage.clear();
+        setCurrentServer('default');
     });
 
     it('should send another account from the server setup to where it lands', async () => {
@@ -190,6 +192,32 @@ describe('the panel router', () => {
 
         await findByRole('heading', { name: `Settings ${category}` });
         expect(router.state.location.pathname).toBe(`/settings/${category}`);
+    });
+
+    it("should land an account limited to another server than the one remembered on that server's Overview", async () => {
+        const { findByRole, router } = panel('/', [
+            [meQuery.queryKey, NOBODY],
+            [
+                serversQuery.queryKey,
+                {
+                    servers: [
+                        {
+                            id: 'test',
+                            name: 'Test',
+                            version: 1,
+                            createdAt: '2026-12-01T10:00:00Z',
+                            state: 'online',
+                            permissions: '1',
+                        },
+                    ],
+                    several: true,
+                },
+            ],
+        ]);
+
+        await findByRole('heading', { name: 'Overview' });
+        expect(router.state.location.pathname).toBe('/');
+        expect(currentServer()).toBe('test');
     });
 
     it('should open the documentation for an account that holds no permission', async () => {
