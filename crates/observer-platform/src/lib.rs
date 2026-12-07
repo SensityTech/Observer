@@ -44,6 +44,8 @@ pub use usage::{
 #[cfg(windows)]
 pub use windows::ProcessTree;
 #[cfg(windows)]
+pub use windows::acl;
+#[cfg(windows)]
 pub use windows::authenticode::{signer_of, verify_signature};
 #[cfg(windows)]
 pub use windows::confined::{ConfinedTree, Folder, TemporaryFile};

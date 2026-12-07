@@ -1,3 +1,4 @@
+pub mod acl;
 pub mod authenticode;
 pub(crate) mod confined;
 pub mod console;

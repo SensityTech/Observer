@@ -440,7 +440,7 @@ fn split_command_line(line: &OsStr) -> Vec<OsString> {
 /// # Safety
 ///
 /// `text` is null or a NUL-terminated string valid for the call.
-unsafe fn from_wide_ptr(text: *const u16) -> OsString {
+pub(crate) unsafe fn from_wide_ptr(text: *const u16) -> OsString {
     if text.is_null() {
         return OsString::new();
     }
