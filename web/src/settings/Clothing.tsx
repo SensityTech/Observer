@@ -2,7 +2,13 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Brush } from 'lucide-react';
 import { useState } from 'react';
 
-import { clothingSettingsQuery, pruneClothing, saveClothingSettings } from '../api/clothing';
+import {
+    clothingOverviewQuery,
+    clothingSettingsQuery,
+    pruneClothing,
+    saveClothingSettings,
+} from '../api/clothing';
+import type { DropFolder } from '../api/generated/clothing/DropFolder';
 import type { ClothingSettings as Settings } from '../api/generated/clothing/ClothingSettings';
 import type { PruneReport } from '../api/generated/clothing/PruneReport';
 import { Permission } from '../api/generated/Permission';
@@ -83,7 +89,14 @@ function ClothingForm({ stored }: { stored: Settings }) {
             void client.invalidateQueries({ queryKey: ['clothing'] });
         },
     });
-    const changed = (Object.keys({ ...NUMBERS, ...SWITCHES }) as SettingId[]).filter((id) => {
+    const dropChanged = JSON.stringify(draft.dropFolder) !== JSON.stringify(stored.dropFolder);
+    const changed = [
+        ...(dropChanged ? (['clothingDropFolder'] as SettingId[]) : []),
+        ...(Object.keys({ ...NUMBERS, ...SWITCHES }) as SettingId[]),
+    ].filter((id) => {
+        if (id === 'clothingDropFolder') {
+            return true;
+        }
         const key =
             (NUMBERS as Record<string, keyof Settings>)[id] ??
             (SWITCHES as Record<string, keyof Settings>)[id];
@@ -147,6 +160,15 @@ function ClothingForm({ stored }: { stored: Settings }) {
                         )}
                     </SettingRow>
                 ))}
+                <SettingRow id="clothingDropFolder" changed={changed.includes('clothingDropFolder')}>
+                    {(ids) => (
+                        <DropFolderField
+                            ids={ids}
+                            value={draft.dropFolder}
+                            onChange={(dropFolder) => setDraft({ ...draft, dropFolder })}
+                        />
+                    )}
+                </SettingRow>
                 <SettingRow id="clothingPrune">
                     {() => (
                         <div className="flex flex-col items-start gap-2">
@@ -178,3 +200,88 @@ const RANGES = {
     textureDictionaryBudget: [100, 95_500],
     streamBudgetMb: [10, 100_000],
 } as const;
+
+function DropFolderField({
+    ids,
+    value,
+    onChange,
+}: {
+    ids: { control: string; label: string; about: string };
+    value: DropFolder | null;
+    onChange: (value: DropFolder | null) => void;
+}) {
+    const { t } = useI18n();
+    const words = t.settings.clothing;
+    const overview = useQuery(clothingOverviewQuery);
+    const projects = overview.data?.projects ?? [];
+    const first = projects[0];
+    const packs = projects.find((project) => project.id === value?.projectId)?.packs ?? [];
+    return (
+        <div className="flex w-full max-w-md flex-col gap-3">
+            <label className="flex items-center gap-2.5 text-ui">
+                <Switch
+                    id={ids.control}
+                    aria-describedby={ids.about}
+                    checked={value !== null}
+                    disabled={value === null && first === undefined}
+                    onChange={(event) =>
+                        onChange(
+                            event.currentTarget.checked && first !== undefined
+                                ? { path: 'clothing-drop', projectId: first.id, packId: null }
+                                : null,
+                        )
+                    }
+                />
+                {words.dropOn}
+            </label>
+            {value === null && first === undefined && (
+                <p className="text-small text-ink-3">{words.dropNoProject}</p>
+            )}
+            {value !== null && (
+                <>
+                    <label className="flex flex-col gap-1.5">
+                        <span className="text-small font-medium">{words.dropPath}</span>
+                        <input
+                            className={cn(inputClass, 'font-mono')}
+                            value={value.path}
+                            onChange={(event) => onChange({ ...value, path: event.currentTarget.value })}
+                        />
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                        <span className="text-small font-medium">{words.dropProject}</span>
+                        <select
+                            className={inputClass}
+                            value={value.projectId}
+                            onChange={(event) =>
+                                onChange({ ...value, projectId: event.currentTarget.value, packId: null })
+                            }
+                        >
+                            {projects.map((project) => (
+                                <option key={project.id} value={project.id}>
+                                    {project.resource}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                    <label className="flex flex-col gap-1.5">
+                        <span className="text-small font-medium">{words.dropPack}</span>
+                        <select
+                            className={inputClass}
+                            value={value.packId ?? ''}
+                            onChange={(event) =>
+                                onChange({ ...value, packId: event.currentTarget.value || null })
+                            }
+                        >
+                            <option value="">{words.dropFirstAddon}</option>
+                            {packs.map((pack) => (
+                                <option key={pack.id} value={pack.id}>
+                                    {pack.name}
+                                </option>
+                            ))}
+                        </select>
+                    </label>
+                </>
+            )}
+        </div>
+    );
+}

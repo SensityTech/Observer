@@ -6840,6 +6840,10 @@ export const en = {
                 label: 'Megabytes streamed at most',
                 about: 'A finding warns when the resources together stream more, from 10 to 100,000. Empty warns about nothing.',
             },
+            clothingDropFolder: {
+                label: 'Drop folder',
+                about: 'A folder under the server data folder, which SFTP reaches: files left there go into a resource once they stop changing, then move to imported/ or refused/.',
+            },
             clothingPrune: {
                 label: 'Sweep the store',
                 about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
@@ -7098,6 +7102,12 @@ export const en = {
             kept: 'Kept and warned about',
             none: 'No limit',
             prune: 'Sweep now',
+            dropOn: 'Watch a drop folder',
+            dropPath: 'Folder under the server data folder',
+            dropProject: 'Into the resource',
+            dropPack: 'Pack filled first',
+            dropFirstAddon: 'Its first addon pack',
+            dropNoProject: 'Start a clothing resource first: the drop folder fills one.',
             swept: (versions: number, trash: number, files: number, bytes: string) =>
                 `${count(versions, { one: 'version', other: 'versions' })}, ${count(trash, { one: 'trashed item', other: 'trashed items' })} and ${count(files, { one: 'file', other: 'files' })} taken away: ${bytes} freed.`,
         },
