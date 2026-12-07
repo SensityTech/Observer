@@ -167,6 +167,8 @@ export default async function setup() {
         OBSERVER_TEST_PROBATION: String(PROBATION_SECONDS),
         // Nothing listens on port 1: the update checks never leave the machine.
         OBSERVER_TEST_RELEASES: '1',
+        // Discord is a fake one Observer starts on a port of its own.
+        OBSERVER_TEST_DISCORD: '1',
     };
     // Under systemd Observer prints no setup link.
     delete env.INVOCATION_ID;

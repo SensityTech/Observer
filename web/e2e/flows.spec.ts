@@ -4,6 +4,7 @@ import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
 import { diagnosticsFlows } from './diagnostics';
+import { discordFlows } from './discord';
 import { logFlows } from './logs';
 import { PASSWORD, passwordIfAsked } from './panel';
 import { readinessFlows } from './readiness';
@@ -361,6 +362,7 @@ test.describe.serial('Observer in a browser', () => {
     diagnosticsFlows(() => page, env);
     setupFlows(() => page, env);
     scheduleFlows(() => page, env);
+    discordFlows(() => page);
 
     test('a build from the catalog downloads, unpacks and installs', async () => {
         test.skip(windows, 'Windows refuses the unsigned fake at validation, as the next flow shows');
