@@ -1,5 +1,5 @@
-//! `cargo xtask convars`: the catalog of FXServer's convars, read from the sources of citizenfx/fivem
-//! at one commit and written to `crates/observer-domain/convars.json`. The sources are fetched with
+//! `cargo xtask convars`: the catalog of FXServer's convars and commands, read from the sources of
+//! citizenfx/fivem at one commit and written to `crates/observer-domain/convars.json`. The sources are fetched with
 //! git, a shallow and sparse checkout of the folders FXServer is built from; `--source` reads a
 //! checkout already there instead.
 
@@ -13,6 +13,7 @@ use std::process::Command;
 use anyhow::{Context, bail};
 use observer_domain::convars::{
     Convar, ConvarCatalog, ConvarFlag, ConvarKind, ConvarPlatform, ConvarRange, ConvarSource, ConvarValue,
+    ServerCommand,
 };
 
 use self::cpp::{ConsoleType, Declaration, RateLimiter, Read};
@@ -107,6 +108,12 @@ pub fn run(root: &Path, args: &[String]) -> anyhow::Result<()> {
     for skipped in &report.skipped {
         eprintln!("left out, its name is not a literal: {skipped}");
     }
+    for apart in &report.apart {
+        eprintln!("left out, a command of a console of its own: {apart}");
+    }
+    for unsure in &report.unsure {
+        eprintln!("left out, a command under an #if the generator cannot evaluate: {unsure}");
+    }
     for unknown in &report.unknown_conditions {
         eprintln!("kept, under an #if the generator cannot evaluate: {unknown}");
     }
@@ -121,9 +128,10 @@ pub fn run(root: &Path, args: &[String]) -> anyhow::Result<()> {
         .filter(|convar| convar.declared)
         .count();
     println!(
-        "{} convars from {REPOSITORY} at {commit} (build {build}): {declared} declared, {} only read; wrote {OUTPUT}",
+        "{} convars from {REPOSITORY} at {commit} (build {build}): {declared} declared, {} only read; {} commands; wrote {OUTPUT}",
         report.catalog.convars.len(),
         report.catalog.convars.len() - declared,
+        report.catalog.commands.len(),
     );
     Ok(())
 }
@@ -195,6 +203,8 @@ fn git(dir: &Path, args: &[&str]) -> anyhow::Result<String> {
 struct Report {
     catalog: ConvarCatalog,
     skipped: Vec<String>,
+    apart: Vec<String>,
+    unsure: Vec<String>,
     unknown_conditions: Vec<String>,
 }
 
@@ -254,6 +264,21 @@ fn catalog(checkout: &Path, commit: &str, build: u32) -> anyhow::Result<Report> 
             let platform = read.platform.or(platform);
             collected.reads.push((at(read.line), platform, read));
         }
+        for command in findings.commands {
+            let platform = command.platform.or(platform);
+            collected
+                .commands
+                .push((at(command.line), platform, command.name));
+        }
+        collected
+            .apart
+            .extend(findings.apart.into_iter().map(|apart| format!("{path}:{apart}")));
+        collected.unsure.extend(
+            findings
+                .unsure
+                .into_iter()
+                .map(|unsure| format!("{path}:{unsure}")),
+        );
         for limiter in limiters {
             let platform = limiter.platform.or(platform);
             collected.limiters.push((at(limiter.line), platform, limiter));
@@ -277,9 +302,12 @@ fn catalog(checkout: &Path, commit: &str, build: u32) -> anyhow::Result<Report> 
             commit: commit.to_owned(),
             build,
             convars: collected.convars(),
+            commands: collected.commands(),
             enhanced: observer_domain::enhanced::convars(),
         },
         skipped: collected.skipped,
+        apart: collected.apart,
+        unsure: collected.unsure,
         unknown_conditions: collected.unknown,
     })
 }
@@ -374,7 +402,10 @@ struct Collected {
     declarations: Vec<(ConvarSource, Option<ConvarPlatform>, Declaration)>,
     reads: Vec<(ConvarSource, Option<ConvarPlatform>, Read)>,
     limiters: Vec<(ConvarSource, Option<ConvarPlatform>, RateLimiter)>,
+    commands: Vec<(ConvarSource, Option<ConvarPlatform>, String)>,
     skipped: Vec<String>,
+    apart: Vec<String>,
+    unsure: Vec<String>,
     unknown: Vec<String>,
 }
 
@@ -396,6 +427,39 @@ struct Resolved {
 }
 
 impl Collected {
+    /// Each command once, whatever its case, with every place that registers it.
+    fn commands(&self) -> Vec<ServerCommand> {
+        let mut by_name: Vec<(String, Vec<Site>)> = Vec::new();
+        for (source, platform, name) in &self.commands {
+            match by_name
+                .iter_mut()
+                .find(|(known, _)| known.eq_ignore_ascii_case(name))
+            {
+                Some((_, sites)) => sites.push((source.clone(), *platform)),
+                None => by_name.push((name.clone(), vec![(source.clone(), *platform)])),
+            }
+        }
+        let mut commands: Vec<ServerCommand> = by_name
+            .into_iter()
+            .map(|(name, sites)| {
+                let platforms: Vec<Option<ConvarPlatform>> =
+                    sites.iter().map(|(_, platform)| *platform).collect();
+                ServerCommand {
+                    name,
+                    platform: same(&platforms).flatten(),
+                    sources: dedup(sites.into_iter().map(|(source, _)| source)),
+                }
+            })
+            .collect();
+        commands.sort_by(|a, b| {
+            a.name
+                .to_ascii_lowercase()
+                .cmp(&b.name.to_ascii_lowercase())
+                .then_with(|| a.name.cmp(&b.name))
+        });
+        commands
+    }
+
     fn convars(&self) -> Vec<Convar> {
         let mut by_name: Vec<(String, Vec<Resolved>)> = Vec::new();
         let mut add = |resolved: Resolved| {

@@ -2732,6 +2732,498 @@
       ]
     }
   ],
+  "commands": [
+    {
+      "name": "+vstr",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 116
+        }
+      ]
+    },
+    {
+      "name": "-vstr",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 126
+        }
+      ]
+    },
+    {
+      "name": "_crash",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/InfoHttpHandler.cpp",
+          "line": 162
+        }
+      ]
+    },
+    {
+      "name": "add_ace",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 313
+        }
+      ]
+    },
+    {
+      "name": "add_convar_permission",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-scripting-core/src/ConsoleScriptFunctions.cpp",
+          "line": 224
+        }
+      ]
+    },
+    {
+      "name": "add_filesystem_permission",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-scripting-core/src/FilesystemPermissions.cpp",
+          "line": 177
+        }
+      ]
+    },
+    {
+      "name": "add_principal",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 353
+        }
+      ]
+    },
+    {
+      "name": "add_unsafe_child_process_permission",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-scripting-core/src/FilesystemPermissions.cpp",
+          "line": 215
+        }
+      ]
+    },
+    {
+      "name": "add_unsafe_worker_permission",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-scripting-core/src/FilesystemPermissions.cpp",
+          "line": 203
+        }
+      ]
+    },
+    {
+      "name": "block_net_game_event",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/state/ServerGameState.cpp",
+          "line": 4791
+        }
+      ]
+    },
+    {
+      "name": "cmdlist",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.cpp",
+          "line": 70
+        }
+      ]
+    },
+    {
+      "name": "con_addChannelFilter",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Base.cpp",
+          "line": 212
+        }
+      ]
+    },
+    {
+      "name": "con_channelFilters",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Base.cpp",
+          "line": 222
+        }
+      ]
+    },
+    {
+      "name": "con_removeChannelFilter",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Base.cpp",
+          "line": 217
+        }
+      ]
+    },
+    {
+      "name": "endpoint_add_tcp",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-net/src/TcpListenManager.cpp",
+          "line": 159
+        }
+      ]
+    },
+    {
+      "name": "endpoint_add_udp",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/include/decorators/WithEndpoints.h",
+          "line": 13
+        }
+      ]
+    },
+    {
+      "name": "ensure",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/ServerResources.cpp",
+          "line": 783
+        }
+      ]
+    },
+    {
+      "name": "exec",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-main/src/ServerInstance.cpp",
+          "line": 59
+        }
+      ]
+    },
+    {
+      "name": "fileserver_add",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/GetConfigurationMethod.cpp",
+          "line": 36
+        }
+      ]
+    },
+    {
+      "name": "fileserver_list",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/GetConfigurationMethod.cpp",
+          "line": 88
+        }
+      ]
+    },
+    {
+      "name": "fileserver_remove",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/GetConfigurationMethod.cpp",
+          "line": 59
+        }
+      ]
+    },
+    {
+      "name": "force_enet_disconnect",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/GameServerNet.ENet.cpp",
+          "line": 188
+        }
+      ]
+    },
+    {
+      "name": "heartbeat",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/GameServer.cpp",
+          "line": 133
+        }
+      ]
+    },
+    {
+      "name": "increase_pool_size",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/InitConnectMethod.cpp",
+          "line": 419
+        }
+      ]
+    },
+    {
+      "name": "list_aces",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 420
+        }
+      ]
+    },
+    {
+      "name": "list_principals",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 412
+        }
+      ]
+    },
+    {
+      "name": "load_server_icon",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/InfoHttpHandler.cpp",
+          "line": 216
+        }
+      ]
+    },
+    {
+      "name": "onesync_clearArea",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/state/ServerGameState.cpp",
+          "line": 4740
+        }
+      ]
+    },
+    {
+      "name": "onesync_showObjectIds",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/state/ServerGameState.cpp",
+          "line": 4765
+        }
+      ]
+    },
+    {
+      "name": "profiler",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-scripting-core/src/Profiler.cpp",
+          "line": 730
+        },
+        {
+          "file": "code/components/citizen-scripting-core/src/Profiler.cpp",
+          "line": 734
+        },
+        {
+          "file": "code/components/citizen-scripting-core/src/Profiler.cpp",
+          "line": 738
+        },
+        {
+          "file": "code/components/citizen-scripting-core/src/Profiler.cpp",
+          "line": 742
+        }
+      ]
+    },
+    {
+      "name": "quit",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-main/src/ServerInstance.cpp",
+          "line": 92
+        },
+        {
+          "file": "code/components/citizen-server-main/src/ServerInstance.cpp",
+          "line": 97
+        }
+      ]
+    },
+    {
+      "name": "refresh",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/ServerResources.cpp",
+          "line": 837
+        }
+      ]
+    },
+    {
+      "name": "remove_ace",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 358
+        }
+      ]
+    },
+    {
+      "name": "remove_principal",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 398
+        }
+      ]
+    },
+    {
+      "name": "restart",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/ServerResources.cpp",
+          "line": 745
+        }
+      ]
+    },
+    {
+      "name": "set",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 46
+        }
+      ]
+    },
+    {
+      "name": "seta",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 51
+        }
+      ]
+    },
+    {
+      "name": "setr",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 63
+        }
+      ]
+    },
+    {
+      "name": "sets",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 57
+        }
+      ]
+    },
+    {
+      "name": "start",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/ServerResources.cpp",
+          "line": 673
+        }
+      ]
+    },
+    {
+      "name": "stop",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/ServerResources.cpp",
+          "line": 709
+        }
+      ]
+    },
+    {
+      "name": "svgui",
+      "platform": "windows",
+      "sources": [
+        {
+          "file": "code/components/citizen-server-gui/src/ServerGui.cpp",
+          "line": 95
+        }
+      ]
+    },
+    {
+      "name": "test_ace",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/se/Security.cpp",
+          "line": 404
+        }
+      ]
+    },
+    {
+      "name": "toggle",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 96
+        },
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 101
+        }
+      ]
+    },
+    {
+      "name": "unblock_net_game_event",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/components/citizen-server-impl/src/state/ServerGameState.cpp",
+          "line": 4809
+        }
+      ]
+    },
+    {
+      "name": "vstr",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.Variables.cpp",
+          "line": 106
+        }
+      ]
+    },
+    {
+      "name": "wait",
+      "platform": null,
+      "sources": [
+        {
+          "file": "code/client/citicore/console/Console.cpp",
+          "line": 60
+        }
+      ]
+    }
+  ],
   "enhanced": {
     "source": "https://docs.fivem.net/docs/developers/legacy-vs-enhanced/",
     "added": [
