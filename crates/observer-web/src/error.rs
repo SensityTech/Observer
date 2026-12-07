@@ -148,6 +148,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NoBuildSelected
         | ErrorCode::CrashFileTooLarge
         | ErrorCode::SetupBlocked
+        | ErrorCode::NewServerRefused
         | ErrorCode::InvalidRule
         | ErrorCode::InvalidPublicKey
         | ErrorCode::TooManyKeys
@@ -175,6 +176,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::CommandRefused
         | ErrorCode::InvalidRequest
         | ErrorCode::InvalidCfgText
+        | ErrorCode::InvalidLicenceKey
         | ErrorCode::InvalidSftpListen
         | ErrorCode::InvalidSchedule
         | ErrorCode::InvalidArtifactSettings

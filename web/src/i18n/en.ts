@@ -7594,6 +7594,7 @@ export const en = {
             server_stop_hold_skipped: 'Wait for resources skipped',
             server_cfg_changed: 'server.cfg saved',
             server_cfg_restored: 'server.cfg version put back',
+            server_created: 'New server written',
             tool_fix_staged: 'Tool fix staged for the next start',
             tool_fix_unstaged: 'Staged tool fix dropped',
             console_command_sent: 'Console command',
@@ -9690,6 +9691,8 @@ export const en = {
         stop_not_held: 'No resource holds the stop any more.',
         cfg_not_editable: 'The cfg is not edited from the panel.',
         cfg_changed: 'The cfg changed on disk since it was read.',
+        invalid_licence_key:
+            'This is not a key Cfx.re gives. Copy it whole from the portal: it starts with cfxk_.',
         invalid_cfg_text: (params) => {
             const reason = stringParam(params, 'reason');
             if (reason === 'unknownMark') {
@@ -9774,6 +9777,15 @@ export const en = {
             return Array.isArray(params.findings)
                 ? 'The cfg now keeps FXServer from starting under Observer, so nothing was saved: the check below says what blocks.'
                 : 'The server folder or its cfg keeps FXServer from starting under Observer. Check them again, fix what blocks, then save.';
+        },
+        new_server_refused: (params) => {
+            if (typeof params.folder === 'string') {
+                return 'Observer does not write a new server in this folder: the field says why.';
+            }
+            if (typeof params.port === 'string') {
+                return 'Players cannot connect on this port: the field says why.';
+            }
+            return 'A server takes 1 to 2,048 players.';
         },
         invalid_rule: (params) =>
             typeof params.index === 'number'

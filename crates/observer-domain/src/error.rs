@@ -94,6 +94,8 @@ pub enum ErrorCode {
     /// The text is not written as a cfg. Params: `reason`, `unknownMark` for a secret's mark that
     /// stands for nothing, `control` for a NUL, `tooLarge`.
     InvalidCfgText,
+    /// Not shaped like a key Cfx.re gives: `cfxk_` and two words, or 32 letters and digits.
+    InvalidLicenceKey,
     CfgVersionNotFound,
     /// Observer is stopping, and FXServer with it.
     ShuttingDown,
@@ -173,6 +175,10 @@ pub enum ErrorCode {
     /// The server folder or its cfg keeps FXServer from starting under Observer. Params: `folder`,
     /// a `FolderProblem`; or `cfg`, a `CfgFileProblem`; or `findings`, the blocking `FindingKind`s.
     SetupBlocked,
+    /// Observer does not make a new server there. Params: `folder`, a `NewFolderProblem`, with
+    /// `pathProblem` for `invalidPath`; or `port`, a `PortProblem`; or `maxClients`, the count
+    /// asked, outside 1 to 2048.
+    NewServerRefused,
     /// A rule of a file group is unusable. Params: `index`, the rule's position; `field`, `folder`,
     /// `names`, `rights` or `maxFileSize`.
     InvalidRule,

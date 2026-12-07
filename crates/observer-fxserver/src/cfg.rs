@@ -55,11 +55,11 @@ const MAX_RESOURCE_COMMAND_BYTES: usize = 4 * 1024 * 1024;
 /// No file system FXServer runs on names a folder with more characters: a longer resource name
 /// starts nothing, nor does a longer category.
 const MAX_RESOURCE_NAME_CHARS: usize = 255;
-const MAX_PLAYERS: RangeInclusive<u32> = 1..=2048;
+pub(crate) const MAX_PLAYERS: RangeInclusive<u32> = 1..=2048;
 /// Above this, FXServer needs OneSync.
 const PLAYERS_WITHOUT_ONESYNC: u32 = 32;
 /// txAdmin's port and the ones after it, which a txAdmin on the same host takes.
-const TXADMIN_PORTS: RangeInclusive<u16> = 40120..=40150;
+pub(crate) const TXADMIN_PORTS: RangeInclusive<u16> = 40120..=40150;
 const MONITOR_NAMES: [&str; 3] = ["monitor", "txadmin", "txadminclient"];
 /// The convars Observer sets on every launch, through argv or stdin.
 const OBSERVER_CONVARS: [&str; 6] = [
@@ -978,9 +978,14 @@ fn endpoint_port(address: &str) -> Option<u16> {
 }
 
 /// Two listeners on one port meet when their addresses are the same or either is a wildcard.
-fn overlaps(endpoint: SocketAddr, panel: SocketAddr) -> bool {
+pub(crate) fn overlaps(endpoint: SocketAddr, panel: SocketAddr) -> bool {
     endpoint.port() == panel.port()
         && (endpoint.ip() == panel.ip() || endpoint.ip().is_unspecified() || panel.ip().is_unspecified())
+}
+
+/// Whether `key` has the shape of a key Cfx.re gives, the rule the cfg's check reads it by.
+pub fn licence_usable(key: &str) -> bool {
+    licence_state(key) == LicenceState::Set
 }
 
 fn licence_state(key: &str) -> LicenceState {
