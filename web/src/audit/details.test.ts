@@ -72,6 +72,12 @@ describe('auditDetails', () => {
         );
     });
 
+    it('should show where garments came from as it is written, never as a time', () => {
+        expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
+            'From: upload · garments: 32',
+        );
+    });
+
     it('should show times in local time and counts as numbers', () => {
         const first = '2026-10-28T08:01:27.884Z';
         expect(auditDetails(en, format, { network: '203.0.113.7', failures: 1200, firstAt: first })).toBe(

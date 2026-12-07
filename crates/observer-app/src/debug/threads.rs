@@ -287,6 +287,18 @@ fn totals_of(hitches: &[&Hitch], forgotten: &HashMap<Name, Timestamp>, from: Tim
 }
 
 impl RunSum {
+    pub(super) const fn own_us(&self) -> u64 {
+        self.own_us
+    }
+
+    pub(super) const fn paused(&self) -> bool {
+        self.paused
+    }
+
+    pub(super) const fn reliable(&self) -> bool {
+        !self.unreliable
+    }
+
     fn merge(&mut self, other: &Self) {
         self.runs += other.runs;
         self.busy_us += other.busy_us;
@@ -404,6 +416,17 @@ pub(super) struct Threads {
 }
 
 impl Counts {
+    /// Each resource's runs over `window`, as of `now`.
+    pub(super) fn runs_by_resource(&self, now: Timestamp, window: DebugWindow) -> HashMap<Name, RunSum> {
+        let mut resources: HashMap<Name, RunSum> = HashMap::new();
+        for slice in self.window(now, window) {
+            for (resource, sum) in &slice.runs {
+                resources.entry(Arc::clone(resource)).or_default().merge(sum);
+            }
+        }
+        resources
+    }
+
     pub(super) fn threads(&self, now: Timestamp, window: DebugWindow) -> Threads {
         let from = now
             .checked_sub(SignedDuration::from_secs(i64::from(window.seconds())))
@@ -416,7 +439,7 @@ impl Counts {
             .collect();
 
         let mut floor_ms = 0;
-        let mut resources: HashMap<Name, RunSum> = HashMap::new();
+        let resources = self.runs_by_resource(now, window);
         let mut sites: HashMap<(Name, Name), SiteSum> = HashMap::new();
         let mut candidates = Vec::new();
         let mut series = Vec::new();
@@ -439,9 +462,8 @@ impl Counts {
                     hitches: small(lua_hitches),
                 });
             }
-            for (resource, sum) in &slice.runs {
+            for sum in slice.runs.values() {
                 floor_ms = floor_ms.max(sum.floor_ms);
-                resources.entry(Arc::clone(resource)).or_default().merge(sum);
             }
             for ((resource, site), sum) in &slice.sites {
                 if let Some(ended) = sum.longest_at {
