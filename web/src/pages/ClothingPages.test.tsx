@@ -346,6 +346,24 @@ describe('server.clothing', () => {
     });
 });
 
+describe('garment filters in the address', () => {
+    it('should read the narrowing from the address and write each change back to it', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, queryByRole, router } = await panel(
+            `/clothing/${PROJECT_ID}?q=feet_001`,
+        );
+
+        expect(
+            ((await findByRole('searchbox', { name: 'Name, number or file' })) as HTMLInputElement).value,
+        ).toBe('feet_001');
+        expect(queryByRole('button', { name: /^000, feet_000/ })).toBeNull();
+
+        fireEvent.click(getByRole('button', { name: 'Changed' }));
+        await settle();
+        expect(router.state.location.search).toEqual({ q: 'feet_001', only: 'changed' });
+    });
+});
+
 describe('ClothingImportPage', () => {
     it('should send the files, show what they hold, and import the garments, the unresolved file left out', async () => {
         const asked = serve(SERVED);
