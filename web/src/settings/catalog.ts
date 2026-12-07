@@ -68,6 +68,7 @@ export type SettingId =
     | 'switchLogs'
     | 'switchClothing'
     | 'switchViews'
+    | 'switchRestore'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -106,6 +107,7 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'language'
     | 'password'
     | 'sessions'
     | 'sshKeys'
@@ -309,6 +311,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchLogs' },
             { id: 'switchClothing' },
             { id: 'switchViews' },
+            { id: 'switchRestore' },
         ],
     },
     {
@@ -393,6 +396,7 @@ export const CATEGORIES: readonly Category[] = [
         group: 'people',
         access: 'everyone',
         settings: [
+            { id: 'language' },
             { id: 'password' },
             { id: 'sessions' },
             { id: 'sshKeys' },
@@ -418,6 +422,7 @@ export const SWITCH_OF = {
     logs: 'switchLogs',
     clothing: 'switchClothing',
     views: 'switchViews',
+    restore: 'switchRestore',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

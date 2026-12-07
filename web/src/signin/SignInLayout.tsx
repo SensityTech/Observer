@@ -114,7 +114,7 @@ function LanguagePicker() {
                     }
                 }}
             >
-                <Flag />
+                <Flag locale={locale} />
                 <span className="sr-only">{t.language.current(current.label)}</span>
                 <span aria-hidden="true">{current.short}</span>
                 <ChevronDown size={14} strokeWidth={1.5} className="signin-chevron" aria-hidden="true" />
@@ -134,7 +134,7 @@ function LanguagePicker() {
                         aria-current={code === locale}
                         onClick={() => choose(code)}
                     >
-                        <Flag />
+                        <Flag locale={code} />
                         {label}
                         {code === locale && (
                             <Check size={16} strokeWidth={1.5} className="signin-check" aria-hidden="true" />
@@ -146,8 +146,19 @@ function LanguagePicker() {
     );
 }
 
-/** English is the only language so far; its mark is the Union Jack, in its own colours. */
-function Flag() {
+/** Each language's mark, a flag in its own colours: the Union Jack for English, the tricolour for French. */
+function Flag({ locale }: { locale: Locale }) {
+    if (locale === 'fr') {
+        return (
+            <span className="signin-flag" aria-hidden="true">
+                <svg viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice" focusable="false">
+                    <path fill="var(--flag-fr-blue)" d="M0 0h20v30H0z" />
+                    <path fill="var(--flag-white)" d="M20 0h20v30H20z" />
+                    <path fill="var(--flag-fr-red)" d="M40 0h20v30H40z" />
+                </svg>
+            </span>
+        );
+    }
     return (
         <span className="signin-flag" aria-hidden="true">
             <svg viewBox="0 0 60 30" preserveAspectRatio="xMidYMid slice" focusable="false">

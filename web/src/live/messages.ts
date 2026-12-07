@@ -187,6 +187,7 @@ const AUDIT_ACTIONS = {
     logout: true,
     session_revoked: true,
     password_changed: true,
+    language_changed: true,
     user_created: true,
     user_deleted: true,
     user_permissions_changed: true,
@@ -350,6 +351,8 @@ const AUDIT_ACTIONS = {
     clothing_ped_clips_set: true,
     player_view_started: true,
     player_view_ended: true,
+    backup_restore_started: true,
+    backup_restore_finished: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

@@ -132,6 +132,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::BackupRunning
         | ErrorCode::BackupNotConfigured
         | ErrorCode::BackupCopyUnavailable
+        | ErrorCode::RestoreRunning
+        | ErrorCode::RestoreNeedsStop
+        | ErrorCode::RestoreUnavailable
         | ErrorCode::BanNotActive
         | ErrorCode::PlayerNotConnected
         | ErrorCode::ViewsNotStarted
@@ -167,7 +170,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage
         | ErrorCode::InvalidDropsSettings
-        | ErrorCode::EditionInSetupOnly => StatusCode::UNPROCESSABLE_ENTITY,
+        | ErrorCode::EditionInSetupOnly
+        | ErrorCode::RestoreNotConfirmed => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::JsonRequired => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ErrorCode::UnknownHost => StatusCode::MISDIRECTED_REQUEST,
         ErrorCode::InvalidUsername

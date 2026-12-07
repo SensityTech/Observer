@@ -135,7 +135,7 @@ function Editor({
     failure: Error | null;
     words: ReturnType<typeof useI18n>['t']['clothing']['editor'];
 }) {
-    const { t, format } = useI18n();
+    const { t, format, locale } = useI18n();
     const { project } = view;
     const search = useRef<HTMLInputElement>(null);
     const listScroller = useRef<HTMLDivElement>(null);
@@ -149,7 +149,7 @@ function Editor({
     const context = useContextMenu();
 
     const positions = positionsOf(view);
-    const look = lookOf(view, t);
+    const look = lookOf(view, t, locale);
     const findings = worstFindings(view);
     const changed = new Set(view.changed);
     const bytesOf = (item: Item) =>
@@ -543,8 +543,8 @@ function Editor({
 
 /** The garment turning, wearing its first texture, or its picture when it has no model. */
 function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
-    const { t } = useI18n();
-    const look = lookOf(view, t)(item);
+    const { t, locale } = useI18n();
+    const look = lookOf(view, t, locale)(item);
     const ped = usePedLayers(item.gender, item.slot);
     const flat = (
         <span className="absolute inset-0 grid place-items-center">
@@ -604,13 +604,13 @@ function Batch({
     onEdit: (edits: Edit[]) => void;
 }) {
     const features = useClothingFeatures();
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const words = t.clothing.editor;
     const [optimising, setOptimising] = useState(false);
     const [levelling, setLevelling] = useState(false);
     const items = view.project.items.filter((item) => ids.includes(item.id));
     const garments = items.filter((item) => item.kind !== 'dummy' && item.asset !== null);
-    const look = lookOf(view, t);
+    const look = lookOf(view, t, locale);
     const components = items.filter((item) => item.skin !== null);
     const skin = components.every((item) => item.skin === 'r')
         ? 'r'

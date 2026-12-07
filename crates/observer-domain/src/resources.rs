@@ -147,6 +147,79 @@ pub struct ResourcesRescan {
     pub changed: Option<u32>,
 }
 
+/// `GET /api/servers/default/resources/disk`: the server folder's resources as FXServer would find
+/// them at its next start, read while it is stopped. None of them runs.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DiskResources {
+    /// Why the folder was not read, when it was not.
+    pub problem: Option<DiskProblem>,
+    /// The server's own, in name order without regard to case. The build's `system_resources` are
+    /// not among them: FXServer lists them once it runs.
+    pub resources: Vec<DiskResource>,
+    /// The folder holds more resources than the list.
+    pub truncated: bool,
+    pub cfg: DiskCfg,
+    /// What the cfg starts that no folder holds, by name; the build's own resources are known only
+    /// once a build is selected.
+    pub missing: Vec<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DiskProblem {
+    /// No server is set up yet.
+    LaunchNotConfigured,
+    /// The server folder cannot be read.
+    FolderUnreadable,
+    /// The cfg sets RedM: Observer reads the folders of GTA V servers only.
+    UnsupportedGame,
+}
+
+/// How much of what the cfg starts is known.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DiskCfg {
+    Read,
+    /// It runs a file Observer did not read: more may start than the list says.
+    Incomplete,
+    /// It could not be read: what starts is not known.
+    Unreadable,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DiskResource {
+    /// Its folder's name, which FXServer knows it by.
+    pub name: String,
+    /// The category folders it lies under, outermost first, as `[core]/[ox]`: empty at the root.
+    pub folder: String,
+    /// What its manifest gives as its version.
+    pub version: Option<String>,
+    pub start: DiskStart,
+}
+
+/// What FXServer would make of a resource folder at its next start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum DiskStart {
+    /// The cfg starts it, or a resource it starts depends on it.
+    Starts,
+    /// Loaded, and started by nothing in the cfg.
+    NotStarted,
+    /// FXServer would refuse its manifest: an `fx_version` it does not know, another game.
+    Refused,
+    /// Neither `fxmanifest.lua` nor `__resource.lua`: FXServer does not load it.
+    NoManifest,
+    /// A folder of the same name was found first: FXServer uses that one.
+    Duplicate,
+}
+
 /// `POST /api/servers/default/resources/start`, `/stop` and `/restart`.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]

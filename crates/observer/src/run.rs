@@ -309,11 +309,14 @@ async fn run_until_stopped(
             clock: clock.clone(),
             data_dir: paths.root.clone(),
             schedule: Some(schedule.status()),
+            status: Some(supervision.status()),
+            features: Some(features.running()),
         },
         |_| {},
     )
     .await?;
     backups_hook.bind(backups.clone());
+    let restores = backups.clone();
     let (artifacts, building) =
         builds(&db, &clock, &accounts, &servers, &supervision, &schedule, paths).await?;
     let (updates, updating, mut takeovers) = if features.runs(Feature::Updates) {
@@ -671,6 +674,8 @@ async fn run_until_stopped(
     // Before FXServer's stop: a start queued behind a fix or an undo from the panel waits for it,
     // and the stop waits for that start, so the run ends between two files rather than at its last.
     tools.stopping();
+    // Likewise: a start waits for a restore under way, so the restore is cancelled first.
+    restores.stopping();
     // Before FXServer stops, so that the log names who stopped it even if the stop goes wrong.
     if let Err(error) = audit.record_stop(first.from).await {
         warn!(%error, "cannot audit the stop of Observer");

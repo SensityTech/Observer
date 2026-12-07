@@ -107,6 +107,10 @@ import type { ReadinessRule } from '../api/generated/ReadinessRule';
 import type { ReadinessSeverity } from '../api/generated/ReadinessSeverity';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
 import type { ResourceState } from '../api/generated/ResourceState';
+import type { RestorePhase } from '../api/generated/RestorePhase';
+import type { DiskCfg } from '../api/generated/DiskCfg';
+import type { DiskProblem } from '../api/generated/DiskProblem';
+import type { DiskStart } from '../api/generated/DiskStart';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
@@ -144,6 +148,7 @@ import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
+import type { DiskFilter } from '../resources/disk';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
 import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
@@ -306,6 +311,11 @@ const permissions = {
         description:
             'A backup is the whole game database: every player, and whatever secrets resources keep in it.',
     },
+    backupsRestore: {
+        name: 'Restore backups',
+        description:
+            'Write a backup back over the game database while FXServer is stopped: every player goes back to that time.',
+    },
     bansView: {
         name: 'View bans',
         description: 'Who is banned, why, for how long and by whom, with their names and licences.',
@@ -409,9 +419,36 @@ const features = {
     logs: 'Log channels',
     clothing: 'Clothing',
     views: 'Player views',
+    restore: 'Database restores',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
+
+const backupProblems = {
+    launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
+    sourceMissing: 'The cfg sets no mysql_connection_string.',
+    sourceUnreadable: 'The connection cannot be used as it is written.',
+    clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
+    dumpFailed: 'The dump tool failed.',
+    dumpIncomplete: 'The dump ended before its last line.',
+    verifyFailed: 'The file read back is not the one written.',
+    diskFull: 'The disk is full.',
+    io: 'A file could not be written or read.',
+    unreachable: 'The host does not answer.',
+    authentication: 'The login was refused.',
+    hostKeyUnknown: "The server's host key is not trusted yet. Test the connection, then trust its key.",
+    hostKeyMismatch: 'The server showed another host key than the trusted one.',
+    hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
+    permissionDenied: 'Permission denied.',
+    remote: 'The remote end refused the request.',
+    tooLarge: 'The file is larger than one upload takes.',
+    timedOut: 'It took too long.',
+    insideServerFolder: "The folder is inside the server's, which its resources read.",
+    cancelled: 'Cancelled.',
+    interrupted: 'Observer stopped during the backup.',
+    safetyBackupFailed: 'The backup of the database as it was could not be made, so nothing was restored.',
+    restoreFailed: "The database refused the backup's SQL.",
+} satisfies Record<BackupError, string>;
 
 const updateBlocks = {
     developmentBuild:
@@ -4560,30 +4597,7 @@ export const en = {
                 save: 'Save',
             },
         },
-        problems: {
-            launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
-            sourceMissing: 'The cfg sets no mysql_connection_string.',
-            sourceUnreadable: 'The connection cannot be used as it is written.',
-            clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
-            dumpFailed: 'The dump tool failed.',
-            dumpIncomplete: 'The dump ended before its last line.',
-            verifyFailed: 'The file read back is not the one written.',
-            diskFull: 'The disk is full.',
-            io: 'A file could not be written or read.',
-            unreachable: 'The host does not answer.',
-            authentication: 'The login was refused.',
-            hostKeyUnknown:
-                "The server's host key is not trusted yet. Test the connection, then trust its key.",
-            hostKeyMismatch: 'The server showed another host key than the trusted one.',
-            hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
-            permissionDenied: 'Permission denied.',
-            remote: 'The remote end refused the request.',
-            tooLarge: 'The file is larger than one upload takes.',
-            timedOut: 'It took too long.',
-            insideServerFolder: "The folder is inside the server's, which its resources read.",
-            cancelled: 'Cancelled.',
-            interrupted: 'Observer stopped during the backup.',
-        } satisfies Record<BackupError, string>,
+        problems: backupProblems,
         short: {
             launchNotConfigured: 'no server',
             sourceMissing: 'no connection',
@@ -4606,6 +4620,8 @@ export const en = {
             insideServerFolder: 'inside server folder',
             cancelled: 'cancelled',
             interrupted: 'interrupted',
+            safetyBackupFailed: 'no backup first',
+            restoreFailed: 'restore refused',
         } satisfies Record<BackupError, string>,
         fieldProblems: {
             required: 'Required.',
@@ -4735,7 +4751,49 @@ export const en = {
                 `${count(tables, { one: 'table', other: 'tables' })} without transactions`,
             download: 'Download',
             downloadOf: (when: string) => `Download the backup of ${when}`,
+            restore: 'Restore',
+            restoreOf: (when: string) => `Restore the backup of ${when}`,
+            restoreOff: 'Restores are off. Turn them on in Settings, under Features.',
+            openFeatures: 'Open Features',
             more: 'Show older',
+        },
+        restore: {
+            title: (when: string) => `Restore the backup of ${when}?`,
+            stopFirst: 'Stop FXServer first: a restore writes over the database it uses.',
+            body: (database: string, when: string) =>
+                `Observer writes this backup over ${database}. Every table it holds goes back to how it was at ${when}; tables made since stay as they are.`,
+            otherDatabase: (made: string, target: string) =>
+                `This backup was made of ${made}. It goes into ${target}, the database the backup settings name now.`,
+            steps: [
+                'First, Observer backs the database up as it is now, to your destinations. Restore that backup to undo this one.',
+                'Then it reads the copy and checks it is the file Observer made.',
+                'Then it sends the SQL to the database. A start of FXServer waits until it is done.',
+            ],
+            from: 'Read the copy from',
+            confirm: (database: string) => `Type ${database} to confirm`,
+            submit: 'Restore',
+            reauth: 'Your password is asked when you restore.',
+            phases: {
+                safetyBackup: 'backing the database up as it is',
+                fetching: 'reading the copy',
+                restoring: 'writing into the database',
+            } satisfies Record<RestorePhase, string>,
+            underWay: (when: string, database: string, phase: string) =>
+                `Restoring the backup of ${when} into ${database}: ${phase}.`,
+            amount: (done: string, total: string | null) => (total === null ? done : `${done} of ${total}`),
+            cancel: 'Cancel the restore',
+            cancelWrites:
+                'Cancelling now leaves the database partly restored: restore the backup made before it to undo.',
+            succeeded: (when: string, database: string) =>
+                `Restored the backup of ${when} into ${database}. The backup made just before is in the history.`,
+            failed: (when: string, problem: string) =>
+                `The restore of the backup of ${when} failed. ${problem}`,
+            cancelled: (when: string) => `The restore of the backup of ${when} was cancelled.`,
+            interrupted: (when: string) => `Observer stopped during the restore of the backup of ${when}.`,
+            untouched: 'The database was not changed.',
+            partial:
+                'The database is partly restored: restore the backup made just before, or this one again, before starting FXServer.',
+            dismiss: 'Dismiss',
         },
     },
     tools: {
@@ -5623,6 +5681,46 @@ export const en = {
         truncated: (listed: number) =>
             `FXServer knows more resources than the ${formatNumber('en', listed)} listed here.`,
         unavailable: 'The resources show again once the live link is back.',
+        disk: {
+            lead: 'FXServer is stopped. This is its server folder as FXServer would read it at its next start: none of these resources runs.',
+            build: 'The build’s own resources show once it runs.',
+            readAgain: 'Read again',
+            readFailed: 'The server folder could not be read.',
+            filters: {
+                all: 'All',
+                starts: 'Start with the cfg',
+                notStarted: 'Not started',
+                problems: 'Problems',
+            } satisfies Record<DiskFilter, string>,
+            notRunning: 'Not running',
+            starts: {
+                starts: 'Starts with the cfg',
+                notStarted: 'The cfg does not start it',
+                refused: 'FXServer refuses its manifest',
+                noManifest: 'No fxmanifest.lua: FXServer does not load it',
+                duplicate: 'Another folder has its name: FXServer loads the one it finds first',
+            } satisfies Record<DiskStart, string>,
+            folder: (starts: number, total: number) =>
+                `${formatNumber('en', starts)} of ${formatNumber('en', total)} start`,
+            cfg: {
+                incomplete:
+                    'The cfg runs a file Observer could not read: more may start than this list says.',
+                unreadable: 'The cfg could not be read, so what starts is not known.',
+            } satisfies Record<Exclude<DiskCfg, 'read'>, string>,
+            missing: (names: string[]) =>
+                `The cfg starts ${list(names)}, which no folder holds: FXServer will say it cannot find ${names.length === 1 ? 'it' : 'them'}.`,
+            truncated: (listed: number) =>
+                `The folder holds more resources than the ${formatNumber('en', listed)} listed here.`,
+            none: 'The server folder holds no resource.',
+            problems: {
+                launchNotConfigured:
+                    'Set the server up first: its resources show here once Observer knows its folder.',
+                folderUnreadable:
+                    'The server folder could not be read: its resources show once FXServer runs.',
+                unsupportedGame:
+                    'Observer reads the folders of GTA V servers only: this server’s resources show once FXServer runs.',
+            } satisfies Record<DiskProblem, string>,
+        },
         empty: {
             stopped: {
                 title: 'The server is not running',
@@ -6519,6 +6617,12 @@ export const en = {
         },
     },
     myAccount: {
+        language: {
+            title: 'Language',
+            label: 'The language of the panel',
+            about: 'The panel speaks it wherever you sign in. Server resources, convars and commands keep their own names.',
+            failed: 'The language could not be saved for your account. It stays in this browser.',
+        },
         files: {
             title: 'File access (SFTP)',
             login: 'Login',
@@ -6656,7 +6760,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -6811,6 +6915,10 @@ export const en = {
             switchLogs: {
                 label: 'Log channels',
                 about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
+            },
+            switchRestore: {
+                label: 'Database restores',
+                about: 'Puts a backup back over the game database from the Backups page, while FXServer is stopped, after a backup of the database as it is. Off, nobody can restore, whatever their permissions.',
             },
             switchClothing: {
                 label: 'Clothing',
@@ -6975,6 +7083,10 @@ export const en = {
             filePipelines: {
                 label: 'Pipelines',
                 about: 'Uploads from CI/CD, each with a key of its own.',
+            },
+            language: {
+                label: 'Language',
+                about: 'The language the panel speaks to you, wherever you sign in.',
             },
             password: {
                 label: 'Password',
@@ -7777,6 +7889,7 @@ export const en = {
             logout: 'Signed out',
             session_revoked: 'Session ended',
             password_changed: 'Password changed',
+            language_changed: 'Language changed',
             user_created: 'User created',
             user_deleted: 'User deleted',
             user_permissions_changed: 'Permissions changed',
@@ -7882,6 +7995,8 @@ export const en = {
             backup_downloaded: 'Backup downloaded',
             backup_deleted: 'Backup deleted',
             backups_expired: 'Old backups deleted by their retention',
+            backup_restore_started: 'Backup restore started',
+            backup_restore_finished: 'Backup restore ended',
             statistics_link_dismissed: 'Crash wave marked not related to a change',
             statistics_link_restored: 'Crash wave link restored',
             observer_update_started: 'Observer update started',
@@ -10182,6 +10297,14 @@ export const en = {
         invalid_backup_destination: 'This destination needs fixing. Each field says why.',
         backup_not_configured: 'Add a destination first: a backup needs somewhere to go.',
         backup_copy_unavailable: 'This copy is no longer stored there.',
+        restore_running: 'A restore of the database is under way. Wait for it to end, or cancel it.',
+        restore_needs_stop: 'Stop FXServer first: a restore writes over the database it uses.',
+        restore_not_confirmed: 'The name typed is not the name of the database the restore writes over.',
+        restore_unavailable: (params) => {
+            const key = stringParam(params, 'error');
+            const problems: Record<string, string> = backupProblems;
+            return `The database cannot be restored now. ${problems[key] ?? ''}`.trim();
+        },
         update_not_available: 'This release is no longer the one Observer found. Check for updates again.',
         update_running: 'An update is already under way. Wait for it to end, or cancel it.',
         no_update: 'No update is under way.',

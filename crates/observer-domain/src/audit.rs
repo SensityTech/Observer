@@ -18,6 +18,8 @@ pub enum AuditAction {
     Logout,
     SessionRevoked,
     PasswordChanged,
+    /// A user picked the language they read the panel in, which `details` names.
+    LanguageChanged,
     UserCreated,
     UserDeleted,
     UserPermissionsChanged,
@@ -244,6 +246,13 @@ pub enum AuditAction {
     /// A destination's retention let copies go after a run. The target is the destination;
     /// `details` hold the `run` and the copies `deleted`.
     BackupsExpired,
+    /// Someone began to write a backup back into the database. The target is the run restored;
+    /// `details` hold the `copy`, its `destination` and the `database`.
+    BackupRestoreStarted,
+    /// A restore ended. The target is the run restored; `details` hold the `outcome`, the
+    /// `database`, the `safetyRun` made before, whether the database was `leftPartial`, and the
+    /// `error` it failed with.
+    BackupRestoreFinished,
     /// Someone said a crash wave the statistics linked to a change is not related to it. The
     /// target is the link's key.
     StatisticsLinkDismissed,
@@ -390,7 +399,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 170] = [
+    pub const ALL: [Self; 173] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -398,6 +407,7 @@ impl AuditAction {
         Self::Logout,
         Self::SessionRevoked,
         Self::PasswordChanged,
+        Self::LanguageChanged,
         Self::UserCreated,
         Self::UserDeleted,
         Self::UserPermissionsChanged,
@@ -561,6 +571,8 @@ impl AuditAction {
         Self::ClothingPedClipsSet,
         Self::PlayerViewStarted,
         Self::PlayerViewEnded,
+        Self::BackupRestoreStarted,
+        Self::BackupRestoreFinished,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -573,6 +585,7 @@ impl AuditAction {
             Self::Logout => "logout",
             Self::SessionRevoked => "session_revoked",
             Self::PasswordChanged => "password_changed",
+            Self::LanguageChanged => "language_changed",
             Self::UserCreated => "user_created",
             Self::UserDeleted => "user_deleted",
             Self::UserPermissionsChanged => "user_permissions_changed",
@@ -736,6 +749,8 @@ impl AuditAction {
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
             Self::PlayerViewStarted => "player_view_started",
             Self::PlayerViewEnded => "player_view_ended",
+            Self::BackupRestoreStarted => "backup_restore_started",
+            Self::BackupRestoreFinished => "backup_restore_finished",
         }
     }
 

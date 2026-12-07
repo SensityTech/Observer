@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, LogOut, MonitorSmartphone } from 'lucide-react';
+import { KeyRound, Languages, LogOut, MonitorSmartphone } from 'lucide-react';
 import { useState, type FormEvent } from 'react';
 
 import { ApiError, send } from '../api/client';
@@ -8,22 +8,26 @@ import { confirmationProblem, newPasswordProblem, type Problem } from '../auth/v
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { PasswordField } from '../components/Field';
+import { Segmented } from '../components/Segmented';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
 import { errorMessage, problemMessage } from '../i18n/errors';
 import { FilesCard } from '../files/FilesCard';
+import { useChooseLanguage } from '../i18n/AccountLanguage';
 import { useI18n } from '../i18n/I18nProvider';
+import { LOCALES, type Locale } from '../i18n/locales';
 import { cn } from '../lib/cn';
 import { anchorOf } from './catalog';
 import { NotificationsSetting } from './Notifications';
 import { CategoryHead } from './Row';
 
-/** The signed-in user's own password, sessions, SSH keys and notifications in this browser. */
+/** The signed-in user's own language, password, sessions, SSH keys and notifications in this browser. */
 export function AccountSettings() {
     return (
         <>
             <CategoryHead category="account" />
             <div className="flex flex-col gap-3">
+                <LanguageCard />
                 <PasswordCard />
                 <SessionsCard />
                 <div id={anchorOf('sshKeys')}>
@@ -32,6 +36,48 @@ export function AccountSettings() {
                 <NotificationsSetting />
             </div>
         </>
+    );
+}
+
+const LANGUAGES = Object.keys(LOCALES) as Locale[];
+
+/** Each language in its own words: whoever cannot read the current one still finds theirs. */
+const LANGUAGE_NAMES = Object.fromEntries(LANGUAGES.map((code) => [code, LOCALES[code].label])) as Record<
+    Locale,
+    string
+>;
+
+function LanguageCard() {
+    const { t, locale } = useI18n();
+    const choose = useChooseLanguage();
+    const [failed, setFailed] = useState(false);
+
+    return (
+        <section id={anchorOf('language')} className="card" aria-labelledby="account-language">
+            <div className="card-head">
+                <span className="grid size-6 place-items-center rounded-[6px] border border-line bg-surface-2 text-ink-2">
+                    <Languages size={14} strokeWidth={1.5} aria-hidden="true" />
+                </span>
+                <h3 id="account-language" className="text-card text-ink">
+                    {t.myAccount.language.title}
+                </h3>
+            </div>
+            <div className="flex flex-col gap-3 p-5 max-md:p-4">
+                {failed && <Notice tone="danger">{t.myAccount.language.failed}</Notice>}
+                <Segmented
+                    label={t.myAccount.language.label}
+                    choices={LANGUAGES}
+                    value={locale}
+                    words={LANGUAGE_NAMES}
+                    className="self-start"
+                    onChange={(language) => {
+                        setFailed(false);
+                        choose(language).catch(() => setFailed(true));
+                    }}
+                />
+                <p className="max-w-prose text-small text-ink-3">{t.myAccount.language.about}</p>
+            </div>
+        </section>
     );
 }
 
