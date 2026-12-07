@@ -224,6 +224,8 @@ export const myAccount = section('myAccount', {
         login: 'Identifiant',
         noGroups: 'Pas encore d’accès aux fichiers\u00a0: demandez à qui gère les accès.',
         groups: (names) => `Groupes\u00a0: ${names}`,
+        folders: (folders) =>
+            `Vos groupes sont sur plusieurs serveurs\u00a0: chacun est un dossier à la racine de votre connexion, ${folders}.`,
         keys: 'Mes clés SSH',
         fingerprint: 'Clé',
         lastUsed: 'Dernière utilisation',

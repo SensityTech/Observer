@@ -7,7 +7,7 @@ import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { FilesCard } from './FilesCard';
 
-const MINE: MyFileAccess = { login: 'ada', groups: [], keys: [] };
+const MINE: MyFileAccess = { login: 'ada', groups: [], keys: [], folders: [] };
 
 /** The card, `GET /api/account/files` answering `status` with `body`. */
 const card = (status: number, body: unknown) => {
@@ -40,6 +40,12 @@ describe('FilesCard', () => {
         const { findByText } = card(200, MINE);
 
         expect(await findByText(en.myAccount.files.login)).not.toBeNull();
+    });
+
+    it('should name the folder of each server at the root once the groups are on several', async () => {
+        const { findByText } = card(200, { ...MINE, folders: ['default', 'test'] });
+
+        expect(await findByText(en.myAccount.files.folders('/default, /test'))).not.toBeNull();
     });
 
     it('should stay away while SFTP does not run', async () => {

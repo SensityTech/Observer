@@ -730,20 +730,28 @@ impl Files {
     /// The signed-in account's login, keys and groups.
     pub async fn my_access(&self, caller: &Caller) -> Result<MyFileAccess, Error> {
         let user_id = caller.user_id;
-        let (keys, groups) = self
+        let several = self.several();
+        let (keys, groups, sites) = self
             .db
             .read(move |conn| match store::user_access(conn, user_id)? {
-                Some(access) => Ok::<_, StoreError>((
-                    store::keys(conn, access.id)?,
-                    store::access_groups(conn, access.id)?,
-                )),
-                None => Ok((Vec::new(), Vec::new())),
+                Some(access) => {
+                    let groups = store::access_groups(conn, access.id)?;
+                    let sites = sites(conn, &groups, several)?;
+                    Ok::<_, StoreError>((store::keys(conn, access.id)?, groups, sites))
+                }
+                None => Ok((Vec::new(), Vec::new(), Vec::new())),
             })
             .await?;
+        let folders = if sites.len() > 1 {
+            sites.into_iter().map(|site| site.server).collect()
+        } else {
+            Vec::new()
+        };
         Ok(MyFileAccess {
             login: caller.username.clone(),
             keys: keys.into_iter().map(access_key).collect(),
             groups: groups.into_iter().map(|row| file_group(group(row))).collect(),
+            folders,
         })
     }
 

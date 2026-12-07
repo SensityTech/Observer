@@ -6816,6 +6816,8 @@ export const en = {
             login: 'Login',
             noGroups: 'No file access yet: ask whoever manages accesses.',
             groups: (names: string) => `Groups: ${names}`,
+            folders: (folders: string) =>
+                `Your groups are on several servers: each is a folder at the root of your login, ${folders}.`,
             keys: 'My SSH keys',
             fingerprint: 'Key',
             lastUsed: 'Last used',
