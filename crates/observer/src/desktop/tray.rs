@@ -218,7 +218,7 @@ mod tests {
     use super::*;
 
     const RUNNING: Controls = Controls {
-        start: Some(text::words().running()),
+        start: Some(text::Words::new(observer_domain::accounts::Language::En).running()),
         stop: None,
         restart: None,
     };

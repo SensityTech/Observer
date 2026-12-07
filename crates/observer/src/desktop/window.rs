@@ -196,7 +196,11 @@ impl StatusWindow {
         ui.horizontal(|ui| {
             let (rect, _) = ui.allocate_exact_size(Vec2::splat(24.0), Sense::hover());
             paint_mark(ui.painter(), rect, &shown.palette);
-            ui.label(RichText::new(text::words().title()).size(17.0).color(shown.palette.ink));
+            ui.label(
+                RichText::new(text::words().title())
+                    .size(17.0)
+                    .color(shown.palette.ink),
+            );
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
                 let version = ui.label(
                     RichText::new(build.version)
@@ -220,7 +224,10 @@ impl StatusWindow {
         let zone = TimeZone::get(&schedule.zone).unwrap_or_else(|_| TimeZone::system());
         let status = &shown.status;
         let facts = [
-            (text::words().players_label(), text::words().players(status.players)),
+            (
+                text::words().players_label(),
+                text::words().players(status.players),
+            ),
             (text::words().build_label(), text::words().build(status.build)),
             (
                 text::words().next_restart_label(),
@@ -253,7 +260,11 @@ impl StatusWindow {
             .inner_margin(Margin::same(14))
             .show(ui, |ui| {
                 ui.set_width(ui.available_width());
-                ui.label(RichText::new(text::words().setup_title()).size(15.0).color(palette.ink));
+                ui.label(
+                    RichText::new(text::words().setup_title())
+                        .size(15.0)
+                        .color(palette.ink),
+                );
                 ui.add(
                     egui::Label::new(RichText::new(&url).monospace().color(palette.ink_2))
                         .selectable(true)
@@ -311,19 +322,37 @@ impl StatusWindow {
             // Restart stays in place, off, while the restart it made stops FXServer.
             if is_running(status.state) || restarting(status) {
                 let reason = busy.or(rules.restart);
-                let response = button(ui, palette, label(Action::Restart, text::words().restart()), ink, reason);
+                let response = button(
+                    ui,
+                    palette,
+                    label(Action::Restart, text::words().restart()),
+                    ink,
+                    reason,
+                );
                 if self.acts(&response, text::words().restart(), reason, status) {
                     self.ask(Some(Confirm::Restart));
                 }
             } else {
                 let reason = busy.or(rules.start);
-                let response = button(ui, palette, label(Action::Start, text::words().start()), ink, reason);
+                let response = button(
+                    ui,
+                    palette,
+                    label(Action::Start, text::words().start()),
+                    ink,
+                    reason,
+                );
                 if self.acts(&response, text::words().start(), reason, status) {
                     self.shared.act(Action::Start, false);
                 }
             }
             let reason = busy.or(rules.stop);
-            let response = button(ui, palette, label(Action::Stop, text::words().stop()), Kind::Plain, reason);
+            let response = button(
+                ui,
+                palette,
+                label(Action::Stop, text::words().stop()),
+                Kind::Plain,
+                reason,
+            );
             if self.acts(&response, text::words().stop(), reason, status) {
                 self.ask(Some(stop_confirm(status.state)));
             }
@@ -392,13 +421,21 @@ impl StatusWindow {
         let question = match confirm {
             Confirm::Restart => Question {
                 title: text::words().restart_title(),
-                body: format!("{} {}", text::words().connected(online), text::words().notice_first()),
+                body: format!(
+                    "{} {}",
+                    text::words().connected(online),
+                    text::words().notice_first()
+                ),
                 yes: text::words().confirm_restart(),
                 kind: Kind::Ink,
             },
             Confirm::Stop => Question {
                 title: text::words().stop_title(),
-                body: format!("{} {}", text::words().connected(online), text::words().notice_first()),
+                body: format!(
+                    "{} {}",
+                    text::words().connected(online),
+                    text::words().notice_first()
+                ),
                 yes: text::words().confirm_stop(),
                 kind: Kind::Danger,
             },
@@ -573,7 +610,10 @@ fn state_line(ui: &mut Ui, shown: &Shown) {
             );
         }
     });
-    if let Some(note) = text::words().launch_note(status.launch).filter(|_| !shown.stopping) {
+    if let Some(note) = text::words()
+        .launch_note(status.launch)
+        .filter(|_| !shown.stopping)
+    {
         ui.label(RichText::new(note).color(palette.ink_2));
     }
 }
@@ -728,7 +768,10 @@ mod tests {
             let facts = [
                 (text::words().players_label(), players.to_owned()),
                 (text::words().build_label(), "35245".to_owned()),
-                (text::words().next_restart_label(), "30 Oct 01:00 (in 23h 6m)".to_owned()),
+                (
+                    text::words().next_restart_label(),
+                    "30 Oct 01:00 (in 23h 6m)".to_owned(),
+                ),
             ];
             let nodes = drawn(|ui| facts_row(ui, &DARK, &facts));
 
@@ -767,7 +810,13 @@ mod tests {
     #[test]
     fn a_control_that_is_off_is_reached_by_tab_and_read_with_its_reason() {
         let controls = |ui: &mut Ui| {
-            button(ui, &DARK, text::words().start(), Kind::Ink, Some(text::words().not_configured()));
+            button(
+                ui,
+                &DARK,
+                text::words().start(),
+                Kind::Ink,
+                Some(text::words().not_configured()),
+            );
             // A request on its way: nothing to say, nothing to reach.
             button(ui, &DARK, text::words().stop(), Kind::Plain, Some(""));
             button(ui, &DARK, text::words().quit(), Kind::Plain, None);

@@ -109,9 +109,17 @@ pub(crate) fn controls(status: &ServerStatus) -> Controls {
         LaunchReadiness::NoBuild => Some(text::words().no_build()),
     };
     Controls {
-        start: if running { Some(text::words().running()) } else { launch },
+        start: if running {
+            Some(text::words().running())
+        } else {
+            launch
+        },
         stop: (status.state == ServerState::Stopped).then_some(text::words().not_running()),
-        restart: if running { launch } else { Some(text::words().not_running()) },
+        restart: if running {
+            launch
+        } else {
+            Some(text::words().not_running())
+        },
     }
 }
 
@@ -310,10 +318,9 @@ impl Shared {
             };
             let refused = result.err().map(|error| {
                 // The window shows a generic sentence for these: the log keeps what happened.
-                if matches!(
-                    text::words().refusal(error.code()),
-                    text::words().internal() | text::words().unknown_failure()
-                ) {
+                let words = text::words();
+                let said = words.refusal(error.code());
+                if said == words.internal() || said == words.unknown_failure() {
                     warn!(%error, ?action, "the status window's request failed");
                 }
                 Outcome {
@@ -464,8 +471,20 @@ mod tests {
                 Some(text::words().server_stopping()),
                 Some(text::words().server_stopping()),
             ),
-            (S::Crashed, L::Ready, None, None, Some(text::words().not_running())),
-            (S::CrashLoop, L::Ready, None, None, Some(text::words().not_running())),
+            (
+                S::Crashed,
+                L::Ready,
+                None,
+                None,
+                Some(text::words().not_running()),
+            ),
+            (
+                S::CrashLoop,
+                L::Ready,
+                None,
+                None,
+                Some(text::words().not_running()),
+            ),
             (
                 S::Stopped,
                 L::NotConfigured,

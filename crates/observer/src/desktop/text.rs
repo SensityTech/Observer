@@ -25,7 +25,11 @@ pub fn words() -> Words {
     static WORDS: OnceLock<Words> = OnceLock::new();
     *WORDS.get_or_init(|| {
         let tag = observer_platform::ui_language().unwrap_or_default();
-        Words::new(if tag.starts_with("fr") { Language::Fr } else { Language::En })
+        Words::new(if tag.starts_with("fr") {
+            Language::Fr
+        } else {
+            Language::En
+        })
     })
 }
 
@@ -47,7 +51,7 @@ impl Words {
     }
 
     pub const fn title(self) -> &'static str {
-        "Observer"
+        self.pick("Observer", "Observer")
     }
     pub const fn unknown(self) -> &'static str {
         self.pick("n/a", "n/d")
@@ -56,7 +60,7 @@ impl Words {
         self.pick("Players", "Joueurs")
     }
     pub const fn build_label(self) -> &'static str {
-        "Build"
+        self.pick("Build", "Build")
     }
     pub const fn next_restart_label(self) -> &'static str {
         self.pick("Next restart", "Prochain redémarrage")
@@ -65,7 +69,7 @@ impl Words {
         self.pick("None", "Aucun")
     }
     pub const fn panel(self) -> &'static str {
-        "Panel"
+        self.pick("Panel", "Panel")
     }
     pub const fn open_panel(self) -> &'static str {
         self.pick("Open the panel", "Ouvrir le panel")
@@ -102,7 +106,10 @@ impl Words {
         self.pick("Cancel", "Annuler")
     }
     pub const fn stopping_observer(self) -> &'static str {
-        self.pick("Stopping FXServer, then Observer…", "Arrêt de FXServer, puis d’Observer…")
+        self.pick(
+            "Stopping FXServer, then Observer…",
+            "Arrêt de FXServer, puis d’Observer…",
+        )
     }
     /// The state while FXServer stops for a restart, to start again.
     pub const fn restarting(self) -> &'static str {
@@ -250,7 +257,10 @@ impl Words {
         )
     }
     pub const fn unknown_failure(self) -> &'static str {
-        self.pick("Something went wrong. Try again.", "Une erreur est survenue. Réessayez.")
+        self.pick(
+            "Something went wrong. Try again.",
+            "Une erreur est survenue. Réessayez.",
+        )
     }
 
     /// The panel's word for each state.
