@@ -2,6 +2,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
+import { meQuery } from '../api/auth';
+import type { Me } from '../api/generated/Me';
 import type { ServerList } from '../api/generated/ServerList';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -17,12 +19,14 @@ const entry = (id: string, name: string, state: ServerList['servers'][number]['s
     permissions: '1',
 });
 
-const shown = (list: ServerList) => {
+const shown = (
+    list: ServerList,
+    client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+) => {
     vi.stubGlobal(
         'fetch',
         vi.fn(async () => Response.json(list)),
     );
-    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
     return render(
         <I18nProvider>
             <QueryClientProvider client={client}>
@@ -61,6 +65,34 @@ describe('ServerSwitcher', () => {
 
         expect(currentServer()).toBe('test');
         expect(localStorage.getItem('observer.server')).toBe('test');
+    });
+
+    it('should keep the account as it shows another server, and drop what the previous one showed', async () => {
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        const me: Me = {
+            id: 1,
+            username: 'ada',
+            isOwner: true,
+            permissions: '1',
+            mustChangePassword: false,
+            discord: false,
+            language: null,
+        };
+        client.setQueryData(meQuery.queryKey, me);
+        client.setQueryData(['players'], ['shown on the first server']);
+        const { findByLabelText } = shown(
+            {
+                servers: [entry('default', 'Los Santos', 'online'), entry('test', 'Test', 'online')],
+                several: true,
+            },
+            client,
+        );
+
+        const select = (await findByLabelText(en.shell.serverSwitch)) as HTMLSelectElement;
+        fireEvent.change(select, { target: { value: 'test' } });
+
+        expect(client.getQueryData(meQuery.queryKey)).toBe(me);
+        expect(client.getQueryData(['players'])).toBeUndefined();
     });
 
     it('should show the first server the account may see when the one shown is not among them', async () => {
