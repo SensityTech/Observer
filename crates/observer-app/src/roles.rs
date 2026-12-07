@@ -1,19 +1,17 @@
 //! Roles: named sets of permissions that accounts hold by hand or through Discord. They are
 //! managed by whoever manages accounts, under the same rules as an account's own permissions.
 
-use observer_domain::access::unlimitable;
 use observer_domain::accounts::Role;
 use observer_domain::audit::AuditAction;
 use observer_domain::delegation;
-use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::error::ErrorCode;
 use observer_domain::permissions::Permissions;
 use observer_store::Connection;
 use observer_store::roles::{self, RoleRow};
-use observer_store::servers;
 use serde_json::json;
 
 use crate::Error;
-use crate::accounts::{Accounts, check_known};
+use crate::accounts::{Accounts, check_known, check_servers};
 use crate::audit::Record;
 use crate::sessions::Caller;
 
@@ -181,35 +179,6 @@ impl Accounts {
         self.record_denial(caller, key, record).await?;
         result
     }
-}
-
-/// The servers a role may be limited to, sorted and once each: some it runs, and a role that gives
-/// none of what Observer's own pages need.
-fn check_servers(
-    conn: &Connection,
-    servers: Option<Vec<String>>,
-    permissions: Permissions,
-) -> Result<Option<Vec<String>>, Error> {
-    let Some(mut servers) = servers else {
-        return Ok(None);
-    };
-    servers.sort_unstable();
-    servers.dedup();
-    if servers.is_empty() {
-        return Err(ErrorCode::InvalidRequest.into());
-    }
-    for server in &servers {
-        if servers::get(conn, server)?.is_none() {
-            return Err(ErrorCode::ServerNotFound.into());
-        }
-    }
-    let observer = unlimitable(permissions);
-    if !observer.is_empty() {
-        return Err(ApiError::new(ErrorCode::RoleLimitsObserverPermissions)
-            .with("permissions", observer.to_hex())
-            .into());
-    }
-    Ok(Some(servers))
 }
 
 pub(crate) fn existing(conn: &Connection, id: i64) -> Result<RoleRow, Error> {

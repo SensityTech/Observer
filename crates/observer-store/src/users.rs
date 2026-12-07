@@ -16,6 +16,9 @@ pub struct UserRow {
     pub is_owner: bool,
     /// Read through `Permissions::from_blob`: masked and closed.
     pub permissions: Permissions,
+    /// The servers its own permissions hold on, `None` for every server. Read only: `set_servers`
+    /// writes them.
+    pub servers: Option<Vec<String>>,
     pub must_change_password: bool,
     pub password_expires_at: Option<Timestamp>,
     pub auth_epoch: i64,
@@ -58,7 +61,7 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
     (SELECT group_concat(hex(permissions) || ':' || CASE WHEN every_server THEN '*' ELSE \
         coalesce((SELECT group_concat(server_id, '+') FROM role_servers WHERE role_id = roles.id), '') \
         END) FROM roles WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
-    discord_id, language";
+    discord_id, language, every_server,     (SELECT group_concat(server_id) FROM (SELECT server_id FROM user_servers         WHERE user_id = users.id ORDER BY server_id))";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -147,6 +150,20 @@ pub fn set_language(conn: &Connection, id: i64, language: Language) -> Result<()
     Ok(())
 }
 
+/// Has the account's own permissions hold on every server for `None`, else on `servers` alone.
+pub fn set_servers(conn: &Connection, id: i64, servers: Option<&[String]>) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE users SET every_server = ?2 WHERE id = ?1",
+        params![id, servers.is_none()],
+    )?;
+    conn.execute("DELETE FROM user_servers WHERE user_id = ?1", [id])?;
+    let mut insert = conn.prepare("INSERT INTO user_servers (user_id, server_id) VALUES (?1, ?2)")?;
+    for server in servers.unwrap_or_default() {
+        insert.execute(params![id, server])?;
+    }
+    Ok(())
+}
+
 /// Deletes the account and, through the foreign key, its sessions.
 pub fn delete(conn: &Connection, id: i64) -> Result<bool, StoreError> {
     Ok(conn.execute("DELETE FROM users WHERE id = ?1", [id])? == 1)
@@ -160,6 +177,15 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
         password_hash: row.get(2)?,
         is_owner: row.get(3)?,
         permissions: Permissions::from_blob(&row.get::<_, Vec<u8>>(4)?),
+        servers: if row.get(16)? {
+            None
+        } else {
+            Some(
+                row.get::<_, Option<String>>(17)?
+                    .map(|servers| servers.split(',').map(str::to_owned).collect())
+                    .unwrap_or_default(),
+            )
+        },
         must_change_password: row.get(5)?,
         password_expires_at: row.get::<_, Option<Utc>>(6)?.map(|at| at.0),
         auth_epoch: row.get(7)?,
@@ -188,7 +214,6 @@ fn ids(list: Option<&str>) -> Vec<i64> {
         .collect()
 }
 
-/// Reads a `group_concat` of permission blobs in hexadecimal, as one set.
 /// Reads the roles' `hex:servers`, where servers is `*` for every server or the ids joined by `+`.
 fn grants(list: Option<&str>) -> Vec<Grant> {
     list.iter()
@@ -245,6 +270,35 @@ mod tests {
             .unwrap();
         assert_eq!(blob, [0x08, 0x81]);
         assert_eq!(get(&conn, id).unwrap().unwrap().permissions, set);
+    }
+
+    #[test]
+    fn an_account_limited_to_servers_reads_back_with_them_and_a_removed_server_never_widens_it() {
+        let conn = memory();
+        crate::servers::insert(&conn, "test", "Test", "2026-01-10T08:00:00Z".parse().unwrap())
+            .unwrap()
+            .unwrap();
+        let ada = insert(&conn, &new_user("ada", Permissions::CONSOLE_VIEW))
+            .unwrap()
+            .unwrap();
+        assert_eq!(get(&conn, ada).unwrap().unwrap().servers, None);
+
+        set_servers(&conn, ada, Some(&["default".to_owned(), "test".to_owned()])).unwrap();
+        assert_eq!(
+            get(&conn, ada).unwrap().unwrap().servers,
+            Some(vec!["default".to_owned(), "test".to_owned()])
+        );
+
+        crate::servers::delete(&conn, "test").unwrap();
+        assert_eq!(
+            get(&conn, ada).unwrap().unwrap().servers,
+            Some(vec!["default".to_owned()])
+        );
+        crate::servers::delete(&conn, "default").unwrap();
+        assert_eq!(get(&conn, ada).unwrap().unwrap().servers, Some(Vec::new()));
+
+        set_servers(&conn, ada, None).unwrap();
+        assert_eq!(get(&conn, ada).unwrap().unwrap().servers, None);
     }
 
     #[test]

@@ -10298,8 +10298,8 @@ export const en = {
         owner_protected: 'Nobody else can change the owner account.',
         escalation: (params) =>
             `You can only grant permissions you hold yourself, not ${permissionNames(stringParam(params, 'permissions'))}.`,
-        role_limits_observer_permissions: (params) =>
-            `A role limited to some servers cannot give ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
+        limited_observer_permissions: (params) =>
+            `Permissions limited to some servers cannot include ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',

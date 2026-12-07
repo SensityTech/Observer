@@ -231,7 +231,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidBackupDestination
         | ErrorCode::InvalidServerId
         | ErrorCode::InvalidServerName
-        | ErrorCode::RoleLimitsObserverPermissions => StatusCode::BAD_REQUEST,
+        | ErrorCode::LimitedObserverPermissions => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
         | ErrorCode::TooManyViews

@@ -126,7 +126,7 @@ async fn a_role_limited_to_a_server_opens_that_server_s_routes_alone() {
     let nowhere = create(role("Nowhere", CONSOLE_VIEW, &["staging"])).await;
     assert_eq!(on_test.status, StatusCode::CREATED, "{}", on_test.text);
     assert_eq!(on_test.json()["servers"], json!(["test"]));
-    assert_eq!(auditors.code(), "role_limits_observer_permissions");
+    assert_eq!(auditors.code(), "limited_observer_permissions");
     assert_eq!(auditors.json()["params"]["permissions"], AUDIT_VIEW);
     assert_eq!(nowhere.code(), "server_not_found");
 
@@ -168,4 +168,62 @@ pub(super) async fn give(server: &Server, owner: &Session, own: &str, roles: ser
         .await;
     assert_eq!(given.status, StatusCode::OK, "{}", given.text);
     server.login("grace", "grace chose this one").await.session()
+}
+
+#[tokio::test]
+async fn an_account_limited_to_a_server_opens_that_server_s_routes_alone() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.member(&owner, "grace", DASHBOARD_VIEW).await;
+    let now = server.clock.now();
+    server
+        .db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let id = server.user_id(&owner, "grace").await;
+    let path = format!("/api/users/{id}");
+    let limit = |permissions: &str, servers: serde_json::Value, version: serde_json::Value| {
+        server.call(
+            Method::PATCH,
+            &path,
+            Some(&owner),
+            Some(json!({ "permissions": permissions, "servers": servers, "roles": [], "version": version })),
+        )
+    };
+    let version = |user: &serde_json::Value| user["version"].clone();
+    let users = server.call(Method::GET, "/api/users", Some(&owner), None).await;
+    let grace = users
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|user| user["id"] == id)
+        .unwrap()
+        .clone();
+
+    let auditor = limit(AUDIT_VIEW, json!(["test"]), version(&grace)).await;
+    let nowhere = limit(CONSOLE_VIEW, json!([]), version(&grace)).await;
+    let on_test = limit(CONSOLE_VIEW, json!(["test"]), version(&grace)).await;
+    assert_eq!(auditor.code(), "limited_observer_permissions");
+    assert_eq!(auditor.json()["params"]["permissions"], AUDIT_VIEW);
+    assert_eq!(nowhere.code(), "invalid_request");
+    assert_eq!(on_test.status, StatusCode::OK, "{}", on_test.text);
+    assert_eq!(on_test.json()["servers"], json!(["test"]));
+
+    let findings = "/api/servers/default/console/findings";
+    let grace = server.login("grace", "grace chose this one").await.session();
+    let refused = server.call(Method::GET, findings, Some(&grace), None).await;
+    let listed = server.call(Method::GET, "/api/servers", Some(&grace), None).await;
+    let on_default = limit(CONSOLE_VIEW, json!(["default"]), version(&on_test.json())).await;
+    assert_eq!(on_default.status, StatusCode::OK, "{}", on_default.text);
+    let grace = server.login("grace", "grace chose this one").await.session();
+    let allowed = server.call(Method::GET, findings, Some(&grace), None).await;
+    let me = server.call(Method::GET, "/api/auth/me", Some(&grace), None).await;
+
+    assert_eq!(refused.code(), "forbidden");
+    assert_eq!(listed.json()["servers"], json!([]), "{}", listed.text);
+    assert_eq!(allowed.status, StatusCode::OK, "{}", allowed.text);
+    assert_eq!(me.json()["permissions"], "0", "Observer's own routes");
 }

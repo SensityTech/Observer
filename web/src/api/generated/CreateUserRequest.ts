@@ -6,6 +6,10 @@ import type { Permissions } from "./Permissions";
  */
 export type CreateUserRequest = { username: string, permissions: Permissions, 
 /**
+ * The servers its own permissions hold on; left out or `null` for every server.
+ */
+servers: Array<string> | null, 
+/**
  * Roles to give by hand, by id.
  */
 roles: Array<number>, };

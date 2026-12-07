@@ -152,6 +152,8 @@ pub struct User {
     pub permissions: Permissions,
     /// The account's own permissions, without its roles'. What an edit sends back.
     pub own_permissions: Permissions,
+    /// The servers its own permissions hold on, `null` for every server.
+    pub servers: Option<Vec<String>>,
     /// The roles given by hand, by id.
     pub roles: Vec<i64>,
     /// The roles the account holds through its roles on Discord, by id. Only Discord changes them.
@@ -172,6 +174,9 @@ pub struct User {
 pub struct CreateUserRequest {
     pub username: String,
     pub permissions: Permissions,
+    /// The servers its own permissions hold on; left out or `null` for every server.
+    #[serde(default)]
+    pub servers: Option<Vec<String>>,
     /// Roles to give by hand, by id.
     #[serde(default)]
     pub roles: Vec<i64>,
@@ -184,6 +189,9 @@ pub struct CreateUserRequest {
 pub struct UpdateUserRequest {
     /// The account's own permissions.
     pub permissions: Permissions,
+    /// The servers its own permissions hold on; left out or `null` for every server.
+    #[serde(default)]
+    pub servers: Option<Vec<String>>,
     /// Every role it holds by hand, by id: those left out are taken away.
     pub roles: Vec<i64>,
     pub version: i64,

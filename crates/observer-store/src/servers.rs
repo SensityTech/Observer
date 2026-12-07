@@ -80,8 +80,9 @@ pub fn set_order(conn: &Connection, ids: &[String]) -> Result<(), StoreError> {
 }
 
 /// The tables that keep rows per server, those that others point at last.
-const SERVER_TABLES: [&str; 21] = [
+const SERVER_TABLES: [&str; 22] = [
     "role_servers",
+    "user_servers",
     "tool_changes",
     "tool_staged",
     "tool_runs",

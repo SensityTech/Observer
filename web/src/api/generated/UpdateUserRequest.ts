@@ -10,6 +10,10 @@ export type UpdateUserRequest = {
  */
 permissions: Permissions, 
 /**
+ * The servers its own permissions hold on; left out or `null` for every server.
+ */
+servers: Array<string> | null, 
+/**
  * Every role it holds by hand, by id: those left out are taken away.
  */
 roles: Array<number>, version: number, };

@@ -327,8 +327,8 @@ export const errors = section('errors', {
     owner_protected: 'Personne d’autre ne peut modifier le compte propriétaire.',
     escalation: (params) =>
         `Vous ne pouvez accorder que les permissions que vous avez vous-même, pas ${permissionNames(stringParam(params, 'permissions'))}.`,
-    role_limits_observer_permissions: (params) =>
-        `Un rôle limité à certains serveurs ne peut pas donner ${permissionNames(stringParam(params, 'permissions'))} : elles sont à Observer lui-même, pas à un serveur.`,
+    limited_observer_permissions: (params) =>
+        `Des permissions limitées à certains serveurs ne peuvent pas inclure ${permissionNames(stringParam(params, 'permissions'))} : elles sont à Observer lui-même, pas à un serveur.`,
     hierarchy: 'Vous ne pouvez faire cela qu’aux comptes dont vous avez toutes les permissions.',
     conflict: 'Ce compte a changé depuis que vous l’avez ouvert. Revérifiez-le, puis réessayez.',
     not_found: 'Ceci n’existe plus. Quelqu’un l’a peut-être supprimé.',
