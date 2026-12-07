@@ -9073,6 +9073,13 @@ export const en = {
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
         },
+        growth: {
+            title: 'Garments over time',
+            span: (from: number, to: number, since: string, versions: number) =>
+                `From ${formatNumber('en', from)} to ${formatNumber('en', to)} garments since ${since}, over the ${formatNumber('en', versions)} versions kept.`,
+            label: (from: number, to: number) =>
+                `Garments of each version kept, from ${formatNumber('en', from)} to ${formatNumber('en', to)}`,
+        },
         compare: {
             title: 'Compare two versions',
             about: 'What changed between them, garment by garment.',
