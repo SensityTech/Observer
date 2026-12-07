@@ -1,5 +1,15 @@
-import { CircleCheck, HardDrive, Info, OctagonX, RefreshCw, Search, TriangleAlert } from 'lucide-react';
-import { useState, type ReactNode, type Ref } from 'react';
+import { useMutation, useQueryClient } from '@tanstack/react-query';
+import {
+    CircleCheck,
+    ExternalLink,
+    HardDrive,
+    Info,
+    OctagonX,
+    RefreshCw,
+    Search,
+    TriangleAlert,
+} from 'lucide-react';
+import { useId, useState, type ReactNode, type Ref } from 'react';
 
 import type { CfgCheck } from '../api/generated/CfgCheck';
 import type { CfgFacts } from '../api/generated/CfgFacts';
@@ -8,11 +18,14 @@ import type { CfgReport } from '../api/generated/CfgReport';
 import type { FolderReport } from '../api/generated/FolderReport';
 import type { LaunchSettings } from '../api/generated/LaunchSettings';
 import type { Severity } from '../api/generated/Severity';
+import { setLicenceKey } from '../api/serverSetup';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { PathField } from '../components/PathField';
 import { Switch } from '../components/Switch';
+import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
@@ -21,6 +34,9 @@ import { Fact } from './Fact';
 import { cfgPasses, groupFindings, type Checked } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+
+/** Where FXServer's own message sends an owner for a key. */
+const PORTAL = 'https://portal.cfx.re/servers/registration-keys';
 
 const SEVERITY = {
     blocking: { tone: 'danger', icon: OctagonX },
@@ -114,6 +130,13 @@ export function CfgStep({
         }
     };
     const runBy = previewed !== '' && runByChosen(previewed);
+    const client = useQueryClient();
+    // The file the key was last written in, said until another cfg is checked.
+    const [licenceIn, setLicenceIn] = useState<string | null>(null);
+    const needsLicence =
+        report?.findings.some(
+            (finding) => finding.kind === 'licenceMissing' || finding.kind === 'licenceUnusable',
+        ) ?? false;
 
     return (
         <StepPage
@@ -238,6 +261,29 @@ export function CfgStep({
                                 }}
                             />
                         )}
+                        {licenceIn !== null && licenceIn === chosen && (
+                            <Notice tone="success">{words.licenceForm.written(licenceIn)}</Notice>
+                        )}
+                        {report !== null &&
+                            report.problem === null &&
+                            report.folder === null &&
+                            needsLicence && (
+                                <LicenceForm
+                                    cfg={{
+                                        dataPath,
+                                        cfgFile: chosen,
+                                        edition: draft.edition,
+                                        onesync: draft.onesync,
+                                    }}
+                                    onWritten={() => {
+                                        setLicenceIn(chosen);
+                                        void client.invalidateQueries({
+                                            queryKey: ['servers', 'default', 'setup', 'cfg-text'],
+                                        });
+                                        check(chosen);
+                                    }}
+                                />
+                            )}
                     </aside>
                 </div>
             </section>
@@ -263,6 +309,75 @@ export function CfgStep({
                 </form>
             </details>
         </StepPage>
+    );
+}
+
+/**
+ * A licence key for a cfg that has none, or none that works: written in the cfg by Observer, never
+ * shown again, with the way to Cfx.re's portal for one.
+ */
+function LicenceForm({ cfg, onWritten }: { cfg: CfgCheck; onWritten: () => void }) {
+    const { t } = useI18n();
+    const words = t.serverSetup.cfg.licenceForm;
+    const title = useId();
+    const [key, setKey] = useState('');
+    const write = useMutation({
+        mutationFn: () => setLicenceKey({ cfg, key: key.trim() }),
+        onSuccess: () => {
+            setKey('');
+            onWritten();
+        },
+    });
+    return (
+        <section className="flex flex-col gap-2" aria-labelledby={title}>
+            <h2 id={title} className="font-mono text-eyebrow tracking-[0.08em] text-ink-3 uppercase">
+                {words.title}
+            </h2>
+            <p className="text-small text-ink-2">{words.about(cfg.cfgFile)}</p>
+            <form
+                className="flex flex-col gap-2"
+                noValidate
+                onSubmit={(event) => {
+                    event.preventDefault();
+                    if (key.trim() !== '') {
+                        write.mutate();
+                    }
+                }}
+            >
+                <TextField
+                    label={words.key}
+                    type="password"
+                    autoComplete="off"
+                    spellCheck={false}
+                    inputClassName="font-mono"
+                    value={key}
+                    error={write.isError ? errorMessage(t, write.error) : undefined}
+                    onChange={(event) => {
+                        setKey(event.target.value);
+                        write.reset();
+                    }}
+                />
+                <Button
+                    type="submit"
+                    size="sm"
+                    tone="ink"
+                    className="self-start"
+                    pending={write.isPending}
+                    disabled={key.trim() === ''}
+                >
+                    {words.write}
+                </Button>
+            </form>
+            <a
+                href={PORTAL}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 self-start text-small font-medium text-ink underline-offset-2 hover:underline max-md:min-h-11"
+            >
+                {words.portal}
+                <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+        </section>
     );
 }
 

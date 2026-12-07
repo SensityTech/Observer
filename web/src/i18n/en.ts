@@ -5753,7 +5753,7 @@ export const en = {
         later: 'Set up later',
         leave: 'Back to the panel',
         promise:
-            'Observer runs your server where it is. It copies nothing into the folder and never changes your cfg.',
+            'Observer runs your server where it is. It copies nothing into the folder, and changes your cfg only to write a licence key you give it.',
         said: { passed: 'done', failed: 'failed' },
         back: 'Back',
         continue: 'Continue',
@@ -5931,7 +5931,7 @@ export const en = {
             noCfgFile: 'No cfg was found at the root or one folder down: name yours in the next step.',
         },
         cfg: {
-            lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, and fixes are made in your files.',
+            lead: 'FXServer starts from one cfg, which runs the others. Open a file to see what it sets: Observer only reads it, but for a licence key you give it, and fixes are made in your files.',
             browser: {
                 label: 'Files of the server folder',
                 tree: 'Folders and files',
@@ -5993,6 +5993,15 @@ export const en = {
             onesync: 'OneSync',
             hostname: 'Hostname',
             licence: 'Licence key',
+            licenceForm: {
+                title: 'Add the licence key',
+                about: (file: string) =>
+                    `FXServer needs a key from Cfx.re to start. Observer writes it in ${file}, keeps the file as it was, and shows the key nowhere.`,
+                key: 'Key from Cfx.re',
+                write: 'Write it in the cfg',
+                portal: 'Get a key on the Cfx.re portal',
+                written: (file: string) => `The key is in ${file}.`,
+            },
             licences: {
                 set: 'Set',
                 missing: 'Missing',
@@ -6561,7 +6570,7 @@ export const en = {
             },
             memoryLimit: {
                 label: 'Restart past a memory limit',
-                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run: cancel it on the Restarts page and it comes back only after the next start.",
+                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run, and not in a run's first hour: a server that needs this much from its start would only restart again. Cancel it on the Restarts page and it comes back only after the next start.",
             },
             keepBuilds: {
                 label: 'Builds to keep',
@@ -7900,6 +7909,7 @@ export const en = {
             memoryLimitMb: 'Memory limit',
             memoryBytes: 'Memory',
             limitMb: 'Limit',
+            licenceKey: 'Licence key written',
             kind: 'Kind',
             by: 'By',
             name: 'Program',
@@ -9690,6 +9700,8 @@ export const en = {
         stop_not_held: 'No resource holds the stop any more.',
         cfg_not_editable: 'The cfg is not edited from the panel.',
         cfg_changed: 'The cfg changed on disk since it was read.',
+        invalid_licence_key:
+            'This is not a key Cfx.re gives. Copy it whole from the portal: it starts with cfxk_.',
         invalid_cfg_text: (params) => {
             const reason = stringParam(params, 'reason');
             if (reason === 'unknownMark') {

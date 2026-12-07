@@ -33,6 +33,10 @@ const CRASH_PREFIXES: [&str; 14] = [
     "spelet kraschade: ",
 ];
 
+/// The whole reason FiveM for GTAV Enhanced gives a player's crash, with no crash text after it:
+/// read in a real `cfx-server` log, where a resource printed the reason its `playerDropped` got.
+const BARE_CRASH: &str = "client crashed";
+
 /// "Unhandled exception: " as the client translates it, turned back into English.
 const EXCEPTION_PREFIXES: [&str; 13] = [
     "unhandled exception: ",
@@ -284,6 +288,10 @@ pub fn classify(drop: ReportedDrop<'_>) -> Classified {
         crash_text: None,
         keeps_reason: false,
     };
+    // A resource may kick with any text: only FiveM's own drops are taken at their word.
+    if lower == BARE_CRASH && drop.category != Some(1) {
+        return simple(DropCategory::Crash, None);
+    }
     let Some(category) = drop.category else {
         return classify_text(drop.reason, &lower);
     };
@@ -1174,6 +1182,19 @@ mod tests {
             assert_eq!(crash.category, DropCategory::Crash, "{reason}");
             assert!(!crash.crash_text.unwrap().contains(": "), "{reason}");
         }
+    }
+
+    #[test]
+    fn enhanced_s_bare_crash_is_a_crash_with_no_text_to_sign() {
+        for category in [Some(2), None, Some(14)] {
+            let crash = drop(" Client crashed", category);
+
+            assert_eq!(summary(&crash), (DropCategory::Crash, None), "{category:?}");
+            assert_eq!(crash.crash_text, None, "{category:?}");
+            assert_eq!(crash.native, category, "{category:?}");
+        }
+        assert_eq!(drop("Client crashed", Some(1)).category, DropCategory::Kick);
+        assert_eq!(drop("Quit: client crashed", Some(2)).category, DropCategory::Quit);
     }
 
     #[test]
