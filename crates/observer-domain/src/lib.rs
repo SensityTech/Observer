@@ -48,3 +48,4 @@ pub mod settings;
 pub mod statistics;
 pub mod tools;
 pub mod updates;
+pub mod views;

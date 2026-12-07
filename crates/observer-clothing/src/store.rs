@@ -12,7 +12,7 @@
 //! the old file or the new one, never half of one. A blob is removed only by a sweep that knows no
 //! version, trash entry or deployment names it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -134,7 +134,118 @@ pub struct Record {
 pub struct Store {
     root: PathBuf,
     /// Each file's facts once read: they follow from its content, which its digest names.
-    facts: std::sync::RwLock<std::collections::HashMap<String, AssetFacts>>,
+    facts: Memo<AssetFacts>,
+    items: Memo<Item>,
+}
+
+/// Values kept once read from files named by their digest, which never go stale, and a snapshot of
+/// them in one file, read whole at the first need: a file each is one open each, and Windows opens
+/// them slowly enough that a large resource takes minutes to read again after a start.
+struct Memo<T> {
+    folder: &'static str,
+    snapshot: &'static str,
+    known: std::sync::RwLock<std::collections::HashMap<String, T>>,
+    snapshot_read: std::sync::Once,
+}
+
+impl<T: Clone + Serialize + for<'de> Deserialize<'de> + Send + Sync> Memo<T> {
+    fn new(folder: &'static str, snapshot: &'static str) -> Self {
+        Self {
+            folder,
+            snapshot,
+            known: std::sync::RwLock::default(),
+            snapshot_read: std::sync::Once::new(),
+        }
+    }
+
+    fn read_snapshot(&self, root: &Path) {
+        self.snapshot_read.call_once(|| {
+            let Ok(snapshot) = read_json::<std::collections::HashMap<String, T>>(&root.join(self.snapshot))
+            else {
+                return;
+            };
+            if let Ok(mut known) = self.known.write() {
+                for (digest, value) in snapshot {
+                    known.entry(digest).or_insert(value);
+                }
+            }
+        });
+    }
+
+    fn get(&self, root: &Path, digest: &str) -> Result<T> {
+        if !is_digest(digest) {
+            return Err(StoreError::BadDigest(digest.to_owned()));
+        }
+        self.read_snapshot(root);
+        if let Some(known) = self
+            .known
+            .read()
+            .ok()
+            .and_then(|known| known.get(digest).cloned())
+        {
+            return Ok(known);
+        }
+        let read: T = read_json(&sharded(&root.join(self.folder), digest, ".json"))?;
+        self.insert(digest, read.clone());
+        Ok(read)
+    }
+
+    fn insert(&self, digest: &str, value: T) {
+        if let Ok(mut known) = self.known.write() {
+            known.insert(digest.to_owned(), value);
+        }
+    }
+
+    /// Puts in memory the values of `digests` not there yet: the snapshot's first, then each one it
+    /// lacks from its own file, on several threads. Returns how many came from their own files.
+    fn warm<'a>(&self, root: &Path, digests: impl IntoIterator<Item = &'a str>) -> usize {
+        self.read_snapshot(root);
+        let missing: Vec<&str> = {
+            let Ok(known) = self.known.read() else {
+                return 0;
+            };
+            digests
+                .into_iter()
+                .filter(|digest| is_digest(digest) && !known.contains_key(*digest))
+                .collect()
+        };
+        if missing.is_empty() {
+            return 0;
+        }
+        let folder = root.join(self.folder);
+        let read = crate::work::each(&missing, |digest| {
+            read_json::<T>(&sharded(&folder, digest, ".json")).ok()
+        });
+        let mut found = 0;
+        if let Ok(mut known) = self.known.write() {
+            for (digest, value) in missing.into_iter().zip(read) {
+                if let Some(value) = value {
+                    known.entry(digest.to_owned()).or_insert(value);
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
+    /// Writes the values in memory of `digests` as the snapshot the next start reads at once.
+    fn save<'a>(&self, root: &Path, digests: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        let path = root.join(self.snapshot);
+        let snapshot: BTreeMap<&str, T> = {
+            let Ok(known) = self.known.read() else {
+                return Ok(());
+            };
+            digests
+                .into_iter()
+                .filter_map(|digest| Some((digest, known.get(digest)?.clone())))
+                .collect()
+        };
+        let bytes = serde_json::to_vec(&snapshot).map_err(|source| StoreError::Json {
+            path: path.clone(),
+            source,
+        })?;
+        write_atomic(&path, &bytes)
+    }
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
@@ -196,7 +307,8 @@ impl Store {
             fs::create_dir_all(&path).map_err(io_error(&path))?;
         }
         Ok(Self {
-            facts: std::sync::RwLock::default(),
+            facts: Memo::new("facts", "facts-snapshot.json"),
+            items: Memo::new("items", "items-snapshot.json"),
             root: root.to_path_buf(),
         })
     }
@@ -294,22 +406,18 @@ impl Store {
     }
 
     pub fn facts(&self, digest: &str) -> Option<AssetFacts> {
-        if !is_digest(digest) {
-            return None;
-        }
-        if let Some(known) = self
-            .facts
-            .read()
-            .ok()
-            .and_then(|known| known.get(digest).cloned())
-        {
-            return Some(known);
-        }
-        let read: AssetFacts = read_json(&sharded(&self.root.join("facts"), digest, ".json")).ok()?;
-        if let Ok(mut known) = self.facts.write() {
-            known.insert(digest.to_owned(), read.clone());
-        }
-        Some(read)
+        self.facts.get(&self.root, digest).ok()
+    }
+
+    /// Puts in memory the facts of `digests` not there yet. Returns how many came from their own
+    /// files rather than the snapshot.
+    pub fn warm_facts<'a>(&self, digests: impl IntoIterator<Item = &'a str>) -> usize {
+        self.facts.warm(&self.root, digests)
+    }
+
+    /// Writes the facts in memory of `digests` as the snapshot the next start reads at once.
+    pub fn save_facts_snapshot<'a>(&self, digests: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        self.facts.save(&self.root, digests)
     }
 
     pub fn put_facts(&self, digest: &str, facts: &AssetFacts) -> Result<()> {
@@ -317,9 +425,7 @@ impl Store {
             return Err(StoreError::BadDigest(digest.to_owned()));
         }
         write_json(&sharded(&self.root.join("facts"), digest, ".json"), facts)?;
-        if let Ok(mut known) = self.facts.write() {
-            known.insert(digest.to_owned(), facts.clone());
-        }
+        self.facts.insert(digest, facts.clone());
         Ok(())
     }
 
@@ -333,14 +439,28 @@ impl Store {
         if !path.is_file() {
             write_atomic(&path, &bytes)?;
         }
+        self.items.insert(&digest, item.clone());
         Ok(digest)
     }
 
     fn get_item(&self, digest: &str) -> Result<Item> {
-        if !is_digest(digest) {
-            return Err(StoreError::BadDigest(digest.to_owned()));
+        self.items.get(&self.root, digest)
+    }
+
+    /// Every project head's items in memory, read from the snapshot or on several threads, then the
+    /// snapshot written again when some came from their own files. Returns how many did.
+    pub fn warm_items(&self) -> Result<usize> {
+        let mut digests = Vec::new();
+        for id in self.project_ids()? {
+            let record = self.record(&id)?;
+            let stored: StoredVersion = read_json(&self.version_path(&id, record.head)?)?;
+            digests.extend(stored.items);
         }
-        read_json(&sharded(&self.root.join("items"), digest, ".json"))
+        let read = self.items.warm(&self.root, digests.iter().map(String::as_str));
+        if read > 0 {
+            self.items.save(&self.root, digests.iter().map(String::as_str))?;
+        }
+        Ok(read)
     }
 
     fn project_dir(&self, id: &str) -> Result<PathBuf> {
@@ -491,6 +611,8 @@ impl Store {
             });
         }
         let stored: StoredVersion = read_json(&path)?;
+        self.items
+            .warm(&self.root, stored.items.iter().map(String::as_str));
         let items = stored
             .items
             .iter()
@@ -730,6 +852,77 @@ mod tests {
         assert_eq!(store.head("p1").expect("loaded").1, project(&["a", "b"]));
         assert_eq!(store.versions("p1").expect("listed").len(), 2);
         assert!(store.redo("p1").expect("read").is_none(), "nothing left to redo");
+    }
+
+    #[test]
+    fn warmed_facts_are_answered_from_memory_once_their_files_are_gone() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let sizes: Vec<u64> = (0..40).collect();
+        let digests: Vec<String> = sizes.iter().map(|size| format!("{size:064x}")).collect();
+        let written = Store::open(folder.path()).expect("opened");
+        for (digest, size) in digests.iter().zip(&sizes) {
+            written
+                .put_facts(digest, &AssetFacts::Other { size: *size })
+                .expect("kept");
+        }
+        let store = Store::open(folder.path()).expect("opened again");
+        store.warm_facts(digests.iter().map(String::as_str).chain(["not a digest"]));
+        fs::remove_dir_all(folder.path().join("facts")).expect("facts removed");
+
+        for (digest, size) in digests.iter().zip(&sizes) {
+            assert_eq!(store.facts(digest), Some(AssetFacts::Other { size: *size }));
+        }
+    }
+
+    #[test]
+    fn a_start_reads_every_fact_back_from_the_snapshot_alone() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let sizes: Vec<u64> = (0..40).collect();
+        let digests: Vec<String> = sizes.iter().map(|size| format!("{size:064x}")).collect();
+        let written = Store::open(folder.path()).expect("opened");
+        for (digest, size) in digests.iter().zip(&sizes) {
+            written
+                .put_facts(digest, &AssetFacts::Other { size: *size })
+                .expect("kept");
+        }
+        written
+            .save_facts_snapshot(digests.iter().map(String::as_str))
+            .expect("snapshot written");
+        fs::remove_dir_all(folder.path().join("facts")).expect("facts removed");
+
+        let store = Store::open(folder.path()).expect("opened again");
+        assert_eq!(
+            store.warm_facts(digests.iter().map(String::as_str)),
+            0,
+            "no file of its own read"
+        );
+        for (digest, size) in digests.iter().zip(&sizes) {
+            assert_eq!(store.facts(digest), Some(AssetFacts::Other { size: *size }));
+        }
+    }
+
+    #[test]
+    fn a_start_reads_the_heads_items_back_from_their_snapshot_once_it_was_written() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let made = Store::open(folder.path()).expect("opened");
+        made.create(
+            &project(&["a", "b", "c"]),
+            Timestamp::UNIX_EPOCH,
+            Some("owner"),
+            VersionCause::Created,
+        )
+        .expect("created");
+        let first = Store::open(folder.path()).expect("opened after a start");
+        assert_eq!(
+            first.warm_items().expect("warmed"),
+            3,
+            "read from their own files"
+        );
+        fs::remove_dir_all(folder.path().join("items")).expect("items removed");
+
+        let second = Store::open(folder.path()).expect("opened after another start");
+        assert_eq!(second.warm_items().expect("warmed"), 0, "read from the snapshot");
+        assert_eq!(second.head("p1").expect("loaded").1, project(&["a", "b", "c"]));
     }
 
     #[test]

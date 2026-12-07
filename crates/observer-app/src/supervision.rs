@@ -5,6 +5,7 @@
 
 mod cfg;
 mod findings;
+mod new_server;
 mod resources;
 mod setup;
 

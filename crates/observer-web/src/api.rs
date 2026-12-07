@@ -35,6 +35,7 @@ mod setup;
 mod tools;
 mod updates;
 mod users;
+mod views;
 
 use axum::extract::State;
 use axum::handler::Handler;
@@ -64,7 +65,7 @@ pub(crate) struct Route {
 #[rustfmt::skip]
 #[expect(clippy::too_many_lines, reason = "every route of the API, read best as one table")]
 pub(crate) fn routes() -> Vec<Route> {
-    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket};
+    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket, TicketPermission};
     use Method as M;
     use Permissions as P;
 
@@ -83,7 +84,7 @@ pub(crate) fn routes() -> Vec<Route> {
     // Launch settings choose what the host runs: the owner's alone, and their password again to
     // change them. The setup's checks, its folder listing and its search for servers read the
     // host's folders, which is the owner's alone too: posted, so a path never goes in an address
-    // and a refusal is audited.
+    // and a refusal is audited. Writing a new server on the host takes the password again.
     let read_launch = Owner;
     let edit_launch = ReauthenticatedOwner;
     let control = Permission(P::SERVER_CONTROL);
@@ -151,6 +152,10 @@ pub(crate) fn routes() -> Vec<Route> {
     // The server's entities are seen under one permission and deleted under another. Who owns
     // one is told only to who also sees the live map, which the service checks. How often the
     // server lists them is a setting.
+    // What a player sees, live: who may watch also sees who else does. The view itself is a
+    // websocket, whose ticket stands in for the session key.
+    let watch = Permission(P::PLAYERS_WATCH);
+    let watch_player = TicketPermission(P::PLAYERS_WATCH);
     let entities = Permission(P::ENTITIES_VIEW);
     let delete_entities = Permission(P::ENTITIES_DELETE);
     let read_entities_settings = Permission(P::SETTINGS_VIEW);
@@ -259,6 +264,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/servers/default/setup/licence", edit_launch, servers::set_licence_key),
         route(M::POST,   "/servers/default/setup/discover", read_launch, servers::discover),
         route(M::GET,    "/servers/default/setup/prerequisites", read_launch, servers::prerequisites),
+        route(M::POST,   "/servers/default/setup/new/check", read_launch, servers::check_new_server),
+        route(M::POST,   "/servers/default/setup/new",    edit_launch, servers::create_server),
         route(M::PUT,    "/servers/default/setup",        edit_launch, servers::save_setup),
         route(M::GET,    "/servers/default/cfg",          read_launch, cfg::document),
         route(M::PUT,    "/servers/default/cfg",          edit_launch, cfg::save),
@@ -326,6 +333,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/players/map/image",     map,        map::image),
         route(M::PUT,    "/servers/default/players/map/image",     map_image,  map::set_image),
         route(M::DELETE, "/servers/default/players/map/image",     map_image,  map::remove_image),
+        route(M::GET,    "/servers/default/views",             watch,                  views::list),
+        route(M::GET,    "/servers/default/views/{id}",        watch_player,           views::watch),
         route(M::GET,    "/servers/default/entities",          entities,               entities::page),
         route(M::GET,    "/servers/default/entities/map",      entities,               entities::map),
         route(M::POST,   "/servers/default/entities/delete",   delete_entities,        entities::delete),
