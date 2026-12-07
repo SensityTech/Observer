@@ -6720,7 +6720,16 @@ export const en = {
             rolesHere: 'Roles given here',
             discordAccount:
                 'This account signs in with Discord and has no password here. It confirms who it is through Discord.',
+            servers: 'Where its own permissions hold',
+            serversHint:
+                'Its roles hold where each role says. Managing accounts, the audit log and file access are Observer’s own: permissions limited to some servers cannot include them.',
         },
+        serversChoice: {
+            reach: { every: 'Every server', some: 'Some servers' },
+            choose: 'Choose at least one server.',
+        },
+        onServers: (names: string) => `On ${names} only`,
+        ownOnServers: (names: string) => `Own permissions on ${names} only`,
         resetDialog: {
             title: (username: string) => `Reset the password of ${username}?`,
             body: 'Their sessions end now, and they sign in again with a temporary password you give them.',
@@ -6755,7 +6764,6 @@ export const en = {
             created: (name: string) => `The role ${name} was created.`,
             saved: (name: string) => `The role ${name} was saved.`,
             deleted: (name: string) => `The role ${name} was deleted.`,
-            onServers: (names: string) => `On ${names} only`,
             dialog: {
                 createTitle: 'New role',
                 editTitle: (name: string) => `Edit ${name}`,
@@ -6771,10 +6779,8 @@ export const en = {
                 holders: (holders: number) =>
                     `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
                 servers: 'Where it holds',
-                reach: { every: 'Every server', some: 'Some servers' },
                 serversHint:
                     'Managing accounts, the audit log and file access are Observer’s own: a role limited to some servers cannot give them.',
-                chooseServer: 'Choose at least one server.',
                 create: 'Create the role',
                 save: 'Save the role',
                 delete: 'Delete the role',

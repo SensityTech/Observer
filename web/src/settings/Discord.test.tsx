@@ -25,6 +25,7 @@ const ADA: User = {
     isOwner: false,
     permissions: '20000000',
     ownPermissions: '0',
+    servers: null,
     roles: [],
     discordRoles: [],
     discordId: '500000000000000001',

@@ -20,6 +20,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage, problemMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { sameServers, ServersChoice } from '../servers/ServersChoice';
 import { PermissionEditor } from './PermissionEditor';
 
 type Close = { onClose: () => void };
@@ -76,6 +77,8 @@ export function CreateUserDialog({
     const { t } = useI18n();
     const [username, setUsername] = useState('');
     const [permissions, setPermissions] = useState(0n);
+    const [servers, setServers] = useState<string[] | null>(null);
+    const [serversError, setServersError] = useState<string | null>(null);
     const [problem, setProblem] = useState<Problem | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
@@ -86,6 +89,10 @@ export function CreateUserDialog({
         if (found || pending) {
             return;
         }
+        if (servers !== null && servers.length === 0) {
+            setServersError(t.users.serversChoice.choose);
+            return;
+        }
         setPending(true);
         setFailure(null);
         try {
@@ -93,6 +100,7 @@ export function CreateUserDialog({
                 await send<CreatedUser>('POST', '/users', {
                     username,
                     permissions: formatPermissions(permissions),
+                    servers,
                 }),
             );
         } catch (error) {
@@ -113,7 +121,7 @@ export function CreateUserDialog({
             title={t.users.create.title}
             onClose={onClose}
             onSubmit={submit}
-            closeOnBackdrop={username === '' && permissions === 0n}
+            closeOnBackdrop={username === '' && permissions === 0n && servers === null}
             footer={
                 <>
                     <Button tone="ghost" onClick={onClose}>
@@ -139,6 +147,16 @@ export function CreateUserDialog({
                     setProblem(null);
                 }}
             />
+            <ServersChoice
+                legend={t.users.editDialog.servers}
+                hint={t.users.editDialog.serversHint}
+                value={servers}
+                error={serversError}
+                onChange={(next) => {
+                    setServers(next);
+                    setServersError(null);
+                }}
+            />
             <CatalogEditor value={permissions} onChange={setPermissions} />
         </Dialog>
     );
@@ -149,6 +167,8 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
     const refreshWhenStale = useRefreshWhenStale();
     const [permissions, setPermissions] = useState(() => parsePermissions(user.ownPermissions));
     const [roles, setRoles] = useState<number[]>(user.roles);
+    const [servers, setServers] = useState<string[] | null>(user.servers);
+    const [serversError, setServersError] = useState<string | null>(null);
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
@@ -156,11 +176,16 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
         if (pending) {
             return;
         }
+        if (servers !== null && servers.length === 0) {
+            setServersError(t.users.serversChoice.choose);
+            return;
+        }
         setPending(true);
         setFailure(null);
         try {
             await send<User>('PATCH', `/users/${user.id}`, {
                 permissions: formatPermissions(permissions),
+                servers,
                 roles,
                 version: user.version,
             });
@@ -179,6 +204,7 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
             onSubmit={submit}
             closeOnBackdrop={
                 permissions === parsePermissions(user.ownPermissions) &&
+                sameServers(servers, user.servers) &&
                 roles.length === user.roles.length &&
                 roles.every((role) => user.roles.includes(role))
             }
@@ -195,6 +221,16 @@ export function EditUserDialog({ user, onClose, onSaved }: Close & { user: User;
         >
             {failure && <Notice tone="danger">{failure}</Notice>}
             <HeldRoles user={user} value={roles} onChange={setRoles} />
+            <ServersChoice
+                legend={t.users.editDialog.servers}
+                hint={t.users.editDialog.serversHint}
+                value={servers}
+                error={serversError}
+                onChange={(next) => {
+                    setServers(next);
+                    setServersError(null);
+                }}
+            />
             <CatalogEditor value={permissions} onChange={setPermissions} />
             {user.discordId !== null && <Notice>{t.users.editDialog.discordAccount}</Notice>}
         </Dialog>

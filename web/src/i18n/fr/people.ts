@@ -130,7 +130,16 @@ export const users = section('users', {
         rolesHere: 'Rôles donnés ici',
         discordAccount:
             'Ce compte se connecte avec Discord et n’a pas de mot de passe ici. Il confirme son identité par Discord.',
+        servers: 'Où valent ses propres permissions',
+        serversHint:
+            'Ses rôles valent là où chaque rôle le dit. Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : des permissions limitées à certains serveurs ne peuvent pas les inclure.',
     },
+    serversChoice: {
+        reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
+        choose: 'Choisissez au moins un serveur.',
+    },
+    onServers: (names) => `Sur ${names} seulement`,
+    ownOnServers: (names) => `Propres permissions sur ${names} seulement`,
     resetDialog: {
         title: (username) => `Réinitialiser le mot de passe de ${username}\u202f?`,
         body: 'Ses sessions se terminent maintenant, et il se reconnecte avec un mot de passe temporaire que vous lui donnez.',
@@ -165,7 +174,6 @@ export const users = section('users', {
         created: (name) => `Le rôle ${name} a été créé.`,
         saved: (name) => `Le rôle ${name} a été enregistré.`,
         deleted: (name) => `Le rôle ${name} a été supprimé.`,
-        onServers: (names) => `Sur ${names} seulement`,
         dialog: {
             createTitle: 'Nouveau rôle',
             editTitle: (name) => `Modifier ${name}`,
@@ -181,10 +189,8 @@ export const users = section('users', {
             holders: (holders) =>
                 `${count(holders, { one: 'compte a', other: 'comptes ont' })} ce rôle. Un changement les atteint à leur prochain clic\u202f; personne n’est déconnecté.`,
             servers: 'Où il vaut',
-            reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
             serversHint:
                 'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : un rôle limité à certains serveurs ne peut pas les donner.',
-            chooseServer: 'Choisissez au moins un serveur.',
             create: 'Créer le rôle',
             save: 'Enregistrer le rôle',
             delete: 'Supprimer le rôle',
