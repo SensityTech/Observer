@@ -987,10 +987,7 @@ mod tests {
         let kinds: Vec<_> = read.findings.iter().map(|finding| finding.kind).collect();
         assert_eq!(
             kinds,
-            [
-                FindingKind::EndpointUnpaired,
-                FindingKind::LicenceMissing,
-            ]
+            [FindingKind::EndpointUnpaired, FindingKind::LicenceMissing,]
         );
     }
 
