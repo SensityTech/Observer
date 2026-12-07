@@ -435,6 +435,8 @@ const features = {
     restore: 'Database restores',
     crashKnowledge: 'Crash knowledge',
     servers: 'Several servers',
+    hub: 'Hub',
+    node: 'Node',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -7109,6 +7111,14 @@ export const en = {
                 label: 'Database restores',
                 about: 'Puts a backup back over the game database from the Backups page, while FXServer is stopped, after a backup of the database as it is. Off, nobody can restore, whatever their permissions.',
             },
+            switchHub: {
+                label: 'Hub',
+                about: "Shows the servers of other Observers, its nodes, in this panel. Nodes connect to a port of the hub's own, which `[hub]` in observer.toml names, over TLS with a certificate the hub draws and each node pins. A node runs what the hub's users ask within what its own owner allows. Applies at Observer's next start; turned off, the nodes' port closes at once.",
+            },
+            switchNode: {
+                label: 'Node',
+                about: "Lets the hub this Observer pairs with use its servers' API, over a link this Observer opens itself: no port to open here. The hub's users act within the permissions the hub gives them and what this node allows. Applies at Observer's next start; turned off, the link closes at once.",
+            },
             switchServers: {
                 label: 'Several servers',
                 about: 'More than one game server in this Observer, each with its own folder, FXServer, schedule and records, chosen at the top of the rail. The first server keeps everything it had. Turned off, the other servers keep running until Observer starts again, then only the first one runs.',
@@ -7963,6 +7973,8 @@ export const en = {
                 clothingDeploy: 'putting the clothing builds in place before a start',
                 viewResource: "writing the player views' resource into FXServer's build",
                 viewRelay: "relaying a player's view while someone watches it",
+                nodesPort: "taking the nodes' connections on the hub's port",
+                hubLink: 'keeping the link to the hub open',
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -8398,6 +8410,15 @@ export const en = {
             server_renamed: 'Server renamed',
             server_removed: 'Server removed',
             servers_reordered: 'Servers reordered',
+            node_added: 'Node added',
+            node_pairing_issued: 'Node pairing string shown',
+            node_paired: 'Node paired',
+            node_removed: 'Node removed',
+            node_signature_refused: 'Node refused: wrong key',
+            hub_paired: 'Paired with a hub',
+            hub_unpaired: 'Hub forgotten',
+            hub_signature_refused: 'Hub refused: wrong key',
+            node_settings_changed: "Hub's limits changed",
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -8411,6 +8432,7 @@ export const en = {
             system: 'Observer',
             anonymous: 'Anonymous',
             service: 'Pipeline',
+            hub: 'Hub',
         } satisfies Record<ActorKind, string>,
         // A failed sign-in whose username names no account: it may have been a password.
         unknownUsername: 'Unknown username',
@@ -10754,6 +10776,27 @@ export const en = {
                 format: 'This file is of another format, or a newer version than this Observer reads.',
                 tooManyEntries: 'This file holds more than 1,000 entries.',
             })[stringParam(params, 'problem')] ?? 'This file was refused.',
+        node_not_found: 'This node no longer exists. Someone may have removed it.',
+        invalid_node_id: (params) =>
+            `A node's id is ${numberParam(params, 'max')} characters at most: lowercase letters, digits and hyphens, not first or last.`,
+        invalid_node_name: (params) =>
+            `A node's name is ${numberParam(params, 'max')} characters at most, without spaces around it.`,
+        node_id_taken: 'Another node already has this id.',
+        node_name_taken: 'Another node already has this name.',
+        node_offline: 'This node is not connected to the hub. Its last known values are shown.',
+        node_outdated: (params) =>
+            `This node runs Observer ${stringParam(params, 'version')} and the hub ${stringParam(params, 'expected')}: update one of them.`,
+        node_timeout: 'The node did not answer in time.',
+        node_capped: "The node's owner keeps from the hub what runs code on the node's host.",
+        node_relay_too_large: 'This is more than the hub passes on to a node.',
+        invalid_pairing: 'This is not a pairing string. Copy it again, whole, from the hub.',
+        pairing_refused:
+            'The hub refused this pairing string: it expired, was used already, or the node was removed. Ask the hub for another one.',
+        hub_unreachable: 'The hub could not be reached. Check its address and that its port is open.',
+        hub_identity_mismatch:
+            'The hub did not prove it is the one the pairing string names. Nothing was paired.',
+        node_already_paired: 'This Observer is paired with a hub already. Forget it first.',
+        node_not_paired: 'This Observer is not paired with a hub.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

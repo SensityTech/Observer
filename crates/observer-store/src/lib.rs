@@ -26,6 +26,7 @@ pub mod map;
 pub mod metrics;
 mod migrations;
 pub mod moderation;
+pub mod nodes;
 pub mod players;
 pub mod roles;
 pub mod schedule;

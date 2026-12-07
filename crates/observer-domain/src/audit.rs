@@ -425,10 +425,28 @@ pub enum AuditAction {
     ServerRemoved,
     /// The owner put the servers in another order; `details` hold the ids in their new order.
     ServersReordered,
+    /// The owner of a hub added a node; `target` is its id, `details` hold its name.
+    NodeAdded,
+    /// A pairing string was shown for a node, the target; the one before no longer works.
+    NodePairingIssued,
+    /// A node used its pairing string; `details` hold its key's fingerprint.
+    NodePaired,
+    /// The owner of a hub removed a node, which forgets its key: the node can no longer connect.
+    NodeRemoved,
+    /// A connection claimed to be a node and did not prove it; the target is the node it named.
+    NodeSignatureRefused,
+    /// This Observer paired with a hub; `target` is the hub's address, `details` the key's fingerprint.
+    HubPaired,
+    /// This Observer forgot its hub and its own key.
+    HubUnpaired,
+    /// The hub did not prove the identity this Observer paired with; the target is its address.
+    HubSignatureRefused,
+    /// The owner of a node changed what its hub may do; `details` hold the settings before and after.
+    NodeSettingsChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 187] = [
+    pub const ALL: [Self; 196] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -616,6 +634,15 @@ impl AuditAction {
         Self::ServerRenamed,
         Self::ServerRemoved,
         Self::ServersReordered,
+        Self::NodeAdded,
+        Self::NodePairingIssued,
+        Self::NodePaired,
+        Self::NodeRemoved,
+        Self::NodeSignatureRefused,
+        Self::HubPaired,
+        Self::HubUnpaired,
+        Self::HubSignatureRefused,
+        Self::NodeSettingsChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -808,6 +835,15 @@ impl AuditAction {
             Self::ServerRenamed => "server_renamed",
             Self::ServerRemoved => "server_removed",
             Self::ServersReordered => "servers_reordered",
+            Self::NodeAdded => "node_added",
+            Self::NodePairingIssued => "node_pairing_issued",
+            Self::NodePaired => "node_paired",
+            Self::NodeRemoved => "node_removed",
+            Self::NodeSignatureRefused => "node_signature_refused",
+            Self::HubPaired => "hub_paired",
+            Self::HubUnpaired => "hub_unpaired",
+            Self::HubSignatureRefused => "hub_signature_refused",
+            Self::NodeSettingsChanged => "node_settings_changed",
         }
     }
 
@@ -817,7 +853,8 @@ impl AuditAction {
 }
 
 /// Who acted: a signed-in user, someone at the host's own window, the command line, Observer
-/// itself, an anonymous client such as a failed login, or a pipeline's file access.
+/// itself, an anonymous client such as a failed login, a pipeline's file access, or a user of
+/// this Observer's hub.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "snake_case")]
 #[ts(export)]
@@ -828,16 +865,19 @@ pub enum ActorKind {
     System,
     Anonymous,
     Service,
+    /// A user of the hub this Observer paired with, through it.
+    Hub,
 }
 
 impl ActorKind {
-    pub const ALL: [Self; 6] = [
+    pub const ALL: [Self; 7] = [
         Self::User,
         Self::Local,
         Self::Cli,
         Self::System,
         Self::Anonymous,
         Self::Service,
+        Self::Hub,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -848,6 +888,7 @@ impl ActorKind {
             Self::System => "system",
             Self::Anonymous => "anonymous",
             Self::Service => "service",
+            Self::Hub => "hub",
         }
     }
 

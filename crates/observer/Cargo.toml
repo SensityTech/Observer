@@ -22,6 +22,7 @@ observer-app.workspace = true
 observer-artifacts.workspace = true
 observer-domain.workspace = true
 observer-fxserver.workspace = true
+observer-link.workspace = true
 observer-platform.workspace = true
 observer-sftp.workspace = true
 observer-store.workspace = true

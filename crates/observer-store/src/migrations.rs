@@ -44,6 +44,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0033_server_rows.sql")),
     M::up(include_str!("../migrations/0034_audit_server.sql")),
     M::up(include_str!("../migrations/0035_role_servers.sql")),
+    M::up(include_str!("../migrations/0036_nodes.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -486,5 +487,38 @@ mod tests {
         assert_eq!(connections.len(), 1);
         let processes = crate::diagnostics::processes(&conn, "default", 10).unwrap();
         assert_eq!(processes.len(), 1);
+    }
+
+    #[test]
+    fn a_0035_database_keeps_each_entry_s_server_and_takes_hub_actors() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 35).unwrap();
+        conn.execute_batch(
+            "INSERT INTO audit_log (at, actor_kind, actor_id, actor_name, action, outcome, expires_at, server)
+                 VALUES ('2026-12-06T09:00:00.000Z', 'user', 1, 'ada', 'server_started', 'success',
+                     '2027-12-06T09:00:00.000Z', 'test');",
+        )
+        .unwrap();
+        let refused = conn.execute(
+            "INSERT INTO audit_log (at, actor_kind, action, outcome, expires_at)
+                 VALUES ('2026-12-06T09:00:00.000Z', 'hub', 'server_started', 'success', '2027-12-06T09:00:00.000Z')",
+            [],
+        );
+        assert!(refused.is_err(), "no hub actor before 0036");
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let server: Option<String> = conn
+            .query_row("SELECT server FROM audit_log WHERE id = 1", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(server.as_deref(), Some("test"));
+        conn.execute(
+            "INSERT INTO audit_log (at, actor_kind, actor_name, action, outcome, expires_at, server)
+                 VALUES ('2026-12-07T09:00:00.000Z', 'hub', 'hub:ada', 'server_started', 'success',
+                     '2027-12-07T09:00:00.000Z', 'default')",
+            [],
+        )
+        .unwrap();
     }
 }

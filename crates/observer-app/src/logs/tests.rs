@@ -58,6 +58,7 @@ impl Lab {
             clock: clock.clone(),
             host_off: BTreeSet::new(),
             sftp: None,
+            hub: None,
             data_dir,
         })
         .await
@@ -165,6 +166,7 @@ fn caller(permissions: Permissions) -> Caller {
         },
         server: None,
         access: observer_domain::access::Access::default(),
+        hub: false,
     }
 }
 

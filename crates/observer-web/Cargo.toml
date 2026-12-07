@@ -14,12 +14,15 @@ jiff.workspace = true
 observer-app.workspace = true
 observer-clothing.workspace = true
 observer-domain.workspace = true
+observer-link.workspace = true
+getrandom.workspace = true
 rust-embed.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
 tokio.workspace = true
 tokio-util = { workspace = true, features = ["io", "rt"] }
+tower = { workspace = true, features = ["util"] }
 tower-http.workspace = true
 tracing.workspace = true
 
@@ -33,7 +36,6 @@ observer-store = { workspace = true, features = ["test-support"] }
 semver.workspace = true
 tempfile.workspace = true
 tokio-tungstenite.workspace = true
-tower = { workspace = true, features = ["util"] }
 
 [lints]
 workspace = true

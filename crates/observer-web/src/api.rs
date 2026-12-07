@@ -27,6 +27,8 @@ mod maintenance;
 mod map;
 mod metrics;
 mod moderation;
+mod nodes;
+pub(crate) use nodes::who;
 mod players;
 mod resources;
 mod schedule;
@@ -52,6 +54,9 @@ use crate::AppState;
 use crate::error::Failure;
 use crate::gate::{self, Gate, Guard};
 use crate::{live, security};
+
+/// What a hub relays to one of its nodes, relative to `/api`.
+pub(crate) const RELAY: &str = "/nodes/{node}/servers/{server}/{*rest}";
 
 pub(crate) struct Route {
     /// The handler already routes it; the tests that walk the table read it here.
@@ -271,6 +276,23 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/settings/servers",            edit_launch,  servers::reorder),
         route(M::PATCH,  "/settings/servers/{id}",       edit_launch,  servers::rename),
         route(M::DELETE, "/settings/servers/{id}",       edit_launch,  servers::remove),
+        // A hub's nodes. Every account sees them, as it sees the servers; a node more or less is
+        // code another host runs for this one: the owner's, with the password again. What goes to
+        // a node's server is decided by the node, which runs the route's own gate there.
+        route(M::GET,    "/nodes",                       Session,      nodes::list),
+        route(M::POST,   "/nodes",                       ReauthenticatedOwner, nodes::add),
+        route(M::POST,   "/nodes/{node}/pairing",        ReauthenticatedOwner, nodes::renew),
+        route(M::DELETE, "/nodes/{node}",                ReauthenticatedOwner, nodes::remove),
+        route(M::GET,    RELAY,                          Session,      nodes::relay),
+        route(M::POST,   RELAY,                          Session,      nodes::relay),
+        route(M::PUT,    RELAY,                          Session,      nodes::relay),
+        route(M::PATCH,  RELAY,                          Session,      nodes::relay),
+        route(M::DELETE, RELAY,                          Session,      nodes::relay),
+        // This Observer as a node: what its hub may do is the owner's, with the password again.
+        route(M::GET,    "/settings/node",               Owner,        nodes::link),
+        route(M::POST,   "/settings/node/pair",          ReauthenticatedOwner, nodes::pair),
+        route(M::DELETE, "/settings/node/pair",          ReauthenticatedOwner, nodes::unpair),
+        route(M::PUT,    "/settings/node",               ReauthenticatedOwner, nodes::change_settings),
         route(M::GET,    "/servers/{server}/launch",     read_launch,  servers::launch_settings),
         route(M::PUT,    "/servers/{server}/launch",     edit_launch,  servers::change_launch_settings),
         route(M::GET,    "/servers/{server}/launch/cfg-convars", read_launch, servers::cfg_convars),

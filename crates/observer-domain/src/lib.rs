@@ -39,6 +39,7 @@ pub mod maintenance;
 pub mod map;
 pub mod metrics;
 pub mod moderation;
+pub mod nodes;
 pub mod permissions;
 pub mod players;
 pub mod readiness;

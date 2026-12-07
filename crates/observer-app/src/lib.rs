@@ -27,6 +27,7 @@ mod logs;
 mod map;
 mod metrics;
 mod moderation;
+pub mod nodes;
 mod own_paths;
 mod passwords;
 mod players;

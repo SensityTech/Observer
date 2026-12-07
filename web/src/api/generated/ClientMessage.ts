@@ -4,4 +4,8 @@ import type { Topic } from "./Topic";
 /**
  * What the panel sends.
  */
-export type ClientMessage = { "type": "sub", topic: Topic, since?: number, server?: string, } | { "type": "unsub", topic: Topic, } | { "type": "ping" };
+export type ClientMessage = { "type": "sub", topic: Topic, since?: number, server?: string, 
+/**
+ * The node whose server it is, on a hub; this Observer's own servers without it.
+ */
+node?: string, } | { "type": "unsub", topic: Topic, } | { "type": "ping" };

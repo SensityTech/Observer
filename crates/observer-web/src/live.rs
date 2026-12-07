@@ -2,7 +2,7 @@
 //! checks the topic's permission against the session as it stands, then sends the topic's
 //! snapshot and its events as they come. The socket closes as soon as its session ends.
 
-mod topics;
+pub(crate) mod topics;
 
 use std::collections::HashMap;
 use std::collections::hash_map::Entry;
@@ -34,6 +34,8 @@ use tracing::error;
 
 use crate::AppState;
 use crate::error::Failure;
+use observer_app::nodes::Subscription;
+use observer_link::wire::Who;
 use topics::{Delivery, Events};
 
 /// Frames waiting for one socket. A client that lets this many pile up reads too slowly to follow.
@@ -182,6 +184,7 @@ async fn serve(socket: WebSocket, state: AppState, caller: Caller, id: u64, _pla
         caller,
         queue,
         followed: HashMap::new(),
+        relayed: HashMap::new(),
         forwarders: JoinSet::new(),
     };
     let end = connection.run(&mut inbound, id).await;
@@ -203,6 +206,9 @@ struct Connection {
     /// The topics followed, with the server a topic of one server follows and the task forwarding
     /// their events when they have any.
     followed: HashMap<Topic, (Option<String>, Option<AbortHandle>)>,
+    /// The topics followed on a node's server, with the user as the node was told of them: a
+    /// change starts the topic over.
+    relayed: HashMap<Topic, Who>,
     forwarders: JoinSet<()>,
 }
 
@@ -258,7 +264,18 @@ impl Connection {
             Message::Ping(_) | Message::Pong(_) => return Ok(()),
         };
         match serde_json::from_str::<ClientMessage>(text.as_str()) {
-            Ok(ClientMessage::Sub { topic, since, server }) => self.follow(topic, since, server).await,
+            Ok(ClientMessage::Sub {
+                topic,
+                since,
+                server,
+                node: Some(node),
+            }) => self.follow_node(topic, since, server, node).await,
+            Ok(ClientMessage::Sub {
+                topic,
+                since,
+                server,
+                node: None,
+            }) => self.follow(topic, since, server).await,
             Ok(ClientMessage::Unsub { topic }) => {
                 self.unfollow(topic);
                 Ok(())
@@ -317,7 +334,50 @@ impl Connection {
         Ok(())
     }
 
+    /// Follows a topic of a node's server, which the node opens with what the hub vouches its
+    /// user holds: the node decides, the hub passes its messages on.
+    async fn follow_node(
+        &mut self,
+        topic: Topic,
+        since: Option<u64>,
+        server: Option<String>,
+        node: String,
+    ) -> Result<(), End> {
+        self.recheck().await?;
+        self.unfollow(topic);
+        let Ok(hub) = self.state.hub().cloned() else {
+            return self.send(&ServerMessage::Unsubscribed {
+                topic,
+                reason: UnsubscribeReason::Disabled,
+            });
+        };
+        if !topics::of_server(topic) {
+            return self.send(&ServerMessage::Error {
+                code: ErrorCode::InvalidRequest,
+            });
+        }
+        let server = server.unwrap_or_else(|| observer_domain::servers::DEFAULT.to_owned());
+        let who = crate::api::who(&self.state, &self.caller);
+        let Ok(subscription) = hub
+            .subscribe(&node, who.clone(), topic, server.clone(), since)
+            .await
+        else {
+            return self.send(&ServerMessage::Unsubscribed {
+                topic,
+                reason: UnsubscribeReason::NodeOffline,
+            });
+        };
+        while self.forwarders.try_join_next().is_some() {}
+        let forwarder = self
+            .forwarders
+            .spawn(relay(topic, subscription, self.queue.clone()));
+        self.followed.insert(topic, (Some(server), Some(forwarder)));
+        self.relayed.insert(topic, who);
+        Ok(())
+    }
+
     fn unfollow(&mut self, topic: Topic) {
+        self.relayed.remove(&topic);
         if let Some((_, Some(forwarder))) = self.followed.remove(&topic) {
             forwarder.abort();
         }
@@ -334,9 +394,23 @@ impl Connection {
                 return Err(End::Close(CLOSE_INTERNAL_ERROR));
             }
         }
+        // A node's topic is the node's to allow; once what the hub vouches for changes, the panel
+        // starts it over and the node decides again.
+        let who = crate::api::who(&self.state, &self.caller);
+        let stale: Vec<Topic> = self
+            .relayed
+            .iter()
+            .filter(|(_, told)| **told != who)
+            .map(|(&topic, _)| topic)
+            .collect();
+        for topic in stale {
+            self.unfollow(topic);
+            self.send(&ServerMessage::Resync { topic })?;
+        }
         let withdrawn: Vec<(Topic, UnsubscribeReason)> = self
             .followed
             .iter()
+            .filter(|(topic, _)| !self.relayed.contains_key(topic))
             .filter_map(|(&topic, (server, _))| {
                 if !topics::allows(topic, self.caller.access.on(server.as_deref())) {
                     Some((topic, UnsubscribeReason::Forbidden))
@@ -392,6 +466,27 @@ async fn forward(topic: Topic, mut events: Events, queue: Queue) {
         }
     }
     let _ = queue.send(text(&ServerMessage::Resync { topic })).await;
+}
+
+/// Hands a node's messages for a topic to the socket. A panel that falls behind, as a node that
+/// leaves, ends the topic: with `resync` to start it over, or `nodeOffline`.
+async fn relay(topic: Topic, mut subscription: Subscription, queue: Queue) {
+    while let Some(message) = subscription.next().await {
+        match queue.offer(Message::Text(message.to_string().into())) {
+            Ok(()) => {}
+            Err(Refused::Full) => break,
+            Err(Refused::Closed) => return,
+        }
+    }
+    let message = if subscription.node_gone() {
+        ServerMessage::Unsubscribed {
+            topic,
+            reason: UnsubscribeReason::NodeOffline,
+        }
+    } else {
+        ServerMessage::Resync { topic }
+    };
+    let _ = queue.send(text(&message)).await;
 }
 
 /// A socket's outgoing frames, bounded by their count and by what they weigh. A frame weighs on

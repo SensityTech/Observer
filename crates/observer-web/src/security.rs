@@ -66,10 +66,14 @@ pub(crate) async fn api(
     }
     let mutation = !matches!(*request.method(), Method::GET | Method::HEAD | Method::OPTIONS);
     let upload = crate::is_upload(request.uri().path());
-    if mutation
-        && let Err(failure) =
-            same_origin(request.headers(), remote).and_then(|()| json(request.headers(), upload))
-    {
+    // A request a hub relays comes from no browser: the hub checked its user's origin.
+    let relayed = request.extensions().get::<crate::node_link::Relayed>().is_some();
+    let origin = if relayed {
+        Ok(())
+    } else {
+        same_origin(request.headers(), remote)
+    };
+    if mutation && let Err(failure) = origin.and_then(|()| json(request.headers(), upload)) {
         return failure.into_response();
     }
 

@@ -73,6 +73,8 @@ export type SettingId =
     | 'switchRestore'
     | 'switchCrashKnowledge'
     | 'switchServers'
+    | 'switchHub'
+    | 'switchNode'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -321,6 +323,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchRestore' },
             { id: 'switchCrashKnowledge' },
             { id: 'switchServers' },
+            { id: 'switchHub' },
+            { id: 'switchNode' },
         ],
     },
     {
@@ -440,6 +444,8 @@ export const SWITCH_OF = {
     restore: 'switchRestore',
     crashKnowledge: 'switchCrashKnowledge',
     servers: 'switchServers',
+    hub: 'switchHub',
+    node: 'switchNode',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

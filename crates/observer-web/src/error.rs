@@ -72,10 +72,16 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::FeatureLocked
         | ErrorCode::SftpListenPinned
         | ErrorCode::DiscordNoRole
-        | ErrorCode::DiscordOtherAccount => StatusCode::FORBIDDEN,
-        ErrorCode::DiscordUnavailable => StatusCode::BAD_GATEWAY,
+        | ErrorCode::DiscordOtherAccount
+        | ErrorCode::NodeCapped
+        | ErrorCode::PairingRefused
+        | ErrorCode::HubIdentityMismatch => StatusCode::FORBIDDEN,
+        ErrorCode::DiscordUnavailable | ErrorCode::HubUnreachable => StatusCode::BAD_GATEWAY,
+        ErrorCode::NodeTimeout => StatusCode::GATEWAY_TIMEOUT,
+        ErrorCode::NodeRelayTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         ErrorCode::NotFound
         | ErrorCode::ServerNotFound
+        | ErrorCode::NodeNotFound
         | ErrorCode::CfgVersionNotFound
         | ErrorCode::BuildNotListed
         | ErrorCode::CrashNotFound
@@ -95,6 +101,11 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NameTaken
         | ErrorCode::ServerIdTaken
         | ErrorCode::ServerNameTaken
+        | ErrorCode::NodeIdTaken
+        | ErrorCode::NodeNameTaken
+        | ErrorCode::NodeOutdated
+        | ErrorCode::NodeAlreadyPaired
+        | ErrorCode::NodeNotPaired
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
@@ -231,6 +242,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidBackupDestination
         | ErrorCode::InvalidServerId
         | ErrorCode::InvalidServerName
+        | ErrorCode::InvalidNodeId
+        | ErrorCode::InvalidNodeName
+        | ErrorCode::InvalidPairing
         | ErrorCode::RoleLimitsObserverPermissions => StatusCode::BAD_REQUEST,
         ErrorCode::TooManyAttempts
         | ErrorCode::TooManySockets
@@ -242,7 +256,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ShuttingDown
         | ErrorCode::CatalogUnavailable
         | ErrorCode::CatalogUnreadable
-        | ErrorCode::ChangesUnavailable => StatusCode::SERVICE_UNAVAILABLE,
+        | ErrorCode::ChangesUnavailable
+        | ErrorCode::NodeOffline => StatusCode::SERVICE_UNAVAILABLE,
         ErrorCode::Internal => StatusCode::INTERNAL_SERVER_ERROR,
     }
 }

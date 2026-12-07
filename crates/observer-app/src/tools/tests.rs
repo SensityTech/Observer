@@ -164,6 +164,7 @@ impl Lab {
             clock: Clock::manual("2026-11-01T10:00:00Z".parse().unwrap()),
             host_off: BTreeSet::new(),
             sftp: None,
+            hub: None,
             data_dir: self.dir.path().join("data"),
         })
         .await
@@ -285,6 +286,7 @@ fn owner() -> Caller {
         },
         server: None,
         access: observer_domain::access::Access::default(),
+        hub: false,
     }
 }
 

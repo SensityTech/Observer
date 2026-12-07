@@ -146,6 +146,10 @@ pub enum ClientMessage {
         #[serde(default)]
         #[ts(optional)]
         server: Option<String>,
+        /// The node whose server it is, on a hub; this Observer's own servers without it.
+        #[serde(default)]
+        #[ts(optional)]
+        node: Option<String>,
     },
     Unsub {
         topic: Topic,
@@ -284,6 +288,8 @@ pub enum UnsubscribeReason {
     Forbidden,
     /// The topic's feature does not run.
     Disabled,
+    /// The node whose server it follows is not connected to this hub.
+    NodeOffline,
 }
 
 /// Observer itself, as the status topic shows it.
@@ -358,7 +364,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::Audit,
                 since: None,
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -366,7 +373,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::Status,
                 since: Some(120_344),
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -378,7 +386,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::Console,
                 since: Some(1_761_642_000_000_001),
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -386,7 +395,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::ServerStatus,
                 since: None,
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -394,7 +404,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::MetricsLive,
                 since: None,
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -402,7 +413,8 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::ServerSchedule,
                 since: None,
-                server: None
+                server: None,
+                node: None
             })
         );
         assert_eq!(
@@ -410,7 +422,17 @@ mod tests {
             Some(ClientMessage::Sub {
                 topic: Topic::Console,
                 since: None,
-                server: Some("test".to_owned())
+                server: Some("test".to_owned()),
+                node: None
+            })
+        );
+        assert_eq!(
+            parse(r#"{"type":"sub","topic":"console","server":"default","node":"paris"}"#),
+            Some(ClientMessage::Sub {
+                topic: Topic::Console,
+                since: None,
+                server: Some("default".to_owned()),
+                node: Some("paris".to_owned())
             })
         );
         assert_eq!(parse(r#"{"type":"ping"}"#), Some(ClientMessage::Ping));

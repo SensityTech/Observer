@@ -59,6 +59,13 @@ pub enum Feature {
     /// More than one game server in this Observer, each with its folder, its FXServer and its
     /// records. Off until the owner turns it on: off, the default server alone runs.
     Servers,
+    /// The servers of other Observers, the nodes, in this panel: they connect to a port of their
+    /// own, which `[hub]` in `observer.toml` names, and run what the panel asks of them. Off until
+    /// the owner turns it on.
+    Hub,
+    /// Lets the hub this Observer paired with use its servers' API, over a link this Observer
+    /// opens itself. Off until the owner turns it on.
+    Node,
 }
 
 /// When a change of a switch takes effect.
@@ -148,6 +155,10 @@ pub enum FeatureTask {
     ClothingDeploy,
     /// Writes the view's resource into the build, under a name drawn for each start.
     ViewResource,
+    /// Accepts the nodes' connections on the hub's own port.
+    NodesPort,
+    /// Keeps the link to the hub open, and opens it again when it drops.
+    HubLink,
     /// While someone watches a player, asks FXServer for what the player's game uploaded and
     /// sends it to the panels that watch.
     ViewRelay,
@@ -191,7 +202,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 16] = [
+    pub const ALL: [Self; 18] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -208,6 +219,8 @@ impl Feature {
         Self::Restore,
         Self::CrashKnowledge,
         Self::Servers,
+        Self::Hub,
+        Self::Node,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -229,17 +242,26 @@ impl Feature {
             Self::Restore => "restore",
             Self::CrashKnowledge => "crashKnowledge",
             Self::Servers => "servers",
+            Self::Hub => "hub",
+            Self::Node => "node",
         }
     }
 
     /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
     /// changes a file of the build, and so do the player views, which record players' screens,
     /// the restores, which write over the game database, the crash knowledge, since it shows what
-    /// others wrote, and the servers, while running several is new.
+    /// others wrote, the servers, while running several is new, and the hub and the node, which
+    /// let another host run this one's servers.
     pub const fn on_by_default(self) -> bool {
         !matches!(
             self,
-            Self::Debug | Self::Views | Self::Restore | Self::CrashKnowledge | Self::Servers
+            Self::Debug
+                | Self::Views
+                | Self::Restore
+                | Self::CrashKnowledge
+                | Self::Servers
+                | Self::Hub
+                | Self::Node
         )
     }
 
@@ -329,6 +351,8 @@ impl Feature {
             run(T::ViewResource, C::ServerStart),
             run(T::ViewRelay, C::Continuous),
         ];
+        const HUB: &[FeatureTaskRun] = &[run(T::NodesPort, C::Continuous)];
+        const NODE: &[FeatureTaskRun] = &[run(T::HubLink, C::Continuous)];
         match self {
             Self::Sftp => SFTP,
             Self::Changes => CHANGES,
@@ -343,6 +367,8 @@ impl Feature {
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
             Self::Views => VIEWS,
+            Self::Hub => HUB,
+            Self::Node => NODE,
             Self::Restore | Self::CrashKnowledge | Self::Servers => &[],
         }
     }
@@ -400,6 +426,8 @@ impl Feature {
             Self::Logs => &["logs.sqlite3"],
             Self::Clothing => &["clothing"],
             Self::Servers => &["servers"],
+            Self::Hub => &["hub"],
+            Self::Node => &["node"],
         }
     }
 
@@ -408,6 +436,8 @@ impl Feature {
             Self::Sftp | Self::Tools | Self::Clothing => ServerFolder::Writes,
             Self::Changes => ServerFolder::Reads,
             Self::Servers
+            | Self::Hub
+            | Self::Node
             | Self::Diagnostics
             | Self::Metrics
             | Self::Players
@@ -441,6 +471,8 @@ impl Feature {
             Self::Restore => &["/servers/{server}/backups/restore"],
             Self::CrashKnowledge => &["/servers/{server}/crash-knowledge"],
             Self::Servers => &["/settings/servers"],
+            Self::Hub => &["/nodes"],
+            Self::Node => &["/settings/node"],
         }
     }
 
@@ -474,7 +506,9 @@ impl Feature {
             | Self::Views
             | Self::Restore
             | Self::CrashKnowledge
-            | Self::Servers => &[],
+            | Self::Servers
+            | Self::Hub
+            | Self::Node => &[],
         }
     }
 

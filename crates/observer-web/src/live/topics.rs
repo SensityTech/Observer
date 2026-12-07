@@ -22,16 +22,16 @@ use observer_domain::error::ErrorCode;
 
 use crate::{AppState, Scope};
 
-pub(super) type Events = Pin<Box<dyn Stream<Item = Delivery> + Send>>;
+pub(crate) type Events = Pin<Box<dyn Stream<Item = Delivery> + Send>>;
 
-pub(super) enum Delivery {
+pub(crate) enum Delivery {
     Event(Box<TopicEvent>),
     /// Events were lost before they reached the socket: the client must start over.
     Missed,
 }
 
 /// A topic as one socket follows it.
-pub(super) struct Feed {
+pub(crate) struct Feed {
     pub snapshot: TopicSnapshot,
     /// `None` for a topic that only has a snapshot.
     pub events: Option<Events>,
@@ -39,7 +39,7 @@ pub(super) struct Feed {
 
 /// Whether `held` lets a user follow `topic`. FXServer's state is the dashboard's, and also what
 /// the console and the server controls go by to show whether they can act.
-pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
+pub(crate) fn allows(topic: Topic, held: Permissions) -> bool {
     let any = |permissions: &[Permissions]| permissions.iter().any(|&permission| held.contains(permission));
     match topic {
         Topic::Status | Topic::MetricsLive => any(&[Permissions::DASHBOARD_VIEW]),
@@ -78,18 +78,18 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
 }
 
 /// Whether `topic` follows one server rather than Observer itself.
-pub(super) fn of_server(topic: Topic) -> bool {
+pub(crate) fn of_server(topic: Topic) -> bool {
     !matches!(topic, Topic::Status | Topic::Audit)
 }
 
 /// Whether the feature `topic` belongs to runs; the topics of no feature always do.
-pub(super) fn runs(topic: Topic, features: &Features) -> bool {
+pub(crate) fn runs(topic: Topic, features: &Features) -> bool {
     Feature::of_topic(topic).is_none_or(|feature| features.runs(feature))
 }
 
 /// Opens a topic for one socket. Its events are subscribed to before its snapshot is taken, so
 /// that nothing falls between the two. `since` resumes the console after the line of that number.
-pub(super) async fn open(
+pub(crate) async fn open(
     topic: Topic,
     since: Option<u64>,
     state: &AppState,

@@ -51,6 +51,10 @@ impl Client {
 
 /// The signed-in user behind a request, as found when it arrived.
 #[derive(Debug, Clone)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "four facts about one caller, each read apart: no state machine hides in them"
+)]
 pub struct Caller {
     pub session_id: i64,
     pub user_id: i64,
@@ -67,6 +71,8 @@ pub struct Caller {
     pub server: Option<String>,
     /// What the account holds on each server.
     pub access: Access,
+    /// A user of this Observer's hub, through it: no session here, and audited as the hub's.
+    pub hub: bool,
 }
 
 impl Caller {
@@ -84,6 +90,39 @@ impl Caller {
             client,
             server: None,
             access,
+            hub: false,
+        }
+    }
+
+    /// A user of this Observer's hub, as the hub vouches for them: what they hold on this node's
+    /// servers, and the owner's rights only when the node lets its hub run code on its host. No
+    /// session of this Observer stands behind them.
+    pub fn relayed(
+        user_id: i64,
+        name: &str,
+        owner: bool,
+        permissions: Permissions,
+        reauthenticated_at: Option<Timestamp>,
+        client: Client,
+    ) -> Self {
+        let access = Access {
+            is_owner: owner,
+            own: (permissions & Permissions::all()).closed(),
+            roles: Vec::new(),
+        };
+        Self {
+            session_id: 0,
+            user_id,
+            username: format!("hub:{name}"),
+            is_owner: owner,
+            permissions: access.on(None),
+            must_change_password: false,
+            discord: false,
+            reauthenticated_at,
+            client,
+            server: None,
+            access,
+            hub: true,
         }
     }
 
@@ -356,6 +395,23 @@ impl Accounts {
             self.record_denial(caller, route, record).await?;
         }
         Err(ErrorCode::OwnerOnly.into())
+    }
+
+    /// Refuses a user of the hub a route only an owner may use, when this node keeps from its hub
+    /// what runs code on its host. Audited, as a refusal of the owner's routes is.
+    pub async fn refuse_capped(&self, caller: &Caller, method: &str, path: &str) -> Result<(), Error> {
+        let route = format!("{method} {path}");
+        let record = Record::by(caller, AuditAction::PermissionDenied)
+            .target(&route)
+            .outcome(Outcome::Denied)
+            .details(json!({ "ownerOnly": true, "hubCapped": true }));
+        self.record_denial(caller, route, record).await?;
+        Err(ErrorCode::NodeCapped.into())
+    }
+
+    /// The time as this Observer's clock tells it, which a re-authentication is counted from.
+    pub fn now(&self) -> Timestamp {
+        self.clock.now()
     }
 
     /// Refuses a caller who has not entered their password in the last ten minutes.

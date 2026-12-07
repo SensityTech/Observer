@@ -405,6 +405,38 @@ pub enum ErrorCode {
     InvalidLogSearch,
     /// The account keeps as many searches as it may. Params: `max`.
     LogSearchesFull,
+    /// The path names a node this hub does not know.
+    NodeNotFound,
+    /// Params: `max`, in characters. Lowercase letters, digits and inner hyphens only.
+    InvalidNodeId,
+    /// Params: `max`, in characters.
+    InvalidNodeName,
+    NodeIdTaken,
+    NodeNameTaken,
+    /// The node is not connected to the hub. Params: `since`, when it was last seen, if ever.
+    NodeOffline,
+    /// The node runs another version than the hub: nothing goes through until one of them is
+    /// updated. Params: `version`, the node's; `expected`, the hub's.
+    NodeOutdated,
+    /// The node did not answer in time.
+    NodeTimeout,
+    /// The node's owner keeps from its hub what runs code on the node's host.
+    NodeCapped,
+    /// The request is larger than the hub relays. Params: `max`, in bytes.
+    NodeRelayTooLarge,
+    /// The pairing string cannot be read.
+    InvalidPairing,
+    /// The hub refused the pairing: its code expired, was used already, or never existed.
+    PairingRefused,
+    /// The hub could not be reached. Params: `reason`.
+    HubUnreachable,
+    /// The hub did not prove the identity the pairing string gives: another key or another
+    /// certificate answered.
+    HubIdentityMismatch,
+    /// This Observer is paired with a hub already: unpair it first.
+    NodeAlreadyPaired,
+    /// This Observer is not paired with a hub.
+    NodeNotPaired,
 }
 
 /// The body of every error response.

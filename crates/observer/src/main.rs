@@ -6,6 +6,7 @@ mod desktop;
 mod fxserver;
 mod lock;
 mod logging;
+mod node;
 mod run;
 mod server_run;
 mod setup;
@@ -70,6 +71,9 @@ enum Command {
     User(UserCommand),
     /// Print a new link that creates the owner account, while none exists.
     SetupLink,
+    /// Pair this Observer with a hub, or forget its hub, even while Observer runs.
+    #[command(subcommand)]
+    Node(NodeCommand),
     /// List and install the FXServer builds Cfx.re publishes, even while Observer runs.
     #[command(subcommand)]
     Artifacts(ArtifactsCommand),
@@ -120,6 +124,16 @@ enum FxserverCommand {
     /// Run FXServer under the supervisor in the foreground, printing its console and state
     /// changes. Lines typed here go to its console. Ctrl+C stops it gracefully.
     Run(fxserver::RunArgs),
+}
+
+#[derive(Debug, Subcommand)]
+enum NodeCommand {
+    /// Pair with the hub whose pairing string is pasted on standard input. The string holds a
+    /// code good for one use, so it never goes on a command line, where every user of the host
+    /// can read it.
+    Pair,
+    /// Forget the hub and this node's key; the hub can no longer reach this Observer's servers.
+    Unpair,
 }
 
 #[derive(Debug, Subcommand)]
@@ -218,6 +232,8 @@ async fn perform(
         Command::User(UserCommand::ResetPassword { name }) => user::reset_password(&config, &name).await,
         Command::User(UserCommand::Unlock { name }) => user::unlock(&config, &name).await,
         Command::SetupLink => setup::link(&config).await,
+        Command::Node(NodeCommand::Pair) => node::pair(&config).await,
+        Command::Node(NodeCommand::Unpair) => node::unpair(&config).await,
         Command::Artifacts(ArtifactsCommand::List {
             platform,
             branches,

@@ -101,7 +101,10 @@ const TOPICS = {
     'server.clothing': true,
 } satisfies Record<Topic, true>;
 
-const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true } satisfies Record<UnsubscribeReason, true>;
+const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true, nodeOffline: true } satisfies Record<
+    UnsubscribeReason,
+    true
+>;
 
 export const SERIES = {
     players: true,
@@ -181,6 +184,7 @@ const ACTOR_KINDS = {
     system: true,
     anonymous: true,
     service: true,
+    hub: true,
 } satisfies Record<ActorKind, true>;
 
 const AUDIT_ACTIONS = {
@@ -371,6 +375,15 @@ const AUDIT_ACTIONS = {
     server_renamed: true,
     server_removed: true,
     servers_reordered: true,
+    node_added: true,
+    node_pairing_issued: true,
+    node_paired: true,
+    node_removed: true,
+    node_signature_refused: true,
+    hub_paired: true,
+    hub_unpaired: true,
+    hub_signature_refused: true,
+    node_settings_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

@@ -88,6 +88,12 @@ impl Accounts {
         record: Record,
     ) -> Result<(), Error> {
         let now = self.clock.now();
+        // A user of the hub shares its id with no local account: its refusals count apart.
+        let action = if caller.hub {
+            format!("hub {action}")
+        } else {
+            action
+        };
         let due = self.denials.refuse(caller.user_id, action, record, now);
         if due.is_empty() {
             return Ok(());

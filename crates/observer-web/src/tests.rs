@@ -23,6 +23,7 @@ mod maintenance;
 mod map;
 mod metrics;
 mod moderation;
+mod nodes;
 mod players;
 mod proxy;
 mod resources;
@@ -320,6 +321,7 @@ impl Server {
             clock: clock.clone(),
             host_off: BTreeSet::new(),
             sftp,
+            hub: None,
             data_dir: dir.path().join("data"),
         })
         .await
@@ -414,6 +416,8 @@ impl Server {
                 discord.port,
             ),
             crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
+            hub: None,
+            node: None,
         };
         let server_services = ServerServices {
             supervision: supervision.clone(),

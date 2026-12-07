@@ -22,6 +22,7 @@ fn caller(username: &str) -> Caller {
         },
         server: None,
         access: observer_domain::access::Access::default(),
+        hub: false,
     }
 }
 

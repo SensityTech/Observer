@@ -60,10 +60,17 @@ impl Record {
     }
 
     /// About the server of the route the caller went through, if any.
+    /// A user of the hub is a `hub` actor, named `hub:<account>`.
     pub(crate) fn by(caller: &Caller, action: AuditAction) -> Self {
+        let user = Self::user(caller.user_id, &caller.username, &caller.client, action);
         Self {
             server: caller.server.clone(),
-            ..Self::user(caller.user_id, &caller.username, &caller.client, action)
+            actor_kind: if caller.hub {
+                ActorKind::Hub
+            } else {
+                ActorKind::User
+            },
+            ..user
         }
     }
 

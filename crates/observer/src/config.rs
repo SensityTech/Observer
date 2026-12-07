@@ -24,6 +24,8 @@ pub struct Config {
     /// Where SFTP listens, for a host that keeps the address out of the panel's reach. Without
     /// this section the owner gives it in the panel.
     pub sftp: Option<SftpConfig>,
+    /// The port a hub's nodes connect to. Without this section, the hub feature stays off.
+    pub hub: Option<HubConfig>,
     /// The optional features the host turns off, such as `sftp = "off"`: the panel then cannot
     /// turn them on, even from the owner's account.
     #[expect(
@@ -46,6 +48,47 @@ pub enum HostSwitch {
 pub struct SftpConfig {
     /// Such as `0.0.0.0:40126`.
     pub listen: SocketAddr,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct HubConfig {
+    /// Such as `0.0.0.0:40131`: apart from the panel's port, and the only one Observer serves TLS on.
+    pub listen: SocketAddr,
+    /// How nodes dial the hub, such as `wss://hub.example.com:40131`; without it, the pairing
+    /// string names the host the panel was reached by, on the port above.
+    pub url: Option<String>,
+    #[serde(default)]
+    pub tls: HubTls,
+}
+
+/// What the nodes' port serves.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum HubTls {
+    /// A certificate the hub draws itself, whose hash each node pins as it pairs.
+    #[default]
+    Own,
+    /// Plain websockets, on a loopback address only: for tests, or a TLS proxy on the same host.
+    None,
+}
+
+impl HubConfig {
+    /// Plain websockets would carry the link in the clear past this host.
+    pub fn check(&self) -> anyhow::Result<()> {
+        if self.tls == HubTls::None && !self.listen.ip().is_loopback() {
+            anyhow::bail!(
+                "`[hub] tls = \"none\"` listens on loopback only, not on {}",
+                self.listen
+            );
+        }
+        if let Some(url) = &self.url
+            && observer_link::pairing::HubUrl::parse(url).is_none()
+        {
+            anyhow::bail!("`[hub] url` must be a wss:// address, or ws:// to loopback: `{url}`");
+        }
+        Ok(())
+    }
 }
 
 #[derive(Debug, Deserialize)]
@@ -75,6 +118,7 @@ impl Default for Config {
             data_dir: PathBuf::from("data"),
             http: HttpConfig::default(),
             sftp: None,
+            hub: None,
             features: BTreeMap::new(),
             log: LogConfig::default(),
         }
@@ -182,6 +226,10 @@ impl Config {
         };
 
         config.path = path.to_path_buf();
+        if let Some(hub) = &config.hub {
+            hub.check()
+                .with_context(|| format!("invalid {}", path.display()))?;
+        }
         if config.data_dir.is_relative() {
             let base = path.parent().unwrap_or_else(|| Path::new(""));
             config.data_dir = base.join(&config.data_dir);
@@ -344,5 +392,51 @@ sfpt = \"off\"
         assert!(!http("127.0.0.1:40125", &[]).exposed_over_plain_http());
         assert!(!http("[::1]:40125", &[]).exposed_over_plain_http());
         assert!(!http("0.0.0.0:40125", &["172.18.0.0/16"]).exposed_over_plain_http());
+    }
+
+    #[test]
+    fn plain_websockets_for_the_nodes_listen_on_loopback_only() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("observer.toml");
+
+        fs::write(
+            &path,
+            "[hub]
+listen = \"0.0.0.0:40131\"
+",
+        )
+        .unwrap();
+        let hub = Config::load(&path).unwrap().hub.unwrap();
+        assert_eq!((hub.listen.port(), hub.tls, hub.url), (40131, HubTls::Own, None));
+
+        fs::write(
+            &path,
+            "[hub]
+listen = \"127.0.0.1:41941\"
+tls = \"none\"
+",
+        )
+        .unwrap();
+        assert_eq!(Config::load(&path).unwrap().hub.unwrap().tls, HubTls::None);
+
+        fs::write(
+            &path,
+            "[hub]
+listen = \"0.0.0.0:41941\"
+tls = \"none\"
+",
+        )
+        .unwrap();
+        assert!(Config::load(&path).is_err());
+
+        fs::write(
+            &path,
+            "[hub]
+listen = \"0.0.0.0:40131\"
+url = \"ws://hub.example.com:40131\"
+",
+        )
+        .unwrap();
+        assert!(Config::load(&path).is_err(), "plain websockets to another host");
     }
 }

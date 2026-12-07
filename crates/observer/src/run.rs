@@ -4,6 +4,7 @@ use std::time::{Duration, Instant, SystemTime};
 
 use anyhow::Context;
 use axum::Router;
+use observer_app::nodes::{Hub, HubSetup, Node, NodeSetup};
 use observer_app::{
     Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths,
     PasswordCost, Schedule, Servers, Supervision, Takeover, Updates, UpdatesSetup,
@@ -20,7 +21,7 @@ use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
-use crate::config::{Config, DataPaths, HttpConfig};
+use crate::config::{Config, DataPaths, HttpConfig, HubTls};
 use crate::server_run::{Runs, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
 use crate::update::{self, Arrival, Probation, Relaunch, Returned};
@@ -162,6 +163,7 @@ async fn run_until_stopped(
         clock: clock.clone(),
         host_off: config.host_off(),
         sftp: config.sftp.as_ref().map(|sftp| sftp.listen),
+        hub: config.hub.as_ref().map(|hub| hub.listen),
         data_dir: paths.root.clone(),
     })
     .await?;
@@ -233,6 +235,40 @@ async fn run_until_stopped(
         .await
         .with_context(|| format!("cannot listen on {}", config.http.listen))?;
     announce(&config.http);
+    // Right after the panel's, so that a port another program holds stops Observer before FXServer
+    // starts, as SFTP's does.
+    let hub = match &config.hub {
+        Some(hub_config) if features.runs(Feature::Hub) => {
+            let hub = Hub::start(HubSetup {
+                db: db.clone(),
+                clock: clock.clone(),
+                data_dir: paths.root.clone(),
+                url: hub_config.url.clone(),
+                port: hub_config.listen.port(),
+                tls: hub_config.tls == HubTls::Own,
+                version: BUILD.version.to_owned(),
+            })?;
+            let nodes_port = TcpListener::bind(hub_config.listen)
+                .await
+                .with_context(|| format!("cannot listen for nodes on {}", hub_config.listen))?;
+            info!(listen = %hub_config.listen, "listening for nodes");
+            Some((hub, nodes_port))
+        }
+        _ => None,
+    };
+    let node = if features.runs(Feature::Node) {
+        Some(
+            Node::load(NodeSetup {
+                db: db.clone(),
+                clock: clock.clone(),
+                data_dir: paths.root.clone(),
+                version: BUILD.version.to_owned(),
+            })
+            .await?,
+        )
+    } else {
+        None
+    };
     // Whether the tools are on or not, an interrupted write leaves a file half Observer's.
     runs.recover(observer_started).await;
     // Whether or not SFTP is on now, a crash may have left uploads from when it was.
@@ -286,6 +322,8 @@ async fn run_until_stopped(
         updates: updates.clone(),
         discord: discord.clone(),
         crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
+        hub: hub.as_ref().map(|(hub, _)| hub.clone()),
+        node: node.clone(),
     };
     let state = observer_web::AppState::new(
         BUILD,
@@ -303,6 +341,26 @@ async fn run_until_stopped(
     // Before FXServer starts with Observer, so that the first samples show its start.
     runs.serve(&shared, &state);
     let server = tokio::spawn(serve(listener, observer_web::router(state.clone()), stop.clone()));
+    let hubbing = hub.map(|(hub, nodes_port)| {
+        let accepting = tokio::spawn(accept_nodes(hub.clone(), nodes_port));
+        features.switched(Feature::Hub, move || async move {
+            accepting.abort();
+            hub.close();
+            hub.closed().await;
+        })
+    });
+    let linking = node.map(|node| {
+        let link_stop = CancellationToken::new();
+        let link = tokio::spawn(observer_web::run_node_link(
+            state.clone(),
+            node,
+            link_stop.clone(),
+        ));
+        features.switched(Feature::Node, move || async move {
+            link_stop.cancel();
+            let _ = link.await;
+        })
+    });
     let backups = tokio::spawn(daily_backups(db.clone(), stop.clone()));
     let upkeep = tokio::spawn(upkeep(
         accounts.clone(),
@@ -357,6 +415,9 @@ async fn run_until_stopped(
     host.stopping();
     // Before anything stops: an install under way must not hand over in the middle of the stop.
     close(updating).await;
+    // A node's hub sees it leave, and a hub's nodes see it go, before the servers stop.
+    close(linking).await;
+    close(hubbing).await;
     runs.stopping().await;
     // Before FXServer stops, so that the log names who stopped it even if the stop goes wrong.
     if let Err(error) = audit.record_stop(first.from).await {
@@ -384,6 +445,35 @@ async fn run_until_stopped(
         Some(takeover) => Exit::Relaunch(update::hand_over(&takeover, paths, &started.executable)),
         None => Exit::Stopped,
     })
+}
+
+/// Takes the nodes' connections on the hub's port, each in a task of its own, until the feature
+/// stops or Observer does.
+async fn accept_nodes(hub: Hub, listener: TcpListener) {
+    let acceptor = match hub.acceptor() {
+        Ok(acceptor) => acceptor,
+        Err(error) => {
+            error!(%error, "the nodes' port cannot serve TLS");
+            return;
+        }
+    };
+    loop {
+        let (tcp, peer) = match listener.accept().await {
+            Ok(accepted) => accepted,
+            Err(error) => {
+                warn!(%error, "a node's connection could not be taken");
+                tokio::time::sleep(Duration::from_millis(100)).await;
+                continue;
+            }
+        };
+        let (hub, acceptor) = (hub.clone(), acceptor.clone());
+        tokio::spawn(async move {
+            match acceptor.accept(tcp).await {
+                Ok(socket) => hub.serve(socket).await,
+                Err(error) => tracing::debug!(%error, %peer, "a connection to the nodes' port failed"),
+            }
+        });
+    }
 }
 
 /// The next executable an install hands over, or never when updates are off.

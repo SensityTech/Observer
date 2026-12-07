@@ -78,6 +78,7 @@ fn caller(permissions: Permissions) -> Caller {
         },
         server: None,
         access: observer_domain::access::Access::default(),
+        hub: false,
     }
 }
 

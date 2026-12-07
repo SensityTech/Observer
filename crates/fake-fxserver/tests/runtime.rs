@@ -3514,6 +3514,7 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
         clock: Clock::system(),
         host_off: std::collections::BTreeSet::new(),
         sftp: None,
+        hub: None,
         data_dir: observer.dir.path().join("observer-data"),
     })
     .await

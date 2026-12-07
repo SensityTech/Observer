@@ -13,6 +13,7 @@ use observer_domain::permissions::Permissions;
 
 use crate::error::Failure;
 use crate::extract::RemoteClient;
+use crate::node_link::Relayed;
 use crate::proxy::Remote;
 use crate::security;
 use crate::{AppState, Scope};
@@ -82,7 +83,10 @@ pub(crate) async fn enforce(
         route_of(guard.path, server.as_ref().and_then(Served::known))
     );
     let named = server.as_ref().and_then(Served::known);
-    let admitted = if let Gate::Ticket | Gate::TicketPermission(_) = guard.gate {
+    let relayed = request.extensions().get::<Relayed>().cloned();
+    let admitted = if let Some(relayed) = relayed {
+        admit_relayed(&guard, relayed, &method, &path, named).await
+    } else if let Gate::Ticket | Gate::TicketPermission(_) = guard.gate {
         let admitted = admit_ticket(&guard, remote, client, request.uri(), request.headers())
             .await
             .map(|caller| on_server(caller, named));
@@ -203,6 +207,54 @@ async fn admit(
         return Err(ErrorCode::PasswordChangeRequired.into());
     }
     match guard.gate {
+        Gate::Permission(permission) | Gate::Reauthenticated(permission) => {
+            accounts.authorize(&caller, permission, method, path).await?;
+        }
+        Gate::PermissionReadsAudited(permission) => {
+            accounts
+                .authorize_audited(&caller, permission, method, path, true)
+                .await?;
+        }
+        Gate::Owner => accounts.authorize_owner(&caller, method, path, false).await?,
+        Gate::ReauthenticatedOwner => accounts.authorize_owner(&caller, method, path, true).await?,
+        Gate::Public | Gate::Account | Gate::Session | Gate::Ticket | Gate::TicketPermission(_) => {}
+    }
+    if let Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner = guard.gate {
+        accounts.require_reauthentication(&caller)?;
+    }
+    Ok(caller)
+}
+
+/// A request a hub relays for one of its users: the gate runs as for this Observer's own users,
+/// with what the hub vouches they hold, and the owner's rights only within what this node lets its
+/// hub do. Nothing but the routes of one server goes through.
+async fn admit_relayed(
+    guard: &Guard,
+    relayed: Relayed,
+    method: &str,
+    path: &str,
+    server: Option<&str>,
+) -> Result<Caller, Failure> {
+    if !guard.path.starts_with(SERVER_ROUTES)
+        || matches!(guard.gate, Gate::Ticket | Gate::TicketPermission(_))
+    {
+        return Err(ErrorCode::NotFound.into());
+    }
+    let accounts = &guard.state.accounts;
+    let who = &relayed.who;
+    let caller = Caller::relayed(
+        who.id,
+        &who.name,
+        who.owner && relayed.host_code,
+        who.permissions,
+        who.reauthenticated.then(|| accounts.now()),
+        relayed.client,
+    );
+    let caller = on_server(caller, server);
+    match guard.gate {
+        Gate::Owner | Gate::ReauthenticatedOwner if who.owner && !relayed.host_code => {
+            accounts.refuse_capped(&caller, method, path).await?;
+        }
         Gate::Permission(permission) | Gate::Reauthenticated(permission) => {
             accounts.authorize(&caller, permission, method, path).await?;
         }

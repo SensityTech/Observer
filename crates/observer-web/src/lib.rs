@@ -7,6 +7,7 @@ mod error;
 mod extract;
 mod gate;
 mod live;
+mod node_link;
 mod panel;
 mod proxy;
 mod security;
@@ -22,6 +23,7 @@ use axum::extract::Request;
 use axum::response::IntoResponse;
 use axum::{Router, middleware};
 use observer_app::discord::Discord;
+use observer_app::nodes::{Hub, Node};
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, CrashNotes, DebugCounts,
     Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players,
@@ -35,6 +37,7 @@ use tracing::Span;
 
 pub use gate::SESSION_KEY_HEADER;
 pub use live::Live;
+pub use node_link::run as run_node_link;
 pub use proxy::{InvalidProxy, TrustedProxy};
 
 /// The largest request body the API accepts. Nothing it takes comes close; artifacts are
@@ -49,9 +52,13 @@ const UPLOADS: &str = "clothing/uploads/";
 /// Whether a path, under `/api` or relative to it, is one of the clothing uploads' routes, of
 /// whichever server.
 pub(crate) fn is_upload(path: &str) -> bool {
-    path.strip_prefix("/api")
-        .unwrap_or(path)
-        .strip_prefix("/servers/")
+    let path = path.strip_prefix("/api").unwrap_or(path);
+    // A node's, through its hub.
+    let path = path
+        .strip_prefix("/nodes/")
+        .and_then(|rest| rest.split_once('/'))
+        .map_or(path, |(_, rest)| &path[path.len() - rest.len() - 1..]);
+    path.strip_prefix("/servers/")
         .and_then(|rest| rest.split_once('/'))
         .is_some_and(|(_, rest)| rest.starts_with(UPLOADS))
 }
@@ -71,6 +78,9 @@ pub struct AppState {
     /// Absent when Observer started without the feature: its routes are refused before anything
     /// reaches for it, through the accessor below.
     updates: Option<Updates>,
+    /// Absent unless Observer started as a hub, or as a node.
+    hub: Option<Hub>,
+    node: Option<Node>,
     /// The servers that run, each with its services.
     running: Arc<RwLock<BTreeMap<String, Arc<Scope>>>>,
     /// Cookies ignore ports, so the name carries the instance id: two Observers on one host never
@@ -100,6 +110,9 @@ pub struct Services {
     pub updates: Option<Updates>,
     pub discord: Discord,
     pub crash_notes: CrashNotes,
+    /// `None` unless the feature runs at Observer's start.
+    pub hub: Option<Hub>,
+    pub node: Option<Node>,
 }
 
 /// The services of one server, from its start: its FXServer, its schedule, its players and the
@@ -178,6 +191,8 @@ impl AppState {
             updates,
             discord,
             crash_notes,
+            hub,
+            node,
         } = services;
         Self {
             build,
@@ -189,6 +204,8 @@ impl AppState {
             discord,
             crash_notes,
             updates,
+            hub,
+            node,
             live: Live::new(),
             running: Arc::default(),
             cookie: format!("observer_session_{instance_id}"),
@@ -282,6 +299,20 @@ impl AppState {
             .as_ref()
             .ok_or_else(|| self.features.refusal(Feature::Updates))
     }
+
+    pub(crate) fn hub(&self) -> Result<&Hub, Error> {
+        self.hub
+            .as_ref()
+            .filter(|_| self.features.runs(Feature::Hub))
+            .ok_or_else(|| self.features.refusal(Feature::Hub))
+    }
+
+    pub(crate) fn node(&self) -> Result<&Node, Error> {
+        self.node
+            .as_ref()
+            .filter(|_| self.features.runs(Feature::Node))
+            .ok_or_else(|| self.features.refusal(Feature::Node))
+    }
 }
 
 impl Scope {
@@ -345,6 +376,10 @@ pub fn router(state: AppState) -> Router {
     mount_api(Router::new(), &state)
         .fallback(panel::serve)
         .layer(middleware::from_fn(limit_body))
+        .layer(middleware::from_fn_with_state(
+            state.clone(),
+            node_link::loopback_only,
+        ))
         .layer(CatchPanicLayer::new())
         .layer(middleware::from_fn(security::headers))
         .layer(middleware::from_fn_with_state(state.clone(), proxy::hear))

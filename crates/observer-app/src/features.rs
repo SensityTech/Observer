@@ -44,6 +44,8 @@ pub struct FeaturesSetup {
     pub host_off: BTreeSet<Feature>,
     /// Where SFTP listens, when `observer.toml` says: the panel then cannot change it.
     pub sftp: Option<SocketAddr>,
+    /// Where the hub's port for its nodes listens, which only `observer.toml` gives.
+    pub hub: Option<SocketAddr>,
     /// Observer's data folder, which holds the features' files.
     pub data_dir: PathBuf,
 }
@@ -87,6 +89,7 @@ struct Inner {
     sftp: watch::Sender<Sftp>,
     /// The address in force as it changes, for whoever keeps the port.
     sftp_listen: watch::Sender<Option<SocketAddr>>,
+    hub: Option<SocketAddr>,
     data_dir: PathBuf,
     /// What the owner chose and when; a feature missing keeps its default.
     chosen: Mutex<BTreeMap<Feature, (bool, Timestamp)>>,
@@ -120,6 +123,7 @@ impl Features {
             host_off: setup.host_off,
             sftp_listen: watch::Sender::new(sftp.listen()),
             sftp: watch::Sender::new(sftp),
+            hub: setup.hub,
             data_dir: setup.data_dir,
             chosen: Mutex::new(chosen),
             running: watch::Sender::new(BTreeSet::new()),
@@ -184,8 +188,10 @@ impl Features {
         let features = Feature::ALL
             .into_iter()
             .map(|feature| {
-                let listens = match (feature, listen) {
-                    (Feature::Sftp, Some(listen)) => vec![listen.to_string()],
+                let listens = match (feature, listen, self.inner.hub) {
+                    (Feature::Sftp, Some(listen), _) | (Feature::Hub, _, Some(listen)) => {
+                        vec![listen.to_string()]
+                    }
                     _ => Vec::new(),
                 };
                 FeatureView {
@@ -476,6 +482,9 @@ impl Inner {
         if self.host_off.contains(&feature) {
             return Some(FeatureHold::Host);
         }
+        if feature == Feature::Hub && self.hub.is_none() {
+            return Some(FeatureHold::NotConfigured);
+        }
         if feature == Feature::Sftp {
             let sftp = self.sftp.borrow();
             if sftp.listen().is_none() {
@@ -596,6 +605,7 @@ mod tests {
                 clock: self.clock.clone(),
                 host_off: host_off.iter().copied().collect(),
                 sftp: Some(SocketAddr::from(([0, 0, 0, 0], 40126))),
+                hub: None,
                 data_dir: self.dir.path().join("data"),
             })
             .await
@@ -637,6 +647,7 @@ mod tests {
             },
             server: None,
             access: observer_domain::access::Access::default(),
+            hub: false,
         }
     }
 
@@ -669,6 +680,7 @@ mod tests {
             clock: lab.clock.clone(),
             host_off: BTreeSet::new(),
             sftp: None,
+            hub: None,
             data_dir: lab.dir.path().join("data"),
         })
         .await
@@ -872,6 +884,7 @@ mod tests {
             clock: lab.clock.clone(),
             host_off: BTreeSet::new(),
             sftp: None,
+            hub: None,
             data_dir: lab.dir.path().join("data"),
         })
         .await

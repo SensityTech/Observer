@@ -2,6 +2,7 @@
 
 /**
  * Who acted: a signed-in user, someone at the host's own window, the command line, Observer
- * itself, an anonymous client such as a failed login, or a pipeline's file access.
+ * itself, an anonymous client such as a failed login, a pipeline's file access, or a user of
+ * this Observer's hub.
  */
-export type ActorKind = "user" | "local" | "cli" | "system" | "anonymous" | "service";
+export type ActorKind = "user" | "local" | "cli" | "system" | "anonymous" | "service" | "hub";
