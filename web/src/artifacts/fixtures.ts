@@ -55,7 +55,7 @@ export const ARTIFACTS = {
         failure: null,
         warnings: ['longPath'],
     },
-    settings: { keepBuilds: 3, autoRollback: true, branches: [] },
+    settings: { keepBuilds: 3, autoRollback: true, branches: [], followLatest: false },
     version: null,
     legacyFolder: false,
     longPath: 151,
