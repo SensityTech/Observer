@@ -25,7 +25,7 @@ struct Lab {
     owner: Caller,
     archive: BuildArchive,
     _server: TestServer,
-    _task: BuildArchiveTask,
+    task: Option<BuildArchiveTask>,
 }
 
 impl Lab {
@@ -33,7 +33,9 @@ impl Lab {
     /// `server.7z`; the catalog lists what `listed` returns.
     async fn new(listed: impl FnOnce(&TestServer) -> Vec<CatalogBuild>) -> Self {
         let server = TestServer::start(|request, _| {
-            if request.path.ends_with("server.7z") {
+            if request.path.starts_with("/slow/") {
+                Reply::ok(host_build()).cut_after(16)
+            } else if request.path.ends_with("server.7z") {
                 Reply::ok(windows_build_7z())
             } else {
                 Reply::ok(host_build())
@@ -74,7 +76,7 @@ impl Lab {
             owner,
             archive,
             _server: server,
-            _task: task,
+            task: Some(task),
         }
     }
 
@@ -447,4 +449,35 @@ async fn an_import_of_a_file_that_is_not_an_archive_is_refused_and_audited() {
     assert_eq!(archived[0].details["kind"], json!("import"));
     assert_eq!(archived[0].details["reason"], json!("notAnArchive"));
     assert_eq!(kept_builds(&status), Vec::<u32>::new());
+}
+
+#[tokio::test]
+async fn a_download_under_way_stops_with_observer_and_its_end_is_audited() {
+    let mut lab = Lab::new(|server| {
+        vec![CatalogBuild {
+            availability: Listed::Downloadable {
+                url: server.url(&format!("/slow/{}", Platform::host().archive().file_name())),
+                kind: Platform::host().archive(),
+                size: Some(1024),
+                sha256: None,
+            },
+            ..listed(server, 38787, false, true)
+        }]
+    })
+    .await;
+    lab.archive.look(&lab.owner).await.unwrap();
+    let deadline = Instant::now() + WAIT;
+    while lab.archive.status(true).job.is_none() {
+        assert!(Instant::now() < deadline, "the download never started");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    lab.task.take().unwrap().close().await;
+
+    let archived = lab.entries(AuditAction::BuildArchived).await;
+    assert_eq!(archived.len(), 1);
+    assert_eq!(archived[0].outcome, Outcome::Failure);
+    assert_eq!(archived[0].details["reason"], json!("interrupted"));
+    let staging = lab.dir.path().join("data/build-archive/.staging");
+    assert!(fs::read_dir(staging).map_or(true, |mut entries| entries.next().is_none()));
 }
