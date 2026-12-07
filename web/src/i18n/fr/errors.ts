@@ -551,7 +551,7 @@ export const errors = section('errors', {
     invalid_log_query:
         'Un canal est en lettres minuscules, chiffres, - et _, un joueur est une licence, et une recherche fait 200 caractères au plus.',
     invalid_logs_settings:
-        'Les lignes sont gardées 7, 14, 30, 90, 180 ou 365 jours, et seuls les canaux des ressources peuvent être rendus privés.',
+        'Les lignes sont gardées de 3 jours à 2 ans, seuls les canaux des ressources peuvent être rendus privés, un canal nomme des rôles qui existent, et une règle d’alerte a un nom et se limite à un canal, des mots ou un niveau.',
     invalid_bans_settings: (params) =>
         typeof params.maxMessage === 'number' &&
         typeof params.maxTokens === 'number' &&

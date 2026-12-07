@@ -115,7 +115,7 @@ export const clothingTools = piece<Clothing>()({
         mode: 'Ce qu’il faut créer',
         modes: { missing: 'Les niveaux manquants', again: 'Un niveau à refaire' },
         missingAbout:
-            'Chaque niveau qui manque à un drawable, ou qui ne fait que copier son niveau haut, à 50, 25 et 10 % de ses triangles.',
+            'Chaque niveau qui manque à un drawable, ou qui ne fait que copier son niveau haut, à 50, 25 et 10 % de ses triangles. Un niveau ne dessine jamais plus que celui au-dessus\u00a0: quand celui-ci est plus léger que ce que la coupe peut atteindre, le niveau le copie.',
         level: 'Niveau',
         keep: 'Triangles gardés',
         keepValue: (percent) => `${number(percent)} %`,
@@ -127,6 +127,7 @@ export const clothingTools = piece<Clothing>()({
         error: 'Déplace au plus',
         metres: (value) =>
             `${new Intl.NumberFormat('fr', { maximumFractionDigits: 1 }).format(value * 1000)} mm`,
+        copied: (level) => `Copie le niveau ${level}, plus léger`,
         skipped: 'Non créé',
         nothing: 'Aucun niveau à créer\u00a0: chaque drawable a déjà ses niveaux.',
         more: (rows) => `Et ${count(rows, { one: 'niveau', other: 'niveaux' })} de plus`,

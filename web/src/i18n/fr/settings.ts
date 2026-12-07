@@ -58,7 +58,7 @@ export const settings = section('settings', {
         },
         logs: {
             name: 'Canaux de journaux',
-            about: 'Combien de temps les lignes de la page Journaux sont gardées, et quels canaux des ressources seule une partie du staff lit.',
+            about: 'Combien de temps les lignes de la page Journaux sont gardées, qui lit chaque canal, et les règles qui lèvent des alertes au fil des lignes.',
         },
         restarts: {
             name: 'Redémarrages',
@@ -488,7 +488,7 @@ export const settings = section('settings', {
         },
         logsRetention: {
             label: 'Garder les lignes pendant',
-            about: 'Les lignes plus anciennes sont supprimées toutes les heures, y compris celles d’Observer. Oublier un joueur supprime les siennes tout de suite.',
+            about: 'Les lignes plus anciennes sont supprimées toutes les heures, y compris celles d’Observer, sauf dans les canaux qui gardent les leurs une autre durée. Oublier un joueur supprime les siennes tout de suite.',
         },
         logsPrivate: {
             label: 'Canaux privés',
