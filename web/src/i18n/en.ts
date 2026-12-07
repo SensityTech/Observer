@@ -7538,7 +7538,6 @@ export const en = {
         namesPlayer: ['player_banned', 'player_kicked', 'direct_message_sent'] as AuditAction[],
         fieldNames: {
             reason: 'Reason',
-            minutes: 'Minutes',
             message: 'Message',
             command: 'Command',
             description: 'Why',
@@ -7780,6 +7779,13 @@ export const en = {
             delay: 'a delay',
         },
         buildKinds: { install: 'Install', import: 'Import' } satisfies Record<JobKind, string>,
+        // When a feature switched or an update applies.
+        applies: {
+            now: 'At once',
+            nextServerStart: 'At the next start of FXServer',
+            observerRestart: 'At the next start of Observer',
+            scheduledRestart: 'At the next scheduled restart',
+        } satisfies Record<Applies | UpdateWhen, string>,
         applyModes: {
             now: 'Restart now',
             nextStart: 'At the next start',
@@ -7974,6 +7980,11 @@ export const en = {
             until: 'Tried up to',
             passes: 'On the maintenance list',
             since: 'On since',
+            player: 'Profile',
+            minutes: 'Length',
+            identifiers: 'Identifiers',
+            tokens: 'Hardware tokens',
+            applies: 'Applies',
         },
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.

@@ -364,6 +364,28 @@ describe('auditDetails', () => {
         ).toBe('Server ID: 3 · Licence: not set · Message: Hello');
     });
 
+    it('should word what a ban holds, its length, and when a switch applies, never by the keys they are kept under', () => {
+        const license = 'license:00000000000000000000000000000000000000aa';
+
+        expect(
+            auditDetails(
+                en,
+                format,
+                { player: 7, license, minutes: 1440, identifiers: 2, tokens: 9, dropped: 1 },
+                'player_banned',
+            ),
+        ).toBe(
+            `Profile: 7 · Licence: ${license} · Length: 1 day · Identifiers: 2 · Hardware tokens: 9 · Dropped: 1`,
+        );
+        expect(auditDetails(en, format, { minutes: null }, 'player_banned')).toBe('Length: Permanent');
+        expect(
+            auditDetails(en, format, { enabled: true, applies: 'nextServerStart' }, 'feature_changed'),
+        ).toBe('On: yes · Applies: At the next start of FXServer');
+        expect(auditDetails(en, format, { applies: 'scheduledRestart' }, 'observer_update_started')).toBe(
+            'Applies: At the next scheduled restart',
+        );
+    });
+
     it('should leave a file group changed as the log stores it, not as changed settings', () => {
         const before = { name: 'scripts', rules: [], reach: 'read' };
         const after = { name: 'assets', rules: [], reach: 'assets' };
