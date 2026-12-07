@@ -1000,6 +1000,51 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_linked_between_folders_and_a_shared_name_removed_alone() {
+        let (dir, root) = server();
+        let tree = ConfinedTree::open(&root).unwrap();
+        let harbour = tree.open_folder(&path("resources/[maps]/harbour")).unwrap();
+        tree.make_folder(tree.root(), "next").unwrap();
+        let next = tree.open_folder(&path("next")).unwrap();
+
+        tree.hard_link(&harbour, "fxmanifest.lua", &next, "fxmanifest.lua")
+            .unwrap();
+        assert_eq!(
+            fs::read_to_string(root.join("next").join("fxmanifest.lua")).unwrap(),
+            "fx_version 'cerulean'"
+        );
+        let taken = tree.hard_link(&harbour, "fxmanifest.lua", &next, "fxmanifest.lua");
+        assert!(matches!(taken, Err(TreeError::Exists)), "{taken:?}");
+        let escaped = tree.hard_link(&harbour, "fxmanifest.lua", &next, "../fxmanifest.lua");
+        assert!(matches!(escaped, Err(TreeError::Escaped)), "{escaped:?}");
+        assert!(matches!(
+            tree.remove_file(&next, "fxmanifest.lua"),
+            Err(TreeError::HardLink)
+        ));
+        tree.remove_link(&next, "fxmanifest.lua").unwrap();
+        assert_eq!(names(&tree, &next), Vec::<String>::new());
+        assert_eq!(
+            read(&tree, "resources/[maps]/harbour/fxmanifest.lua").unwrap(),
+            "fx_version 'cerulean'"
+        );
+
+        tree.link_in(&dir.path().join("secret.cfg"), &next, "kept.cfg")
+            .unwrap();
+        assert_eq!(names(&tree, &next), ["kept.cfg"]);
+
+        link_folder(&root.join("outside"), dir.path());
+        assert!(tree.hard_link(tree.root(), "outside", &next, "outside").is_err());
+        assert!(
+            tree.hard_link(tree.root(), "resources", &next, "resources")
+                .is_err()
+        );
+        assert!(tree.remove_link(tree.root(), "outside").is_err());
+        assert!(tree.remove_link(tree.root(), "resources").is_err());
+        assert!(dir.path().join("secret.cfg").exists());
+        assert_eq!(names(&tree, &next), ["kept.cfg"]);
+    }
+
+    #[test]
     fn folders_are_made_moved_and_removed_only_when_empty() {
         let (_dir, root) = server();
         let tree = ConfinedTree::open(&root).unwrap();

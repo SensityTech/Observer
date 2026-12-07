@@ -14,7 +14,7 @@ use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
     FILE_CREATE, FILE_DIRECTORY_FILE, FILE_INFORMATION_CLASS, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
     FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, FileDispositionInformation,
-    FileDispositionInformationEx, FileRenameInformation, FileRenameInformationEx,
+    FileDispositionInformationEx, FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
     NTCREATEFILE_CREATE_DISPOSITION, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile, NtSetInformationFile,
 };
 use windows_sys::Win32::Foundation::{
@@ -28,13 +28,13 @@ use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
     FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO,
-    FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
-    FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY,
+    FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
+    FILE_GENERIC_WRITE, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY,
     FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_MODE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FileAttributeTagInfo,
-    FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, FileIdInfo, FileStandardInfo,
-    GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW, SYNCHRONIZE,
-    VOLUME_NAME_NT,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
+    FileAttributeTagInfo, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, FileIdInfo,
+    FileStandardInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
+    SYNCHRONIZE, VOLUME_NAME_NT,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 use windows_sys::Win32::System::WindowsProgramming::{
@@ -431,6 +431,66 @@ impl ConfinedTree {
             FILE_ATTRIBUTE_NORMAL,
         )
         .map(drop)
+    }
+
+    /// Removes the name `name` from the folder even when other hard links share its file: only the
+    /// name goes, and the file stays wherever another link leads. Links, reparse points, folders and
+    /// read-only files are refused.
+    pub fn remove_link(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {
+        let path = child(folder, name)?;
+        let handle = nt_open(
+            &folder.handle,
+            name,
+            DELETE | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE,
+            0,
+        )?;
+        let attributes = attributes(&handle).map_err(TreeError::Io)?;
+        attributes.refuse_reparse()?;
+        if attributes.file_attributes & FILE_ATTRIBUTE_READONLY != 0 {
+            return Err(TreeError::ReadOnly);
+        }
+        self.check_final(&handle, &path)?;
+        self.delete_handle(&handle)
+    }
+
+    /// Gives the file `name` of one folder the second name `new_name` in another, never replacing:
+    /// both names then lead to one file. Links, reparse points and folders are refused.
+    pub fn hard_link(&self, from: &Folder, name: &str, to: &Folder, new_name: &str) -> Result<(), TreeError> {
+        let source_path = child(from, name)?;
+        child(to, new_name)?;
+        let source = nt_open(
+            &from.handle,
+            name,
+            FILE_WRITE_ATTRIBUTES | FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE,
+            0,
+        )?;
+        attributes(&source).map_err(TreeError::Io)?.refuse_reparse()?;
+        self.check_final(&source, &source_path)?;
+        set_rename(&source, &to.handle, new_name, FileLinkInformation, 0).map_err(status_error)
+    }
+
+    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
+    /// never replacing. Only the folder is the tree's: the name is made through its held handle.
+    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
+        child(to, new_name)?;
+        let source = File::options()
+            .access_mode(FILE_WRITE_ATTRIBUTES | FILE_READ_ATTRIBUTES | SYNCHRONIZE)
+            .share_mode(FILE_SHARE)
+            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
+            .open(source)
+            .map_err(TreeError::Io)?;
+        let attributes = attributes(&source).map_err(TreeError::Io)?;
+        attributes.refuse_reparse()?;
+        if attributes.is_folder() {
+            return Err(TreeError::IsAFolder);
+        }
+        set_rename(&source, &to.handle, new_name, FileLinkInformation, 0).map_err(status_error)
     }
 
     /// Where the folder is now, read back from its handle: a folder renamed since it was opened
