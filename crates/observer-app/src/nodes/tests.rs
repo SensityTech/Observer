@@ -35,7 +35,7 @@ async fn hubside(tls: bool) -> Hubside {
     let hub = Hub::start(HubSetup {
         db: lab.db.clone(),
         clock: lab.clock.clone(),
-        data_dir: lab._dir.path().to_path_buf(),
+        data_dir: lab.dir.path().to_path_buf(),
         url: Some(url.clone()),
         port,
         tls,
@@ -75,7 +75,7 @@ async fn new_node(version: &str) -> Nodeside {
     let node = Node::load(NodeSetup {
         db: lab.db.clone(),
         clock: lab.clock.clone(),
-        data_dir: lab._dir.path().to_path_buf(),
+        data_dir: lab.dir.path().to_path_buf(),
         version: version.to_owned(),
     })
     .await
@@ -306,7 +306,7 @@ async fn a_node_of_another_version_is_kept_out_and_shown_outdated() {
 async fn a_node_restored_without_its_key_file_reads_as_lost() {
     let hubside = hubside(false).await;
     let nodeside = paired(&hubside, "paris").await;
-    let key = nodeside.lab._dir.path().join(NODE_FOLDER).join(NODE_KEY_FILE);
+    let key = nodeside.lab.dir.path().join(NODE_FOLDER).join(NODE_KEY_FILE);
     std::fs::remove_file(key).unwrap();
 
     assert!(nodeside.node.open().await.unwrap().is_none());
@@ -317,7 +317,7 @@ async fn a_node_restored_without_its_key_file_reads_as_lost() {
 async fn unpairing_forgets_the_hub_and_the_key() {
     let hubside = hubside(false).await;
     let nodeside = paired(&hubside, "paris").await;
-    let key = nodeside.lab._dir.path().join(NODE_FOLDER).join(NODE_KEY_FILE);
+    let key = nodeside.lab.dir.path().join(NODE_FOLDER).join(NODE_KEY_FILE);
     assert!(key.exists());
 
     let link = nodeside.node.unpair(Some(&nodeside.owner)).await.unwrap();

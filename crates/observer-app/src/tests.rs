@@ -19,7 +19,7 @@ pub(crate) const OWNER_PASSWORD: &str = "correct horse battery staple";
 /// A fresh Observer database, the services over it, and a clock that only moves when told. It
 /// starts in the past, since the audit cutoff may never pass the real present.
 pub(crate) struct Lab {
-    pub(crate) _dir: Scratch,
+    pub(crate) dir: Scratch,
     pub(crate) db: Database,
     pub(crate) clock: Clock,
     pub(crate) accounts: Accounts,
@@ -47,7 +47,7 @@ impl Lab {
         let servers = Servers::new(db.clone(), clock.clone());
         let files = Files::new(db.clone(), clock.clone(), accounts.clone());
         Self {
-            _dir: dir,
+            dir,
             db,
             clock,
             accounts,
