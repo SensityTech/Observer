@@ -693,6 +693,8 @@ export const en = {
     shell: {
         server: 'Game server',
         serverUnknown: 'port not known yet',
+        serverSwitch: 'Server',
+        serverIdle: (name: string) => `${name} (not running)`,
         port: (port: string) => `port ${port}`,
     },
     status: {
@@ -6464,6 +6466,10 @@ export const en = {
                 name: 'Features',
                 about: 'Turn off what you do not use. A feature that is off runs nothing: no task in the background, no open port, no page, and its routes answer that it is off. What it kept stays until you delete it.',
             },
+            servers: {
+                name: 'Servers',
+                about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
+            },
             data: {
                 name: 'Data kept',
                 about: 'What Observer records, and for how long: file changes, players and their sessions, statistics.',
@@ -7449,6 +7455,33 @@ export const en = {
             again: 'Try again',
             close: 'Close the port',
             applies: 'Applies at once: neither Observer nor FXServer restarts.',
+        },
+        servers: {
+            list: 'Servers',
+            off: 'Several servers is off: Observer runs its first server alone. Turn it on under Features to add more.',
+            loadFailed: 'The servers could not be read.',
+            notRunning: 'Not running',
+            rename: 'Rename',
+            name: 'Name',
+            save: 'Save',
+            renamed: 'Renamed.',
+            moved: 'Order saved.',
+            up: (name: string) => `Move ${name} up`,
+            down: (name: string) => `Move ${name} down`,
+            remove: (name: string) => `Remove ${name}…`,
+            removeTitle: (name: string) => `Remove ${name}?`,
+            removeAbout:
+                'Its launch settings, schedule, builds choice, backups settings, tools and records go. Its folder in Observer’s data folder is set aside under servers/.removed, and its server folder is left as it is. Its FXServer must be stopped first.',
+            removeConfirm: 'Remove the server',
+            removed: 'Removed.',
+            add: 'Add a server',
+            id: 'ID',
+            idHint: 'In the panel’s addresses and the data folder: it never changes.',
+            idRule: (max: number) =>
+                `Lowercase letters, digits and hyphens, ${max} at most, not first or last.`,
+            nameMissing: 'Give the server a name.',
+            addButton: 'Add',
+            added: (name: string) => `${name} added. Set up its folder under Launch, then choose its build.`,
         },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,

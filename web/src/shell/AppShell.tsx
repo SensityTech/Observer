@@ -16,6 +16,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useServerStatus } from '../server/context';
+import { ServerSwitcher } from '../servers/ServerSwitcher';
 import { Logo } from './Logo';
 import { MaintenanceBanner } from './Maintenance';
 import { OnlineButton, OnlineColumn } from './OnlineColumn';
@@ -109,6 +110,7 @@ export function AppShell() {
                                 <X size={16} strokeWidth={1.5} aria-hidden="true" />
                             </button>
                         </div>
+                        <ServerSwitcher />
                         <ServerTile />
                         <ShellNav me={me} navRef={nav} onNavigate={closeMenu} />
                         <div className="rail-foot">

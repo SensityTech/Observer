@@ -93,6 +93,10 @@
     }
 
     /* The server Observer runs, under the logo: a tile, as there is nothing to switch to. */
+    .server-switch {
+        margin-top: 10px;
+        padding: 0 2px;
+    }
     .server-tile {
         display: flex;
         align-items: center;

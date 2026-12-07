@@ -134,6 +134,7 @@ export type CategoryId =
     | 'clothing'
     | 'logs'
     | 'features'
+    | 'servers'
     | 'data'
     | 'tools'
     | 'panel'
@@ -342,6 +343,12 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'toolEscrowed', applies: 'nextRun' },
             { id: 'toolExcluded', applies: 'nextRun' },
         ],
+    },
+    {
+        id: 'servers',
+        group: 'observer',
+        access: 'owner',
+        settings: [],
     },
     {
         id: 'panel',
