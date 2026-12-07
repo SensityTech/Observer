@@ -12,7 +12,7 @@
 //! the old file or the new one, never half of one. A blob is removed only by a sweep that knows no
 //! version, trash entry or deployment names it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
@@ -132,7 +132,12 @@ pub struct Store {
     root: PathBuf,
     /// Each file's facts once read: they follow from its content, which its digest names.
     facts: std::sync::RwLock<std::collections::HashMap<String, AssetFacts>>,
+    snapshot_read: std::sync::Once,
 }
+
+/// Every project's facts in one file: a file each is one open each, and Windows opens them slowly
+/// enough that the facts of a large resource take minutes to read again after a start.
+const FACTS_SNAPSHOT: &str = "facts-snapshot.json";
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
@@ -194,6 +199,7 @@ impl Store {
         }
         Ok(Self {
             facts: std::sync::RwLock::default(),
+            snapshot_read: std::sync::Once::new(),
             root: root.to_path_buf(),
         })
     }
@@ -307,6 +313,65 @@ impl Store {
             known.insert(digest.to_owned(), read.clone());
         }
         Some(read)
+    }
+
+    /// Puts in memory the facts of `digests` not there yet: the snapshot's first, then each one
+    /// it lacks from its own file, on several threads. Returns how many came from their own files.
+    pub fn warm_facts<'a>(&self, digests: impl IntoIterator<Item = &'a str>) -> usize {
+        self.snapshot_read.call_once(|| {
+            let Ok(snapshot) =
+                read_json::<std::collections::HashMap<String, AssetFacts>>(&self.root.join(FACTS_SNAPSHOT))
+            else {
+                return;
+            };
+            if let Ok(mut known) = self.facts.write() {
+                for (digest, facts) in snapshot {
+                    known.entry(digest).or_insert(facts);
+                }
+            }
+        });
+        let missing: Vec<&str> = {
+            let Ok(known) = self.facts.read() else {
+                return 0;
+            };
+            digests
+                .into_iter()
+                .filter(|digest| is_digest(digest) && !known.contains_key(*digest))
+                .collect()
+        };
+        let folder = self.root.join("facts");
+        let read = crate::work::each(&missing, |digest| {
+            read_json::<AssetFacts>(&sharded(&folder, digest, ".json")).ok()
+        });
+        let mut found = 0;
+        if let Ok(mut known) = self.facts.write() {
+            for (digest, facts) in missing.into_iter().zip(read) {
+                if let Some(facts) = facts {
+                    known.entry(digest.to_owned()).or_insert(facts);
+                    found += 1;
+                }
+            }
+        }
+        found
+    }
+
+    /// Writes the facts in memory of `digests` as the snapshot the next start reads at once.
+    pub fn save_facts_snapshot<'a>(&self, digests: impl IntoIterator<Item = &'a str>) -> Result<()> {
+        let path = self.root.join(FACTS_SNAPSHOT);
+        let snapshot: BTreeMap<&str, AssetFacts> = {
+            let Ok(known) = self.facts.read() else {
+                return Ok(());
+            };
+            digests
+                .into_iter()
+                .filter_map(|digest| Some((digest, known.get(digest)?.clone())))
+                .collect()
+        };
+        let bytes = serde_json::to_vec(&snapshot).map_err(|source| StoreError::Json {
+            path: path.clone(),
+            source,
+        })?;
+        write_atomic(&path, &bytes)
     }
 
     pub fn put_facts(&self, digest: &str, facts: &AssetFacts) -> Result<()> {
@@ -726,6 +791,53 @@ mod tests {
         assert_eq!(store.head("p1").expect("loaded").1, project(&["a", "b"]));
         assert_eq!(store.versions("p1").expect("listed").len(), 2);
         assert!(store.redo("p1").expect("read").is_none(), "nothing left to redo");
+    }
+
+    #[test]
+    fn warmed_facts_are_answered_from_memory_once_their_files_are_gone() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let sizes: Vec<u64> = (0..40).collect();
+        let digests: Vec<String> = sizes.iter().map(|size| format!("{size:064x}")).collect();
+        let written = Store::open(folder.path()).expect("opened");
+        for (digest, size) in digests.iter().zip(&sizes) {
+            written
+                .put_facts(digest, &AssetFacts::Other { size: *size })
+                .expect("kept");
+        }
+        let store = Store::open(folder.path()).expect("opened again");
+        store.warm_facts(digests.iter().map(String::as_str).chain(["not a digest"]));
+        fs::remove_dir_all(folder.path().join("facts")).expect("facts removed");
+
+        for (digest, size) in digests.iter().zip(&sizes) {
+            assert_eq!(store.facts(digest), Some(AssetFacts::Other { size: *size }));
+        }
+    }
+
+    #[test]
+    fn a_start_reads_every_fact_back_from_the_snapshot_alone() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let sizes: Vec<u64> = (0..40).collect();
+        let digests: Vec<String> = sizes.iter().map(|size| format!("{size:064x}")).collect();
+        let written = Store::open(folder.path()).expect("opened");
+        for (digest, size) in digests.iter().zip(&sizes) {
+            written
+                .put_facts(digest, &AssetFacts::Other { size: *size })
+                .expect("kept");
+        }
+        written
+            .save_facts_snapshot(digests.iter().map(String::as_str))
+            .expect("snapshot written");
+        fs::remove_dir_all(folder.path().join("facts")).expect("facts removed");
+
+        let store = Store::open(folder.path()).expect("opened again");
+        assert_eq!(
+            store.warm_facts(digests.iter().map(String::as_str)),
+            0,
+            "no file of its own read"
+        );
+        for (digest, size) in digests.iter().zip(&sizes) {
+            assert_eq!(store.facts(digest), Some(AssetFacts::Other { size: *size }));
+        }
     }
 
     #[test]
