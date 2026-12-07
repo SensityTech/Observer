@@ -42,6 +42,12 @@ pub enum Error {
          Cfx.re publishes no checksum, so the new one is not trusted"
     )]
     ArchiveChanged { build: u32, first: String, now: String },
+    #[error("the archive of build {build} has sha256 {now}, but Cfx.re publishes {published}")]
+    PublishedChecksum {
+        build: u32,
+        published: String,
+        now: String,
+    },
     #[error("{} has {available_mib} MiB free, {needed_mib} MiB are needed", .path.display())]
     DiskSpace {
         path: PathBuf,
