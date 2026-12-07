@@ -103,6 +103,7 @@ const CATALOG: CatalogView = {
         }),
     ],
     warnings: [],
+    answered: [],
 };
 
 /** The page and the status bar, for the owner, with the builds as the topic says. */
@@ -438,6 +439,26 @@ describe('ArtifactsPage', () => {
         view.getByText(/the changelogs could not be reached\. It shows what that source listed at/);
         view.getByText(/branch feature answered HTTP 503/);
         expect(view.queryByText(/did not answer/)).toBeNull();
+    });
+
+    it('should say which sources answered when one fails', async () => {
+        const failing = {
+            ...CATALOG,
+            warnings: [
+                { kind: 'missing', source: { kind: 'txApi' }, failure: { kind: 'status', code: 502 } },
+            ] satisfies CatalogView['warnings'],
+        };
+        const view = await page(STATUS, 'fff', {
+            ...failing,
+            answered: [{ kind: 'docsPage' }, { kind: 'changelog' }],
+        });
+
+        await view.findByText(/Cfx\.re's versions document answered HTTP 502/);
+        view.getByText('The builds listed come from the docs page, the changelogs.');
+        cleanup();
+        const alone = await page(STATUS, 'fff', CATALOG);
+        await alone.findAllByText(String(CATALOG.builds[0]!.build));
+        expect(alone.queryByText(/The builds listed come from/)).toBeNull();
     });
 
     it('should say whether a commit was copied', async () => {

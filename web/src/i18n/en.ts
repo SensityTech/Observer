@@ -1528,9 +1528,12 @@ export const en = {
             },
             commitMismatch: (build: string) =>
                 `The docs page and the changelogs name different commits for build ${build}.`,
+            txApi: "Cfx.re's versions document",
             docsPage: 'the docs page',
             changelog: 'the changelogs',
             branch: (name: string) => `branch ${name}`,
+            answered: (sources: string) => `The builds listed come from ${sources}.`,
+            noneAnswered: 'No source of builds answered.',
             longPath: (length: string) =>
                 `The data folder is ${length} characters long: FXServer fails on paths past 260.`,
             lowDisk: (free: string) => `Only ${free} are free on the disk of the data folder.`,
@@ -1601,6 +1604,7 @@ export const en = {
                 truncated: 'the download was cut short.',
                 archiveChanged:
                     'the archive differs from the one first installed for this build, so it is not trusted.',
+                checksumMismatch: 'the archive is not the one whose checksum Cfx.re publishes.',
                 diskSpace: 'the disk is too full.',
                 unsafeEntry: 'the archive holds an entry Observer refuses.',
                 damaged: 'the archive is damaged.',
@@ -7792,6 +7796,7 @@ export const en = {
             badLength: 'wrong length',
             truncated: 'cut short',
             archiveChanged: 'archive changed',
+            checksumMismatch: 'checksum mismatch',
             diskSpace: 'disk full',
             unsafeEntry: 'unsafe entry',
             damaged: 'damaged archive',
