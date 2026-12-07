@@ -96,6 +96,8 @@ pub enum ErrorCode {
     /// The text is not written as a cfg. Params: `reason`, `unknownMark` for a secret's mark that
     /// stands for nothing, `control` for a NUL, `tooLarge`.
     InvalidCfgText,
+    /// Not shaped like a key Cfx.re gives: `cfxk_` and two words, or 32 letters and digits.
+    InvalidLicenceKey,
     CfgVersionNotFound,
     /// Observer is stopping, and FXServer with it.
     ShuttingDown,

@@ -222,6 +222,57 @@ pub fn check(
     }
 }
 
+/// `text` with `key` as its licence key: in place of the value of the last line that sets
+/// `sv_licenseKey`, or on a line of its own after the last line the panel edits by field, at the
+/// top without one, as the panel's guided view adds a field. Every other character stays. `key`
+/// is one [`cfg::licence_usable`] takes, which needs no quote or backslash escaped.
+pub fn with_licence_key(text: &str, key: &str) -> String {
+    let outline = outline(text, |_| true);
+    let quoted = format!("\"{key}\"");
+    let mut lines: Vec<String> = text.split('\n').map(str::to_owned).collect();
+    let licence = outline
+        .settings
+        .iter()
+        .rfind(|setting| setting.name.eq_ignore_ascii_case("sv_licenseKey"));
+    if let Some(setting) = licence {
+        let index = usize::try_from(setting.line)
+            .unwrap_or(usize::MAX)
+            .saturating_sub(1);
+        if let Some(line) = lines.get_mut(index) {
+            let range = byte_at(line, setting.start)..byte_at(line, setting.end);
+            line.replace_range(range, &quoted);
+        }
+    } else {
+        let after = outline
+            .settings
+            .iter()
+            .filter(|setting| {
+                FIELDS
+                    .iter()
+                    .any(|field| field.eq_ignore_ascii_case(&setting.name))
+            })
+            .map(|setting| setting.line)
+            .chain(outline.endpoints.iter().map(|endpoint| endpoint.line))
+            .max()
+            .unwrap_or(0);
+        let at = usize::try_from(after).unwrap_or(usize::MAX).min(lines.len());
+        lines.insert(at, format!("sv_licenseKey {quoted}"));
+    }
+    lines.join("\n")
+}
+
+/// The byte of `line` at `units` UTF-16 code units, as the outline counts them.
+fn byte_at(line: &str, units: u32) -> usize {
+    let mut counted = 0;
+    for (at, c) in line.char_indices() {
+        if counted >= units {
+            return at;
+        }
+        counted += u32::try_from(c.len_utf16()).unwrap_or(2);
+    }
+    line.len()
+}
+
 /// The lines of `text` the panel edits by field, read the way FXServer reads them. `holds` says
 /// whether the server has a resource or a category.
 pub fn outline(text: &str, holds: impl Fn(&str) -> bool) -> CfgOutline {
@@ -565,5 +616,46 @@ mod tests {
                 ("SV_MAXCLIENTS", Some("64"))
             ]
         );
+    }
+
+    #[test]
+    fn a_licence_key_takes_the_place_of_the_last_one_set_secret_or_not() {
+        let cfg = editable(CFG);
+        let key = "cfxk_NewKeyFromThePortal_x9Y8";
+
+        let text = with_licence_key(&cfg.text, key);
+        let written = String::from_utf8(cfg.write(&text).unwrap()).unwrap();
+
+        assert!(
+            written.contains(&format!("sv_licenseKey \"{key}\"\r\n")),
+            "{written}"
+        );
+        assert!(!written.contains("1a2b3c4d"));
+        assert_eq!(written.lines().count(), CFG.lines().count());
+        assert!(written.contains("\"mysql://observer:hunter2@localhost/lab\""));
+
+        let placeholders = "sv_licenseKey changeme\nset sv_licenseKey \"\" # \u{e9}\nensure chat\n";
+        assert_eq!(
+            with_licence_key(placeholders, key),
+            format!("sv_licenseKey changeme\nset sv_licenseKey \"{key}\" # \u{e9}\nensure chat\n")
+        );
+    }
+
+    #[test]
+    fn a_licence_key_the_cfg_lacks_goes_after_the_fields_or_at_the_top() {
+        let key = "cfxk_NewKeyFromThePortal_x9Y8";
+        let cfg = "endpoint_add_tcp \"0.0.0.0:30120\"\nsv_hostname \"Caf\u{e9}\"\nensure chat\n";
+
+        assert_eq!(
+            with_licence_key(cfg, key),
+            format!(
+                "endpoint_add_tcp \"0.0.0.0:30120\"\nsv_hostname \"Caf\u{e9}\"\nsv_licenseKey \"{key}\"\nensure chat\n"
+            )
+        );
+        assert_eq!(
+            with_licence_key("ensure chat\n", key),
+            format!("sv_licenseKey \"{key}\"\nensure chat\n")
+        );
+        assert_eq!(with_licence_key("", key), format!("sv_licenseKey \"{key}\"\n"));
     }
 }

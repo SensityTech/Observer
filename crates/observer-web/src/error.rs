@@ -176,6 +176,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::CommandRefused
         | ErrorCode::InvalidRequest
         | ErrorCode::InvalidCfgText
+        | ErrorCode::InvalidLicenceKey
         | ErrorCode::InvalidSftpListen
         | ErrorCode::InvalidSchedule
         | ErrorCode::InvalidArtifactSettings

@@ -9,7 +9,7 @@ use super::{MAX_RESOURCE_BYTES, cut};
 
 /// The rules' version, stored with each signature: bumped when a rule changes, so signatures
 /// made by older rules can be told apart and made again.
-pub const NORMALISER: u32 = 1;
+pub const NORMALISER: u32 = 2;
 /// The longest signature kept, in bytes.
 pub const MAX_SIGNATURE_BYTES: usize = 256;
 /// The longest template kept, in characters.
@@ -17,6 +17,9 @@ pub const MAX_TEMPLATE_CHARS: usize = 160;
 
 /// The game executables FiveM and RedM write with their build: `GTA5_b3095.exe`, `RDR2_b1491.exe`.
 const GAMES: [(&str, &str); 2] = [("gta5", "GTA5"), ("rdr2", "RDR2")];
+/// Rockstar's executable of GTA V Enhanced, which carries no build. A player's dump on the Cfx.re
+/// forum names it; no crash text of FiveM for GTAV Enhanced naming it has been seen yet.
+const ENHANCED_GAME: &str = "GTA5_Enhanced.exe";
 /// What a module blamed without a code name, or symbolised, ends with.
 const MODULE_EXTENSIONS: [&str; 2] = ["exe", "dll"];
 /// What `classify` turns every translation of "Unhandled exception: " into.
@@ -204,10 +207,17 @@ impl Blamed {
                     build: Some(build),
                 })
             })
-            .unwrap_or_else(|| Self {
-                written: written.to_owned(),
-                module: cut(written, MAX_SIGNATURE_BYTES).to_owned(),
-                build: None,
+            .unwrap_or_else(|| {
+                let written = if written.eq_ignore_ascii_case(ENHANCED_GAME) {
+                    ENHANCED_GAME
+                } else {
+                    written
+                };
+                Self {
+                    written: written.to_owned(),
+                    module: cut(written, MAX_SIGNATURE_BYTES).to_owned(),
+                    build: None,
+                }
             })
     }
 }
@@ -1028,6 +1038,19 @@ mod tests {
             signature("GTA5_b3095.exe!sub_140A1B2C3 (0x1C)"),
             signature("GTA5_b3095.exe!sub_140A1B2C3 (0x1c)")
         );
+    }
+
+    #[test]
+    fn enhanced_s_game_is_one_module_with_no_build_whatever_its_case() {
+        let named = signature("kilo-ohio-lemon (gta5_enhanced.exe+1d53d9c)");
+        let symbol = signature("GTA5_ENHANCED.EXE!sub_141D53D9C (0x1c)");
+
+        assert_eq!(named.signature, "hash:GTA5_Enhanced.exe+1D53D9C");
+        assert_eq!(named.module.as_deref(), Some("GTA5_Enhanced.exe"));
+        assert_eq!(named.game_build, None);
+        assert_eq!(signature("kilo-ohio-lemon (GTA5_Enhanced.exe+1D53D9C)"), named);
+        assert_eq!(symbol.signature, "symbol:GTA5_Enhanced.exe!sub_141D53D9C+0x1c");
+        assert_eq!(symbol.module.as_deref(), Some("GTA5_Enhanced.exe"));
     }
 
     #[test]
