@@ -1,6 +1,24 @@
-# Observer
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/observer-dark.svg">
+    <img src=".github/assets/observer-light.svg" alt="Observer" width="440">
+  </picture>
+</h1>
 
-A server manager for FiveM and RedM, written in Rust.
+<p align="center"><strong>A server manager for FiveM and RedM, written in Rust.</strong></p>
+
+<p align="center">
+  <a href="#install-on-windows">Install</a> ·
+  <a href="#first-run">First run</a> ·
+  <a href="#what-it-does">What it does</a> ·
+  <a href="#reference">Reference</a> ·
+  <a href="resource/CONTRACT.md">Integration contract</a> ·
+  <a href="#building-from-source">Building from source</a>
+</p>
+
+<p align="center">
+  Windows and Linux · FiveM Legacy, Enhanced and RedM · One executable · English and French
+</p>
 
 Observer starts and supervises FXServer, installs its builds and serves a web panel for your staff,
 from one executable that keeps its state in SQLite. It never shows anything to players, but for what
@@ -10,6 +28,10 @@ server events, and your own resources decide what to do with them.
 
 > **Status: proof of concept.** Settings, the panel and the integration contract may still change
 > between versions.
+
+## What it does
+
+### Run the server
 
 - **Supervision.** Start, stop and restart with a graceful stop, which waits for the resources that
   ask it to until they have saved. Crashes and hangs are detected and recovered from, a crash loop
@@ -25,6 +47,14 @@ server events, and your own resources decide what to do with them.
   ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
   probation, and a return to the last healthy build. Optionally, the latest build is followed.
+- **Three editions.** The setup picks FiveM Legacy, FiveM for GTAV Enhanced or RedM, finds a server
+  folder or writes a new one, and checks the cfg and the build for that edition. **Enhanced readiness**
+  lists, resource by resource, what a Legacy server must change to run on Enhanced.
+- **Windows service.** Observer starts with Windows, whether or not anyone signs in, and can run FXServer
+  as an account of its own.
+
+### See what happens
+
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
   FXServer's threads and connections, crash dumps and hangs.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
@@ -38,6 +68,16 @@ server events, and your own resources decide what to do with them.
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
   thread that was running when the server's tick came late. Off until the owner turns it on.
+- **Logs.** What the server's resources write through the bridge and what Observer sees, by channel,
+  live and searchable, with channels by role, retention, alert rules and export: the place of the
+  Discord webhooks.
+- **Crash knowledge.** What a crash signature means, written by the staff and shown on every crash of
+  it, shared between servers as a JSON file. Off until the owner turns it on.
+- **Notifications.** A crash, a hang, a restart that failed or an alert rule, in the browser of each
+  member of the staff who asks for it.
+
+### Moderate
+
 - **Bans.** A ban holds a player's licence, other identifiers and hardware tokens, for a time or for
   good. The server refuses a banned player at connection with your message, and drops one banned while
   playing.
@@ -48,11 +88,30 @@ server events, and your own resources decide what to do with them.
   the ID of their request, which the staff approves or denies in the panel.
 - **Maintenance mode.** One switch closes the server to everyone but the players you list, with your
   message, through restarts, until someone ends it.
+
+### Build and keep
+
+- **Clothing.** Clothing resources for the freemode peds, managed in the panel the way Vestium does on a
+  desktop: imports, packs, checks, versions, a 3D preview and levels of detail, and a build swapped in
+  before the next start, with a way back if FXServer cannot start it.
+- **Server tools.** Problems FXServer does not report, such as duplicate archetypes, found in the
+  resources and repaired where they can be.
+- **Database backups.** The game server's MariaDB or MySQL database dumped before restarts or at fixed
+  times, kept in a folder, on SFTP or on S3, and restored from the panel.
+
+### Run it your way
+
 - **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
   action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
+- **Discord.** The staff signs in with Discord, and Discord roles give panel roles, read again every
+  2 minutes.
+- **English and French.** Each account picks the panel's language; English is the default. The status
+  window follows Windows' language.
+- **Features off.** Every optional part can be turned off by the owner, or kept off by the host in
+  `observer.toml`: off, it runs no code, opens no port and keeps no database.
 
 ## Install on Windows
 
@@ -946,8 +1005,13 @@ is in the audit log.
   are not, since converting one without the game's shader data drops its shader parameters: each
   garment takes its Gen9 model beside the Legacy one, and the findings name those missing.
 - **Previews.** Each garment's model as a binary glTF and each texture as PNG, both read from the
-  game files by OpenRage, without a game install; the model comes on its own, without the freemode
-  ped.
+  game files by OpenRage, without a game install. With **pedPreview**, off by default, the garment is
+  worn by the freemode ped, built from the ped's files the owner sends once from their own install;
+  with **pedAnimations** too, it moves with the `.ycd` clips they send.
+- **Textures and levels of detail.** A texture comes from a `.ytd` or from an image (PNG, JPEG, TGA,
+  BMP, TIFF, DDS or PSD), converted on the server. A model's missing levels of detail, or one level
+  again, are made from its high level by OpenRage's decimator, with the triangles before and after
+  shown first; every change is a version.
 
 The game files are read and written by OpenRage's `or-io` and `or-interchange` (MIT), a submodule
 pinned on a commit. The rules that number, check and build a project are ported from Vestium.
@@ -1847,7 +1911,6 @@ with npm, and a C compiler: the Visual Studio Build Tools on Windows, gcc or cla
 
 ```sh
 git submodule update --init           # once per clone: OpenRage, which reads the clothing's game files
-git config core.hooksPath .githooks   # once per clone: main only moves through pull requests
 cargo xtask web                       # build the panel into web/dist
 cargo run -p observer                 # Observer, with the panel on http://localhost:40125
 cargo xtask check                     # everything CI checks
@@ -1885,7 +1948,9 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on
   Windows 10 and Windows Server 2016 to 2022, prints the log's colour codes as text. Windows Terminal
   renders them, and `NO_COLOR=1` turns them off.
-- **English only.** The panel, the command line and the logs are in English.
+- **Two languages, in the panel only.** The panel and the status window are in English and French; the
+  command line and the logs are in English. A text added after the translation shows in English until
+  it is translated.
 - **SFTP: folders are not renamed or moved,** files are; every `*.cfg` file is refused until Observer
   reads which ones the server executes; a file FXServer holds open on Windows cannot be replaced until
   it lets go of it.
@@ -1896,8 +1961,8 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **File changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.
-- **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; textures are imported as
-  `.ytd` only, not from PNG or DDS; a model is previewed alone, without the freemode ped; the places
+- **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; the freemode ped in the preview,
+  and its animations, come only from files the owner sends from their own game install; the places
   Rockstar keeps for the consoles come only from a resource's own `gen9_reserved.json`; Observer does
   not write the server folder's other resources, so a shop reads the hidden places through the exports
   rather than a file of its own.
