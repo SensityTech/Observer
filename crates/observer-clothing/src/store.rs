@@ -498,15 +498,17 @@ impl Store {
         Ok((record, project))
     }
 
-    /// Every version, the latest first.
+    /// Every version, the latest first, with the items each touched.
     pub fn versions(&self, id: &str) -> Result<Vec<VersionInfo>> {
         let record = self.record(id)?;
         let mut versions = Vec::new();
-        for number in (1..=record.latest).rev() {
+        let mut before: Vec<String> = Vec::new();
+        for number in 1..=record.latest {
             let path = self.version_path(id, number)?;
             let Ok(stored) = read_json::<StoredVersion>(&path) else {
                 continue;
             };
+            let touched = self.touched(&before, &stored.items);
             versions.push(VersionInfo {
                 number,
                 at: stored.at,
@@ -515,9 +517,35 @@ impl Store {
                 items: u32::try_from(stored.items.len()).unwrap_or(u32::MAX),
                 head: number == record.head,
                 deployed: record.deployed == Some(number),
+                touched,
             });
+            before = stored.items;
         }
+        versions.reverse();
         Ok(versions)
+    }
+
+    /// The ids of the items whose stored form one version holds and the other does not: added
+    /// and changed in `after`'s order, then the removed.
+    fn touched(&self, before: &[String], after: &[String]) -> Vec<String> {
+        let held: BTreeSet<&str> = before.iter().map(String::as_str).collect();
+        let kept: BTreeSet<&str> = after.iter().map(String::as_str).collect();
+        let id_of = |digest: &str| self.get_item(digest).ok().map(|item| item.id);
+        let mut touched: Vec<String> = after
+            .iter()
+            .filter(|digest| !held.contains(digest.as_str()))
+            .filter_map(|digest| id_of(digest))
+            .collect();
+        for id in before
+            .iter()
+            .filter(|digest| !kept.contains(digest.as_str()))
+            .filter_map(|digest| id_of(digest))
+        {
+            if !touched.contains(&id) {
+                touched.push(id);
+            }
+        }
+        touched
     }
 
     fn trash_path(&self, id: &str) -> Result<PathBuf> {

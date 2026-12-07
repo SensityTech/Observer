@@ -197,6 +197,7 @@ export const OVERVIEW: ClothingOverview = {
                     locks: 0,
                 },
             ],
+            gen9: { covered: 0, garments: 5 },
             thumbnails: ['texture-feet_000', 'texture-feet_001', 'texture-feet_000'],
         },
     ],
@@ -228,6 +229,7 @@ export const VERSIONS: VersionInfo[] = [
         items: 6,
         head: true,
         deployed: false,
+        touched: ['feet_001'],
     },
     {
         number: 6,
@@ -237,6 +239,7 @@ export const VERSIONS: VersionInfo[] = [
         items: 6,
         head: false,
         deployed: true,
+        touched: [],
     },
 ];
 

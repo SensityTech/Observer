@@ -812,3 +812,106 @@ fn upload_textures(store: &Store, upload: &Upload) -> Result<Vec<(Option<char>, 
     }
     Ok(dictionaries)
 }
+
+impl Clothing {
+    /// Takes the embedded textures no shader binds out of some garments' models, as one version:
+    /// a model `or-io` does not read or write again stays as it was and is named.
+    pub async fn clean_models(
+        &self,
+        caller: &Caller,
+        id: &str,
+        request: observer_domain::clothing::ModelsClean,
+    ) -> Result<observer_domain::clothing::ModelsCleaned, Error> {
+        use observer_clothing::facts::{self, FileKind};
+        use observer_clothing::models::{ModelError, drop_unused_embedded};
+        use observer_domain::clothing::ModelNotCleaned;
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        if request
+            .item_ids
+            .iter()
+            .any(|wanted| !project.items.iter().any(|item| item.id == *wanted))
+        {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        }
+        let (project, models, textures, before, after, failed) = self
+            .blocking(move |store| {
+                let mut remade: BTreeMap<String, Option<String>> = BTreeMap::new();
+                let (mut models, mut textures, mut before, mut after) = (0, 0, 0_u64, 0_u64);
+                let mut failed = Vec::new();
+                for item in project
+                    .items
+                    .iter_mut()
+                    .filter(|item| request.item_ids.contains(&item.id))
+                {
+                    let files: Vec<&mut String> = item
+                        .asset
+                        .iter_mut()
+                        .chain(item.first_person.iter_mut())
+                        .chain(item.alternates.iter_mut())
+                        .collect();
+                    for digest in files {
+                        if let Some(done) = remade.get(digest.as_str()) {
+                            if let Some(made) = done {
+                                *digest = made.clone();
+                            }
+                            continue;
+                        }
+                        let outcome = store
+                            .read_blob(digest)
+                            .map_err(|error| ModelError::Unreadable(error.to_string()))
+                            .and_then(|bytes| drop_unused_embedded(&bytes).map(|made| (bytes.len(), made)));
+                        match outcome {
+                            Ok((size, (out, removed))) => {
+                                let made = store.add_bytes(&out).map_err(super::store_error)?;
+                                let _ = store.put_facts(&made, &facts::read(FileKind::Model, &out));
+                                models += 1;
+                                textures += removed;
+                                before += size as u64;
+                                after += out.len() as u64;
+                                remade.insert(digest.clone(), Some(made.clone()));
+                                *digest = made;
+                            }
+                            Err(ModelError::NothingToDo) => {
+                                remade.insert(digest.clone(), None);
+                            }
+                            Err(error) => {
+                                remade.insert(digest.clone(), None);
+                                failed.push(ModelNotCleaned {
+                                    item_id: item.id.clone(),
+                                    asset: digest.clone(),
+                                    reason: error.to_string(),
+                                });
+                            }
+                        }
+                    }
+                }
+                Ok((project, models, textures, before, after, failed))
+            })
+            .await?;
+        if models > 0 {
+            let resource = project.resource.clone();
+            let cause = VersionCause::Edited {
+                edit: "cleanModels".to_owned(),
+                count: models,
+            };
+            let record = self
+                .commit(caller, project, cause, Vec::new(), record.head)
+                .await?;
+            self.audit(
+                Record::by(caller, AuditAction::ClothingProjectEdited)
+                    .target(resource)
+                    .details(json!({ "project": id, "version": record.head, "cleanModels": models, "textures": textures })),
+            )
+            .await?;
+        }
+        Ok(observer_domain::clothing::ModelsCleaned {
+            models,
+            textures,
+            before,
+            after,
+            failed,
+            view: self.view(id).await?,
+        })
+    }
+}

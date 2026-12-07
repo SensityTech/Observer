@@ -102,8 +102,15 @@ fn deploy_project(
             DeployOutcome::Failed | DeployOutcome::RollBackAsked
         )
     }) {
-        if deploy::roll_back(places).is_err() {
-            return Ok(None);
+        if let Err(error) = deploy::roll_back(places) {
+            warn!(%error, project = %id, "a clothing resource could not go back");
+            return Ok(Some((
+                format!(
+                    "clothing: {} could not go back to the resource before: {error}",
+                    project.resource
+                ),
+                None,
+            )));
         }
         let back = history
             .iter()

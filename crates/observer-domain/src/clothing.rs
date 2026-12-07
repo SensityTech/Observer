@@ -1355,6 +1355,21 @@ pub struct VersionInfo {
     pub head: bool,
     /// The version the server's resource was built from.
     pub deployed: bool,
+    /// The items this version added, changed or took out against the version kept before it,
+    /// in the project's order then the removed ones; every item for the first.
+    #[serde(default)]
+    pub touched: Vec<String>,
+}
+
+/// `GET /servers/default/clothing/{id}/versions/{version}`: the project as that version holds it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct VersionView {
+    pub info: VersionInfo,
+    pub project: Project,
+    /// Each item's place, in the order of `project.items`; none for an item set aside.
+    pub positions: Vec<Option<u16>>,
 }
 
 /// An item an edit took out of a project, kept until someone puts it back.
@@ -1500,6 +1515,9 @@ pub struct ClothingProjectSummary {
     pub bytes: u64,
     pub findings: FindingCounts,
     pub packs: Vec<PackSummary>,
+    /// How many of its garments in a pack stream a Gen9 model, as `enhanced-model-missing`
+    /// counts them.
+    pub gen9: Gen9Coverage,
     /// The first texture's digest of up to eight garments, for `assets/{digest}/thumb.png`.
     pub thumbnails: Vec<String>,
 }
@@ -1813,6 +1831,38 @@ pub struct TexturesOptimise {
     pub options: TextureOptimise,
 }
 
+/// The models of some garments without the embedded textures no shader binds.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelsClean {
+    pub item_ids: Vec<String>,
+}
+
+/// A model left as it was, and why: `or-io` does not read it, or will not write it again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelNotCleaned {
+    pub item_id: String,
+    pub asset: String,
+    pub reason: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelsCleaned {
+    /// Models remade.
+    pub models: u32,
+    /// Embedded textures taken out.
+    pub textures: u32,
+    pub before: u64,
+    pub after: u64,
+    pub failed: Vec<ModelNotCleaned>,
+    pub view: ClothingProjectView,
+}
+
 /// A texture the optimiser could not remake, and why.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1862,6 +1912,14 @@ pub struct SearchResults {
     pub hits: Vec<SearchHit>,
     /// More garments matched than the page holds.
     pub truncated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct Gen9Coverage {
+    pub covered: u32,
+    pub garments: u32,
 }
 
 /// The clothing feature's settings, each part of it switched on or off here.

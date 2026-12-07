@@ -1072,3 +1072,91 @@ async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed
         "nothing twice"
     );
 }
+
+#[tokio::test]
+async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let item = head.project.items[0].clone();
+    let cleaned = lab
+        .clothing
+        .clean_models(
+            &caller,
+            &id,
+            observer_domain::clothing::ModelsClean {
+                item_ids: vec![item.id.clone()],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!((cleaned.models, cleaned.textures), (0, 0));
+    assert_eq!(cleaned.failed.len(), 2, "the model and its first-person one");
+    assert_eq!(
+        cleaned.view.revision, head.revision,
+        "no version for nothing done"
+    );
+    assert_eq!(cleaned.view.project.items[0], item);
+}
+
+#[tokio::test]
+async fn a_roll_back_with_nothing_kept_from_before_is_refused_at_once() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let refused = lab.clothing.roll_back(&caller, &id).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingNothingToRollBack),
+        "the first deployment replaced nothing"
+    );
+    let deployments = lab.clothing.deployments(&id).await.unwrap();
+    assert_eq!(deployments[0].outcome, DeployOutcome::Started);
+}
+
+#[tokio::test]
+async fn each_version_names_the_garments_it_touched_and_shows_the_project_as_it_held_it() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let top = head.project.items[0].id.clone();
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: top.clone(),
+                    label: "Hoodie".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let versions = lab.clothing.versions(&id).await.unwrap();
+    assert_eq!(versions[0].touched, std::slice::from_ref(&top), "the rename");
+    assert_eq!(versions[1].touched, std::slice::from_ref(&top), "the import");
+    assert_eq!(versions[2].touched, Vec::<String>::new(), "the empty project");
+
+    let imported = lab.clothing.version(&id, versions[1].number).await.unwrap();
+    assert_eq!(imported.project.items[0].label, "jbib_000");
+    assert_eq!(imported.positions, [Some(0)]);
+    assert_eq!(imported.info.number, versions[1].number);
+    let missing = lab.clothing.version(&id, 99).await.unwrap_err();
+    assert_eq!(missing.code(), Some(ErrorCode::NotFound));
+
+    let summary = lab.clothing.overview().await.unwrap().projects.remove(0);
+    assert_eq!(
+        summary.gen9,
+        observer_domain::clothing::Gen9Coverage {
+            covered: 0,
+            garments: 1
+        }
+    );
+}

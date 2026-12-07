@@ -1,6 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import { en } from '../src/i18n/en';
+import { clothingFlows } from './clothing';
 
 const PASSWORD = 'e2e-owner-passphrase';
 const setup = en.serverSetup;
@@ -72,6 +73,15 @@ test.describe.serial('Observer in a browser', () => {
         await page.getByLabel(en.setup.password, { exact: true }).fill(PASSWORD);
         await page.getByLabel(en.setup.confirm).fill(PASSWORD);
         await page.getByRole('button', { name: en.setup.submit }).click();
+        // The fake stands for GTA V's FXServer: Observer picks another edition first when the host
+        // holds a server of it.
+        await expect(page.getByRole('heading', { level: 1 })).toContainText(setup.headings.edition);
+        // Only a pick keeps the edition: one already checked is no pick, and the search of the host
+        // would then put the edition of the first server it finds in its place.
+        await page.getByText(setup.edition.about.fivemEnhanced, { exact: true }).click();
+        await page.getByText(setup.edition.about.fivemLegacy, { exact: true }).click();
+        await expect(page.getByRole('radio', { name: setup.edition.about.fivemLegacy })).toBeChecked();
+        await page.getByRole('button', { name: setup.continue, exact: true }).click();
         await expect(page.getByRole('heading', { level: 1 })).toContainText(setup.headings.folder);
 
         // The search of the host comes first; the field for another path stays beside what it finds.
@@ -398,4 +408,6 @@ test.describe.serial('Observer in a browser', () => {
         await expect(status()).toContainText(en.server_state.states.online);
         await page.setViewportSize({ width: 1440, height: 900 });
     });
+
+    clothingFlows(() => page, env);
 });

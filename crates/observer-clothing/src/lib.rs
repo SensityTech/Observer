@@ -17,6 +17,7 @@ pub mod formats;
 pub mod hidden;
 pub mod lua;
 pub mod metas;
+pub mod models;
 pub mod names;
 pub mod naming;
 pub mod output;

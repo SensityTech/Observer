@@ -2,6 +2,7 @@
 import type { ClothingState } from "./ClothingState";
 import type { ClothingTarget } from "./ClothingTarget";
 import type { FindingCounts } from "./FindingCounts";
+import type { Gen9Coverage } from "./Gen9Coverage";
 import type { PackSummary } from "./PackSummary";
 
 export type ClothingProjectSummary = { id: string, resource: string, category: string, target: ClothingTarget, frozen: boolean, state: ClothingState, garments: number, textures: number, 
@@ -9,6 +10,11 @@ export type ClothingProjectSummary = { id: string, resource: string, category: s
  * The garments' files, models and textures.
  */
 bytes: number, findings: FindingCounts, packs: Array<PackSummary>, 
+/**
+ * How many of its garments in a pack stream a Gen9 model, as `enhanced-model-missing`
+ * counts them.
+ */
+gen9: Gen9Coverage, 
 /**
  * The first texture's digest of up to eight garments, for `assets/{digest}/thumb.png`.
  */
