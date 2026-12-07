@@ -1406,7 +1406,7 @@ async fn a_build_whose_earlier_build_another_program_holds_is_written_whole_and_
         .unwrap();
     let mut inside = Vec::new();
     files_under(&earlier, &earlier, &mut inside);
-    let held = fs::OpenOptions::new()
+    let holder = fs::OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ)
         .open(earlier.join(&inside[0]))
@@ -1428,7 +1428,7 @@ async fn a_build_whose_earlier_build_another_program_holds_is_written_whole_and_
         .unwrap();
 
     lab.clothing.build(&id).await.unwrap();
-    drop(held);
+    drop(holder);
 
     let view = lab.clothing.view(&id).await.unwrap();
     assert!(

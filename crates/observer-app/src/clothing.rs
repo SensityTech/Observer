@@ -1336,10 +1336,14 @@ impl Assets for StoreAssets<'_> {
     }
 }
 
-/// Every project's facts in memory, and in the snapshot the next start reads, so that the first
-/// view after a start does not read them one file at a time.
+/// Every project's items and facts in memory, and in the snapshots the next start reads, so that
+/// the first view after a start does not read them one file at a time.
 fn warm(store: &Store) {
     let started = std::time::Instant::now();
+    let items = store.warm_items().unwrap_or_else(|error| {
+        warn!(%error, "the clothing items could not be read ahead");
+        0
+    });
     let projects: Vec<Project> = store
         .project_ids()
         .unwrap_or_default()
@@ -1356,9 +1360,10 @@ fn warm(store: &Store) {
         warn!(%error, "the clothing facts snapshot could not be written");
     }
     info!(
-        read,
+        items,
+        facts = read,
         seconds = started.elapsed().as_secs_f32(),
-        "clothing facts in memory"
+        "clothing items and facts in memory"
     );
 }
 
