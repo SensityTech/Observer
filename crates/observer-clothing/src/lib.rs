@@ -33,4 +33,5 @@ pub mod search;
 pub mod store;
 pub mod textures;
 pub mod vestfile;
+pub mod work;
 pub mod ymt;

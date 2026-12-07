@@ -195,3 +195,32 @@ fn ymts_hold_what_vestium_wrote(root: &Path, plan: &plan::BuildPlan) {
         }
     }
 }
+
+/// How long the reopening of a resource takes alone, its files named by their paths, not copied.
+#[test]
+#[ignore = "reopens a whole resource"]
+fn a_resource_reopens_in_measured_time() {
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let root = PathBuf::from(&resource);
+    let mut counter = 0_u64;
+    let mut next_id = || {
+        counter += 1;
+        format!("id{counter}")
+    };
+    let started = std::time::Instant::now();
+    let reopened = reopen(
+        &root,
+        "measured",
+        ProjectOptions::default(),
+        &mut ByPath(root.clone()),
+        &mut next_id,
+    )
+    .expect("it reopens");
+    eprintln!(
+        "{} garments reopened in {:.1?}",
+        reopened.project.items.len(),
+        started.elapsed()
+    );
+}

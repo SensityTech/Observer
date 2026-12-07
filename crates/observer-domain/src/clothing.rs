@@ -1588,6 +1588,34 @@ pub struct ClothingProjectView {
     pub changed: Vec<String>,
 }
 
+/// What an edit, an Undo or a Redo changed of the view the panel held, with `?delta=1`: the panel
+/// applies it to its view rather than reading the whole project again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingProjectDelta {
+    pub revision: u32,
+    /// The project without its items: they are in `items`, `removed` and `order`.
+    pub project: Project,
+    /// The items new or changed, whole.
+    pub items: Vec<Item>,
+    /// The items gone, by id.
+    pub removed: Vec<String>,
+    /// Every item's id in the project's order, when the order is not the one before with the new
+    /// items last and the removed ones out.
+    pub order: Option<Vec<String>>,
+    pub positions: Vec<Option<u16>>,
+    /// The facts of the files the view did not name before.
+    pub facts: std::collections::BTreeMap<String, AssetFacts>,
+    /// The files the view no longer names, by digest: their facts go.
+    pub forgotten: Vec<String>,
+    pub budgets: Budgets,
+    pub findings: Vec<Finding>,
+    pub state: ClothingState,
+    pub history: History,
+    pub changed: Vec<String>,
+}
+
 /// Edits applied together over the version the panel showed: one version, one step of Undo.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

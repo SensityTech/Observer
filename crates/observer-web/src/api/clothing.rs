@@ -5,6 +5,7 @@
 
 use axum::body::Body;
 use axum::extract::{Path, State};
+use axum::response::IntoResponse;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::clothing::{
@@ -94,29 +95,67 @@ pub(crate) async fn delete(
     Ok(Json(()))
 }
 
+#[derive(Deserialize, Default)]
+pub(crate) struct DeltaQuery {
+    /// `1`: the answer is what changed of the view, a `ClothingProjectDelta`, not the whole view.
+    #[serde(default)]
+    delta: Option<String>,
+}
+
+impl DeltaQuery {
+    fn wanted(&self) -> bool {
+        matches!(self.delta.as_deref(), Some("1" | "true"))
+    }
+}
+
 pub(crate) async fn edits(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
+    QueryParams(query): QueryParams<DeltaQuery>,
     JsonBody(batch): JsonBody<EditBatch>,
-) -> Result<Json<ClothingProjectView>, Failure> {
-    Ok(Json(state.clothing()?.edit(&caller, &id, batch).await?))
+) -> Result<axum::response::Response, Failure> {
+    let clothing = state.clothing()?;
+    Ok(if query.wanted() {
+        Json(clothing.edit_delta(&caller, &id, batch).await?).into_response()
+    } else {
+        Json(clothing.edit(&caller, &id, batch).await?).into_response()
+    })
+}
+
+async fn step(
+    state: &AppState,
+    caller: &Caller,
+    id: &str,
+    back: bool,
+    query: &DeltaQuery,
+) -> Result<axum::response::Response, Failure> {
+    let clothing = state.clothing()?;
+    Ok(if query.wanted() {
+        Json(clothing.step_delta(caller, id, back).await?).into_response()
+    } else if back {
+        Json(clothing.undo(caller, id).await?).into_response()
+    } else {
+        Json(clothing.redo(caller, id).await?).into_response()
+    })
 }
 
 pub(crate) async fn undo(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
-) -> Result<Json<ClothingProjectView>, Failure> {
-    Ok(Json(state.clothing()?.undo(&caller, &id).await?))
+    QueryParams(query): QueryParams<DeltaQuery>,
+) -> Result<axum::response::Response, Failure> {
+    step(&state, &caller, &id, true, &query).await
 }
 
 pub(crate) async fn redo(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
     Name(id): Name,
-) -> Result<Json<ClothingProjectView>, Failure> {
-    Ok(Json(state.clothing()?.redo(&caller, &id).await?))
+    QueryParams(query): QueryParams<DeltaQuery>,
+) -> Result<axum::response::Response, Failure> {
+    step(&state, &caller, &id, false, &query).await
 }
 
 pub(crate) async fn versions(
@@ -266,7 +305,6 @@ pub(crate) async fn preview_format(
 }
 
 fn file(bytes: Vec<u8>, kind: &'static str) -> axum::response::Response {
-    use axum::response::IntoResponse;
     ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response()
 }
 
@@ -385,7 +423,6 @@ pub(crate) async fn asset_file(
     State(state): State<AppState>,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
 ) -> Result<axum::response::Response, Failure> {
-    use axum::response::IntoResponse;
     let (id, digest) = path_pair(path)?;
     let bytes = state.clothing()?.asset_file(&id, &digest).await?;
     Ok((
@@ -418,7 +455,6 @@ pub(crate) async fn export_vestfile(
     State(state): State<AppState>,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
 ) -> Result<axum::response::Response, Failure> {
-    use axum::response::IntoResponse;
     let (id, item) = path_pair(path)?;
     let (name, bytes) = state.clothing()?.export_vestfile(&id, &item).await?;
     Ok((
@@ -510,7 +546,6 @@ pub(crate) async fn export_zip(
     Extension(caller): Extension<Caller>,
     Name(id): Name,
 ) -> Result<axum::response::Response, Failure> {
-    use axum::response::IntoResponse;
     let (name, file, length) = state.clothing()?.export_zip(&caller, &id).await?;
     let headers = [
         (axum::http::header::CONTENT_TYPE, "application/zip".to_owned()),

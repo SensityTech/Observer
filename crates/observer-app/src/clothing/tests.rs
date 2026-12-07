@@ -7,7 +7,8 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use observer_domain::clothing::{
-    AssetFacts, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, Issue, NewProject, ProjectOptions,
+    AssetFacts, ClothingProjectDelta, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, Issue,
+    NewProject, ProjectOptions,
 };
 use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
@@ -1337,4 +1338,316 @@ async fn a_model_change_names_what_it_could_not_change_and_refuses_what_makes_no
         2,
         "the fixture's files are no .ydd or-io reads"
     );
+}
+
+#[tokio::test]
+async fn a_build_after_an_edit_takes_the_earlier_build_and_holds_what_a_whole_build_would() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    let head = lab.clothing.view(&id).await.unwrap();
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::RenameItem {
+                    id: head.project.items[0].id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let builds = store.project_folder(&id).unwrap().join("builds");
+    let folders: Vec<String> = fs::read_dir(&builds)
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .map(|entry| entry.file_name().to_string_lossy().into_owned())
+        .collect();
+    assert_eq!(
+        folders.len(),
+        1,
+        "the earlier build became the new one: {folders:?}"
+    );
+    let folder = builds.join(&folders[0]);
+    let manifest = build::read_manifest(&folder).unwrap();
+    let mut on_disk = Vec::new();
+    files_under(&folder, &folder, &mut on_disk);
+    on_disk.sort();
+    assert_eq!(on_disk, manifest.files.keys().cloned().collect::<Vec<_>>());
+    for (relative, (digest, _)) in &manifest.files {
+        let bytes = fs::read(folder.join(relative)).unwrap();
+        assert_eq!(&observer_clothing::store::digest_of(&bytes), digest, "{relative}");
+    }
+}
+
+/// The view `before` once `delta` is laid over it, as the panel lays it.
+fn applied(before: &ClothingProjectView, delta: ClothingProjectDelta) -> ClothingProjectView {
+    let mut items: Vec<Item> = before
+        .project
+        .items
+        .iter()
+        .filter(|item| !delta.removed.contains(&item.id))
+        .map(|item| {
+            delta
+                .items
+                .iter()
+                .find(|new| new.id == item.id)
+                .unwrap_or(item)
+                .clone()
+        })
+        .collect();
+    items.extend(
+        delta
+            .items
+            .iter()
+            .filter(|new| !before.project.items.iter().any(|item| item.id == new.id))
+            .cloned(),
+    );
+    if let Some(order) = &delta.order {
+        items.sort_by_key(|item| order.iter().position(|id| *id == item.id));
+    }
+    let mut facts = before.facts.clone();
+    facts.retain(|digest, _| !delta.forgotten.contains(digest));
+    facts.extend(delta.facts);
+    let mut project = delta.project;
+    project.items = items;
+    ClothingProjectView {
+        project,
+        revision: delta.revision,
+        positions: delta.positions,
+        facts,
+        budgets: delta.budgets,
+        findings: delta.findings,
+        state: delta.state,
+        history: delta.history,
+        changed: delta.changed,
+    }
+}
+
+#[tokio::test]
+async fn a_delta_laid_over_the_view_before_gives_the_view_after() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let before = lab.clothing.view(&id).await.unwrap();
+    let item = before.project.items[0].id.clone();
+    let renamed = lab
+        .clothing
+        .edit_delta(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: before.revision,
+                edits: vec![Edit::RenameItem {
+                    id: item.clone(),
+                    label: "Delta".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(
+        (
+            renamed.items.len(),
+            renamed.removed.len(),
+            renamed.order.is_none()
+        ),
+        (1, 0, true)
+    );
+    assert!(renamed.facts.is_empty(), "no new file");
+    let after = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(applied(&before, renamed), after);
+
+    let gone = lab
+        .clothing
+        .edit_delta(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: after.revision,
+                edits: vec![Edit::RemoveItems { ids: vec![item] }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(gone.removed.len(), 1);
+    let emptied = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(applied(&after, gone), emptied);
+
+    let back = lab.clothing.step_delta(&caller, &id, true).await.unwrap();
+    assert_eq!(back.items.len(), 1, "the garment comes back");
+    assert_eq!(applied(&emptied, back), lab.clothing.view(&id).await.unwrap());
+}
+
+/// Every file under `folder`, by its path below `root`, with `/`.
+fn files_under(folder: &Path, root: &Path, found: &mut Vec<String>) {
+    for entry in fs::read_dir(folder).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            files_under(&path, root, found);
+        } else {
+            found.push(
+                path.strip_prefix(root)
+                    .unwrap()
+                    .to_string_lossy()
+                    .replace('\\', "/"),
+            );
+        }
+    }
+}
+
+/// A tree of hard links to `from` at `to`: the lab's server holds the real resource without a copy.
+fn mirror(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        let target = to.join(entry.file_name());
+        if path.is_dir() {
+            mirror(&path, &target);
+        } else {
+            fs::hard_link(&path, &target).unwrap();
+        }
+    }
+}
+
+/// A real resource taken over, built and prepared, then built again after one edit, each step
+/// timed. Skipped unless `OBSERVER_CLOTHING_RESOURCE` names a resource's folder.
+#[tokio::test(flavor = "multi_thread")]
+#[ignore = "takes a real resource over: minutes"]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one measured walk through take-over, builds and views"
+)]
+async fn a_large_resource_is_taken_over_and_built_in_measured_time() {
+    let Ok(real) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let lab = Lab::new().await;
+    let caller = owner();
+    let name = Path::new(&real)
+        .file_name()
+        .unwrap()
+        .to_string_lossy()
+        .into_owned();
+    let started = std::time::Instant::now();
+    mirror(
+        Path::new(&real),
+        &lab.server().join("resources/[clothes]").join(&name),
+    );
+    let mirrored = started.elapsed();
+
+    let started = std::time::Instant::now();
+    let taken = lab
+        .clothing
+        .take_over(
+            &caller,
+            TakeOver {
+                path: format!("[clothes]/{name}"),
+                single_pack: false,
+            },
+        )
+        .await
+        .unwrap();
+    let taken_over = started.elapsed();
+    let id = taken.view.project.id.clone();
+
+    let started = std::time::Instant::now();
+    lab.clothing.build(&id).await.unwrap();
+    let first = started.elapsed();
+
+    let item = taken
+        .view
+        .project
+        .items
+        .iter()
+        .find(|item| !item.is_dummy())
+        .unwrap()
+        .id
+        .clone();
+    lab.clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: lab.clothing.view(&id).await.unwrap().revision,
+                edits: vec![Edit::RenameItem {
+                    id: item,
+                    label: "Measured".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    let started = std::time::Instant::now();
+    lab.clothing.build(&id).await.unwrap();
+    let second = started.elapsed();
+    let item = taken
+        .view
+        .project
+        .items
+        .iter()
+        .rfind(|item| !item.is_dummy())
+        .unwrap()
+        .id
+        .clone();
+    let started = std::time::Instant::now();
+    let delta = lab
+        .clothing
+        .edit_delta(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: lab.clothing.view(&id).await.unwrap().revision,
+                edits: vec![Edit::RenameItem {
+                    id: item,
+                    label: "Delta".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    eprintln!(
+        "an edit answered with its delta in {:.1?}: {} bytes",
+        started.elapsed(),
+        serde_json::to_vec(&delta).unwrap().len()
+    );
+    let started = std::time::Instant::now();
+    let view = lab.clothing.view(&id).await.unwrap();
+    let viewed = started.elapsed();
+    let size = |value: &dyn erased::Json| value.bytes();
+    eprintln!(
+        "view in {viewed:.1?}: {} bytes; project {}, positions {}, facts {} ({} files), findings {} ({}), changed {}, history {}",
+        size(&view),
+        size(&view.project),
+        size(&view.positions),
+        size(&view.facts),
+        view.facts.len(),
+        size(&view.findings),
+        view.findings.len(),
+        size(&view.changed),
+        size(&view.history)
+    );
+    eprintln!(
+        "{} garments: mirrored in {mirrored:.1?}, taken over in {taken_over:.1?}, first build {first:.1?}, build after one edit {second:.1?}",
+        taken.view.project.items.len()
+    );
+}
+
+mod erased {
+    pub trait Json {
+        fn bytes(&self) -> usize;
+    }
+
+    impl<T: serde::Serialize> Json for T {
+        fn bytes(&self) -> usize {
+            serde_json::to_vec(self).map_or(0, |bytes| bytes.len())
+        }
+    }
 }

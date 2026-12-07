@@ -151,6 +151,21 @@ pub fn save_deployments(store: &Store, id: &str, deployments: &[Deployment]) -> 
     Ok(())
 }
 
+/// The latest build before `version` with its manifest, when it is not the deployed one: the next
+/// build takes its folder and changes only what changed.
+pub fn earlier_build(store: &Store, id: &str, version: u32, deployed: Option<u32>) -> Option<PathBuf> {
+    let folder = store.project_folder(id).ok()?.join("builds");
+    std::fs::read_dir(&folder)
+        .ok()?
+        .flatten()
+        .filter(|entry| entry.path().is_dir())
+        .filter_map(|entry| entry.file_name().to_string_lossy().parse::<u32>().ok())
+        .filter(|number| *number < version && Some(*number) != deployed)
+        .max()
+        .map(|number| folder.join(format!("{number:06}")))
+        .filter(|path| observer_clothing::build::read_manifest(path).is_some())
+}
+
 /// Keeps the latest build and the deployed one, and drops the others.
 pub fn sweep_builds(store: &Store, id: &str, latest: u32, deployed: Option<u32>) {
     let Ok(folder) = store.project_folder(id).map(|folder| folder.join("builds")) else {
@@ -186,8 +201,26 @@ pub fn prepare(
     let places = places(server, project);
     let deployed = deployed_manifest(store, &project.id);
     let cancel = AtomicBool::new(false);
-    deploy::prepare(&places, build, manifest, deployed.as_ref(), &cancel)
-        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+    // What the prepared folder holds is trusted only while its record stands: the record goes
+    // before the folder changes.
+    let record = prepared_path(&places);
+    let held = std::fs::read(&record)
+        .ok()
+        .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())
+        .filter(|_| places.prepared.is_dir())
+        .map(|earlier| earlier.manifest);
+    if record.is_file() {
+        std::fs::remove_file(&record)?;
+    }
+    deploy::prepare(
+        &places,
+        build,
+        manifest,
+        deployed.as_ref(),
+        held.as_ref(),
+        &cancel,
+    )
+    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
     let prepared = PreparedBuild {
         version,
         manifest: manifest.clone(),
@@ -306,22 +339,25 @@ pub fn keep_thumbnail(store: &Store, digest: &str, png: &[u8]) {
 
 /// The thumbnail of each garment's first texture, made at the build when it is missing.
 pub fn make_thumbnails(store: &Store, project: &Project) {
-    for item in project.items.iter().filter(|item| !item.is_dummy()) {
-        let Some(digest) = item.textures.iter().find_map(|texture| texture.asset.as_deref()) else {
-            continue;
-        };
-        if thumbnail(store, digest).is_some() {
-            continue;
-        }
+    let mut missing: Vec<&str> = project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy())
+        .filter_map(|item| item.textures.iter().find_map(|texture| texture.asset.as_deref()))
+        .filter(|digest| thumbnail_path(store, digest).is_some_and(|path| !path.is_file()))
+        .collect();
+    missing.sort_unstable();
+    missing.dedup();
+    observer_clothing::work::each(&missing, |digest| {
         let Ok(bytes) = store.read_blob(digest) else {
-            continue;
+            return;
         };
         if let Ok(png) =
             observer_clothing::preview::texture_png(&bytes, observer_clothing::preview::THUMBNAIL)
         {
             keep_thumbnail(store, digest, &png);
         }
-    }
+    });
 }
 
 /// A build's folder as a zip under `exports/`, its files under the resource's name: the models and

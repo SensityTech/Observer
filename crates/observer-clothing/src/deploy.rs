@@ -74,40 +74,82 @@ pub struct Prepared {
     pub copied: u32,
 }
 
+/// A file taken away, whether or not it was there.
+fn unlink(path: &Path) -> Result<(), DeployError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(path)(error)),
+        _ => Ok(()),
+    }
+}
+
 /// Prepares the next resource from `build`: a file the deployed resource holds with the same
-/// digest is hard-linked from it, the others come from the build.
+/// digest is hard-linked from it, the others come from the build. `held`, what the prepared folder
+/// holds from the build prepared before, keeps the files whose digest did not change.
 pub fn prepare(
     places: &Places,
     build: &Path,
     manifest: &Manifest,
     deployed: Option<&Manifest>,
+    held: Option<&Manifest>,
     cancel: &AtomicBool,
 ) -> Result<Prepared, DeployError> {
-    if places.prepared.exists() {
+    let held = held.filter(|_| places.prepared.is_dir());
+    if held.is_none() && places.prepared.exists() {
         fs::remove_dir_all(&places.prepared).map_err(io_error(&places.prepared))?;
     }
-    let mut prepared = Prepared::default();
-    for (relative, (digest, _)) in &manifest.files {
+    if let Some(held) = held {
+        for relative in held
+            .files
+            .keys()
+            .filter(|relative| !manifest.files.contains_key(*relative))
+        {
+            unlink(&places.prepared.join(relative))?;
+        }
+    }
+    let files: Vec<(&String, &String)> = manifest
+        .files
+        .iter()
+        .map(|(relative, (digest, _))| (relative, digest))
+        .filter(|(relative, digest)| {
+            held.and_then(|held| held.files.get(*relative))
+                .is_none_or(|(kept, _)| kept != *digest)
+        })
+        .collect();
+    let mut folders: Vec<PathBuf> = files
+        .iter()
+        .filter_map(|(relative, _)| places.prepared.join(relative).parent().map(Path::to_path_buf))
+        .collect();
+    folders.sort();
+    folders.dedup();
+    for folder in &folders {
+        fs::create_dir_all(folder).map_err(io_error(folder))?;
+    }
+    let linked = crate::work::each(&files, |(relative, digest)| {
         if cancel.load(Ordering::Relaxed) {
             return Err(DeployError::Cancelled);
         }
         let to = places.prepared.join(relative);
-        if let Some(parent) = to.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
-        }
+        unlink(&to)?;
         let same = deployed
-            .and_then(|known| known.files.get(relative))
-            .is_some_and(|(known, _)| known == digest);
+            .and_then(|known| known.files.get(*relative))
+            .is_some_and(|(known, _)| known == *digest);
         let current = places.resource.join(relative);
         if same && current.is_file() && fs::hard_link(&current, &to).is_ok() {
-            prepared.linked += 1;
-            continue;
+            return Ok(true);
         }
         let from = build.join(relative);
         if fs::hard_link(&from, &to).is_err() {
             fs::copy(&from, &to).map_err(io_error(&to))?;
         }
-        prepared.copied += 1;
+        Ok(false)
+    });
+    let mut prepared = Prepared::default();
+    for linked in linked {
+        if linked? {
+            prepared.linked += 1;
+        } else {
+            prepared.copied += 1;
+        }
     }
     Ok(prepared)
 }
@@ -181,13 +223,43 @@ mod tests {
         let deployed = manifest(&[("stream/a.ydd", "da"), ("fxmanifest.lua", "m1")]);
         let next = manifest(&[("stream/a.ydd", "da"), ("fxmanifest.lua", "m2")]);
         let cancel = AtomicBool::new(false);
-        let prepared = prepare(&places, build.path(), &next, Some(&deployed), &cancel).expect("prepared");
+        let prepared =
+            prepare(&places, build.path(), &next, Some(&deployed), None, &cancel).expect("prepared");
         assert_eq!(prepared, Prepared { linked: 1, copied: 1 });
+
+        // Prepared again over itself: what did not change stays, a file gone goes, a change comes.
+        fs::write(build.path().join("fxmanifest.lua"), "newer").expect("written");
+        fs::write(places.prepared.join("stream/gone.ydd"), "gone").expect("written");
+        let held = manifest(&[
+            ("stream/a.ydd", "da"),
+            ("fxmanifest.lua", "m2"),
+            ("stream/gone.ydd", "dg"),
+        ]);
+        let newer = manifest(&[("stream/a.ydd", "da"), ("fxmanifest.lua", "m3")]);
+        let again = prepare(
+            &places,
+            build.path(),
+            &newer,
+            Some(&deployed),
+            Some(&held),
+            &cancel,
+        )
+        .expect("prepared");
+        assert_eq!(again, Prepared { linked: 0, copied: 1 }, "only the change");
+        assert!(!places.prepared.join("stream/gone.ydd").exists());
+        assert_eq!(
+            fs::read_to_string(places.prepared.join("fxmanifest.lua")).expect("read"),
+            "newer"
+        );
+        assert_eq!(
+            fs::read_to_string(places.prepared.join("stream/a.ydd")).expect("read"),
+            "old a"
+        );
 
         swap(&places).expect("swapped");
         assert_eq!(
             fs::read_to_string(places.resource.join("fxmanifest.lua")).expect("read"),
-            "new"
+            "newer"
         );
         assert_eq!(
             fs::read_to_string(places.previous.join("fxmanifest.lua")).expect("read"),

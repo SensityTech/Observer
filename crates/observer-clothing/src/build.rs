@@ -80,8 +80,13 @@ struct Writer<'a> {
     manifest: Manifest,
     cancel: &'a AtomicBool,
     /// Files written, out of about how many the build writes.
-    progress: &'a dyn Fn(u32, u32),
+    progress: &'a (dyn Fn(u32, u32) + Sync),
     total: u32,
+    /// The project's files to link, by their path in the build and their digest.
+    pending: Vec<(String, String)>,
+    /// What the folder already holds, from the build it was before: a file left with the same
+    /// digest is not written again.
+    held: Manifest,
 }
 
 impl Writer<'_> {
@@ -94,56 +99,128 @@ impl Writer<'_> {
         if self.cancel.load(Ordering::Relaxed) {
             return Err(BuildError::Cancelled);
         }
-        let path = self.root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
-        }
-        fs::write(&path, bytes).map_err(io_error(&path))?;
+        let digest = store::digest_of(bytes);
         let size = u64::try_from(bytes.len()).unwrap_or(u64::MAX);
-        self.manifest
+        if self
+            .held
             .files
-            .insert(relative.to_owned(), (store::digest_of(bytes), size));
+            .get(relative)
+            .is_none_or(|(held, _)| *held != digest)
+        {
+            let path = self.root.join(relative);
+            if let Some(parent) = path.parent() {
+                fs::create_dir_all(parent).map_err(io_error(parent))?;
+            }
+            unlink(&path)?;
+            fs::write(&path, bytes).map_err(io_error(&path))?;
+        }
+        self.manifest.files.insert(relative.to_owned(), (digest, size));
         self.wrote();
         Ok(())
     }
 
-    /// A file of the project, hard-linked when the store is on the same volume and copied when it
-    /// is not.
-    fn link(&mut self, relative: &str, store: &Store, digest: &str) -> Result<(), BuildError> {
-        if self.cancel.load(Ordering::Relaxed) {
-            return Err(BuildError::Cancelled);
+    /// A file of the project, linked once the plan is laid out, with the others at once; one the
+    /// folder holds already, the same, is left.
+    fn link(&mut self, relative: &str, digest: &str) {
+        if let Some((held, size)) = self.held.files.get(relative)
+            && held == digest
+        {
+            self.manifest
+                .files
+                .insert(relative.to_owned(), (digest.to_owned(), *size));
+            return;
         }
-        let from = store.blob_path(digest)?;
-        let path = self.root.join(relative);
-        if let Some(parent) = path.parent() {
-            fs::create_dir_all(parent).map_err(io_error(parent))?;
+        self.pending.push((relative.to_owned(), digest.to_owned()));
+    }
+
+    /// Takes away the files the folder held that the build no longer writes.
+    fn drop_stale(&self) -> Result<(), BuildError> {
+        for relative in self.held.files.keys() {
+            if !self.manifest.files.contains_key(relative) {
+                unlink(&self.root.join(relative))?;
+            }
         }
-        if fs::hard_link(&from, &path).is_err() {
-            fs::copy(&from, &path).map_err(io_error(&path))?;
+        Ok(())
+    }
+
+    /// Every file of the project the plan streams, hard-linked when the store is on the same volume
+    /// and copied when it is not, on several threads.
+    fn link_pending(&mut self, store: &Store) -> Result<(), BuildError> {
+        let pending = std::mem::take(&mut self.pending);
+        let mut folders: Vec<PathBuf> = pending
+            .iter()
+            .filter_map(|(relative, _)| self.root.join(relative).parent().map(Path::to_path_buf))
+            .collect();
+        folders.sort();
+        folders.dedup();
+        for folder in &folders {
+            fs::create_dir_all(folder).map_err(io_error(folder))?;
         }
-        let size = fs::metadata(&path).map_err(io_error(&path))?.len();
-        self.manifest
-            .files
-            .insert(relative.to_owned(), (digest.to_owned(), size));
+        let done =
+            std::sync::atomic::AtomicU32::new(u32::try_from(self.manifest.files.len()).unwrap_or(u32::MAX));
+        let (root, cancel, progress, total) = (&self.root, self.cancel, self.progress, self.total);
+        let sizes = crate::work::each(&pending, |(relative, digest)| {
+            if cancel.load(Ordering::Relaxed) {
+                return Err(BuildError::Cancelled);
+            }
+            let from = store.blob_path(digest)?;
+            let path = root.join(relative);
+            unlink(&path)?;
+            if fs::hard_link(&from, &path).is_err() {
+                fs::copy(&from, &path).map_err(io_error(&path))?;
+            }
+            let size = fs::metadata(&path).map_err(io_error(&path))?.len();
+            let now = done.fetch_add(1, Ordering::Relaxed) + 1;
+            if now % 256 == 0 {
+                progress(now.min(total.saturating_sub(1)), total);
+            }
+            Ok(size)
+        });
+        for ((relative, digest), size) in pending.into_iter().zip(sizes) {
+            self.manifest.files.insert(relative, (digest, size?));
+        }
         self.wrote();
         Ok(())
     }
 }
 
+/// A file taken away, whether or not it was there; never written through, since a build's files
+/// are hard links to the store's.
+fn unlink(path: &Path) -> Result<(), BuildError> {
+    match fs::remove_file(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => Err(io_error(path)(error)),
+        _ => Ok(()),
+    }
+}
+
 /// Writes the build of `project` at `version` into `target`, through a temporary folder beside it.
+/// `earlier`, an earlier build whose folder is no longer wanted, becomes that folder: only the
+/// files whose digest changed are written, and the ones the build no longer holds go.
+#[expect(clippy::too_many_arguments, reason = "the build's inputs, each its own")]
 pub fn write(
     project: &Project,
     version: u32,
     store: &Store,
     extras: &Extras,
     target: &Path,
+    earlier: Option<&Path>,
     cancel: &AtomicBool,
-    progress: &dyn Fn(u32, u32),
+    progress: &(dyn Fn(u32, u32) + Sync),
 ) -> Result<(Built, Manifest), BuildError> {
     let plan = plan::plan(project);
     let temporary = target.with_extension("building");
     if temporary.exists() {
         fs::remove_dir_all(&temporary).map_err(io_error(&temporary))?;
+    }
+    let mut held = Manifest::default();
+    if let Some(earlier) = earlier.filter(|earlier| *earlier != target && earlier.is_dir())
+        && let Some(manifest) = read_manifest(earlier)
+    {
+        // The manifest goes first: a folder left half changed is never taken for that build.
+        let path = manifest_of(earlier);
+        fs::remove_file(&path).map_err(io_error(&path))?;
+        fs::rename(earlier, &temporary).map_err(io_error(&temporary))?;
+        held = manifest;
     }
     let streamed: usize = plan
         .genders
@@ -161,8 +238,12 @@ pub fn write(
         cancel,
         progress,
         total: u32::try_from(streamed * targets + 16).unwrap_or(u32::MAX),
+        pending: Vec::new(),
+        held,
     };
     write_plan(&plan, project, store, extras, &mut writer)?;
+    writer.link_pending(store)?;
+    writer.drop_stale()?;
     let manifest_path = manifest_of(target);
     let bytes = serde_json::to_vec(&writer.manifest).unwrap_or_default();
     fs::write(&manifest_path, bytes).map_err(io_error(&manifest_path))?;
@@ -222,7 +303,7 @@ fn write_plan(
                 writer.put(&format!("stream/{stub_path}"), &stub)?;
             }
             for copy in &gender.stream {
-                writer.link(&format!("stream/{}", copy.target), store, &copy.asset)?;
+                writer.link(&format!("stream/{}", copy.target), &copy.asset);
             }
         }
     }
@@ -280,12 +361,17 @@ fn write_enhanced(
         writer.put(&format!("stream_enhanced/{name}"), bytes)?;
     }
     let stub = stub_ydd_gen9().map_err(YmtError::Write)?;
+    let items: std::collections::HashMap<&str, &Item> = project
+        .items
+        .iter()
+        .map(|item| (item.id.as_str(), item))
+        .collect();
     for gender in &plan.genders {
         for stub_path in &gender.stubs {
             writer.put(&format!("stream_enhanced/{stub_path}"), &stub)?;
         }
         for copy in &gender.stream {
-            let item = project.items.iter().find(|item| item.id == copy.item_id);
+            let item = items.get(copy.item_id.as_str()).copied();
             let gen9 = matches!(
                 store.facts(&copy.asset),
                 Some(AssetFacts::Model { enhanced: true, .. } | AssetFacts::Textures { enhanced: true, .. })
@@ -298,7 +384,7 @@ fn write_enhanced(
                 }
                 None => copy.asset.clone(),
             };
-            writer.link(&format!("stream_enhanced/{}", copy.target), store, &source)?;
+            writer.link(&format!("stream_enhanced/{}", copy.target), &source);
         }
     }
     Ok(())

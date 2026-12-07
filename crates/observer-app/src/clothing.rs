@@ -36,10 +36,10 @@ use observer_clothing::store::{Record as StoredRecord, Store, StoreError as Clot
 use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
 use observer_domain::clothing::{
-    AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectSummary, ClothingProjectView,
-    ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding, FindingCounts, History, Issue,
-    Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions, ResourceCandidate, SetAsideReason,
-    Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
+    AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectDelta, ClothingProjectSummary,
+    ClothingProjectView, ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding,
+    FindingCounts, History, Issue, Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions,
+    ResourceCandidate, SetAsideReason, Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
 };
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
@@ -439,6 +439,7 @@ impl Clothing {
                 let mut assets = StoreAssets {
                     store,
                     files: HashMap::new(),
+                    known: kept_at_once(store, &folder.join("stream")),
                 };
                 let mut next_id = ids();
                 let mut reopened = reopen::reopen(
@@ -590,6 +591,28 @@ impl Clothing {
             .await?;
         self.changed();
         Ok(record)
+    }
+
+    /// [`Self::edit`], answered with what changed of the view.
+    pub async fn edit_delta(
+        &self,
+        caller: &Caller,
+        id: &str,
+        batch: EditBatch,
+    ) -> Result<ClothingProjectDelta, Error> {
+        let (_, before) = self.head(id).await?;
+        Ok(delta(&before, self.edit(caller, id, batch).await?))
+    }
+
+    /// [`Self::undo`] or [`Self::redo`], answered with what changed of the view.
+    pub async fn step_delta(
+        &self,
+        caller: &Caller,
+        id: &str,
+        back: bool,
+    ) -> Result<ClothingProjectDelta, Error> {
+        let (_, before) = self.head(id).await?;
+        Ok(delta(&before, self.step(caller, id, back).await?))
     }
 
     pub async fn undo(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
@@ -1123,23 +1146,23 @@ impl Clothing {
         let result = self
             .blocking(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
-                let plan = plan::plan(&project);
-                let dump: serde_json::Value =
-                    serde_json::from_str(&observer_clothing::dump::clothes_dump(&plan)).unwrap_or_default();
-                let extras = Extras {
-                    files: vec![(
-                        exports::SCRIPT.to_owned(),
-                        exports::script(&plan, &dump).into_bytes(),
-                    )],
-                    manifest_lines: exports::manifest_lines(),
-                };
+                let extras = extras_of(&plan::plan(&project));
                 let cancel = AtomicBool::new(false);
                 let progress = |done: u32, total: u32| {
                     builder.progressed(&project_id, version, done, total);
                 };
-                let (built, manifest) =
-                    build::write(&project, version, store, &extras, &folder, &cancel, &progress)
-                        .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+                let earlier = files::earlier_build(store, &project_id, version, deployed);
+                let (built, manifest) = build::write(
+                    &project,
+                    version,
+                    store,
+                    &extras,
+                    &folder,
+                    earlier.as_deref(),
+                    &cancel,
+                    &progress,
+                )
+                .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
                 files::sweep_builds(store, &project_id, version, deployed);
                 files::make_thumbnails(store, &project);
                 let prepared = server.as_ref().is_some_and(|server| {
@@ -1251,21 +1274,56 @@ fn removed_garments(before: &Project, after: &Project) -> Vec<Item> {
 struct StoreAssets<'a> {
     store: &'a Store,
     files: HashMap<String, String>,
+    /// The files already kept, by their path, with their digest.
+    known: HashMap<PathBuf, String>,
+}
+
+/// A file kept in the store, read once for its digest, its copy and its facts.
+fn keep(store: &Store, path: &Path) -> std::io::Result<String> {
+    let bytes = std::fs::read(path)?;
+    let digest = observer_clothing::store::digest_of(&bytes);
+    if !store.has_blob(&digest)
+        && let Err(error) = store.add_bytes(&bytes)
+        && !store.has_blob(&digest)
+    {
+        return Err(std::io::Error::other(error.to_string()));
+    }
+    if store.facts(&digest).is_none() {
+        let kind = observer_clothing::facts::FileKind::of_name(&path.to_string_lossy());
+        let _ = store.put_facts(&digest, &observer_clothing::facts::read(kind, &bytes));
+    }
+    Ok(digest)
+}
+
+/// Every file under `folder` kept in the store on several threads, by its path; a file that does
+/// not read is left to be read again, and refused, where the take-over names it.
+fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
+    fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
+        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                walk(&path, found);
+            } else {
+                found.push(path);
+            }
+        }
+    }
+    let mut paths = Vec::new();
+    walk(folder, &mut paths);
+    let digests = observer_clothing::work::each(&paths, |path| keep(store, path).ok());
+    paths
+        .into_iter()
+        .zip(digests)
+        .filter_map(|(path, digest)| Some((path, digest?)))
+        .collect()
 }
 
 impl Assets for StoreAssets<'_> {
     fn add(&mut self, path: &Path) -> std::io::Result<String> {
-        let digest = self
-            .store
-            .add_file(path)
-            .map_err(|error| std::io::Error::other(error.to_string()))?;
-        if self.store.facts(&digest).is_none() {
-            let bytes = std::fs::read(path)?;
-            let kind = observer_clothing::facts::FileKind::of_name(&path.to_string_lossy());
-            let _ = self
-                .store
-                .put_facts(&digest, &observer_clothing::facts::read(kind, &bytes));
-        }
+        let digest = match self.known.get(path) {
+            Some(digest) => digest.clone(),
+            None => keep(self.store, path)?,
+        };
         self.files
             .insert(path.to_string_lossy().into_owned(), digest.clone());
         Ok(digest)
@@ -1286,6 +1344,91 @@ fn assets_of(project: &Project) -> BTreeSet<&str> {
         );
     }
     assets
+}
+
+/// What a build writes beside the plan's files: the script exposing the garments.
+fn extras_of(plan: &plan::BuildPlan) -> Extras {
+    let dump: serde_json::Value =
+        serde_json::from_str(&observer_clothing::dump::clothes_dump(plan)).unwrap_or_default();
+    Extras {
+        files: vec![(
+            exports::SCRIPT.to_owned(),
+            exports::script(plan, &dump).into_bytes(),
+        )],
+        manifest_lines: exports::manifest_lines(),
+    }
+}
+
+/// What `view` changed of the view of `before`: the items new or changed, the ones gone, the order
+/// when it is not the one before with the new ones last, and the facts of the new files.
+fn delta(before: &Project, view: ClothingProjectView) -> ClothingProjectDelta {
+    let ClothingProjectView {
+        mut project,
+        revision,
+        positions,
+        facts,
+        budgets,
+        findings,
+        state,
+        history,
+        changed,
+    } = view;
+    let earlier: HashMap<&str, &Item> = before.items.iter().map(|item| (item.id.as_str(), item)).collect();
+    let now: BTreeSet<&str> = project.items.iter().map(|item| item.id.as_str()).collect();
+    let removed: Vec<String> = before
+        .items
+        .iter()
+        .filter(|item| !now.contains(item.id.as_str()))
+        .map(|item| item.id.clone())
+        .collect();
+    let expected: Vec<&str> = before
+        .items
+        .iter()
+        .map(|item| item.id.as_str())
+        .filter(|id| now.contains(id))
+        .chain(
+            project
+                .items
+                .iter()
+                .map(|item| item.id.as_str())
+                .filter(|id| !earlier.contains_key(id)),
+        )
+        .collect();
+    let order = project
+        .items
+        .iter()
+        .map(|item| item.id.as_str())
+        .ne(expected.iter().copied())
+        .then(|| project.items.iter().map(|item| item.id.clone()).collect());
+    let known = assets_of(before);
+    let forgotten = known
+        .iter()
+        .filter(|digest| !facts.contains_key(**digest))
+        .map(|digest| (*digest).to_owned())
+        .collect();
+    let facts = facts
+        .into_iter()
+        .filter(|(digest, _)| !known.contains(digest.as_str()))
+        .collect();
+    let items = std::mem::take(&mut project.items)
+        .into_iter()
+        .filter(|item| earlier.get(item.id.as_str()) != Some(&item))
+        .collect();
+    ClothingProjectDelta {
+        revision,
+        project,
+        items,
+        removed,
+        order,
+        positions,
+        facts,
+        forgotten,
+        budgets,
+        findings,
+        state,
+        history,
+        changed,
+    }
 }
 
 /// What every project streams together: texture dictionaries and bytes.
@@ -1357,9 +1500,17 @@ fn over_budget(store: &Store, streamed: Option<Streamed>) -> Vec<Issue> {
     issues
 }
 
-fn findings(store: &Store, project: &Project, streamed: Option<Streamed>) -> Vec<Finding> {
+fn findings(
+    project: &Project,
+    facts: &BTreeMap<String, AssetFacts>,
+    store: &Store,
+    streamed: Option<Streamed>,
+) -> Vec<Finding> {
     rules::check(project, &|digest| {
-        observer_clothing::facts::current(store, digest)
+        facts
+            .get(digest)
+            .cloned()
+            .or_else(|| observer_clothing::facts::current(store, digest))
     })
     .into_iter()
     .chain(over_budget(store, streamed))
@@ -1499,7 +1650,7 @@ fn summary(
         garments: count(garments.len()),
         textures: count(garments.iter().map(|item| item.textures.len()).sum()),
         bytes,
-        findings: finding_counts(&findings(store, project, streamed)),
+        findings: finding_counts(&findings(project, &BTreeMap::new(), store, streamed)),
         packs,
         gen9: {
             let (covered, garments) = rules::gen9_coverage(project, &|digest| {
@@ -1567,12 +1718,19 @@ fn view(
         .deployed
         .and_then(|version| store.load(&project.id, version).ok())
     {
-        Some(deployed) => project
-            .items
-            .iter()
-            .filter(|item| !deployed.items.iter().any(|old| old == *item))
-            .map(|item| item.id.clone())
-            .collect(),
+        Some(deployed) => {
+            let before: HashMap<&str, &Item> = deployed
+                .items
+                .iter()
+                .map(|item| (item.id.as_str(), item))
+                .collect();
+            project
+                .items
+                .iter()
+                .filter(|item| before.get(item.id.as_str()) != Some(item))
+                .map(|item| item.id.clone())
+                .collect()
+        }
         None => Vec::new(),
     };
     let history = History {
@@ -1588,7 +1746,7 @@ fn view(
         revision: record.head,
         positions,
         budgets: budgets(store, &project, &facts),
-        findings: findings(store, &project, streamed(store)),
+        findings: findings(&project, &facts, store, streamed(store)),
         state: state(record, build, &deployments),
         history,
         changed,

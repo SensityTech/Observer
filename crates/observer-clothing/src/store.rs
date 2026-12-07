@@ -130,17 +130,20 @@ pub struct Record {
 
 pub struct Store {
     root: PathBuf,
+    /// Each file's facts once read: they follow from its content, which its digest names.
+    facts: std::sync::RwLock<std::collections::HashMap<String, AssetFacts>>,
 }
 
 fn write_atomic(path: &Path, bytes: &[u8]) -> Result<()> {
     let parent = path.parent().unwrap_or(Path::new("."));
     fs::create_dir_all(parent).map_err(io_error(parent))?;
     let temporary = parent.join(format!(
-        ".{}.{}.tmp",
+        ".{}.{}.{}.tmp",
         path.file_name()
             .map(|name| name.to_string_lossy().into_owned())
             .unwrap_or_default(),
-        std::process::id()
+        std::process::id(),
+        unique()
     ));
     let mut file = fs::File::create(&temporary).map_err(io_error(&temporary))?;
     file.write_all(bytes).map_err(io_error(&temporary))?;
@@ -190,6 +193,7 @@ impl Store {
             fs::create_dir_all(&path).map_err(io_error(&path))?;
         }
         Ok(Self {
+            facts: std::sync::RwLock::default(),
             root: root.to_path_buf(),
         })
     }
@@ -290,14 +294,30 @@ impl Store {
         if !is_digest(digest) {
             return None;
         }
-        read_json(&sharded(&self.root.join("facts"), digest, ".json")).ok()
+        if let Some(known) = self
+            .facts
+            .read()
+            .ok()
+            .and_then(|known| known.get(digest).cloned())
+        {
+            return Some(known);
+        }
+        let read: AssetFacts = read_json(&sharded(&self.root.join("facts"), digest, ".json")).ok()?;
+        if let Ok(mut known) = self.facts.write() {
+            known.insert(digest.to_owned(), read.clone());
+        }
+        Some(read)
     }
 
     pub fn put_facts(&self, digest: &str, facts: &AssetFacts) -> Result<()> {
         if !is_digest(digest) {
             return Err(StoreError::BadDigest(digest.to_owned()));
         }
-        write_json(&sharded(&self.root.join("facts"), digest, ".json"), facts)
+        write_json(&sharded(&self.root.join("facts"), digest, ".json"), facts)?;
+        if let Ok(mut known) = self.facts.write() {
+            known.insert(digest.to_owned(), facts.clone());
+        }
+        Ok(())
     }
 
     fn put_item(&self, item: &Item) -> Result<String> {
