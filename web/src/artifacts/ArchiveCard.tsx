@@ -116,7 +116,7 @@ export function ArchiveCard({ status, onDone }: { status: ArtifactsStatus; onDon
                     <div className="flex flex-col gap-1.5" aria-live="polite">
                         <p className="text-ui text-ink-2">
                             {words.jobs[data.job.kind](String(data.job.build))}
-                            {data.job.queued > 0 && ` ${words.queued(format.number(data.job.queued))}`}
+                            {data.job.queued > 0 && ` · ${words.queued(format.number(data.job.queued))}`}
                         </p>
                         {data.job.download !== null && data.job.step === 'download' ? (
                             <ProgressBar

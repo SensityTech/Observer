@@ -203,7 +203,7 @@ export const settings = section('settings', {
             about: 'Toutes les heures, Observer cherche le build le plus récent listé par Cfx.re, le télécharge et le fait tourner dès le prochain redémarrage planifié, en période d’essai comme tout nouveau build. Un build qui a déjà tourné ici, y compris un build qui a échoué à sa période d’essai, n’est jamais repris. Demande des redémarrages planifiés.',
         },
         archiveMode: {
-            label: 'Builds à garder',
+            label: 'Ce qu’elle garde',
             about: 'L’archive des builds télécharge chaque build que Cfx.re propose, dès qu’il le propose, et le garde quand Cfx.re ne le propose plus. Actuels et installés\u00a0: les builds recommandé et dernier, et chaque build installé ici. Tous les builds\u00a0: tous ceux que Cfx.re propose pour ce système. Commune à tous les serveurs.',
         },
         archiveBudget: {

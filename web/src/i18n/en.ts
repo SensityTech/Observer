@@ -1933,7 +1933,7 @@ export const en = {
             import: (build: string) => `Importing build ${build}`,
             copy: (build: string) => `Copying build ${build}, installed here`,
         } satisfies Record<ArchiveJobKind, (build: string) => string>,
-        queued: (builds: string) => `${builds} more to come.`,
+        queued: (builds: string) => `${builds} more to come`,
         lastFailed: (build: string, reason: string) => `Build ${build} was not kept: ${reason}`,
         empty: 'The archive keeps no build of this edition yet.',
         kept: 'Kept as',
@@ -7142,7 +7142,7 @@ export const en = {
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
             },
             archiveMode: {
-                label: 'Builds to keep',
+                label: 'What it keeps',
                 about: 'The build archive downloads each build Cfx.re offers as soon as it does, and keeps it once Cfx.re no longer offers it. Current and installed: the recommended and latest builds, and every build installed here. Every build: all those Cfx.re offers for this system. Shared by every server.',
             },
             archiveBudget: {

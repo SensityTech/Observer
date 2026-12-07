@@ -376,7 +376,7 @@ export const buildArchive = section('buildArchive', {
         import: (build) => `Import du build ${build}`,
         copy: (build) => `Copie du build ${build}, installé ici`,
     },
-    queued: (builds) => `Encore ${builds} à venir.`,
+    queued: (builds) => `encore ${builds} à venir`,
     lastFailed: (build, reason) => `Le build ${build} n’a pas été gardé\u00a0: ${reason}`,
     empty: 'L’archive ne garde encore aucun build de cette édition.',
     kept: 'Gardé en',
