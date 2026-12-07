@@ -69,18 +69,30 @@ fn call(
     body: Option<Value>,
 ) -> Reply {
     let body = body.map(|body| body.to_string()).unwrap_or_default();
+    exchange(port, method, path, session, "application/json", body.as_bytes())
+}
+
+/// [`call`], with a body of any type.
+fn exchange(
+    port: u16,
+    method: &str,
+    path: &str,
+    session: Option<&(String, String)>,
+    content_type: &str,
+    body: &[u8],
+) -> Reply {
     let mut request = format!(
         "{method} /api{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
-         Content-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n",
+         Content-Type: {content_type}\r\nContent-Length: {}\r\nConnection: close\r\n",
         body.len()
     );
     if let Some((cookie, key)) = session {
         let _ = write!(request, "Cookie: {cookie}\r\nX-Observer-Session-Key: {key}\r\n");
     }
     request.push_str("\r\n");
-    request.push_str(&body);
     let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
     stream.write_all(request.as_bytes()).unwrap();
+    stream.write_all(body).unwrap();
     let mut response = String::new();
     stream.read_to_string(&mut response).unwrap();
     let (head, body) = response.split_once("\r\n\r\n").unwrap();
@@ -883,6 +895,25 @@ fn a_hub_runs_a_node_s_server_through_the_node_s_own_gates_and_keeps_its_audit_l
     );
     assert_eq!(changes.body["entries"][0]["actorKind"], "hub", "{}", changes.body);
     assert_eq!(changes.body["entries"][0]["actorName"], "hub:ada");
+
+    // A body larger than a piece goes in pieces, as the clothing uploads do.
+    let uploads = "/nodes/paris/servers/default/clothing/uploads";
+    let upload = call(hub.port, "POST", uploads, Some(&hub_owner), None);
+    assert_eq!(upload.status, 200, "{}", upload.body);
+    let part = format!(
+        "{uploads}/{}/archive?offset=0",
+        upload.body["id"].as_str().unwrap()
+    );
+    let sent = exchange(
+        hub.port,
+        "PUT",
+        &part,
+        Some(&hub_owner),
+        "application/octet-stream",
+        &vec![7_u8; 600 * 1024],
+    );
+    assert_eq!(sent.status, 200, "{}", sent.body);
+    assert_eq!(sent.body["archive"], 600 * 1024);
 
     // The node's live topic, followed on the hub, shows a start asked through the hub.
     let mut socket = live(hub.port, &hub_owner);
