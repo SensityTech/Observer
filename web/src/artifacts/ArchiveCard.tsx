@@ -204,7 +204,7 @@ export function ArchiveCard({ status, onDone }: { status: ArtifactsStatus; onDon
                                             {format.bytes(build.bytes)}
                                         </td>
                                         <td className={cn(table.td, 'text-right')}>
-                                            <div className="flex flex-wrap justify-end gap-1.5">
+                                            <div className="flex justify-end gap-1.5 whitespace-nowrap">
                                                 {installed ? (
                                                     <span className="self-center text-small text-ink-3">
                                                         {t.artifacts.available.isInstalled}

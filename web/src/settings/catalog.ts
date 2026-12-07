@@ -6,7 +6,8 @@ import type { PermissionName } from '../auth/permissions';
 import type { Messages } from '../i18n/en';
 
 /** When a change takes effect, which each row and the save bar say. */
-export type Applies = 'now' | 'nextStart' | 'observerStart' | 'withinHour' | 'nextRun' | 'cleanup' | 'file';
+export type Applies =
+    'now' | 'nextDownload' | 'nextStart' | 'observerStart' | 'withinHour' | 'nextRun' | 'cleanup' | 'file';
 
 export type SettingId =
     | 'dataPath'
@@ -214,7 +215,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'branches', applies: 'now' },
             { id: 'archiveMode', applies: 'now' },
             { id: 'archiveBudget', applies: 'now' },
-            { id: 'archiveRate', applies: 'nextRun' },
+            { id: 'archiveRate', applies: 'nextDownload' },
             { id: 'archiveFolder', applies: 'observerStart' },
         ],
     },

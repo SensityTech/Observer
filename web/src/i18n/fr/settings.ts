@@ -605,6 +605,7 @@ export const settings = section('settings', {
     },
     applies: {
         now: 'S’applique tout de suite',
+        nextDownload: 'Dès le prochain téléchargement',
         nextStart: 'Au prochain démarrage de FXServer',
         observerStart: 'Au prochain démarrage d’Observer',
         withinHour: 'Dans l’heure',
@@ -614,6 +615,7 @@ export const settings = section('settings', {
     },
     appliesWhen: {
         now: 'tout de suite',
+        nextDownload: 'dès le prochain téléchargement',
         nextStart: 'au prochain démarrage',
         observerStart: 'au prochain démarrage d’Observer',
         withinHour: 'dans l’heure',

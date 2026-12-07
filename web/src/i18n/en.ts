@@ -7548,6 +7548,7 @@ export const en = {
         } satisfies Record<SettingId, { label: string; about: string }>,
         applies: {
             now: 'Applies at once',
+            nextDownload: 'From the next download',
             nextStart: 'At the next start of FXServer',
             observerStart: 'At the next start of Observer',
             withinHour: 'Within the hour',
@@ -7558,6 +7559,7 @@ export const en = {
         /** How the save bar says when the changes apply, joined: `applies at once and at the next start`. */
         appliesWhen: {
             now: 'at once',
+            nextDownload: 'from the next download',
             nextStart: 'at the next start',
             observerStart: 'when Observer next starts',
             withinHour: 'within the hour',
