@@ -147,10 +147,15 @@ pub fn save_deployments(store: &Store, id: &str, deployments: &[Deployment]) -> 
     Ok(())
 }
 
-/// The latest build before `version` with its manifest, when it is not the deployed one: the next
-/// build takes its folder and changes only what changed.
+/// The build a new build of `version` starts from, and changes only what changed in: `version`'s
+/// own, as a build before left it, or else the latest before it with its manifest, when it is not
+/// the deployed one.
 pub fn earlier_build(store: &Store, id: &str, version: u32, deployed: Option<u32>) -> Option<PathBuf> {
     let folder = store.project_folder(id).ok()?.join("builds");
+    let own = folder.join(format!("{version:06}"));
+    if observer_clothing::build::read_manifest(&own).is_some() {
+        return Some(own);
+    }
     std::fs::read_dir(&folder)
         .ok()?
         .flatten()

@@ -1172,6 +1172,7 @@ impl Clothing {
             "project": id,
             "version": version,
             "files": built.files,
+            "written": built.written,
             "warnings": built.warnings.len(),
             "prepared": prepared,
         }));
@@ -1297,6 +1298,10 @@ impl Clothing {
         self.blocking(move |store| {
             let deployed = store.record(&project.id).map_err(store_error)?.deployed;
             files::sweep_builds(store, &project.id, version, deployed);
+            // The server holds this version already: the next start has nothing to put in place.
+            if deployed == Some(version) {
+                return Ok(false);
+            }
             Ok(server.as_ref().is_some_and(|server| {
                 files::prepare(store, server, &project, version, &folder, &manifest, from_build)
                     .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))

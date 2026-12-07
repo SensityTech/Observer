@@ -34,6 +34,9 @@ pub struct Built {
     pub files: u32,
     pub bytes: u64,
     pub warnings: Vec<BuildWarning>,
+    /// The files written or linked anew; the others were left as the build before had them.
+    #[serde(default)]
+    pub written: u32,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -87,6 +90,7 @@ struct Writer<'a> {
     /// What the folder already holds, from the build it was before: a file left with the same
     /// digest is not written again.
     held: Manifest,
+    written: u32,
 }
 
 impl Writer<'_> {
@@ -113,6 +117,7 @@ impl Writer<'_> {
             }
             unlink(&path)?;
             fs::write(&path, bytes).map_err(io_error(&path))?;
+            self.written += 1;
         }
         self.manifest.files.insert(relative.to_owned(), (digest, size));
         self.wrote();
@@ -147,6 +152,7 @@ impl Writer<'_> {
     /// and copied when it is not, on several threads.
     fn link_pending(&mut self, store: &Store) -> Result<(), BuildError> {
         let pending = std::mem::take(&mut self.pending);
+        self.written += u32::try_from(pending.len()).unwrap_or(u32::MAX);
         let mut folders: Vec<PathBuf> = pending
             .iter()
             .filter_map(|(relative, _)| self.root.join(relative).parent().map(Path::to_path_buf))
@@ -194,8 +200,9 @@ fn unlink(path: &Path) -> Result<(), BuildError> {
 }
 
 /// Writes the build of `project` at `version` into `target`, through a temporary folder beside it.
-/// `earlier`, an earlier build whose folder is no longer wanted, becomes that folder: only the
-/// files whose digest changed are written, and the ones the build no longer holds go.
+/// `earlier`, an earlier build whose folder is no longer wanted or `target` itself as a build before
+/// left it, becomes that folder: only the files whose digest changed are written, and the ones the
+/// build no longer holds go.
 #[expect(clippy::too_many_arguments, reason = "the build's inputs, each its own")]
 pub fn write(
     project: &Project,
@@ -213,7 +220,7 @@ pub fn write(
         fs::remove_dir_all(&temporary).map_err(io_error(&temporary))?;
     }
     let mut held = Manifest::default();
-    if let Some(earlier) = earlier.filter(|earlier| *earlier != target && earlier.is_dir())
+    if let Some(earlier) = earlier.filter(|earlier| earlier.is_dir())
         && let Some(manifest) = read_manifest(earlier)
     {
         // The manifest goes first: a folder left half changed is never taken for that build.
@@ -246,6 +253,7 @@ pub fn write(
         total: u32::try_from(streamed * targets + 16).unwrap_or(u32::MAX),
         pending: Vec::new(),
         held,
+        written: 0,
     };
     write_plan(&plan, project, store, extras, &mut writer)?;
     writer.link_pending(store)?;
@@ -262,6 +270,7 @@ pub fn write(
         files: u32::try_from(writer.manifest.files.len()).unwrap_or(u32::MAX),
         bytes: writer.manifest.files.values().map(|(_, size)| size).sum(),
         warnings: plan.warnings,
+        written: writer.written,
     };
     Ok((built, writer.manifest))
 }

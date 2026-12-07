@@ -96,6 +96,28 @@ impl Lab {
         self.dir.path().join("server-data")
     }
 
+    /// The clothing service as Observer's next start makes it, over the same data and server
+    /// folders: nothing of its builds is known but what the data folder holds.
+    async fn restarted(&self) -> Clothing {
+        let db = Database::open(
+            self.dir.path().join("observer.sqlite3"),
+            self.dir.path().join("backups"),
+        )
+        .await
+        .unwrap();
+        let clock = Clock::manual("2026-12-06T10:00:00Z".parse().unwrap());
+        Clothing::new(ClothingSetup {
+            server: "default".to_owned(),
+            db: db.clone(),
+            clock: clock.clone(),
+            data_dir: self.dir.path().join("data"),
+            servers: Servers::new(db, clock),
+            own_paths: OwnPaths::of(vec![self.dir.path().join("data")]),
+            fxserver_apart: false,
+        })
+        .unwrap()
+    }
+
     fn resource(&self) -> PathBuf {
         self.server().join("resources/[clothes]/clothes")
     }
@@ -351,6 +373,47 @@ async fn a_deployment_under_fxserver_s_own_account_copies_the_build_and_follows_
     files_under(outside.path(), outside.path(), &mut left);
     assert_eq!(left, ["owner.txt"], "nothing went through the junction");
     assert!(lab.resource().join(&model).is_file(), "the resource stays");
+}
+
+/// Each file of the folder written as bytes, not linked from the store, with when it was written.
+fn written_files(folder: &Path) -> Vec<(String, std::time::SystemTime)> {
+    let mut names = Vec::new();
+    files_under(folder, folder, &mut names);
+    let mut written: Vec<_> = names
+        .into_iter()
+        .filter(|name| !name.starts_with("stream/"))
+        .map(|name| {
+            let modified = fs::metadata(folder.join(&name)).unwrap().modified().unwrap();
+            (name, modified)
+        })
+        .collect();
+    written.sort();
+    written
+}
+
+#[tokio::test]
+async fn a_restart_writes_nothing_of_a_build_that_did_not_change_and_prepares_nothing_deployed() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let view = lab.clothing.view(&id).await.unwrap();
+    let folder = files::build_folder(&lab.clothing.inner.store, &id, view.revision).unwrap();
+    let before = written_files(&folder);
+    assert!(
+        before.iter().any(|(name, _)| name == "fxmanifest.lua"),
+        "{before:?}"
+    );
+    let places = files::places(&lab.server(), &view.project);
+    assert!(!places.prepared.exists(), "the swap took the prepared folder");
+
+    lab.restarted().await.build(&id).await.unwrap();
+
+    assert_eq!(written_files(&folder), before, "no file written again");
+    assert!(
+        !places.prepared.exists(),
+        "nothing prepared for the version the server holds"
+    );
 }
 
 /// A junction at `link` to `target`, which FXServer's account can plant without any privilege.
@@ -2127,6 +2190,19 @@ async fn a_large_resource_is_taken_over_and_built_in_measured_time() {
     eprintln!(
         "{} garments: mirrored in {mirrored:.1?}, taken over in {taken_over:.1?}, first build {first:.1?}, build after one edit {second:.1?}",
         taken.view.project.items.len()
+    );
+
+    // Observer starts again: once with the head prepared and not deployed, once deployed.
+    lab.clothing.build(&id).await.unwrap();
+    let started = std::time::Instant::now();
+    lab.restarted().await.build(&id).await.unwrap();
+    let prepared_restart = started.elapsed();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let started = std::time::Instant::now();
+    lab.restarted().await.build(&id).await.unwrap();
+    let deployed_restart = started.elapsed();
+    eprintln!(
+        "build at a restart: {prepared_restart:.1?} with the head prepared, {deployed_restart:.1?} with it deployed"
     );
 }
 
