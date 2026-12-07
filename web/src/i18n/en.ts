@@ -46,6 +46,7 @@ import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { ClothingFeature } from '../clothing/features';
 import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
@@ -6409,6 +6410,10 @@ export const en = {
                 name: 'Live map',
                 about: 'What the Live map draws under the players, your own image and where it sits in the game, and the colours of the players on it.',
             },
+            clothing: {
+                name: 'Clothing',
+                about: 'What the clothing resources keep, what they offer, and the budgets they warn about.',
+            },
             entities: {
                 name: 'Entities',
                 about: 'How often the server lists its vehicles, peds and objects while someone looks at them. Finding and deleting them is on the Entities page and the Live map.',
@@ -6811,6 +6816,38 @@ export const en = {
                 label: 'Private channels',
                 about: "Only the staff who may read the private channels see these, as they do Observer's console commands and staff actions, and the lines a resource marks private.",
             },
+            clothingExports: {
+                label: 'Download a built resource',
+                about: 'A resource’s page offers its last build as a zip, to share or keep. Off, nobody downloads one.',
+            },
+            clothingLogBuilds: {
+                label: 'Write each build to the logs',
+                about: 'Each build goes to the audit log and to the Clothing channel of the logs. One follows every change.',
+            },
+            clothingKeepVersions: {
+                label: 'Versions kept a resource',
+                about: 'The latest ones besides the one in place and the ones Redo reaches, from 5 to 10,000. Empty keeps every one.',
+            },
+            clothingKeepTrash: {
+                label: 'Days the trash is kept',
+                about: 'Deleted garments and resources, from 1 to 3,650 days. Empty keeps them for good.',
+            },
+            clothingTextureBudget: {
+                label: 'Texture dictionaries at most',
+                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+            },
+            clothingStreamBudget: {
+                label: 'Megabytes streamed at most',
+                about: 'A finding warns when the resources together stream more, from 10 to 100,000. Empty warns about nothing.',
+            },
+            clothingDropFolder: {
+                label: 'Drop folder',
+                about: 'A folder under the server data folder, which SFTP reaches: files left there go into a resource once they stop changing, then move to imported/ or refused/.',
+            },
+            clothingPrune: {
+                label: 'Sweep the store',
+                about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
+            },
             entitiesCadence: {
                 label: 'Entities listed every',
                 about: 'Only while someone has the Entities page or the map layer open. Shorter is fresher and costs the server more; it spaces its sweeps out by itself when one costs it too much. They need OneSync.',
@@ -7054,6 +7091,25 @@ export const en = {
             discarded: 'Changes discarded.',
             readOnly: 'Your account can read these; changing them takes the permission to change settings.',
             loadFailed: 'These settings could not be read.',
+        },
+        clothing: {
+            open: 'Open Clothing',
+            loadFailed: 'These settings could not be read.',
+            saved: 'Saved.',
+            discarded: 'Back to the saved settings.',
+            readOnly: 'Your account can read these; changing them takes the permission to manage clothing.',
+            offered: 'Offered',
+            kept: 'Kept and warned about',
+            none: 'No limit',
+            prune: 'Sweep now',
+            dropOn: 'Watch a drop folder',
+            dropPath: 'Folder under the server data folder',
+            dropProject: 'Into the resource',
+            dropPack: 'Pack filled first',
+            dropFirstAddon: 'Its first addon pack',
+            dropNoProject: 'Start a clothing resource first: the drop folder fills one.',
+            swept: (versions: number, trash: number, files: number, bytes: string) =>
+                `${count(versions, { one: 'version', other: 'versions' })}, ${count(trash, { one: 'trashed item', other: 'trashed items' })} and ${count(files, { one: 'file', other: 'files' })} taken away: ${bytes} freed.`,
         },
         entities: {
             openEntities: 'Open the Entities page',
@@ -8371,7 +8427,13 @@ export const en = {
             gender: 'Gender',
             search: 'Name, number or file',
             only: 'Show',
-            filters: { all: 'All', changed: 'Changed', findings: 'Findings', reserved: 'Reserved' },
+            filters: {
+                all: 'All',
+                changed: 'Changed',
+                findings: 'Findings',
+                reserved: 'Reserved',
+                noGen9: 'Without Gen9',
+            },
             view: 'View',
             views: { grid: 'Garments', places: 'Places' },
             showAll: (shown: number) => `Show all ${formatNumber('en', shown)}`,
@@ -8496,6 +8558,8 @@ export const en = {
             parts: 'Parts of the resource',
             editor: 'Editor',
             editorAbout: 'Open the editor, laid out as Vestium is',
+            export: 'Download',
+            exportAbout: 'The resource as its last build wrote it, as a zip',
             import: 'Import garments',
             tabs: {
                 garments: 'Garments',
@@ -8522,6 +8586,10 @@ export const en = {
             dictionaries: 'Texture dictionaries',
             shared: 'Shared with vehicles and interiors',
             largest: 'Largest dictionary',
+            gen9: 'Gen9 files',
+            gen9Missing: (missing: number) =>
+                `${count(missing, { one: 'garment', other: 'garments' })} without: FiveM Enhanced cannot draw them`,
+            gen9All: 'Every garment can stream to FiveM Enhanced',
             tooLarge: 'Too large to stream',
             underLimit: 'Under the streaming limit',
         },
@@ -8989,6 +9057,42 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        everySearch: {
+            title: 'Find a garment in every resource',
+            placeholder: 'Find a garment in every resource: name, number, file or tag',
+            results: 'Garments found',
+            none: (query: string) => `No garment of any resource answers “${query}”.`,
+            where: (resource: string, slot: string, position: string, gender: string) =>
+                `${resource} · ${slot} ${position} · ${gender}`,
+            truncated: 'More garments match: type more to narrow them.',
+        },
+        batch: {
+            tags: 'Tags',
+            on: (holding: number, of: number) => `${formatNumber('en', holding)}/${formatNumber('en', of)}`,
+            addTag: 'Add a tag to each',
+            removeTag: (tag: string) => `Take the tag ${tag} off each`,
+            shops: 'Shops',
+            shopChoices: { offered: 'Offered', hidden: 'Hidden' },
+            setCreator: 'Set for each',
+        },
+        features: {
+            title: 'Tools',
+            about: 'Turned on or off in this browser only.',
+            names: {
+                search: {
+                    title: 'Find a garment in every resource',
+                    about: 'A search above the resources, through every garment of each.',
+                },
+                gen9: {
+                    title: 'Show Gen9 coverage for Legacy resources too',
+                    about: 'How many garments have their FiveM Enhanced files, before a resource streams to it. Resources that stream to Enhanced always show it.',
+                },
+                batch: {
+                    title: 'Change several garments at once',
+                    about: 'Tags, shops, sound, flags and creator for a selection in the editor.',
+                },
+            } satisfies Record<ClothingFeature, { title: string; about: string }>,
         },
         optimise: {
             title: (garments: number) =>

@@ -18,6 +18,7 @@ import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Share, Tile, Tiles, useNumbers } from '../debug/parts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useWhen } from '../lib/useWhen';
 import { PHONE, useMedia } from '../lib/useMedia';
 
 const VIEWS = ['resources', 'places'] as const;
@@ -163,6 +164,7 @@ const roundTop = (value: number) =>
 /** The own time a second in each slice of the window, with the slices a main thread hitch fell in. */
 function Chart({ series, title }: { series: ThreadPoint[]; title: string }) {
     const { t, format } = useI18n();
+    const when = useWhen();
     const words = t.debug.threads;
     const titleId = useId();
     const values = series.map((point) => point.ownUs / 1000 / point.seconds);
@@ -243,8 +245,8 @@ function Chart({ series, title }: { series: ThreadPoint[]; title: string }) {
             )}
             {first !== undefined && last !== undefined && (
                 <div className="flex justify-between font-mono text-micro text-ink-3">
-                    <span>{format.timestamp(first.at)}</span>
-                    <span>{format.timestamp(last.at)}</span>
+                    <span>{when(first.at).time}</span>
+                    <span>{when(last.at).time}</span>
                 </div>
             )}
         </section>

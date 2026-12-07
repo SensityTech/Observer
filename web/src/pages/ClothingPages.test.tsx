@@ -63,6 +63,30 @@ const PATH = '/servers/default/clothing';
 const SERVED: Record<string, unknown> = {
     [`GET ${PATH}`]: OVERVIEW,
     [`GET ${PATH}/catalog`]: CATALOG,
+    [`GET ${PATH}/settings`]: {
+        keepVersions: null,
+        keepTrashDays: null,
+        exports: true,
+        logBuilds: false,
+        textureDictionaryBudget: null,
+        streamBudgetMb: null,
+    },
+    [`GET ${PATH}/search`]: {
+        hits: [
+            {
+                projectId: PROJECT_ID,
+                resource: 'sensity_lab',
+                itemId: 'feet_001',
+                label: 'feet_001',
+                gender: 'male',
+                slot: 'feet',
+                position: 1,
+                pack: 'sensity_lab',
+                thumbnail: null,
+            },
+        ],
+        truncated: false,
+    },
     [`GET ${PATH}/${PROJECT_ID}`]: VIEW,
     [`GET ${PATH}/${PROJECT_ID}/deployments`]: DEPLOYMENTS,
     [`GET ${PATH}/${PROJECT_ID}/versions`]: VERSIONS,
@@ -210,6 +234,42 @@ describe('ClothingPage', () => {
     });
 });
 
+describe('clothing tools', () => {
+    it('should find a garment in every resource, and leave the search out once turned off', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, queryByRole } = await panel('/clothing');
+
+        fireEvent.change(await findByRole('searchbox', { name: 'Find a garment in every resource' }), {
+            target: { value: 'feet_001' },
+        });
+        const results = await findByRole('list', { name: 'Garments found' });
+        expect(within(results).getByRole('link').getAttribute('href')).toBe(
+            `/clothing/${PROJECT_ID}?tab=garments&item=feet_001`,
+        );
+
+        fireEvent.click(getByRole('switch', { name: /Find a garment in every resource/ }));
+        expect(queryByRole('searchbox', { name: 'Find a garment in every resource' })).toBeNull();
+        fireEvent.click(getByRole('switch', { name: /Find a garment in every resource/ }));
+    });
+
+    it('should add a tag to each garment picked, keeping the tags each had', async () => {
+        const asked = serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        fireEvent.click(getByRole('button', { name: /^001, feet_001/ }), { ctrlKey: true });
+        const tag = getByRole('textbox', { name: 'Add a tag to each' });
+        fireEvent.change(tag, { target: { value: 'Summer' } });
+        fireEvent.keyDown(tag, { key: 'Enter' });
+        await settle();
+
+        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+            baseRevision: 7,
+            edits: [{ kind: 'setTags', ids: ['feet_000', 'feet_001'], tags: ['summer'] }],
+        });
+    });
+});
+
 describe('ClothingProjectPage', () => {
     it('should count what each part holds, and show the garments set aside', async () => {
         serve(SERVED);
@@ -283,6 +343,60 @@ describe('server.clothing', () => {
         say({ projects: [{ id: PROJECT_ID, revision: 8, state: VIEW.state }] });
         await settle();
         expect(reads()).toBe(before + 1);
+    });
+});
+
+describe('Gen9 coverage', () => {
+    it('should count the garments FiveM Enhanced can draw, and show only those it cannot', async () => {
+        const enhanced = {
+            ...VIEW,
+            project: {
+                ...VIEW.project,
+                target: 'enhanced' as const,
+                items: VIEW.project.items.map((item) =>
+                    item.id === 'feet_001'
+                        ? {
+                              ...item,
+                              enhanced: { asset: 'gen9', firstPerson: null, alternates: [], textures: [] },
+                          }
+                        : item,
+                ),
+            },
+        };
+        serve({ ...SERVED, [`GET ${PATH}/${PROJECT_ID}`]: enhanced });
+        const { findByText, getByRole, queryByRole } = await panel(`/clothing/${PROJECT_ID}`);
+
+        expect(await findByText('3 garments without: FiveM Enhanced cannot draw them')).toBeTruthy();
+        fireEvent.click(getByRole('button', { name: 'Without Gen9' }));
+        await settle();
+        expect(queryByRole('button', { name: /^001, feet_001/ })).toBeNull();
+        expect(getByRole('button', { name: /^000, feet_000/ })).toBeTruthy();
+    });
+
+    it('should leave the coverage out of a Legacy resource until its switch is on', async () => {
+        serve(SERVED);
+        const { findByRole, queryByText } = await panel(`/clothing/${PROJECT_ID}`);
+
+        await findByRole('navigation', { name: 'Parts of the resource' });
+        expect(queryByText(/without: FiveM Enhanced/)).toBeNull();
+    });
+});
+
+describe('garment filters in the address', () => {
+    it('should read the narrowing from the address and write each change back to it', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, queryByRole, router } = await panel(
+            `/clothing/${PROJECT_ID}?q=feet_001`,
+        );
+
+        expect(
+            ((await findByRole('searchbox', { name: 'Name, number or file' })) as HTMLInputElement).value,
+        ).toBe('feet_001');
+        expect(queryByRole('button', { name: /^000, feet_000/ })).toBeNull();
+
+        fireEvent.click(getByRole('button', { name: 'Changed' }));
+        await settle();
+        expect(router.state.location.search).toEqual({ q: 'feet_001', only: 'changed' });
     });
 });
 

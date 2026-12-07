@@ -15,7 +15,10 @@ import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import { AssetImage, AssetsProject } from '../clothing/AssetImage';
+import { EverySearch } from '../clothing/EverySearch';
+import { useClothingFeatures } from '../clothing/features';
 import { useClothingLive } from '../clothing/live';
+import { ToolsCard } from '../clothing/ToolsCard';
 import { StateChip } from '../clothing/StateChip';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -35,6 +38,7 @@ export function ClothingPage() {
     const me = useMe();
     const manage = allows(me, Permission.ClothingManage);
     const overview = useQuery(clothingOverviewQuery);
+    const features = useClothingFeatures();
     useClothingLive(overview.data?.projects.some((project) => project.state.state === 'building') === true);
     const [adding, setAdding] = useState<'new' | 'takeOver' | null>(null);
     const off = offBy(overview.error);
@@ -78,9 +82,11 @@ export function ClothingPage() {
             {overview.isSuccess && projects.length === 0 && (
                 <Empty manage={manage} onCreate={() => setAdding('new')} />
             )}
+            {features.isOn('search') && projects.length > 0 && <EverySearch />}
             {projects.map((project) => (
                 <ProjectCard key={project.id} project={project} />
             ))}
+            {overview.isSuccess && projects.length > 0 && <ToolsCard />}
             {adding === 'new' && <NewProjectDialog onClose={() => setAdding(null)} />}
             {adding === 'takeOver' && <TakeOverDialog onClose={() => setAdding(null)} />}
         </div>

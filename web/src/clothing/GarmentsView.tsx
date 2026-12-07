@@ -1,5 +1,5 @@
 import { ChevronDown, Lock, Search } from 'lucide-react';
-import { useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { DrawableFacts } from '../api/generated/clothing/DrawableFacts';
@@ -22,6 +22,7 @@ import { Gauges, type Gauge } from './Gauges';
 import { useShortcuts } from './keys';
 import { fullness, groupBySlot, type Filter, type SlotGroup } from './model';
 import { PlacesGrid, placeId, type Place } from './PlacesGrid';
+import type { GarmentFilters } from './search';
 import { keepListed, NOTHING, select, type Selection } from './selection';
 import { SetAsideZone } from './SetAsideZone';
 import type { ListedTexture } from './TextureList';
@@ -36,6 +37,7 @@ export type GarmentLook = {
 };
 
 const SHOWN = 12;
+const NO_FILTERS: GarmentFilters = {};
 
 /**
  * A resource's garments: its packs and genders, the budgets, the search and the quick filters, then
@@ -54,6 +56,9 @@ export function GarmentsView({
     readOnly,
     onEdit,
     focus = null,
+    filters = NO_FILTERS,
+    noGen9 = null,
+    onFilters,
 }: {
     project: Project;
     positions: Readonly<Record<string, number>>;
@@ -69,15 +74,39 @@ export function GarmentsView({
     onEdit: (edits: Edit[]) => void;
     /** A garment to open first, as a finding links to it. */
     focus?: string | null;
+    /** The garments without a Gen9 model, while the resource shows its Gen9 coverage. */
+    noGen9?: ReadonlySet<string> | null;
+    /** The narrowing the address holds, read once. */
+    filters?: GarmentFilters;
+    /** Told each change of the narrowing, to keep it in the address. */
+    onFilters?: (filters: GarmentFilters) => void;
 }) {
     const { t, format } = useI18n();
     const words = t.clothing.garments;
     const search = useRef<HTMLInputElement>(null);
     const focused = focus === null ? undefined : project.items.find((item) => item.id === focus);
-    const [packId, setPackId] = useState(focused?.packId ?? project.packs[0]?.id ?? '');
-    const [gender, setGender] = useState<Gender>(focused?.gender ?? 'male');
-    const [filter, setFilter] = useState<Filter>({ query: '', only: 'all' });
-    const [view, setView] = useState<'grid' | 'places'>('grid');
+    const firstPack = project.packs[0]?.id ?? '';
+    const [packId, setPackId] = useState(
+        focused?.packId ?? project.packs.find((pack) => pack.id === filters.pack)?.id ?? firstPack,
+    );
+    const [gender, setGender] = useState<Gender>(focused?.gender ?? filters.gender ?? 'male');
+    const [filter, setFilter] = useState<Filter>({ query: filters.q ?? '', only: filters.only ?? 'all' });
+    const [view, setView] = useState<'grid' | 'places'>(filters.view ?? 'grid');
+    const told = useRef('');
+    useEffect(() => {
+        const next: GarmentFilters = {
+            pack: packId === firstPack ? undefined : packId,
+            gender: gender === 'female' ? 'female' : undefined,
+            q: filter.query === '' ? undefined : filter.query,
+            only: filter.only === 'all' ? undefined : filter.only,
+            view: view === 'places' ? 'places' : undefined,
+        };
+        const key = JSON.stringify(next);
+        if (told.current !== '' && told.current !== key) {
+            onFilters?.(next);
+        }
+        told.current = key;
+    }, [packId, gender, filter, view, firstPack, onFilters]);
     const [selection, setSelection] = useState<Selection>(NOTHING);
     const [open, setOpen] = useState<string | null>(focused?.id ?? null);
     const [unfolded, setUnfolded] = useState<ReadonlySet<string>>(new Set());
@@ -89,7 +118,16 @@ export function GarmentsView({
 
     const pack = project.packs.find((candidate) => candidate.id === packId) ?? project.packs[0];
     const flagged = useMemo(() => new Set(findings.keys()), [findings]);
-    const groups = groupBySlot(project, { packId, gender, filter, positions, uses, changed, flagged });
+    const groups = groupBySlot(project, {
+        packId,
+        gender,
+        filter,
+        positions,
+        uses,
+        changed,
+        flagged,
+        noGen9: noGen9 ?? undefined,
+    });
     const order = groups.flatMap((group) => group.items.map((item) => item.id));
     const opened = open === null ? null : (project.items.find((item) => item.id === open) ?? null);
     const counts = (pick: (item: Item) => boolean) =>
@@ -276,7 +314,11 @@ export function GarmentsView({
                 </label>
                 <Segmented
                     label={words.only}
-                    choices={['all', 'changed', 'findings', 'reserved'] as const}
+                    choices={
+                        noGen9 === null
+                            ? (['all', 'changed', 'findings', 'reserved'] as const)
+                            : (['all', 'changed', 'findings', 'reserved', 'noGen9'] as const)
+                    }
                     value={filter.only}
                     words={words.filters}
                     onChange={(only) => setFilter({ ...filter, only })}

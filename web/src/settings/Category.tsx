@@ -14,6 +14,7 @@ import { BuildSettings } from './Builds';
 import { CATEGORIES, opens, type Category, type CategoryId } from './catalog';
 import { DataSettings } from './Data';
 import { DiscordSettings } from './Discord';
+import { ClothingSettings } from './Clothing';
 import { EntitiesSettings } from './Entities';
 import { LiveMapSettings } from './LiveMap';
 import { MaintenanceSettings } from './Maintenance';
@@ -37,6 +38,7 @@ const CONTENT = {
     maintenance: MaintenanceSettings,
     map: LiveMapSettings,
     entities: EntitiesSettings,
+    clothing: ClothingSettings,
     logs: LogsSettings,
     features: FeatureSettings,
     data: DataSettings,
