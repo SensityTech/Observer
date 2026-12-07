@@ -4,6 +4,7 @@ import { parsePermissions, permissionKeys } from '../../auth/permissions';
 import { formatBytes, formatDuration } from '../format';
 import { numberParam, stringParam } from '../params';
 import { section } from '../translation';
+import { backups } from './backups';
 import { SPAWN_FAILURES } from './console';
 import { count, list, number } from './words';
 
@@ -180,6 +181,26 @@ const PERMISSIONS = {
         name: 'Déployer les vêtements',
         description: 'Remettre la ressource d’avant le dernier déploiement, au prochain démarrage.',
     },
+    backupsRestore: {
+        name: 'Restaurer les sauvegardes',
+        description:
+            'Remettre une sauvegarde sur la base de données du jeu, FXServer arrêté\u00a0: chaque joueur revient à ce moment-là.',
+    },
+    logsExport: {
+        name: 'Exporter les canaux de journaux',
+        description:
+            'Télécharger les lignes qu’affiche un filtre de la page Journaux, des canaux que le compte lit, en CSV ou en JSON Lines. Chaque export est dans le journal d’audit.',
+    },
+    playersWatch: {
+        name: 'Regarder la vue d’un joueur',
+        description:
+            'Voir en direct ce qu’un joueur connecté voit dans son jeu, et qui d’autre regarde. Le joueur n’est pas averti.',
+    },
+    crashNotesWrite: {
+        name: 'Écrire les explications des crashs',
+        description:
+            'Écrire et modifier ce que signifie un crash, noter ce qui a été trouvé sur le crash d’un joueur, et importer ou exporter le fichier d’explications partagé avec d’autres serveurs.',
+    },
 };
 
 const isPermissionKey = (key: string): key is keyof typeof PERMISSIONS => Object.hasOwn(PERMISSIONS, key);
@@ -204,6 +225,10 @@ const FEATURES: Partial<Record<Feature, string>> = {
     entities: 'Les entités',
     logs: 'Les canaux de journaux',
     clothing: 'Les vêtements',
+    views: 'Les vues des joueurs',
+    restore: 'Les restaurations de la base',
+    crashKnowledge: 'Les explications des crashs',
+    servers: 'Plusieurs serveurs',
 };
 
 const featureName = (key: string) =>
@@ -682,7 +707,7 @@ export const errors = section('errors', {
         'Ces fichiers ont été refusés\u00a0: un fichier fait 64 Mo au plus, et un zip ne doit contenir aucun chemin hors de lui.',
     clothing_nothing_to_roll_back: 'Aucune ressource n’est gardée d’avant le dernier déploiement.',
     clothing_deploy_unavailable:
-        'FXServer tourne sous un compte à lui, qui peut modifier le dossier du serveur : tant que c’est le cas, Observer ne met aucune ressource de vêtements en place ni ne la remet. Voir le README.',
+        'FXServer tourne sous un compte à lui, qui peut modifier le dossier du serveur\u00a0: tant que c’est le cas, Observer ne met aucune ressource de vêtements en place ni ne la remet. Voir le README.',
     clothing_ped_unavailable:
         'Les vêtements ne sont pas dessinés sur le ped\u00a0: activez-le dans les réglages des vêtements, et envoyez les fichiers du ped depuis votre jeu.',
     clothing_not_exportable:
@@ -691,6 +716,75 @@ export const errors = section('errors', {
         stringParam(params, 'field') === 'dropFolder'
             ? 'Le dossier de dépôt doit être un dossier nouveau ou vide du serveur, hors de resources et de cache.'
             : 'Gardez entre 5 et 10 000 versions, et la corbeille entre 1 et 3 650 jours.',
+    server_not_found: 'Ce serveur n’existe plus. Quelqu’un l’a peut-être retiré.',
+    invalid_server_id: (params) =>
+        `L’ID d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus\u00a0: lettres minuscules, chiffres et tirets, ni au début ni à la fin.`,
+    invalid_server_name: (params) =>
+        `Le nom d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus, sans espace autour.`,
+    server_id_taken: 'Un autre serveur a déjà cet ID.',
+    server_name_taken: 'Un autre serveur a déjà ce nom.',
+    default_server_kept:
+        'Le premier serveur garde tout ce qu’Observer avait avant qu’il y en ait d’autres\u00a0: il ne peut pas être retiré.',
+    new_server_refused: (params) => {
+        if (typeof params.folder === 'string') {
+            return 'Observer n’écrit pas de nouveau serveur dans ce dossier\u00a0: le champ dit pourquoi.';
+        }
+        if (typeof params.port === 'string') {
+            return 'Les joueurs ne peuvent pas se connecter sur ce port\u00a0: le champ dit pourquoi.';
+        }
+        return 'Un serveur accueille de 1 à 2\u202f048 joueurs.';
+    },
+    invalid_log_search:
+        'Une recherche enregistrée a un nom de 64 caractères au plus, et les filtres de la page Journaux.',
+    log_searches_full: (params) =>
+        typeof params.max === 'number'
+            ? `Un compte garde ${number(params.max)} recherches au plus\u00a0: supprimez-en une d’abord.`
+            : 'Ce compte garde déjà autant de recherches qu’il peut\u00a0: supprimez-en une d’abord.',
+    too_many_views: (params) =>
+        typeof params.max === 'number'
+            ? `Le staff regarde déjà ${count(params.max, { one: 'joueur', other: 'joueurs' })}, autant qu’Observer en permet à la fois. Fermez d’abord l’une de ces vues.`
+            : 'Le staff regarde déjà autant de joueurs qu’Observer en permet à la fois.',
+    too_many_viewers: (params) =>
+        typeof params.max === 'number'
+            ? `${count(params.max, { one: 'membre du staff regarde', other: 'membres du staff regardent' })} déjà ce joueur, autant qu’Observer en permet.`
+            : 'Autant de membres du staff qu’Observer en permet regardent déjà ce joueur.',
+    views_not_started:
+        'FXServer a démarré avant que les vues des joueurs soient activées\u00a0: elles fonctionnent à partir de son prochain démarrage. Les serveurs RedM n’en ont pas.',
+    restore_running: 'Une restauration de la base est en cours. Attendez la fin, ou annulez-la.',
+    restore_needs_stop:
+        'Arrêtez d’abord FXServer\u00a0: une restauration écrit sur la base de données qu’il utilise.',
+    restore_not_confirmed:
+        'Le nom tapé n’est pas celui de la base de données sur laquelle la restauration écrit.',
+    restore_unavailable: (params) => {
+        const key = stringParam(params, 'error');
+        const problems: Record<string, string> = backups.problems;
+        return `La base de données ne peut pas être restaurée maintenant. ${problems[key] ?? ''}`.trim();
+    },
+    invalid_crash_note: (params) =>
+        ({
+            title: 'Donnez-lui un titre d’une ligne, 120 caractères au plus.',
+            text: 'Écrivez une cause ou un correctif, 4\u202f000 caractères au plus chacun.',
+            link: 'Les liens sont de simples adresses http ou https, 8 au plus.',
+            signature: 'Ce n’est pas une signature qu’écrit Observer.',
+            signatureAlone: 'Une signature entière correspond seule\u00a0: laissez les autres parties vides.',
+            noPart: 'Dites quels crashs elle explique\u00a0: une signature, ou au moins une partie.',
+            part: 'Un nom de code, un module, une ressource ou un code ne contient que des lettres, des chiffres, _, . et -.',
+            offset: 'Les offsets sont en hexadécimal, et la plage ne doit pas finir avant de commencer.',
+            author: 'Le nom de l’auteur manque ou est trop long.',
+            key: 'La clé de cette entrée n’est pas une clé qu’écrit Observer.',
+            shape: 'Cette entrée n’a pas la forme d’une explication.',
+        })[stringParam(params, 'problem')] ?? 'Cette explication a été refusée.',
+    crash_note_not_found: 'Cette explication n’existe plus.',
+    crash_note_changed:
+        'Quelqu’un a modifié cette explication entre-temps. Elle a été relue\u00a0: vérifiez-la et enregistrez de nouveau.',
+    too_many_crash_notes: 'La base contient autant d’explications qu’elle peut\u00a0: 5\u202f000.',
+    invalid_knowledge_file: (params) =>
+        ({
+            tooLarge: 'Ce fichier dépasse 1\u00a0Mo.',
+            unreadable: 'Ce fichier n’est pas un fichier d’explications des crashs qu’Observer lit.',
+            format: 'Ce fichier est d’un autre format, ou d’une version plus récente que celle que lit cet Observer.',
+            tooManyEntries: 'Ce fichier contient plus de 1\u202f000 entrées.',
+        })[stringParam(params, 'problem')] ?? 'Ce fichier a été refusé.',
 });
 
 export const failure = section('failure', {
