@@ -117,3 +117,29 @@ async fn the_resources_topic_is_open_to_the_dashboard_and_to_who_starts_and_stop
         json!({ "type": "unsubscribed", "topic": "server.resources", "reason": "forbidden" })
     );
 }
+
+#[tokio::test]
+async fn the_folder_s_resources_are_read_with_the_dashboard_and_say_when_there_is_no_server_yet() {
+    const DISK: &str = "/api/servers/default/resources/disk";
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    // `DASHBOARD_VIEW` alone.
+    let viewer = server.member(&owner, "viewer", "1").await;
+    let keeper = server.member(&owner, "keeper", KEEPER).await;
+
+    let read = server.call(Method::GET, DISK, Some(&viewer), None).await;
+    let refused = server.call(Method::GET, DISK, Some(&keeper), None).await;
+
+    assert_eq!(read.status, StatusCode::OK, "{}", read.text);
+    assert_eq!(
+        read.json(),
+        json!({
+            "problem": "launchNotConfigured",
+            "resources": [],
+            "truncated": false,
+            "cfg": "read",
+            "missing": [],
+        })
+    );
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}

@@ -73,12 +73,12 @@ export function FindingsView({
     onEdit: (edits: Edit[]) => void;
     onOpen: (itemId: string) => void;
 }) {
-    const { t, format } = useI18n();
+    const { t, format, locale } = useI18n();
     const words = t.clothing.findingsView;
     const [only, setOnly] = useState<'all' | Severity>('all');
     const counts = countBySeverity(view);
     const positions = positionsOf(view);
-    const look = lookOf(view, t);
+    const look = lookOf(view, t, locale);
     const items = new Map(view.project.items.map((item) => [item.id, item]));
     const client = useQueryClient();
     const clean = useMutation({

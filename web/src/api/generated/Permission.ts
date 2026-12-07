@@ -41,4 +41,5 @@ export const Permission = {
     ClothingManage: 1n << 37n,
     ClothingDeploy: 1n << 38n,
     PlayersWatch: 1n << 39n,
+    BackupsRestore: 1n << 40n,
 } as const;

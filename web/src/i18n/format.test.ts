@@ -202,3 +202,24 @@ describe('formatCalendarDay', () => {
         expect(formatCalendarDay('en', '2026-03-01', { weekday: false })).toBe('1 Mar');
     });
 });
+
+describe('French', () => {
+    const nbsp = '\u00a0';
+    const narrow = '\u202f';
+
+    it('should write spans with a space before each unit, and days as j', () => {
+        expect(formatDuration('fr', 12)).toBe(`12${nbsp}s`);
+        expect(formatDuration('fr', 900)).toBe(`15${nbsp}min`);
+        expect(formatDuration('fr', 2 * 3600 + 14 * 60)).toBe(`2${nbsp}h 14${nbsp}min`);
+        expect(formatDuration('fr', 3 * 86_400 + 4 * 3600)).toBe(`3${nbsp}j 4${nbsp}h`);
+        expect(formatElapsed('fr', 152)).toBe(`2${nbsp}min 32${nbsp}s`);
+        expect(formatPlayTime('fr', 312 * 3_600_000)).toBe(`312${nbsp}h`);
+    });
+
+    it('should count octets, and group thousands as French does', () => {
+        expect(formatBytes('fr', 64 * 1024 ** 3)).toBe(`64${nbsp}Go`);
+        expect(formatBytes('fr', 512)).toBe(`512${nbsp}octets`);
+        expect(formatNumber('fr', 2048)).toBe(`2${narrow}048`);
+        expect(formatPercent('fr', 182)).toMatch(/^182\s%$/u);
+    });
+});
