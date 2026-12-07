@@ -242,7 +242,10 @@ pub(super) async fn blocking<T: Send + 'static>(
 
 /// What the console says of a finding of the cfg as FXServer starts: `server.cfg:2 starts
 /// txAdmin's monitor resource`. Its words come from the finding, which holds no secret.
-#[expect(clippy::too_many_lines, reason = "one arm per finding kind, read best as one list")]
+#[expect(
+    clippy::too_many_lines,
+    reason = "one arm per finding kind, read best as one list"
+)]
 pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> String {
     let program = program.name();
     let at = match finding.line {

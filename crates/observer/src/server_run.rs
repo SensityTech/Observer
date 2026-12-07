@@ -14,7 +14,7 @@ use observer_app::{
     DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup,
     MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, Players,
     PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace, Servers, Setup, Sources,
-    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
+    Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -30,6 +30,7 @@ use tracing::{error, info, warn};
 
 use crate::config::DataPaths;
 use crate::shutdown::{Signals, StopRequest};
+use crate::update::RanBefore;
 
 /// What the services of every server share.
 pub struct Shared {
@@ -748,10 +749,22 @@ impl Runs {
         }
     }
 
-    pub async fn boot(&self, after_update: bool) {
+    /// Starts each FXServer its settings start with Observer, or that ran before an update.
+    pub async fn boot(&self, ran_before: &RanBefore) {
         for run in &self.servers {
-            run.boot(after_update).await;
+            run.boot(ran_before.ran(&run.id)).await;
         }
+    }
+
+    /// The servers besides the first whose FXServer runs now.
+    pub fn others_running(&self) -> Vec<String> {
+        self.servers
+            .iter()
+            .filter(|run| {
+                run.id != Servers::DEFAULT && updates::runs(run.supervision.status().borrow().state)
+            })
+            .map(|run| run.id.clone())
+            .collect()
     }
 
     /// Starts the servers the registry gained and stops those it lost, while Observer runs.

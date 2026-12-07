@@ -7,6 +7,8 @@ use std::time::{Duration, Instant};
 
 use observer_domain::audit::StopSource;
 
+use crate::server_run::ServerLine;
+
 /// How long Observer asks its service manager for at a time while it stops, and how often.
 pub const EXTEND_BY: Duration = Duration::from_secs(20);
 pub const EXTEND_EVERY: Duration = Duration::from_secs(5);
@@ -30,6 +32,31 @@ impl StopTime {
         }
         self.until.is_some_and(|until| now < until)
     }
+}
+
+/// The resources that hold the stop of each server: `chat`, or `Test: chat` once there are
+/// several.
+pub fn holding(servers: &[ServerLine]) -> Vec<String> {
+    let several = servers.len() > 1;
+    servers
+        .iter()
+        .flat_map(|line| {
+            let held = line
+                .status
+                .borrow()
+                .stop
+                .as_ref()
+                .map(|stop| stop.holding.clone())
+                .unwrap_or_default();
+            held.into_iter().map(move |resource| {
+                if several {
+                    format!("{}: {resource}", line.name)
+                } else {
+                    resource
+                }
+            })
+        })
+        .collect()
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -185,6 +212,9 @@ impl Signals {
 
 #[cfg(test)]
 mod stop_time {
+    use jiff::Timestamp;
+    use observer_domain::server::{LaunchReadiness, ServerState, ServerStatus, StopProgress};
+
     use super::*;
 
     #[test]
@@ -214,6 +244,49 @@ mod stop_time {
         assert!(time.asks(false, at(629)));
         assert!(!time.asks(false, at(630)));
         assert!(EXTEND_BY < AFTER_HOLD);
+    }
+
+    fn line(name: &str, holding: &[&str]) -> ServerLine {
+        let status = ServerStatus {
+            state: ServerState::Stopping,
+            cause: None,
+            since: Timestamp::UNIX_EPOCH,
+            started_at: None,
+            generation: 1,
+            problems: Vec::new(),
+            build: None,
+            players: None,
+            restart_at: None,
+            launch: LaunchReadiness::Ready,
+            name: None,
+            port: None,
+            start: None,
+            stop_holders: Vec::new(),
+            stop: Some(StopProgress {
+                since: Timestamp::UNIX_EPOCH,
+                limit_at: Timestamp::UNIX_EPOCH,
+                holding: holding.iter().map(|&resource| resource.to_owned()).collect(),
+                released: Vec::new(),
+            }),
+        };
+        ServerLine {
+            id: name.to_lowercase(),
+            name: name.to_owned(),
+            status: tokio::sync::watch::channel(status).1,
+        }
+    }
+
+    #[test]
+    fn every_servers_resources_hold_the_stop_each_named_after_its_server_once_there_are_several() {
+        assert_eq!(holding(&[line("Server", &["chat"])]), ["chat"]);
+        assert_eq!(
+            holding(&[line("Server", &[]), line("Test", &["chat", "esx"])]),
+            ["Test: chat", "Test: esx"]
+        );
+        assert_eq!(
+            holding(&[line("Server", &[]), line("Test", &[])]),
+            Vec::<String>::new()
+        );
     }
 }
 

@@ -23,7 +23,7 @@ use tracing::{error, info, warn};
 use crate::config::{Config, DataPaths, HttpConfig};
 use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
-use crate::update::{self, Arrival, Probation, Relaunch, Returned};
+use crate::update::{self, Arrival, Probation, RanBefore, Relaunch, Returned};
 use crate::{BUILD, lock, logging, setup, sftp};
 
 /// In a build with the `test-catalog` feature, the version this Observer takes itself for, so
@@ -328,13 +328,13 @@ async fn run_until_stopped(
         setup_token,
         signals,
     });
-    // After an update, FXServer comes back if it ran before, whatever the settings say.
-    let after_update = probation.as_ref().is_some_and(Probation::fxserver)
-        || started
-            .returned
-            .as_ref()
-            .is_some_and(|returned| returned.fxserver);
-    runs.boot(after_update).await;
+    // After an update, each FXServer comes back if it ran before, whatever the settings say.
+    let ran_before = match (&probation, &started.returned) {
+        (Some(probation), _) => probation.ran_before(),
+        (None, Some(returned)) => returned.ran.clone(),
+        (None, None) => RanBefore::default(),
+    };
+    runs.boot(&ran_before).await;
     if let Some(probation) = probation.take()
         && let Some(outcome) = probation.confirm(&db, &clock).await
         && let Some(updates) = &updates
@@ -366,6 +366,8 @@ async fn run_until_stopped(
         warn!(%error, "cannot audit the stop of Observer");
     }
     let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
+    // Before they stop: the next Observer starts again those that ran.
+    let others_ran = runs.others_running();
     runs.stop_fxservers(signals, first, scheduled).await;
     runs.close().await;
     stop.cancel();
@@ -384,7 +386,12 @@ async fn run_until_stopped(
 
     Ok(match takeover {
         // Once nothing holds the data folder's files, the database included.
-        Some(takeover) => Exit::Relaunch(update::hand_over(&takeover, paths, &started.executable)),
+        Some(takeover) => Exit::Relaunch(update::hand_over(
+            &takeover,
+            others_ran,
+            paths,
+            &started.executable,
+        )),
         None => Exit::Stopped,
     })
 }
@@ -467,7 +474,7 @@ impl Host {
                     desktop: None,
                     service: Some(crate::windows_service::ServiceHost::start(
                         managed.report,
-                        setup.supervision.status(),
+                        setup.servers,
                     )),
                 };
             }

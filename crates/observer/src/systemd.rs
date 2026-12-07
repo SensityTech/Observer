@@ -21,7 +21,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::debug;
 
 use crate::server_run::ServerLine;
-use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime};
+use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 
 /// The status line changes at most this often.
 const STATUS_EVERY: Duration = Duration::from_secs(1);
@@ -220,7 +220,7 @@ impl Notifier {
 pub struct Readiness {
     notifier: Option<Arc<Notifier>>,
     follower: Option<JoinHandle<()>>,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     stop: CancellationToken,
     closed: CancellationToken,
 }
@@ -229,23 +229,22 @@ impl Readiness {
     pub fn start(supervision: &Supervision, servers: watch::Receiver<Vec<ServerLine>>, port: u16) -> Self {
         let stop = CancellationToken::new();
         let closed = CancellationToken::new();
-        let status = supervision.status();
         let Some(notifier) = Notifier::from_env().map(Arc::new) else {
             return Self {
                 notifier: None,
                 follower: None,
-                status,
+                servers,
                 stop,
                 closed,
             };
         };
-        let state = state(&status.borrow());
+        let state = state(&supervision.status().borrow());
         notifier.notify(&format!("READY=1\nSTATUS=Panel on port {port}, FXServer {state}"));
-        let follower = tokio::spawn(follow(Arc::clone(&notifier), servers, stop.clone()));
+        let follower = tokio::spawn(follow(Arc::clone(&notifier), servers.clone(), stop.clone()));
         Self {
             notifier: Some(notifier),
             follower: Some(follower),
-            status,
+            servers,
             stop,
             closed,
         }
@@ -257,7 +256,7 @@ impl Readiness {
             notifier.notify("STOPPING=1\nSTATUS=Stopping FXServer");
             tokio::spawn(ask_for_time(
                 Arc::clone(notifier),
-                self.status.clone(),
+                self.servers.clone(),
                 self.closed.clone(),
             ));
         }
@@ -276,18 +275,13 @@ impl Readiness {
 /// `TimeoutStopSec` does not count on: see [`StopTime`]. systemd takes the ask from 236 on.
 async fn ask_for_time(
     notifier: Arc<Notifier>,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     closed: CancellationToken,
 ) {
     let mut time = StopTime::default();
     let mut told = String::new();
     loop {
-        let holding = status
-            .borrow()
-            .stop
-            .as_ref()
-            .map(|stop| stop.holding.join(", "))
-            .unwrap_or_default();
+        let holding = holding(&servers.borrow()).join(", ");
         if time.asks(!holding.is_empty(), std::time::Instant::now()) {
             notifier.notify(&format!("EXTEND_TIMEOUT_USEC={}", EXTEND_BY.as_micros()));
         }

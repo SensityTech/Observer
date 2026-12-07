@@ -13,7 +13,6 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Context, anyhow, bail};
 use observer_app::{Clock, Servers};
-use observer_domain::server::ServerStatus;
 use observer_platform::account;
 use observer_platform::acl::{self, FolderRight, Sid};
 use observer_platform::{
@@ -27,7 +26,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use crate::config::{Config, DataPaths};
-use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime};
+use crate::server_run::ServerLine;
+use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 use crate::{lock, run, update};
 
 pub const NAME: &str = "Observer";
@@ -863,20 +863,20 @@ async fn tell_starting(status: ServiceStatus, started: CancellationToken) {
 /// stop takes.
 pub struct ServiceHost {
     report: ServiceReport,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     closed: CancellationToken,
     asking: Option<JoinHandle<()>>,
 }
 
 impl ServiceHost {
     /// Running means the panel answers, not that FXServer is up, as systemd's `READY=1`.
-    pub fn start(report: ServiceReport, status: watch::Receiver<ServerStatus>) -> Self {
+    pub fn start(report: ServiceReport, servers: watch::Receiver<Vec<ServerLine>>) -> Self {
         report.started.cancel();
         report.status.running();
         info!("the Windows service runs");
         Self {
             report,
-            status,
+            servers,
             closed: CancellationToken::new(),
             asking: None,
         }
@@ -886,7 +886,7 @@ impl ServiceHost {
         self.report.status.stopping(STOP_WAIT);
         self.asking = Some(tokio::spawn(ask_for_time(
             self.report.status,
-            self.status.clone(),
+            self.servers.clone(),
             self.closed.clone(),
         )));
     }
@@ -899,20 +899,16 @@ impl ServiceHost {
     }
 }
 
-/// While resources hold the stop, asks the manager for more time, as Observer asks systemd: see
-/// [`StopTime`].
+/// While resources of any server hold the stop, asks the manager for more time, as Observer asks
+/// systemd: see [`StopTime`].
 async fn ask_for_time(
     service: ServiceStatus,
-    status: watch::Receiver<ServerStatus>,
+    servers: watch::Receiver<Vec<ServerLine>>,
     closed: CancellationToken,
 ) {
     let mut time = StopTime::default();
     loop {
-        let held = status
-            .borrow()
-            .stop
-            .as_ref()
-            .is_some_and(|stop| !stop.holding.is_empty());
+        let held = !holding(&servers.borrow()).is_empty();
         if time.asks(held, Instant::now()) {
             service.stopping(EXTEND_BY);
         }
