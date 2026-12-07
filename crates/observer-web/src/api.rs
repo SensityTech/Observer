@@ -256,6 +256,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/setup/folders",  read_launch, servers::list_folders),
         route(M::POST,   "/servers/default/setup/files",    read_launch, servers::list_files),
         route(M::POST,   "/servers/default/setup/cfg/text", read_launch, servers::cfg_text),
+        route(M::PUT,    "/servers/default/setup/licence", edit_launch, servers::set_licence_key),
         route(M::POST,   "/servers/default/setup/discover", read_launch, servers::discover),
         route(M::GET,    "/servers/default/setup/prerequisites", read_launch, servers::prerequisites),
         route(M::POST,   "/servers/default/setup/new/check", read_launch, servers::check_new_server),

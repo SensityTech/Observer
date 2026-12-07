@@ -10,7 +10,8 @@ use observer_domain::launch::{LaunchChange, StoredLaunch};
 use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
 use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
-    FolderListing, FolderQuery, FolderReport, NewServer, NewServerCheck, NewServerReport, Prerequisites,
+    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, NewServer, NewServerCheck, NewServerReport,
+    Prerequisites,
 };
 use tokio_util::io::ReaderStream;
 
@@ -64,6 +65,14 @@ pub(crate) async fn check_cfg(
     JsonBody(check): JsonBody<CfgCheck>,
 ) -> Result<Json<CfgReport>, Failure> {
     Ok(Json(state.supervision.check_cfg(check).await?))
+}
+
+pub(crate) async fn set_licence_key(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(change): JsonBody<LicenceKeyChange>,
+) -> Result<Json<CfgReport>, Failure> {
+    Ok(Json(state.supervision.set_licence_key(&caller, change).await?))
 }
 
 pub(crate) async fn list_folders(

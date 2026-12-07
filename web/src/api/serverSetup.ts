@@ -13,6 +13,7 @@ import type { FolderListing } from './generated/FolderListing';
 import type { FolderQuery } from './generated/FolderQuery';
 import type { FolderReport } from './generated/FolderReport';
 import type { LaunchChange } from './generated/LaunchChange';
+import type { LicenceKeyChange } from './generated/LicenceKeyChange';
 import type { NewServer } from './generated/NewServer';
 import type { NewServerCheck } from './generated/NewServerCheck';
 import type { NewServerReport } from './generated/NewServerReport';
@@ -30,6 +31,9 @@ export const checkNewServer = (check: NewServerCheck) =>
 
 /** Writes a new server in an empty folder, and answers that folder's check: the key comes back nowhere. */
 export const createServer = (server: NewServer) => send<FolderReport>('POST', `${PATH}/new`, server);
+
+/** Writes the key in the cfg checked, and answers its check again: the key comes back nowhere. */
+export const setLicenceKey = (change: LicenceKeyChange) => send<CfgReport>('PUT', `${PATH}/licence`, change);
 
 /** The servers found on the host, searched once a session: Rescan searches again. */
 export const discoveryQuery = queryOptions({

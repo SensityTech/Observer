@@ -18,6 +18,7 @@ const FOLDERS: &str = "/api/servers/default/setup/folders";
 const DISCOVER: &str = "/api/servers/default/setup/discover";
 const FILES: &str = "/api/servers/default/setup/files";
 const CFG_TEXT: &str = "/api/servers/default/setup/cfg/text";
+const LICENCE: &str = "/api/servers/default/setup/licence";
 const SETUP: &str = "/api/servers/default/setup";
 const NEW: &str = "/api/servers/default/setup/new";
 const NEW_CHECK: &str = "/api/servers/default/setup/new/check";
@@ -702,6 +703,83 @@ async fn a_new_server_is_refused_where_observer_does_not_write_and_nothing_is_wr
     assert_eq!(server.audited("server_created").await, Vec::<Value>::new());
 }
 
+#[tokio::test]
+async fn a_licence_key_is_written_in_the_cfg_the_setup_checks_and_goes_nowhere_else() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let grace = server.member(&owner, "grace", "fff").await;
+    let address = free_address();
+    let live = server.server_folder(
+        "live",
+        &format!("endpoint_add_tcp \"{address}\"\nendpoint_add_udp \"{address}\"\nensure chat\n"),
+    );
+    let empty = server.dir.path().join("empty");
+    fs::create_dir_all(empty.join("resources")).unwrap();
+    let cfg = |data_path: &str| json!({ "dataPath": data_path, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "on" });
+    let change = |data_path: &str, key: &str| json!({ "cfg": cfg(data_path), "key": key });
+    let new_key = "cfxk_ObserverLabFixture_n3w";
+
+    let before = server
+        .call(Method::POST, CFG, Some(&owner), Some(cfg(&live)))
+        .await;
+    let by_grace = server
+        .call(Method::PUT, LICENCE, Some(&grace), Some(change(&live, new_key)))
+        .await;
+    let misshapen = server
+        .call(
+            Method::PUT,
+            LICENCE,
+            Some(&owner),
+            Some(change(&live, "changeme")),
+        )
+        .await;
+    let no_folder = server
+        .call(
+            Method::PUT,
+            LICENCE,
+            Some(&owner),
+            Some(change(empty.to_str().unwrap(), new_key)),
+        )
+        .await;
+    let written = server
+        .call(Method::PUT, LICENCE, Some(&owner), Some(change(&live, new_key)))
+        .await;
+    server.clock.advance(SignedDuration::from_mins(11));
+    let later = server
+        .call(Method::PUT, LICENCE, Some(&owner), Some(change(&live, new_key)))
+        .await;
+
+    assert_eq!(before.json()["facts"]["licence"], "missing");
+    assert_eq!(by_grace.code(), "owner_only");
+    assert_eq!(misshapen.code(), "invalid_licence_key");
+    assert_eq!(no_folder.status, StatusCode::OK, "{}", no_folder.text);
+    assert_eq!(no_folder.json()["folder"], "emptyResources");
+    assert!(!empty.join("server.cfg").exists());
+    assert_eq!(written.status, StatusCode::OK, "{}", written.text);
+    let report = written.json();
+    assert_eq!(report["facts"]["licence"], "set");
+    assert!(
+        !report["findings"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|finding| finding["kind"] == "licenceMissing")
+    );
+    assert!(!written.text.contains("cfxk_"));
+    assert_eq!(
+        fs::read_to_string(std::path::Path::new(&live).join("server.cfg")).unwrap(),
+        format!(
+            "endpoint_add_tcp \"{address}\"\nendpoint_add_udp \"{address}\"\nsv_licenseKey \"{new_key}\"\nensure chat\n"
+        )
+    );
+    let changes = server.audited("server_cfg_changed").await;
+    assert_eq!(changes.len(), 1);
+    assert_eq!(changes[0]["target"], "server.cfg");
+    assert_eq!(changes[0]["details"]["licenceKey"], true);
+    assert!(!changes[0].to_string().contains("cfxk_"));
+    assert_eq!(later.code(), "reauth_required");
+}
+
 /// Every route of the setup is gated: the route table's own tests go through them too.
 #[test]
 fn the_route_table_declares_the_setup_routes_owner_only() {
@@ -719,6 +797,11 @@ fn the_route_table_declares_the_setup_routes_owner_only() {
             (Method::POST, "/servers/default/setup/folders", Gate::Owner),
             (Method::POST, "/servers/default/setup/files", Gate::Owner),
             (Method::POST, "/servers/default/setup/cfg/text", Gate::Owner),
+            (
+                Method::PUT,
+                "/servers/default/setup/licence",
+                Gate::ReauthenticatedOwner
+            ),
             (Method::POST, "/servers/default/setup/discover", Gate::Owner),
             (Method::GET, "/servers/default/setup/prerequisites", Gate::Owner),
             (Method::POST, "/servers/default/setup/new/check", Gate::Owner),
