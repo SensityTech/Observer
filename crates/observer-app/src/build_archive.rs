@@ -689,7 +689,9 @@ impl Driver {
         let mut wants: Vec<Want> = Vec::new();
         let mut sources: HashMap<(ServerProgram, u32), Work> = HashMap::new();
         let mut answered = 0;
-        for &program in &programs {
+        // Off, the archive reads nothing of Cfx.re: it only keeps within its budget what it holds.
+        let looking = self.settings.mode != KeepMode::Off;
+        for &program in programs.iter().filter(|_| looking) {
             if self.wants_of(program, now, &mut wants, &mut sources).await {
                 answered += 1;
             }
@@ -722,7 +724,7 @@ impl Driver {
         }
         self.check = Some(ArchiveCheck {
             at: now,
-            failed: !programs.is_empty() && answered == 0,
+            failed: looking && !programs.is_empty() && answered == 0,
             over_budget: fit.left_out,
         });
         self.measure_disk().await;
