@@ -9,25 +9,25 @@ import type { ArchivedBuild } from './generated/ArchivedBuild';
 import type { ServerProgram } from './generated/ServerProgram';
 
 /** Observer's build archive, shared by every server: no server in its path. */
-const PATH = '/build-archive';
+const ARCHIVE = '/build-archive';
 
 /** What the archive keeps, followed closely while it downloads. */
 export const buildArchiveQuery = queryOptions({
     queryKey: ['build-archive'],
-    queryFn: ({ signal }) => getJson<ArchiveStatus>(PATH, signal),
+    queryFn: ({ signal }) => getJson<ArchiveStatus>(ARCHIVE, signal),
     refetchInterval: (query) => (query.state.data?.job ? 1000 : 30_000),
 });
 
-export const lookAtCatalog = () => send<ArchiveStatus>('POST', `${PATH}/look`);
+export const lookAtCatalog = () => send<ArchiveStatus>('POST', `${ARCHIVE}/look`);
 
 export const saveArchiveSettings = (change: ArchiveSettingsChange) =>
-    send<ArchiveStatus>('PUT', `${PATH}/settings`, change);
+    send<ArchiveStatus>('PUT', `${ARCHIVE}/settings`, change);
 
 export const importIntoArchive = (request: ArchiveImport) =>
-    send<ArchiveStatus>('POST', `${PATH}/import`, request);
+    send<ArchiveStatus>('POST', `${ARCHIVE}/import`, request);
 
 const buildPath = (program: ServerProgram, build: number) =>
-    `${PATH}/${encodeURIComponent(program)}/${encodeURIComponent(String(build))}`;
+    `${ARCHIVE}/${encodeURIComponent(program)}/${encodeURIComponent(String(build))}`;
 
 export const pinArchived = (program: ServerProgram, build: number, pinned: boolean) =>
     send<ArchiveStatus>('PUT', buildPath(program, build), { pinned });
