@@ -10,6 +10,8 @@ import type { Edit } from './generated/clothing/Edit';
 import type { FormatPreview } from './generated/clothing/FormatPreview';
 import type { ImportAnalysis } from './generated/clothing/ImportAnalysis';
 import type { ImportApply } from './generated/clothing/ImportApply';
+import type { ModelsClean } from './generated/clothing/ModelsClean';
+import type { ModelsCleaned } from './generated/clothing/ModelsCleaned';
 import type { NewProject } from './generated/clothing/NewProject';
 import type { OutputFormat } from './generated/clothing/OutputFormat';
 import type { PackagesImport } from './generated/clothing/PackagesImport';
@@ -26,6 +28,7 @@ import type { TexturesOptimised } from './generated/clothing/TexturesOptimised';
 import type { TrashEntry } from './generated/clothing/TrashEntry';
 import type { UploadView } from './generated/clothing/UploadView';
 import type { VersionInfo } from './generated/clothing/VersionInfo';
+import type { VersionView } from './generated/clothing/VersionView';
 
 const PATH = '/servers/default/clothing';
 
@@ -79,6 +82,18 @@ export const clothingVersionsQuery = (id: string) =>
         queryKey: ['clothing', 'project', id, 'versions'],
         queryFn: ({ signal }) => getJson<VersionInfo[]>(`${PATH}/${id}/versions`, signal),
     });
+
+/** The project as one of its versions holds it. */
+export const clothingVersionQuery = (id: string, version: number) =>
+    queryOptions({
+        queryKey: ['clothing', 'project', id, 'versions', version],
+        queryFn: ({ signal }) => getJson<VersionView>(`${PATH}/${id}/versions/${version}`, signal),
+        staleTime: Infinity,
+    });
+
+/** Some garments' models remade without the embedded textures no shader binds. */
+export const cleanModels = (id: string, itemIds: string[]) =>
+    send<ModelsCleaned>('POST', `${PATH}/${id}/models/clean`, { itemIds } satisfies ModelsClean);
 
 export const clothingTrashQuery = (id: string) =>
     queryOptions({

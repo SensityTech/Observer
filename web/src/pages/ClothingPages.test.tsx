@@ -92,6 +92,29 @@ const SERVED: Record<string, unknown> = {
     [`GET ${PATH}/${PROJECT_ID}/versions`]: VERSIONS,
     [`GET ${PATH}/${PROJECT_ID}/trash`]: [],
     [`POST ${PATH}/${PROJECT_ID}/edits`]: VIEW,
+    [`GET ${PATH}/${PROJECT_ID}/versions/6`]: {
+        info: VERSIONS[1],
+        project: {
+            ...VIEW.project,
+            items: VIEW.project.items.map((item) =>
+                item.id === 'feet_001' ? { ...item, label: 'boots' } : item,
+            ),
+        },
+        positions: VIEW.positions,
+    },
+    [`GET ${PATH}/${PROJECT_ID}/versions/7`]: {
+        info: VERSIONS[0],
+        project: VIEW.project,
+        positions: VIEW.positions,
+    },
+    [`POST ${PATH}/${PROJECT_ID}/models/clean`]: {
+        models: 1,
+        textures: 2,
+        before: 4096,
+        after: 2048,
+        failed: [],
+        view: VIEW,
+    },
     [`POST ${PATH}/uploads`]: UPLOAD,
     [`PUT ${PATH}/uploads/upload-1/files`]: { ...UPLOAD, files: 1, bytes: 4 },
     [`GET ${PATH}/${PROJECT_ID}/imports/upload-1`]: ANALYSIS,
@@ -379,6 +402,73 @@ describe('Gen9 coverage', () => {
 
         await findByRole('navigation', { name: 'Parts of the resource' });
         expect(queryByText(/without: FiveM Enhanced/)).toBeNull();
+    });
+});
+
+describe('versions', () => {
+    it('should compare the version in place with the one before, garment by garment', async () => {
+        serve(SERVED);
+        const { findByRole } = await panel(`/clothing/${PROJECT_ID}?tab=history`);
+
+        const compared = await findByRole('region', { name: 'Compare two versions' });
+        await findByRole('list', { name: 'Compare two versions' });
+        expect(within(compared).getByText('0 added, 1 changed, 0 taken out.')).toBeTruthy();
+        expect(within(compared).getByText('boots')).toBeTruthy();
+    });
+
+    it("should list in a garment's panel the versions that changed it", async () => {
+        serve(SERVED);
+        const { findByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^001, feet_001/ }));
+        const journal = await findByRole('list', { name: 'History' });
+        expect(
+            within(journal)
+                .getAllByRole('listitem')
+                .map((entry) => entry.textContent),
+        ).toEqual([expect.stringMatching(/^v7a rename/)]);
+    });
+});
+
+describe('Gen9 and model cleaning', () => {
+    it("should show each resource's Gen9 coverage when it streams to Enhanced", async () => {
+        serve({
+            ...SERVED,
+            [`GET ${PATH}`]: { projects: [{ ...OVERVIEW.projects[0], target: 'both' }] },
+        });
+        const { findByText } = await panel('/clothing');
+
+        expect(await findByText('Gen9 0/5')).toBeTruthy();
+    });
+
+    it('should clean the models whose embedded textures no shader binds, and say what it took out', async () => {
+        const asked = serve({
+            ...SERVED,
+            [`GET ${PATH}/${PROJECT_ID}`]: {
+                ...VIEW,
+                findings: [
+                    ...VIEW.findings,
+                    {
+                        severity: 'message',
+                        issue: {
+                            code: 'embedded-unused',
+                            itemId: 'feet_000',
+                            asset: 'model-feet_000',
+                            texture: 'x',
+                        },
+                    },
+                ],
+            },
+        });
+        const { findByRole, findByText } = await panel(`/clothing/${PROJECT_ID}?tab=findings`);
+
+        fireEvent.click(await findByRole('button', { name: 'Clean 1 model' }));
+        expect(await findByText(/1 model cleaned, 2 embedded textures taken out/)).toBeTruthy();
+        expect(
+            asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/models/clean`)?.body,
+        ).toEqual({
+            itemIds: ['feet_000'],
+        });
     });
 });
 
