@@ -282,6 +282,14 @@ export const settings = section('settings', {
             label: 'Restaurations de la base',
             about: 'Remet une sauvegarde sur la base de données du jeu depuis la page Sauvegardes, FXServer arrêté, après une sauvegarde de la base telle qu’elle est. Désactivé, personne ne peut restaurer, quelles que soient ses permissions.',
         },
+        switchHub: {
+            label: 'Hub',
+            about: 'Montre dans ce panel les serveurs d’autres Observer, ses nœuds. Les nœuds se connectent à un port propre au hub, que `[hub]` nomme dans observer.toml, en TLS avec un certificat que le hub tire et que chaque nœud épingle. Un nœud exécute ce que demandent les utilisateurs du hub, dans ce que son propre propriétaire autorise. S’applique au prochain démarrage d’Observer ; désactivé, le port des nœuds se ferme aussitôt.',
+        },
+        switchNode: {
+            label: 'Nœud',
+            about: 'Laisse le hub auquel cet Observer est appairé utiliser l’API de ses serveurs, par une liaison que cet Observer ouvre lui-même : aucun port à ouvrir ici. Les utilisateurs du hub agissent dans les permissions que le hub leur donne et ce que ce nœud autorise. S’applique au prochain démarrage d’Observer ; désactivé, la liaison se ferme aussitôt.',
+        },
         switchServers: {
             label: 'Plusieurs serveurs',
             about: 'Plus d’un serveur de jeu dans cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements, choisi en haut de la barre latérale. Le premier serveur garde tout ce qu’il avait. Désactivé, les autres serveurs tournent jusqu’au prochain démarrage d’Observer, puis seul le premier tourne.',
@@ -1114,6 +1122,8 @@ export const settings = section('settings', {
         file: (path, size) => (size === null ? path : `${path} · ${size}`),
         whileOff: (tasks) => `Désactivée, elle termine encore ${list(tasks)}.`,
         tasks: {
+            nodesPort: 'l’accueil des connexions des nœuds sur le port du hub',
+            hubLink: 'la liaison ouverte vers le hub',
             sftpServer: 'le serveur SFTP',
             sftpUpkeep: 'le compte des connexions SFTP échouées',
             uploadsSweep: 'le nettoyage des envois inachevés',

@@ -732,6 +732,27 @@ export const errors = section('errors', {
             ? 'Le dossier de dépôt doit être un dossier nouveau ou vide du serveur, hors de resources et de cache.'
             : 'Gardez entre 5 et 10 000 versions, et la corbeille entre 1 et 3 650 jours.',
     server_not_found: 'Ce serveur n’existe plus. Quelqu’un l’a peut-être retiré.',
+    node_not_found: 'Ce nœud n’existe plus. Quelqu’un l’a peut-être retiré.',
+    invalid_node_id: (params) =>
+        `L’identifiant d’un nœud fait ${numberParam(params, 'max')} caractères au plus : lettres minuscules, chiffres et tirets, jamais en premier ni en dernier.`,
+    invalid_node_name: (params) =>
+        `Le nom d’un nœud fait ${numberParam(params, 'max')} caractères au plus, sans espace autour.`,
+    node_id_taken: 'Un autre nœud a déjà cet identifiant.',
+    node_name_taken: 'Un autre nœud a déjà ce nom.',
+    node_offline: 'Ce nœud n’est pas connecté au hub. Ses dernières valeurs connues sont affichées.',
+    node_outdated: (params) =>
+        `Ce nœud fait tourner Observer ${stringParam(params, 'version')} et le hub ${stringParam(params, 'expected')} : mettez l’un des deux à jour.`,
+    node_timeout: 'Le nœud n’a pas répondu à temps.',
+    node_capped: 'Le propriétaire du nœud refuse au hub ce qui fait tourner du code sur l’hôte du nœud.',
+    node_relay_too_large: 'C’est plus que ce que le hub transmet à un nœud.',
+    invalid_pairing: 'Ce n’est pas une chaîne d’appairage. Recopiez-la en entier depuis le hub.',
+    pairing_refused:
+        'Le hub a refusé cette chaîne d’appairage : elle a expiré, a déjà servi, ou le nœud a été retiré. Demandez-en une autre au hub.',
+    hub_unreachable: 'Le hub est injoignable. Vérifiez son adresse et que son port est ouvert.',
+    hub_identity_mismatch:
+        'Le hub n’a pas prouvé qu’il est celui que nomme la chaîne d’appairage. Rien n’a été appairé.',
+    node_already_paired: 'Cet Observer est déjà appairé à un hub. Oubliez-le d’abord.',
+    node_not_paired: 'Cet Observer n’est appairé à aucun hub.',
     invalid_server_id: (params) =>
         `L’ID d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus\u00a0: lettres minuscules, chiffres et tirets, ni au début ni à la fin.`,
     invalid_server_name: (params) =>
