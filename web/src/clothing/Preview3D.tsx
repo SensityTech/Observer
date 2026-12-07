@@ -4,6 +4,7 @@ import {
     AmbientLight,
     Box3,
     DirectionalLight,
+    Group,
     HemisphereLight,
     Material,
     Mesh,
@@ -50,16 +51,59 @@ const materialsOf = (mesh: Mesh): Material[] =>
     Array.isArray(mesh.material) ? mesh.material : [mesh.material];
 
 /**
+ * A model drawn with the garment, in the same space: GTA lays every garment of the freemode ped out
+ * around one origin, so another garment, or the ped itself, fits without being moved or bound.
+ */
+export type PreviewLayer = {
+    /** Names the layer, so that the stage loads again when the layers change. */
+    key: string;
+    load: () => Promise<ArrayBuffer>;
+    /** The digest of the texture it wears; none keeps the one the file carries. */
+    texture: string | null;
+};
+
+/** A parsed glTF readied for the stage: GTA keeps ambient occlusion and wind in the vertex colours, not a tint. */
+const ready = async (bytes: ArrayBuffer) => {
+    const root = (await new GLTFLoader().parseAsync(bytes, '')).scene;
+    for (const mesh of meshes(root)) {
+        for (const material of materialsOf(mesh)) {
+            material.vertexColors = false;
+            material.needsUpdate = true;
+        }
+    }
+    return root;
+};
+
+/** Puts a texture on every material of a model, its own map replaced. */
+const wear = (root: Object3D, map: Texture) => {
+    map.colorSpace = SRGBColorSpace;
+    map.flipY = false;
+    for (const mesh of meshes(root)) {
+        for (const material of materialsOf(mesh)) {
+            if (material instanceof MeshStandardMaterial) {
+                material.map = map;
+                material.needsUpdate = true;
+            }
+        }
+    }
+};
+
+const NO_LAYERS: readonly PreviewLayer[] = [];
+
+/**
  * A garment's model turning on a stage, wearing the texture picked: three.js and the model load only
  * when a garment is opened. Drag turns it, the wheel zooms; turning stops for reduced motion.
  */
 export function Preview3D({
     model,
     texture,
+    layers = NO_LAYERS,
     fallback,
 }: {
     /** The digest of the garment's `.ydd`. */
     model: string;
+    /** Other models drawn with it in the same space: the rest of an outfit, or the ped. */
+    layers?: readonly PreviewLayer[];
     /** The digest of the texture to wear, a to z. */
     texture: string | null;
     /** Shown when the model cannot be drawn. */
@@ -75,6 +119,12 @@ export function Preview3D({
     const [state, setState] = useState<'loading' | 'ready' | 'failed'>('loading');
     const [turning, setTurning] = useState(!calm);
     const [wireframe, setWireframe] = useState(false);
+    // The layers load again only when what they are changes, not with each render's new array.
+    const layersKey = layers.map((layer) => layer.key).join('|');
+    const latestLayers = useRef(layers);
+    useEffect(() => {
+        latestLayers.current = layers;
+    });
 
     useEffect(() => {
         const at = host.current;
@@ -119,25 +169,34 @@ export function Preview3D({
         loop();
 
         setState('loading');
-        modelBytes(project, model)
-            .then((bytes) => new GLTFLoader().parseAsync(bytes, ''))
-            .then((gltf) => {
-                if (!live) {
+        Promise.all([
+            modelBytes(project, model).then(ready),
+            ...latestLayers.current
+                .filter((layer) => layersKey.split('|').includes(layer.key))
+                .map(async (layer) => {
+                    const root = await ready(await layer.load());
+                    if (layer.texture !== null) {
+                        wear(
+                            root,
+                            await new TextureLoader().loadAsync(
+                                await assetUrl(project, layer.texture, 'texture.png', 1024),
+                            ),
+                        );
+                    }
+                    return root;
+                }),
+        ])
+            .then(([root, ...others]) => {
+                if (!live || root === undefined) {
                     return;
                 }
-                const root = gltf.scene;
-                // GTA keeps ambient occlusion and wind in the vertex colours, not a tint.
-                for (const mesh of meshes(root)) {
-                    for (const material of materialsOf(mesh)) {
-                        material.vertexColors = false;
-                        material.needsUpdate = true;
-                    }
-                }
-                const box = new Box3().setFromObject(root);
+                const outfit = new Group();
+                outfit.add(root, ...others);
+                const box = new Box3().setFromObject(outfit);
                 const size = box.getSize(new Vector3());
                 const center = box.getCenter(new Vector3());
-                root.position.sub(center);
-                scene.add(root);
+                outfit.position.sub(center);
+                scene.add(outfit);
                 const aspect = Math.max(0.2, camera.aspect);
                 const vertical = Math.tan((camera.fov * Math.PI) / 360);
                 const distance =
@@ -173,7 +232,7 @@ export function Preview3D({
             renderer.domElement.remove();
             stage.current = null;
         };
-    }, [model, project, label]);
+    }, [model, project, label, layersKey]);
 
     useEffect(() => {
         const current = stage.current;
@@ -211,16 +270,7 @@ export function Preview3D({
                     return;
                 }
                 loaded = map;
-                map.colorSpace = SRGBColorSpace;
-                map.flipY = false;
-                for (const mesh of meshes(root)) {
-                    for (const material of materialsOf(mesh)) {
-                        if (material instanceof MeshStandardMaterial) {
-                            material.map = map;
-                            material.needsUpdate = true;
-                        }
-                    }
-                }
+                wear(root, map);
             })
             .catch(() => {});
         return () => {
