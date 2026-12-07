@@ -7,6 +7,7 @@ import { diagnosticsFlows } from './diagnostics';
 import { logFlows } from './logs';
 import { PASSWORD, passwordIfAsked } from './panel';
 import { readinessFlows } from './readiness';
+import { scheduleFlows } from './schedule';
 import { setupFlows } from './setup';
 
 const setup = en.serverSetup;
@@ -359,6 +360,7 @@ test.describe.serial('Observer in a browser', () => {
     readinessFlows(() => page, env);
     diagnosticsFlows(() => page, env);
     setupFlows(() => page, env);
+    scheduleFlows(() => page, env);
 
     test('a build from the catalog downloads, unpacks and installs', async () => {
         test.skip(windows, 'Windows refuses the unsigned fake at validation, as the next flow shows');
