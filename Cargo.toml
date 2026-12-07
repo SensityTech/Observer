@@ -18,6 +18,7 @@ observer-clothing = { path = "crates/observer-clothing" }
 observer-domain = { path = "crates/observer-domain" }
 observer-fxserver = { path = "crates/observer-fxserver" }
 observer-gamefiles = { path = "crates/observer-gamefiles" }
+observer-link = { path = "crates/observer-link" }
 observer-platform = { path = "crates/observer-platform" }
 observer-sftp = { path = "crates/observer-sftp" }
 observer-store = { path = "crates/observer-store" }
@@ -56,6 +57,12 @@ glam = "0.27"
 # The resizes of Vestium's texture optimiser: the version `or-io` already builds.
 image = { version = "0.25", default-features = false }
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
+# The hub's own port for its nodes: a certificate it draws itself, pinned by each node, and the only
+# TLS Observer serves. The versions reqwest already brings.
+rcgen = { version = "0.14.12", default-features = false, features = ["aws_lc_rs"] }
+rustls = { version = "0.23.46", default-features = false, features = ["aws_lc_rs", "std", "tls12"] }
+rustls-platform-verifier = "0.7.1"
+tokio-rustls = { version = "0.26.6", default-features = false, features = ["aws_lc_rs"] }
 rusqlite = { version = "0.40.2", features = ["bundled"] }
 # Pinned exactly: the SSH stack faces the internet and moves fast; each upgrade reruns the real-client tests.
 russh = { version = "=0.65.1", default-features = false, features = ["aws-lc-rs"] }
