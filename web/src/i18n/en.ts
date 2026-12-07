@@ -6391,6 +6391,10 @@ export const en = {
                 name: 'Live map',
                 about: 'What the Live map draws under the players, your own image and where it sits in the game, and the colours of the players on it.',
             },
+            clothing: {
+                name: 'Clothing',
+                about: 'What the clothing resources keep, what they offer, and the budgets they warn about.',
+            },
             entities: {
                 name: 'Entities',
                 about: 'How often the server lists its vehicles, peds and objects while someone looks at them. Finding and deleting them is on the Entities page and the Live map.',
@@ -6793,6 +6797,34 @@ export const en = {
                 label: 'Private channels',
                 about: "Only the staff who may read the private channels see these, as they do Observer's console commands and staff actions, and the lines a resource marks private.",
             },
+            clothingExports: {
+                label: 'Download a built resource',
+                about: 'A resource’s page offers its last build as a zip, to share or keep. Off, nobody downloads one.',
+            },
+            clothingLogBuilds: {
+                label: 'Write each build to the logs',
+                about: 'Each build goes to the audit log and to the Clothing channel of the logs. One follows every change.',
+            },
+            clothingKeepVersions: {
+                label: 'Versions kept a resource',
+                about: 'The latest ones besides the one in place and the ones Redo reaches, from 5 to 10,000. Empty keeps every one.',
+            },
+            clothingKeepTrash: {
+                label: 'Days the trash is kept',
+                about: 'Deleted garments and resources, from 1 to 3,650 days. Empty keeps them for good.',
+            },
+            clothingTextureBudget: {
+                label: 'Texture dictionaries at most',
+                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+            },
+            clothingStreamBudget: {
+                label: 'Megabytes streamed at most',
+                about: 'A finding warns when the resources together stream more, from 10 to 100,000. Empty warns about nothing.',
+            },
+            clothingPrune: {
+                label: 'Sweep the store',
+                about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
+            },
             entitiesCadence: {
                 label: 'Entities listed every',
                 about: 'Only while someone has the Entities page or the map layer open. Shorter is fresher and costs the server more; it spaces its sweeps out by itself when one costs it too much. They need OneSync.',
@@ -7036,6 +7068,19 @@ export const en = {
             discarded: 'Changes discarded.',
             readOnly: 'Your account can read these; changing them takes the permission to change settings.',
             loadFailed: 'These settings could not be read.',
+        },
+        clothing: {
+            open: 'Open Clothing',
+            loadFailed: 'These settings could not be read.',
+            saved: 'Saved.',
+            discarded: 'Back to the saved settings.',
+            readOnly: 'Your account can read these; changing them takes the permission to manage clothing.',
+            offered: 'Offered',
+            kept: 'Kept and warned about',
+            none: 'No limit',
+            prune: 'Sweep now',
+            swept: (versions: number, trash: number, files: number, bytes: string) =>
+                `${count(versions, { one: 'version', other: 'versions' })}, ${count(trash, { one: 'trashed item', other: 'trashed items' })} and ${count(files, { one: 'file', other: 'files' })} taken away: ${bytes} freed.`,
         },
         entities: {
             openEntities: 'Open the Entities page',
@@ -8478,6 +8523,8 @@ export const en = {
             parts: 'Parts of the resource',
             editor: 'Editor',
             editorAbout: 'Open the editor, laid out as Vestium is',
+            export: 'Download',
+            exportAbout: 'The resource as its last build wrote it, as a zip',
             import: 'Import garments',
             tabs: {
                 garments: 'Garments',
@@ -8979,7 +9026,7 @@ export const en = {
             none: (query: string) => `No garment of any resource answers “${query}”.`,
             where: (resource: string, slot: string, position: string, gender: string) =>
                 `${resource} · ${slot} ${position} · ${gender}`,
-            more: (value: number) => `${formatNumber('en', value)} more: type more to narrow them.`,
+            truncated: 'More garments match: type more to narrow them.',
         },
         batch: {
             tags: 'Tags',

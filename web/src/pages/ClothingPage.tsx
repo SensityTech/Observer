@@ -82,7 +82,7 @@ export function ClothingPage() {
             {overview.isSuccess && projects.length === 0 && (
                 <Empty manage={manage} onCreate={() => setAdding('new')} />
             )}
-            {features.isOn('search') && projects.length > 0 && <EverySearch projects={projects} />}
+            {features.isOn('search') && projects.length > 0 && <EverySearch />}
             {projects.map((project) => (
                 <ProjectCard key={project.id} project={project} />
             ))}

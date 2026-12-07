@@ -1,0 +1,180 @@
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Brush } from 'lucide-react';
+import { useState } from 'react';
+
+import { clothingSettingsQuery, pruneClothing, saveClothingSettings } from '../api/clothing';
+import type { ClothingSettings as Settings } from '../api/generated/clothing/ClothingSettings';
+import type { PruneReport } from '../api/generated/clothing/PruneReport';
+import { Permission } from '../api/generated/Permission';
+import { allows, useMe } from '../auth/me';
+import { Button } from '../components/Button';
+import { inputClass } from '../components/Field';
+import { Notice } from '../components/Notice';
+import { Switch } from '../components/Switch';
+import { errorMessage } from '../i18n/errors';
+import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
+import type { SettingId } from './catalog';
+import { SettingsForm, useSection } from './Form';
+import { CategoryHead, CategoryLink, CategoryLoading, SettingRow, SettingsGroup } from './Row';
+
+type Outcome = { tone: 'success' | 'danger'; message: string };
+
+const NUMBERS = {
+    clothingKeepVersions: 'keepVersions',
+    clothingKeepTrash: 'keepTrashDays',
+    clothingTextureBudget: 'textureDictionaryBudget',
+    clothingStreamBudget: 'streamBudgetMb',
+} as const satisfies Partial<Record<SettingId, keyof Settings>>;
+
+const SWITCHES = {
+    clothingExports: 'exports',
+    clothingLogBuilds: 'logBuilds',
+} as const satisfies Partial<Record<SettingId, keyof Settings>>;
+
+/** What the clothing feature keeps, offers and warns about, and a sweep of what it no longer keeps. */
+export function ClothingSettings() {
+    const { t } = useI18n();
+    const settings = useQuery(clothingSettingsQuery);
+    return (
+        <>
+            <CategoryHead
+                category="clothing"
+                aside={<CategoryLink to="/clothing">{t.settings.clothing.open}</CategoryLink>}
+            />
+            {settings.isPending && <CategoryLoading />}
+            {settings.isError && (
+                <Notice tone="danger">
+                    {t.settings.clothing.loadFailed} {errorMessage(t, settings.error)}
+                </Notice>
+            )}
+            {settings.isSuccess && (
+                <SettingsForm>
+                    <ClothingForm stored={settings.data} />
+                </SettingsForm>
+            )}
+        </>
+    );
+}
+
+function ClothingForm({ stored }: { stored: Settings }) {
+    const { t, format } = useI18n();
+    const words = t.settings.clothing;
+    const me = useMe();
+    const client = useQueryClient();
+    const canManage = allows(me, Permission.ClothingManage);
+    const [draft, setDraft] = useState<Settings>(stored);
+    const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const [swept, setSwept] = useState<PruneReport | null>(null);
+    const save = useMutation({
+        mutationFn: () => saveClothingSettings(draft),
+        onMutate: () => setOutcome(null),
+        onSuccess: (saved) => {
+            client.setQueryData(clothingSettingsQuery.queryKey, saved);
+            setDraft(saved);
+            setOutcome({ tone: 'success', message: words.saved });
+        },
+        onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
+    });
+    const prune = useMutation({
+        mutationFn: pruneClothing,
+        onSuccess: (report) => {
+            setSwept(report);
+            void client.invalidateQueries({ queryKey: ['clothing'] });
+        },
+    });
+    const changed = (Object.keys({ ...NUMBERS, ...SWITCHES }) as SettingId[]).filter((id) => {
+        const key =
+            (NUMBERS as Record<string, keyof Settings>)[id] ??
+            (SWITCHES as Record<string, keyof Settings>)[id];
+        return key !== undefined && draft[key] !== stored[key];
+    });
+    useSection({
+        changed: canManage ? changed : [],
+        pending: save.isPending,
+        save: () => save.mutate(),
+        discard: () => {
+            setDraft(stored);
+            setOutcome({ tone: 'success', message: words.discarded });
+        },
+    });
+
+    return (
+        <fieldset disabled={!canManage} className="flex min-w-0 flex-col gap-4">
+            {!canManage && <Notice>{words.readOnly}</Notice>}
+            {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
+            <SettingsGroup title={words.offered}>
+                {(Object.entries(SWITCHES) as [SettingId, 'exports' | 'logBuilds'][]).map(([id, key]) => (
+                    <SettingRow key={id} id={id} changed={changed.includes(id)}>
+                        {(ids) => (
+                            <Switch
+                                id={ids.control}
+                                aria-labelledby={ids.label}
+                                aria-describedby={ids.about}
+                                checked={draft[key]}
+                                onChange={(event) =>
+                                    setDraft({ ...draft, [key]: event.currentTarget.checked })
+                                }
+                            />
+                        )}
+                    </SettingRow>
+                ))}
+            </SettingsGroup>
+            <SettingsGroup title={words.kept}>
+                {(Object.entries(NUMBERS) as [SettingId, keyof typeof RANGES][]).map(([id, key]) => (
+                    <SettingRow key={id} id={id} field changed={changed.includes(id)}>
+                        {(ids) => (
+                            <input
+                                id={ids.control}
+                                type="number"
+                                inputMode="numeric"
+                                min={RANGES[key][0]}
+                                max={RANGES[key][1]}
+                                placeholder={words.none}
+                                aria-describedby={ids.about}
+                                className={cn(inputClass, 'max-w-40')}
+                                value={draft[key] === null ? '' : String(draft[key])}
+                                onChange={(event) =>
+                                    setDraft({
+                                        ...draft,
+                                        [key]:
+                                            event.currentTarget.value === ''
+                                                ? null
+                                                : Number(event.currentTarget.value),
+                                    })
+                                }
+                            />
+                        )}
+                    </SettingRow>
+                ))}
+                <SettingRow id="clothingPrune">
+                    {() => (
+                        <div className="flex flex-col items-start gap-2">
+                            <Button icon={Brush} pending={prune.isPending} onClick={() => prune.mutate()}>
+                                {words.prune}
+                            </Button>
+                            {swept !== null && (
+                                <p className="text-small text-ink-2">
+                                    {words.swept(
+                                        swept.versions,
+                                        swept.trash,
+                                        swept.files,
+                                        format.bytes(swept.bytes),
+                                    )}
+                                </p>
+                            )}
+                            {prune.isError && <Notice tone="danger">{errorMessage(t, prune.error)}</Notice>}
+                        </div>
+                    )}
+                </SettingRow>
+            </SettingsGroup>
+        </fieldset>
+    );
+}
+
+const RANGES = {
+    keepVersions: [5, 10_000],
+    keepTrashDays: [1, 3650],
+    textureDictionaryBudget: [100, 95_500],
+    streamBudgetMb: [10, 100_000],
+} as const;

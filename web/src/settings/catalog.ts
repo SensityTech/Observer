@@ -103,7 +103,14 @@ export type SettingId =
     | 'filePipelines'
     | 'password'
     | 'sessions'
-    | 'sshKeys';
+    | 'sshKeys'
+    | 'clothingExports'
+    | 'clothingLogBuilds'
+    | 'clothingKeepVersions'
+    | 'clothingKeepTrash'
+    | 'clothingTextureBudget'
+    | 'clothingStreamBudget'
+    | 'clothingPrune';
 
 export type CategoryId =
     | 'launch'
@@ -115,6 +122,7 @@ export type CategoryId =
     | 'maintenance'
     | 'map'
     | 'entities'
+    | 'clothing'
     | 'logs'
     | 'features'
     | 'data'
@@ -239,6 +247,20 @@ export const CATEGORIES: readonly Category[] = [
         group: 'server',
         access: ['SettingsView'],
         settings: [{ id: 'entitiesCadence', applies: 'now' }],
+    },
+    {
+        id: 'clothing',
+        group: 'server',
+        access: ['ClothingView'],
+        settings: [
+            { id: 'clothingExports', applies: 'now' },
+            { id: 'clothingLogBuilds', applies: 'now' },
+            { id: 'clothingKeepVersions', applies: 'now' },
+            { id: 'clothingKeepTrash', applies: 'now' },
+            { id: 'clothingTextureBudget', applies: 'now' },
+            { id: 'clothingStreamBudget', applies: 'now' },
+            { id: 'clothingPrune' },
+        ],
     },
     {
         id: 'logs',

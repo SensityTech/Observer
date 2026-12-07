@@ -4,6 +4,7 @@ import { getJson, request, saveFile, send } from './client';
 import type { ClothingCatalog } from './generated/clothing/ClothingCatalog';
 import type { ClothingOverview } from './generated/clothing/ClothingOverview';
 import type { ClothingProjectView } from './generated/clothing/ClothingProjectView';
+import type { ClothingSettings } from './generated/clothing/ClothingSettings';
 import type { Deployment } from './generated/clothing/Deployment';
 import type { Edit } from './generated/clothing/Edit';
 import type { FormatPreview } from './generated/clothing/FormatPreview';
@@ -15,7 +16,9 @@ import type { PackagesImport } from './generated/clothing/PackagesImport';
 import type { PackagesImported } from './generated/clothing/PackagesImported';
 import type { PacksPlan } from './generated/clothing/PacksPlan';
 import type { PacksPlanRequest } from './generated/clothing/PacksPlanRequest';
+import type { PruneReport } from './generated/clothing/PruneReport';
 import type { ResourceCandidate } from './generated/clothing/ResourceCandidate';
+import type { SearchResults } from './generated/clothing/SearchResults';
 import type { TakenOver } from './generated/clothing/TakenOver';
 import type { TexturesAttach } from './generated/clothing/TexturesAttach';
 import type { TexturesOptimise } from './generated/clothing/TexturesOptimise';
@@ -45,6 +48,25 @@ export const clothingProjectQuery = (id: string) =>
         queryKey: ['clothing', 'project', id],
         queryFn: ({ signal }) => getJson<ClothingProjectView>(`${PATH}/${id}`, signal),
     });
+
+/** The clothing feature's settings: what is kept, what is offered, the budgets warned about. */
+export const clothingSettingsQuery = queryOptions({
+    queryKey: ['clothing', 'settings'],
+    queryFn: ({ signal }) => getJson<ClothingSettings>(`${PATH}/settings`, signal),
+});
+
+export const saveClothingSettings = (settings: ClothingSettings) =>
+    send<ClothingSettings>('PUT', `${PATH}/settings`, settings);
+
+/** Takes away the versions, trash and files the settings no longer keep. */
+export const pruneClothing = () => send<PruneReport>('POST', `${PATH}/prune`);
+
+/** The garments every word matches, in every project. */
+export const searchClothing = (query: string, limit: number, signal?: AbortSignal) =>
+    getJson<SearchResults>(`${PATH}/search?q=${encodeURIComponent(query)}&limit=${limit}`, signal);
+
+/** A project's built resource as a zip, when the settings offer it. */
+export const saveExport = (id: string) => saveFile(`${PATH}/${id}/export.zip`);
 
 /** The resources of the server folder that stream clothing, to take one over. */
 export const clothingCandidatesQuery = queryOptions({

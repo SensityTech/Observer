@@ -63,6 +63,30 @@ const PATH = '/servers/default/clothing';
 const SERVED: Record<string, unknown> = {
     [`GET ${PATH}`]: OVERVIEW,
     [`GET ${PATH}/catalog`]: CATALOG,
+    [`GET ${PATH}/settings`]: {
+        keepVersions: null,
+        keepTrashDays: null,
+        exports: true,
+        logBuilds: false,
+        textureDictionaryBudget: null,
+        streamBudgetMb: null,
+    },
+    [`GET ${PATH}/search`]: {
+        hits: [
+            {
+                projectId: PROJECT_ID,
+                resource: 'sensity_lab',
+                itemId: 'feet_001',
+                label: 'feet_001',
+                gender: 'male',
+                slot: 'feet',
+                position: 1,
+                pack: 'sensity_lab',
+                thumbnail: null,
+            },
+        ],
+        truncated: false,
+    },
     [`GET ${PATH}/${PROJECT_ID}`]: VIEW,
     [`GET ${PATH}/${PROJECT_ID}/deployments`]: DEPLOYMENTS,
     [`GET ${PATH}/${PROJECT_ID}/versions`]: VERSIONS,

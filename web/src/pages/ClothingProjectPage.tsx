@@ -1,7 +1,9 @@
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearch } from '@tanstack/react-router';
 import {
     CircleAlert,
     Copy,
+    Download,
     FileCode2,
     GitCompare,
     History,
@@ -14,6 +16,7 @@ import {
 } from 'lucide-react';
 import { useState } from 'react';
 
+import { clothingSettingsQuery, saveExport } from '../api/clothing';
 import type { VersionCause } from '../api/generated/clothing/VersionCause';
 import { AssetsProject } from '../clothing/AssetImage';
 import { ChangesView, HistoryView } from '../clothing/DeployViews';
@@ -53,6 +56,8 @@ export function ClothingProjectPage() {
     const search: ClothingSearch = useSearch({ strict: false });
     const navigate = useNavigate();
     const { query, catalog, manage, deploy, edit, undo, redo, canUndo, canRedo, failure } = useProject(id);
+    const settings = useQuery(clothingSettingsQuery);
+    const download = useMutation({ mutationFn: () => saveExport(id) });
     const tab: ClothingTab = search.tab ?? 'garments';
     const history = query.data?.history;
     const [keys, setKeys] = useState(false);
@@ -83,6 +88,7 @@ export function ClothingProjectPage() {
     const { project } = view;
     const path = ['resources', project.category, project.resource].filter((part) => part !== '').join('/');
     const duplicates = duplicateGroups(project).filter((group) => !group.kept).length;
+    const exports = settings.data?.exports === true;
     const open = (itemId: string) =>
         void navigate({ to: '/clothing/$id', params: { id }, search: { tab: 'garments', item: itemId } });
 
@@ -105,53 +111,69 @@ export function ClothingProjectPage() {
                                 </span>
                             </p>
                         </div>
-                        {manage && (
+                        {(manage || exports) && (
                             <div className="flex items-center gap-2">
-                                <span className="flex">
+                                {exports && (
                                     <Button
-                                        size="icon-sm"
-                                        icon={Undo2}
-                                        disabled={!canUndo}
-                                        aria-label={words.undo(causeOf(t, history?.undo ?? null))}
-                                        title={words.undo(causeOf(t, history?.undo ?? null))}
-                                        aria-keyshortcuts="Control+Z"
-                                        pending={undo.isPending}
-                                        onClick={() => undo.mutate()}
-                                        className="rounded-r-none"
-                                    />
-                                    <Button
-                                        size="icon-sm"
-                                        icon={Redo2}
-                                        disabled={!canRedo}
-                                        aria-label={words.redo(causeOf(t, history?.redo ?? null))}
-                                        title={words.redo(causeOf(t, history?.redo ?? null))}
-                                        aria-keyshortcuts="Control+Y"
-                                        pending={redo.isPending}
-                                        onClick={() => redo.mutate()}
-                                        className="-ml-px rounded-l-none"
-                                    />
-                                </span>
-                                <Link
-                                    to="/clothing/$id/editor"
-                                    params={{ id }}
-                                    title={words.editorAbout}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-2.5 text-ui font-medium shadow-sm hover:bg-surface-2"
-                                >
-                                    <Maximize2 size={16} aria-hidden="true" />
-                                    <span className="max-md:sr-only">{words.editor}</span>
-                                </Link>
-                                <Link
-                                    to="/clothing/$id/import"
-                                    params={{ id }}
-                                    className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
-                                >
-                                    <Upload size={16} aria-hidden="true" />
-                                    {words.import}
-                                </Link>
+                                        size="sm"
+                                        icon={Download}
+                                        title={words.exportAbout}
+                                        pending={download.isPending}
+                                        onClick={() => download.mutate()}
+                                    >
+                                        <span className="max-md:sr-only">{words.export}</span>
+                                    </Button>
+                                )}
+                                {manage && (
+                                    <>
+                                        <span className="flex">
+                                            <Button
+                                                size="icon-sm"
+                                                icon={Undo2}
+                                                disabled={!canUndo}
+                                                aria-label={words.undo(causeOf(t, history?.undo ?? null))}
+                                                title={words.undo(causeOf(t, history?.undo ?? null))}
+                                                aria-keyshortcuts="Control+Z"
+                                                pending={undo.isPending}
+                                                onClick={() => undo.mutate()}
+                                                className="rounded-r-none"
+                                            />
+                                            <Button
+                                                size="icon-sm"
+                                                icon={Redo2}
+                                                disabled={!canRedo}
+                                                aria-label={words.redo(causeOf(t, history?.redo ?? null))}
+                                                title={words.redo(causeOf(t, history?.redo ?? null))}
+                                                aria-keyshortcuts="Control+Y"
+                                                pending={redo.isPending}
+                                                onClick={() => redo.mutate()}
+                                                className="-ml-px rounded-l-none"
+                                            />
+                                        </span>
+                                        <Link
+                                            to="/clothing/$id/editor"
+                                            params={{ id }}
+                                            title={words.editorAbout}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-line-strong bg-surface px-2.5 text-ui font-medium shadow-sm hover:bg-surface-2"
+                                        >
+                                            <Maximize2 size={16} aria-hidden="true" />
+                                            <span className="max-md:sr-only">{words.editor}</span>
+                                        </Link>
+                                        <Link
+                                            to="/clothing/$id/import"
+                                            params={{ id }}
+                                            className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
+                                        >
+                                            <Upload size={16} aria-hidden="true" />
+                                            {words.import}
+                                        </Link>
+                                    </>
+                                )}
                             </div>
                         )}
                     </div>
                 </div>
+                {download.isError && <Notice tone="danger">{errorMessage(t, download.error)}</Notice>}
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
                     {TABS.map((part) => {
