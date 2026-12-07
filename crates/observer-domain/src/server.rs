@@ -392,6 +392,22 @@ pub struct ConsoleCommand {
     pub line: String,
 }
 
+/// `GET /api/servers/default/console/words`: what the command line completes. Commands and
+/// convars as the sources of FXServer register them, for the platform Observer runs on and the
+/// edition of the server, and the resources FXServer knows in the run that is up.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ConsoleWords {
+    pub commands: Vec<String>,
+    /// The declared convars: each is a command too, which prints or sets it.
+    pub convars: Vec<String>,
+    /// The convars the sources read without declaring them, which `set` creates.
+    pub set_only: Vec<String>,
+    /// In name order, without regard to case: empty while no server runs.
+    pub resources: Vec<String>,
+}
+
 /// What became of a command, once it was audited.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

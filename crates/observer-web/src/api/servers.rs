@@ -7,7 +7,7 @@ use observer_app::{Caller, Servers};
 use observer_domain::convars::{CATALOG_JSON, CfgConvars};
 use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{LaunchChange, StoredLaunch};
-use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
+use observer_domain::server::{CommandAck, ConsoleCommand, ConsoleWords, LogFile, StartWarnings};
 use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
     FolderListing, FolderQuery, FolderReport, Prerequisites,
@@ -189,6 +189,10 @@ pub(crate) async fn download_log(
 }
 
 /// What the console of the latest start showed that points at a fault.
+pub(crate) async fn console_words(State(state): State<AppState>) -> Result<Json<ConsoleWords>, Failure> {
+    Ok(Json(state.supervision.console_words().await?))
+}
+
 pub(crate) async fn console_findings(State(state): State<AppState>) -> Json<ConsoleFindings> {
     Json(state.supervision.console_findings())
 }

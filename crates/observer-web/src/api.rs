@@ -273,6 +273,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/stop/now",   control,      servers::stop_now),
         route(M::POST,   "/servers/default/restart",    control,      servers::restart),
         route(M::POST,   "/servers/default/console",    command,      servers::command),
+        route(M::GET,    "/servers/default/console/words",       command, servers::console_words),
         route(M::GET,    "/servers/default/console/logs",        logs, servers::log_files),
         route(M::GET,    "/servers/default/console/findings",    read_console, servers::console_findings),
         route(M::GET,    "/servers/default/console/logs/{name}", logs, servers::download_log),

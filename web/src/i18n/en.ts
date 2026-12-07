@@ -140,6 +140,7 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
+import type { WordKind } from '../console/complete';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
@@ -5351,6 +5352,23 @@ export const en = {
         enterKey: 'Enter',
         send: 'to send',
         history: 'history',
+        complete: {
+            label: 'Suggestions',
+            hint: 'complete',
+            tabKey: 'Tab',
+            escapeKey: 'Esc',
+            kinds: {
+                command: 'command',
+                convar: 'convar',
+                resource: 'resource',
+            } satisfies Record<WordKind, string>,
+            more: (value: number) =>
+                `${formatNumber('en', value)} more: type more of the name to narrow them`,
+            move: 'move',
+            choose: 'fill in',
+            close: 'close',
+            shown: (value: number) => count(value, { one: 'suggestion', other: 'suggestions' }),
+        },
         stopped: 'FXServer is stopped.',
         notRunning: 'FXServer is not running.',
         stopping: 'FXServer is stopping: it takes commands until it has quit.',
