@@ -1515,8 +1515,10 @@ on, the owner pastes the string under Settings, with the password again, or runs
 and pastes it on standard input; the string never goes on a command line, where every user of the
 host can read it. The node draws an Ed25519 key of its own, kept in `data/node/node-key`, outside the
 database and so outside its backups, and the hub keeps the public half. Removing the node at the hub,
-or unpairing at the node, ends the pairing for good; a new string pairs again. A node whose database
-was restored without its key file has to pair again.
+or unpairing at the node, ends the pairing for good; a new string, which the hub shows again for the
+same node, pairs again. The command line works while Observer runs: a running node takes a pairing,
+or an unpairing, within half a minute. A node whose database was restored without its key file has to
+pair again.
 
 **The link.** The node opens the connection itself, to `/api/nodes/connect` on the hub's port: no
 port opens on the game hosts. At every connection, each side sends a random nonce, and each signs
