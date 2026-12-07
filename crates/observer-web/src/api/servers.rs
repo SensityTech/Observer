@@ -7,10 +7,10 @@ use observer_app::{Caller, Servers};
 use observer_domain::convars::{CATALOG_JSON, CfgConvars};
 use observer_domain::findings::ConsoleFindings;
 use observer_domain::launch::{LaunchChange, StoredLaunch};
-use observer_domain::server::{CommandAck, ConsoleCommand, LogFile, StartWarnings};
+use observer_domain::server::{CommandAck, ConsoleCommand, ConsoleWords, LogFile, StartWarnings};
 use observer_domain::server_data::{
     CfgCheck, CfgReport, CfgText, CfgTextQuery, Discovery, FileListing, FilesQuery, FolderCheck,
-    FolderListing, FolderQuery, FolderReport, Prerequisites,
+    FolderListing, FolderQuery, FolderReport, LicenceKeyChange, Prerequisites,
 };
 use tokio_util::io::ReaderStream;
 
@@ -64,6 +64,14 @@ pub(crate) async fn check_cfg(
     JsonBody(check): JsonBody<CfgCheck>,
 ) -> Result<Json<CfgReport>, Failure> {
     Ok(Json(state.supervision.check_cfg(check).await?))
+}
+
+pub(crate) async fn set_licence_key(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(change): JsonBody<LicenceKeyChange>,
+) -> Result<Json<CfgReport>, Failure> {
+    Ok(Json(state.supervision.set_licence_key(&caller, change).await?))
 }
 
 pub(crate) async fn list_folders(
@@ -189,6 +197,10 @@ pub(crate) async fn download_log(
 }
 
 /// What the console of the latest start showed that points at a fault.
+pub(crate) async fn console_words(State(state): State<AppState>) -> Result<Json<ConsoleWords>, Failure> {
+    Ok(Json(state.supervision.console_words().await?))
+}
+
 pub(crate) async fn console_findings(State(state): State<AppState>) -> Json<ConsoleFindings> {
     Json(state.supervision.console_findings())
 }
