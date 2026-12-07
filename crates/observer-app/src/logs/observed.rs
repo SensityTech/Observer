@@ -159,7 +159,10 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
     let server_id = detail("serverId")
         .and_then(Value::as_u64)
         .and_then(|id| u32::try_from(id).ok());
-    let named = matches!(entry.action, A::PlayerKicked | A::DirectMessageSent);
+    let named = matches!(
+        entry.action,
+        A::PlayerKicked | A::DirectMessageSent | A::PlayerViewStarted | A::PlayerViewEnded
+    );
     let player = (license.is_some() || server_id.is_some()).then(|| LogPlayer {
         license: license.clone(),
         name: entry

@@ -378,6 +378,11 @@ const permissions = {
         name: 'Deploy the clothing',
         description: 'Put back the resource before the latest deployment, at the next start.',
     },
+    playersWatch: {
+        name: "Watch a player's view",
+        description:
+            'See live what a connected player sees in their game, and who else watches. The player is not told.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -398,6 +403,7 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    views: 'Player views',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -6635,6 +6641,10 @@ export const en = {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
             },
+            switchViews: {
+                label: 'Player views',
+                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -7391,6 +7401,8 @@ export const en = {
                 logsUpkeep: 'the retention of the log channels',
                 clothingBuilds: 'building each clothing project after a change',
                 clothingDeploy: 'putting the clothing builds in place before a start',
+                viewResource: "writing the player views' resource into FXServer's build",
+                viewRelay: "relaying a player's view while someone watches it",
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -7737,6 +7749,8 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            player_view_started: "Player's view watched",
+            player_view_ended: "Player's view closed",
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9848,6 +9862,16 @@ export const en = {
                 ? `Write a refusal message of ${formatNumber('en', params.maxMessage)} characters at most, ask for 0 to ${formatNumber('en', params.maxTokens)} tokens, and keep to ${formatNumber('en', params.maxTemplates)} templates, each with a reason and a length a ban can take.`
                 : 'These settings are out of range.',
         player_not_connected: 'This player is no longer connected.',
+        too_many_views: (params) =>
+            typeof params.max === 'number'
+                ? `The staff already watch ${count(params.max, { one: 'player', other: 'players' })}, as many as Observer lets at once. Close one of those views first.`
+                : 'The staff already watch as many players as Observer lets at once.',
+        too_many_viewers: (params) =>
+            typeof params.max === 'number'
+                ? `${count(params.max, { one: 'member', other: 'members' })} of the staff already watch this player, as many as Observer lets.`
+                : 'As many members of the staff as Observer lets already watch this player.',
+        views_not_started:
+            "FXServer was started before the player views were turned on: they work from its next start. RedM's servers have none.",
         invalid_kick: (params) =>
             typeof params.max === 'number'
                 ? `Give a reason of ${formatNumber('en', params.max)} characters at most: the player reads it.`

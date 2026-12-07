@@ -32,6 +32,7 @@ mod settings;
 mod setup;
 mod tools;
 mod updates;
+mod views;
 
 use std::collections::BTreeSet;
 use std::net::SocketAddr;
@@ -395,8 +396,15 @@ impl Server {
             artifacts,
             files,
             tools,
-            features,
+            features: features.clone(),
             debug,
+            views: observer_app::Views::new(observer_app::ViewsSetup {
+                db: db.clone(),
+                clock: clock.clone(),
+                supervision: supervision.clone(),
+                bans: bans.clone(),
+                features,
+            }),
             diagnostics: Some(diagnostics),
             metrics: Some(metrics.clone()),
             players: Some(players.clone()),
@@ -788,7 +796,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "7fffffffff");
+    assert_eq!(session["me"]["permissions"], "ffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);
