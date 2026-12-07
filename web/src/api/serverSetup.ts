@@ -13,6 +13,7 @@ import type { FolderListing } from './generated/FolderListing';
 import type { FolderQuery } from './generated/FolderQuery';
 import type { FolderReport } from './generated/FolderReport';
 import type { LaunchChange } from './generated/LaunchChange';
+import type { LicenceKeyChange } from './generated/LicenceKeyChange';
 import type { Prerequisites } from './generated/Prerequisites';
 import type { StoredLaunch } from './generated/StoredLaunch';
 
@@ -22,6 +23,9 @@ const PATH = '/servers/default/setup';
 export const checkFolder = (check: FolderCheck) => send<FolderReport>('POST', `${PATH}/folder`, check);
 export const checkCfg = (check: CfgCheck) => send<CfgReport>('POST', `${PATH}/cfg`, check);
 export const listFolders = (query: FolderQuery) => send<FolderListing>('POST', `${PATH}/folders`, query);
+
+/** Writes the key in the cfg checked, and answers its check again: the key comes back nowhere. */
+export const setLicenceKey = (change: LicenceKeyChange) => send<CfgReport>('PUT', `${PATH}/licence`, change);
 
 /** The servers found on the host, searched once a session: Rescan searches again. */
 export const discoveryQuery = queryOptions({

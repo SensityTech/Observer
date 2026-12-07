@@ -266,6 +266,26 @@ pub struct CfgCheck {
     pub onesync: OneSync,
 }
 
+/// `PUT /api/servers/default/setup/licence`: a key Cfx.re gave, for the cfg the setup checks.
+#[derive(Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct LicenceKeyChange {
+    pub cfg: CfgCheck,
+    pub key: String,
+}
+
+// The key is a secret: a debug print shows it hidden.
+impl std::fmt::Debug for LicenceKeyChange {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("LicenceKeyChange")
+            .field("cfg", &self.cfg)
+            .field("key", &"<hidden>")
+            .finish()
+    }
+}
+
 /// What a cfg and the files it runs say, and what in them works against Observer.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
