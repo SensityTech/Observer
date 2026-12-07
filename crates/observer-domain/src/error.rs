@@ -347,6 +347,10 @@ pub enum ErrorCode {
     ClothingUploadRefused,
     /// Nothing to put back: no resource is kept from before the latest deployment.
     ClothingNothingToRollBack,
+    /// Clothing settings out of their bounds.
+    InvalidClothingSettings,
+    /// Nothing to download: the project has no build, or the settings turned exports off.
+    ClothingNotExportable,
 }
 
 /// The body of every error response.

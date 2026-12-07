@@ -898,6 +898,12 @@ pub enum Issue {
     /// The project streams to FiveM for GTAV Enhanced and the garment has no Gen9 model.
     #[serde(rename_all = "camelCase")]
     EnhancedModelMissing { item_id: String },
+    /// Every clothing project together streams more texture dictionaries than the settings allow.
+    #[serde(rename_all = "camelCase")]
+    TextureDictionariesOverBudget { count: u32, budget: u32 },
+    /// Every clothing project together streams more megabytes than the settings allow.
+    #[serde(rename_all = "camelCase")]
+    StreamOverBudget { megabytes: u32, budget: u32 },
 }
 
 /// The YMT files a pack takes per gender: an addon pack one, and one more for its creature
@@ -1827,6 +1833,110 @@ pub struct TexturesOptimised {
     pub after: u64,
     pub failed: Vec<TextureNotOptimised>,
     pub view: ClothingProjectView,
+}
+
+/// A garment found by a search over every project.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct SearchHit {
+    pub project_id: String,
+    pub resource: String,
+    pub item_id: String,
+    pub label: String,
+    pub gender: Gender,
+    pub slot: Slot,
+    /// Its number in its slot; none when it waits outside every pack.
+    pub position: Option<u16>,
+    pub pack: Option<String>,
+    /// The digest of its first texture, for its thumbnail.
+    pub thumbnail: Option<String>,
+}
+
+/// `GET /servers/default/clothing/search`: the garments every word of the query matches, in
+/// project and slot order.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct SearchResults {
+    pub hits: Vec<SearchHit>,
+    /// More garments matched than the page holds.
+    pub truncated: bool,
+}
+
+/// The clothing feature's settings, each part of it switched on or off here.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ClothingSettings {
+    /// The latest versions of each project kept besides its head, its deployed version and the
+    /// ones Redo reaches; every one when none. From 5 to 10 000.
+    #[serde(default)]
+    pub keep_versions: Option<u32>,
+    /// How long the trash and the deleted projects are kept, in days; forever when none. From 1
+    /// to 3 650.
+    #[serde(default)]
+    pub keep_trash_days: Option<u16>,
+    /// Whether a project's built resource can be downloaded as a zip.
+    #[serde(default = "on")]
+    pub exports: bool,
+    /// Whether each build is written to the audit log, and so to the clothing channel of the
+    /// logs: one follows every change.
+    #[serde(default)]
+    pub log_builds: bool,
+    /// Warn when the projects together stream more texture dictionaries than this: the game's
+    /// pool of 95 500 is shared with the vehicles and the interiors. From 100 to 95 500.
+    #[serde(default)]
+    pub texture_dictionary_budget: Option<u32>,
+    /// Warn when the projects together stream more megabytes than this. From 10 to 100 000.
+    #[serde(default)]
+    pub stream_budget_mb: Option<u32>,
+}
+
+const fn on() -> bool {
+    true
+}
+
+impl Default for ClothingSettings {
+    fn default() -> Self {
+        Self {
+            keep_versions: None,
+            keep_trash_days: None,
+            exports: true,
+            log_builds: false,
+            texture_dictionary_budget: None,
+            stream_budget_mb: None,
+        }
+    }
+}
+
+impl ClothingSettings {
+    pub fn is_valid(&self) -> bool {
+        self.keep_versions
+            .is_none_or(|count| (5..=10_000).contains(&count))
+            && self
+                .keep_trash_days
+                .is_none_or(|days| (1..=3_650).contains(&days))
+            && self
+                .texture_dictionary_budget
+                .is_none_or(|count| (100..=95_500).contains(&count))
+            && self
+                .stream_budget_mb
+                .is_none_or(|mb| (10..=100_000).contains(&mb))
+    }
+}
+
+/// What a sweep of the clothing store took away.
+#[derive(Debug, Clone, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PruneReport {
+    pub versions: u32,
+    pub trash: u32,
+    pub projects: u32,
+    /// Files no version, trash or upload named any more.
+    pub files: u32,
+    pub bytes: u64,
 }
 
 /// What the owner decided for a file the names did not resolve.

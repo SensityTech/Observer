@@ -7,7 +7,7 @@ use std::net::IpAddr;
 use std::path::PathBuf;
 
 use observer_domain::clothing::{
-    AssetFacts, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, NewProject, ProjectOptions,
+    AssetFacts, ClothingState, DeployOutcome, Edit, EditBatch, ImportApply, Issue, NewProject, ProjectOptions,
 };
 use observer_domain::edition::Edition;
 use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
@@ -465,9 +465,10 @@ async fn an_enhanced_project_streams_its_gen9_models_and_its_textures_converted(
         .await
         .unwrap();
     let item = view.project.items[0].id.clone();
-    let missing = view.findings.iter().any(|finding| {
-        matches!(&finding.issue, observer_domain::clothing::Issue::EnhancedModelMissing { item_id } if *item_id == item)
-    });
+    let missing = view
+        .findings
+        .iter()
+        .any(|finding| matches!(&finding.issue, Issue::EnhancedModelMissing { item_id } if *item_id == item));
     assert!(missing, "a Legacy model alone does not stream to Enhanced");
 
     let refused_upload = lab.clothing.new_upload(&caller).await.unwrap().id;
@@ -502,10 +503,12 @@ async fn an_enhanced_project_streams_its_gen9_models_and_its_textures_converted(
             .as_ref()
             .is_some_and(|files| files.asset.is_some())
     );
-    assert!(!view.findings.iter().any(|finding| matches!(
-        finding.issue,
-        observer_domain::clothing::Issue::EnhancedModelMissing { .. }
-    )));
+    assert!(
+        !view
+            .findings
+            .iter()
+            .any(|finding| matches!(finding.issue, Issue::EnhancedModelMissing { .. }))
+    );
 
     lab.clothing.build(&id).await.unwrap();
     lab.hook.before_spawn(&lab.server(), 1).await;
@@ -834,4 +837,178 @@ async fn an_image_comes_in_as_a_texture_and_the_optimiser_remakes_it() {
         2,
         "the two textures of the fixture are no .ytd"
     );
+}
+
+#[tokio::test]
+async fn the_settings_keep_the_latest_versions_and_refuse_what_is_out_of_bounds() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    for label in ["one", "two", "three", "four", "five", "six"] {
+        let head = lab.clothing.view(&id).await.unwrap();
+        let item = head.project.items[0].id.clone();
+        lab.clothing
+            .edit(
+                &caller,
+                &id,
+                EditBatch {
+                    base_revision: head.revision,
+                    edits: vec![Edit::RenameItem {
+                        id: item,
+                        label: label.to_owned(),
+                    }],
+                },
+            )
+            .await
+            .unwrap();
+    }
+    let too_few = observer_domain::clothing::ClothingSettings {
+        keep_versions: Some(1),
+        ..Default::default()
+    };
+    let refused = lab.clothing.change_settings(&caller, too_few).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
+
+    let five = observer_domain::clothing::ClothingSettings {
+        keep_versions: Some(5),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, five.clone()).await.unwrap();
+    assert_eq!(lab.clothing.settings().await.unwrap(), five);
+    let before = lab.clothing.versions(&id).await.unwrap().len();
+    let report = lab.clothing.prune(Some(&caller)).await.unwrap();
+    let after = lab.clothing.versions(&id).await.unwrap().len();
+    assert_eq!(before, 8);
+    assert_eq!(after, 5);
+    assert_eq!(report.versions, 3);
+    assert_eq!(
+        lab.clothing.view(&id).await.unwrap().project.items[0].label,
+        "six"
+    );
+}
+
+#[tokio::test]
+async fn a_search_finds_a_garment_in_any_project() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let found = lab.clothing.search("JBIB clothes", 10).await.unwrap();
+    assert_eq!(found.hits.len(), 1);
+    assert_eq!(found.hits[0].project_id, id);
+    assert_eq!(found.hits[0].position, Some(0));
+    assert!(found.hits[0].thumbnail.is_some());
+    assert!(!found.truncated);
+    assert_eq!(
+        lab.clothing
+            .search("nothing like it", 10)
+            .await
+            .unwrap()
+            .hits
+            .len(),
+        0
+    );
+}
+
+#[tokio::test]
+async fn a_built_resource_downloads_as_a_zip_unless_exports_are_off() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let none = lab.clothing.export_zip(&caller, &id).await.unwrap_err();
+    assert_eq!(
+        none.code(),
+        Some(ErrorCode::ClothingNotExportable),
+        "nothing built yet"
+    );
+
+    lab.clothing.build(&id).await.unwrap();
+    let (name, file, length) = lab.clothing.export_zip(&caller, &id).await.unwrap();
+    assert!(
+        name.starts_with("clothes-v") && name.to_ascii_lowercase().ends_with(".zip"),
+        "{name}"
+    );
+    let file = file.into_std().await;
+    assert_eq!(file.metadata().unwrap().len(), length);
+    let archive = zip::ZipArchive::new(file).unwrap();
+    let names: Vec<String> = archive
+        .file_names()
+        .map(|name| name.unwrap().into_owned())
+        .collect();
+    assert!(
+        names.iter().any(|name| name == "clothes/fxmanifest.lua"),
+        "{names:?}"
+    );
+    assert!(
+        names
+            .iter()
+            .any(|name| name.starts_with("clothes/stream/") && name.to_ascii_lowercase().ends_with(".ydd")),
+        "{names:?}"
+    );
+
+    let off = observer_domain::clothing::ClothingSettings {
+        exports: false,
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, off).await.unwrap();
+    let refused = lab.clothing.export_zip(&caller, &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingNotExportable));
+}
+
+#[tokio::test]
+async fn a_budget_of_the_settings_warns_every_project_once_passed() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let quiet = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        !quiet
+            .findings
+            .iter()
+            .any(|finding| matches!(finding.issue, Issue::TextureDictionariesOverBudget { .. }))
+    );
+
+    let tight = observer_domain::clothing::ClothingSettings {
+        texture_dictionary_budget: Some(100),
+        stream_budget_mb: Some(10),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, tight).await.unwrap();
+    let within = lab.clothing.view(&id).await.unwrap();
+    assert!(
+        !within.findings.iter().any(|finding| matches!(
+            finding.issue,
+            Issue::TextureDictionariesOverBudget { .. } | Issue::StreamOverBudget { .. }
+        )),
+        "two textures and a few bytes are within both"
+    );
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let passed = over_budget(
+        &store,
+        Some(Streamed {
+            dictionaries: 150,
+            bytes: 11 * 1024 * 1024,
+        }),
+    );
+    assert_eq!(
+        passed,
+        [
+            Issue::TextureDictionariesOverBudget {
+                count: 150,
+                budget: 100
+            },
+            Issue::StreamOverBudget {
+                megabytes: 11,
+                budget: 10
+            }
+        ]
+    );
+    let out_of_bounds = observer_domain::clothing::ClothingSettings {
+        texture_dictionary_budget: Some(1),
+        ..Default::default()
+    };
+    let refused = lab
+        .clothing
+        .change_settings(&caller, out_of_bounds)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
 }

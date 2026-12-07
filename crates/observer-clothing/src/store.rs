@@ -21,6 +21,10 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
+mod prune;
+
+pub use prune::Retention;
+
 use observer_domain::clothing::{
     AssetFacts, Item, Pack, Project, ProjectOptions, TrashEntry, VersionCause, VersionInfo,
 };
@@ -190,6 +194,15 @@ impl Store {
 
     pub fn root(&self) -> &Path {
         &self.root
+    }
+
+    /// The clothing settings, the defaults until someone changes them.
+    pub fn settings(&self) -> observer_domain::clothing::ClothingSettings {
+        read_json(&self.root.join("settings.json")).unwrap_or_default()
+    }
+
+    pub fn save_settings(&self, settings: &observer_domain::clothing::ClothingSettings) -> Result<()> {
+        write_json(&self.root.join("settings.json"), settings)
     }
 
     pub fn blob_path(&self, digest: &str) -> Result<PathBuf> {
@@ -552,7 +565,9 @@ impl Store {
         if to.exists() {
             fs::remove_dir_all(&to).map_err(io_error(&to))?;
         }
-        fs::rename(&from, &to).map_err(io_error(&to))
+        fs::rename(&from, &to).map_err(io_error(&to))?;
+        let marker = to.join("deleted-at");
+        fs::write(&marker, Timestamp::now().to_string()).map_err(io_error(&marker))
     }
 
     pub fn deleted_projects(&self) -> Result<Vec<String>> {
@@ -585,6 +600,8 @@ fn unique() -> u64 {
 
 #[cfg(test)]
 mod tests {
+    use std::time::SystemTime;
+
     use observer_domain::clothing::{ClothingTarget, ItemKind, Skin, Slot};
 
     use super::*;
@@ -670,6 +687,59 @@ mod tests {
         assert_eq!(store.read_blob(&first).expect("read"), b"drawable");
         assert!(store.blob_path("../../etc/passwd").is_err());
         assert!(store.record("../p1").is_err());
+    }
+
+    #[test]
+    fn a_sweep_keeps_the_latest_versions_and_the_files_still_named() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        let at = Timestamp::UNIX_EPOCH;
+        let named = store.add_bytes(b"model").expect("added");
+        let stray = store.add_bytes(b"left over").expect("added");
+        let mut first = project(&["a"]);
+        first.items[0].asset = Some(named.clone());
+        store
+            .create(&first, at, None, VersionCause::Created)
+            .expect("created");
+        for label in ["b", "c", "d", "e"] {
+            let mut next = project(&["a", label]);
+            next.items[0].asset = Some(named.clone());
+            let cause = VersionCause::Edited {
+                edit: "renameItem".to_owned(),
+                count: 1,
+            };
+            store.commit(&next, at, None, cause).expect("committed");
+        }
+        let mut record = store.record("p1").expect("read");
+        record.deployed = Some(1);
+        store.save_record(&record).expect("saved");
+
+        let retention = Retention {
+            versions: Some(2),
+            trash_before: None,
+            files_before: SystemTime::now() + std::time::Duration::from_secs(3600),
+        };
+        let report = store.prune(&retention).expect("swept");
+        let kept: Vec<u32> = store
+            .versions("p1")
+            .expect("listed")
+            .iter()
+            .map(|version| version.number)
+            .collect();
+        assert_eq!(kept, [5, 4, 1], "the latest two and the deployed one");
+        assert_eq!(report.versions, 2);
+        assert_eq!(store.record("p1").expect("read").undo, [1, 4]);
+        assert!(store.has_blob(&named), "a file a version names stays");
+        assert!(!store.has_blob(&stray), "a file nothing names goes");
+        assert_eq!(store.head("p1").expect("loaded").1.items.len(), 2);
+
+        let young = store.add_bytes(b"just in").expect("added");
+        let gentle = Retention {
+            files_before: SystemTime::now() - std::time::Duration::from_secs(3600),
+            ..retention
+        };
+        store.prune(&gentle).expect("swept");
+        assert!(store.has_blob(&young), "a file younger than the grace stays");
     }
 
     #[test]

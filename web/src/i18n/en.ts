@@ -7326,6 +7326,7 @@ export const en = {
             'observer.console': 'Console',
             'observer.server': 'Server',
             'observer.staff': 'Staff actions',
+            'observer.clothing': 'Clothing',
         } satisfies Record<ObserverChannel, string>,
         channel: 'Channel',
         private: 'Private',
@@ -7598,6 +7599,10 @@ export const en = {
             clothing_deploy_failed: 'Clothing not started by FXServer',
             clothing_roll_back_asked: 'Clothing rollback asked',
             clothing_rolled_back: 'Clothing rolled back',
+            clothing_settings_changed: 'Clothing settings changed',
+            clothing_pruned: 'Clothing store swept',
+            clothing_exported: 'Clothing resource downloaded',
+            clothing_built: 'Clothing built',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -8298,6 +8303,14 @@ export const en = {
             'asset-memory-excessive': {
                 title: 'Very heavy garment',
                 about: 'It takes far too much memory in game.',
+            },
+            'texture-dictionaries-over-budget': {
+                title: 'Texture budget passed',
+                about: 'All clothing resources together stream more texture dictionaries than the settings allow.',
+            },
+            'stream-over-budget': {
+                title: 'Streaming budget passed',
+                about: 'All clothing resources together stream more megabytes than the settings allow.',
             },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
@@ -9562,6 +9575,10 @@ export const en = {
                 ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
                 : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        clothing_not_exportable:
+            'Nothing to download: the resource is not built yet, or downloads are turned off.',
+        invalid_clothing_settings:
+            'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

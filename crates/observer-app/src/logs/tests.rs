@@ -330,6 +330,22 @@ fn audit_entries_go_to_the_channel_of_what_they_record() {
 }
 
 #[test]
+fn every_clothing_entry_goes_to_the_clothing_channel_whoever_did_it() {
+    for (action, kind) in [
+        (AuditAction::ClothingProjectEdited, ActorKind::User),
+        (AuditAction::ClothingDeployed, ActorKind::System),
+        (AuditAction::ClothingRolledBack, ActorKind::System),
+        (AuditAction::ClothingBuilt, ActorKind::System),
+        (AuditAction::ClothingProjectDeleted, ActorKind::User),
+    ] {
+        let line = observed::audit(&entry(action, kind, Some("clothes"), json!({ "version": 3 }))).unwrap();
+        assert_eq!(line.channel, "observer.clothing", "{action:?}");
+        assert_eq!(value(&line, "target"), Some("clothes"));
+        assert_eq!(value(&line, "version"), Some("3"));
+    }
+}
+
+#[test]
 fn a_crash_a_hang_and_a_start_that_answers_reach_the_server_channel() {
     let at = Timestamp::UNIX_EPOCH;
     let event = |kind| Event {

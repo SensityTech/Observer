@@ -433,3 +433,65 @@ pub(crate) async fn optimise_textures(
         state.clothing()?.optimise_textures(&caller, &id, request).await?,
     ))
 }
+
+pub(crate) async fn settings(
+    State(state): State<AppState>,
+) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
+    Ok(Json(state.clothing()?.settings().await?))
+}
+
+pub(crate) async fn change_settings(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(settings): JsonBody<observer_domain::clothing::ClothingSettings>,
+) -> Result<Json<observer_domain::clothing::ClothingSettings>, Failure> {
+    Ok(Json(state.clothing()?.change_settings(&caller, settings).await?))
+}
+
+/// Sweeps the clothing store now, as the settings say.
+pub(crate) async fn prune(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<observer_domain::clothing::PruneReport>, Failure> {
+    Ok(Json(state.clothing()?.prune(Some(&caller)).await?))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct SearchQuery {
+    #[serde(default)]
+    q: String,
+    #[serde(default)]
+    limit: Option<usize>,
+}
+
+/// The garments of every project a query matches; `limit` from 1 to 500, 100 when not given.
+pub(crate) async fn search(
+    State(state): State<AppState>,
+    QueryParams(query): QueryParams<SearchQuery>,
+) -> Result<Json<observer_domain::clothing::SearchResults>, Failure> {
+    let limit = query.limit.unwrap_or(100).clamp(1, 500);
+    Ok(Json(state.clothing()?.search(&query.q, limit).await?))
+}
+
+/// The project's latest build as a zip, streamed.
+pub(crate) async fn export_zip(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+) -> Result<axum::response::Response, Failure> {
+    use axum::response::IntoResponse;
+    let (name, file, length) = state.clothing()?.export_zip(&caller, &id).await?;
+    let headers = [
+        (axum::http::header::CONTENT_TYPE, "application/zip".to_owned()),
+        (axum::http::header::CONTENT_LENGTH, length.to_string()),
+        (
+            axum::http::header::CONTENT_DISPOSITION,
+            format!("attachment; filename=\"{}\"", name.replace(['"', '\\'], "_")),
+        ),
+    ];
+    Ok((
+        headers,
+        Body::from_stream(tokio_util::io::ReaderStream::new(file)),
+    )
+        .into_response())
+}
