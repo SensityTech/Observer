@@ -13,7 +13,7 @@ type AnyMessage = (...args: never[]) => unknown;
 export type Translation<T> = T extends string
     ? string | AnyMessage
     : T extends (...args: infer A) => infer R
-      ? ((...args: A) => R) | string
+      ? ((...args: A) => R extends string ? string : R) | string
       : T extends readonly (infer E)[]
         ? readonly Translation<E>[]
         : T extends object
