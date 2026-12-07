@@ -10011,8 +10011,10 @@ export const en = {
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
             'Nothing to download: the resource is not built yet, or downloads are turned off.',
-        invalid_clothing_settings:
-            'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_clothing_settings: (params) =>
+            stringParam(params, 'field') === 'dropFolder'
+                ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
+                : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

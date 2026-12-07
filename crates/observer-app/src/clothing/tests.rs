@@ -1152,6 +1152,28 @@ async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed
 }
 
 #[tokio::test]
+async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    fs::create_dir_all(lab.server().join("logs")).unwrap();
+    fs::write(lab.server().join("logs/fxserver.log"), "a line").unwrap();
+
+    for path in ["resources", "Resources/[clothes]", "cache", "logs"] {
+        let watched = observer_domain::clothing::ClothingSettings {
+            drop_folder: Some(observer_domain::clothing::DropFolder {
+                path: path.to_owned(),
+                project_id: id.clone(),
+                pack_id: None,
+            }),
+            ..Default::default()
+        };
+        let refused = lab.clothing.change_settings(&owner(), watched).await.unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings), "{path}");
+    }
+    assert!(lab.server().join("logs/fxserver.log").is_file());
+}
+
+#[tokio::test]
 async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

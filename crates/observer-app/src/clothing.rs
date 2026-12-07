@@ -998,10 +998,33 @@ impl Clothing {
         caller: &Caller,
         settings: observer_domain::clothing::ClothingSettings,
     ) -> Result<observer_domain::clothing::ClothingSettings, Error> {
+        let drop_refused =
+            || Error::from(ApiError::new(ErrorCode::InvalidClothingSettings).with("field", "dropFolder"));
+        if settings.drop_folder.as_ref().is_some_and(|drop| !drop.is_valid()) {
+            return Err(drop_refused());
+        }
         if !settings.is_valid() {
             return Err(ErrorCode::InvalidClothingSettings.into());
         }
         if let Some(drop) = &settings.drop_folder {
+            // Every file of the folder moves once taken: a new watch starts on a folder of its own.
+            let moved = self
+                .inner
+                .store
+                .settings()
+                .drop_folder
+                .is_none_or(|before| before.path != drop.path);
+            if moved && let Ok(server) = self.server_folder().await {
+                let folder = server.join(&drop.path);
+                let holds = self
+                    .blocking(move |_| {
+                        Ok(std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()))
+                    })
+                    .await?;
+                if holds {
+                    return Err(drop_refused());
+                }
+            }
             let (_, project) = self
                 .head(&drop.project_id)
                 .await
