@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::fmt;
 use std::net::{Ipv4Addr, SocketAddr};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
@@ -21,7 +21,7 @@ use observer_domain::diagnostics::ProcessKind;
 use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::launch::{DEFAULT_STOP_HOLD_SECONDS, LaunchSettings};
 use observer_domain::server::SpawnFailure;
-use observer_domain::server_data::CfgFinding;
+use observer_domain::server_data::{CfgFinding, FindingKind};
 use observer_platform::{Exit, ExitWatch, Launch, Output, ProcessInfo, ProcessTree, TreeChange, TreeChanges};
 use serde::Serialize;
 use tokio::sync::{broadcast, mpsc, oneshot, watch};
@@ -1272,6 +1272,27 @@ struct Ready {
 }
 
 impl Ready {
+    /// The cfg was read before the pre-launch work, which may put a resource in place, as a
+    /// clothing deployment does: a resource found once the work ended is no longer missing.
+    fn forget_resources_put_in_place(&mut self) {
+        if !self
+            .warnings
+            .iter()
+            .any(|finding| finding.kind == FindingKind::ResourceMissing)
+        {
+            return;
+        }
+        let resources = crate::server_data::walk(Path::new(&self.settings.data_path));
+        self.warnings.retain(|finding| {
+            finding.kind != FindingKind::ResourceMissing
+                || !finding
+                    .params
+                    .name
+                    .as_deref()
+                    .is_some_and(|name| resources.holds(name))
+        });
+    }
+
     fn split(prepared: launch::Prepared, settings: LaunchSettings) -> (Self, cfg::Scan) {
         let launch::Prepared {
             launch,
@@ -2695,6 +2716,8 @@ impl Actor {
             }
         }
         self.phase = Phase::Idle;
+        let mut ready = ready;
+        ready.forget_resources_put_in_place();
         match instead {
             None => {
                 // A failure goes to the status and the console, which is all a start taken on has.

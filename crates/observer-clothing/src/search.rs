@@ -101,6 +101,7 @@ mod tests {
                 replace_target: None,
                 gen9_locks: Vec::new(),
                 auto_split: false,
+                kept_suites: Vec::new(),
             }],
             items: vec![
                 garment("a", "Red hoodie", Slot::Jbib),

@@ -973,7 +973,10 @@ is in the audit log.
   (`mp2024_01`). A garment's place in its slot is its rank among the garments and dummies of the same
   pack, gender and slot: a dummy holds a place so that the ones after it keep theirs. A slot holds 128
   places, or 255 with **Extended slots** for recent FiveM servers; past that, a pack either refuses or
-  goes on in further collections (`c_my_pack2`) when it is set to split.
+  goes on in further collections (`c_my_pack2`) when it is set to split. A pack whose name ends with a
+  digit goes on in `c_pack_01_2`, `c_pack_01_3`, so that `c_pack_012` does not read as a pack of its
+  own; a further collection already built or deployed as `c_pack_012` keeps that name, since players'
+  saved outfits point to it, and only those made from now on take the new form.
 - **Taking over a resource.** A resource of the server that streams clothing becomes a project: one
   pack per collection, every garment at the place its file name gives, dummies in the holes, and what
   the file names do not say read from its YMT files and its `pedalternatevariations.meta` (texture

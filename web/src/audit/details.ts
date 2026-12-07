@@ -2,6 +2,7 @@ import type { AuditAction } from '../api/generated/AuditAction';
 import { parsePermissions, permissionKeys } from '../auth/permissions';
 import { GB, MB, MIB } from '../changes/units';
 import type { Messages } from '../i18n/en';
+import { isLocale, LOCALES } from '../i18n/locales';
 
 export type DetailFormat = {
     number: (value: number) => string;
@@ -218,6 +219,7 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
             return t.diagnostics.processes.generation(value);
         }
         if (
+            key === 'seconds' ||
             key === 'lateBySeconds' ||
             key === 'everySeconds' ||
             key === 'waitedSeconds' ||
@@ -360,6 +362,12 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     }
     if (key === 'reason' && has(t.audit.snapshotFailures, value)) {
         return t.audit.snapshotFailures[value];
+    }
+    if (key === 'reason' && has(t.audit.viewEnds, value)) {
+        return t.audit.viewEnds[value];
+    }
+    if (key === 'language' && isLocale(value)) {
+        return LOCALES[value].label;
     }
     if (key === 'view' && has(t.audit.views, value)) {
         return t.audit.views[value];
