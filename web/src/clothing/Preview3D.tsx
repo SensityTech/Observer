@@ -26,7 +26,9 @@ import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { assetUrl, modelBytes, type PedClipChoice } from '../api/clothing';
 import type { Gender } from '../api/generated/clothing/Gender';
 import { Button } from '../components/Button';
+import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
 import { useMedia } from '../lib/useMedia';
 import { AssetsProject } from './AssetImage';
 
@@ -94,6 +96,18 @@ const wear = (root: Object3D, map: Texture) => {
 };
 
 const NO_LAYERS: readonly PreviewLayer[] = [];
+const LEVEL_KEYS = ['l0', 'l1', 'l2', 'l3'] as const;
+
+/** The level of detail a mesh of an every-level model belongs to, read from its name or its parents'. */
+const levelOf = (node: Object3D | null): number | null => {
+    for (let at = node; at !== null; at = at.parent) {
+        const found = /_lod(\d)(?:_|$)/i.exec(at.name);
+        if (found !== null) {
+            return Number(found[1]);
+        }
+    }
+    return null;
+};
 
 /**
  * A garment's model turning on a stage, wearing the texture picked: three.js and the model load only
@@ -105,6 +119,7 @@ export function Preview3D({
     layers = NO_LAYERS,
     ped = null,
     clip = null,
+    levels = 1,
     fallback,
 }: {
     /** The digest of the garment's `.ydd`. */
@@ -117,6 +132,8 @@ export function Preview3D({
     clip?: PedClipChoice | null;
     /** The digest of the texture to wear, a to z. */
     texture: string | null;
+    /** How many levels of detail the model has: past one, each can be shown on its own. */
+    levels?: number;
     /** Shown when the model cannot be drawn. */
     fallback: React.ReactNode;
 }) {
@@ -133,6 +150,10 @@ export function Preview3D({
     const [length, setLength] = useState(0);
     const [playing, setPlaying] = useState(!calm);
     const [time, setTime] = useState(0);
+    const [level, setLevel] = useState(0);
+    const names = t.clothing.panel.lodNames;
+    // A level below the high one comes from the model with every level, drawn alone, off the ped.
+    const byLevel = level > 0;
     const playingNow = useRef(playing);
     useEffect(() => {
         playingNow.current = playing;
@@ -208,9 +229,12 @@ export function Preview3D({
         setState('loading');
         setLength(0);
         Promise.all([
-            modelBytes(project, model, ped, clipKey === '' ? null : latestClip.current).then(ready),
+            (byLevel
+                ? modelBytes(project, model, null, null, true)
+                : modelBytes(project, model, ped, clipKey === '' ? null : latestClip.current)
+            ).then(ready),
             ...latestLayers.current
-                .filter((layer) => layersKey.split('|').includes(layer.key))
+                .filter((layer) => !byLevel && layersKey.split('|').includes(layer.key))
                 .map(async (layer) => {
                     const loaded = await ready(await layer.load());
                     if (layer.texture !== null) {
@@ -287,7 +311,18 @@ export function Preview3D({
             renderer.domElement.remove();
             stage.current = null;
         };
-    }, [model, project, label, layersKey, ped, clipKey]);
+    }, [model, project, label, layersKey, ped, clipKey, byLevel]);
+
+    useEffect(() => {
+        const root = stage.current?.model;
+        if (root == null || state !== 'ready') {
+            return;
+        }
+        for (const mesh of meshes(root)) {
+            const own = levelOf(mesh);
+            mesh.visible = !byLevel || own === null || own === level;
+        }
+    }, [level, byLevel, state]);
 
     useEffect(() => {
         const current = stage.current;
@@ -382,7 +417,28 @@ export function Preview3D({
                     />
                 </span>
             )}
-            {state === 'ready' && length === 0 && (
+            {levels > 1 && (
+                <span
+                    className={cn(
+                        'absolute left-2.5 flex rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] p-0.5 backdrop-blur-sm',
+                        state === 'ready' && length > 0 ? 'bottom-14' : 'bottom-2.5',
+                    )}
+                >
+                    <Segmented
+                        label={words.level}
+                        choices={LEVEL_KEYS.slice(0, levels)}
+                        value={LEVEL_KEYS[level] ?? 'l0'}
+                        words={{
+                            l0: names[0] ?? 'l0',
+                            l1: names[1] ?? 'l1',
+                            l2: names[2] ?? 'l2',
+                            l3: names[3] ?? 'l3',
+                        }}
+                        onChange={(key) => setLevel(LEVEL_KEYS.indexOf(key))}
+                    />
+                </span>
+            )}
+            {state === 'ready' && length === 0 && levels <= 1 && (
                 <span className="pointer-events-none absolute right-2.5 bottom-2.5 text-meta text-ink-3 max-md:hidden">
                     {words.hint}
                 </span>

@@ -44,6 +44,7 @@ import { GarmentPicker } from './GarmentPicker';
 import { ModelTools } from './ModelTools';
 import { OptimiseDialog } from './OptimiseDialog';
 import { ClipPicker, PedToggle, usePedLayers } from './ped';
+import { levelsOf } from './project';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
 import { send } from './upload';
@@ -225,6 +226,7 @@ export function GarmentPanel({
                                 layers={ped.layers}
                                 ped={ped.gender}
                                 clip={ped.clip}
+                                levels={levelsOf(details)}
                                 texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
                                 fallback={flat}
                             />

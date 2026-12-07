@@ -1,3 +1,4 @@
+import type { DrawableFacts } from '../api/generated/clothing/DrawableFacts';
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { Item } from '../api/generated/clothing/Item';
@@ -160,6 +161,13 @@ export const trianglesOf = (view: ClothingProjectView, item: Item) => {
     }
     return model.details.reduce((sum, drawable) => sum + (drawable.lods[0] ?? 0), 0);
 };
+
+/** How many levels of detail a model's drawables reach, the high one counted; one when unread. */
+export const levelsOf = (details: readonly DrawableFacts[] | null) =>
+    Math.max(
+        1,
+        ...(details ?? []).map((drawable) => drawable.lods.filter((triangles) => triangles !== null).length),
+    );
 
 /** What the page shows of a garment beyond the project: picture, textures and measures. */
 export function lookOf(view: ClothingProjectView, t: Messages) {

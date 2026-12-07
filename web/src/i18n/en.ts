@@ -195,6 +195,9 @@ const EDIT_NAMES: Record<string, string> = {
     duplicateTexture: 'a texture duplicated',
     optimiseTextures: 'textures optimised',
     cleanModels: 'models cleaned',
+    changeModels: 'a model changed',
+    replaceEmbedded: 'an embedded texture replaced',
+    generateLods: 'levels of detail made',
     setDisabledRules: 'the checks turned off',
     setWaiver: 'a check let pass',
     mergeAddonPacks: 'the addon packs merged',
@@ -8863,6 +8866,7 @@ export const en = {
         preview: {
             label: 'The garment in 3D: drag to turn it, use the wheel to zoom',
             loading: 'Loading the model…',
+            level: 'Level of detail shown',
             stop: 'Stop turning',
             turn: 'Turn',
             wireframe: 'Wireframe',
@@ -9317,6 +9321,35 @@ export const en = {
                 `Model remade: ${before} before, ${after} now. Undo takes it back.`,
             keyedAlike:
                 'This model’s embedded textures share a code, and its file does not say which one each shader binds: Observer leaves the model as it is.',
+        },
+        levels: {
+            open: 'Levels of detail…',
+            title: (garments: number) =>
+                `Levels of detail of ${count(garments, { one: 'garment', other: 'garments' })}`,
+            about: 'Made from the high level, as Vestium makes them, so the game draws fewer triangles further away. Nothing changes until you apply: the table shows what each level would come to.',
+            mode: 'What to make',
+            modes: { missing: 'The missing levels', again: 'One level again' },
+            missingAbout:
+                'Each level a drawable lacks, or that only copies its high level, at 50, 25 and 10 % of its triangles.',
+            level: 'Level',
+            keep: 'Triangles kept',
+            keepValue: (percent: number) => `${formatNumber('en', percent)} %`,
+            reading: 'Working out each level…',
+            garment: 'Garment',
+            drawable: (index: number) => `Drawable ${formatNumber('en', index)}`,
+            triangles: 'Triangles',
+            from: (high: number, made: number) => `${formatNumber('en', high)} → ${formatNumber('en', made)}`,
+            error: 'Moves at most',
+            metres: (value: number) => `${formatNumber('en', value * 1000, { maximumFractionDigits: 1 })} mm`,
+            skipped: 'Not made',
+            nothing: 'No level to make: each drawable has its levels already.',
+            more: (rows: number) => `And ${count(rows, { one: 'level', other: 'levels' })} more`,
+            apply: (levels: number) => `Make ${count(levels, { one: 'level', other: 'levels' })}`,
+            done: (levels: number, models: number) =>
+                `${count(levels, { one: 'level', other: 'levels' })} made in ${count(models, { one: 'model', other: 'models' })}, as one version: Undo takes it all back.`,
+            failed: (models: number) =>
+                `${count(models, { one: 'model was', other: 'models were' })} left as they were:`,
+            sizes: (before: string, after: string) => `The models: ${before} before, ${after} now.`,
         },
         optimise: {
             title: (garments: number) =>

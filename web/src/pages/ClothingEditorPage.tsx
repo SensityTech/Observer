@@ -12,6 +12,7 @@ import {
     Redo2,
     Search,
     Shirt,
+    Layers,
     Sparkles,
     Trash2,
     Undo2,
@@ -30,12 +31,20 @@ import { garmentActions } from '../clothing/actions';
 import { BatchMore } from '../clothing/BatchMore';
 import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
+import { LevelsDialog } from '../clothing/LevelsDialog';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
 import { ClipPicker, PedToggle, usePedLayers } from '../clothing/ped';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
-import { countBySeverity, lookOf, positionsOf, trianglesOf, worstFindings } from '../clothing/project';
+import {
+    countBySeverity,
+    levelsOf,
+    lookOf,
+    positionsOf,
+    trianglesOf,
+    worstFindings,
+} from '../clothing/project';
 import { keepListed, NOTHING, select, type Selection } from '../clothing/selection';
 import { SetAsideZone } from '../clothing/SetAsideZone';
 import { HelpDialog, type HelpPart } from '../clothing/HelpDialog';
@@ -564,6 +573,7 @@ function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
                     layers={ped.layers}
                     ped={ped.gender}
                     clip={ped.clip}
+                    levels={levelsOf(look.details)}
                     fallback={flat}
                 />
             </Suspense>
@@ -597,7 +607,9 @@ function Batch({
     const { t } = useI18n();
     const words = t.clothing.editor;
     const [optimising, setOptimising] = useState(false);
+    const [levelling, setLevelling] = useState(false);
     const items = view.project.items.filter((item) => ids.includes(item.id));
+    const garments = items.filter((item) => item.kind !== 'dummy' && item.asset !== null);
     const look = lookOf(view, t);
     const components = items.filter((item) => item.skin !== null);
     const skin = components.every((item) => item.skin === 'r')
@@ -680,6 +692,11 @@ function Batch({
                         <Button size="sm" icon={Sparkles} onClick={() => setOptimising(true)}>
                             {t.clothing.optimise.open}
                         </Button>
+                        {garments.length > 0 && (
+                            <Button size="sm" icon={Layers} onClick={() => setLevelling(true)}>
+                                {t.clothing.levels.open}
+                            </Button>
+                        )}
                         <Button
                             size="sm"
                             icon={Lock}
@@ -707,6 +724,13 @@ function Batch({
                     project={view.project.id}
                     itemIds={ids}
                     onClose={() => setOptimising(false)}
+                />
+            )}
+            {levelling && (
+                <LevelsDialog
+                    project={view.project.id}
+                    itemIds={garments.map((item) => item.id)}
+                    onClose={() => setLevelling(false)}
                 />
             )}
         </section>

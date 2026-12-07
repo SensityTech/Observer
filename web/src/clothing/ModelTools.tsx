@@ -1,5 +1,5 @@
 import { useMutation, useQueryClient } from '@tanstack/react-query';
-import { ImagePlus, Pencil, Ruler, Trash2 } from 'lucide-react';
+import { ImagePlus, Layers, Pencil, Ruler, Trash2 } from 'lucide-react';
 import { useRef, useState } from 'react';
 
 import { changeModels, clothingProjectQuery, replaceEmbedded } from '../api/clothing';
@@ -14,12 +14,14 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { LevelsDialog } from './LevelsDialog';
 import { send } from './upload';
 
 const IMAGES = '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.dds,.psd';
 
 /**
- * What Vestium changes in a garment's model without Blender: its LOD distances, and each embedded
+ * What Vestium changes in a garment's model without Blender: its levels of detail made from its high
+ * level, their distances, and each embedded
  * texture renamed, taken out or made again from an image, or a new one added. A model whose embedded
  * textures share a code is left as it is.
  */
@@ -35,7 +37,7 @@ export function ModelTools({
     const { t, format } = useI18n();
     const words = t.clothing.modelTools;
     const client = useQueryClient();
-    const [asking, setAsking] = useState<'lods' | 'rename' | 'add' | null>(null);
+    const [asking, setAsking] = useState<'lods' | 'levels' | 'rename' | 'add' | null>(null);
     const [texture, setTexture] = useState('');
     const picker = useRef<HTMLInputElement>(null);
     const keyedAlike = details.some((drawable) => drawable.keyedAlike);
@@ -67,6 +69,9 @@ export function ModelTools({
     return (
         <div className="flex flex-col gap-2">
             <div className="flex flex-wrap gap-1.5">
+                <Button size="sm" tone="ghost" icon={Layers} onClick={() => setAsking('levels')}>
+                    {t.clothing.levels.open}
+                </Button>
                 <Button size="sm" tone="ghost" icon={Ruler} onClick={() => setAsking('lods')}>
                     {words.lods}
                 </Button>
@@ -133,6 +138,9 @@ export function ModelTools({
                     onClose={() => setAsking(null)}
                     onApply={(distances) => change.mutate({ kind: 'lodDistances', distances })}
                 />
+            )}
+            {asking === 'levels' && (
+                <LevelsDialog project={project} itemIds={[itemId]} onClose={() => setAsking(null)} />
             )}
             {asking === 'rename' && (
                 <NameDialog

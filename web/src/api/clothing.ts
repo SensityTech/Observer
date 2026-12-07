@@ -13,6 +13,7 @@ import type { FormatPreview } from './generated/clothing/FormatPreview';
 import type { ImportAnalysis } from './generated/clothing/ImportAnalysis';
 import type { ImportApply } from './generated/clothing/ImportApply';
 import type { Gender } from './generated/clothing/Gender';
+import type { LevelsPreview } from './generated/clothing/LevelsPreview';
 import type { ModelsChange } from './generated/clothing/ModelsChange';
 import type { ModelsClean } from './generated/clothing/ModelsClean';
 import type { ModelsCleaned } from './generated/clothing/ModelsCleaned';
@@ -131,6 +132,10 @@ export const setPedClips = (upload: string) => send<string[]>('POST', `${PATH}/p
 /** A change Vestium makes to some garments' models without Blender: LOD distances, an embedded texture renamed or taken out. */
 export const changeModels = (id: string, change: ModelsChange) =>
     send<ModelsCleaned>('POST', `${PATH}/${id}/models/change`, change);
+
+/** What making levels of detail would come to for some garments, nothing changed. */
+export const previewLevels = (id: string, change: ModelsChange) =>
+    send<LevelsPreview>('POST', `${PATH}/${id}/models/levels`, change);
 
 /** An embedded texture of some garments' models made again from the one image an upload holds. */
 export const replaceEmbedded = (id: string, upload: string, replace: EmbeddedReplace) =>
@@ -300,8 +305,10 @@ export const modelBytes = (
     digest: string,
     ped: Gender | null = null,
     clip: PedClipChoice | null = null,
+    levels = false,
 ) => {
-    const path = `${PATH}/${id}/assets/${digest}/model.glb${ped === null ? '' : `?ped=${ped}${clipQuery(clip)}`}`;
+    const query = levels ? '?lods=all' : ped === null ? '' : `?ped=${ped}${clipQuery(clip)}`;
+    const path = `${PATH}/${id}/assets/${digest}/model.glb${query}`;
     const known = models.get(path);
     if (known !== undefined) {
         return known;
