@@ -17,8 +17,8 @@ use observer_fxserver::bridge;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_fxserver::trace::{Trace, TraceDecoder, TraceKind};
 use observer_platform::{Exit, Launch, Output, Spawned, spawn};
+use observer_store::scratch::Scratch;
 use serde_json::json;
-use tempfile::TempDir;
 use tokio::sync::watch;
 use tokio::time::timeout;
 
@@ -44,14 +44,14 @@ struct Fake {
     traces: VecDeque<Trace>,
     decoder: TraceDecoder,
     _generation: watch::Sender<u32>,
-    _dir: TempDir,
+    _dir: Scratch,
 }
 
 impl Fake {
     /// The fake with a build folder of its own, given as `citizen_dir`, which holds the bridge as
     /// Observer writes it; the bridge is ensured before the cfg.
     fn start(port: Option<u16>, extra: &[&str]) -> Self {
-        let dir = tempfile::tempdir().unwrap();
+        let dir = Scratch::new();
         let data = dir.path().join("data");
         fs::create_dir_all(&data).unwrap();
         let endpoint = port
@@ -159,6 +159,8 @@ impl Fake {
     async fn kill(&mut self) {
         self.spawned.tree.kill().unwrap();
         assert!(self.spawned.tree.wait_empty(WAIT).await.unwrap());
+        // Windows counts the process out of the tree before it lets go of its folder.
+        self.exit().await;
     }
 }
 
