@@ -784,9 +784,11 @@ async fn sample_where(
 fn assert_threads_and_tree(running: &LiveSample, threads: &ThreadShares) {
     let value = |series| running.values.get(&series).copied();
     // The fake's network loop spins half of every 100 ms. A loaded machine gives it less, never
-    // more, so the floor only tells a measured thread from an idle one.
+    // more (9 % with every core busy), so it is only told from an idle thread and from the main
+    // loop, which merely ticks.
     let network = value(Series::NetworkThreadCpu).unwrap();
-    assert!((10.0..=65.0).contains(&network), "{running:?}");
+    let main = value(Series::MainThreadCpu).unwrap_or_default();
+    assert!(network <= 65.0 && network > main.max(1.0), "{running:?}");
     let cpu = value(Series::FxsCpu).unwrap();
     assert!(
         value(Series::FxsKernel).is_some_and(|kernel| kernel <= cpu),
