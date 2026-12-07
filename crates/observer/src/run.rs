@@ -198,6 +198,10 @@ async fn run_until_stopped(
         Some(name) => Some(Arc::new(crate::windows_service::log_on(name)?)),
         None => None,
     };
+    #[cfg(windows)]
+    let fxserver_apart = run_as.is_some();
+    #[cfg(not(windows))]
+    let fxserver_apart = false;
     let (supervision, mut supervised) = Supervision::start(
         Setup {
             db: db.clone(),
@@ -477,6 +481,7 @@ async fn run_until_stopped(
             data_dir: paths.root.clone(),
             servers: servers.clone(),
             own_paths: own_paths.clone(),
+            fxserver_apart,
         })?;
         clothing_hook.bind(clothing.clone());
         let builder = tokio::spawn({
@@ -581,6 +586,7 @@ async fn run_until_stopped(
         admission,
         statistics,
         discord: discord.clone(),
+        crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
     };
     let state = observer_web::AppState::new(
         BUILD,

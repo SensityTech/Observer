@@ -718,7 +718,7 @@ pub struct ChangeMarker {
 }
 
 /// How a crash text was turned into its signature.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum CrashForm {

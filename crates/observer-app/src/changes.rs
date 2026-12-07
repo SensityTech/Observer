@@ -473,6 +473,7 @@ impl Changes {
         }
         let shared = Arc::clone(&self.inner.shared);
         let status = self.inner.supervision.supervisor().status();
+        let announced = status.clone();
         let cancel = CancellationToken::new();
         let generation = spawn.generation;
         let launch = spawn.launch.clone();
@@ -484,15 +485,15 @@ impl Changes {
                     Arc::clone(&shared),
                     settings.clone(),
                     spawn,
-                    status.clone(),
+                    status,
                     cancel.clone(),
                 )
                 .await;
-                // A snapshot with nothing to hash ends before FXServer is up, whose bridge would
-                // refuse the event.
+                // A snapshot with nothing to hash ends while the server may still be starting:
+                // its bridge takes no event before it reports, and one sent sooner is lost.
                 if let Ok(Ended::Done(id)) = &started
                     && settings.start_event
-                    && job::came_up(status, generation, &cancel).await
+                    && job::online(generation, announced, &cancel).await == job::Online::Up
                 {
                     changes.announce(*id).await;
                 }

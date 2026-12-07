@@ -13,6 +13,7 @@ mod bans;
 mod cfg;
 mod changes;
 mod clothing;
+mod crash_knowledge;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -171,6 +172,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let change_logs = Reauthenticated(P::SETTINGS_MANAGE);
     // Statistics name nobody; the log, its export and reason groups are `PLAYERS_VIEW`'s.
     let drops = Permission(P::DROPS_VIEW);
+    // The crash knowledge is read with the statistics; writing, importing and exporting it, which
+    // shares the server's entries with others, take its own permission.
+    let write_notes = Permission(P::CRASH_NOTES_WRITE);
     // What changed between starts: the history for its permission, the contents behind the critical
     // one, a refused read of them audited; the settings, the purge and a full verification are the
     // owner's, with the password again to change anything.
@@ -447,6 +451,17 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/drops/settings",    Owner,   drops::settings),
         route(M::PUT,    "/servers/default/drops/settings",    erase,   drops::change_settings),
         route(M::DELETE, "/servers/default/players/{id}",      erase,   players::forget),
+        route(M::GET,    "/servers/default/crash-knowledge",                         drops,       crash_knowledge::list),
+        route(M::POST,   "/servers/default/crash-knowledge",                         write_notes, crash_knowledge::create),
+        route(M::GET,    "/servers/default/crash-knowledge/explain",                 drops,       crash_knowledge::explain),
+        route(M::GET,    "/servers/default/crash-knowledge/export",                  write_notes, crash_knowledge::export),
+        route(M::POST,   "/servers/default/crash-knowledge/import/preview",          write_notes, crash_knowledge::preview),
+        route(M::POST,   "/servers/default/crash-knowledge/import",                  write_notes, crash_knowledge::import),
+        route(M::PUT,    "/servers/default/crash-knowledge/{id}",                    write_notes, crash_knowledge::edit),
+        route(M::DELETE, "/servers/default/crash-knowledge/{id}",                    write_notes, crash_knowledge::delete),
+        route(M::GET,    "/servers/default/crash-knowledge/{id}/findings",           drops,       crash_knowledge::findings),
+        route(M::POST,   "/servers/default/crash-knowledge/{id}/findings",           write_notes, crash_knowledge::add_finding),
+        route(M::DELETE, "/servers/default/crash-knowledge/{id}/findings/{finding}", write_notes, crash_knowledge::delete_finding),
         route(M::GET,    "/servers/default/changes",          changes,  changes::compare),
         route(M::GET,    "/servers/default/changes/starts",   changes,  changes::starts),
         route(M::GET,    "/servers/default/changes/resource", changes,  changes::resource),

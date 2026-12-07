@@ -353,6 +353,13 @@ const AUDIT_ACTIONS = {
     player_view_ended: true,
     backup_restore_started: true,
     backup_restore_finished: true,
+    crash_note_created: true,
+    crash_note_edited: true,
+    crash_note_deleted: true,
+    crash_finding_added: true,
+    crash_finding_deleted: true,
+    crash_knowledge_imported: true,
+    crash_knowledge_exported: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

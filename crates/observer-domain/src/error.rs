@@ -362,6 +362,9 @@ pub enum ErrorCode {
     ClothingUploadRefused,
     /// Nothing to put back: no resource is kept from before the latest deployment.
     ClothingNothingToRollBack,
+    /// FXServer runs as an account of its own, which may change the server folder: Observer, the
+    /// system, puts no clothing resource in place there nor back.
+    ClothingDeployUnavailable,
     /// Clothing settings out of their bounds.
     InvalidClothingSettings,
     /// Nothing to download: the project has no build, or the settings turned exports off.
@@ -376,6 +379,15 @@ pub enum ErrorCode {
     /// The server under way started without the player views' resource: they were turned on
     /// since, and work from its next start. RedM's starts never have it.
     ViewsNotStarted,
+    /// A crash knowledge entry was refused. Params: `problem`, a `NoteProblem`.
+    InvalidCrashNote,
+    CrashNoteNotFound,
+    /// The entry changed since the panel read it. Params: `version`, its version now.
+    CrashNoteChanged,
+    /// The server keeps as many entries as it may. Params: `most`.
+    TooManyCrashNotes,
+    /// A knowledge file was refused whole. Params: `problem`, a `FileProblem`.
+    InvalidKnowledgeFile,
 }
 
 /// The body of every error response.

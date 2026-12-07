@@ -51,6 +51,11 @@ pub enum Feature {
     /// after a backup of the database as it is. Off until the owner turns it on, since it writes
     /// over every table the backup holds.
     Restore,
+    /// What the staff found out about crash signatures, kept here and shared as a file with other
+    /// servers. Off until the owner turns it on: it shows text the staff and other communities
+    /// wrote. Runs no task; its entries live in Observer's state, and which crashes they explain
+    /// is read from the drops while those run.
+    CrashKnowledge,
 }
 
 /// When a change of a switch takes effect.
@@ -183,7 +188,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 14] = [
+    pub const ALL: [Self; 15] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -198,6 +203,7 @@ impl Feature {
         Self::Clothing,
         Self::Views,
         Self::Restore,
+        Self::CrashKnowledge,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -217,14 +223,19 @@ impl Feature {
             Self::Clothing => "clothing",
             Self::Views => "views",
             Self::Restore => "restore",
+            Self::CrashKnowledge => "crashKnowledge",
         }
     }
 
     /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
     /// changes a file of the build, and so do the player views, which record players' screens,
-    /// and the restores, which write over the game database.
+    /// and the restores, which write over the game database; the crash knowledge too, since it
+    /// shows what others wrote.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug | Self::Views | Self::Restore)
+        !matches!(
+            self,
+            Self::Debug | Self::Views | Self::Restore | Self::CrashKnowledge
+        )
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -247,7 +258,8 @@ impl Feature {
     /// others follow FXServer from Observer's start.
     pub const fn turn_on(self) -> Applies {
         match self {
-            Self::Sftp | Self::Restore => Applies::Now,
+            // The crash knowledge runs nothing: its routes are all it has.
+            Self::Sftp | Self::Restore | Self::CrashKnowledge => Applies::Now,
             Self::Tools | Self::Debug | Self::Views => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
@@ -322,7 +334,7 @@ impl Feature {
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
             Self::Views => VIEWS,
-            Self::Restore => &[],
+            Self::Restore | Self::CrashKnowledge => &[],
         }
     }
 
@@ -365,7 +377,12 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities | Self::Views | Self::Restore => &[],
+            Self::Sftp
+            | Self::Debug
+            | Self::Entities
+            | Self::Views
+            | Self::Restore
+            | Self::CrashKnowledge => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -389,7 +406,8 @@ impl Feature {
             | Self::Entities
             | Self::Logs
             | Self::Views
-            | Self::Restore => ServerFolder::Untouched,
+            | Self::Restore
+            | Self::CrashKnowledge => ServerFolder::Untouched,
         }
     }
 
@@ -410,6 +428,7 @@ impl Feature {
             Self::Clothing => &["/servers/default/clothing"],
             Self::Views => &["/servers/default/views"],
             Self::Restore => &["/servers/default/backups/restore"],
+            Self::CrashKnowledge => &["/servers/default/crash-knowledge"],
         }
     }
 
@@ -437,7 +456,8 @@ impl Feature {
             | Self::Updates
             | Self::Debug
             | Self::Views
-            | Self::Restore => &[],
+            | Self::Restore
+            | Self::CrashKnowledge => &[],
         }
     }
 

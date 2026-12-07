@@ -441,6 +441,11 @@ its configuration, or change its executable:
 - The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
   writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
   folder or `observer.toml`.
+- Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
+  follow, [clothing](#clothing) resources are neither put in place nor put back in this mode: the
+  projects still build, and their resources can be downloaded and installed by hand. The drop folder
+  still works: Observer reaches it without following any link or junction. Crash dumps are not taken
+  from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
@@ -1297,13 +1302,79 @@ host is known are the owner's.
   on, a FiveM Enhanced server starts as usual, its build is left alone, and the pages say that
   nothing counts. The profiler has not been tried on FiveM Enhanced.
 
+## Crash knowledge
+
+The Player drops page groups players' crashes into signatures, such as
+`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
+causes it, what the player can do and what the server can do, and notes what they found on a player's
+crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
+staff and other communities wrote.
+
+- **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
+  signature, and each must match: its form, code name, module (without the game build), game build, a
+  range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
+  narrowest explanation comes first.
+- **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
+  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
+- **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
+  only who sees players sees the name. Forgetting the player deletes their findings.
+- **Sharing.** Export downloads the server's explanations as a JSON file, without the findings. Import
+  reads such a file, 1 MB and 1,000 entries at most, and shows what it would add; where an entry
+  differs from one here, or matches the same signatures, both are shown and the server's stays unless
+  the writer takes the file's. Entries that do not read are left out and counted.
+- **Permissions.** **View player drops** reads the base. **Write the crash knowledge** writes, edits and
+  deletes explanations and findings, and imports and exports files. Every change is in the audit log.
+
+Everything an explanation says was typed by a person: the panel shows it as plain text, and opens a
+link only when it is an `http` or `https` address. Observer ships no explanation of its own yet: one
+it ships must cite where its cause comes from, a file of FiveM's sources, a Cfx.re page or a forum
+thread.
+
+The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
+
+```json
+{
+  "format": "observer.crash-knowledge",
+  "version": 1,
+  "exported": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "key": "0123456789abcdef0123456789abcdef",
+      "author": "ada",
+      "written": "2026-12-07T10:00:00Z",
+      "updated": null,
+      "note": {
+        "match": { "signature": null, "form": "hash", "label": null, "module": "GTA5.exe",
+                   "gameBuild": 3095, "offsetFrom": "1A0000", "offsetTo": "1AFFFF",
+                   "resource": null, "code": null },
+        "title": "One line the staff would search for",
+        "cause": "",
+        "playerFix": "",
+        "serverFix": "",
+        "resource": null,
+        "links": [],
+        "confidence": "suspected"
+      }
+    }
+  ]
+}
+```
+
+`key` is 32 lowercase hex digits, the same on every server the entry travels to. `match` gives either
+`signature` alone or one part at least. `title` is one line of 120 characters at most; `cause`,
+`playerFix` and `serverFix` are plain text of 4,000 characters at most each, one at least not empty.
+`links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
+`confirmed`. A newer `version` is refused, not guessed at.
+
 ## Turning features off
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
-clothing projects (`clothing`), the [player views](#player-views) (`views`) and the database restores
-(`restore`) can each be turned off; Debug, the player views and the restores start off. A feature that is off runs none of its code: Observer does not open its port, start
+clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
+(`restore`) and the crash knowledge (`crashKnowledge`) can each be turned off; Debug, the player views,
+the restores and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1317,7 +1388,8 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
   off too: they are drawn from the players' sessions and from the runs the statistics record.
 - **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
   server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
-  at once, and the restores are offered at once.
+  at once, the restores are offered at once, and the crash knowledge, which runs no task, answers at
+  once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it

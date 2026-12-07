@@ -60,6 +60,9 @@ pub struct ClothingSetup {
     pub data_dir: PathBuf,
     pub servers: Servers,
     pub own_paths: OwnPaths,
+    /// FXServer runs as an account of its own, which may change the server folder while Observer
+    /// runs as the system: no resource is prepared, put in place or put back there.
+    pub fxserver_apart: bool,
 }
 
 /// Where a project's build stands, as the builder left it.
@@ -97,6 +100,7 @@ struct Inner {
     store: Arc<Store>,
     servers: Servers,
     own_paths: OwnPaths,
+    fxserver_apart: bool,
     writer: Mutex<()>,
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
@@ -158,6 +162,7 @@ impl Clothing {
                 store: Arc::new(store),
                 servers: setup.servers,
                 own_paths: setup.own_paths,
+                fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
@@ -843,6 +848,9 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        if self.inner.fxserver_apart {
+            return Err(ErrorCode::ClothingDeployUnavailable.into());
+        }
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
@@ -1271,7 +1279,11 @@ impl Clothing {
         manifest: build::Manifest,
     ) -> Result<bool, Error> {
         let _writer = self.inner.writer.lock().await;
-        let server = self.server_folder().await.ok();
+        let server = self
+            .server_folder()
+            .await
+            .ok()
+            .filter(|_| !self.inner.fxserver_apart);
         self.blocking(move |store| {
             let deployed = store.record(&project.id).map_err(store_error)?.deployed;
             files::sweep_builds(store, &project.id, version, deployed);

@@ -56,6 +56,7 @@ impl Permissions {
     pub const CLOTHING_DEPLOY: Self = Self(1 << 38);
     pub const PLAYERS_WATCH: Self = Self(1 << 39);
     pub const BACKUPS_RESTORE: Self = Self(1 << 40);
+    pub const CRASH_NOTES_WRITE: Self = Self(1 << 41);
 
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
@@ -615,6 +616,15 @@ pub const CATALOG: &[PermissionInfo] = &[
         danger: Danger::Critical,
         implies: Permissions::BACKUPS_VIEW,
     },
+    PermissionInfo {
+        bit: 41,
+        constant: "CRASH_NOTES_WRITE",
+        key: "crashNotesWrite",
+        area: PermissionArea::Drops,
+        // What the rest of the staff reads of a crash, and what an export shares with others.
+        danger: Danger::Normal,
+        implies: Permissions::DROPS_VIEW,
+    },
 ];
 
 #[cfg(test)]
@@ -670,6 +680,7 @@ mod tests {
             (38, "CLOTHING_DEPLOY", Permissions::CLOTHING_DEPLOY),
             (39, "PLAYERS_WATCH", Permissions::PLAYERS_WATCH),
             (40, "BACKUPS_RESTORE", Permissions::BACKUPS_RESTORE),
+            (41, "CRASH_NOTES_WRITE", Permissions::CRASH_NOTES_WRITE),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());

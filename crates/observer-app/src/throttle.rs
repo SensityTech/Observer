@@ -41,7 +41,7 @@ pub(crate) fn network(ip: IpAddr) -> String {
 }
 
 /// The wider network one party usually holds many addresses of: a /24 for IPv4, a /48 for IPv6.
-fn neighbourhood(ip: IpAddr) -> String {
+pub(crate) fn neighbourhood(ip: IpAddr) -> String {
     let v4 = |ip: Ipv4Addr| format!("{}/24", Ipv4Addr::from(u32::from(ip) & 0xffff_ff00));
     match ip {
         IpAddr::V4(ip) => v4(ip),

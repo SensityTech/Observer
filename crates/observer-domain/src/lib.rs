@@ -17,6 +17,7 @@ pub mod cfg;
 pub mod changes;
 pub mod clothing;
 pub mod convars;
+pub mod crash_knowledge;
 pub mod debug;
 pub mod delegation;
 pub mod diagnostics;

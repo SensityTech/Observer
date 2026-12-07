@@ -37,6 +37,8 @@ import type { Difference } from '../api/generated/Difference';
 import type { Differences } from '../api/generated/Differences';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropKind } from '../api/generated/DropKind';
+import type { CrashConfidence } from '../api/generated/CrashConfidence';
+import type { CrashNoteOrigin } from '../api/generated/CrashNoteOrigin';
 import type { DropsRange } from '../api/generated/DropsRange';
 import type { EndpointProtocol } from '../api/generated/EndpointProtocol';
 import type { EntityKind } from '../api/generated/EntityKind';
@@ -398,6 +400,11 @@ const permissions = {
         description:
             'See live what a connected player sees in their game, and who else watches. The player is not told.',
     },
+    crashNotesWrite: {
+        name: 'Write the crash knowledge',
+        description:
+            'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -420,6 +427,7 @@ const features = {
     clothing: 'Clothing',
     views: 'Player views',
     restore: 'Database restores',
+    crashKnowledge: 'Crash knowledge',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -3766,6 +3774,161 @@ export const en = {
             done: (name: string) => `The message for ${name} was sent to the server.`,
         },
     },
+    crashKnowledge: {
+        title: 'Crash knowledge',
+        gloss: 'What the staff found out about each crash.',
+        open: 'Crash knowledge',
+        loading: 'Reading the crash knowledge',
+        failed: 'The crash knowledge could not be read.',
+        off: 'Crash knowledge is off. The owner turns it on under Settings, Features.',
+        offOwner: 'Crash knowledge is off.',
+        turnOn: 'Turn it on',
+        search: 'Search the explanations',
+        searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
+        noMatch: 'No explanation matches this search.',
+        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        emptyReader:
+            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+        count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
+        coverageTitle: 'Crashes explained',
+        coverageCounts: (explained: number, crashes: number, range: string) =>
+            `Over ${range}, ${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
+        coverageNone: 'No crash over this range.',
+        coverageOff: 'Player drops are off: which crashes the base explains is not known.',
+        explainedMeta: (share: string) => `${share} explained`,
+        write: 'New explanation',
+        explain: 'Explain this crash',
+        explained: 'Explained',
+        read: (title: string) => `Read the explanation: ${title}`,
+        readShort: 'Read',
+        more: (others: number) => `and ${count(others, { one: 'other', other: 'others' })}`,
+        import: 'Import a file',
+        export: 'Export',
+        exportHint:
+            'Downloads this server’s explanations as a file, without what the staff found on players’ crashes.',
+        exportFailed: 'The file could not be downloaded.',
+        edit: 'Edit',
+        delete: 'Delete',
+        origins: {
+            shipped: 'Shipped with Observer',
+            server: 'Written here',
+            imported: 'Imported',
+        } satisfies Record<CrashNoteOrigin, string>,
+        confidences: { suspected: 'Suspected', likely: 'Likely', confirmed: 'Confirmed' } satisfies Record<
+            CrashConfidence,
+            string
+        >,
+        confidenceHint: {
+            suspected: 'A guess worth checking.',
+            likely: 'Seen to hold more than once.',
+            confirmed: 'What it says fixed the crash.',
+        } satisfies Record<CrashConfidence, string>,
+        written: (author: string, when: string) => `By ${author}, ${when}`,
+        edited: (author: string, when: string) => `edited by ${author}, ${when}`,
+        cause: 'Likely cause',
+        playerFix: 'What the player can do',
+        serverFix: 'What the server can do',
+        blames: 'Resource named',
+        links: 'Read more',
+        matches: 'Matches',
+        untrusted:
+            'Written by a person: read it as you would any advice, and check a link before you open it.',
+        match: {
+            signature: 'This signature',
+            form: (form: string) => `form ${form}`,
+            label: (label: string) => `code name ${label}`,
+            module: (module: string) => `module ${module}`,
+            build: (build: number) => `game build ${build}`,
+            offsets: (from: string, to: string) => `offset ${from} to ${to}`,
+            resource: (resource: string) => `asset of ${resource}`,
+            code: (code: string) => `code ${code}`,
+        },
+        findings: {
+            title: 'What the staff found',
+            empty: 'Nothing noted yet.',
+            count: (findings: number) => count(findings, { one: 'finding', other: 'findings' }),
+            loading: 'Reading the findings',
+            failed: 'The findings could not be read.',
+            add: 'Note what you found',
+            text: 'What you found',
+            textHint: 'What the player had, what you tried and what fixed it. 2,000 characters at most.',
+            about: (name: string) => `About ${name}’s crash`,
+            aboutHint:
+                'The finding names this player for who sees players. Forgetting the player deletes it.',
+            unnamed: 'A player',
+            hiddenPlayer: 'a player',
+            by: (by: string, when: string) => `${by}, ${when}`,
+            save: 'Note it',
+            delete: 'Delete this finding',
+            missing: 'Write what you found.',
+        },
+        editor: {
+            create: 'New explanation',
+            edit: 'Edit the explanation',
+            matchKind: 'Which crashes it explains',
+            kinds: { signature: 'One signature', pattern: 'A pattern' },
+            signature: 'Signature',
+            signatureHint: 'As the Crash signatures card writes it: hash:GTA5_b3095.exe+1A2B3C.',
+            patternHint: 'Every part you fill must match; one at least. An empty part matches anything.',
+            form: 'Form',
+            anyForm: 'Any form',
+            label: 'Code name',
+            module: 'Module',
+            moduleHint: 'Without the game build: GTA5.exe, gta-streaming-five.dll.',
+            build: 'Game build',
+            offsetFrom: 'Offset from',
+            offsetTo: 'Offset to',
+            offsetHint: 'Hex, both ends included. A module’s offsets move from one game build to the next.',
+            resource: 'Asset of resource',
+            code: 'Code',
+            codeHint: 'An error code, ERR_GFX_D3D_INIT, or a load’s exception code, c0000005.',
+            title: 'Title',
+            titleHint: 'One line: what the crash is, in the words the staff would search for.',
+            cause: 'Likely cause',
+            playerFix: 'What the player can do',
+            serverFix: 'What the server can do',
+            textHint: 'Plain text, 4,000 characters at most. Fill at least one of the three.',
+            blames: 'Resource named',
+            blamesHint: 'The resource at fault, if one is.',
+            links: 'Links',
+            linksHint:
+                'One per line, http or https: a FiveM source file, a Cfx.re page or forum thread. 8 at most.',
+            confidence: 'Confidence',
+            save: 'Save',
+            submitNew: 'Write it',
+            cancel: 'Cancel',
+        },
+        remove: {
+            title: (title: string) => `Delete “${title}”?`,
+            body: (findings: number) =>
+                findings === 0
+                    ? 'The explanation is deleted. The audit log keeps that it was.'
+                    : `The explanation is deleted with ${count(findings, { one: 'finding', other: 'findings' })}. The audit log keeps that it was.`,
+            confirm: 'Delete',
+        },
+        importing: {
+            title: 'Import a crash knowledge file',
+            file: 'File',
+            fileHint: 'A .json file another Observer exported: 1 MB and 1,000 entries at most.',
+            unreadable: 'This file could not be read.',
+            read: 'Read the file',
+            new: (entries: number) =>
+                `${count(entries, { one: 'new explanation', other: 'new explanations' })} to add.`,
+            same: (entries: number) =>
+                `${count(entries, { one: 'explanation is', other: 'explanations are' })} already here.`,
+            skipped: (entries: number) =>
+                `${count(entries, { one: 'entry is', other: 'entries are' })} left out: not shaped as Observer writes them, or given twice.`,
+            conflicts: (entries: number) =>
+                `${count(entries, { one: 'explanation differs', other: 'explanations differ' })} from one here. Yours stays unless you take theirs.`,
+            mine: 'Here',
+            theirs: 'In the file',
+            take: 'Take the file’s',
+            nothing: 'Nothing to import: every entry is already here.',
+            submit: 'Import',
+            done: (added: number, replaced: number) =>
+                `${count(added, { one: 'explanation', other: 'explanations' })} added, ${replaced} replaced.`,
+        },
+    },
     drops: {
         title: 'Player drops',
         gloss: 'How sessions end, and whether it changes.',
@@ -6928,6 +7091,10 @@ export const en = {
                 label: 'Player views',
                 about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
             },
+            switchCrashKnowledge: {
+                label: 'Crash knowledge',
+                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -8055,6 +8222,13 @@ export const en = {
             clothing_ped_clips_set: 'Clothing ped clips sent',
             player_view_started: "Player's view watched",
             player_view_ended: "Player's view closed",
+            crash_note_created: 'Crash explanation written',
+            crash_note_edited: 'Crash explanation edited',
+            crash_note_deleted: 'Crash explanation deleted',
+            crash_finding_added: 'Crash finding noted',
+            crash_finding_deleted: 'Crash finding deleted',
+            crash_knowledge_imported: 'Crash knowledge imported',
+            crash_knowledge_exported: 'Crash knowledge exported',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -10358,6 +10532,8 @@ export const en = {
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        clothing_deploy_unavailable:
+            'FXServer runs as an account of its own, which can change the server folder: Observer neither puts a clothing resource in place nor back while it does. See the README.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
@@ -10366,6 +10542,31 @@ export const en = {
             stringParam(params, 'field') === 'dropFolder'
                 ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
                 : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_crash_note: (params) =>
+            ({
+                title: 'Give it a title of one line, 120 characters at most.',
+                text: 'Write a cause or a fix, 4,000 characters at most each.',
+                link: 'Links are plain http or https addresses, 8 at most.',
+                signature: 'This is not a signature Observer writes.',
+                signatureAlone: 'A whole signature matches alone: leave the other parts empty.',
+                noPart: 'Say which crashes it explains: a signature, or at least one part.',
+                part: 'A code name, module, resource or code holds letters, digits, _, . and - only.',
+                offset: 'Offsets are hex, and the range must not end before it starts.',
+                author: 'The author’s name is missing or too long.',
+                key: 'This entry’s key is not one Observer writes.',
+                shape: 'This entry is not shaped as one.',
+            })[stringParam(params, 'problem')] ?? 'This explanation was refused.',
+        crash_note_not_found: 'This explanation no longer exists.',
+        crash_note_changed:
+            'Someone changed this explanation meanwhile. It was read again: check it and save again.',
+        too_many_crash_notes: 'The base holds as many explanations as it may: 5,000.',
+        invalid_knowledge_file: (params) =>
+            ({
+                tooLarge: 'This file is over 1 MB.',
+                unreadable: 'This file is not a crash knowledge file Observer reads.',
+                format: 'This file is of another format, or a newer version than this Observer reads.',
+                tooManyEntries: 'This file holds more than 1,000 entries.',
+            })[stringParam(params, 'problem')] ?? 'This file was refused.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',
