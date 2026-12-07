@@ -7,7 +7,7 @@
 -- Bumped when a field is renamed or removed, when resources must find the bridge another way, and
 -- when the bridge gains an export, so that a resource can tell whether it is there; new fields keep
 -- the version.
-local CONTRACT_VERSION = 9
+local CONTRACT_VERSION = 10
 local HEARTBEAT_MS = 3000
 local RESOURCES_SETTLE_MS = 500
 local LABELS_SETTLE_MS = 1000
@@ -35,13 +35,15 @@ local LOG_TEXT_MAX = 2000
 local LOG_FIELDS_MAX = 24
 local LOG_FIELD_KEY_MAX = 64
 local LOG_FIELD_VALUE_MAX = 1024
+local LOG_PLAYER_LABEL_MAX = 32
+local LOG_LEVELS = { info = true, success = true, warning = true, error = true }
 local LOG_SETTLE_MS = 250
 local LOG_PAGE = 100
 -- Well within what Observer reads of one report.
 local LOG_PAGE_BYTES = 256 * 1024
 -- What a resource writes, per second and at once; past it, its lines are counted and dropped.
-local LOG_RATE = 20
-local LOG_BURST = 100
+local LOG_RATE = 50
+local LOG_BURST = 250
 -- Lines waiting for the next report, past which any resource's are dropped.
 local LOG_PENDING_MAX = 2000
 
@@ -299,7 +301,8 @@ local function logText(value, max)
     return value
 end
 
--- The fields of a line, in order: an array of `{ name, value }`, or a table by name, sorted.
+-- The fields of a line, in order: an array of `{ name, value }` or of Discord's
+-- `{ name = , value = }`, or a table by name, sorted.
 local function logFields(fields)
     if fields == nil then
         return {}
@@ -313,7 +316,11 @@ local function logFields(fields)
             if type(pair) ~= 'table' then
                 return nil, 'invalid'
             end
-            pairsOf[#pairsOf + 1] = { pair[1], pair[2] }
+            if pair.name ~= nil or pair.value ~= nil then
+                pairsOf[#pairsOf + 1] = { pair.name, pair.value }
+            else
+                pairsOf[#pairsOf + 1] = { pair[1], pair[2] }
+            end
         end
     else
         for key, value in pairs(fields) do
@@ -340,10 +347,32 @@ local function logFields(fields)
     return kept
 end
 
--- The player a line is about: a connected player's server id, or a licence.
+-- The player a line is about: a connected player's server id, or a licence, alone or in a table
+-- `{ id = , label = }` or `{ license = , label = }`, the label saying what they are to the line.
 local function logPlayer(player)
     if player == nil then
         return nil
+    end
+    if type(player) == 'table' then
+        local who = player.id
+        if who == nil then
+            who = player.license
+        end
+        if type(who) ~= 'number' and type(who) ~= 'string' then
+            return nil, 'invalid'
+        end
+        local named, refused = logPlayer(who)
+        if refused then
+            return nil, refused
+        end
+        if player.label ~= nil then
+            local label, labelRefused = logText(player.label, LOG_PLAYER_LABEL_MAX)
+            if labelRefused then
+                return nil, labelRefused
+            end
+            named.label = label
+        end
+        return named
     end
     if type(player) == 'string' and not tonumber(player) then
         if not player:match('^license:%x+$') or #player > 64 then
@@ -369,8 +398,9 @@ local function logPlayer(player)
     return { id = id, license = license, name = GetPlayerName(id) }
 end
 
--- Writes a line to one of the panel's log channels. `options` may hold `fields`, `player` and
--- `private`. Observer keeps the line, shows it live and finds it by any of its words.
+-- Writes a line to one of the panel's log channels. `options` may hold `fields`, `level`,
+-- `player`, `target` and `private`. Observer keeps the line, shows it live and finds it by any of
+-- its words.
 exports('log', function(channel, text, options)
     local resource = GetInvokingResource()
     if type(resource) ~= 'string' or resource == '' then
@@ -386,7 +416,9 @@ exports('log', function(channel, text, options)
     local kept, textRefused = logText(text == nil and '' or text, LOG_TEXT_MAX)
     local fields, fieldsRefused = logFields(options.fields)
     local player, playerRefused = logPlayer(options.player)
-    local refused = textRefused or fieldsRefused or playerRefused
+    local target, targetRefused = logPlayer(options.target)
+    local levelRefused = options.level ~= nil and not LOG_LEVELS[options.level] and 'invalid' or nil
+    local refused = textRefused or fieldsRefused or playerRefused or targetRefused or levelRefused
     if refused then
         return false, refused
     end
@@ -401,7 +433,9 @@ exports('log', function(channel, text, options)
         channel = channel,
         text = kept,
         fields = #fields > 0 and fields or nil,
+        level = options.level,
         player = player,
+        target = target,
         resource = resource,
         private = options.private == true or nil,
     }

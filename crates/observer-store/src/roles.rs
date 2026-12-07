@@ -103,6 +103,14 @@ pub fn holders(conn: &Connection, id: i64) -> Result<Vec<i64>, StoreError> {
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// The roles an account holds, whatever gave them, in id order.
+pub fn held(conn: &Connection, user_id: i64) -> Result<Vec<i64>, StoreError> {
+    let mut statement =
+        conn.prepare_cached("SELECT DISTINCT role_id FROM user_roles WHERE user_id = ?1 ORDER BY role_id")?;
+    let rows = statement.query_map([user_id], |row| row.get(0))?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 /// The ids among `ids` that name no role.
 pub fn unknown(conn: &Connection, ids: &[i64]) -> Result<Vec<i64>, StoreError> {
     let mut statement = conn.prepare("SELECT EXISTS (SELECT 1 FROM roles WHERE id = ?1)")?;
@@ -231,6 +239,9 @@ mod tests {
             Permissions::CONSOLE_VIEW | Permissions::AUDIT_VIEW
         );
         assert_eq!(get(&conn, console).unwrap().unwrap().holders, 1);
+        let mut both = vec![console, audit, empty];
+        both.sort_unstable();
+        assert_eq!(held(&conn, ada).unwrap(), both, "once each, whatever gave it");
 
         set_held(&conn, ada, Source::Discord, &[]).unwrap();
         let row = users::get(&conn, ada).unwrap().unwrap();

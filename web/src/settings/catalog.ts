@@ -55,6 +55,8 @@ export type SettingId =
     | 'entitiesCadence'
     | 'logsRetention'
     | 'logsPrivate'
+    | 'logsChannels'
+    | 'logsAlerts'
     | 'switchSftp'
     | 'switchChanges'
     | 'switchTools'
@@ -69,6 +71,7 @@ export type SettingId =
     | 'switchClothing'
     | 'switchViews'
     | 'switchRestore'
+    | 'switchCrashKnowledge'
     | 'switchServers'
     | 'changesEnabled'
     | 'startEvent'
@@ -293,6 +296,8 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'logsRetention', applies: 'withinHour' },
             { id: 'logsPrivate', applies: 'now' },
+            { id: 'logsChannels', applies: 'now' },
+            { id: 'logsAlerts', applies: 'now' },
         ],
     },
     {
@@ -314,6 +319,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchClothing' },
             { id: 'switchViews' },
             { id: 'switchRestore' },
+            { id: 'switchCrashKnowledge' },
             { id: 'switchServers' },
         ],
     },
@@ -432,6 +438,7 @@ export const SWITCH_OF = {
     clothing: 'switchClothing',
     views: 'switchViews',
     restore: 'switchRestore',
+    crashKnowledge: 'switchCrashKnowledge',
     servers: 'switchServers',
 } satisfies Record<Feature, SettingId>;
 

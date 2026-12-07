@@ -1,5 +1,6 @@
 import { useQuery } from '@tanstack/react-query';
-import { ChevronRight } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import { ChevronRight, Logs } from 'lucide-react';
 import { useState } from 'react';
 
 import type { ConsoleFinding } from '../api/generated/ConsoleFinding';
@@ -14,6 +15,7 @@ import { Find, Tile, Tiles } from '../debug/parts';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { channelName } from '../logs/words';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useWhen } from '../lib/useWhen';
 import { useServerStatus } from '../server/context';
@@ -233,6 +235,8 @@ function Row({ finding, open, onOpen }: { finding: ConsoleFinding; open: boolean
     const words = t.findings;
     const when = useWhen();
     const rule = words.rules[finding.rule];
+    // A log alert's channel, whose lines stay on the Logs page under their own permissions.
+    const channel = finding.rule === 'logAlert' ? finding.detail : null;
     return (
         <li
             className={cn(
@@ -263,27 +267,38 @@ function Row({ finding, open, onOpen }: { finding: ConsoleFinding; open: boolean
                     )}
                     {finding.detail !== null && (
                         <span className="text-small text-ink-2 [overflow-wrap:anywhere]">
-                            {finding.detail}
+                            {channel === null ? finding.detail : channelName(t, channel)}
                         </span>
                     )}
                 </div>
             )}
             <p className="text-meta text-pretty text-ink-3">{rule.about}</p>
-            <button
-                type="button"
-                aria-expanded={open}
-                className="flex items-center gap-1 self-start rounded-xs text-meta font-medium text-ink-2 hover:text-ink"
-                onClick={onOpen}
-            >
-                <ChevronRight
-                    size={12}
-                    strokeWidth={2}
-                    className={cn('transition-transform', open && 'rotate-90')}
-                    aria-hidden="true"
-                />
-                {words.showLine}
-            </button>
-            {open && (
+            {channel !== null ? (
+                <Link
+                    to="/logs"
+                    search={{ channel }}
+                    className="flex items-center gap-1 self-start rounded-xs text-meta font-medium text-accent-ink underline-offset-2 hover:underline"
+                >
+                    <Logs size={12} strokeWidth={2} aria-hidden="true" />
+                    {words.openChannel}
+                </Link>
+            ) : (
+                <button
+                    type="button"
+                    aria-expanded={open}
+                    className="flex items-center gap-1 self-start rounded-xs text-meta font-medium text-ink-2 hover:text-ink"
+                    onClick={onOpen}
+                >
+                    <ChevronRight
+                        size={12}
+                        strokeWidth={2}
+                        className={cn('transition-transform', open && 'rotate-90')}
+                        aria-hidden="true"
+                    />
+                    {words.showLine}
+                </button>
+            )}
+            {open && channel === null && (
                 <pre className="rounded-box border border-line bg-bg px-3 py-2 font-mono text-meta whitespace-pre-wrap text-ink-2 [overflow-wrap:anywhere]">
                     {finding.line}
                 </pre>

@@ -187,14 +187,29 @@ async fn what_each_resource_costs_is_read_with_diagnostics_only_while_debug_is_o
     let stranger = server.member(&owner, "kenji", "200").await;
 
     let off = server
-        .call(Method::GET, "/api/debug/costs", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/costs",
+            Some(&reader),
+            None,
+        )
         .await;
     server.turn_debug(&owner, true).await;
     let costs = server
-        .call(Method::GET, "/api/debug/costs", Some(&reader), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/costs",
+            Some(&reader),
+            None,
+        )
         .await;
     let refused = server
-        .call(Method::GET, "/api/debug/costs", Some(&stranger), None)
+        .call(
+            Method::GET,
+            "/api/servers/default/debug/costs",
+            Some(&stranger),
+            None,
+        )
         .await;
 
     assert_eq!(off.status, StatusCode::NOT_FOUND);

@@ -278,6 +278,17 @@ impl Drops {
         Ok(table)
     }
 
+    /// The crash signatures as the owner reads them, for what only counts them.
+    pub(crate) async fn signatures_unredacted(&self, range: DropsRange) -> Result<SignatureTable, Error> {
+        let base = self
+            .cached(
+                &format!("signatures:{}", range.name()),
+                move |conn, now, zone, kept| compute::signatures(conn, range, now, zone, kept),
+            )
+            .await?;
+        Ok(base.table.clone())
+    }
+
     /// The kicking resources; their reason groups only for `PLAYERS_VIEW`.
     pub async fn resources(&self, range: DropsRange, held: Permissions) -> Result<ResourceTable, Error> {
         let base = self

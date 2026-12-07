@@ -389,6 +389,19 @@ pub enum ErrorCode {
     /// The server under way started without the player views' resource: they were turned on
     /// since, and work from its next start. RedM's starts never have it.
     ViewsNotStarted,
+    /// A crash knowledge entry was refused. Params: `problem`, a `NoteProblem`.
+    InvalidCrashNote,
+    CrashNoteNotFound,
+    /// The entry changed since the panel read it. Params: `version`, its version now.
+    CrashNoteChanged,
+    /// The server keeps as many entries as it may. Params: `most`.
+    TooManyCrashNotes,
+    /// A knowledge file was refused whole. Params: `problem`, a `FileProblem`.
+    InvalidKnowledgeFile,
+    /// A saved search's name is empty or too long, or its filters are not the Logs page's.
+    InvalidLogSearch,
+    /// The account keeps as many searches as it may. Params: `max`.
+    LogSearchesFull,
 }
 
 /// The body of every error response.

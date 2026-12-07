@@ -23,9 +23,9 @@ use axum::response::IntoResponse;
 use axum::{Router, middleware};
 use observer_app::discord::Discord;
 use observer_app::{
-    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, DebugCounts, Diagnostics,
-    Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
-    Statistics, Supervision, Tools, Updates, Views,
+    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, CrashNotes, DebugCounts,
+    Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players,
+    Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
@@ -65,6 +65,8 @@ pub struct AppState {
     pub files: Files,
     pub features: Features,
     pub discord: Discord,
+    /// Built whatever the switch says: it runs nothing, and its routes are refused while off.
+    pub crash_notes: CrashNotes,
     pub live: Live,
     /// Absent when Observer started without the feature: its routes are refused before anything
     /// reaches for it, through the accessor below.
@@ -97,6 +99,7 @@ pub struct Services {
     /// `None` when updates do not run at Observer's start.
     pub updates: Option<Updates>,
     pub discord: Discord,
+    pub crash_notes: CrashNotes,
 }
 
 /// The services of one server, from its start: its FXServer, its schedule, its players and the
@@ -174,6 +177,7 @@ impl AppState {
             features,
             updates,
             discord,
+            crash_notes,
         } = services;
         Self {
             build,
@@ -183,6 +187,7 @@ impl AppState {
             files,
             features,
             discord,
+            crash_notes,
             updates,
             live: Live::new(),
             running: Arc::default(),

@@ -10,6 +10,7 @@ pub mod backups;
 pub mod bans;
 pub mod cfg_versions;
 pub mod changes;
+pub mod crash_knowledge;
 mod database;
 pub mod debug;
 pub mod diagnostics;

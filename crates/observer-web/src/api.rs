@@ -13,6 +13,7 @@ mod bans;
 mod cfg;
 mod changes;
 mod clothing;
+mod crash_knowledge;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -167,10 +168,14 @@ pub(crate) fn routes() -> Vec<Route> {
     // sees, the service decides from the same permissions. The retention and which channels are
     // private are settings.
     let log_lines = Permission(P::LOGS_VIEW);
+    let export_logs = Permission(P::LOGS_EXPORT);
     let read_logs_settings = Permission(P::SETTINGS_VIEW);
     let change_logs = Reauthenticated(P::SETTINGS_MANAGE);
     // Statistics name nobody; the log, its export and reason groups are `PLAYERS_VIEW`'s.
     let drops = Permission(P::DROPS_VIEW);
+    // The crash knowledge is read with the statistics; writing, importing and exporting it, which
+    // shares the server's entries with others, take its own permission.
+    let write_notes = Permission(P::CRASH_NOTES_WRITE);
     // What changed between starts: the history for its permission, the contents behind the critical
     // one, a refused read of them audited; the settings, the purge and a full verification are the
     // owner's, with the password again to change anything.
@@ -359,6 +364,12 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/logs/channels", log_lines,          logs::channels),
         route(M::GET,    "/servers/{server}/logs/settings", read_logs_settings, logs::settings),
         route(M::PUT,    "/servers/{server}/logs/settings", change_logs,        logs::change_settings),
+        route(M::GET,    "/servers/{server}/logs/export",   export_logs,        logs::export),
+        // Each account's own, and those shared, which show only the lines their reader reads.
+        route(M::GET,    "/servers/{server}/logs/searches",      log_lines, logs::searches),
+        route(M::POST,   "/servers/{server}/logs/searches",      log_lines, logs::save_search),
+        route(M::PUT,    "/servers/{server}/logs/searches/{id}", log_lines, logs::change_search),
+        route(M::DELETE, "/servers/{server}/logs/searches/{id}", log_lines, logs::delete_search),
         route(M::GET,    "/servers/{server}/clothing",                                  read_clothing,   clothing::overview),
         route(M::POST,   "/servers/{server}/clothing",                                  change_clothing, clothing::create),
         route(M::GET,    "/servers/{server}/clothing/catalog",                          read_clothing,   clothing::catalog),
@@ -454,6 +465,17 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/drops/settings",    Owner,   drops::settings),
         route(M::PUT,    "/servers/{server}/drops/settings",    erase,   drops::change_settings),
         route(M::DELETE, "/servers/{server}/players/{id}",      erase,   players::forget),
+        route(M::GET,    "/servers/{server}/crash-knowledge",                         drops,       crash_knowledge::list),
+        route(M::POST,   "/servers/{server}/crash-knowledge",                         write_notes, crash_knowledge::create),
+        route(M::GET,    "/servers/{server}/crash-knowledge/explain",                 drops,       crash_knowledge::explain),
+        route(M::GET,    "/servers/{server}/crash-knowledge/export",                  write_notes, crash_knowledge::export),
+        route(M::POST,   "/servers/{server}/crash-knowledge/import/preview",          write_notes, crash_knowledge::preview),
+        route(M::POST,   "/servers/{server}/crash-knowledge/import",                  write_notes, crash_knowledge::import),
+        route(M::PUT,    "/servers/{server}/crash-knowledge/{id}",                    write_notes, crash_knowledge::edit),
+        route(M::DELETE, "/servers/{server}/crash-knowledge/{id}",                    write_notes, crash_knowledge::delete),
+        route(M::GET,    "/servers/{server}/crash-knowledge/{id}/findings",           drops,       crash_knowledge::findings),
+        route(M::POST,   "/servers/{server}/crash-knowledge/{id}/findings",           write_notes, crash_knowledge::add_finding),
+        route(M::DELETE, "/servers/{server}/crash-knowledge/{id}/findings/{finding}", write_notes, crash_knowledge::delete_finding),
         route(M::GET,    "/servers/{server}/changes",          changes,  changes::compare),
         route(M::GET,    "/servers/{server}/changes/starts",   changes,  changes::starts),
         route(M::GET,    "/servers/{server}/changes/resource", changes,  changes::resource),

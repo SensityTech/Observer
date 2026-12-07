@@ -5,13 +5,14 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use jiff::Timestamp;
-use observer_domain::audit::{ActorKind, AuditAction, AuditEntry};
+use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, Outcome};
 use observer_domain::logs::{
-    LogEvent, LogField, LogPlayer, MAX_FIELD_KEY_CHARS, MAX_FIELD_VALUE_CHARS, MAX_FIELDS,
-    MAX_PLAYER_NAME_CHARS, MAX_RESOURCE_CHARS, MAX_TEXT_CHARS, ObserverChannel, is_resource_channel,
+    LogEvent, LogField, LogLevel, LogPlayer, MAX_FIELD_KEY_CHARS, MAX_FIELD_VALUE_CHARS, MAX_FIELDS,
+    MAX_PLAYER_LABEL_CHARS, MAX_PLAYER_NAME_CHARS, MAX_RESOURCE_CHARS, MAX_TEXT_CHARS, ObserverChannel,
+    is_resource_channel,
 };
 use observer_fxserver::bridge;
-use observer_fxserver::logs::ReportedLine;
+use observer_fxserver::logs::{ReportedLine, ReportedPlayer};
 use observer_fxserver::players::{PlayerReport, PlayerReportKind, Shown};
 use observer_fxserver::supervisor::{Event, EventKind, State};
 use observer_store::logs::NewLine;
@@ -104,6 +105,7 @@ fn player(net_id: u32, shown: &Shown) -> LogPlayer {
             .and_then(|name| clean(name, MAX_PLAYER_NAME_CHARS, false)),
         server_id: Some(net_id),
         profile: None,
+        label: None,
     }
 }
 
@@ -127,7 +129,11 @@ pub(super) fn server(event: &Event, at: Timestamp) -> Option<NewLine> {
         ),
         _ => return None,
     };
-    Some(observer_line(at, ObserverChannel::Server, event, fields, None))
+    let mut line = observer_line(at, ObserverChannel::Server, event.clone(), fields, None);
+    if matches!(event, LogEvent::Crashed | LogEvent::Hung) {
+        line.level = LogLevel::Error;
+    }
+    Some(line)
 }
 
 /// An audit entry, in the channel of what it records; the rest of what a member of the staff did
@@ -172,6 +178,7 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
             .and_then(|name| clean(name, MAX_PLAYER_NAME_CHARS, false)),
         server_id,
         profile: None,
+        label: None,
     });
     // The console's and the server's entries, and the staff's on the launch or the builds, name
     // the server, `default`, and a few name their own actor.
@@ -209,6 +216,9 @@ pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
         fields,
         player,
     );
+    if entry.outcome != Outcome::Success {
+        line.level = LogLevel::Warning;
+    }
     line.actor = entry
         .actor_name
         .as_deref()
@@ -229,7 +239,9 @@ fn observer_line(
         event: Some(event),
         text: String::new(),
         fields,
+        level: LogLevel::Info,
         player,
+        target: None,
         actor: None,
         resource: None,
         private: false,
@@ -252,25 +264,20 @@ pub(super) fn resource_line(line: ReportedLine, at: Timestamp) -> Option<NewLine
     if text.is_empty() && fields.is_empty() {
         return None;
     }
-    let player = line
-        .player
-        .map(|player| LogPlayer {
-            license: player.license.as_deref().and_then(license_text),
-            name: player
-                .name
-                .as_deref()
-                .and_then(|name| clean(name, MAX_PLAYER_NAME_CHARS, false)),
-            server_id: player.server_id,
-            profile: None,
-        })
-        .filter(|player| player.license.is_some() || player.name.is_some() || player.server_id.is_some());
     Some(NewLine {
         at,
         channel: line.channel,
         event: None,
         text,
         fields,
-        player,
+        // A level Observer does not know says no more than an information.
+        level: line
+            .level
+            .as_deref()
+            .and_then(LogLevel::from_name)
+            .unwrap_or_default(),
+        player: line.player.as_ref().and_then(reported_player),
+        target: line.target.as_ref().and_then(reported_player),
         actor: None,
         resource: Some(
             line.resource
@@ -280,6 +287,24 @@ pub(super) fn resource_line(line: ReportedLine, at: Timestamp) -> Option<NewLine
         ),
         private: line.private,
     })
+}
+
+/// A player the bridge named, without what does not hold; `None` when nothing names them.
+fn reported_player(player: &ReportedPlayer) -> Option<LogPlayer> {
+    Some(LogPlayer {
+        license: player.license.as_deref().and_then(license_text),
+        name: player
+            .name
+            .as_deref()
+            .and_then(|name| clean(name, MAX_PLAYER_NAME_CHARS, false)),
+        server_id: player.server_id,
+        profile: None,
+        label: player
+            .label
+            .as_deref()
+            .and_then(|label| clean(label, MAX_PLAYER_LABEL_CHARS, false)),
+    })
+    .filter(|player| player.license.is_some() || player.name.is_some() || player.server_id.is_some())
 }
 
 fn field(key: &str, value: &str) -> Option<LogField> {

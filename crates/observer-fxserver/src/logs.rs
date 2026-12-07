@@ -30,7 +30,10 @@ pub struct ReportedLine {
     pub channel: String,
     pub text: String,
     pub fields: Vec<(String, String)>,
+    /// `info`, `success`, `warning` or `error`, as the resource gave it.
+    pub level: Option<String>,
     pub player: Option<ReportedPlayer>,
+    pub target: Option<ReportedPlayer>,
     /// The resource that called the export, as FXServer named it to the bridge.
     pub resource: Option<String>,
     pub private: bool,
@@ -41,6 +44,7 @@ pub struct ReportedPlayer {
     pub server_id: Option<u32>,
     pub license: Option<String>,
     pub name: Option<String>,
+    pub label: Option<String>,
 }
 
 /// The lines and the drops of a report.
@@ -92,20 +96,24 @@ fn line(entry: &Value) -> Option<ReportedLine> {
             })
             .take(MAX_FIELDS)
             .collect(),
-        player: entry
-            .get("player")
-            .filter(|player| player.is_object())
-            .map(|player| ReportedPlayer {
-                server_id: player
-                    .get("id")
-                    .and_then(Value::as_u64)
-                    .and_then(|id| u32::try_from(id).ok())
-                    .filter(|&id| id > 0),
-                license: text(player.get("license")),
-                name: text(player.get("name")),
-            }),
+        level: text(entry.get("level")),
+        player: entry.get("player").and_then(player),
+        target: entry.get("target").and_then(player),
         resource: text(entry.get("resource")),
         private: entry.get("private").and_then(Value::as_bool).unwrap_or(false),
+    })
+}
+
+fn player(player: &Value) -> Option<ReportedPlayer> {
+    player.is_object().then(|| ReportedPlayer {
+        server_id: player
+            .get("id")
+            .and_then(Value::as_u64)
+            .and_then(|id| u32::try_from(id).ok())
+            .filter(|&id| id > 0),
+        license: text(player.get("license")),
+        name: text(player.get("name")),
+        label: text(player.get("label")),
     })
 }
 
@@ -140,8 +148,9 @@ mod tests {
             "lines": [
                 {
                     "channel": "bank", "text": "Deposit", "resource": "sensity", "private": true,
-                    "fields": [["amount", "500"], ["account", "main"]],
-                    "player": { "id": 12, "license": "license:abc", "name": "Ada" },
+                    "fields": [["amount", "500"], ["account", "main"]], "level": "warning",
+                    "player": { "id": 12, "license": "license:abc", "name": "Ada", "label": "Staff" },
+                    "target": { "license": "license:def", "label": "Suspect" },
                 },
                 { "text": "no channel" },
                 { "channel": "garage", "fields": [["odd"], 4, ["key", 5]] },
@@ -161,10 +170,17 @@ mod tests {
                         ("amount".to_owned(), "500".to_owned()),
                         ("account".to_owned(), "main".to_owned())
                     ],
+                    level: Some("warning".to_owned()),
                     player: Some(ReportedPlayer {
                         server_id: Some(12),
                         license: Some("license:abc".to_owned()),
                         name: Some("Ada".to_owned()),
+                        label: Some("Staff".to_owned()),
+                    }),
+                    target: Some(ReportedPlayer {
+                        license: Some("license:def".to_owned()),
+                        label: Some("Suspect".to_owned()),
+                        ..ReportedPlayer::default()
                     }),
                     resource: Some("sensity".to_owned()),
                     private: true,

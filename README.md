@@ -654,7 +654,8 @@ trusted_proxies = ["127.0.0.1"]      # the proxy, as Observer sees it
 - Browser notifications need HTTPS too, or a panel opened on the host itself. Each person turns them
   on under **Settings → My account → Browser notifications**, for the browser they use: while the
   panel is open in a tab they are not looking at, the browser tells them FXServer crashed, hung, did
-  not start again, stopped answering, or that a new build failed its trial. Over HTTPS, a phone can
+  not start again, stopped answering, that a new build failed its trial, or that an alert rule of the
+  log channels matched a line they read. Over HTTPS, a phone can
   add the panel to its home screen from the browser's menu.
 
 ### Traefik
@@ -1302,13 +1303,79 @@ host is known are the owner's.
   on, a FiveM Enhanced server starts as usual, its build is left alone, and the pages say that
   nothing counts. The profiler has not been tried on FiveM Enhanced.
 
+## Crash knowledge
+
+The Player drops page groups players' crashes into signatures, such as
+`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
+causes it, what the player can do and what the server can do, and notes what they found on a player's
+crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
+staff and other communities wrote.
+
+- **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
+  signature, and each must match: its form, code name, module (without the game build), game build, a
+  range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
+  narrowest explanation comes first.
+- **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
+  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
+- **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
+  only who sees players sees the name. Forgetting the player deletes their findings.
+- **Sharing.** Export downloads the server's explanations as a JSON file, without the findings. Import
+  reads such a file, 1 MB and 1,000 entries at most, and shows what it would add; where an entry
+  differs from one here, or matches the same signatures, both are shown and the server's stays unless
+  the writer takes the file's. Entries that do not read are left out and counted.
+- **Permissions.** **View player drops** reads the base. **Write the crash knowledge** writes, edits and
+  deletes explanations and findings, and imports and exports files. Every change is in the audit log.
+
+Everything an explanation says was typed by a person: the panel shows it as plain text, and opens a
+link only when it is an `http` or `https` address. Observer ships no explanation of its own yet: one
+it ships must cite where its cause comes from, a file of FiveM's sources, a Cfx.re page or a forum
+thread.
+
+The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
+
+```json
+{
+  "format": "observer.crash-knowledge",
+  "version": 1,
+  "exported": "2026-12-07T10:00:00Z",
+  "entries": [
+    {
+      "key": "0123456789abcdef0123456789abcdef",
+      "author": "ada",
+      "written": "2026-12-07T10:00:00Z",
+      "updated": null,
+      "note": {
+        "match": { "signature": null, "form": "hash", "label": null, "module": "GTA5.exe",
+                   "gameBuild": 3095, "offsetFrom": "1A0000", "offsetTo": "1AFFFF",
+                   "resource": null, "code": null },
+        "title": "One line the staff would search for",
+        "cause": "",
+        "playerFix": "",
+        "serverFix": "",
+        "resource": null,
+        "links": [],
+        "confidence": "suspected"
+      }
+    }
+  ]
+}
+```
+
+`key` is 32 lowercase hex digits, the same on every server the entry travels to. `match` gives either
+`signature` alone or one part at least. `title` is one line of 120 characters at most; `cause`,
+`playerFix` and `serverFix` are plain text of 4,000 characters at most each, one at least not empty.
+`links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
+`confirmed`. A newer `version` is refused, not guessed at.
+
 ## Turning features off
 
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
-clothing projects (`clothing`), the [player views](#player-views) (`views`) and the database restores
-(`restore`) can each be turned off; Debug, the player views and the restores start off. A feature that is off runs none of its code: Observer does not open its port, start
+clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
+(`restore`) and the crash knowledge (`crashKnowledge`) can each be turned off; Debug, the player views,
+the restores and the crash knowledge start off. A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1322,7 +1389,8 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
   off too: they are drawn from the players' sessions and from the runs the statistics record.
 - **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
   server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
-  at once, and the restores are offered at once.
+  at once, the restores are offered at once, and the crash knowledge, which runs no task, answers at
+  once.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1657,22 +1725,42 @@ resources write to their own channels through the bridge (`exports[bridge]:log('
 player = source, fields = { { 'Amount', 500 } } })`, from contract 8), and Observer's own channels:
 connections and departures, bans, kicks, announcements and messages, the commands typed on the console,
 the server's starts, crashes and hangs, and what the staff does in the panel. A line shows its channel,
-its text or what Observer saw, the player it is about and its fields, and the resource that wrote it.
+its level when it is more than an information, its text or what Observer saw, the player it is about and
+a second one (from contract 10, each with what they are to the line: `Staff`, `Victim`), its fields, and
+the resource that wrote it. The bridge takes Discord's form of fields as they are, so a resource that
+posted to Discord webhooks moves with a change to its helper: see
+[Moving from Discord webhooks](resource/CONTRACT.md#moving-from-discord-webhooks).
 
-The page narrows the lines to one channel, one player or a period (the last hour, day or week, or two
-dates), and searches them by the start of any of their words, in their text, fields, player and
-resource, in any case and without accents. New lines come at the top as they are written, while no
-search is under way; **Pause** holds them back until the staff asks for them. A channel the page does not
-show counts the lines it missed. A line's player opens their lines alone, or their profile for accounts
-that see the players. The address keeps the filters, so a link opens the page as it was.
+The page narrows the lines to one channel, one player (as the line's player or its second one), a least
+level or a period (the last hour, day or week, or two dates), and searches them by the start of any of
+their words, in their text, fields, players and resource, in any case and without accents. New lines come
+at the top as they are written, while no search is under way; **Pause** holds them back until the staff
+asks for them. A channel the page does not show counts the lines it missed. A line's player opens their
+lines alone, or their profile for accounts that see the players. The address keeps the filters, so a link
+opens the page as it was.
 
 Reading the lines takes **Read the log channels**. The console's commands, the staff's actions, the
 channels the owner makes private in the settings' Log channels category, and the lines a resource marks
-private take **Read the private channels** on top. Lines are kept 30 days by default, from 7 to 365 in
-the same category, and the retention runs every hour; forgetting a player deletes every line about them
+private take **Read the private channels** on top. The same category gives a channel to some roles: only
+the accounts holding one of them, by hand or through Discord, read it, and the owner, on top of those
+permissions. Lines are kept 30 days by default, from 3 days to 2 years, and each channel can keep its own
+for longer or shorter; the retention runs every hour. Forgetting a player deletes every line about them
 at once.
 
-Each resource writes 20 lines a second and 100 at once at most, and Observer takes 400 a second in all:
+Alert rules, in the same category, read each line as it comes: a rule names channels, words that start
+words of the line, or a least level. A rule that matches tells the staff who read the line: the Logs entry
+of the rail counts the alerts, the Logs page lists the latest, and an account that turned on its
+browser notifications gets each as one while the panel is open in a tab it is not looking at. A rule
+can also note its matches on the Findings page, by rule, resource and channel, without the line's
+text.
+
+**Export** downloads what the page's filter shows, of the channels the account reads, as CSV for a
+spreadsheet or as JSON lines, newest first and 100,000 lines at most; it takes **Export the log
+channels**, and each export is in the audit log. A search the page shows can be kept under a name,
+for the account alone or shown to the whole staff: a shared search shows each account the lines it
+reads. An account keeps 50 searches at most; it deletes its own, and the owner a shared one.
+
+Each resource writes 50 lines a second and 250 at once at most, and Observer takes 400 a second in all:
 lines past that are dropped, and Observer's log counts them. A line holds 2,000 characters of text and 24
 fields at most; longer ones are cut. Lines live in `logs.sqlite3`, beside the state: Observer never backs
 it up, and sets it aside and starts a new one when it cannot read it.

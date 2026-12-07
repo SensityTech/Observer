@@ -3,7 +3,8 @@ use std::net::{IpAddr, SocketAddr};
 use std::time::Instant;
 
 use observer_domain::audit::{ActorKind, AuditFilter, Outcome};
-use observer_domain::logs::{LogEvent, LogLine, MAX_TEXT_CHARS};
+use observer_domain::findings::ConsoleRule;
+use observer_domain::logs::{LogAlertRule, LogChannelSettings, LogEvent, LogLine, MAX_TEXT_CHARS};
 use observer_fxserver::logs::{ReportedLine, ReportedPlayer};
 use observer_fxserver::players::{Dropped, Joined, PlayerReportKind, Shown};
 use observer_fxserver::supervisor::EventKind;
@@ -22,6 +23,7 @@ struct Lab {
     clock: Clock,
     logs: Logs,
     audit: AuditLog,
+    sessions: watch::Sender<()>,
     _task: LogsTask,
     _running: Running,
 }
@@ -64,6 +66,7 @@ impl Lab {
         .unwrap();
         let audit = AuditLog::new(db.clone(), clock.clone());
         let logs_db = LogsDatabase::open(dir.path().join("logs.sqlite3")).await.unwrap();
+        let (sessions, changes) = watch::channel(());
         let (logs, task) = Logs::start(LogsSetup {
             db: db.clone(),
             logs: logs_db,
@@ -71,6 +74,7 @@ impl Lab {
             supervision,
             audit: audit.clone(),
             features,
+            sessions: changes,
         })
         .await
         .unwrap();
@@ -80,6 +84,7 @@ impl Lab {
             clock,
             logs,
             audit,
+            sessions,
             _task: task,
             _running: running,
         }
@@ -91,10 +96,57 @@ impl Lab {
 
     async fn all(&self) -> Vec<LogLine> {
         self.logs
-            .page(LogQuery::default(), Permissions::all())
+            .page(LogQuery::default(), &LogReader::OWNER)
             .await
             .unwrap()
             .lines
+    }
+
+    /// An account of the staff holding `permissions` and a new role, which it is given.
+    async fn staff(&self, permissions: Permissions) -> (Caller, i64) {
+        let now = self.clock.now();
+        let (user_id, role) = self
+            .db
+            .write(move |tx| -> Result<(i64, i64), StoreError> {
+                let user_id = observer_store::users::insert(
+                    tx,
+                    &observer_store::users::NewUser {
+                        username: "grace",
+                        password_hash: "",
+                        is_owner: false,
+                        permissions,
+                        must_change_password: false,
+                        password_expires_at: None,
+                        created_at: now,
+                        discord_id: Some("1"),
+                    },
+                )?
+                .unwrap_or_default();
+                let role = roles::insert(tx, "Anticheat", Permissions::NONE, now)?.unwrap_or_default();
+                Ok((user_id, role))
+            })
+            .await
+            .unwrap();
+        let mut staff = caller(permissions);
+        staff.user_id = user_id;
+        (staff, role)
+    }
+}
+
+/// A reader who holds `permissions` and no role.
+fn reader(permissions: Permissions) -> LogReader {
+    LogReader {
+        owner: false,
+        private: permissions.contains(Permissions::LOGS_PRIVATE),
+        roles: Vec::new(),
+    }
+}
+
+/// The texts of the next batch `follower` gets.
+async fn next_texts(follower: &mut LogFollower) -> Vec<String> {
+    match follower.next().await {
+        Some(Followed::Lines(batch)) => batch.lines.into_iter().map(|line| line.text).collect(),
+        _ => panic!("no lines"),
     }
 }
 
@@ -202,7 +254,13 @@ async fn a_resources_lines_are_written_within_the_limits_and_odd_ones_dropped() 
         server_id: Some(12),
         license: Some(LICENSE.to_owned()),
         name: Some("Ada".to_owned()),
+        label: Some(format!("  Buyer{}", "y".repeat(40))),
     });
+    deposit.target = Some(ReportedPlayer {
+        license: Some("license:not hex".to_owned()),
+        ..ReportedPlayer::default()
+    });
+    deposit.level = Some("warning".to_owned());
     deposit.private = true;
 
     writer.reported(report(vec![
@@ -227,6 +285,29 @@ async fn a_resources_lines_are_written_within_the_limits_and_odd_ones_dropped() 
         (player.server_id, player.license.as_deref()),
         (Some(12), Some(LICENSE))
     );
+    assert_eq!(
+        player.label.as_deref().map(|label| label.chars().count()),
+        Some(32)
+    );
+    assert!(player.label.as_deref().unwrap().starts_with("Buyery"));
+    assert_eq!(
+        line.target, None,
+        "a target named by nothing that holds is left out"
+    );
+    assert_eq!(line.level, LogLevel::Warning);
+}
+
+#[tokio::test]
+async fn a_level_observer_does_not_know_reads_as_information() {
+    let lab = Lab::new().await;
+    let mut writer = lab.writer();
+    let mut odd = reported("bank", "Deposit");
+    odd.level = Some("critical".to_owned());
+
+    writer.reported(report(vec![odd]));
+    writer.flush().await;
+
+    assert_eq!(lab.all().await[0].level, LogLevel::Info);
 }
 
 #[tokio::test]
@@ -385,14 +466,15 @@ async fn private_lines_reach_only_who_sees_the_private_channels() {
         .change_settings(
             &caller(Permissions::all()),
             LogsSettings {
-                retention_days: 30,
                 private_channels: vec!["admin".to_owned()],
+                ..LogsSettings::default()
             },
         )
         .await
         .unwrap();
-    let (_, mut public) = lab.logs.follow(false).await.unwrap();
-    let (_, mut private) = lab.logs.follow(true).await.unwrap();
+    let all_permissions = caller(Permissions::all());
+    let (_, mut public) = lab.logs.follow(false, &all_permissions).await.unwrap();
+    let (_, mut private) = lab.logs.follow(true, &all_permissions).await.unwrap();
     let mut writer = lab.writer();
 
     let mut secret = reported("bank", "secret");
@@ -404,23 +486,16 @@ async fn private_lines_reach_only_who_sees_the_private_channels() {
     ]));
     writer.flush().await;
 
-    let texts = |batch: &LogBatch| {
-        batch
-            .lines
-            .iter()
-            .map(|line| line.text.clone())
-            .collect::<Vec<_>>()
-    };
-    assert_eq!(texts(&public.recv().await.unwrap()), ["public"]);
-    assert_eq!(texts(&private.recv().await.unwrap()), ["admin", "secret"]);
+    assert_eq!(next_texts(&mut public).await, ["public"]);
+    assert_eq!(next_texts(&mut private).await, ["admin", "secret"]);
 
-    let viewer = Permissions::LOGS_VIEW;
-    let seen = lab.logs.page(LogQuery::default(), viewer).await.unwrap();
+    let viewer = reader(Permissions::LOGS_VIEW);
+    let seen = lab.logs.page(LogQuery::default(), &viewer).await.unwrap();
     assert_eq!(seen.lines.len(), 1);
-    let channels = lab.logs.channels(viewer).await.unwrap().channels;
+    let channels = lab.logs.channels(&viewer).await.unwrap().channels;
     assert!(channels.iter().any(|channel| channel.name == "bank"));
     assert!(!channels.iter().any(|channel| channel.private));
-    let all = lab.logs.channels(Permissions::all()).await.unwrap().channels;
+    let all = lab.logs.channels(&LogReader::OWNER).await.unwrap().channels;
     assert_eq!(all[0].name, "observer.connections");
     assert!(
         all.iter()
@@ -439,7 +514,7 @@ async fn settings_are_checked_audited_and_applied_at_once() {
             &owner,
             LogsSettings {
                 retention_days: 31,
-                private_channels: Vec::new(),
+                ..LogsSettings::default()
             },
         )
         .await;
@@ -452,6 +527,7 @@ async fn settings_are_checked_audited_and_applied_at_once() {
             LogsSettings {
                 retention_days: 7,
                 private_channels: vec!["money".to_owned(), "admin".to_owned()],
+                ..LogsSettings::default()
             },
         )
         .await
@@ -523,7 +599,193 @@ async fn a_query_with_an_odd_channel_or_player_is_refused() {
             ..LogQuery::default()
         },
     ] {
-        let refused = lab.logs.page(query, Permissions::all()).await;
+        let refused = lab.logs.page(query, &LogReader::OWNER).await;
         assert!(matches!(refused, Err(error) if error.code() == Some(ErrorCode::InvalidLogQuery)));
     }
+}
+
+#[tokio::test]
+async fn a_channel_given_a_role_shows_only_to_its_holders_live_too_once_they_hold_it() {
+    let lab = Lab::new().await;
+    let (grace, anticheat) = lab.staff(Permissions::LOGS_VIEW).await;
+    let refused = lab
+        .logs
+        .change_settings(
+            &caller(Permissions::all()),
+            LogsSettings {
+                channels: vec![LogChannelSettings {
+                    name: "anticheat".to_owned(),
+                    retention_days: None,
+                    roles: vec![anticheat + 100],
+                }],
+                ..LogsSettings::default()
+            },
+        )
+        .await;
+    assert!(
+        matches!(refused, Err(error) if error.code() == Some(ErrorCode::InvalidLogsSettings)),
+        "a role that does not exist"
+    );
+    lab.logs
+        .change_settings(
+            &caller(Permissions::all()),
+            LogsSettings {
+                channels: vec![LogChannelSettings {
+                    name: "anticheat".to_owned(),
+                    retention_days: None,
+                    roles: vec![anticheat],
+                }],
+                ..LogsSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    let (_, mut follower) = lab.logs.follow(false, &grace).await.unwrap();
+    let mut writer = lab.writer();
+    writer.reported(report(vec![
+        reported("anticheat", "Aimbot"),
+        reported("bank", "Deposit"),
+    ]));
+    writer.flush().await;
+
+    assert_eq!(next_texts(&mut follower).await, ["Deposit"]);
+    let without = lab.logs.reader(&grace).await.unwrap();
+    let page = lab.logs.page(LogQuery::default(), &without).await.unwrap();
+    assert_eq!(page.lines.len(), 1);
+    let channels = lab.logs.channels(&without).await.unwrap().channels;
+    assert!(!channels.iter().any(|channel| channel.name == "anticheat"));
+    assert_eq!(lab.all().await.len(), 2, "the owner reads every channel");
+
+    lab.db
+        .write(move |tx| roles::set_held(tx, grace.user_id, roles::Source::Discord, &[anticheat]))
+        .await
+        .unwrap();
+    lab.sessions.send_replace(());
+    writer.reported(report(vec![reported("anticheat", "Wallhack")]));
+    writer.flush().await;
+
+    assert_eq!(next_texts(&mut follower).await, ["Wallhack"]);
+    let with = lab.logs.reader(&grace).await.unwrap();
+    assert_eq!(with.roles, [anticheat]);
+    let page = lab.logs.page(LogQuery::default(), &with).await.unwrap();
+    assert_eq!(page.lines.len(), 3);
+}
+
+#[tokio::test]
+async fn each_channel_keeps_its_lines_as_long_as_its_settings_say() {
+    let lab = Lab::new().await;
+    lab.logs
+        .change_settings(
+            &caller(Permissions::all()),
+            LogsSettings {
+                retention_days: 7,
+                channels: vec![LogChannelSettings {
+                    name: "bans".to_owned(),
+                    retention_days: Some(365),
+                    roles: Vec::new(),
+                }],
+                ..LogsSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut writer = lab.writer();
+    let now = lab.clock.now().as_millisecond();
+    writer.reported(LogReport {
+        at_ms: now - 30 * 24 * 3_600_000,
+        ..report(vec![reported("bank", "old deposit"), reported("bans", "old ban")])
+    });
+    writer.reported(LogReport {
+        at_ms: now,
+        ..report(vec![reported("bank", "new deposit")])
+    });
+    writer.flush().await;
+
+    lab.logs.upkeep().await.unwrap();
+
+    let texts: Vec<String> = lab.all().await.into_iter().map(|line| line.text).collect();
+    assert_eq!(texts, ["new deposit", "old ban"]);
+}
+
+#[tokio::test]
+async fn an_alert_rule_tells_whoever_reads_the_lines_it_matched_and_notes_a_finding() {
+    let lab = Lab::new().await;
+    let (grace, admins) = lab.staff(Permissions::LOGS_VIEW).await;
+    let rule = |id: u32, name: &str, search: &str, level: Option<LogLevel>, finding: bool| LogAlertRule {
+        id,
+        name: name.to_owned(),
+        enabled: true,
+        channels: Vec::new(),
+        search: search.to_owned(),
+        level,
+        notify: true,
+        finding,
+    };
+    let mut owner = caller(Permissions::all());
+    owner.is_owner = true;
+    lab.logs
+        .change_settings(
+            &owner,
+            LogsSettings {
+                channels: vec![LogChannelSettings {
+                    name: "admin".to_owned(),
+                    retention_days: None,
+                    roles: vec![admins],
+                }],
+                alerts: vec![
+                    rule(1, "Aimbot", "aimbot", None, true),
+                    rule(2, "Errors", "", Some(LogLevel::Error), false),
+                    LogAlertRule {
+                        enabled: false,
+                        ..rule(3, "Off", "deposit", None, false)
+                    },
+                ],
+                ..LogsSettings::default()
+            },
+        )
+        .await
+        .unwrap();
+    let mut owners = lab.logs.follow_alerts(&owner).await.unwrap();
+    let mut graces = lab.logs.follow_alerts(&grace).await.unwrap();
+    let mut failed = reported("bank", "Deposit refused");
+    failed.level = Some("error".to_owned());
+    let mut writer = lab.writer();
+    writer.reported(report(vec![
+        reported("bank", "Aimbot suspected"),
+        reported("admin", "aimbot seen by an admin"),
+        failed,
+        reported("bank", "Deposit"),
+    ]));
+    writer.flush().await;
+
+    let alerts = |followed: Option<Followed>| match followed {
+        Some(Followed::Alerts(alerts)) => alerts
+            .alerts
+            .into_iter()
+            .map(|alert| (alert.name, alert.count, alert.line.text))
+            .collect::<Vec<_>>(),
+        _ => panic!("no alerts"),
+    };
+    assert_eq!(
+        alerts(owners.next().await),
+        [
+            ("Aimbot".to_owned(), 2, "aimbot seen by an admin".to_owned()),
+            ("Errors".to_owned(), 1, "Deposit refused".to_owned()),
+        ]
+    );
+    assert_eq!(
+        alerts(graces.next().await),
+        [
+            ("Aimbot".to_owned(), 1, "Aimbot suspected".to_owned()),
+            ("Errors".to_owned(), 1, "Deposit refused".to_owned()),
+        ],
+        "the admin channel's line is not hers to read"
+    );
+    let findings = lab.logs.inner.supervision.console_findings().findings;
+    assert_eq!(findings.len(), 1);
+    assert_eq!(findings[0].rule, ConsoleRule::LogAlert);
+    assert_eq!(findings[0].subject.as_deref(), Some("Aimbot"));
+    assert_eq!(findings[0].resource.as_deref(), Some("sensity"));
+    assert_eq!(findings[0].count, 2);
+    assert_eq!(findings[0].line, "", "a finding never holds the line's text");
 }

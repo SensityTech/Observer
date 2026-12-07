@@ -294,7 +294,7 @@ impl Connection {
                 code: ErrorCode::ServerNotFound,
             });
         }
-        let feed = match topics::open(topic, since, &self.state, server.as_deref()).await {
+        let feed = match topics::open(topic, since, &self.state, server.as_deref(), &self.caller).await {
             Ok(feed) => feed,
             Err(failure) => {
                 error!(error = %failure, ?topic, "a live topic could not start");

@@ -37,6 +37,8 @@ import type { Difference } from '../api/generated/Difference';
 import type { Differences } from '../api/generated/Differences';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropKind } from '../api/generated/DropKind';
+import type { CrashConfidence } from '../api/generated/CrashConfidence';
+import type { CrashNoteOrigin } from '../api/generated/CrashNoteOrigin';
 import type { DropsRange } from '../api/generated/DropsRange';
 import type { EndpointProtocol } from '../api/generated/EndpointProtocol';
 import type { EntityKind } from '../api/generated/EntityKind';
@@ -86,6 +88,7 @@ import type { LeaveReason } from '../api/generated/LeaveReason';
 import type { LicenceState } from '../api/generated/LicenceState';
 import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
+import type { LogLevel } from '../api/generated/LogLevel';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
 import type { NewFolderProblem } from '../api/generated/NewFolderProblem';
@@ -145,7 +148,7 @@ import { parsePermissions, permissionKeys, type PermissionKey } from '../auth/pe
 import type { InvisibleKind } from '../changes/invisible';
 import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
-import type { Period as LogPeriod } from '../logs/search';
+import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
 import type { DiskFilter } from '../resources/disk';
@@ -379,6 +382,11 @@ const permissions = {
         description:
             "The channels the owner keeps private and the lines a resource marks private, the console's commands and the staff's actions among them.",
     },
+    logsExport: {
+        name: 'Export the log channels',
+        description:
+            'Download the lines a filter of the Logs page shows, of the channels the account reads, as CSV or JSON lines. Each export is in the audit log.',
+    },
     clothingView: {
         name: 'See the clothing',
         description:
@@ -397,6 +405,11 @@ const permissions = {
         name: "Watch a player's view",
         description:
             'See live what a connected player sees in their game, and who else watches. The player is not told.',
+    },
+    crashNotesWrite: {
+        name: 'Write the crash knowledge',
+        description:
+            'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
     },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
@@ -420,6 +433,7 @@ const features = {
     clothing: 'Clothing',
     views: 'Player views',
     restore: 'Database restores',
+    crashKnowledge: 'Crash knowledge',
     servers: 'Several servers',
 } satisfies Record<Feature, string>;
 
@@ -726,6 +740,7 @@ export const en = {
         backups: 'Backups',
         clothing: 'Clothing',
         alertCount: (value: number) => count(value, { one: 'alert', other: 'alerts' }),
+        logAlertCount: (value: number) => count(value, { one: 'new log alert', other: 'new log alerts' }),
     },
     theme: {
         label: 'Theme',
@@ -2089,6 +2104,7 @@ export const en = {
         noMatch: 'No finding matches.',
         engine: 'The server itself',
         showLine: 'Show the line',
+        openChannel: 'Open the channel in Logs',
         times: (lines: number) => (lines === 1 ? 'once' : `${formatNumber('en', lines)} times`),
         last: (time: string) => `last ${time}`,
         severities: { error: 'Error', warning: 'Warning', notice: 'Notice' } satisfies Record<
@@ -2110,6 +2126,10 @@ export const en = {
                 about: 'A script the manifest lists that FXServer could not read or load.',
             },
             resourceStartFailed: { name: 'Did not start', about: 'FXServer could not start this resource.' },
+            logAlert: {
+                name: 'Log alert',
+                about: 'An alert rule of the log channels matched lines this resource wrote, in the channel named. The lines are on the Logs page.',
+            },
             resourceNotFound: {
                 name: 'Not found',
                 about: 'A resource asked for by name that FXServer does not have.',
@@ -3768,6 +3788,161 @@ export const en = {
             missing: 'Write the message.',
             submit: 'Send',
             done: (name: string) => `The message for ${name} was sent to the server.`,
+        },
+    },
+    crashKnowledge: {
+        title: 'Crash knowledge',
+        gloss: 'What the staff found out about each crash.',
+        open: 'Crash knowledge',
+        loading: 'Reading the crash knowledge',
+        failed: 'The crash knowledge could not be read.',
+        off: 'Crash knowledge is off. The owner turns it on under Settings, Features.',
+        offOwner: 'Crash knowledge is off.',
+        turnOn: 'Turn it on',
+        search: 'Search the explanations',
+        searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
+        noMatch: 'No explanation matches this search.',
+        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        emptyReader:
+            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+        count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
+        coverageTitle: 'Crashes explained',
+        coverageCounts: (explained: number, crashes: number, range: string) =>
+            `Over ${range}, ${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
+        coverageNone: 'No crash over this range.',
+        coverageOff: 'Player drops are off: which crashes the base explains is not known.',
+        explainedMeta: (share: string) => `${share} explained`,
+        write: 'New explanation',
+        explain: 'Explain this crash',
+        explained: 'Explained',
+        read: (title: string) => `Read the explanation: ${title}`,
+        readShort: 'Read',
+        more: (others: number) => `and ${count(others, { one: 'other', other: 'others' })}`,
+        import: 'Import a file',
+        export: 'Export',
+        exportHint:
+            'Downloads this server’s explanations as a file, without what the staff found on players’ crashes.',
+        exportFailed: 'The file could not be downloaded.',
+        edit: 'Edit',
+        delete: 'Delete',
+        origins: {
+            shipped: 'Shipped with Observer',
+            server: 'Written here',
+            imported: 'Imported',
+        } satisfies Record<CrashNoteOrigin, string>,
+        confidences: { suspected: 'Suspected', likely: 'Likely', confirmed: 'Confirmed' } satisfies Record<
+            CrashConfidence,
+            string
+        >,
+        confidenceHint: {
+            suspected: 'A guess worth checking.',
+            likely: 'Seen to hold more than once.',
+            confirmed: 'What it says fixed the crash.',
+        } satisfies Record<CrashConfidence, string>,
+        written: (author: string, when: string) => `By ${author}, ${when}`,
+        edited: (author: string, when: string) => `edited by ${author}, ${when}`,
+        cause: 'Likely cause',
+        playerFix: 'What the player can do',
+        serverFix: 'What the server can do',
+        blames: 'Resource named',
+        links: 'Read more',
+        matches: 'Matches',
+        untrusted:
+            'Written by a person: read it as you would any advice, and check a link before you open it.',
+        match: {
+            signature: 'This signature',
+            form: (form: string) => `form ${form}`,
+            label: (label: string) => `code name ${label}`,
+            module: (module: string) => `module ${module}`,
+            build: (build: number) => `game build ${build}`,
+            offsets: (from: string, to: string) => `offset ${from} to ${to}`,
+            resource: (resource: string) => `asset of ${resource}`,
+            code: (code: string) => `code ${code}`,
+        },
+        findings: {
+            title: 'What the staff found',
+            empty: 'Nothing noted yet.',
+            count: (findings: number) => count(findings, { one: 'finding', other: 'findings' }),
+            loading: 'Reading the findings',
+            failed: 'The findings could not be read.',
+            add: 'Note what you found',
+            text: 'What you found',
+            textHint: 'What the player had, what you tried and what fixed it. 2,000 characters at most.',
+            about: (name: string) => `About ${name}’s crash`,
+            aboutHint:
+                'The finding names this player for who sees players. Forgetting the player deletes it.',
+            unnamed: 'A player',
+            hiddenPlayer: 'a player',
+            by: (by: string, when: string) => `${by}, ${when}`,
+            save: 'Note it',
+            delete: 'Delete this finding',
+            missing: 'Write what you found.',
+        },
+        editor: {
+            create: 'New explanation',
+            edit: 'Edit the explanation',
+            matchKind: 'Which crashes it explains',
+            kinds: { signature: 'One signature', pattern: 'A pattern' },
+            signature: 'Signature',
+            signatureHint: 'As the Crash signatures card writes it: hash:GTA5_b3095.exe+1A2B3C.',
+            patternHint: 'Every part you fill must match; one at least. An empty part matches anything.',
+            form: 'Form',
+            anyForm: 'Any form',
+            label: 'Code name',
+            module: 'Module',
+            moduleHint: 'Without the game build: GTA5.exe, gta-streaming-five.dll.',
+            build: 'Game build',
+            offsetFrom: 'Offset from',
+            offsetTo: 'Offset to',
+            offsetHint: 'Hex, both ends included. A module’s offsets move from one game build to the next.',
+            resource: 'Asset of resource',
+            code: 'Code',
+            codeHint: 'An error code, ERR_GFX_D3D_INIT, or a load’s exception code, c0000005.',
+            title: 'Title',
+            titleHint: 'One line: what the crash is, in the words the staff would search for.',
+            cause: 'Likely cause',
+            playerFix: 'What the player can do',
+            serverFix: 'What the server can do',
+            textHint: 'Plain text, 4,000 characters at most. Fill at least one of the three.',
+            blames: 'Resource named',
+            blamesHint: 'The resource at fault, if one is.',
+            links: 'Links',
+            linksHint:
+                'One per line, http or https: a FiveM source file, a Cfx.re page or forum thread. 8 at most.',
+            confidence: 'Confidence',
+            save: 'Save',
+            submitNew: 'Write it',
+            cancel: 'Cancel',
+        },
+        remove: {
+            title: (title: string) => `Delete “${title}”?`,
+            body: (findings: number) =>
+                findings === 0
+                    ? 'The explanation is deleted. The audit log keeps that it was.'
+                    : `The explanation is deleted with ${count(findings, { one: 'finding', other: 'findings' })}. The audit log keeps that it was.`,
+            confirm: 'Delete',
+        },
+        importing: {
+            title: 'Import a crash knowledge file',
+            file: 'File',
+            fileHint: 'A .json file another Observer exported: 1 MB and 1,000 entries at most.',
+            unreadable: 'This file could not be read.',
+            read: 'Read the file',
+            new: (entries: number) =>
+                `${count(entries, { one: 'new explanation', other: 'new explanations' })} to add.`,
+            same: (entries: number) =>
+                `${count(entries, { one: 'explanation is', other: 'explanations are' })} already here.`,
+            skipped: (entries: number) =>
+                `${count(entries, { one: 'entry is', other: 'entries are' })} left out: not shaped as Observer writes them, or given twice.`,
+            conflicts: (entries: number) =>
+                `${count(entries, { one: 'explanation differs', other: 'explanations differ' })} from one here. Yours stays unless you take theirs.`,
+            mine: 'Here',
+            theirs: 'In the file',
+            take: 'Take the file’s',
+            nothing: 'Nothing to import: every entry is already here.',
+            submit: 'Import',
+            done: (added: number, replaced: number) =>
+                `${count(added, { one: 'explanation', other: 'explanations' })} added, ${replaced} replaced.`,
         },
     },
     drops: {
@@ -6720,7 +6895,7 @@ export const en = {
             },
             logs: {
                 name: 'Log channels',
-                about: "How long the lines of the Logs page are kept, and which of the resources' channels only some of the staff read.",
+                about: 'How long the lines of the Logs page are kept, who reads each channel, and the rules that raise alerts as lines come.',
             },
             restarts: {
                 name: 'Restarts',
@@ -6940,6 +7115,10 @@ export const en = {
                 label: 'Player views',
                 about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
             },
+            switchCrashKnowledge: {
+                label: 'Crash knowledge',
+                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -7114,7 +7293,7 @@ export const en = {
             },
             notifications: {
                 label: 'Browser notifications',
-                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, or a new build failed its trial. Only what your account can see.',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, or an alert rule of the log channels matched a line you read. Only what your account can see.',
             },
             refusalMessage: {
                 label: 'Refusal message',
@@ -7146,11 +7325,19 @@ export const en = {
             },
             logsRetention: {
                 label: 'Keep lines for',
-                about: "Lines older than this are deleted every hour, Observer's own included. Forgetting a player deletes theirs at once.",
+                about: "Lines older than this are deleted every hour, Observer's own included, but in the channels that keep theirs for another time. Forgetting a player deletes theirs at once.",
             },
             logsPrivate: {
                 label: 'Private channels',
                 about: "Only the staff who may read the private channels see these, as they do Observer's console commands and staff actions, and the lines a resource marks private.",
+            },
+            logsAlerts: {
+                label: 'Alert rules',
+                about: 'Each line is read against these as it comes, Observer’s own included. A rule that matches tells the staff who read the line, once for the lines that came together, and can note a finding.',
+            },
+            logsChannels: {
+                label: 'Channels of their own',
+                about: 'Who reads a channel, and how long its lines stay. A channel given roles shows only to the accounts that hold one of them, by hand or through Discord, and to the owner, on top of the permissions it already takes. Its own retention runs at the next hourly pass.',
             },
             clothingExports: {
                 label: 'Download a built resource',
@@ -7457,6 +7644,60 @@ export const en = {
             invalid: "A resource's channel: lowercase letters, digits, - and _, 32 at most.",
             remove: (name: string) => `Make ${name} public again`,
             none: 'No channel is private but the console and the staff actions.',
+            noChannelSettings:
+                'Every channel is read by the staff who read the log channels, and keeps its lines as long as the others.',
+            addChannelPlaceholder: 'Add a channel…',
+            addChannel: 'Add the channel',
+            invalidChannel:
+                "A channel's name: lowercase letters, digits, - and _, 32 at most, or one of Observer's.",
+            forgetChannel: (name: string) => `Give ${name} the default settings again`,
+            keepFor: (name: string) => `Keep the lines of ${name} for`,
+            defaultDays: (days: number) => `As the others (${count(days, { one: 'day', other: 'days' })})`,
+            keptDays: (days: number) => count(days, { one: 'day', other: 'days' }),
+            everyReader: 'Everyone who reads the log channels',
+            readers: (name: string) => `Roles that read ${name}`,
+            addRole: (name: string) => `Give a role ${name}`,
+            addRolePlaceholder: 'Add a role…',
+            removeRole: (role: string, name: string) => `Take ${name} from ${role}`,
+            deletedRole: 'Deleted role',
+            noRoles: 'No role exists yet: roles are made in Users and permissions.',
+            alerts: {
+                none: 'No rule yet: lines come and go without telling anyone.',
+                everyChannel: 'Every channel',
+                atLeast: {
+                    info: 'any level',
+                    success: 'any level',
+                    warning: 'warnings and errors',
+                    error: 'errors only',
+                } satisfies Record<LogLevel, string>,
+                notifies: 'Tells the staff',
+                notes: 'Findings',
+                enabled: (name: string) => `Rule ${name} reads the lines`,
+                edit: (name: string) => `Edit ${name}`,
+                remove: (name: string) => `Delete ${name}`,
+                add: 'Add a rule',
+                addTitle: 'New alert rule',
+                editTitle: 'Edit the rule',
+                submitAdd: 'Add the rule',
+                submitEdit: 'Keep the changes',
+                name: 'Name',
+                nameMissing: 'Give the rule a name, 64 characters at most.',
+                channels: 'Channels',
+                channelsHint: 'Their names, apart by spaces. Empty for every channel.',
+                channelWrong: (name: string) => `${name} is no channel’s name.`,
+                search: 'Words',
+                searchHint:
+                    'Each must start a word of the line, as the Logs page searches. Empty for any line.',
+                narrowsNothing:
+                    'Give it a channel, words or a level: a rule that matched every line would flood the panel.',
+                notify: 'Tell the staff',
+                notifyAbout:
+                    'Each match comes up in the panel of the staff who read the line, and as a notification in the browsers that asked for one.',
+                finding: 'Note it on the Findings page',
+                findingAbout:
+                    'Counts the matches by rule and resource, with their channel, until the next start. The line itself stays in its channel.',
+                doesNothing: 'A rule tells the staff, notes a finding, or both.',
+            },
             saved: 'Saved.',
             discarded: 'Changes discarded.',
             readOnly: 'Your account can read these; changing them takes the permission to change settings.',
@@ -7814,6 +8055,47 @@ export const en = {
         channel: 'Channel',
         private: 'Private',
         privateLine: 'Private line',
+        levels: {
+            info: 'Info',
+            success: 'Success',
+            warning: 'Warning',
+            error: 'Error',
+        } satisfies Record<LogLevel, string>,
+        level: 'Level',
+        levelChoices: {
+            any: 'Any level',
+            warning: 'Warnings and errors',
+            error: 'Errors only',
+        } satisfies Record<'any' | LogLevelFilter, string>,
+        target: 'Target',
+        export: {
+            label: 'Export',
+            csv: 'CSV, for a spreadsheet',
+            jsonl: 'JSON lines, one per line',
+            failed: 'The lines could not be exported.',
+        },
+        saved: {
+            title: 'Saved searches',
+            save: 'Save this search',
+            saveTitle: 'Save this search',
+            saveSubmit: 'Save',
+            name: 'Name',
+            nameMissing: 'Give it a name, 64 characters at most.',
+            share: 'Show it to the staff',
+            shareAbout:
+                'Everyone who reads the log channels sees it among their saved searches, each with the lines they may read.',
+            shared: '(shared)',
+            sharedBy: (name: string) => `Shared by ${name}`,
+            remove: (name: string) => `Delete the saved search ${name}`,
+        },
+        alerts: {
+            title: 'Alerts',
+            clear: 'Clear',
+            lines: (value: number) => count(value, { one: 'line', other: 'lines' }),
+            show: (name: string) => `Show the lines ${name} matched`,
+            notification: (name: string, value: number) =>
+                value > 1 ? `${name}: ${count(value, { one: 'line', other: 'lines' })}` : name,
+        },
         unseen: (value: number) => count(value, { one: 'new line', other: 'new lines' }),
         search: 'Search the lines',
         searchPlaceholder: 'Search the lines',
@@ -8094,6 +8376,16 @@ export const en = {
             clothing_ped_clips_set: 'Clothing ped clips sent',
             player_view_started: "Player's view watched",
             player_view_ended: "Player's view closed",
+            crash_note_created: 'Crash explanation written',
+            crash_note_edited: 'Crash explanation edited',
+            crash_note_deleted: 'Crash explanation deleted',
+            crash_finding_added: 'Crash finding noted',
+            crash_finding_deleted: 'Crash finding deleted',
+            crash_knowledge_imported: 'Crash knowledge imported',
+            crash_knowledge_exported: 'Crash knowledge exported',
+            logs_exported: 'Log lines exported',
+            log_search_saved: 'Log search saved',
+            log_search_deleted: 'Log search deleted',
             server_added: 'Server added',
             server_renamed: 'Server renamed',
             server_removed: 'Server removed',
@@ -10237,7 +10529,13 @@ export const en = {
         invalid_log_query:
             'A channel is lowercase letters, digits, - and _, a player is a licence, and a search 200 characters at most.',
         invalid_logs_settings:
-            "Lines are kept 7, 14, 30, 90, 180 or 365 days, and only the resources' channels can be made private.",
+            "Lines are kept from 3 days to 2 years, only the resources' channels can be made private, a channel names roles that exist, and an alert rule has a name and narrows to a channel, words or a level.",
+        invalid_log_search:
+            'A saved search has a name of 64 characters at most, and the filters of the Logs page.',
+        log_searches_full: (params) =>
+            typeof params.max === 'number'
+                ? `An account keeps ${formatNumber('en', params.max)} searches at most: delete one first.`
+                : 'This account keeps as many searches as it may: delete one first.',
         invalid_bans_settings: (params) =>
             typeof params.maxMessage === 'number' &&
             typeof params.maxTokens === 'number' &&
@@ -10420,6 +10718,31 @@ export const en = {
             stringParam(params, 'field') === 'dropFolder'
                 ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
                 : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_crash_note: (params) =>
+            ({
+                title: 'Give it a title of one line, 120 characters at most.',
+                text: 'Write a cause or a fix, 4,000 characters at most each.',
+                link: 'Links are plain http or https addresses, 8 at most.',
+                signature: 'This is not a signature Observer writes.',
+                signatureAlone: 'A whole signature matches alone: leave the other parts empty.',
+                noPart: 'Say which crashes it explains: a signature, or at least one part.',
+                part: 'A code name, module, resource or code holds letters, digits, _, . and - only.',
+                offset: 'Offsets are hex, and the range must not end before it starts.',
+                author: 'The author’s name is missing or too long.',
+                key: 'This entry’s key is not one Observer writes.',
+                shape: 'This entry is not shaped as one.',
+            })[stringParam(params, 'problem')] ?? 'This explanation was refused.',
+        crash_note_not_found: 'This explanation no longer exists.',
+        crash_note_changed:
+            'Someone changed this explanation meanwhile. It was read again: check it and save again.',
+        too_many_crash_notes: 'The base holds as many explanations as it may: 5,000.',
+        invalid_knowledge_file: (params) =>
+            ({
+                tooLarge: 'This file is over 1 MB.',
+                unreadable: 'This file is not a crash knowledge file Observer reads.',
+                format: 'This file is of another format, or a newer version than this Observer reads.',
+                tooManyEntries: 'This file holds more than 1,000 entries.',
+            })[stringParam(params, 'problem')] ?? 'This file was refused.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

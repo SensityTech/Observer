@@ -36,7 +36,7 @@ pub(crate) const REPORT_TYPE: &str = "observer";
 
 /// The version of the server events the bridge raises; it must match `CONTRACT_VERSION` in
 /// `server.lua`.
-pub const CONTRACT_VERSION: u32 = 9;
+pub const CONTRACT_VERSION: u32 = 10;
 
 /// The most resources that can hold a stop at once; it must match `HOLDS_MAX` in `server.lua`.
 pub const MAX_HOLDERS: usize = 64;

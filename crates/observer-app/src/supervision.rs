@@ -804,6 +804,17 @@ impl Supervision {
     }
 
     /// The supervisor itself, whose status, events and readings the statistics follow.
+    /// Notes on the Findings page that the log channels' alert rule `rule` matched a line of
+    /// `resource` in `channel`.
+    pub fn note_log_alert(&self, rule: &str, resource: Option<&str>, channel: &str, at_ms: i64) {
+        let generation = self.inner.supervisor.status().borrow().generation;
+        self.inner
+            .findings
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .note_log_alert(generation, rule, resource, channel, at_ms);
+    }
+
     /// What the console of the latest start showed that points at a fault.
     pub fn console_findings(&self) -> ConsoleFindings {
         self.inner

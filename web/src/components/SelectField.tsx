@@ -11,6 +11,7 @@ export function SelectField<Value extends string>({
     choices,
     onChange,
     narrowed = false,
+    labelHidden = false,
     className,
 }: {
     label: string;
@@ -19,12 +20,14 @@ export function SelectField<Value extends string>({
     onChange: (value: Value) => void;
     /** The choice narrows what the page shows: its border says so. */
     narrowed?: boolean;
+    /** Read by assistive technology only, in a row of filters that says what it is. */
+    labelHidden?: boolean;
     className?: string;
 }) {
     const id = useId();
     return (
         <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-            <label htmlFor={id} className="text-ui font-medium text-ink">
+            <label htmlFor={id} className={labelHidden ? 'sr-only' : 'text-ui font-medium text-ink'}>
                 {label}
             </label>
             <div className="relative">

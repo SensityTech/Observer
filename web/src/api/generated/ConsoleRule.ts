@@ -4,4 +4,4 @@
  * A kind of line Observer recognises, each from a line seen on a real server or written in
  * FXServer's sources.
  */
-export type ConsoleRule = "scriptError" | "scriptLoad" | "resourceStartFailed" | "resourceNotFound" | "commandTaken" | "noRuntime" | "stateBagTooLarge" | "deprecatedNative" | "nativeArgument" | "streamFolder" | "dataFileMissing" | "poolSize" | "configCommand" | "listingUnreachable" | "licenseMissing";
+export type ConsoleRule = "scriptError" | "scriptLoad" | "resourceStartFailed" | "resourceNotFound" | "commandTaken" | "noRuntime" | "stateBagTooLarge" | "deprecatedNative" | "nativeArgument" | "streamFolder" | "dataFileMissing" | "poolSize" | "configCommand" | "listingUnreachable" | "licenseMissing" | "logAlert";

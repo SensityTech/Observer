@@ -6,12 +6,12 @@ use std::sync::Arc;
 
 use futures_util::Stream;
 use futures_util::stream;
-use observer_app::{ConsoleLines, Error, Features, Watching};
+use observer_app::{Caller, ConsoleLines, Error, Features, Followed, LogFollower, Watching};
 use observer_domain::audit::AuditEntry;
 use observer_domain::diagnostics::DiagnosticsEvent;
 use observer_domain::features::Feature;
 use observer_domain::live::{AuditSnapshot, ObserverStatus, Topic, TopicEvent, TopicSnapshot};
-use observer_domain::logs::LogBatch;
+use observer_domain::logs::LogAlerts;
 use observer_domain::metrics::{LiveSample, MetricsSnapshot};
 use observer_domain::permissions::Permissions;
 use observer_domain::server::ConsoleBatch;
@@ -64,7 +64,8 @@ pub(super) fn allows(topic: Topic, held: Permissions) -> bool {
         // Names, versions and states: what the dashboard's start already shows one by one.
         Topic::ServerResources => any(&[Permissions::DASHBOARD_VIEW, Permissions::RESOURCES_CONTROL]),
         Topic::ServerEntities => any(&[Permissions::ENTITIES_VIEW]),
-        Topic::ServerLogs => any(&[Permissions::LOGS_VIEW]),
+        // An alert carries a line the account reads, as the lines' own topic would.
+        Topic::ServerLogs | Topic::ServerLogAlerts => any(&[Permissions::LOGS_VIEW]),
         Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
         Topic::ServerClothing => any(&[Permissions::CLOTHING_VIEW]),
         // Counts and a switch, no player: the rail and the status card show them everywhere.
@@ -93,6 +94,7 @@ pub(super) async fn open(
     since: Option<u64>,
     state: &AppState,
     server: Option<&Scope>,
+    caller: &Caller,
 ) -> Result<Feed, Error> {
     let scope = || server.ok_or_else(|| Error::from(ErrorCode::ServerNotFound));
     match topic {
@@ -164,8 +166,12 @@ pub(super) async fn open(
             TopicSnapshot::ServerAdmission,
             TopicEvent::ServerAdmission,
         )),
-        Topic::ServerLogs => log_feed(scope()?, false).await,
-        Topic::ServerLogsPrivate => log_feed(scope()?, true).await,
+        Topic::ServerLogs => log_feed(scope()?, false, caller).await,
+        Topic::ServerLogsPrivate => log_feed(scope()?, true, caller).await,
+        Topic::ServerLogAlerts => Ok(Feed {
+            snapshot: TopicSnapshot::ServerLogAlerts(LogAlerts::default()),
+            events: Some(log_events(scope()?.logs()?.follow_alerts(caller).await?, false)),
+        }),
         Topic::ServerEntities => {
             let (snapshot, live, watching) = scope()?.entities()?.watch();
             Ok(Feed {
@@ -205,9 +211,9 @@ fn diagnostics_events(events: broadcast::Receiver<DiagnosticsEvent>) -> Events {
 }
 
 /// The newest line, then the lines of the private channels when `private`, of the others
-/// otherwise.
-async fn log_feed(server: &Scope, private: bool) -> Result<Feed, Error> {
-    let (snapshot, batches) = server.logs()?.follow(private).await?;
+/// otherwise, as far as `caller` reads them.
+async fn log_feed(server: &Scope, private: bool, caller: &Caller) -> Result<Feed, Error> {
+    let (snapshot, batches) = server.logs()?.follow(private, caller).await?;
     Ok(Feed {
         snapshot: if private {
             TopicSnapshot::ServerLogsPrivate(snapshot)
@@ -219,21 +225,18 @@ async fn log_feed(server: &Scope, private: bool) -> Result<Feed, Error> {
 }
 
 /// Each batch of lines as it is written. A socket that falls behind starts over from a page.
-fn log_events(batches: broadcast::Receiver<Arc<LogBatch>>, private: bool) -> Events {
-    Box::pin(stream::unfold(batches, move |mut batches| async move {
-        let delivery = match batches.recv().await {
-            Ok(batch) => {
-                let batch = Arc::unwrap_or_clone(batch);
-                Delivery::Event(Box::new(if private {
-                    TopicEvent::ServerLogsPrivate(batch)
-                } else {
-                    TopicEvent::ServerLogs(batch)
-                }))
-            }
-            Err(RecvError::Lagged(_)) => Delivery::Missed,
-            Err(RecvError::Closed) => return None,
+fn log_events(follower: LogFollower, private: bool) -> Events {
+    Box::pin(stream::unfold(follower, move |mut follower| async move {
+        let delivery = match follower.next().await? {
+            Followed::Lines(batch) => Delivery::Event(Box::new(if private {
+                TopicEvent::ServerLogsPrivate(batch)
+            } else {
+                TopicEvent::ServerLogs(batch)
+            })),
+            Followed::Alerts(alerts) => Delivery::Event(Box::new(TopicEvent::ServerLogAlerts(alerts))),
+            Followed::Missed => Delivery::Missed,
         };
-        Some((delivery, batches))
+        Some((delivery, follower))
     }))
 }
 
