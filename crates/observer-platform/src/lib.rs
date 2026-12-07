@@ -44,6 +44,8 @@ pub use usage::{
 #[cfg(windows)]
 pub use windows::ProcessTree;
 #[cfg(windows)]
+pub use windows::account;
+#[cfg(windows)]
 pub use windows::acl;
 #[cfg(windows)]
 pub use windows::authenticode::{signer_of, verify_signature};
@@ -113,12 +115,18 @@ pub enum SpawnError {
 pub fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
     #[cfg(windows)]
     {
-        windows::spawn(launch)
+        windows::spawn(launch, None)
     }
     #[cfg(unix)]
     {
         unix::spawn(launch)
     }
+}
+
+/// Starts `launch` as [`spawn`] does, as the account `account` logged on as.
+#[cfg(windows)]
+pub fn spawn_as(launch: &Launch, account: &account::Logon) -> Result<Spawned, SpawnError> {
+    windows::spawn(launch, Some(account))
 }
 
 /// The processes whose executable lies under `dir`, by pid: what keeps a build from being deleted.
