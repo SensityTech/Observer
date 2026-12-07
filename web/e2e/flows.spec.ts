@@ -1,5 +1,6 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
+import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
 
@@ -257,11 +258,16 @@ test.describe.serial('Observer in a browser', () => {
         await expect(mara).toBeVisible({ timeout: 15_000 });
         await expect(online.getByText(en.players.label.fivem('Ada')).first()).toBeVisible();
         // The search reads the database, where the players' flush writes the label within a second.
+        // Before its answer the list still shows every player, Ada under her label as she is online:
+        // only the answer says the label was written.
         const list = page.getByRole('region', { name: en.players.list.title, exact: true });
         await expect(async () => {
             await page.reload();
             await list.getByRole('searchbox', { name: en.players.list.search }).fill('char-1234');
+            const searched = page.waitForResponse((response) => response.url().includes('search=char-1234'));
             await list.getByRole('button', { name: en.players.list.submit, exact: true }).click();
+            const found = (await (await searched).json()) as PlayerPage;
+            expect(found.players).toHaveLength(1);
             await expect(list.getByRole('link', { name: 'Mara Quinn', exact: true }).first()).toBeVisible({
                 timeout: 2_000,
             });
