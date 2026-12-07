@@ -139,6 +139,7 @@ const CFX_CATALOG: CatalogView = {
         },
     ],
     warnings: [],
+    answered: [],
 };
 const FOLDER_ROUTE = 'POST /servers/default/setup/folder';
 const CFG_ROUTE = 'POST /servers/default/setup/cfg';
@@ -254,6 +255,7 @@ const page = async ({
         fetchedAt: '2026-10-30T14:00:00Z',
         builds: [],
         warnings: [],
+        answered: [],
     });
     const view = render(
         <QueryClientProvider client={client}>

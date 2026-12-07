@@ -379,7 +379,7 @@ impl Supervision {
             warn!("FXServer was not started: no build is selected");
             self.note(
                 OBSERVER,
-                "FXServer was not started: no build is selected; install or import one on the Artifacts page",
+                "FXServer was not started: no build is selected; install or import one on the FXServer builds page",
             );
             return Ok(());
         }

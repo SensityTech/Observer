@@ -1478,10 +1478,10 @@ export const en = {
         invalidOwner: 'Fix them in Settings, under Launch, before the next start.',
         invalidOther: 'The owner fixes them in Settings, under Launch.',
         noBuild: 'No build is selected yet.',
-        noBuildHint: 'Install or import one on the Artifacts page.',
+        noBuildHint: 'Install or import one on the FXServer builds page.',
         openServer: 'Open the launch settings',
         openSetup: 'Set up the server',
-        openArtifacts: 'Open the Artifacts page',
+        openArtifacts: 'Open the FXServer builds page',
         buildProbation: (build: string, until: string) => `Build ${build}, on probation until ${until}`,
         buildProbationWaiting: (build: string) => `Build ${build}, on probation`,
         buildBack: (build: string, from: string) => `Build ${build}, back from ${from}`,
@@ -1492,8 +1492,8 @@ export const en = {
         utcClock: (clock: string) => `${clock} UTC`,
     },
     artifacts: {
-        title: 'Artifacts',
-        gloss: 'The FXServer builds Observer installs and runs.',
+        title: 'FXServer builds',
+        gloss: 'What Observer installs and runs.',
         zone: (times: string) => `${times} · dates in UTC`,
         utcTimes: 'Times in UTC',
         loading: 'Reading the builds',
@@ -1531,9 +1531,13 @@ export const en = {
             },
             commitMismatch: (build: string) =>
                 `The docs page and the changelogs name different commits for build ${build}.`,
+            txApi: "Cfx.re's versions document",
             docsPage: 'the docs page',
             changelog: 'the changelogs',
             branch: (name: string) => `branch ${name}`,
+            answered: (sources: string[]) =>
+                `The builds listed come from ${new Intl.ListFormat('en', { type: 'conjunction' }).format(sources)}.`,
+            noneAnswered: 'No source of builds answered.',
             longPath: (length: string) =>
                 `The data folder is ${length} characters long: FXServer fails on paths past 260.`,
             lowDisk: (free: string) => `Only ${free} are free on the disk of the data folder.`,
@@ -1604,6 +1608,7 @@ export const en = {
                 truncated: 'the download was cut short.',
                 archiveChanged:
                     'the archive differs from the one first installed for this build, so it is not trusted.',
+                checksumMismatch: 'the archive is not the one whose checksum Cfx.re publishes.',
                 diskSpace: 'the disk is too full.',
                 unsafeEntry: 'the archive holds an entry Observer refuses.',
                 damaged: 'the archive is damaged.',
@@ -2469,7 +2474,7 @@ export const en = {
         },
     },
     schedule: {
-        title: 'Schedule',
+        title: 'Restarts',
         gloss: 'When FXServer restarts by itself.',
         zone: (zone: string, offset: string) => `Times in ${zone} (${offset})`,
         zoneUnknown: (zone: string) => `Times in UTC: this browser does not know ${zone}`,
@@ -4036,7 +4041,7 @@ export const en = {
         profileLog: 'Open in the drop log',
     },
     changes: {
-        title: 'Changes',
+        title: 'File changes',
         gloss: 'What each start of the server ran from.',
         timeNote: 'Times in your time zone',
         loading: 'Reading the changes',
@@ -5287,7 +5292,7 @@ export const en = {
         unknown: 'The state of FXServer is not known yet.',
         notConfigured: 'FXServer has no launch settings yet.',
         invalid: 'The launch settings need fixing in Settings, under Launch.',
-        noBuild: 'No build is selected: install or import one on the Artifacts page.',
+        noBuild: 'No build is selected: install or import one on the FXServer builds page.',
         running: 'FXServer is already running.',
         notRunning: 'FXServer is not running.',
         stopping: 'FXServer is stopping.',
@@ -5699,11 +5704,12 @@ export const en = {
         unsaved: 'Nothing is saved yet: Observer needs these settings to start FXServer.',
         changedElsewhere:
             'These settings were changed in another session since you opened them. Discard your changes to see theirs, then make yours again.',
-        buildSelected: (build: string) => `FXServer starts build ${build}, chosen on the Artifacts page.`,
+        buildSelected: (build: string) =>
+            `FXServer starts build ${build}, chosen on the FXServer builds page.`,
         buildNone: 'No build is selected yet.',
         buildUnknown: 'The selected build is not known while the live link is down.',
         legacyBuild:
-            'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it on the Artifacts page to keep using it.',
+            'FXServer ran from a folder of yours until this version. Observer now runs builds from its data folder: import it on the FXServer builds page to keep using it.',
         onesync: 'OneSync',
         onesyncModes: { off: 'Off', on: 'On', legacy: 'Legacy' } satisfies Record<OneSync, string>,
         editions: {
@@ -6529,11 +6535,11 @@ export const en = {
             },
             restarts: {
                 name: 'Restarts',
-                about: 'When FXServer restarts by itself, and how long before your resources hear of it. Skipping or delaying one restart is on the Schedule page.',
+                about: 'When FXServer restarts by itself, and how long before your resources hear of it. Skipping or delaying one restart is on the Restarts page.',
             },
             builds: {
                 name: 'FXServer builds',
-                about: 'Which builds Observer lists, keeps and falls back to. Installing and choosing a build is on the Artifacts page.',
+                about: 'Which builds Observer lists, keeps and falls back to. Installing and choosing a build is on the FXServer builds page.',
             },
             backups: {
                 name: 'Backups',
@@ -6583,7 +6589,7 @@ export const en = {
             },
             build: {
                 label: 'FXServer build',
-                about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the Artifacts page.',
+                about: 'The build of FXServer that starts. It is installed, chosen and rolled back on the FXServer builds page.',
             },
             edition: {
                 label: 'Edition',
@@ -6655,7 +6661,7 @@ export const en = {
             },
             keepBuilds: {
                 label: 'Builds to keep',
-                about: 'Only used when you press Clean up on the Artifacts page: it deletes the oldest builds past this count, besides those in use. Observer never deletes a build by itself.',
+                about: 'Only used when you press Clean up on the FXServer builds page: it deletes the oldest builds past this count, besides those in use. Observer never deletes a build by itself.',
             },
             autoRollback: {
                 label: 'Go back to the last healthy build',
@@ -6663,7 +6669,7 @@ export const en = {
             },
             branches: {
                 label: 'Test branches',
-                about: "Builds of these runtime.fivem.net branches are listed next to master's on the Artifacts page, to try one before it is released. 10 at most.",
+                about: "Builds of these runtime.fivem.net branches are listed next to master's on the FXServer builds page, to try one before it is released. 10 at most.",
             },
             backupsBeforeRestarts: {
                 label: 'Before restarts',
@@ -6731,7 +6737,7 @@ export const en = {
             },
             changesEnabled: {
                 label: 'Take a snapshot at each start',
-                about: 'Observer lists the server folder as FXServer starts, then reads what changed once it is up: the Changes page compares two starts with it.',
+                about: 'Observer lists the server folder as FXServer starts, then reads what changed once it is up: the File changes page compares two starts with it.',
             },
             startEvent: {
                 label: 'Raise observer:startChanges',
@@ -7054,7 +7060,7 @@ export const en = {
         },
         launch: {
             runSetup: 'Run the setup',
-            openArtifacts: 'Open the Artifacts page',
+            openArtifacts: 'Open the FXServer builds page',
             groups: { files: 'Files', game: 'Game', hang: 'Hang detection', stop: 'Stop' },
             stopHoldRange: 'A whole number of seconds, from 5 to 600.',
             heldBy: (resources: string[]) =>
@@ -7123,14 +7129,14 @@ export const en = {
             },
         },
         restarts: {
-            openSchedule: 'Open the Schedule page',
+            openSchedule: 'Open the Restarts page',
             groups: { when: 'When', around: 'Around each restart' },
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
         },
         builds: {
-            openArtifacts: 'Open the Artifacts page',
+            openArtifacts: 'Open the FXServer builds page',
         },
         map: {
             openMap: 'Open the Live map',
@@ -7392,7 +7398,7 @@ export const en = {
             drops: 'Player drops',
             players: 'Players',
             statistics: 'Statistics',
-            openChanges: 'Open the Changes page',
+            openChanges: 'Open the File changes page',
             samples: (days: number) => `Five-second samples · ${count(days, { one: 'day', other: 'days' })}`,
             minutes: (days: number) => `Minute averages · ${count(days, { one: 'day', other: 'days' })}`,
             hours: 'Hour averages and runs · kept for good',
@@ -7619,7 +7625,6 @@ export const en = {
         namesPlayer: ['player_banned', 'player_kicked', 'direct_message_sent'] as AuditAction[],
         fieldNames: {
             reason: 'Reason',
-            minutes: 'Minutes',
             message: 'Message',
             command: 'Command',
             description: 'Why',
@@ -7862,6 +7867,13 @@ export const en = {
             delay: 'a delay',
         },
         buildKinds: { install: 'Install', import: 'Import' } satisfies Record<JobKind, string>,
+        // When a feature switched or an update applies.
+        applies: {
+            now: 'At once',
+            nextServerStart: 'At the next start of FXServer',
+            observerRestart: 'At the next start of Observer',
+            scheduledRestart: 'At the next scheduled restart',
+        } satisfies Record<Applies | UpdateWhen, string>,
         applyModes: {
             now: 'Restart now',
             nextStart: 'At the next start',
@@ -7883,6 +7895,7 @@ export const en = {
             badLength: 'wrong length',
             truncated: 'cut short',
             archiveChanged: 'archive changed',
+            checksumMismatch: 'checksum mismatch',
             diskSpace: 'disk full',
             unsafeEntry: 'unsafe entry',
             damaged: 'damaged archive',
@@ -8056,6 +8069,11 @@ export const en = {
             until: 'Tried up to',
             passes: 'On the maintenance list',
             since: 'On since',
+            player: 'Profile',
+            minutes: 'Length',
+            identifiers: 'Identifiers',
+            tokens: 'Hardware tokens',
+            applies: 'Applies',
         },
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
@@ -9664,8 +9682,8 @@ export const en = {
         dashboard: 'Dashboard',
         console: 'Console',
         server: 'Server',
-        schedule: 'Schedule',
-        artifacts: 'Builds',
+        schedule: 'Restarts',
+        artifacts: 'FXServer builds',
         users: 'Users',
         audit: 'Audit log',
         settings: 'Settings',
@@ -9674,7 +9692,7 @@ export const en = {
         files: 'Files',
         players: 'Players',
         drops: 'Player drops',
-        changes: 'Changes',
+        changes: 'File changes',
         backups: 'Backups',
         entities: 'Entities',
         clothing: 'Clothing',
@@ -9853,7 +9871,7 @@ export const en = {
         build_in_use: 'A process still runs from this build. Stop it, then delete the build.',
         invalid_artifact_settings: 'Some settings need fixing. Each one says why next to its field.',
         invalid_import_folder: 'This folder cannot hold a build FXServer runs: the field says why.',
-        no_build_selected: 'No build is selected yet. Install or import one on the Artifacts page.',
+        no_build_selected: 'No build is selected yet. Install or import one on the FXServer builds page.',
         crash_not_found: 'This crash is no longer recorded.',
         crash_file_not_found: 'This file is no longer on the host.',
         crash_file_too_large: (params) =>
