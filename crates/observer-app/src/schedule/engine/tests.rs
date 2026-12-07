@@ -1840,10 +1840,16 @@ fn a_run_gets_one_memory_restart_which_staff_may_cancel() {
         2,
         Some("2026-10-28T09:08:00Z"),
     );
-    let next_run = samples(&mut sim, "2026-10-28T09:10:00Z", 60, 9 * GIB);
+    let young = samples(&mut sim, "2026-10-28T09:10:00Z", 120, 9 * GIB);
+    let next_run = samples(&mut sim, "2026-10-28T10:08:00Z", 60, 9 * GIB);
+    assert_eq!(
+        planned(&young),
+        [],
+        "a run that holds as much in its first hour is not leaking"
+    );
     assert_eq!(
         planned(&next_run),
-        [(ts("2026-10-28T09:11:00Z"), ts("2026-10-28T09:21:00Z"))]
+        [(ts("2026-10-28T10:09:00Z"), ts("2026-10-28T10:19:00Z"))]
     );
 }
 

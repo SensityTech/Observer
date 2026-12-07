@@ -34,6 +34,9 @@ const MEMORY_GAP: SignedDuration = SignedDuration::from_secs(30);
 /// How far ahead the restart the memory asks for is planned, so that resources and players hear of
 /// it at the usual warnings.
 pub(crate) const MEMORY_LEAD: SignedDuration = SignedDuration::from_mins(10);
+/// A run past the limit sooner than this after its start holds that much by itself: restarting it
+/// would only start another run that does the same.
+const MEMORY_SETTLED: SignedDuration = SignedDuration::from_hours(1);
 const MEGABYTE: u64 = 1024 * 1024;
 
 /// The stored settings with the zone they resolve to.
@@ -726,8 +729,9 @@ impl State {
             && self.server.as_ref().and_then(|view| view.players) == Some(0)
     }
 
-    /// Plans a restart of the run once its memory stayed past the limit for [`MEMORY_HELD`], unless
-    /// one comes within [`MEMORY_LEAD`] anyway. Whether it planned one, in place of the next.
+    /// Plans a restart of a run up for [`MEMORY_SETTLED`] once its memory stayed past the limit for
+    /// [`MEMORY_HELD`], unless one comes within [`MEMORY_LEAD`] anyway. Whether it planned one, in
+    /// place of the next.
     fn watch_memory(
         &mut self,
         settings: &Settings,
@@ -737,9 +741,13 @@ impl State {
     ) -> bool {
         let limit = settings.stored.memory_limit_mb;
         let run = self.run;
+        let young = self
+            .started_at()
+            .is_none_or(|started_at| now.duration_since(started_at) < MEMORY_SETTLED);
         if limit == 0
             || !self.online()
             || run.is_none()
+            || young
             || self.memory_run == run
             || bytes <= u64::from(limit) * MEGABYTE
         {
