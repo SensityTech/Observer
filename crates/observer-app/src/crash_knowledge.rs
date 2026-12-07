@@ -176,8 +176,10 @@ impl CrashNotes {
             .await
     }
 
-    /// An entry's findings; who had the crash only for `PLAYERS_VIEW`.
-    pub async fn findings(&self, id: i64, held: Permissions) -> Result<CrashFindings, Error> {
+    /// An entry's findings; who had the crash only for `PLAYERS_VIEW`, and only while they are a
+    /// player of `server`, which keeps its players apart.
+    pub async fn findings(&self, server: &str, id: i64, held: Permissions) -> Result<CrashFindings, Error> {
+        let server = server.to_owned();
         let rows = self
             .inner
             .db
@@ -185,7 +187,7 @@ impl CrashNotes {
                 if stored::note(conn, id)?.is_none() {
                     return Err(ErrorCode::CrashNoteNotFound.into());
                 }
-                Ok(stored::findings(conn, id)?)
+                Ok(stored::findings(conn, &server, id)?)
             })
             .await?;
         let named = held.contains(Permissions::PLAYERS_VIEW);
@@ -210,10 +212,12 @@ impl CrashNotes {
         })
     }
 
-    /// Adds what the staff found of a player's crash; naming the player needs `PLAYERS_VIEW`.
+    /// Adds what the staff found of a player's crash; naming the player needs `PLAYERS_VIEW`, and
+    /// the player is one of `server`'s.
     pub async fn add_finding(
         &self,
         caller: &Caller,
+        server: &str,
         id: i64,
         finding: CrashFindingRequest,
     ) -> Result<CrashFindings, Error> {
@@ -226,6 +230,7 @@ impl CrashNotes {
         let now = self.inner.clock.now();
         let by = caller.username.clone();
         let record = Record::by(caller, AuditAction::CrashFindingAdded);
+        let theirs = server.to_owned();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
@@ -233,7 +238,7 @@ impl CrashNotes {
                     return Err(ErrorCode::CrashNoteNotFound.into());
                 };
                 if let Some(player) = finding.player
-                    && !stored::player_exists(tx, player)?
+                    && !stored::player_exists(tx, &theirs, player)?
                 {
                     return Err(ErrorCode::PlayerNotFound.into());
                 }
@@ -245,12 +250,13 @@ impl CrashNotes {
                 Ok(())
             })
             .await?;
-        self.findings(id, caller.permissions).await
+        self.findings(server, id, caller.permissions).await
     }
 
     pub async fn delete_finding(
         &self,
         caller: &Caller,
+        server: &str,
         id: i64,
         finding: i64,
     ) -> Result<CrashFindings, Error> {
@@ -272,7 +278,7 @@ impl CrashNotes {
                 Ok(())
             })
             .await?;
-        self.findings(id, caller.permissions).await
+        self.findings(server, id, caller.permissions).await
     }
 
     /// Which entries explain the range's signatures the viewer sees, and how many of the range's

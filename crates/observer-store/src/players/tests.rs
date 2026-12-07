@@ -28,12 +28,24 @@ fn see(
     others: &[(IdentifierKind, String)],
     when: &str,
 ) -> (i64, [u8; 16]) {
+    see_on(conn, "default", license, name, others, when)
+}
+
+fn see_on(
+    conn: &mut Connection,
+    server: &str,
+    license: &str,
+    name: &str,
+    others: &[(IdentifierKind, String)],
+    when: &str,
+) -> (i64, [u8; 16]) {
     let tx = conn.transaction().unwrap();
     let mut pseudonym = [0; 16];
     pseudonym[..license.len().min(16)].copy_from_slice(&license.as_bytes()[license.len() - 16..]);
     let seen = record_seen(
         &tx,
         &Seen {
+            server,
             license,
             name: Some(name),
             others,
@@ -112,7 +124,7 @@ fn an_older_sighting_does_not_replace_the_latest_name() {
 
     see(&mut conn, ADA, "Ada", &[], "2026-10-01T10:00:00Z");
 
-    let profile = profile(&conn, id, "2026-10-01").unwrap().unwrap();
+    let profile = profile(&conn, "default", id, "2026-10-01").unwrap().unwrap();
     assert_eq!(profile.summary.name, "Ada L.");
     assert_eq!(profile.summary.first_seen, at("2026-10-01T10:00:00Z"));
 }
@@ -168,7 +180,7 @@ fn a_session_is_credited_once_across_its_days() {
     tx.commit().unwrap();
 
     assert!(!again);
-    let profile = profile(&conn, id, "2026-10-01").unwrap().unwrap();
+    let profile = profile(&conn, "default", id, "2026-10-01").unwrap().unwrap();
     assert_eq!(profile.summary.play_ms, 5 * 3_600_000);
     assert_eq!(profile.summary.sessions, 1);
     assert_eq!(profile.summary.recent_ms, 5 * 3_600_000);
@@ -309,7 +321,7 @@ fn retention_runs_per_link_then_drops_identifiers_nobody_holds() {
     see(&mut conn, ADA, "Ada", &[token(1)], "2026-10-30T00:00:00Z");
 
     let tx = conn.transaction().unwrap();
-    let expired = expire(&tx, now, &PlayersSettings::default(), "2025-09-26").unwrap();
+    let expired = expire(&tx, "default", now, &PlayersSettings::default(), "2025-09-26").unwrap();
     tx.commit().unwrap();
 
     assert_eq!(expired.links, 1);
@@ -331,6 +343,7 @@ fn a_profile_goes_after_its_retention_unless_the_player_is_online() {
     open_credit(&tx, "default", [7; 16], online, at("2024-01-01T00:00:00Z"), 1).unwrap();
     let expired = expire(
         &tx,
+        "default",
         at("2026-10-31T00:00:00Z"),
         &PlayersSettings::default(),
         "2025-09-26",
@@ -339,8 +352,8 @@ fn a_profile_goes_after_its_retention_unless_the_player_is_online() {
     tx.commit().unwrap();
 
     assert_eq!(expired.players, 1);
-    assert!(profile(&conn, gone, "2026-10-01").unwrap().is_none());
-    assert!(profile(&conn, online, "2026-10-01").unwrap().is_some());
+    assert!(profile(&conn, "default", gone, "2026-10-01").unwrap().is_none());
+    assert!(profile(&conn, "default", online, "2026-10-01").unwrap().is_some());
 }
 
 #[test]
@@ -358,7 +371,7 @@ fn forgetting_a_player_keeps_what_another_licence_holds() {
     let grace = see(&mut conn, GRACE, "Grace", &[shared], "2026-10-31T10:00:00Z").0;
 
     let tx = conn.transaction().unwrap();
-    let forgotten = forget(&tx, ada, [3; 16], at("2026-10-31T12:00:00Z"))
+    let forgotten = forget(&tx, "default", ada, [3; 16], at("2026-10-31T12:00:00Z"))
         .unwrap()
         .unwrap();
     tx.commit().unwrap();
@@ -383,7 +396,7 @@ fn forgetting_a_player_keeps_what_another_licence_holds() {
 }
 
 fn forgotten_fingerprints(conn: &Connection) -> Vec<[u8; 16]> {
-    forgotten(conn).unwrap().into_keys().collect()
+    forgotten(conn, "default").unwrap().into_keys().collect()
 }
 
 #[test]
@@ -408,6 +421,7 @@ fn the_list_sorts_by_play_time_and_pages_by_key() {
         );
     }
     let query = |after| PlayerQuery {
+        server: "default".to_owned(),
         filter: PlayerFilter::All,
         sort: PlayerSort::PlayTime,
         recent_from: "2026-10-02".to_owned(),
@@ -430,6 +444,7 @@ fn a_name_search_matches_the_start_of_a_name_literally() {
     see(&mut conn, ADA, "Ada_99", &[], "2026-10-31T10:00:00Z");
     see(&mut conn, GRACE, "Adax99", &[], "2026-10-31T10:00:00Z");
     let query = |filter| PlayerQuery {
+        server: "default".to_owned(),
         filter,
         sort: PlayerSort::LastSeen,
         recent_from: "2026-10-02".to_owned(),
@@ -456,7 +471,7 @@ fn give_label(conn: &mut Connection, license: &str, name: Option<&str>, id: Opti
         id: id.map(str::to_owned),
         resource: Some("characters".to_owned()),
     };
-    record_label(&tx, license, &label, at(when)).unwrap();
+    record_label(&tx, "default", license, &label, at(when)).unwrap();
     tx.commit().unwrap();
 }
 
@@ -501,7 +516,7 @@ fn a_label_given_again_keeps_when_it_was_first_given() {
             resource: Some("characters".to_owned()),
         }
     );
-    let profile = profile(&conn, id, "2026-10-01").unwrap().unwrap();
+    let profile = profile(&conn, "default", id, "2026-10-01").unwrap().unwrap();
     assert_eq!(profile.summary.name, "Ada", "a label never renames a player");
 }
 
@@ -552,6 +567,7 @@ fn a_search_finds_a_player_by_the_start_of_a_label_name_or_its_whole_id() {
     );
     let found = |text: &str| -> Vec<String> {
         let query = PlayerQuery {
+            server: "default".to_owned(),
             filter: PlayerFilter::Name(text.to_owned()),
             sort: PlayerSort::LastSeen,
             recent_from: "2026-10-02".to_owned(),
@@ -570,7 +586,7 @@ fn a_search_finds_a_player_by_the_start_of_a_label_name_or_its_whole_id() {
     assert_eq!(found("CHAR-12"), Vec::<String>::new(), "an id is matched whole");
     assert_eq!(found("Gra"), ["Grace"]);
     assert_eq!(
-        pseudonyms(&conn, &PlayerFilter::Name("CHAR-1234".to_owned()), 10)
+        pseudonyms(&conn, "default", &PlayerFilter::Name("CHAR-1234".to_owned()), 10)
             .unwrap()
             .len(),
         1
@@ -587,6 +603,7 @@ fn labels_expire_with_the_names_and_go_with_a_forgotten_player() {
     let tx = conn.transaction().unwrap();
     let expired = expire(
         &tx,
+        "default",
         at("2026-10-31T00:00:00Z"),
         &PlayersSettings::default(),
         "2025-09-26",
@@ -597,7 +614,7 @@ fn labels_expire_with_the_names_and_go_with_a_forgotten_player() {
     assert_eq!(expired.labels, 1);
     assert_eq!(labels(&conn, ada).unwrap().len(), 1);
     let tx = conn.transaction().unwrap();
-    forget(&tx, ada, [3; 16], at("2026-10-31T12:00:00Z")).unwrap();
+    forget(&tx, "default", ada, [3; 16], at("2026-10-31T12:00:00Z")).unwrap();
     tx.commit().unwrap();
     let rows: i64 = conn
         .query_row("SELECT count(*) FROM player_label", [], |row| row.get(0))
@@ -657,6 +674,7 @@ fn every_sort_pages_through_every_player_once() {
             let rows = page(
                 &conn,
                 &PlayerQuery {
+                    server: "default".to_owned(),
                     filter: PlayerFilter::All,
                     sort,
                     recent_from: "2026-10-21".to_owned(),
@@ -694,4 +712,154 @@ fn a_server_settles_only_the_sessions_it_opened() {
     };
     assert_eq!(keys("default"), [[1; 16]]);
     assert_eq!(keys("test"), [[2; 16]]);
+}
+
+#[test]
+fn a_licence_has_a_profile_on_each_server_and_each_server_sees_its_own() {
+    let mut conn = memory();
+    let (on_default, _) = see_on(
+        &mut conn,
+        "default",
+        ADA,
+        "Ada",
+        &[discord("42"), token(1)],
+        "2026-10-30T20:00:00Z",
+    );
+    let (on_test, _) = see_on(
+        &mut conn,
+        "test",
+        ADA,
+        "Ada Test",
+        &[discord("42")],
+        "2026-10-31T20:00:00Z",
+    );
+    see_on(
+        &mut conn,
+        "test",
+        GRACE,
+        "Grace",
+        &[discord("42")],
+        "2026-10-31T20:00:00Z",
+    );
+
+    assert_ne!(on_default, on_test);
+    let page_of = |conn: &Connection, server: &str| {
+        page(
+            conn,
+            &PlayerQuery {
+                server: server.to_owned(),
+                filter: PlayerFilter::All,
+                sort: PlayerSort::LastSeen,
+                recent_from: "2026-10-01".to_owned(),
+                after: None,
+                limit: 10,
+            },
+        )
+        .unwrap()
+        .into_iter()
+        .map(|(row, _)| (row.id, row.name))
+        .collect::<Vec<_>>()
+    };
+    assert_eq!(page_of(&conn, "default"), [(on_default, "Ada".to_owned())]);
+    assert_eq!(page_of(&conn, "test").len(), 2);
+    assert_eq!(profile(&conn, "default", on_test, "2026-10-01").unwrap(), None);
+    assert_eq!(
+        profile(&conn, "test", on_test, "2026-10-01")
+            .unwrap()
+            .unwrap()
+            .summary
+            .name,
+        "Ada Test"
+    );
+    // Grace shares a Discord with Ada on the test server alone.
+    assert_eq!(links(&conn, on_default).unwrap(), []);
+    assert_eq!(links(&conn, on_test).unwrap().len(), 1);
+    let shown = identifiers(&conn, on_default).unwrap();
+    assert!(
+        shown.iter().all(|identifier| identifier.other_licences == 0),
+        "{shown:?}"
+    );
+    assert_eq!(
+        by_license(&conn, "test", &[ADA.to_owned()]).unwrap()[ADA].0,
+        on_test
+    );
+}
+
+#[test]
+fn forgetting_a_player_forgets_them_on_their_server_only() {
+    let mut conn = memory();
+    let (on_default, _) = see_on(
+        &mut conn,
+        "default",
+        ADA,
+        "Ada",
+        &[discord("42")],
+        "2026-10-30T20:00:00Z",
+    );
+    let (on_test, _) = see_on(
+        &mut conn,
+        "test",
+        ADA,
+        "Ada",
+        &[discord("42")],
+        "2026-10-30T20:00:00Z",
+    );
+
+    let tx = conn.transaction().unwrap();
+    assert_eq!(
+        forget(&tx, "default", on_test, [7; 16], at("2026-11-01T00:00:00Z")).unwrap(),
+        None
+    );
+    assert!(
+        forget(&tx, "test", on_test, [7; 16], at("2026-11-01T00:00:00Z"))
+            .unwrap()
+            .is_some()
+    );
+    tx.commit().unwrap();
+
+    assert!(
+        profile(&conn, "default", on_default, "2026-10-01")
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(identifiers(&conn, on_default).unwrap().len(), 1);
+    assert_eq!(forgotten(&conn, "default").unwrap().len(), 0);
+    assert_eq!(forgotten(&conn, "test").unwrap().len(), 1);
+}
+
+#[test]
+fn the_retention_of_a_server_leaves_another_servers_players() {
+    let mut conn = memory();
+    let (on_default, _) = see_on(
+        &mut conn,
+        "default",
+        ADA,
+        "Ada",
+        &[discord("42")],
+        "2026-01-01T20:00:00Z",
+    );
+    see_on(
+        &mut conn,
+        "test",
+        GRACE,
+        "Grace",
+        &[discord("43")],
+        "2026-01-01T20:00:00Z",
+    );
+    let retention = PlayersSettings {
+        profile_days: Some(30),
+        ..PlayersSettings::default()
+    };
+
+    let tx = conn.transaction().unwrap();
+    let expired = expire(&tx, "test", at("2026-11-01T00:00:00Z"), &retention, "2026-10-01").unwrap();
+    tx.commit().unwrap();
+
+    assert_eq!(expired.players, 1);
+    assert!(
+        profile(&conn, "default", on_default, "2026-10-01")
+            .unwrap()
+            .is_some()
+    );
+    assert_eq!(identifiers(&conn, on_default).unwrap().len(), 1);
 }

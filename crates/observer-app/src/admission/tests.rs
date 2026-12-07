@@ -5,7 +5,7 @@ use observer_domain::allowlist::{
     self as rules, AllowlistSettings, ApproveRequest, DenyRequests, RequestPage,
 };
 use observer_domain::audit::{AuditAction, AuditEntry, AuditFilter};
-use observer_domain::bans::BanRequest;
+use observer_domain::bans::{BanRequest, BanScope};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::maintenance::{AddPass, MaintenanceSettings, MaintenanceStatus, SetMaintenance};
 use observer_domain::permissions::Permissions;
@@ -470,6 +470,7 @@ async fn a_ban_refuses_before_the_allowlist_and_an_approved_player_stays_banned(
             identifiers: vec![license.to_owned()],
             reason: "Aimbot".to_owned(),
             minutes: None,
+            scope: BanScope::EveryServer,
         };
         bans.push(lab.bans.ban(&staff(), request).await.unwrap().code);
     }
@@ -639,6 +640,7 @@ async fn a_ban_refuses_before_maintenance_even_on_its_list() {
         identifiers: vec![KAITO.to_owned()],
         reason: "Aimbot".to_owned(),
         minutes: None,
+        scope: BanScope::EveryServer,
     };
     let ban = lab.bans.ban(&staff(), request).await.unwrap().code;
 

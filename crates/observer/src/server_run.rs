@@ -249,6 +249,7 @@ impl ServerRun {
                     supervision: supervision.clone(),
                     schedule: schedule.status(),
                     data_dir: paths.root.clone(),
+                    server_dir: place.dir.clone(),
                 })
                 .await?;
                 let switched = features.switched(Feature::Players, move || task.close());

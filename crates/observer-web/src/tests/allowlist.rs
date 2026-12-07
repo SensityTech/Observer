@@ -22,7 +22,7 @@ impl Server {
     async fn asked(&self, license: &'static str, name: &'static str, code: &'static str) {
         let at = self.clock.now();
         self.db
-            .write(move |tx| allowlist::ask(tx, license, Some(name), code, at, 100))
+            .write(move |tx| allowlist::ask(tx, "default", license, Some(name), code, at, 100))
             .await
             .unwrap();
     }

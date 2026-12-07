@@ -45,6 +45,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0034_audit_server.sql")),
     M::up(include_str!("../migrations/0035_role_servers.sql")),
     M::up(include_str!("../migrations/0036_user_servers.sql")),
+    M::up(include_str!("../migrations/0037_server_players.sql")).foreign_key_check(),
 ];
 
 /// The schema version this build migrates to.
@@ -56,7 +57,6 @@ pub(crate) fn latest() -> usize {
 pub(crate) fn apply(conn: &mut Connection, backups: &Path) -> Result<(), StoreError> {
     let migrations = Migrations::from_slice(MIGRATIONS);
     let known = latest();
-
     match migrations.current_version(conn)? {
         SchemaVersion::Outside(found) => {
             return Err(StoreError::TooNew {
@@ -76,7 +76,16 @@ pub(crate) fn apply(conn: &mut Connection, backups: &Path) -> Result<(), StoreEr
         SchemaVersion::NoneSet | SchemaVersion::Inside(_) => {}
     }
 
-    migrations.to_latest(conn)?;
+    to_latest(conn, &migrations)
+}
+
+/// A table that others point at is rebuilt with foreign keys off, as SQLite asks: dropping it with
+/// them on would delete or blank what points at it. A migration that needs it checks them.
+fn to_latest(conn: &mut Connection, migrations: &Migrations<'_>) -> Result<(), StoreError> {
+    conn.pragma_update(None, "foreign_keys", false)?;
+    let migrated = migrations.to_latest(conn);
+    conn.pragma_update(None, "foreign_keys", true)?;
+    migrated?;
     Ok(())
 }
 
@@ -123,7 +132,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
         assert_eq!(stored.version, 7);
@@ -176,7 +185,7 @@ mod tests {
         };
         let before = rows(&conn);
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         assert_eq!(rows(&conn), before);
         conn.execute(
@@ -231,7 +240,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         assert_eq!(crate::files::uploads(&conn).unwrap().len(), 1);
         for table in ["tool_settings", "tool_runs", "tool_changes"] {
@@ -258,10 +267,12 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let now = "2026-11-10T00:00:00Z".parse().unwrap();
-        let ban = crate::bans::by_code(&conn, "K7QM-2XPA", now).unwrap().unwrap();
+        let ban = crate::bans::by_code(&conn, "default", "K7QM-2XPA", now)
+            .unwrap()
+            .unwrap();
         assert_eq!(ban.reason, "Aimbot on stream");
         assert_eq!(ban.edits, []);
         assert_eq!(crate::bans::templates(&conn).unwrap(), []);
@@ -281,7 +292,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
         assert_eq!(stored.version, 4);
@@ -318,7 +329,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
         assert_eq!(stored.version, 4);
@@ -346,7 +357,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
         assert_eq!(stored.version, 7);
@@ -376,7 +387,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let fx = ServerProgram::FxServer;
         let state = crate::artifacts::state(&conn, "default", fx).unwrap();
@@ -428,7 +439,7 @@ mod tests {
             .query_row("SELECT created_at FROM instance", [], |row| row.get(0))
             .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let servers = crate::servers::list(&conn).unwrap();
         assert_eq!(servers.len(), 1);
@@ -467,7 +478,7 @@ mod tests {
         )
         .unwrap();
 
-        migrations.to_latest(&mut conn).unwrap();
+        to_latest(&mut conn, &migrations).unwrap();
 
         let records = crate::players::open_records(&conn, "default").unwrap();
         assert_eq!(
@@ -487,5 +498,161 @@ mod tests {
         assert_eq!(connections.len(), 1);
         let processes = crate::diagnostics::processes(&conn, "default", 10).unwrap();
         assert_eq!(processes.len(), 1);
+    }
+
+    #[test]
+    fn a_0035_database_keeps_its_players_bans_and_passes_on_the_default_server_and_loses_nothing() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 35).unwrap();
+        fill_0035(&conn);
+        let count = |conn: &Connection, table: &str| -> i64 {
+            conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| row.get(0))
+                .unwrap()
+        };
+        let tables = [
+            "player",
+            "player_day",
+            "player_open_session",
+            "player_identifier",
+            "player_name",
+            "player_label",
+            "player_forgotten",
+            "ban",
+            "ban_identifier",
+            "crash_finding",
+            "allowlist_approval",
+            "allowlist_request",
+            "maintenance_pass",
+        ];
+        let before: Vec<i64> = tables.iter().map(|table| count(&conn, table)).collect();
+
+        to_latest(&mut conn, &migrations).unwrap();
+
+        let after: Vec<i64> = tables.iter().map(|table| count(&conn, table)).collect();
+        assert_eq!(after, before);
+        assert!(after.iter().all(|rows| *rows == 1), "{after:?}");
+        for table in [
+            "player",
+            "player_forgotten",
+            "allowlist_approval",
+            "allowlist_request",
+            "maintenance_pass",
+        ] {
+            let elsewhere: i64 = conn
+                .query_row(
+                    &format!("SELECT count(*) FROM {table} WHERE server_id <> 'default'"),
+                    [],
+                    |row| row.get(0),
+                )
+                .unwrap();
+            assert_eq!(elsewhere, 0, "{table}");
+        }
+        let profile = crate::players::profile(&conn, "default", 4, "2026-12-01")
+            .unwrap()
+            .unwrap();
+        assert_eq!(
+            (profile.summary.name.as_str(), profile.summary.play_ms),
+            ("Ada", 3_600_000)
+        );
+        assert_eq!(
+            crate::players::profile(&conn, "test", 4, "2026-12-01").unwrap(),
+            None
+        );
+        let now = "2026-12-07T09:00:00Z".parse().unwrap();
+        let ban = crate::bans::by_code(&conn, "test", "K7QM-2XPA", now)
+            .unwrap()
+            .unwrap();
+        assert_eq!((ban.server, ban.player), (None, None));
+        let ban = crate::bans::by_code(&conn, "default", "K7QM-2XPA", now)
+            .unwrap()
+            .unwrap();
+        assert_eq!(ban.player, Some(4));
+        let broken: i64 = conn
+            .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(broken, 0);
+        let foreign_keys: bool = conn
+            .query_row("PRAGMA foreign_keys", [], |row| row.get(0))
+            .unwrap();
+        assert!(foreign_keys);
+        conn.execute(
+            "INSERT INTO player (server_id, license, pseudonym, name, first_seen, last_seen)
+             VALUES ('test', 'license:00000000000000000000000000000000000000a1', zeroblob(16), 'Ada',
+                 '2026-12-07T09:00:00.000Z', '2026-12-07T09:00:00.000Z')",
+            [],
+        )
+        .unwrap();
+        let again = conn.execute(
+            "INSERT INTO player (server_id, license, pseudonym, name, first_seen, last_seen)
+             VALUES ('default', 'license:00000000000000000000000000000000000000a1', randomblob(16), 'Ada',
+                 '2026-12-07T09:00:00.000Z', '2026-12-07T09:00:00.000Z')",
+            [],
+        );
+        assert!(again.is_err());
+        assert_player_indexes(&conn);
+    }
+
+    /// A database at version 35 with a player and everything that hangs on them, a ban made from
+    /// their profile, a finding, an approval, a request and a pass.
+    fn fill_0035(conn: &Connection) {
+        conn.execute_batch(
+            "INSERT INTO player (id, license, pseudonym, name, first_seen, last_seen, play_ms, sessions)
+                 VALUES (4, 'license:00000000000000000000000000000000000000a1', zeroblob(16), 'Ada',
+                     '2026-12-01T09:00:00.000Z', '2026-12-06T09:00:00.000Z', 3600000, 2);
+             INSERT INTO player_day (player, day, play_ms, sessions) VALUES (4, '2026-12-06', 3600000, 2);
+             INSERT INTO player_open_session (key, player, started, session)
+                 VALUES (zeroblob(16), 4, '2026-12-06T09:00:00.000Z', 7);
+             INSERT INTO identifier (id, kind, value) VALUES (9, 'discord', '1234');
+             INSERT INTO player_identifier (player, identifier, first_seen, last_seen, times)
+                 VALUES (4, 9, '2026-12-01T09:00:00.000Z', '2026-12-06T09:00:00.000Z', 3);
+             INSERT INTO player_name (player, name, first_seen, last_seen)
+                 VALUES (4, 'Ada', '2026-12-01T09:00:00.000Z', '2026-12-06T09:00:00.000Z');
+             INSERT INTO player_label (player, name, label_id, first_seen, last_seen)
+                 VALUES (4, 'Ada Byron', '12', '2026-12-01T09:00:00.000Z', '2026-12-06T09:00:00.000Z');
+             INSERT INTO player_forgotten (fingerprint, at) VALUES (randomblob(16), '2026-12-02T09:00:00.000Z');
+             INSERT INTO ban (id, code, player, name, license, reason, by_name, created_at)
+                 VALUES (2, 'K7QM-2XPA', 4, 'Ada', 'license:00000000000000000000000000000000000000a1',
+                     'Aimbot', 'maxime', '2026-12-06T10:00:00.000Z');
+             INSERT INTO ban_identifier (ban, kind, value) VALUES (2, 'license', '00000000000000000000000000000000000000a1');
+             INSERT INTO crash_note (id, key, origin, note, author, written)
+                 VALUES (1, '0123456789abcdef0123456789abcdef', 'server', '{}', 'maxime', '2026-12-06T10:00:00.000Z');
+             INSERT INTO crash_finding (note, player, text, by, at)
+                 VALUES (1, 4, 'Seen twice', 'maxime', '2026-12-06T10:00:00.000Z');
+             INSERT INTO allowlist_approval (license, name, by_name, approved_at)
+                 VALUES ('license:00000000000000000000000000000000000000a1', 'Ada', 'maxime', '2026-12-06T10:00:00.000Z');
+             INSERT INTO allowlist_request (code, license, first_at, last_at)
+                 VALUES ('ABC-DEF', 'license:00000000000000000000000000000000000000b2', '2026-12-06T10:00:00.000Z',
+                     '2026-12-06T10:00:00.000Z');
+             INSERT INTO maintenance_pass (license, by_name, added_at)
+                 VALUES ('license:00000000000000000000000000000000000000a1', 'maxime', '2026-12-06T10:00:00.000Z');",
+        )
+        .unwrap();
+    }
+
+    fn assert_player_indexes(conn: &Connection) {
+        let indexes: Vec<String> = conn
+            .prepare(
+                "SELECT name FROM sqlite_master WHERE type = 'index' AND tbl_name = 'player'
+                     AND name LIKE 'player_by_%' ORDER BY name",
+            )
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert_eq!(
+            indexes,
+            [
+                "player_by_first_seen",
+                "player_by_last_seen",
+                "player_by_name",
+                "player_by_play",
+                "player_by_sessions"
+            ]
+        );
     }
 }

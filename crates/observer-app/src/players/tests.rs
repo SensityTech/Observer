@@ -83,6 +83,7 @@ impl Lab {
             supervision: self.supervision.clone(),
             schedule: watch::channel(status).1,
             data_dir: self.dir.path().join("data"),
+            server_dir: self.dir.path().join("data"),
         })
         .await
         .unwrap()
@@ -98,6 +99,7 @@ impl Lab {
                 let (player, _) = stored::record_seen(
                     tx,
                     &Seen {
+                        server: "default",
                         license: ADA,
                         name: Some("Ada"),
                         others: &[],
@@ -138,7 +140,7 @@ impl Lab {
 
     async fn play_ms(&self, player: i64) -> Option<i64> {
         self.db
-            .read(move |conn| stored::profile(conn, player, ""))
+            .read(move |conn| stored::profile(conn, "default", player, ""))
             .await
             .unwrap()
             .map(|profile| profile.summary.play_ms)
@@ -391,7 +393,7 @@ async fn a_forgotten_licence_a_restored_backup_brought_back_is_forgotten_again_a
     assert_eq!(pseudonyms, 0);
     assert_eq!(
         lab.db
-            .read(stored::forgotten)
+            .read(|conn| stored::forgotten(conn, "default"))
             .await
             .unwrap()
             .keys()

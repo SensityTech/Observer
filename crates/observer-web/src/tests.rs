@@ -270,6 +270,7 @@ impl Server {
             supervision: supervision.clone(),
             schedule: schedule.status(),
             data_dir: dir.path().join("data"),
+            server_dir: dir.path().join("data"),
         })
         .await
         .unwrap();

@@ -22,7 +22,7 @@ use observer_app::{
 };
 use observer_domain::allowlist::AllowlistSettings;
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
-use observer_domain::bans::{BanFilter, BanRequest, LiftRequest};
+use observer_domain::bans::{BanFilter, BanRequest, BanScope, LiftRequest};
 use observer_domain::changes::LiveChangeKind;
 use observer_domain::diagnostics::{
     Alert, AlertKind, AnalysisState, CrashFileKind, CrashKind, DiagnosticsEvent, ListenerRole, ProcessKind,
@@ -1458,6 +1458,7 @@ async fn follow_players(observer: &Observer) -> (Metrics, Sampling, Players, Pla
         supervision: observer.supervision.clone(),
         schedule: observer.schedule.status(),
         data_dir: observer.dir.path().join("observer-data"),
+        server_dir: observer.dir.path().join("observer-data"),
     })
     .await
     .unwrap();
@@ -1580,6 +1581,7 @@ fn ban_of(license: &str, minutes: Option<u32>) -> BanRequest {
         identifiers: vec![license.to_owned()],
         reason: "Aimbot".to_owned(),
         minutes,
+        scope: BanScope::EveryServer,
     }
 }
 

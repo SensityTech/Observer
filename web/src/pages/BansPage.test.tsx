@@ -14,6 +14,7 @@ import type { Ban } from '../api/generated/Ban';
 import type { BanPage } from '../api/generated/BanPage';
 import type { BanTemplate } from '../api/generated/BanTemplate';
 import type { Me } from '../api/generated/Me';
+import type { ServerList } from '../api/generated/ServerList';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -39,6 +40,7 @@ const EDITOR_AND_LIFTER = me('101404000');
 
 const KAITO: Ban = {
     code: 'K7QM-2XPA',
+    server: null,
     player: 7,
     name: 'kaito',
     license: LICENSE,
@@ -79,9 +81,38 @@ const TEMPLATES: BanTemplate[] = [
 
 const json = (body: unknown, status = 200) => Response.json(body, { status });
 
-const api = ({ page = PAGE, templates = [] as BanTemplate[] } = {}) =>
+const TWO_SERVERS: ServerList = {
+    several: true,
+    servers: [
+        {
+            id: 'default',
+            name: 'Main',
+            version: 1,
+            createdAt: '2026-12-01T09:00:00Z',
+            state: null,
+            permissions: '0',
+        },
+        {
+            id: 'test',
+            name: 'Test',
+            version: 1,
+            createdAt: '2026-12-07T09:00:00Z',
+            state: null,
+            permissions: '0',
+        },
+    ],
+};
+
+const api = ({
+    page = PAGE,
+    templates = [] as BanTemplate[],
+    servers = undefined as ServerList | undefined,
+} = {}) =>
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
         const url = new URL(String(input), 'http://localhost');
+        if (url.pathname === '/api/servers' && servers !== undefined) {
+            return json(servers);
+        }
         if (url.pathname === BANS_PATH && init?.method === 'POST') {
             return json({ ...TYPED, code: 'NEW1-2345' }, 201);
         }
@@ -213,11 +244,55 @@ describe('BansPage', () => {
                     identifiers: [LICENSE, 'discord:123456789012345678'],
                     reason: 'Cheats',
                     minutes: null,
+                    scope: 'everyServer',
                 }),
             },
         ]);
         expect(screen.getByText(en.bans.banned('NEW1-2345'))).not.toBeNull();
         expect(screen.queryByRole('dialog')).toBeNull();
+    });
+
+    it('should say where each ban holds and let a ban hold on the server shown alone, once there are two servers', async () => {
+        const limited: Ban = { ...TYPED, server: 'default' };
+        const fetch = await open(
+            BANNER,
+            api({ servers: TWO_SERVERS, page: { ...PAGE, bans: [KAITO, limited] } }),
+        );
+        await settle();
+
+        expect(within(rows()[0]!).getByText(en.bans.scopeEvery)).not.toBeNull();
+        expect(within(rows()[1]!).getByText(en.bans.scopeOnly('Main'))).not.toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: en.bans.banIdentifiers }));
+        const dialog = within(screen.getByRole('dialog'));
+        expect(dialog.getByText(en.bans.dialog.scopeEvery)).not.toBeNull();
+        fireEvent.click(dialog.getByRole('button', { name: en.bans.dialog.scopes.thisServer }));
+        expect(dialog.getByText(en.bans.dialog.scopeThis('Main'))).not.toBeNull();
+        fireEvent.change(dialog.getByLabelText(en.bans.dialog.reason), { target: { value: 'Cheats' } });
+        fireEvent.change(dialog.getByLabelText(en.bans.dialog.identifiers), { target: { value: LICENSE } });
+        fireEvent.click(
+            dialog.getByRole('button', { name: en.bans.dialog.submit(en.bans.dialog.lengths.day) }),
+        );
+        await settle();
+        await settle();
+
+        const [made] = sent(fetch, 'POST');
+        expect(JSON.parse(String(made?.body))).toMatchObject({ scope: 'thisServer' });
+    });
+
+    it('should offer no choice of where a ban holds with a single server', async () => {
+        await open(BANNER);
+
+        expect(screen.queryByText(en.bans.scopeEvery)).toBeNull();
+        fireEvent.click(screen.getByRole('button', { name: en.bans.banIdentifiers }));
+        expect(within(screen.getByRole('dialog')).queryByText(en.bans.dialog.scope)).toBeNull();
+    });
+
+    it('should say that lifting a ban of every server lifts it on all of them', async () => {
+        await open(LIFTER, api({ servers: TWO_SERVERS }));
+        await settle();
+
+        fireEvent.click(within(rows()[0]!).getByRole('menuitem', { name: en.bans.lift, hidden: true }));
+        expect(within(screen.getByRole('dialog')).getByText(en.bans.liftDialog.everyServer)).not.toBeNull();
     });
 
     it('should lift an active ban with the reason given', async () => {
@@ -274,6 +349,7 @@ describe('BansPage', () => {
                     identifiers: [LICENSE],
                     reason: 'Combat logging, third time',
                     minutes: 90,
+                    scope: 'everyServer',
                 }),
             },
         ]);

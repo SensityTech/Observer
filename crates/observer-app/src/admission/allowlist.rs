@@ -81,7 +81,7 @@ impl Admission {
                         return Ok(None);
                     }
                     let approved = match &license {
-                        Some(license) => stored::is_approved(conn, license)?,
+                        Some(license) => stored::is_approved(conn, &server, license)?,
                         None => false,
                     };
                     Ok((!approved).then_some(settings))
@@ -121,13 +121,14 @@ impl Admission {
     /// written leaves the player refused all the same, with no code to quote.
     async fn asked(&self, license: &str, name: Option<&str>) -> Asked {
         let now = self.inner.clock.now();
+        let server = self.server();
         let (license, name) = (license.to_owned(), name.map(str::to_owned));
         let asked = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
                 // Approved since the allowlist was read: the staff answered while they connected.
-                if stored::is_approved(tx, &license)? {
+                if stored::is_approved(tx, &server, &license)? {
                     return Ok(None);
                 }
                 let mut code = rules::request_code(random()?);
@@ -136,6 +137,7 @@ impl Admission {
                 }
                 Ok(Some(stored::ask(
                     tx,
+                    &server,
                     &license,
                     name.as_deref(),
                     &code,
@@ -162,6 +164,7 @@ impl Admission {
     /// A page of the requests waiting, latest try first.
     pub async fn requests(&self, text: Option<&str>, after: Option<&str>) -> Result<RequestPage, Error> {
         let query = ListQuery {
+            server: self.server().to_string(),
             search: search(text)?,
             limit: PAGE + 1,
         };
@@ -186,6 +189,7 @@ impl Admission {
     /// A page of the licences approved, latest first.
     pub async fn approved(&self, text: Option<&str>, after: Option<&str>) -> Result<ApprovedPage, Error> {
         let query = ListQuery {
+            server: self.server().to_string(),
             search: search(text)?,
             limit: PAGE + 1,
         };
@@ -218,17 +222,19 @@ impl Admission {
         let record = Record::by(caller, AuditAction::AllowlistRequestApproved).target(code.clone());
         let (by_user, by_name) = (caller.user_id, caller.username.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         let approval = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
                 let request =
-                    stored::remove_request(tx, &code)?.ok_or(ErrorCode::AllowlistRequestNotFound)?;
+                    stored::remove_request(tx, &server, &code)?.ok_or(ErrorCode::AllowlistRequestNotFound)?;
                 // A licence approved ahead while its request waited keeps that approval: the
                 // request only goes.
                 stored::approve(
                     tx,
                     &NewApproval {
+                        server: &server,
                         license: &request.license,
                         name: request.name.as_deref(),
                         note: None,
@@ -241,7 +247,8 @@ impl Admission {
                 record
                     .details(json!({ "license": request.license, "playerName": request.name }))
                     .write(tx, now)?;
-                stored::approval_of(tx, &request.license)?.ok_or_else(|| ErrorCode::ApprovalNotFound.into())
+                stored::approval_of(tx, &server, &request.license)?
+                    .ok_or_else(|| ErrorCode::ApprovalNotFound.into())
             })
             .await?;
         self.refreshed().await;
@@ -253,11 +260,12 @@ impl Admission {
         let code = rules::parse_request_code(code).ok_or(ErrorCode::AllowlistRequestNotFound)?;
         let record = Record::by(caller, AuditAction::AllowlistRequestDenied).target(code.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
                 let request =
-                    stored::remove_request(tx, &code)?.ok_or(ErrorCode::AllowlistRequestNotFound)?;
+                    stored::remove_request(tx, &server, &code)?.ok_or(ErrorCode::AllowlistRequestNotFound)?;
                 Ok(record
                     .details(json!({ "license": request.license, "playerName": request.name }))
                     .write(tx, now)?)
@@ -275,11 +283,12 @@ impl Admission {
     ) -> Result<DeniedRequests, Error> {
         let record = Record::by(caller, AuditAction::AllowlistRequestsDenied);
         let now = self.inner.clock.now();
+        let server = self.server();
         let denied = self
             .inner
             .db
             .write(move |tx| -> Result<u32, Error> {
-                let denied = stored::remove_requests_until(tx, request.until)?;
+                let denied = stored::remove_requests_until(tx, &server, request.until)?;
                 if denied > 0 {
                     record
                         .details(json!({ "denied": denied, "until": request.until }))
@@ -311,6 +320,7 @@ impl Admission {
             .details(json!({ "license": license, "note": note }));
         let (by_user, by_name) = (caller.user_id, caller.username.clone());
         let now = self.inner.clock.now();
+        let server = self.server();
         let approval = self
             .inner
             .db
@@ -318,6 +328,7 @@ impl Admission {
                 let id = stored::approve(
                     tx,
                     &NewApproval {
+                        server: &server,
                         license: &license,
                         name: None,
                         note: note.as_deref(),
@@ -329,7 +340,7 @@ impl Admission {
                 )?
                 .ok_or(ErrorCode::AlreadyApproved)?;
                 record.write(tx, now)?;
-                stored::approval_by_id(tx, id)?.ok_or_else(|| ErrorCode::ApprovalNotFound.into())
+                stored::approval_by_id(tx, &server, id)?.ok_or_else(|| ErrorCode::ApprovalNotFound.into())
             })
             .await?;
         self.refreshed().await;
@@ -341,10 +352,12 @@ impl Admission {
     pub async fn remove_approval(&self, caller: &Caller, id: i64) -> Result<(), Error> {
         let record = Record::by(caller, AuditAction::AllowlistApprovalRemoved);
         let now = self.inner.clock.now();
+        let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                let approval = stored::remove_approval(tx, id)?.ok_or(ErrorCode::ApprovalNotFound)?;
+                let approval =
+                    stored::remove_approval(tx, &server, id)?.ok_or(ErrorCode::ApprovalNotFound)?;
                 Ok(record
                     .details(json!({
                         "license": approval.license,

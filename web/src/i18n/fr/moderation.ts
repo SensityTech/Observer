@@ -382,6 +382,8 @@ export const bans = section('bans', {
     by: 'Par',
     code: 'ID de ban',
     noProfile: 'Sans profil',
+    scopeEvery: 'Sur tous les serveurs',
+    scopeOnly: (server) => `Sur ${server} seulement`,
     held: (identifiers, tokens) =>
         `${count(identifiers, { one: 'identifiant', other: 'identifiants' })} et la licence, ${count(tokens, { one: 'jeton', other: 'jetons' })}`,
     heldTyped: (identifiers, tokens) =>
@@ -460,6 +462,12 @@ export const bans = section('bans', {
         identifiersMissing: 'Donnez au moins un identifiant.',
         online: (name) =>
             `${name} est connecté\u00a0: le serveur le déconnecte tout de suite, avec le message de refus.`,
+        scope: 'Où il vaut',
+        scopes: { everyServer: 'Tous les serveurs', thisServer: 'Ce serveur' },
+        scopeEvery:
+            'Refusé sur tous les serveurs qu’Observer fait tourner, y compris ceux ajoutés plus tard.',
+        scopeThis: (server) =>
+            `Refusé sur ${server} seulement\u00a0: les autres serveurs le laissent entrer.`,
         submit: (length) => `Bannir pour ${length}`,
         submitPermanent: 'Bannir définitivement',
         submitNoLength: 'Bannir',
@@ -481,6 +489,7 @@ export const bans = section('bans', {
         neverNow: (before) =>
             `Ne se termine jamais, au lieu de ${before}\u00a0: levez-le à la main pour le laisser revenir.`,
         unchanged: 'Rien à enregistrer\u00a0: changez la raison ou la fin.',
+        everyServer: 'Ce ban vaut sur tous les serveurs\u00a0: le changement s’applique à tous.',
         submit: 'Enregistrer les changements',
     },
     liftDialog: {
@@ -489,6 +498,7 @@ export const bans = section('bans', {
         lead: 'Il peut se reconnecter tout de suite. Le ban reste dans la liste comme levé, avec votre nom.',
         why: 'Pourquoi',
         whyHint: 'Gardé avec le ban et dans le journal d’audit.',
+        everyServer: 'Ce ban vaut sur tous les serveurs\u00a0: le lever le laisse entrer sur tous.',
         submit: 'Lever le ban',
     },
     profile: {

@@ -1601,6 +1601,14 @@ ban holds them. A player banned while playing is dropped at once. By default one
 common is enough to refuse a player; the settings can ask for more, or for none. Addresses are never
 matched: players behind one address would be refused together.
 
+With more than one server, each server keeps its players apart: a licence has a profile on every
+server it came to, and forgetting a player forgets them on that server only. A ban holds on every
+server by default; the ban dialog can limit it to the server it is made on. A server's Bans page lists
+the bans of every server and its own, each saying where it holds, and its profiles show the bans that
+hold their licence wherever they were made. Lifting or editing a ban of every server changes it on all
+of them, and a new one drops its player from every server they play on. The allowlist's approved
+players and the maintenance list belong to one server: a test server's list opens no other.
+
 Your resources hear of both through `observer:playerRefused` and `observer:playerBanned`, in the
 contract. With **Send txAdmin's events too**, each ban made while the server runs also raises
 `txAdmin:events:playerBanned`, whether or not the player is connected, and each ban lifted raises

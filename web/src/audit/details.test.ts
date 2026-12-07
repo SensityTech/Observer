@@ -67,6 +67,13 @@ describe('auditDetails', () => {
         ).toBe(`Reason: Aimbot → Aimbot, two clips · Ends: ${formatTimestamp(new Date(before))} → never`);
     });
 
+    it('should say where a ban holds, every server when it names none', () => {
+        expect(auditDetails(en, format, { minutes: null, holdsOn: null })).toBe(
+            'Length: Permanent · Holds on: every server',
+        );
+        expect(auditDetails(en, format, { holdsOn: 'test' })).toBe('Holds on: test');
+    });
+
     it('should list the ban templates before and after, each with its length', () => {
         expect(
             auditDetails(en, format, {

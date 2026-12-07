@@ -179,6 +179,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
         if (key === 'endsAt') {
             return t.audit.neverEnds;
         }
+        if (key === 'holdsOn') {
+            return t.audit.everyServer;
+        }
         return key === 'timeZone' ? t.audit.hostZone : t.audit.unset;
     }
     if (key === 'templates' && Array.isArray(value)) {

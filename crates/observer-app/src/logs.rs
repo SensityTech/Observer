@@ -402,20 +402,21 @@ impl Logs {
         if licenses.is_empty() {
             return;
         }
+        let server = self.server();
         let found = match self
             .inner
             .db
             .read(
                 move |conn| -> Result<HashMap<String, (i64, Option<String>)>, StoreError> {
                     let all: Vec<String> = licenses.iter().map(|(license, _)| license.clone()).collect();
-                    let ids = players_store::by_license(conn, &all)?;
+                    let ids = players_store::by_license(conn, &server, &all)?;
                     let mut found = HashMap::with_capacity(ids.len());
                     for (license, (id, _)) in ids {
                         let unnamed = licenses
                             .iter()
                             .any(|(each, unnamed)| *each == license && *unnamed);
                         let name = if unnamed {
-                            players_store::profile(conn, id, "")?.map(|profile| profile.summary.name)
+                            players_store::profile(conn, &server, id, "")?.map(|profile| profile.summary.name)
                         } else {
                             None
                         };
