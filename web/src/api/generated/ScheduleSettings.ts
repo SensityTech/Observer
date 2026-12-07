@@ -24,7 +24,7 @@ skipAfterStart: number,
  */
 skipWhenEmpty: boolean, 
 /**
- * Past this many megabytes of FXServer's private memory, held for a minute, Observer plans
- * one restart of the run; 0 turns the rule off.
+ * Past this many megabytes of FXServer's private memory, held for a minute by a run up an hour
+ * at least, Observer plans one restart of the run; 0 turns the rule off.
  */
 memoryLimitMb: number, };

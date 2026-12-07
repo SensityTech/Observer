@@ -21,7 +21,8 @@ server events, and your own resources decide what to do with them.
   restart of each, the resources that stop with it named before you confirm.
 - **Scheduled restarts.** Fixed times or an interval in the time zone you choose, with warnings to your
   resources, skip, delay and one-off restarts. Optionally, a restart that comes while no one is online
-  is skipped, and FXServer's memory past a limit plans a restart ten minutes ahead.
+  is skipped, and FXServer's memory past a limit, in a run up an hour, plans a restart ten minutes
+  ahead.
 - **FXServer builds.** The Cfx.re catalog, verified downloads, a switch at the next start or restart,
   probation, and a return to the last healthy build.
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,

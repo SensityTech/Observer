@@ -6561,7 +6561,7 @@ export const en = {
             },
             memoryLimit: {
                 label: 'Restart past a memory limit',
-                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run: cancel it on the Restarts page and it comes back only after the next start.",
+                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run, and not in a run's first hour: a server that needs this much from its start would only restart again. Cancel it on the Restarts page and it comes back only after the next start.",
             },
             keepBuilds: {
                 label: 'Builds to keep',
