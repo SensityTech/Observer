@@ -149,6 +149,8 @@ const schedule = (times: string[], mode: ScheduleSettings['mode'] = 'fixedTimes'
     timeZone: null,
     warnings: [],
     skipAfterStart: 0,
+    skipWhenEmpty: false,
+    memoryLimitMb: 0,
 });
 
 const period = (p99: number | null) => ({

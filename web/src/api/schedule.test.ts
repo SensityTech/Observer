@@ -33,6 +33,8 @@ describe('countChanges', () => {
             timeZone: null,
             warnings: DEFAULT_WARNINGS,
             skipAfterStart: 120,
+            skipWhenEmpty: false,
+            memoryLimitMb: 0,
         };
 
         expect(countChanges(saved, saved)).toBe(0);

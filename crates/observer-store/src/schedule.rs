@@ -12,7 +12,8 @@ use crate::time::Utc;
 pub fn settings(conn: &Connection, server_id: &str) -> Result<Option<StoredSchedule>, StoreError> {
     Ok(conn
         .query_row(
-            "SELECT enabled, mode, times, interval_minutes, time_zone, warnings, skip_after_start, version
+            "SELECT enabled, mode, times, interval_minutes, time_zone, warnings, skip_after_start, version,
+                 skip_when_empty, memory_limit_mb
              FROM schedule_settings WHERE server_id = ?1",
             [server_id],
             read_settings,
@@ -30,13 +31,14 @@ pub fn save_settings(
     let settings = &stored.settings;
     conn.execute(
         "INSERT INTO schedule_settings (server_id, enabled, mode, times, interval_minutes, time_zone,
-             warnings, skip_after_start, version, updated_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
+             warnings, skip_after_start, version, updated_at, skip_when_empty, memory_limit_mb)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)
          ON CONFLICT (server_id) DO UPDATE SET enabled = excluded.enabled, mode = excluded.mode,
              times = excluded.times, interval_minutes = excluded.interval_minutes,
              time_zone = excluded.time_zone, warnings = excluded.warnings,
              skip_after_start = excluded.skip_after_start, version = excluded.version,
-             updated_at = excluded.updated_at",
+             updated_at = excluded.updated_at, skip_when_empty = excluded.skip_when_empty,
+             memory_limit_mb = excluded.memory_limit_mb",
         params![
             server_id,
             settings.enabled,
@@ -48,6 +50,8 @@ pub fn save_settings(
             settings.skip_after_start,
             stored.version,
             Utc(now),
+            settings.skip_when_empty,
+            settings.memory_limit_mb,
         ],
     )?;
     Ok(())
@@ -125,6 +129,8 @@ fn read_settings(row: &Row<'_>) -> rusqlite::Result<StoredSchedule> {
         time_zone: row.get(4)?,
         warnings: serde_json::from_str(&list(5)?).map_err(parse_error(5))?,
         skip_after_start: row.get(6)?,
+        skip_when_empty: row.get(8)?,
+        memory_limit_mb: row.get(9)?,
     };
     Ok(StoredSchedule {
         settings,
@@ -183,6 +189,8 @@ mod tests {
                 time_zone: None,
                 warnings: vec![10, 1],
                 skip_after_start: 0,
+                skip_when_empty: true,
+                memory_limit_mb: 12_288,
                 ..first.settings
             },
             version: 2,
@@ -259,5 +267,19 @@ mod tests {
         assert!(settings_row("interval", 29, "[]").is_err());
         assert!(settings_row("interval", 360, "{}").is_err());
         settings_row("interval", 360, "[\"04:00\"]").unwrap();
+        let limit = |megabytes: i64| {
+            conn.execute(
+                "UPDATE schedule_settings SET memory_limit_mb = ?1 WHERE server_id = 'default'",
+                [megabytes],
+            )
+        };
+        assert!(limit(511).is_err());
+        assert!(limit(1_048_577).is_err());
+        limit(0).unwrap();
+        limit(512).unwrap();
+        assert!(
+            conn.execute("UPDATE schedule_settings SET skip_when_empty = 2", [])
+                .is_err()
+        );
     }
 }

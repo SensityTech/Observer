@@ -1,5 +1,7 @@
 use observer_domain::schedule::{DEFAULT_WARNINGS, ScheduleSettings};
 
+const GIB: u64 = 1024 * 1024 * 1024;
+
 use super::*;
 
 fn ts(text: &str) -> Timestamp {
@@ -36,6 +38,7 @@ fn view(state: ServerState, generation: u32, started_at: Option<&str>) -> Server
         state,
         generation,
         started_at: started_at.map(ts),
+        players: None,
     }
 }
 
@@ -1636,4 +1639,254 @@ fn the_status_lists_five_occurrences_with_the_time_each_comes_from() {
     );
     assert_eq!(status.zone, "Europe/Paris");
     assert_eq!(status.next.map(|next| next.at), Some(ts("2026-03-29T10:00:00Z")));
+}
+
+fn empty_rule(on: bool) -> Settings {
+    let mut settings = paris(&["04:00", "16:00"]);
+    settings.stored.skip_when_empty = on;
+    settings
+}
+
+/// The server of [`Sim::running`] from `2026-10-27T20:00:00Z`, with `count` online.
+fn online(sim: &mut Sim, now: &str, count: Option<u64>) -> Vec<Effect> {
+    sim.at(
+        now,
+        Input::Server(ServerView {
+            players: count,
+            ..view(ServerState::Online, 1, Some("2026-10-27T20:00:00Z"))
+        }),
+    )
+}
+
+#[test]
+fn a_scheduled_restart_that_comes_while_no_one_is_online_is_skipped_when_the_rule_is_on() {
+    let mut sim = Sim::running(empty_rule(true), "2026-10-27T20:00:00Z", "2026-10-28T02:00:00Z");
+    online(&mut sim, "2026-10-28T02:00:00Z", Some(0));
+
+    let log = sim.run_until("2026-10-28T03:30:00Z");
+
+    assert_eq!(restarts(&log), []);
+    assert!(log.iter().any(|(now, effect)| *now == ts("2026-10-28T03:00:00Z")
+        && matches!(effect, Effect::EmptySkipped(target) if target.at == ts("2026-10-28T03:00:00Z"))));
+    assert_eq!(
+        announcements(&log).last().map(|(_, event)| event.clone()),
+        Some(BridgeEvent::RestartSkipped {
+            at: ts("2026-10-28T03:00:00Z").as_millisecond(),
+            by: OBSERVER.to_owned(),
+            reason: RestartSource::Schedule,
+        }),
+        "resources that heard the warnings hear that it is off"
+    );
+    assert_eq!(sim.next(), Some(ts("2026-10-28T15:00:00Z")));
+    assert_eq!(sim.state.plan.settled, Some(ts("2026-10-28T03:00:00Z")));
+}
+
+#[test]
+fn a_scheduled_restart_still_happens_with_someone_online_a_count_unknown_or_the_rule_off() {
+    for (on, count) in [(true, Some(1)), (true, None), (false, Some(0))] {
+        let mut sim = Sim::running(empty_rule(on), "2026-10-27T20:00:00Z", "2026-10-28T02:00:00Z");
+        online(&mut sim, "2026-10-28T02:00:00Z", count);
+
+        let log = sim.run_until("2026-10-28T03:00:00Z");
+
+        assert_eq!(restarts(&log), [ts("2026-10-28T03:00:00Z")], "{on} {count:?}");
+    }
+}
+
+#[test]
+fn the_count_that_matters_is_the_one_when_the_restart_comes() {
+    let mut sim = Sim::running(empty_rule(true), "2026-10-27T20:00:00Z", "2026-10-28T02:00:00Z");
+    online(&mut sim, "2026-10-28T02:00:00Z", Some(0));
+    sim.run_until("2026-10-28T02:59:00Z");
+    online(&mut sim, "2026-10-28T02:59:00Z", Some(2));
+
+    let log = sim.run_until("2026-10-28T03:00:00Z");
+
+    assert_eq!(restarts(&log), [ts("2026-10-28T03:00:00Z")]);
+}
+
+#[test]
+fn the_empty_rule_leaves_a_planned_single_restart_alone() {
+    let mut sim = Sim::running(empty_rule(true), "2026-10-27T20:00:00Z", "2026-10-28T01:00:00Z");
+    online(&mut sim, "2026-10-28T01:00:00Z", Some(0));
+    sim.send(Input::OneOff {
+        at: ts("2026-10-28T01:30:00Z"),
+        by: "ada".to_owned(),
+    });
+
+    let log = sim.run_until("2026-10-28T01:30:00Z");
+
+    assert_eq!(restarts(&log), [ts("2026-10-28T01:30:00Z")]);
+}
+
+fn memory_rule(limit_mb: u32) -> Settings {
+    let mut settings = paris(&["04:00", "16:00"]);
+    settings.stored.memory_limit_mb = limit_mb;
+    settings
+}
+
+/// A sample every five seconds, from `from` for `seconds`.
+fn samples(sim: &mut Sim, from: &str, seconds: i64, bytes: u64) -> Vec<(Timestamp, Effect)> {
+    let start = ts(from);
+    let mut seen = Vec::new();
+    for offset in (0..=seconds).step_by(5) {
+        let now = start + SignedDuration::from_secs(offset);
+        sim.now = now;
+        seen.extend(
+            sim.send(Input::Memory { bytes })
+                .into_iter()
+                .map(|effect| (now, effect)),
+        );
+    }
+    seen
+}
+
+fn planned(log: &[(Timestamp, Effect)]) -> Vec<(Timestamp, Timestamp)> {
+    log.iter()
+        .filter_map(|(now, effect)| match effect {
+            Effect::MemoryPlanned { at, .. } => Some((*now, *at)),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn memory_past_the_limit_for_a_minute_plans_one_restart_ten_minutes_ahead_with_its_warnings() {
+    let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+
+    let early = samples(&mut sim, "2026-10-28T09:00:00Z", 55, 9 * GIB);
+    let held = samples(&mut sim, "2026-10-28T09:01:00Z", 0, 9 * GIB);
+
+    assert_eq!(planned(&early), []);
+    let memory = MemoryRestart {
+        bytes: 9 * GIB,
+        limit_mb: 8192,
+    };
+    assert_eq!(
+        held.iter().map(|(_, effect)| effect.clone()).collect::<Vec<_>>(),
+        [
+            Effect::MemoryPlanned {
+                at: ts("2026-10-28T09:11:00Z"),
+                memory,
+                previous_at: None,
+            },
+            Effect::Announce(BridgeEvent::RestartScheduled {
+                at: ts("2026-10-28T09:11:00Z").as_millisecond(),
+                seconds_remaining: 600,
+                reason: RestartSource::OneOff,
+            }),
+            Effect::Persist,
+        ]
+    );
+    assert_eq!(
+        sim.status().one_off,
+        Some(OneOffRestart {
+            at: ts("2026-10-28T09:11:00Z"),
+            by: OBSERVER.to_owned(),
+            memory: Some(memory),
+        })
+    );
+    let log = sim.run_until("2026-10-28T09:11:00Z");
+    assert_eq!(restarts(&log), [ts("2026-10-28T09:11:00Z")]);
+}
+
+#[test]
+fn a_dip_under_the_limit_or_a_gap_in_the_samples_starts_the_minute_again() {
+    let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+
+    let mut log = samples(&mut sim, "2026-10-28T09:00:00Z", 40, 9 * GIB);
+    log.extend(samples(&mut sim, "2026-10-28T09:00:45Z", 0, 8 * GIB));
+    log.extend(samples(&mut sim, "2026-10-28T09:00:50Z", 40, 9 * GIB));
+    log.extend(samples(&mut sim, "2026-10-28T09:02:05Z", 40, 9 * GIB));
+
+    assert_eq!(
+        planned(&log),
+        [],
+        "8 GiB is not past 8192 MB, and 09:01:30 to 09:02:05 is a gap"
+    );
+    let held = samples(&mut sim, "2026-10-28T09:02:50Z", 15, 9 * GIB);
+    assert_eq!(
+        planned(&held),
+        [(ts("2026-10-28T09:03:05Z"), ts("2026-10-28T09:13:05Z"))]
+    );
+}
+
+#[test]
+fn a_run_gets_one_memory_restart_which_staff_may_cancel() {
+    let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+    samples(&mut sim, "2026-10-28T09:00:00Z", 60, 9 * GIB);
+
+    let cancelled = sim.at(
+        "2026-10-28T09:02:00Z",
+        Input::CancelOneOff { by: "ada".to_owned() },
+    );
+    let later = samples(&mut sim, "2026-10-28T09:02:05Z", 300, 10 * GIB);
+
+    assert!(cancelled.contains(&Effect::Applied(Applied::Cancelled {
+        at: ts("2026-10-28T09:11:00Z")
+    })));
+    assert_eq!(planned(&later), []);
+    assert_eq!(sim.status().one_off, None);
+
+    sim.server(
+        "2026-10-28T09:08:00Z",
+        ServerState::Starting,
+        2,
+        Some("2026-10-28T09:08:00Z"),
+    );
+    sim.server(
+        "2026-10-28T09:08:30Z",
+        ServerState::Online,
+        2,
+        Some("2026-10-28T09:08:00Z"),
+    );
+    let next_run = samples(&mut sim, "2026-10-28T09:10:00Z", 60, 9 * GIB);
+    assert_eq!(
+        planned(&next_run),
+        [(ts("2026-10-28T09:11:00Z"), ts("2026-10-28T09:21:00Z"))]
+    );
+}
+
+#[test]
+fn no_memory_restart_is_planned_with_a_restart_due_within_ten_minutes_the_rule_off_or_the_server_starting() {
+    let mut soon = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T02:51:00Z");
+    assert_eq!(
+        planned(&samples(&mut soon, "2026-10-28T02:51:00Z", 120, 9 * GIB)),
+        []
+    );
+
+    let mut off = Sim::running(memory_rule(0), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+    assert_eq!(
+        planned(&samples(&mut off, "2026-10-28T09:00:00Z", 120, 90 * GIB)),
+        []
+    );
+
+    let mut starting = Sim::new(memory_rule(8192), "2026-10-28T09:00:00Z");
+    starting.server(
+        "2026-10-28T09:00:00Z",
+        ServerState::Starting,
+        1,
+        Some("2026-10-28T09:00:00Z"),
+    );
+    assert_eq!(
+        planned(&samples(&mut starting, "2026-10-28T09:00:00Z", 120, 9 * GIB)),
+        []
+    );
+}
+
+#[test]
+fn a_memory_restart_comes_in_place_of_a_later_single_restart() {
+    let mut sim = Sim::running(memory_rule(8192), "2026-10-27T20:00:00Z", "2026-10-28T09:00:00Z");
+    sim.send(Input::OneOff {
+        at: ts("2026-10-28T10:00:00Z"),
+        by: "ada".to_owned(),
+    });
+
+    let log = samples(&mut sim, "2026-10-28T09:00:00Z", 60, 9 * GIB);
+
+    assert!(log.iter().any(|(_, effect)| matches!(
+        effect,
+        Effect::MemoryPlanned { previous_at: Some(previous), .. } if *previous == ts("2026-10-28T10:00:00Z")
+    )));
+    assert_eq!(sim.next(), Some(ts("2026-10-28T09:11:00Z")));
 }

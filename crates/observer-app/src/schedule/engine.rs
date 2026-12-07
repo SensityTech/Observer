@@ -9,9 +9,9 @@ use jiff::tz::{AmbiguousOffset, TimeZone};
 use jiff::{SignedDuration, Timestamp, Unit};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::schedule::{
-    Delayed, MIN_GAP_MINUTES, NextRestart, Occurrence, OneOffRequest, OneOffRestart, PlannedDelay,
-    PlannedRestart, RestartSource, ScheduleMode, SchedulePlan, ScheduleSettings, ScheduleStatus, Skipped,
-    parse_time,
+    Delayed, MIN_GAP_MINUTES, MemoryRestart, NextRestart, Occurrence, OneOffRequest, OneOffRestart,
+    PlannedDelay, PlannedRestart, RestartSource, ScheduleMode, SchedulePlan, ScheduleSettings,
+    ScheduleStatus, Skipped, parse_time,
 };
 use observer_domain::server::ServerState;
 use observer_fxserver::bridge::BridgeEvent;
@@ -26,6 +26,15 @@ pub(crate) const MAX_ONE_OFF_MINUTES: u32 = 1440;
 const UPCOMING: usize = 5;
 /// Who the bridge's events name for what the schedule does by itself.
 pub(crate) const OBSERVER: &str = "observer";
+/// How long FXServer's memory stays past the limit before a restart is planned: one sample past it
+/// may be a moment's load.
+const MEMORY_HELD: SignedDuration = SignedDuration::from_mins(1);
+/// Samples further apart than this do not make one stretch past the limit.
+const MEMORY_GAP: SignedDuration = SignedDuration::from_secs(30);
+/// How far ahead the restart the memory asks for is planned, so that resources and players hear of
+/// it at the usual warnings.
+pub(crate) const MEMORY_LEAD: SignedDuration = SignedDuration::from_mins(10);
+const MEGABYTE: u64 = 1024 * 1024;
 
 /// The stored settings with the zone they resolve to.
 #[derive(Debug, Clone)]
@@ -44,6 +53,8 @@ pub(crate) struct ServerView {
     pub generation: u32,
     /// Set while a process runs.
     pub started_at: Option<Timestamp>,
+    /// Who is online, when FXServer says.
+    pub players: Option<u64>,
 }
 
 /// A restart the schedule means to make.
@@ -73,6 +84,13 @@ struct AutoSkip {
     started_at: Timestamp,
 }
 
+/// FXServer's memory past the limit, from `since` to the latest sample.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct MemoryOver {
+    since: Timestamp,
+    last: Timestamp,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Asked {
     generation: u32,
@@ -100,6 +118,11 @@ pub(crate) struct State {
     /// The time of the last step. What came due since, during a stall, a sleep or a clock jump,
     /// is caught up with at the next one; nothing from before Observer started is.
     caught_up: Option<Timestamp>,
+    memory_over: Option<MemoryOver>,
+    /// The run the memory already planned a restart of: a run gets one, which staff may cancel.
+    memory_run: Option<u32>,
+    /// The one-off the memory planned, while it is the plan's.
+    memory_one_off: Option<(Timestamp, MemoryRestart)>,
 }
 
 impl State {
@@ -141,6 +164,10 @@ pub(crate) enum Input {
     /// The restart asked of the supervisor did not happen.
     RestartRefused {
         reason: Miss,
+    },
+    /// A sample of FXServer's private memory.
+    Memory {
+        bytes: u64,
     },
 }
 
@@ -197,6 +224,14 @@ pub(crate) enum Effect {
     AutoSkipped {
         at: Timestamp,
         started_at: Timestamp,
+    },
+    /// The schedule's restart came while no one was online.
+    EmptySkipped(Target),
+    /// FXServer's memory stayed past the limit: a restart of the run is planned.
+    MemoryPlanned {
+        at: Timestamp,
+        memory: MemoryRestart,
+        previous_at: Option<Timestamp>,
     },
     OneOffDropped {
         one_off: PlannedRestart,
@@ -271,6 +306,10 @@ pub(crate) fn step(
             if let Some(asked) = state.asked.take() {
                 state.miss(asked.target, reason, &mut effects);
             }
+            Ok(None)
+        }
+        Input::Memory { bytes } => {
+            state.watch_memory(settings, bytes, now, &mut effects);
             Ok(None)
         }
     };
@@ -350,6 +389,10 @@ pub(crate) fn status(state: &State, settings: &Settings, now: Timestamp) -> Sche
         one_off: state.plan.one_off.as_ref().map(|one_off| OneOffRestart {
             at: one_off.at,
             by: one_off.by.clone(),
+            memory: state
+                .memory_one_off
+                .filter(|(at, _)| *at == one_off.at && one_off.by == OBSERVER)
+                .map(|(_, memory)| memory),
         }),
     }
 }
@@ -584,7 +627,7 @@ impl State {
     fn catch_up(&mut self, settings: &Settings, now: Timestamp, effects: &mut Vec<Effect>) {
         loop {
             match self.target(settings, now) {
-                Some(target) if target.at <= now => self.resolve(target, now, effects),
+                Some(target) if target.at <= now => self.resolve(settings, target, now, effects),
                 target => {
                     self.armed = target;
                     break;
@@ -612,7 +655,7 @@ impl State {
     }
 
     /// A restart whose time came: it fires, or it is given up on.
-    fn resolve(&mut self, target: Target, now: Timestamp, effects: &mut Vec<Effect>) {
+    fn resolve(&mut self, settings: &Settings, target: Target, now: Timestamp, effects: &mut Vec<Effect>) {
         match target.source {
             RestartSource::Schedule => {
                 self.settle(target.occurrence);
@@ -642,6 +685,10 @@ impl State {
                 }
             }
             _ if late > GRACE => self.miss(target, Miss::Late { by: late }, effects),
+            Some(ServerState::Online | ServerState::Degraded) if self.empty_skips(settings, &target) => {
+                self.take_back(&target, effects);
+                effects.push(Effect::EmptySkipped(target));
+            }
             Some(ServerState::Online | ServerState::Degraded) => {
                 // Nothing that was due by now fires after this restart.
                 self.settle(now);
@@ -656,6 +703,12 @@ impl State {
     }
 
     fn miss(&mut self, target: Target, reason: Miss, effects: &mut Vec<Effect>) {
+        self.take_back(&target, effects);
+        effects.push(Effect::Missed { target, reason });
+    }
+
+    /// Resources that heard of a restart that will not happen hear that it is off.
+    fn take_back(&mut self, target: &Target, effects: &mut Vec<Effect>) {
         if self.announced(target.at) && self.online() {
             self.warned.remove(&target.at);
             effects.push(Effect::Announce(BridgeEvent::RestartSkipped {
@@ -664,7 +717,58 @@ impl State {
                 reason: target.source,
             }));
         }
-        effects.push(Effect::Missed { target, reason });
+    }
+
+    /// Whether the schedule's restart is skipped for want of anyone to restart it for. A count
+    /// FXServer has not given keeps it.
+    fn empty_skips(&self, settings: &Settings, target: &Target) -> bool {
+        settings.stored.skip_when_empty
+            && target.source == RestartSource::Schedule
+            && self.server.as_ref().and_then(|view| view.players) == Some(0)
+    }
+
+    /// Plans a restart of the run once its memory stayed past the limit for [`MEMORY_HELD`], unless
+    /// one comes within [`MEMORY_LEAD`] anyway.
+    fn watch_memory(&mut self, settings: &Settings, bytes: u64, now: Timestamp, effects: &mut Vec<Effect>) {
+        let limit = settings.stored.memory_limit_mb;
+        let run = self.run;
+        if limit == 0
+            || !self.online()
+            || run.is_none()
+            || self.memory_run == run
+            || bytes <= u64::from(limit) * MEGABYTE
+        {
+            self.memory_over = None;
+            return;
+        }
+        let since = self
+            .memory_over
+            .filter(|over| now.duration_since(over.last) <= MEMORY_GAP)
+            .map_or(now, |over| over.since);
+        self.memory_over = Some(MemoryOver { since, last: now });
+        let at = now + MEMORY_LEAD;
+        let at = at.round(Unit::Second).unwrap_or(at);
+        let sooner = self.armed.as_ref().is_some_and(|armed| armed.at <= at);
+        if now.duration_since(since) < MEMORY_HELD || sooner || self.asked.is_some() {
+            return;
+        }
+        self.memory_over = None;
+        self.memory_run = run;
+        self.one_off_run = run;
+        let memory = MemoryRestart {
+            bytes,
+            limit_mb: limit,
+        };
+        self.memory_one_off = Some((at, memory));
+        let previous = self.plan.one_off.replace(PlannedRestart {
+            at,
+            by: OBSERVER.to_owned(),
+        });
+        effects.push(Effect::MemoryPlanned {
+            at,
+            memory,
+            previous_at: previous.map(|previous| previous.at),
+        });
     }
 
     fn settle(&mut self, at: Timestamp) {

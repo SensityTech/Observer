@@ -2479,6 +2479,9 @@ export const en = {
         issueOf: (subject: string, problem: string) => `${subject}: ${problem}`,
         fromSchedule: 'From the schedule.',
         oneOff: (by: string) => `One-off, planned by ${by}.`,
+        oneOffMemory: (used: string, limit: string) =>
+            `Planned by Observer: FXServer used ${used}, past its ${limit} limit.`,
+        skipsWhenEmpty: 'Skipped if no one is online at its time.',
         delayedFrom: (time: string, by: string) => `Delayed from ${time} by ${by}.`,
         stopped: 'FXServer is stopped: the schedule only restarts a running server.',
         countsFromStart: 'Counts from the next start of FXServer.',
@@ -2573,6 +2576,7 @@ export const en = {
             intervalMinutes: 'Whole minutes, from 30 minutes to 7 days.',
             warning: 'A whole number of minutes, from 1 to 240.',
             skipAfterStart: 'A whole number of minutes, from 0 to 720.',
+            memoryLimitMb: `From 0.5 GB to ${formatNumber('en', 1024)} GB.`,
             times: 'At most 48 times.',
             warnings: 'At most 16 warnings.',
         },
@@ -6551,6 +6555,14 @@ export const en = {
                 label: 'Skip a restart right after a start',
                 about: 'After a start the schedule did not make, by hand or after a crash, a fixed time this many minutes away or less is skipped, so the server does not restart twice in a row. 0 turns this off.',
             },
+            skipWhenEmpty: {
+                label: 'Skip a restart when no one is online',
+                about: 'A restart of the schedule whose time comes while FXServer counts no player does not happen. Resources that heard its warnings hear that it is off. A restart planned once always happens.',
+            },
+            memoryLimit: {
+                label: 'Restart past a memory limit',
+                about: "When FXServer's private memory, the figure the Overview shows, stays past this limit for a minute, Observer plans one restart ten minutes ahead, with the usual warnings. Once per run: cancel it on the Restarts page and it comes back only after the next start.",
+            },
             keepBuilds: {
                 label: 'Builds to keep',
                 about: 'Only used when you press Clean up on the Artifacts page: it deletes the oldest builds past this count, besides those in use. Observer never deletes a build by itself.',
@@ -6942,7 +6954,8 @@ export const en = {
         /** The way from a page to its settings, which used to sit at its bottom. */
         moved: (category: string) => `Settings · ${category}`,
         movedAbout: {
-            schedule: 'Restart times or interval, time zone, warnings, and the skip after a start.',
+            schedule:
+                'Restart times or interval, time zone, warnings, and when a restart is skipped or added: after a start, with no one online, past a memory limit.',
             artifacts: 'Builds to keep, going back to the last healthy build, test branches.',
             changes: 'What a snapshot looks at, what it keeps, and how long starts stay.',
             drops: 'How long player sessions and their crash and kick texts stay.',
@@ -7022,6 +7035,9 @@ export const en = {
         restarts: {
             openSchedule: 'Open the Schedule page',
             groups: { when: 'When', around: 'Around each restart' },
+            memoryGigabytes: 'Limit in GB',
+            memoryNeedsStatistics:
+                "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
         },
         builds: {
             openArtifacts: 'Open the Artifacts page',
@@ -7739,6 +7755,7 @@ export const en = {
         unknownUsername: 'Unknown username',
         noPermission: 'none',
         unset: 'not set',
+        off: 'off',
         // A schedule with no zone of its own follows the host's.
         hostZone: "the host's zone",
         minutes: (value: string) => `${value} min`,
@@ -7879,6 +7896,10 @@ export const en = {
             timeZone: 'Time zone',
             warnings: 'Warnings',
             skipAfterStart: 'Skip after a start',
+            skipWhenEmpty: 'Skip when no one is online',
+            memoryLimitMb: 'Memory limit',
+            memoryBytes: 'Memory',
+            limitMb: 'Limit',
             kind: 'Kind',
             by: 'By',
             name: 'Program',
@@ -7978,6 +7999,8 @@ export const en = {
             serverRestarted: 'FXServer restarted first',
             serverStopped: 'FXServer stopped first',
             recentStart: 'FXServer started shortly before',
+            serverEmpty: 'No one was online',
+            memory: "FXServer's memory passed its limit",
         },
         launchFailures: {
             notConfigured: 'No launch settings',

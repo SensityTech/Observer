@@ -225,8 +225,12 @@ const word = (t: Messages, format: Format, key: string, value: unknown): string 
         if (DAYS.has(key)) {
             return t.audit.days(value);
         }
-        if (key === 'bytes') {
+        if (key === 'bytes' || key === 'memoryBytes') {
             return format.bytes(value);
+        }
+        // The schedule's memory limit, in the megabytes its form takes.
+        if (key === 'limitMb' || key === 'memoryLimitMb') {
+            return value === 0 ? t.audit.off : t.audit.megabytes(format.number(value));
         }
         // Change tracking's settings, in the units its form takes them in.
         if (key === 'maxText') {

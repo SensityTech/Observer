@@ -22,6 +22,8 @@ const SCHEDULE: ScheduleStatus = {
         timeZone: 'Europe/Paris',
         warnings: [30, 15, 10, 5, 4, 3, 2, 1],
         skipAfterStart: 120,
+        skipWhenEmpty: false,
+        memoryLimitMb: 0,
     },
     version: 4,
     zone: 'Europe/Paris',
@@ -244,6 +246,42 @@ describe('Restart settings', () => {
         expect(getByText(en.schedule.ranges.skipAfterStart)).not.toBeNull();
         expect(getByLabelText(items.skipAfterStart.label).getAttribute('aria-invalid')).toBe('true');
         expect(fetch).not.toHaveBeenCalled();
+        live.stop();
+    });
+
+    it('should send the memory limit typed in gigabytes as megabytes, and refuse half a gigabyte less', async () => {
+        const fetch = vi.fn(
+            async (_: string, init: RequestInit) =>
+                new Response(
+                    JSON.stringify({
+                        ...SCHEDULE,
+                        settings: (JSON.parse(String(init.body)) as { settings: unknown }).settings,
+                    }),
+                    { status: 200, headers: { 'content-type': 'application/json' } },
+                ),
+        );
+        vi.stubGlobal('fetch', fetch);
+        Element.prototype.scrollIntoView = () => {};
+        const { getByRole, getByLabelText, getByText, live } = await page('19');
+
+        fireEvent.click(getByRole('switch', { name: items.skipWhenEmpty.label }));
+        fireEvent.click(getByRole('switch', { name: items.memoryLimit.label }));
+        const limit = getByLabelText(en.settings.restarts.memoryGigabytes);
+        expect((limit as HTMLInputElement).value).toBe('8');
+        fireEvent.change(limit, { target: { value: '0' } });
+        fireEvent.click(getByRole('button', { name: bar.save }));
+        expect(getByText(en.schedule.ranges.memoryLimitMb)).not.toBeNull();
+        expect(fetch).not.toHaveBeenCalled();
+
+        fireEvent.change(limit, { target: { value: '12.5' } });
+        fireEvent.click(getByRole('button', { name: bar.save }));
+        await settle();
+
+        const sent = JSON.parse(String(fetch.mock.calls[0]?.[1].body)) as {
+            settings: { skipWhenEmpty: boolean; memoryLimitMb: number };
+        };
+        expect(sent.settings.skipWhenEmpty).toBe(true);
+        expect(sent.settings.memoryLimitMb).toBe(12_800);
         live.stop();
     });
 

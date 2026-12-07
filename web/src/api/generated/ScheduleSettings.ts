@@ -18,4 +18,13 @@ warnings: Array<number>,
  * A fixed time less than this many minutes after a start the schedule did not make is
  * skipped; 0 turns the rule off.
  */
-skipAfterStart: number, };
+skipAfterStart: number, 
+/**
+ * A restart of the schedule whose time comes while no one is online does not happen.
+ */
+skipWhenEmpty: boolean, 
+/**
+ * Past this many megabytes of FXServer's private memory, held for a minute, Observer plans
+ * one restart of the run; 0 turns the rule off.
+ */
+memoryLimitMb: number, };

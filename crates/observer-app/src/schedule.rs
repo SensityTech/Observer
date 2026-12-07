@@ -9,6 +9,7 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::metrics::{LiveSample, Series};
 use observer_domain::schedule::{
     OneOffRequest, PlannedDelay, PlannedRestart, RestartSource, ScheduleChange, ScheduleSettings,
     ScheduleStatus, StoredSchedule,
@@ -16,7 +17,8 @@ use observer_domain::schedule::{
 use observer_domain::server::ServerStatus;
 use observer_store::{Database, schedule};
 use serde_json::{Map, Value, json};
-use tokio::sync::{mpsc, oneshot, watch};
+use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::{broadcast, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
 use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
@@ -35,6 +37,8 @@ pub struct ScheduleSetup {
     pub db: Database,
     pub clock: Clock,
     pub supervision: Supervision,
+    /// The statistics' samples, which the memory limit reads; without them it does nothing.
+    pub samples: Option<broadcast::Receiver<LiveSample>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -122,6 +126,7 @@ impl Schedule {
             seen: None,
             due: None,
             retry: None,
+            samples: setup.samples,
         };
         let task = tokio::spawn(driver.run(commands_rx, stop.clone()));
         Ok((Self { commands, status }, ScheduleTask { task, stop }))
@@ -218,6 +223,7 @@ struct Driver {
     /// When to try again after a step that failed. It is a monotonic instant, as the loop's sleeps
     /// are, so neither the loop's other turns nor a clock set back put it off.
     retry: Option<Instant>,
+    samples: Option<broadcast::Receiver<LiveSample>>,
 }
 
 impl Driver {
@@ -250,6 +256,13 @@ impl Driver {
                     }
                     let next = view(&server.borrow_and_update());
                     self.server(next).await;
+                }
+                bytes = next_memory(&mut self.samples) => {
+                    if self.settings.stored.memory_limit_mb > 0
+                        && let Err(error) = self.apply(Input::Memory { bytes }, None, None).await
+                    {
+                        warn!(%error, "the schedule could not follow FXServer's memory");
+                    }
                 }
                 () = tokio::time::sleep(sleep) => {
                     if let Err(error) = self.apply(Input::Tick, None, None).await {
@@ -458,7 +471,35 @@ fn view(status: &ServerStatus) -> ServerView {
         state: status.state,
         generation: status.generation,
         started_at: status.started_at,
+        players: status.players.map(|players| players.online),
     }
+}
+
+/// FXServer's private memory in the next sample that measured it. Never comes without samples.
+async fn next_memory(samples: &mut Option<broadcast::Receiver<LiveSample>>) -> u64 {
+    loop {
+        let Some(receiver) = samples.as_mut() else {
+            return std::future::pending().await;
+        };
+        match receiver.recv().await {
+            Ok(sample) => {
+                if let Some(&bytes) = sample.values.get(&Series::FxsPrivate) {
+                    return whole_bytes(bytes);
+                }
+            }
+            Err(RecvError::Lagged(_)) => {}
+            Err(RecvError::Closed) => *samples = None,
+        }
+    }
+}
+
+#[expect(
+    clippy::cast_possible_truncation,
+    clippy::cast_sign_loss,
+    reason = "a gauge of bytes, never negative, fits in 64 bits"
+)]
+fn whole_bytes(bytes: f64) -> u64 {
+    bytes.max(0.0) as u64
 }
 
 /// The settings in force, with the zone they name, or the host's. A host zone without an IANA
@@ -581,6 +622,26 @@ fn record(effect: &Effect, caller: Option<&Caller>) -> Option<Record> {
             system(AuditAction::ScheduledRestartSkipped)
                 .details(json!({ "at": at, "reason": "recentStart", "startedAt": started_at })),
         ),
+        Effect::EmptySkipped(target) => Some(
+            system(AuditAction::ScheduledRestartSkipped)
+                .details(json!({ "at": target.at, "reason": "serverEmpty" })),
+        ),
+        Effect::MemoryPlanned {
+            at,
+            memory,
+            previous_at,
+        } => {
+            let mut details = json!({
+                "at": at,
+                "reason": "memory",
+                "memoryBytes": memory.bytes,
+                "limitMb": memory.limit_mb,
+            });
+            if let Some(previous_at) = previous_at {
+                details["previousAt"] = json!(previous_at);
+            }
+            Some(system(AuditAction::OneOffRestartPlanned).details(details))
+        }
         Effect::OneOffDropped { one_off, reason } => {
             let reason = match reason {
                 DropReason::ServerRestarted => "serverRestarted",
@@ -598,5 +659,36 @@ fn record(effect: &Effect, caller: Option<&Caller>) -> Option<Record> {
         | Effect::Dropped { .. }
         | Effect::SettledAhead(_)
         | Effect::Refused(_) => None,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use observer_domain::server::ServerState;
+
+    use super::*;
+
+    fn sample(values: &[(Series, f64)]) -> LiveSample {
+        LiveSample {
+            ts: 0,
+            state: ServerState::Online,
+            values: values.iter().copied().collect(),
+            children: Vec::new(),
+            cores: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn the_memory_read_is_the_private_bytes_of_the_next_sample_that_measured_them() {
+        let (sender, receiver) = broadcast::channel(4);
+        let mut samples = Some(receiver);
+        sender.send(sample(&[(Series::Players, 3.0)])).unwrap();
+        sender.send(sample(&[(Series::FxsPrivate, 9.5e9)])).unwrap();
+
+        assert_eq!(next_memory(&mut samples).await, 9_500_000_000);
+        drop(sender);
+        let after = tokio::time::timeout(Duration::from_millis(50), next_memory(&mut samples)).await;
+        assert!(after.is_err(), "without samples, none ever comes");
+        assert!(samples.is_none());
     }
 }

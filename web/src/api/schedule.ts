@@ -30,6 +30,7 @@ const FIELDS = {
     warnings: true,
     skipAfterStart: true,
     timeZone: true,
+    memoryLimitMb: true,
 } satisfies Record<ScheduleField, true>;
 
 const PROBLEMS = {

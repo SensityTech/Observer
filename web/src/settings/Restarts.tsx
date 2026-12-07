@@ -1,9 +1,10 @@
-import { useMutation } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import { ArrowRight, Plus, X } from 'lucide-react';
 import { useEffect, useRef, useState, type Ref } from 'react';
 
 import { ApiError } from '../api/client';
+import { featuresQuery } from '../api/features';
 import { Permission } from '../api/generated/Permission';
 import type { ScheduleField } from '../api/generated/ScheduleField';
 import type { ScheduleIssue } from '../api/generated/ScheduleIssue';
@@ -41,7 +42,13 @@ const SETTING_OF = {
     timeZone: 'timeZone',
     warnings: 'warnings',
     skipAfterStart: 'skipAfterStart',
+    skipWhenEmpty: 'skipWhenEmpty',
+    memoryLimitMb: 'memoryLimit',
 } satisfies Record<keyof ScheduleSettings, SettingId>;
+
+/** The limit a memory rule turned on starts from. */
+const DEFAULT_MEMORY_LIMIT_MB = 8192;
+const MEGABYTES_PER_GIGABYTE = 1024;
 
 // Browsers list no `UTC`, which Observer knows: a host in another zone could not be set to it.
 const zones = (() => {
@@ -57,7 +64,7 @@ const zones = (() => {
  * would be refused as a malformed request rather than next to its field.
  */
 const wholeNumberIssues = (settings: ScheduleSettings): ScheduleIssue[] =>
-    (['intervalMinutes', 'skipAfterStart'] as const)
+    (['intervalMinutes', 'skipAfterStart', 'memoryLimitMb'] as const)
         .filter((field) => !Number.isInteger(settings[field]))
         .map((field) => ({ field, index: null, problem: 'outOfRange' }));
 
@@ -121,6 +128,9 @@ function ScheduleForm({ schedule }: { schedule: ScheduleStatus }) {
     const words = t.settings.restarts;
     const me = useMe();
     const canEdit = allows(me, Permission.ScheduleManage);
+    const features = useQuery({ ...featuresQuery, enabled: allows(me, Permission.SettingsView) });
+    const statisticsOff =
+        features.data?.features.some((each) => each.feature === 'metrics' && !each.running) ?? false;
     // What the draft was started from: the settings as stored then, and the version a save names.
     const [shown, setShown] = useState({ settings: schedule.settings, version: schedule.version });
     const [draft, setDraft] = useState<ScheduleSettings>(schedule.settings);
@@ -628,6 +638,66 @@ function ScheduleForm({ schedule }: { schedule: ScheduleStatus }) {
                                 <FieldError id={`${ids.control}-error`}>{issue('skipAfterStart')}</FieldError>
                             )}
                         </>
+                    )}
+                </SettingRow>
+                <SettingRow id="skipWhenEmpty" field changed={is('skipWhenEmpty')}>
+                    {(ids) => (
+                        <Switch
+                            id={ids.control}
+                            aria-describedby={ids.about}
+                            checked={draft.skipWhenEmpty}
+                            onChange={(event) => edit({ skipWhenEmpty: event.target.checked })}
+                        />
+                    )}
+                </SettingRow>
+                <SettingRow id="memoryLimit" field changed={is('memoryLimitMb')}>
+                    {(ids) => (
+                        <div className="flex min-w-0 flex-col gap-3">
+                            <Switch
+                                id={ids.control}
+                                aria-describedby={ids.about}
+                                checked={draft.memoryLimitMb !== 0}
+                                onChange={(event) =>
+                                    edit({
+                                        memoryLimitMb: event.target.checked
+                                            ? shown.settings.memoryLimitMb || DEFAULT_MEMORY_LIMIT_MB
+                                            : 0,
+                                    })
+                                }
+                            />
+                            {draft.memoryLimitMb !== 0 && (
+                                <TextField
+                                    label={words.memoryGigabytes}
+                                    type="number"
+                                    inputMode="decimal"
+                                    min={0.5}
+                                    max={MEGABYTES_PER_GIGABYTE}
+                                    step={0.5}
+                                    className="w-40 max-md:w-full"
+                                    value={
+                                        Number.isNaN(draft.memoryLimitMb)
+                                            ? ''
+                                            : draft.memoryLimitMb / MEGABYTES_PER_GIGABYTE
+                                    }
+                                    error={issue('memoryLimitMb')}
+                                    onChange={(event) => {
+                                        const megabytes = Math.round(
+                                            Number(event.target.value) * MEGABYTES_PER_GIGABYTE,
+                                        );
+                                        // 0 would turn the rule off while `0.5` is being typed.
+                                        edit({
+                                            memoryLimitMb:
+                                                event.target.value === '' || megabytes === 0
+                                                    ? Number.NaN
+                                                    : megabytes,
+                                        });
+                                    }}
+                                />
+                            )}
+                            {statisticsOff && draft.memoryLimitMb !== 0 && (
+                                <Notice tone="warning">{words.memoryNeedsStatistics}</Notice>
+                            )}
+                        </div>
                     )}
                 </SettingRow>
             </SettingsGroup>

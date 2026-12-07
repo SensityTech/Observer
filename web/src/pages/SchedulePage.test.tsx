@@ -37,6 +37,8 @@ const SCHEDULE: ScheduleStatus = {
         timeZone: 'Europe/Paris',
         warnings: [30, 15, 10, 5, 4, 3, 2, 1],
         skipAfterStart: 120,
+        skipWhenEmpty: false,
+        memoryLimitMb: 0,
     },
     version: 4,
     zone: 'Europe/Paris',
@@ -160,6 +162,28 @@ describe('SchedulePage', () => {
         live.stop();
     });
 
+    it('should say a restart of the schedule is skipped when no one is online, and why Observer planned one', async () => {
+        const empty = await page('1', {
+            ...SCHEDULE,
+            settings: { ...SCHEDULE.settings, skipWhenEmpty: true },
+        });
+        expect(empty.getByText(en.schedule.skipsWhenEmpty)).not.toBeNull();
+        empty.live.stop();
+        cleanup();
+
+        const memory = { bytes: 9.5 * 1024 ** 3, limitMb: 8192 };
+        const planned = await page('1', {
+            ...SCHEDULE,
+            settings: { ...SCHEDULE.settings, skipWhenEmpty: true },
+            next: { at: '2026-10-28T22:10:00Z', source: 'oneOff', by: 'observer', delayedFrom: null },
+            oneOff: { at: '2026-10-28T22:10:00Z', by: 'observer', memory },
+        });
+        expect(planned.getByText(en.schedule.oneOffMemory('9.5 GB', '8 GB'))).not.toBeNull();
+        expect(planned.queryByText(en.schedule.oneOff('observer'))).toBeNull();
+        expect(planned.queryByText(en.schedule.skipsWhenEmpty)).toBeNull();
+        planned.live.stop();
+    });
+
     it('should say why an action does nothing for an account that cannot take it', async () => {
         const { getByRole, getByText, live } = await page('1');
 
@@ -245,7 +269,7 @@ describe('SchedulePage', () => {
         const planned: ScheduleStatus = {
             ...SCHEDULE,
             next: { at: '2026-10-28T22:15:00Z', source: 'oneOff', by: 'kenji', delayedFrom: null },
-            oneOff: { at: '2026-10-28T22:15:00Z', by: 'kenji' },
+            oneOff: { at: '2026-10-28T22:15:00Z', by: 'kenji', memory: null },
         };
         vi.stubGlobal(
             'fetch',

@@ -211,12 +211,31 @@ async fn run_until_stopped(
     } else {
         (None, None, None)
     };
+    // The statistics' database also holds the players' sessions, which the drops are drawn from.
+    let metrics = if [Feature::Metrics, Feature::Players, Feature::Drops]
+        .into_iter()
+        .any(|feature| features.runs(feature))
+    {
+        let metrics = Metrics::open(MetricsSetup {
+            path: paths.metrics.clone(),
+            clock: Clock::system(),
+        })
+        .await
+        .with_context(|| format!("cannot open {}", paths.metrics.display()))?;
+        Some(metrics)
+    } else {
+        None
+    };
     // Before FXServer boots, so that Observer's own start counts as one for the schedule.
     let (schedule, scheduling) = Schedule::start(
         ScheduleSetup {
             db: db.clone(),
             clock: clock.clone(),
             supervision: supervision.clone(),
+            samples: metrics
+                .as_ref()
+                .filter(|_| features.runs(Feature::Metrics))
+                .map(|metrics| metrics.live().1),
         },
         |_| {},
     )
@@ -252,21 +271,6 @@ async fn run_until_stopped(
         (Some(updates), Some(switched), Some(takeovers))
     } else {
         (None, None, None)
-    };
-    // The statistics' database also holds the players' sessions, which the drops are drawn from.
-    let metrics = if [Feature::Metrics, Feature::Players, Feature::Drops]
-        .into_iter()
-        .any(|feature| features.runs(feature))
-    {
-        let metrics = Metrics::open(MetricsSetup {
-            path: paths.metrics.clone(),
-            clock: Clock::system(),
-        })
-        .await
-        .with_context(|| format!("cannot open {}", paths.metrics.display()))?;
-        Some(metrics)
-    } else {
-        None
     };
     // Before FXServer boots, so that the first run's players are followed from its start.
     let (players, playing) = match &metrics {

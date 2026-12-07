@@ -177,6 +177,7 @@ impl Services {
                 db: self.db.clone(),
                 clock: clock.clone(),
                 supervision: supervision.clone(),
+                samples: None,
             },
             |timings| timings.longest_sleep = longest_sleep,
         )
@@ -933,7 +934,8 @@ async fn a_one_off_warns_the_bridge_then_restarts_on_schedule() {
         planned.one_off,
         Some(OneOffRestart {
             at,
-            by: "ada".to_owned()
+            by: "ada".to_owned(),
+            memory: None,
         })
     );
     assert_eq!(planned.next.map(|next| next.source), Some(RestartSource::OneOff));

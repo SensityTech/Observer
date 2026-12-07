@@ -118,6 +118,7 @@ impl Lab {
                 db: db.clone(),
                 clock: clock.clone(),
                 supervision: supervision.clone(),
+                samples: None,
             },
             |timings| timings.longest_sleep = Duration::from_millis(50),
         )

@@ -27,6 +27,8 @@ export type SettingId =
     | 'timeZone'
     | 'warnings'
     | 'skipAfterStart'
+    | 'skipWhenEmpty'
+    | 'memoryLimit'
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
@@ -183,6 +185,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'timeZone', applies: 'now' },
             { id: 'warnings', applies: 'now' },
             { id: 'skipAfterStart', applies: 'now' },
+            { id: 'skipWhenEmpty', applies: 'now' },
+            { id: 'memoryLimit', applies: 'now' },
         ],
     },
     {

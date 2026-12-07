@@ -209,6 +209,7 @@ impl Server {
                 db: db.clone(),
                 clock: clock.clone(),
                 supervision: supervision.clone(),
+                samples: None,
             },
             |_| {},
         )

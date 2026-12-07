@@ -40,6 +40,7 @@ import { MovedSettings } from '../settings/Moved';
 const DELAYS = [15, 30, 60, 120];
 const ONCE_PRESETS = [5, 15, 30];
 const ONCE_MAX_MINUTES = 1440;
+const MEGABYTE = 1024 * 1024;
 
 type Outcome = {
     tone: 'neutral' | 'success' | 'warning' | 'danger';
@@ -282,17 +283,23 @@ function NextRestart({
         );
     } else {
         const left = format.duration(Math.max(0, Date.parse(next.at) - now) / 1000);
+        const memory = next.source === 'oneOff' ? (schedule.oneOff?.memory ?? null) : null;
         const source =
-            next.source === 'oneOff'
-                ? t.schedule.oneOff(next.by ?? '')
-                : next.delayedFrom !== null
-                  ? t.schedule.delayedFrom(zoned.clock(next.delayedFrom), next.by ?? '')
-                  : t.schedule.fromSchedule;
+            memory !== null
+                ? t.schedule.oneOffMemory(format.bytes(memory.bytes), format.bytes(memory.limitMb * MEGABYTE))
+                : next.source === 'oneOff'
+                  ? t.schedule.oneOff(next.by ?? '')
+                  : next.delayedFrom !== null
+                    ? t.schedule.delayedFrom(zoned.clock(next.delayedFrom), next.by ?? '')
+                    : t.schedule.fromSchedule;
         summary = (
             <div className="flex flex-col gap-1">
                 <p className="font-mono text-tile text-ink tabular-nums">{zoned.clock(next.at)}</p>
                 <p className="text-body text-ink-2">{t.schedule.when(zoned.day(next.at), left)}</p>
                 <p className="text-small text-ink-3">{source}</p>
+                {next.source === 'schedule' && schedule.settings.skipWhenEmpty && (
+                    <p className="text-small text-ink-3">{t.schedule.skipsWhenEmpty}</p>
+                )}
             </div>
         );
     }

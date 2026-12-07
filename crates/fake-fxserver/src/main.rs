@@ -45,6 +45,8 @@
 //! - `fake_build <n>` (35245): the build `/info.json` reports;
 //! - `fake_busy_percent <p>` (0): the thread named like FXServer's network loop,
 //!   `UV loop: svNetwork`, which wakes every 10 ms, spins `p` ms of every 100;
+//! - `fake_memory_mb <n>` (0): `n` megabytes written once the server runs and held to the end, for
+//!   the process's private memory;
 //! - `fake_crash_after_ms`, `fake_hang_after_ms`: crash or hang the main loop on a timer;
 //! - `fake_bind_error 1`: report the port as taken, as when it really is;
 //! - `fake_license missing|invalid`: refuse to run for want of a valid licence key, with FXServer's
@@ -574,6 +576,8 @@ impl Fake {
     fn run(&mut self) -> ! {
         let commands = read_stdin(Arc::clone(&self.server));
         network_loop(Arc::clone(&self.server));
+        let megabytes = usize::try_from(self.server.number("fake_memory_mb").unwrap_or(0)).unwrap_or(0);
+        std::mem::forget(std::hint::black_box(vec![1_u8; megabytes * 1024 * 1024]));
         let crash_at = self.deadline("fake_crash_after_ms");
         let hang_at = self.deadline("fake_hang_after_ms");
         loop {

@@ -18,6 +18,10 @@ pub const MAX_INTERVAL_MINUTES: u32 = 10_080;
 pub const MAX_WARNING_MINUTES: u32 = 240;
 pub const MAX_WARNINGS: usize = 16;
 pub const MAX_SKIP_AFTER_START: u32 = 720;
+/// The smallest memory limit taken, in megabytes; 0 turns the rule off.
+pub const MIN_MEMORY_LIMIT_MB: u32 = 512;
+/// One terabyte.
+pub const MAX_MEMORY_LIMIT_MB: u32 = 1_048_576;
 const MAX_ZONE_CHARS: usize = 64;
 /// txAdmin's warnings, which resources written for it expect.
 pub const DEFAULT_WARNINGS: [u32; 8] = [30, 15, 10, 5, 4, 3, 2, 1];
@@ -65,6 +69,13 @@ pub struct ScheduleSettings {
     /// A fixed time less than this many minutes after a start the schedule did not make is
     /// skipped; 0 turns the rule off.
     pub skip_after_start: u32,
+    /// A restart of the schedule whose time comes while no one is online does not happen.
+    #[serde(default)]
+    pub skip_when_empty: bool,
+    /// Past this many megabytes of FXServer's private memory, held for a minute, Observer plans
+    /// one restart of the run; 0 turns the rule off.
+    #[serde(default)]
+    pub memory_limit_mb: u32,
 }
 
 impl Default for ScheduleSettings {
@@ -77,6 +88,8 @@ impl Default for ScheduleSettings {
             time_zone: None,
             warnings: DEFAULT_WARNINGS.to_vec(),
             skip_after_start: 120,
+            skip_when_empty: false,
+            memory_limit_mb: 0,
         }
     }
 }
@@ -124,6 +137,7 @@ pub enum ScheduleField {
     Warnings,
     SkipAfterStart,
     TimeZone,
+    MemoryLimitMb,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -188,6 +202,11 @@ impl ScheduleSettings {
             && (zone.chars().count() > MAX_ZONE_CHARS || TimeZone::get(zone).is_err())
         {
             note(ScheduleField::TimeZone, None, ScheduleProblem::UnknownTimeZone);
+        }
+        if self.memory_limit_mb != 0
+            && !(MIN_MEMORY_LIMIT_MB..=MAX_MEMORY_LIMIT_MB).contains(&self.memory_limit_mb)
+        {
+            note(ScheduleField::MemoryLimitMb, None, ScheduleProblem::OutOfRange);
         }
         issues
     }
@@ -358,6 +377,18 @@ pub struct Delayed {
 pub struct OneOffRestart {
     pub at: Timestamp,
     pub by: String,
+    /// Set when Observer planned it because FXServer's memory passed the limit.
+    pub memory: Option<MemoryRestart>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct MemoryRestart {
+    /// FXServer's private memory when the restart was planned.
+    #[ts(type = "number")]
+    pub bytes: u64,
+    pub limit_mb: u32,
 }
 
 /// `POST /api/servers/default/schedule/delay`.
@@ -493,6 +524,7 @@ mod tests {
             interval_minutes: 29,
             warnings: vec![30, 0, 241, 30],
             skip_after_start: 721,
+            memory_limit_mb: 511,
             ..ScheduleSettings::default()
         };
 
@@ -504,15 +536,36 @@ mod tests {
                 issue(ScheduleField::Warning, Some(2), ScheduleProblem::OutOfRange),
                 issue(ScheduleField::Warning, Some(3), ScheduleProblem::Duplicate),
                 issue(ScheduleField::SkipAfterStart, None, ScheduleProblem::OutOfRange),
+                issue(ScheduleField::MemoryLimitMb, None, ScheduleProblem::OutOfRange),
             ]
         );
         let widest = ScheduleSettings {
             interval_minutes: 10_080,
             warnings: vec![240, 1],
             skip_after_start: 720,
+            memory_limit_mb: 1_048_576,
             ..ScheduleSettings::default()
         };
         assert_eq!(widest.issues(), []);
+        for limit in [0, 512] {
+            let settings = ScheduleSettings {
+                memory_limit_mb: limit,
+                ..ScheduleSettings::default()
+            };
+            assert_eq!(settings.issues(), [], "{limit}");
+        }
+        let past = ScheduleSettings {
+            memory_limit_mb: 1_048_577,
+            ..ScheduleSettings::default()
+        };
+        assert_eq!(
+            past.issues(),
+            [issue(
+                ScheduleField::MemoryLimitMb,
+                None,
+                ScheduleProblem::OutOfRange
+            )]
+        );
         let many = ScheduleSettings {
             warnings: (1..=17).collect(),
             ..ScheduleSettings::default()
@@ -568,6 +621,8 @@ mod tests {
             "timeZone": null,
             "warnings": [30, 15, 10, 5, 4, 3, 2, 1],
             "skipAfterStart": 120,
+            "skipWhenEmpty": false,
+            "memoryLimitMb": 0,
         });
 
         assert_eq!(
@@ -575,9 +630,17 @@ mod tests {
             fixed(&["04:00"])
         );
         assert_eq!(serde_json::to_value(fixed(&["04:00"])).unwrap(), wire);
-        let mut extra = wire;
+        let mut extra = wire.clone();
         extra["every"] = json!(6);
         assert!(serde_json::from_value::<ScheduleSettings>(extra).is_err());
+        let mut older = wire;
+        older.as_object_mut().unwrap().remove("skipWhenEmpty");
+        older.as_object_mut().unwrap().remove("memoryLimitMb");
+        assert_eq!(
+            serde_json::from_value::<ScheduleSettings>(older).unwrap(),
+            fixed(&["04:00"]),
+            "a panel loaded before the two rules existed still saves"
+        );
     }
 
     #[test]
