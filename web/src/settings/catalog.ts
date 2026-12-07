@@ -103,6 +103,7 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'language'
     | 'password'
     | 'sessions'
     | 'sshKeys'
@@ -387,7 +388,7 @@ export const CATEGORIES: readonly Category[] = [
         id: 'account',
         group: 'people',
         access: 'everyone',
-        settings: [{ id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
+        settings: [{ id: 'language' }, { id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
     },
 ];
 

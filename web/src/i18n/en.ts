@@ -6351,6 +6351,12 @@ export const en = {
         },
     },
     myAccount: {
+        language: {
+            title: 'Language',
+            label: 'The language of the panel',
+            about: 'The panel speaks it wherever you sign in. Server resources, convars and commands keep their own names.',
+            failed: 'The language could not be saved for your account. It stays in this browser.',
+        },
         files: {
             title: 'File access (SFTP)',
             login: 'Login',
@@ -6488,7 +6494,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -6799,6 +6805,10 @@ export const en = {
             filePipelines: {
                 label: 'Pipelines',
                 about: 'Uploads from CI/CD, each with a key of its own.',
+            },
+            language: {
+                label: 'Language',
+                about: 'The language the panel speaks to you, wherever you sign in.',
             },
             password: {
                 label: 'Password',

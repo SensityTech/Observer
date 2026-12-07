@@ -35,7 +35,33 @@ export const FIGURE = {
 
 const figure = (locale: string, value: number) => formatNumber(locale, value, FIGURE);
 
-const BYTE_UNITS = ['KB', 'MB', 'GB', 'TB'] as const;
+/** The language part of a tag: `fr` for `fr-FR`. */
+const languageOf = (locale: string) => locale.split('-')[0] ?? locale;
+
+const ENGLISH_BYTES = [' KB', ' MB', ' GB', ' TB'];
+
+/** Each language's units, after the number: French counts octets, `Ko` to `To`. */
+const BYTE_UNITS: Record<string, readonly string[]> = {
+    en: ENGLISH_BYTES,
+    fr: [' Ko', ' Mo', ' Go', ' To'],
+};
+
+const byteUnits = (locale: string) => BYTE_UNITS[languageOf(locale)] ?? ENGLISH_BYTES;
+
+type Spans = { second: string; minute: string; hour: string; day: string; hourMinute: string };
+
+const ENGLISH_SPANS: Spans = { second: ' s', minute: ' min', hour: 'h', day: 'd', hourMinute: 'm' };
+
+/**
+ * How each language writes a span's units after its number. English packs the compound ones,
+ * `2h 14m`; French keeps a space before each, `2 h 14 min`, as it writes `15 min`.
+ */
+const SPANS: Record<string, Spans> = {
+    en: ENGLISH_SPANS,
+    fr: { second: ' s', minute: ' min', hour: ' h', day: ' j', hourMinute: ' min' },
+};
+
+const spans = (locale: string) => SPANS[languageOf(locale)] ?? ENGLISH_SPANS;
 
 /**
  * Memory and disk in multiples of 1024 labelled `KB` to `TB`, as Windows' Task Manager shows them,
@@ -54,13 +80,14 @@ export const formatBytes = (locale: string, bytes: number, { signed = false } = 
             signDisplay,
         });
     }
+    const units = byteUnits(locale);
     let value = bytes / 1024;
     let unit = 0;
-    while (Math.abs(value) >= 1024 && unit < BYTE_UNITS.length - 1) {
+    while (Math.abs(value) >= 1024 && unit < units.length - 1) {
         value /= 1024;
         unit += 1;
     }
-    return `${formatNumber(locale, value, { ...FIGURE, signDisplay })} ${BYTE_UNITS[unit]}`;
+    return `${formatNumber(locale, value, { ...FIGURE, signDisplay })}${units[unit] ?? ''}`;
 };
 
 const BIT_RATE_UNITS = ['bit/s', 'kbit/s', 'Mbit/s', 'Gbit/s'] as const;
@@ -90,21 +117,24 @@ export const formatMilliseconds = (locale: string, ms: number) =>
  */
 export const formatDuration = (locale: string, totalSeconds: number) => {
     const n = (value: number) => formatNumber(locale, value);
+    const unit = spans(locale);
     const seconds = Math.max(0, Math.ceil(totalSeconds));
     if (seconds < 60) {
-        return `${n(seconds)} s`;
+        return `${n(seconds)}${unit.second}`;
     }
     if (seconds < 3600) {
-        return `${n(Math.ceil(seconds / 60))} min`;
+        return `${n(Math.ceil(seconds / 60))}${unit.minute}`;
     }
     const minutes = Math.floor(seconds / 60);
     if (minutes < 24 * 60) {
         const hours = Math.floor(minutes / 60);
-        return minutes % 60 === 0 ? `${n(hours)}h` : `${n(hours)}h ${n(minutes % 60)}m`;
+        return minutes % 60 === 0
+            ? `${n(hours)}${unit.hour}`
+            : `${n(hours)}${unit.hour} ${n(minutes % 60)}${unit.hourMinute}`;
     }
     const hours = Math.floor(minutes / 60);
     const days = Math.floor(hours / 24);
-    return hours % 24 === 0 ? `${n(days)}d` : `${n(days)}d ${n(hours % 24)}h`;
+    return hours % 24 === 0 ? `${n(days)}${unit.day}` : `${n(days)}${unit.day} ${n(hours % 24)}${unit.hour}`;
 };
 
 /**
@@ -117,8 +147,9 @@ export const formatElapsed = (locale: string, totalSeconds: number) => {
         return formatDuration(locale, seconds);
     }
     const n = (value: number) => formatNumber(locale, value);
-    const minutes = `${n(Math.floor(seconds / 60))} min`;
-    return seconds % 60 === 0 ? minutes : `${minutes} ${n(seconds % 60)} s`;
+    const unit = spans(locale);
+    const minutes = `${n(Math.floor(seconds / 60))}${unit.minute}`;
+    return seconds % 60 === 0 ? minutes : `${minutes} ${n(seconds % 60)}${unit.second}`;
 };
 
 /**
@@ -129,21 +160,24 @@ export const formatElapsed = (locale: string, totalSeconds: number) => {
  */
 export const formatPlayTime = (locale: string, ms: number, { signed = false } = {}) => {
     const n = (value: number) => formatNumber(locale, value);
+    const unit = spans(locale);
     const first = (value: number) =>
         formatNumber(locale, ms < 0 ? -value : value, { signDisplay: signed ? 'exceptZero' : 'auto' });
     const seconds = Math.floor(Math.abs(signed ? ms : Math.max(0, ms)) / 1000);
     if (seconds === 0) {
-        return `${n(0)}h`;
+        return `${n(0)}${unit.hour}`;
     }
     if (seconds < 60) {
-        return `${first(seconds)} s`;
+        return `${first(seconds)}${unit.second}`;
     }
     const minutes = Math.floor(seconds / 60);
     if (minutes < 60) {
-        return `${first(minutes)} min`;
+        return `${first(minutes)}${unit.minute}`;
     }
     const hours = Math.floor(minutes / 60);
-    return hours >= 100 || minutes % 60 === 0 ? `${first(hours)}h` : `${first(hours)}h ${n(minutes % 60)}m`;
+    return hours >= 100 || minutes % 60 === 0
+        ? `${first(hours)}${unit.hour}`
+        : `${first(hours)}${unit.hour} ${n(minutes % 60)}${unit.hourMinute}`;
 };
 
 const pad = (value: number) => String(value).padStart(2, '0');
