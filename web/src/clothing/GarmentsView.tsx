@@ -57,6 +57,7 @@ export function GarmentsView({
     onEdit,
     focus = null,
     filters = NO_FILTERS,
+    noGen9 = null,
     onFilters,
 }: {
     project: Project;
@@ -73,6 +74,8 @@ export function GarmentsView({
     onEdit: (edits: Edit[]) => void;
     /** A garment to open first, as a finding links to it. */
     focus?: string | null;
+    /** The garments without a Gen9 model, while the resource shows its Gen9 coverage. */
+    noGen9?: ReadonlySet<string> | null;
     /** The narrowing the address holds, read once. */
     filters?: GarmentFilters;
     /** Told each change of the narrowing, to keep it in the address. */
@@ -115,7 +118,16 @@ export function GarmentsView({
 
     const pack = project.packs.find((candidate) => candidate.id === packId) ?? project.packs[0];
     const flagged = useMemo(() => new Set(findings.keys()), [findings]);
-    const groups = groupBySlot(project, { packId, gender, filter, positions, uses, changed, flagged });
+    const groups = groupBySlot(project, {
+        packId,
+        gender,
+        filter,
+        positions,
+        uses,
+        changed,
+        flagged,
+        noGen9: noGen9 ?? undefined,
+    });
     const order = groups.flatMap((group) => group.items.map((item) => item.id));
     const opened = open === null ? null : (project.items.find((item) => item.id === open) ?? null);
     const counts = (pick: (item: Item) => boolean) =>
@@ -302,7 +314,11 @@ export function GarmentsView({
                 </label>
                 <Segmented
                     label={words.only}
-                    choices={['all', 'changed', 'findings', 'reserved'] as const}
+                    choices={
+                        noGen9 === null
+                            ? (['all', 'changed', 'findings', 'reserved'] as const)
+                            : (['all', 'changed', 'findings', 'reserved', 'noGen9'] as const)
+                    }
                     value={filter.only}
                     words={words.filters}
                     onChange={(only) => setFilter({ ...filter, only })}

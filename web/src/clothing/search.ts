@@ -10,7 +10,7 @@ export const TABS = [
 ] as const;
 export type ClothingTab = (typeof TABS)[number];
 
-const ONLY = ['changed', 'findings', 'reserved'] as const;
+const ONLY = ['changed', 'findings', 'reserved', 'noGen9'] as const;
 
 /** The garments shown, kept in the address so that a link shares the view and Back finds it again. */
 export type GarmentFilters = {

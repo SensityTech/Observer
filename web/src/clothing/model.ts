@@ -62,7 +62,7 @@ export function sortGarments(
 }
 
 /** What narrows the garments shown: words typed, and one of the quick filters. */
-export type Filter = { query: string; only: 'all' | 'changed' | 'findings' | 'reserved' };
+export type Filter = { query: string; only: 'all' | 'changed' | 'findings' | 'reserved' | 'noGen9' };
 
 /** One slot of a pack and gender, with its garments in the project's order. */
 export type SlotGroup = { slot: Slot; items: Item[]; use: SlotUse | null; total: number };
@@ -99,6 +99,7 @@ export function groupBySlot(
         uses,
         changed,
         flagged,
+        noGen9,
     }: {
         packId: string;
         gender: Gender;
@@ -107,6 +108,8 @@ export function groupBySlot(
         uses: readonly SlotUse[];
         changed: ReadonlySet<string>;
         flagged: ReadonlySet<string>;
+        /** The garments without a Gen9 model, for the filter that shows them. */
+        noGen9?: ReadonlySet<string>;
     },
 ): SlotGroup[] {
     const keep = (item: Item) => {
@@ -121,6 +124,8 @@ export function groupBySlot(
                 return flagged.has(item.id);
             case 'reserved':
                 return item.kind === 'dummy';
+            case 'noGen9':
+                return noGen9?.has(item.id) === true;
             default:
                 return true;
         }

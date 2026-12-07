@@ -346,6 +346,42 @@ describe('server.clothing', () => {
     });
 });
 
+describe('Gen9 coverage', () => {
+    it('should count the garments FiveM Enhanced can draw, and show only those it cannot', async () => {
+        const enhanced = {
+            ...VIEW,
+            project: {
+                ...VIEW.project,
+                target: 'enhanced' as const,
+                items: VIEW.project.items.map((item) =>
+                    item.id === 'feet_001'
+                        ? {
+                              ...item,
+                              enhanced: { asset: 'gen9', firstPerson: null, alternates: [], textures: [] },
+                          }
+                        : item,
+                ),
+            },
+        };
+        serve({ ...SERVED, [`GET ${PATH}/${PROJECT_ID}`]: enhanced });
+        const { findByText, getByRole, queryByRole } = await panel(`/clothing/${PROJECT_ID}`);
+
+        expect(await findByText('3 garments without: FiveM Enhanced cannot draw them')).toBeTruthy();
+        fireEvent.click(getByRole('button', { name: 'Without Gen9' }));
+        await settle();
+        expect(queryByRole('button', { name: /^001, feet_001/ })).toBeNull();
+        expect(getByRole('button', { name: /^000, feet_000/ })).toBeTruthy();
+    });
+
+    it('should leave the coverage out of a Legacy resource until its switch is on', async () => {
+        serve(SERVED);
+        const { findByRole, queryByText } = await panel(`/clothing/${PROJECT_ID}`);
+
+        await findByRole('navigation', { name: 'Parts of the resource' });
+        expect(queryByText(/without: FiveM Enhanced/)).toBeNull();
+    });
+});
+
 describe('garment filters in the address', () => {
     it('should read the narrowing from the address and write each change back to it', async () => {
         serve(SERVED);
