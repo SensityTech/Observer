@@ -1253,8 +1253,10 @@ GRANT ALL ON db.* TO 'fivem';
         assert_eq!(found, []);
         assert_eq!(hidden.len(), 1);
         assert_eq!(unclosed, vec![10..brackets.len()]);
+        // Read in two seconds alone; a reading quadratic in these sizes takes hours, so the bound
+        // leaves a loaded machine its slowness and still catches one.
         assert!(
-            started.elapsed() < std::time::Duration::from_secs(5),
+            started.elapsed() < std::time::Duration::from_secs(30),
             "{:?}",
             started.elapsed()
         );
