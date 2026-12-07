@@ -229,6 +229,14 @@ describe('ConsolePage command line', () => {
         screenIs(false);
         Element.prototype.scrollIntoView = () => {};
         vi.stubGlobal('fetch', async (url: string, init?: RequestInit) => {
+            if (url.endsWith('/console/words')) {
+                return Response.json({
+                    commands: ['ensure', 'restart', 'start', 'stop'],
+                    convars: ['sv_hostname'],
+                    setOnly: [],
+                    resources: ['chat', 'garage', 'garage-props'],
+                });
+            }
             if (url.endsWith('/console') && init?.method === 'POST') {
                 const body = JSON.parse(String(init.body)) as { line: string };
                 const delivery = await new Promise<string>((answer) =>
@@ -250,7 +258,7 @@ describe('ConsolePage command line', () => {
 
     it('should keep what is typed while a command is on its way, and send both in order', async () => {
         const { getByRole, live } = await consoleWith(0, () => {}, '7');
-        const field = getByRole('textbox', { name: en.console.commandLabel });
+        const field = getByRole('combobox', { name: en.console.commandLabel });
 
         typeAndSend(field, 'status');
         expect(field).toHaveProperty('value', '');
@@ -267,9 +275,71 @@ describe('ConsolePage command line', () => {
         live.stop();
     });
 
+    it('should complete a word on Tab, list the choices when there are several, and only ever fill the field', async () => {
+        const { getByRole, queryByRole, live } = await consoleWith(0, () => {}, '7');
+        await settle();
+        const field = getByRole('combobox', { name: en.console.commandLabel }) as HTMLInputElement;
+        const names = () =>
+            within(getByRole('listbox', { name: en.console.complete.label }))
+                .getAllByRole('option')
+                .map((option) => option.querySelector('span')?.textContent);
+        const active = () => document.getElementById(field.getAttribute('aria-activedescendant') ?? '');
+
+        fireEvent.change(field, { target: { value: 'ens' } });
+        expect(fireEvent.keyDown(field, { key: 'Tab' }), 'Tab stays in the field').toBe(false);
+        expect([field.value, field.selectionStart]).toEqual(['ensure ', 7]);
+
+        fireEvent.keyDown(field, { key: 'Tab' });
+        expect(names()).toEqual(['chat', 'garage', 'garage-props']);
+        expect(field.getAttribute('aria-expanded')).toBe('true');
+        expect(active()?.textContent).toContain('chat');
+        fireEvent.keyDown(field, { key: 'ArrowDown' });
+        expect(active()?.getAttribute('aria-selected')).toBe('true');
+        expect(active()?.textContent).toContain('garage');
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+        expect(active()?.textContent, 'round the list').toContain('garage-props');
+
+        fireEvent.change(field, { target: { value: 'ensure g' } });
+        expect(names(), 'the list follows what is typed').toEqual(['garage', 'garage-props']);
+        expect(fireEvent.keyDown(field, { key: 'Enter' })).toBe(false);
+        expect(field.value).toBe('ensure garage ');
+        expect(queryByRole('listbox')).toBeNull();
+        expect(field.getAttribute('aria-expanded')).toBe('false');
+        await settle();
+        expect(sent, 'Enter on the list sends nothing').toHaveLength(0);
+        live.stop();
+    });
+
+    it('should leave the history to ↑ and Tab to the page when there is nothing to complete', async () => {
+        const { getByRole, queryByRole, live } = await consoleWith(0, () => {}, '7');
+        await settle();
+        const field = getByRole('combobox', { name: en.console.commandLabel }) as HTMLInputElement;
+        typeAndSend(field, 'stop chat');
+        await settle();
+        sent[0]?.answer('written');
+        await settle();
+
+        expect(fireEvent.keyDown(field, { key: 'Tab' }), 'an empty field lets focus go').toBe(true);
+        fireEvent.change(field, { target: { value: 'quit now' } });
+        expect(fireEvent.keyDown(field, { key: 'Tab' })).toBe(true);
+
+        fireEvent.change(field, { target: { value: 'st' } });
+        fireEvent.keyDown(field, { key: 'Tab' });
+        expect(getByRole('listbox')).not.toBeNull();
+        fireEvent.keyDown(field, { key: 'Escape' });
+        expect([queryByRole('listbox'), field.value]).toEqual([null, 'st']);
+        fireEvent.keyDown(field, { key: 'Escape' });
+        expect(field.value).toBe('');
+
+        fireEvent.keyDown(field, { key: 'ArrowUp' });
+        expect(field.value).toBe('stop chat');
+        live.stop();
+    });
+
     it('should give a refused command back to the field when nothing else was typed', async () => {
         const { getByRole, live } = await consoleWith(0, () => {}, '7');
-        const field = getByRole('textbox', { name: en.console.commandLabel });
+        const field = getByRole('combobox', { name: en.console.commandLabel });
 
         typeAndSend(field, 'status');
         await settle();

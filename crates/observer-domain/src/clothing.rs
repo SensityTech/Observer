@@ -2099,7 +2099,8 @@ pub struct DropFolder {
 }
 
 impl DropFolder {
-    /// A relative path of plain names: no `..`, no root, no drive, no backslash.
+    /// A relative path of plain names: no `..`, no root, no drive, no backslash, and outside the
+    /// folders FXServer reads, `resources/` and `cache/`, whose files the watch would move away.
     pub fn is_valid(&self) -> bool {
         let plain = |part: &str| {
             !part.is_empty()
@@ -2109,9 +2110,13 @@ impl DropFolder {
                     character.is_alphanumeric() || matches!(character, '-' | '_' | ' ' | '[' | ']' | '.')
                 })
         };
+        let first = self.path.split('/').next().unwrap_or_default();
         !self.path.is_empty()
             && self.path.len() <= 200
             && self.path.split('/').all(plain)
+            && !["resources", "cache"]
+                .iter()
+                .any(|kept| first.eq_ignore_ascii_case(kept))
             && !self.project_id.is_empty()
     }
 }
