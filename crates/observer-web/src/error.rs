@@ -88,6 +88,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ClothingRevisionMoved
         | ErrorCode::ClothingNothingToRollBack
         | ErrorCode::ClothingNotExportable
+        | ErrorCode::ClothingPedUnavailable
         | ErrorCode::ServerRunning
         | ErrorCode::ServerNotRunning
         | ErrorCode::ServerStopping

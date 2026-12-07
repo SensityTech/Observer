@@ -1958,6 +1958,10 @@ pub struct ClothingSettings {
     /// A folder of the server watched for garments to import; none when off.
     #[serde(default)]
     pub drop_folder: Option<DropFolder>,
+    /// The garments drawn on the freemode ped, from the files of the ped the owner sends once:
+    /// Observer ships none.
+    #[serde(default)]
+    pub ped_preview: bool,
 }
 
 const fn on() -> bool {
@@ -2006,6 +2010,7 @@ impl Default for ClothingSettings {
             texture_dictionary_budget: None,
             stream_budget_mb: None,
             drop_folder: None,
+            ped_preview: false,
         }
     }
 }
@@ -2059,6 +2064,30 @@ pub struct StoreHealth {
 pub struct StoreCheck {
     #[serde(default)]
     pub repair: bool,
+}
+
+/// A body part of the freemode ped the owner sent: `uppr` 0 is `uppr_000_r.ydd`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PedPart {
+    pub slot: Slot,
+    pub number: u16,
+    /// Its diffuse texture was sent too.
+    pub textured: bool,
+}
+
+/// `GET /servers/default/clothing/ped/{gender}`: what Observer holds of that ped.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct PedView {
+    pub gender: Gender,
+    /// The settings draw garments on the ped.
+    pub enabled: bool,
+    /// Its `.yft` was sent and its skeleton reads.
+    pub skeleton: bool,
+    pub parts: Vec<PedPart>,
 }
 
 /// What a sweep of the clothing store took away.

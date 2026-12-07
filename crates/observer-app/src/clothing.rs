@@ -19,6 +19,7 @@ mod drop;
 mod files;
 mod hook;
 mod import;
+mod ped;
 #[cfg(test)]
 mod tests;
 mod uploads;

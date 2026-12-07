@@ -44,6 +44,8 @@ pub enum UploadRefusal {
     /// A file sent as a Vestium `.vestfile` or a DurtyClothTool `.dctpackage` that is not one, or
     /// is broken.
     NotAPackage,
+    /// Files sent as a freemode ped's that hold no `.yft`, more than one, or one with no skeleton.
+    NotAPed,
 }
 
 impl UploadRefusal {
@@ -58,6 +60,7 @@ impl UploadRefusal {
             Self::NotEnhanced => "notEnhanced",
             Self::NotTextures => "notTextures",
             Self::NotAPackage => "notAPackage",
+            Self::NotAPed => "notAPed",
         }
     }
 }

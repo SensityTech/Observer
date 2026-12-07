@@ -1219,3 +1219,42 @@ async fn a_new_resource_holds_its_first_addon_pack_named_after_it() {
         [("lab_clothes", observer_domain::clothing::PackMode::Addon)]
     );
 }
+
+#[tokio::test]
+async fn the_ped_is_drawn_only_once_turned_on_and_sent() {
+    let lab = Lab::new().await;
+    let caller = owner();
+    let male = observer_domain::clothing::Gender::Male;
+    let off = lab.clothing.ped_glb(male, Vec::new()).await.unwrap_err();
+    assert_eq!(
+        off.code(),
+        Some(ErrorCode::ClothingPedUnavailable),
+        "off by default"
+    );
+
+    let on = observer_domain::clothing::ClothingSettings {
+        ped_preview: true,
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, on).await.unwrap();
+    let missing = lab.clothing.ped_glb(male, Vec::new()).await.unwrap_err();
+    assert_eq!(
+        missing.code(),
+        Some(ErrorCode::ClothingPedUnavailable),
+        "nothing sent yet"
+    );
+    let view = lab.clothing.ped(male).await.unwrap();
+    assert!(view.enabled && !view.skeleton && view.parts.is_empty());
+
+    let upload = lab.clothing.new_upload(&caller).await.unwrap().id;
+    lab.clothing
+        .upload_file(&upload, "uppr_000_r.ydd", b"no skeleton here".to_vec())
+        .await
+        .unwrap();
+    let refused = lab.clothing.set_ped(&caller, male, &upload).await.unwrap_err();
+    assert_eq!(
+        refused.code(),
+        Some(ErrorCode::ClothingUploadRefused),
+        "a ped needs its .yft"
+    );
+}

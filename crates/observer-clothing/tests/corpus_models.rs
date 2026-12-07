@@ -83,3 +83,41 @@ fn unused_embedded_textures_come_out_of_real_models() {
     );
     assert!(cleaned > 0);
 }
+
+/// Every model of the resource: how many `or-io` writes again as they are, how many once the
+/// unused embedded textures are out, and why the rest are refused.
+#[test]
+#[ignore = "reads every model of a resource: minutes"]
+fn every_real_model_written_again() {
+    use or_io::decl::File as _;
+    use or_io::gta5::{GtaDrawable, PgDictionary};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, usize::MAX);
+    let (mut unreadable, mut as_they_are, mut once_cleaned) = (0, 0, 0);
+    let mut refused = std::collections::BTreeMap::<String, usize>::new();
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        let Ok(dictionary) = PgDictionary::<GtaDrawable>::from_bytes(&bytes) else {
+            unreadable += 1;
+            continue;
+        };
+        match observer_clothing::models::write(&dictionary) {
+            Ok(_) => as_they_are += 1,
+            Err(error) => {
+                if drop_unused_embedded(&bytes).is_ok() {
+                    once_cleaned += 1;
+                } else {
+                    let reason: String = error.to_string().chars().take(80).collect();
+                    *refused.entry(reason).or_default() += 1;
+                }
+            }
+        }
+    }
+    eprintln!(
+        "{} models: {unreadable} unreadable, {as_they_are} written again as they are, {once_cleaned} once their unused embedded textures are out, refused: {refused:#?}",
+        models.len()
+    );
+}

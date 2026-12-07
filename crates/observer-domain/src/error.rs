@@ -351,6 +351,9 @@ pub enum ErrorCode {
     InvalidClothingSettings,
     /// Nothing to download: the project has no build, or the settings turned exports off.
     ClothingNotExportable,
+    /// The garments are not drawn on the ped: the settings turned it off, or the ped's files were
+    /// never sent. Params: `reason`, `off` or `missing`.
+    ClothingPedUnavailable,
 }
 
 /// The body of every error response.

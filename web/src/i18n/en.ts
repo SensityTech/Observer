@@ -7681,6 +7681,7 @@ export const en = {
             clothing_exported: 'Clothing resource downloaded',
             clothing_built: 'Clothing built',
             clothing_store_checked: 'Clothing store checked',
+            clothing_ped_set: 'Clothing ped files sent',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9768,6 +9769,8 @@ export const en = {
                 ? 'These files are laid out for Legacy: a garment’s Gen9 files come from FiveM for GTAV Enhanced, converted with a tool such as Alchemist.'
                 : 'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        clothing_ped_unavailable:
+            'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
             'Nothing to download: the resource is not built yet, or downloads are turned off.',
         invalid_clothing_settings:

@@ -80,10 +80,16 @@ pub fn drop_unused_embedded(bytes: &[u8]) -> Result<(Vec<u8>, u32), ModelError> 
     if removed == 0 {
         return Err(ModelError::NothingToDo);
     }
-    let out = dictionary
-        .to_bytes()
+    Ok((write(&dictionary)?, removed))
+}
+
+/// A model as `or-io` writes it again, a count the file states against its run rewritten when
+/// that loses and reinterprets no byte, and read back to be sure.
+pub fn write(dictionary: &PgDictionary<GtaDrawable>) -> Result<Vec<u8>, ModelError> {
+    let (out, _) = dictionary
+        .to_bytes_repairing(or_io::decl::Repair::Lossless)
         .map_err(|error| ModelError::Unwritable(error.to_string()))?;
     PgDictionary::<GtaDrawable>::from_bytes(&out)
         .map_err(|error| ModelError::Unwritable(error.to_string()))?;
-    Ok((out, removed))
+    Ok(out)
 }

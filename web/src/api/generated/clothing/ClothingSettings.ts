@@ -36,4 +36,9 @@ streamBudgetMb: number | null,
 /**
  * A folder of the server watched for garments to import; none when off.
  */
-dropFolder: DropFolder | null, };
+dropFolder: DropFolder | null, 
+/**
+ * The garments drawn on the freemode ped, from the files of the ped the owner sends once:
+ * Observer ships none.
+ */
+pedPreview: boolean, };

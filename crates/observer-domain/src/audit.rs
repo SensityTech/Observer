@@ -372,10 +372,13 @@ pub enum AuditAction {
     ClothingBuilt,
     /// The clothing store was checked, and repaired when asked; `details` hold the counts.
     ClothingStoreChecked,
+    /// The files of a freemode ped were sent for the preview; `details` hold the gender and the
+    /// parts.
+    ClothingPedSet,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 165] = [
+    pub const ALL: [Self; 166] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -541,6 +544,7 @@ impl AuditAction {
         Self::ClothingExported,
         Self::ClothingBuilt,
         Self::ClothingStoreChecked,
+        Self::ClothingPedSet,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -711,6 +715,7 @@ impl AuditAction {
             Self::ClothingExported => "clothing_exported",
             Self::ClothingBuilt => "clothing_built",
             Self::ClothingStoreChecked => "clothing_store_checked",
+            Self::ClothingPedSet => "clothing_ped_set",
         }
     }
 

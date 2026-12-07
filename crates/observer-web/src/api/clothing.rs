@@ -270,15 +270,25 @@ fn file(bytes: Vec<u8>, kind: &'static str) -> axum::response::Response {
     ([(axum::http::header::CONTENT_TYPE, kind)], bytes).into_response()
 }
 
+#[derive(Deserialize)]
+pub(crate) struct ModelQuery {
+    /// `male` or `female`: the model skinned on that ped, when the settings draw on it.
+    #[serde(default)]
+    ped: Option<String>,
+}
+
 pub(crate) async fn model(
     State(state): State<AppState>,
     path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    QueryParams(query): QueryParams<ModelQuery>,
 ) -> Result<axum::response::Response, Failure> {
     let (id, digest) = path_pair(path)?;
-    Ok(file(
-        state.clothing()?.model_glb(&id, &digest).await?,
-        "model/gltf-binary",
-    ))
+    let clothing = state.clothing()?;
+    let glb = match query.ped.as_deref() {
+        Some(gender) => clothing.model_on_ped(&id, &digest, gender_of(gender)?).await?,
+        None => clothing.model_glb(&id, &digest).await?,
+    };
+    Ok(file(glb, "model/gltf-binary"))
 }
 
 #[derive(Deserialize)]
@@ -522,4 +532,68 @@ pub(crate) async fn check_store(
     JsonBody(check): JsonBody<observer_domain::clothing::StoreCheck>,
 ) -> Result<Json<observer_domain::clothing::StoreHealth>, Failure> {
     Ok(Json(state.clothing()?.check_store(&caller, check.repair).await?))
+}
+
+fn gender_of(name: &str) -> Result<observer_domain::clothing::Gender, Failure> {
+    match name {
+        "male" => Ok(observer_domain::clothing::Gender::Male),
+        "female" => Ok(observer_domain::clothing::Gender::Female),
+        _ => Err(ErrorCode::NotFound.into()),
+    }
+}
+
+/// What Observer holds of the freemode ped of a gender.
+pub(crate) async fn ped(
+    State(state): State<AppState>,
+    Name(gender): Name,
+) -> Result<Json<observer_domain::clothing::PedView>, Failure> {
+    Ok(Json(state.clothing()?.ped(gender_of(&gender)?).await?))
+}
+
+/// The files of an upload as the freemode ped of a gender.
+pub(crate) async fn set_ped(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+) -> Result<Json<observer_domain::clothing::PedView>, Failure> {
+    let (gender, upload) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .set_ped(&caller, gender_of(&gender)?, &upload)
+            .await?,
+    ))
+}
+
+#[derive(Deserialize)]
+pub(crate) struct BodyQuery {
+    /// `head_000,uppr_002`: the parts the body wears; its first part of each slot when none.
+    #[serde(default)]
+    parts: String,
+}
+
+/// The freemode ped of a gender as a binary glTF, wearing the parts asked for.
+pub(crate) async fn ped_body(
+    State(state): State<AppState>,
+    Name(gender): Name,
+    QueryParams(query): QueryParams<BodyQuery>,
+) -> Result<axum::response::Response, Failure> {
+    let parts = query
+        .parts
+        .split(',')
+        .filter(|part| !part.is_empty())
+        .take(16)
+        .map(|part| {
+            let (slot, number) = part.rsplit_once('_').ok_or(ErrorCode::NotFound)?;
+            let slot = observer_domain::clothing::Slot::ALL
+                .into_iter()
+                .find(|known| known.name() == slot)
+                .ok_or(ErrorCode::NotFound)?;
+            Ok((slot, number.parse::<u16>().map_err(|_| ErrorCode::NotFound)?))
+        })
+        .collect::<Result<Vec<_>, ErrorCode>>()?;
+    Ok(file(
+        state.clothing()?.ped_glb(gender_of(&gender)?, parts).await?,
+        "model/gltf-binary",
+    ))
 }
