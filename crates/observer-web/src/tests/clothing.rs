@@ -45,6 +45,10 @@ async fn the_projects_are_read_under_one_permission_and_changed_under_another() 
     );
 
     let view = created.json();
+    assert_eq!(
+        view["project"]["packs"][0]["name"], "clothes",
+        "the first pack is made with it"
+    );
     let id = view["project"]["id"].as_str().unwrap().to_owned();
     let revision = view["revision"].as_u64().unwrap();
     let edits = format!("{CLOTHING}/{id}/edits");
@@ -54,7 +58,7 @@ async fn the_projects_are_read_under_one_permission_and_changed_under_another() 
         .call(Method::POST, &edits, Some(&manager), Some(batch.clone()))
         .await;
     assert_eq!(edited.status, StatusCode::OK, "{}", edited.text);
-    assert_eq!(edited.json()["project"]["packs"][0]["name"], "c_pack_01");
+    assert_eq!(edited.json()["project"]["packs"][1]["name"], "c_pack_01");
 
     let stale = server
         .call(Method::POST, &edits, Some(&manager), Some(batch))

@@ -309,6 +309,15 @@ impl Clothing {
         })?;
         let _writer = self.inner.writer.lock().await;
         self.refuse_taken(&request.resource, &category, None).await?;
+        // Its first collection, as Vestium's project is one named after it.
+        let first = observer_domain::clothing::Pack {
+            id: new_id()?,
+            name: request.resource.clone(),
+            mode: observer_domain::clothing::PackMode::Addon,
+            replace_target: None,
+            gen9_locks: Vec::new(),
+            auto_split: false,
+        };
         let project = Project {
             id: new_id()?,
             resource: request.resource,
@@ -316,7 +325,7 @@ impl Clothing {
             target: request.target,
             description: String::new(),
             options: ProjectOptions::default(),
-            packs: Vec::new(),
+            packs: vec![first],
             items: Vec::new(),
             duplicate_exclusions: Vec::new(),
             formats: None,
