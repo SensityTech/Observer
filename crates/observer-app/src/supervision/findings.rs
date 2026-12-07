@@ -41,16 +41,17 @@ impl Findings {
         if !matches!(line.kind, LineKind::Stdout | LineKind::Stderr) {
             return;
         }
-        let text = plain(&line.text);
-        let Some(hit) = findings::read(&text) else {
-            return;
-        };
+        // Any line of a new start ends the one before, faults or not.
         if line.generation != self.generation {
             *self = Self {
                 generation: line.generation,
                 ..Self::default()
             };
         }
+        let text = plain(&line.text);
+        let Some(hit) = findings::read(&text) else {
+            return;
+        };
         self.add(hit, line.ts_ms, &text);
     }
 
@@ -324,5 +325,28 @@ mod tests {
         let full = findings.snapshot();
         assert_eq!(full.findings.len(), MAX_FINDINGS);
         assert!(full.truncated);
+    }
+
+    #[test]
+    fn a_start_without_a_fault_is_the_start_shown_and_leaves_the_one_before_behind() {
+        let mut findings = Findings::default();
+        findings.take(&line(
+            1,
+            T,
+            LineKind::Stdout,
+            "[ citizen-server-impl] Couldn't start resource bank.",
+        ));
+        findings.take(&line(
+            2,
+            T + 60_000,
+            LineKind::Stdout,
+            "[           resources] Started resource chat",
+        ));
+
+        let snapshot = findings.snapshot();
+
+        assert_eq!(snapshot.generation, 2);
+        assert_eq!(snapshot.findings, []);
+        assert_eq!(snapshot.resources, []);
     }
 }
