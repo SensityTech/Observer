@@ -51,6 +51,15 @@ pub use windows::confined::{ConfinedTree, Folder, TemporaryFile};
 pub use windows::console::{ConsoleEvent, ConsoleEvents};
 #[cfg(windows)]
 pub use windows::message_loop::{MessageLoop, Waker};
+#[cfg(windows)]
+pub use windows::scm::{
+    InstalledService, ServiceAccount, ServiceDefinition, ServiceState, StartType, create_service,
+    delete_service, is_elevated, query_service, start_service, stop_service, virtual_account,
+};
+#[cfg(windows)]
+pub use windows::service::{
+    Service, ServiceControl, ServiceControls, ServiceError, ServiceStatus, run_as_service,
+};
 
 /// What to start: the program, its arguments and the directory it runs in. The environment is
 /// inherited; on Linux it also gets the variable that marks the tree.
