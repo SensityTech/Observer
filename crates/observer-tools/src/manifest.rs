@@ -37,6 +37,8 @@ pub struct Manifest {
     pub ui_page: Option<Entry>,
     /// The first `nui_callback_strict_mode`, as written.
     pub nui_callback_strict_mode: Option<Entry>,
+    /// The first `version`, which `GetResourceMetadata(resource, 'version', 0)` reads.
+    pub version: Option<Entry>,
     /// `webpack_config` entries, which the `webpack` builder builds.
     pub webpack_configs: Vec<Entry>,
     /// The `data_file` pairs the client loads, in manifest order. Empty when the client refuses
@@ -1313,6 +1315,9 @@ impl Reader {
             }
             "nui_callback_strict_mode" => {
                 manifest.nui_callback_strict_mode.get_or_insert(entry);
+            }
+            "version" => {
+                manifest.version.get_or_insert(entry);
             }
             "webpack_config" => manifest.webpack_configs.push(entry),
             "data_file" => self.data.kinds.push(entry),

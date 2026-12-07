@@ -633,8 +633,18 @@ counts what it has started, which the browser remembers, and the page follows th
 nothing to reload.
 
 The list is FXServer's own. The bridge reports it once the cfg has run, and again after each rescan:
-while the server starts, the page says how many resources are up so far, and a stopped server lists
-nothing.
+while the server starts, the page says how many resources are up so far.
+
+While FXServer is stopped, the page reads the server folder instead, as FXServer would at its next
+start: the `[category]` folders opened in turn and every other folder a resource, as
+`ServerResourceList::ScanResources` walks `resources/`, then the cfg's `start`, `ensure`, `stop` and
+`restart` replayed with each manifest's dependencies, as `ServerResources.cpp` runs them. Every
+resource there is marked **Not running**, with what the next start makes of it: it starts with the cfg,
+the cfg does not start it, FXServer refuses its manifest, it has no `fxmanifest.lua` or
+`__resource.lua`, or another folder has its name and FXServer loads the one it finds first. The page
+also names what the cfg starts that no folder holds, once a build is selected, and says when the cfg
+runs a file Observer could not read. **Read again** reads the folder anew. The build's own
+`system_resources` show once FXServer runs, and RedM's folders are not read.
 
 With **Start and stop resources**, each row gets **Start**, or **Restart** and **Stop**, and the page
 gets **Rescan**. Each is FXServer's own console command, `start`, `stop`, `restart` or `refresh`,
@@ -654,7 +664,8 @@ says who asked for it, to everyone who has the page open, and takes no other.
 - **Until the next restart.** What is started or stopped here lasts as long as the run: the cfg
   decides what starts with the server (see [Editing server.cfg](#editing-servercfg)).
 
-Whoever has **View the dashboard** or **Start and stop resources** reads the page. Its buttons take
+Whoever has **View the dashboard** or **Start and stop resources** reads the page; the folder read
+while FXServer is stopped takes the first. Its buttons take
 the second, a permission of its own, and sensitive: a stopped resource is gone for every player.
 
 **Limits.**

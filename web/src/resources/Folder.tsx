@@ -1,5 +1,7 @@
 import { ChevronDown, Ellipsis, LoaderCircle, Play, RotateCw, Square, TriangleAlert } from 'lucide-react';
+import type { ReactNode } from 'react';
 
+import type { ResourceOrigin } from '../api/generated/ResourceOrigin';
 import type { ResourceRow } from '../api/generated/ResourceRow';
 import type { ResourceState } from '../api/generated/ResourceState';
 import type { ResourceVerb } from '../api/resources';
@@ -183,6 +185,35 @@ type FolderProps = {
  */
 export function Folder({ group, now, folded, onFold, orderOf, onAsk }: FolderProps) {
     const { t } = useI18n();
+    return (
+        <FolderCard
+            group={group}
+            count={t.resources.folder.started(group.started, group.total)}
+            folded={folded}
+            onFold={onFold}
+        >
+            {group.rows.map((row) => (
+                <Row key={row.name} row={row} now={now} order={orderOf(row)} onAsk={onAsk} />
+            ))}
+        </FolderCard>
+    );
+}
+
+/** A folder's card: the line that names it, folds it and counts, then its rows unless folded. */
+export function FolderCard({
+    group,
+    count,
+    folded,
+    onFold,
+    children,
+}: {
+    group: { folder: string; origin: ResourceOrigin };
+    count: string;
+    folded: boolean;
+    onFold: (folded: boolean) => void;
+    children: ReactNode;
+}) {
+    const { t } = useI18n();
     const words = t.resources;
     return (
         <section className="card overflow-hidden">
@@ -210,18 +241,10 @@ export function Folder({ group, now, folded, onFold, orderOf, onAsk }: FolderPro
                             {words.folder.build}
                         </span>
                     )}
-                    <span className="ml-auto flex-none text-meta text-ink-3">
-                        {words.folder.started(group.started, group.total)}
-                    </span>
+                    <span className="ml-auto flex-none text-meta text-ink-3">{count}</span>
                 </button>
             </h2>
-            {!folded && (
-                <ul>
-                    {group.rows.map((row) => (
-                        <Row key={row.name} row={row} now={now} order={orderOf(row)} onAsk={onAsk} />
-                    ))}
-                </ul>
-            )}
+            {!folded && <ul>{children}</ul>}
         </section>
     );
 }

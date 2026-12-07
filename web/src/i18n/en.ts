@@ -105,6 +105,9 @@ import type { ReadinessSeverity } from '../api/generated/ReadinessSeverity';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
 import type { ResourceState } from '../api/generated/ResourceState';
 import type { RestorePhase } from '../api/generated/RestorePhase';
+import type { DiskCfg } from '../api/generated/DiskCfg';
+import type { DiskProblem } from '../api/generated/DiskProblem';
+import type { DiskStart } from '../api/generated/DiskStart';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
@@ -141,6 +144,7 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
+import type { DiskFilter } from '../resources/disk';
 import type { Filter as ResourceFilter } from '../resources/list';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
@@ -5552,6 +5556,46 @@ export const en = {
         truncated: (listed: number) =>
             `FXServer knows more resources than the ${formatNumber('en', listed)} listed here.`,
         unavailable: 'The resources show again once the live link is back.',
+        disk: {
+            lead: 'FXServer is stopped. This is its server folder as FXServer would read it at its next start: none of these resources runs.',
+            build: 'The build’s own resources show once it runs.',
+            readAgain: 'Read again',
+            readFailed: 'The server folder could not be read.',
+            filters: {
+                all: 'All',
+                starts: 'Start with the cfg',
+                notStarted: 'Not started',
+                problems: 'Problems',
+            } satisfies Record<DiskFilter, string>,
+            notRunning: 'Not running',
+            starts: {
+                starts: 'Starts with the cfg',
+                notStarted: 'The cfg does not start it',
+                refused: 'FXServer refuses its manifest',
+                noManifest: 'No fxmanifest.lua: FXServer does not load it',
+                duplicate: 'Another folder has its name: FXServer loads the one it finds first',
+            } satisfies Record<DiskStart, string>,
+            folder: (starts: number, total: number) =>
+                `${formatNumber('en', starts)} of ${formatNumber('en', total)} start`,
+            cfg: {
+                incomplete:
+                    'The cfg runs a file Observer could not read: more may start than this list says.',
+                unreadable: 'The cfg could not be read, so what starts is not known.',
+            } satisfies Record<Exclude<DiskCfg, 'read'>, string>,
+            missing: (names: string[]) =>
+                `The cfg starts ${list(names)}, which no folder holds: FXServer will say it cannot find ${names.length === 1 ? 'it' : 'them'}.`,
+            truncated: (listed: number) =>
+                `The folder holds more resources than the ${formatNumber('en', listed)} listed here.`,
+            none: 'The server folder holds no resource.',
+            problems: {
+                launchNotConfigured:
+                    'Set the server up first: its resources show here once Observer knows its folder.',
+                folderUnreadable:
+                    'The server folder could not be read: its resources show once FXServer runs.',
+                unsupportedGame:
+                    'Observer reads the folders of GTA V servers only: this server’s resources show once FXServer runs.',
+            } satisfies Record<DiskProblem, string>,
+        },
         empty: {
             stopped: {
                 title: 'The server is not running',

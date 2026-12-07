@@ -95,6 +95,9 @@ pub(crate) fn routes() -> Vec<Route> {
     // Starting, stopping and restarting a resource, and having FXServer read its folders again:
     // one permission of their own, less than the console's, which runs any command.
     let resources = Permission(P::RESOURCES_CONTROL);
+    // While FXServer is stopped, the Resources page reads its folder: names and versions, as the
+    // dashboard shows them while it runs.
+    let read_disk_resources = Permission(P::DASHBOARD_VIEW);
     // The schedule's settings take the password again; skipping, restoring or delaying its next
     // restart are operations, and so is a single restart, which is the server control's.
     let plan = Permission(P::SCHEDULE_MANAGE);
@@ -283,6 +286,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/resources/stop",    resources, resources::stop),
         route(M::POST,   "/servers/default/resources/restart", resources, resources::restart),
         route(M::POST,   "/servers/default/resources/rescan",  resources, resources::rescan),
+        route(M::GET,    "/servers/default/resources/disk",    read_disk_resources, resources::disk),
         route(M::PUT,    "/servers/default/schedule",       edit_schedule, schedule::change),
         route(M::POST,   "/servers/default/schedule/skip",  plan,          schedule::skip),
         route(M::DELETE, "/servers/default/schedule/skip",  plan,          schedule::restore),
