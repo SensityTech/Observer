@@ -15,6 +15,7 @@ import { PathField } from '../components/PathField';
 import { Switch } from '../components/Switch';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { fold } from '../lib/fold';
 import { CfgPreview, FileTree, foldersOf } from './CfgBrowser';
 import { Fact } from './Fact';
 import { cfgPasses, groupFindings, type Checked } from './state';
@@ -315,7 +316,7 @@ function SidePanel({
                                         aria-hidden="true"
                                     />
                                     <span className="min-w-0 [overflow-wrap:anywhere]">
-                                        {file.path} · {words.fileStates[file.state]}
+                                        {fold(file.path)} · {words.fileStates[file.state]}
                                     </span>
                                 </span>
                             )}
