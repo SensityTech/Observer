@@ -93,6 +93,45 @@ fn landed(places: &deploy::Places, manifest: &Manifest) -> bool {
         })
 }
 
+/// Puts the previous resource back where FXServer did not start the latest one, or was asked to
+/// go back.
+fn roll_back_project(
+    store: &observer_clothing::store::Store,
+    id: &str,
+    places: &deploy::Places,
+    mut record: observer_clothing::store::Record,
+    resource: &str,
+    mut history: Vec<Deployment>,
+) -> Result<Option<Done>, Error> {
+    if let Err(error) = deploy::roll_back(places) {
+        warn!(%error, project = %id, "a clothing resource could not go back");
+        return Ok(Some((
+            format!("clothing: {resource} could not go back to the resource before: {error}"),
+            None,
+        )));
+    }
+    let back = history
+        .iter()
+        .skip(1)
+        .find(|old| old.outcome == DeployOutcome::Started)
+        .map(|old| old.version);
+    if let Some(latest) = history.first_mut() {
+        latest.outcome = DeployOutcome::RolledBack;
+    }
+    record.deployed = back;
+    store.save_record(&record).map_err(store_error)?;
+    files::save_deployments(store, id, &history)?;
+    let line = format!("clothing: {resource} went back to the resource before, which FXServer started");
+    Ok(Some((
+        line,
+        Some((
+            AuditAction::ClothingRolledBack,
+            resource.to_owned(),
+            json!({ "project": id }),
+        )),
+    )))
+}
+
 /// Puts one project's prepared build in place, or its previous resource back.
 fn deploy_project(
     store: &observer_clothing::store::Store,
@@ -111,39 +150,7 @@ fn deploy_project(
             DeployOutcome::Failed | DeployOutcome::RollBackAsked
         )
     }) {
-        if let Err(error) = deploy::roll_back(places) {
-            warn!(%error, project = %id, "a clothing resource could not go back");
-            return Ok(Some((
-                format!(
-                    "clothing: {} could not go back to the resource before: {error}",
-                    project.resource
-                ),
-                None,
-            )));
-        }
-        let back = history
-            .iter()
-            .skip(1)
-            .find(|old| old.outcome == DeployOutcome::Started)
-            .map(|old| old.version);
-        if let Some(latest) = history.first_mut() {
-            latest.outcome = DeployOutcome::RolledBack;
-        }
-        record.deployed = back;
-        store.save_record(&record).map_err(store_error)?;
-        files::save_deployments(store, id, &history)?;
-        let line = format!(
-            "clothing: {} went back to the resource before, which FXServer started",
-            project.resource
-        );
-        return Ok(Some((
-            line,
-            Some((
-                AuditAction::ClothingRolledBack,
-                project.resource,
-                json!({ "project": id }),
-            )),
-        )));
+        return roll_back_project(store, id, places, record, &project.resource, history);
     }
     let Some(prepared) = std::fs::read(prepared_path(places))
         .ok()
