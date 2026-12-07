@@ -218,10 +218,17 @@ const DISK: DiskResources = {
     missing: ['gone'],
 };
 
-/** Answers the read of the server folder the page made. */
+/** Answers the read of the server folder, once the page has made it. */
 const answerDisk = async (disk: DiskResources) => {
-    const index = orders.findIndex((order) => order.path.endsWith('/servers/default/resources/disk'));
-    orders[index]?.answer(Response.json(disk));
+    const read = await vi.waitFor(() => {
+        const found = orders.find((order) => order.path.endsWith('/servers/default/resources/disk'));
+        if (found === undefined) {
+            throw new Error('the page has not read the server folder yet');
+        }
+        return found;
+    });
+    read.answer(Response.json(disk));
+    await settle();
     await settle();
 };
 
