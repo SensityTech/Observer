@@ -252,6 +252,18 @@ impl Clothing {
         upload_id: &str,
         apply: ImportApply,
     ) -> Result<ClothingProjectView, Error> {
+        self.import_upload(Some(caller), id, upload_id, apply).await
+    }
+
+    /// Adds an upload's garments as one version, for `caller`, or for Observer alone when none:
+    /// the drop folder's imports.
+    pub(super) async fn import_upload(
+        &self,
+        caller: Option<&Caller>,
+        id: &str,
+        upload_id: &str,
+        apply: ImportApply,
+    ) -> Result<ClothingProjectView, Error> {
         let _writer = self.inner.writer.lock().await;
         let (record, mut project) = self.head(id).await?;
         let upload_id = upload_id.to_owned();
@@ -303,7 +315,7 @@ impl Clothing {
             .await?;
         let resource = project.resource.clone();
         let record = self
-            .commit(
+            .commit_by(
                 caller,
                 project,
                 VersionCause::Imported { garments },
@@ -311,11 +323,21 @@ impl Clothing {
                 record.head,
             )
             .await?;
-        self.audit(
-            Record::by(caller, AuditAction::ClothingImported)
-                .target(resource)
-                .details(json!({ "project": id, "version": record.head, "garments": garments })),
-        )
+        let entry = caller.map_or_else(
+            || {
+                Record::operator(
+                    observer_domain::audit::ActorKind::System,
+                    AuditAction::ClothingImported,
+                )
+            },
+            |caller| Record::by(caller, AuditAction::ClothingImported),
+        );
+        self.audit(entry.target(resource).details(json!({
+            "project": id,
+            "version": record.head,
+            "garments": garments,
+            "from": if caller.is_some() { "upload" } else { "drop" },
+        })))
         .await?;
         self.view(id).await
     }
