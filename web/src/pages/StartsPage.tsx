@@ -365,15 +365,7 @@ function List({
                                                 <span className={cn(table.mono, current && 'font-semibold')}>
                                                     {at.time}
                                                 </span>
-                                                {/* --ink-3 on the tint of the start shown falls under AA in the light theme. */}
-                                                <span
-                                                    className={cn(
-                                                        'text-meta',
-                                                        current ? 'text-ink-2' : 'text-ink-3',
-                                                    )}
-                                                >
-                                                    {at.day}
-                                                </span>
+                                                <span className="text-meta text-ink-3">{at.day}</span>
                                             </button>
                                         </td>
                                         <td className={table.td}>
@@ -412,12 +404,7 @@ function List({
                                                     <span className={table.mono}>
                                                         {start.slowest.resource}
                                                     </span>
-                                                    <span
-                                                        className={cn(
-                                                            'font-mono text-meta',
-                                                            current ? 'text-ink-2' : 'text-ink-3',
-                                                        )}
-                                                    >
+                                                    <span className="font-mono text-meta text-ink-3">
                                                         {time(start.slowest.ms)}
                                                     </span>
                                                 </span>
