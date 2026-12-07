@@ -15,6 +15,7 @@ const entry = (id: number, changes: Partial<AuditEntry> = {}): AuditEntry => ({
     target: 'grace',
     outcome: 'success',
     details: {},
+    server: null,
     ...changes,
 });
 
@@ -56,6 +57,9 @@ describe('matchesFilter', () => {
         expect(matchesFilter(entry(9, { actorName: null }), { actor: 'grace' })).toBe(false);
         expect(matchesFilter(seen, { action: 'logout' })).toBe(false);
         expect(matchesFilter(seen, { outcome: 'denied' })).toBe(false);
+        expect(matchesFilter(seen, { server: 'default' })).toBe(false);
+        expect(matchesFilter(entry(9, { server: 'default' }), { server: 'default' })).toBe(true);
+        expect(matchesFilter(entry(9, { server: 'test' }), { server: 'default' })).toBe(false);
         expect(matchesFilter(seen, { from: '2026-10-28T13:00:00.000Z' })).toBe(true);
         expect(matchesFilter(seen, { to: '2026-10-28T13:00:00.000Z' })).toBe(false);
         expect(matchesFilter(seen, { from: '2026-10-28T12:00:00Z', to: '2026-10-28T14:00:00Z' })).toBe(true);

@@ -915,6 +915,9 @@ pub struct AuditEntry {
     pub outcome: Outcome,
     #[ts(type = "Record<string, unknown>")]
     pub details: Value,
+    /// The id of the server the entry is about, as it was then; null for Observer itself and for
+    /// the entries written before servers were told apart.
+    pub server: Option<String>,
 }
 
 /// `GET /api/audit`: newest first.
@@ -938,6 +941,9 @@ pub struct AuditFilter {
     pub action: Option<AuditAction>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<Outcome>,
+    /// The entries about this server only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]

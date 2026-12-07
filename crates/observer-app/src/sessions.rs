@@ -62,6 +62,8 @@ pub struct Caller {
     pub discord: bool,
     pub reauthenticated_at: Option<Timestamp>,
     pub client: Client,
+    /// The server of the route the request went through, which what it does is audited against.
+    pub server: Option<String>,
 }
 
 impl Caller {
@@ -76,6 +78,7 @@ impl Caller {
             discord: user.discord_id.is_some(),
             reauthenticated_at: session.reauthenticated_at,
             client,
+            server: None,
         }
     }
 

@@ -8187,6 +8187,8 @@ export const en = {
         anyAction: 'Any action',
         outcome: 'Outcome',
         anyOutcome: 'Any outcome',
+        server: 'Server',
+        anyServer: 'Any server',
         from: 'From',
         to: 'Until',
         apply: 'Apply',

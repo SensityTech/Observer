@@ -24,6 +24,7 @@ pub(crate) fn rows(entries: &[AuditEntry]) -> String {
             entry.target.clone().unwrap_or_default(),
             entry.outcome.as_str().to_owned(),
             entry.details.to_string(),
+            entry.server.clone().unwrap_or_default(),
         ];
         for (index, cell) in cells.iter().enumerate() {
             if index > 0 {
@@ -141,6 +142,7 @@ mod tests {
             target: Some(target.to_owned()),
             outcome: Outcome::Success,
             details: json!({ "userId": 3, "permissions": "80" }),
+            server: None,
         }
     }
 
@@ -151,7 +153,7 @@ mod tests {
         assert_eq!(
             csv,
             "7,2026-01-10T08:00:00.12Z,user,2,ada,203.0.113.7,Firefox,user_created,grace,success,\
-             \"{\"\"permissions\"\":\"\"80\"\",\"\"userId\"\":3}\"\r\n"
+             \"{\"\"permissions\"\":\"\"80\"\",\"\"userId\"\":3}\",\r\n"
         );
     }
 

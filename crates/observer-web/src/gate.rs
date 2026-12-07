@@ -81,8 +81,11 @@ pub(crate) async fn enforce(
         "/api{}",
         route_of(guard.path, server.as_ref().and_then(Served::known))
     );
+    let named = server.as_ref().and_then(Served::known);
     let admitted = if let Gate::Ticket | Gate::TicketPermission(_) = guard.gate {
-        let admitted = admit_ticket(&guard, remote, client, request.uri(), request.headers()).await;
+        let admitted = admit_ticket(&guard, remote, client, request.uri(), request.headers())
+            .await
+            .map(|caller| on_server(caller, named));
         match (admitted, guard.gate) {
             (Ok(caller), Gate::TicketPermission(permission)) => guard
                 .state
@@ -94,7 +97,7 @@ pub(crate) async fn enforce(
             (admitted, _) => admitted,
         }
     } else {
-        admit(&guard, client, request.headers(), &method, &path).await
+        admit(&guard, client, request.headers(), &method, &path, named).await
     };
     // After the caller's own gate too, so that only who may use the route learns which servers
     // exist.
@@ -169,12 +172,21 @@ fn route_of(route: &str, server: Option<&str>) -> String {
     }
 }
 
+/// The caller acting on `server`, which their audited actions name.
+fn on_server(caller: Caller, server: Option<&str>) -> Caller {
+    Caller {
+        server: server.map(str::to_owned),
+        ..caller
+    }
+}
+
 async fn admit(
     guard: &Guard,
     client: Client,
     headers: &HeaderMap,
     method: &str,
     path: &str,
+    server: Option<&str>,
 ) -> Result<Caller, Failure> {
     let accounts = &guard.state.accounts;
     let token = cookie(headers, &guard.state.cookie);
@@ -184,7 +196,7 @@ async fn admit(
     let (Some(token), Some(key)) = (token, key) else {
         return Err(ErrorCode::Unauthenticated.into());
     };
-    let caller = accounts.authenticate(token, key, client).await?;
+    let caller = on_server(accounts.authenticate(token, key, client).await?, server);
 
     if caller.must_change_password && guard.gate != Gate::Account {
         return Err(ErrorCode::PasswordChangeRequired.into());

@@ -315,6 +315,7 @@ impl Backups {
                         details["actor"] = json!(actor);
                     }
                     Record::operator(ActorKind::System, AuditAction::BackupFinished)
+                        .on(&server)
                         .target(run.id.to_string())
                         .outcome(Outcome::Failure)
                         .details(details)
