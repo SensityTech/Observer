@@ -1,0 +1,29 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 440 160" width="440" height="160" role="img" aria-label="Observer">
+  <style>
+    .ring { stroke: #1c1d1f; }
+    .bead, .ping { fill: #1f5bea; }
+    .word { fill: #1c1d1f; font-family: Inter, "Segoe UI", system-ui, -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 64px; font-weight: 600; letter-spacing: -1.5px; }
+    .orbit { transform-box: view-box; transform-origin: 80px 80px; animation: orbit 8s infinite; }
+    .ping { transform-box: view-box; transform-origin: 101.21px 58.79px; opacity: 0; animation: ping 8s infinite; }
+    @keyframes orbit {
+      0%, 30% { transform: rotate(0deg); animation-timing-function: cubic-bezier(0.65, 0, 0.35, 1); }
+      67.5%, 100% { transform: rotate(360deg); }
+    }
+    @keyframes ping {
+      0%, 66% { opacity: 0; transform: scale(1); }
+      68% { opacity: 0.45; transform: scale(1); animation-timing-function: cubic-bezier(0.2, 0.7, 0.3, 1); }
+      92%, 100% { opacity: 0; transform: scale(2.4); }
+    }
+    @media (prefers-reduced-motion: reduce) {
+      .orbit, .ping { animation: none; }
+    }
+  </style>
+  <mask id="clear" maskUnits="userSpaceOnUse" x="0" y="0" width="440" height="160">
+    <rect width="440" height="160" fill="white"/>
+    <circle class="orbit" cx="101.21" cy="58.79" r="18" fill="black"/>
+  </mask>
+  <circle class="ping" cx="101.21" cy="58.79" r="12"/>
+  <circle class="ring" cx="80" cy="80" r="30" fill="none" stroke-width="12" mask="url(#clear)"/>
+  <circle class="bead orbit" cx="101.21" cy="58.79" r="12"/>
+  <text class="word" x="140" y="102">Observer</text>
+</svg>
