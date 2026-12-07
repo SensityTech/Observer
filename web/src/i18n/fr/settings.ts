@@ -202,6 +202,22 @@ export const settings = section('settings', {
             label: 'Suivre le dernier build',
             about: 'Toutes les heures, Observer cherche le build le plus récent listé par Cfx.re, le télécharge et le fait tourner dès le prochain redémarrage planifié, en période d’essai comme tout nouveau build. Un build qui a déjà tourné ici, y compris un build qui a échoué à sa période d’essai, n’est jamais repris. Demande des redémarrages planifiés.',
         },
+        archiveMode: {
+            label: 'Builds à garder',
+            about: 'L’archive des builds télécharge chaque build que Cfx.re propose, dès qu’il le propose, et le garde quand Cfx.re ne le propose plus. Actuels et installés\u00a0: les builds recommandé et dernier, et chaque build installé ici. Tous les builds\u00a0: tous ceux que Cfx.re propose pour ce système. Commune à tous les serveurs.',
+        },
+        archiveBudget: {
+            label: 'Budget disque',
+            about: 'Ce que les builds gardés peuvent occuper au plus. Au-delà, les plus anciens partent d’abord, jamais un build qu’un serveur utilise ou sur lequel il reviendrait, un build épinglé, ni un build que Cfx.re ne propose plus. 0 pour aucune limite.',
+        },
+        archiveRate: {
+            label: 'Débit de téléchargement',
+            about: 'Ce qu’un téléchargement de l’archive prend au plus de la ligne, pour que les joueurs ne le sentent pas. Un build à la fois.',
+        },
+        archiveFolder: {
+            label: 'Dossier',
+            about: 'Où les builds sont gardés\u00a0: vide pour build-archive dans le dossier de données d’Observer, ou un chemin complet à vous, sur un autre disque par exemple. Jamais un dossier d’Observer ni le dossier d’un serveur.',
+        },
         branches: {
             label: 'Branches de test',
             about: 'Les builds de ces branches de runtime.fivem.net sont listés à côté de ceux de master sur la page Builds FXServer, pour en essayer un avant sa sortie. 10 au plus.',

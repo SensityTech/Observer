@@ -45,7 +45,9 @@ import type { InstallFailure } from '../api/generated/InstallFailure';
 import type { Job } from '../api/generated/Job';
 import { Permission } from '../api/generated/Permission';
 import type { PolicyDay } from '../api/generated/PolicyDay';
+import { buildArchiveQuery, keptBuild } from '../api/buildArchive';
 import { launchProblem, launchQuery } from '../api/launch';
+import { ArchiveCard } from '../artifacts/ArchiveCard';
 import { useArtifacts } from '../artifacts/context';
 import { supportTone } from '../artifacts/support';
 import { allows, useMe } from '../auth/me';
@@ -234,6 +236,7 @@ export function ArtifactsPage() {
                         onInstall={(entry) => setOpen({ kind: 'install', entry })}
                         onOutcome={setOutcome}
                     />
+                    <ArchiveCard status={status} onDone={(message) => done(message)} />
                     <MovedSettings category="builds" page="artifacts" />
                     {open?.kind === 'install' && (
                         <InstallDialog entry={open.entry} status={status} onClose={close} onDone={done} />
@@ -689,7 +692,11 @@ export function JobCard({
             id={id}
             icon={Download}
             title={
-                job.kind === 'install' ? words.install(String(job.build)) : words.import(String(job.build))
+                job.kind === 'install'
+                    ? words.install(String(job.build))
+                    : job.kind === 'fromArchive'
+                      ? words.fromArchive(String(job.build))
+                      : words.import(String(job.build))
             }
         >
             <div className="flex flex-col gap-4">
@@ -985,6 +992,8 @@ function AvailableCard({
     });
     const canManage = allows(me, Permission.ArtifactsManage);
     const jobRunning = status.job?.state === 'running';
+    // What the archive keeps installs from there once Cfx.re no longer offers it.
+    const archive = useQuery({ ...buildArchiveQuery, refetchInterval: false });
     const toggle = (name: keyof Omit<Filters, 'search'>, label: string) => (
         <label
             htmlFor={`${id}-${name}`}
@@ -1089,25 +1098,39 @@ function AvailableCard({
                                 // The topic follows installs and deletions; the catalog only says
                                 // what was installed when it was read.
                                 const installed = status.installed.some((each) => each.build === entry.build);
+                                const kept =
+                                    keptBuild(archive.data, status.program, entry.build) !== undefined;
+                                const offered = entry.availability.kind === 'downloadable' && entry.listed;
                                 const reason = installed
                                     ? words.isInstalled
-                                    : entry.availability.kind === 'noArchive'
-                                      ? words.noArchive(words.platforms[view?.platform ?? 'windows'])
-                                      : entry.availability.kind === 'packed'
-                                        ? words.packed
-                                        : entry.availability.kind === 'noCommit'
-                                          ? words.noCommit
-                                          : !canManage
-                                            ? t.artifacts.installed.notPermitted
-                                            : jobRunning
-                                              ? t.errors.job_running
-                                              : null;
+                                    : kept && !offered
+                                      ? !canManage
+                                          ? t.artifacts.installed.notPermitted
+                                          : jobRunning
+                                            ? t.errors.job_running
+                                            : null
+                                      : entry.availability.kind === 'noArchive'
+                                        ? words.noArchive(words.platforms[view?.platform ?? 'windows'])
+                                        : entry.availability.kind === 'packed'
+                                          ? words.packed
+                                          : entry.availability.kind === 'noCommit'
+                                            ? words.noCommit
+                                            : !canManage
+                                              ? t.artifacts.installed.notPermitted
+                                              : jobRunning
+                                                ? t.errors.job_running
+                                                : null;
                                 const supportEnds = policyDay(entry.endOfSupport, words.never);
                                 const lifeEnds = policyDay(entry.endOfLife, words.never);
                                 return (
                                     <tr key={entry.build} className={table.row}>
                                         <td className={table.td}>
                                             <div className={table.mono}>{entry.build}</div>
+                                            {kept && (
+                                                <div className={table.sub}>
+                                                    <Chip tone="success">{words.kept}</Chip>
+                                                </div>
+                                            )}
                                             {entry.commit !== null && (
                                                 <div
                                                     className={cn(table.sub, 'font-mono')}
@@ -1155,13 +1178,15 @@ function AvailableCard({
                                             </td>
                                         )}
                                         <td className={cn(table.td, 'whitespace-nowrap tabular-nums')}>
-                                            {entry.availability.kind === 'downloadable' &&
+                                            {(entry.availability.kind === 'downloadable' ||
+                                                entry.availability.kind === 'packed') &&
                                             entry.availability.size !== null
                                                 ? format.bytes(entry.availability.size)
                                                 : ''}
                                         </td>
                                         <td className={cn(table.td, 'text-right')}>
-                                            {installed || entry.availability.kind !== 'downloadable' ? (
+                                            {installed ||
+                                            (entry.availability.kind !== 'downloadable' && !kept) ? (
                                                 <span className="text-small text-ink-3">{reason}</span>
                                             ) : (
                                                 <Action

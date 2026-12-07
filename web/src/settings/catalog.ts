@@ -34,6 +34,10 @@ export type SettingId =
     | 'autoRollback'
     | 'branches'
     | 'followLatest'
+    | 'archiveMode'
+    | 'archiveBudget'
+    | 'archiveRate'
+    | 'archiveFolder'
     | 'backupsBeforeRestarts'
     | 'backupsTimes'
     | 'backupsDestinations'
@@ -208,6 +212,10 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'autoRollback', applies: 'now' },
             { id: 'followLatest', applies: 'now' },
             { id: 'branches', applies: 'now' },
+            { id: 'archiveMode', applies: 'now' },
+            { id: 'archiveBudget', applies: 'now' },
+            { id: 'archiveRate', applies: 'nextRun' },
+            { id: 'archiveFolder', applies: 'observerStart' },
         ],
     },
     {
