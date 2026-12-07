@@ -1258,3 +1258,32 @@ async fn the_ped_is_drawn_only_once_turned_on_and_sent() {
         "a ped needs its .yft"
     );
 }
+
+#[tokio::test]
+async fn a_model_change_names_what_it_could_not_change_and_refuses_what_makes_no_sense() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let item = lab.clothing.view(&id).await.unwrap().project.items[0].id.clone();
+    let change = |distances: [f32; 4]| observer_domain::clothing::ModelsChange {
+        item_ids: vec![item.clone()],
+        change: observer_domain::clothing::ModelChangeKind::LodDistances { distances },
+    };
+    let refused = lab
+        .clothing
+        .change_models(&caller, &id, change([-1.0, 10.0, 20.0, 40.0]))
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingEditRefused));
+    let done = lab
+        .clothing
+        .change_models(&caller, &id, change([5.0, 15.0, 40.0, 90.0]))
+        .await
+        .unwrap();
+    assert_eq!(done.models, 0);
+    assert_eq!(
+        done.failed.len(),
+        2,
+        "the fixture's files are no .ydd or-io reads"
+    );
+}

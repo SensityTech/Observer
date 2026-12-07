@@ -822,13 +822,94 @@ impl Clothing {
         id: &str,
         request: observer_domain::clothing::ModelsClean,
     ) -> Result<observer_domain::clothing::ModelsCleaned, Error> {
+        let remake = |bytes: &[u8]| observer_clothing::models::drop_unused_embedded(bytes);
+        self.remake_models(caller, id, request.item_ids, "cleanModels", remake)
+            .await
+    }
+
+    /// Changes some garments' models as Vestium does without Blender, as one version.
+    pub async fn change_models(
+        &self,
+        caller: &Caller,
+        id: &str,
+        request: observer_domain::clothing::ModelsChange,
+    ) -> Result<observer_domain::clothing::ModelsCleaned, Error> {
+        use observer_clothing::models::ModelChange;
+        use observer_domain::clothing::ModelChangeKind;
+        let wanted = match request.change {
+            ModelChangeKind::LodDistances { distances } => {
+                if distances
+                    .iter()
+                    .any(|distance| !distance.is_finite() || *distance < 0.0)
+                {
+                    return Err(super::refused(&observer_domain::clothing::EditRefusal::NoChange));
+                }
+                ModelChange::LodDistances(distances)
+            }
+            ModelChangeKind::DeleteEmbedded { name } => ModelChange::DeleteEmbedded(name),
+            ModelChangeKind::RenameEmbedded { from, to } => ModelChange::RenameEmbedded { from, to },
+        };
+        let remake =
+            move |bytes: &[u8]| observer_clothing::models::change(bytes, &wanted).map(|out| (out, 1));
+        self.remake_models(caller, id, request.item_ids, "changeModels", remake)
+            .await
+    }
+
+    /// Makes an embedded texture of some garments' models again from the one image an upload holds.
+    pub async fn replace_embedded(
+        &self,
+        caller: &Caller,
+        id: &str,
+        upload_id: &str,
+        request: observer_domain::clothing::EmbeddedReplace,
+    ) -> Result<observer_domain::clothing::ModelsCleaned, Error> {
+        use observer_clothing::models::ModelChange;
+        let upload_id = upload_id.to_owned();
+        let image = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let refused =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
+                let [(path, digest)] = upload.files.iter().collect::<Vec<_>>()[..] else {
+                    return Err(refused());
+                };
+                let bytes = store.read_blob(digest).map_err(|_| refused())?;
+                let image = observer_clothing::textures::decode_image(path, &bytes).map_err(|_| refused())?;
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok(image)
+            })
+            .await?;
+        let wanted = ModelChange::ReplaceEmbedded {
+            name: request.name,
+            image,
+        };
+        let remake =
+            move |bytes: &[u8]| observer_clothing::models::change(bytes, &wanted).map(|out| (out, 1));
+        self.remake_models(caller, id, request.item_ids, "replaceEmbedded", remake)
+            .await
+    }
+
+    /// Each model of some garments remade by `remake`, as one version: a model it leaves as it is
+    /// is named with why, and a file several garments share is remade once.
+    async fn remake_models<F>(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_ids: Vec<String>,
+        edit: &'static str,
+        remake: F,
+    ) -> Result<observer_domain::clothing::ModelsCleaned, Error>
+    where
+        F: Fn(&[u8]) -> Result<(Vec<u8>, u32), observer_clothing::models::ModelError> + Send + 'static,
+    {
         use observer_clothing::facts::{self, FileKind};
-        use observer_clothing::models::{ModelError, drop_unused_embedded};
+        use observer_clothing::models::ModelError;
         use observer_domain::clothing::ModelNotCleaned;
         let _writer = self.inner.writer.lock().await;
         let (record, mut project) = self.head(id).await?;
-        if request
-            .item_ids
+        if item_ids
             .iter()
             .any(|wanted| !project.items.iter().any(|item| item.id == *wanted))
         {
@@ -836,13 +917,13 @@ impl Clothing {
         }
         let (project, models, textures, before, after, failed) = self
             .blocking(move |store| {
-                let mut remade: BTreeMap<String, Option<String>> = BTreeMap::new();
+                let mut done_with: BTreeMap<String, Option<String>> = BTreeMap::new();
                 let (mut models, mut textures, mut before, mut after) = (0, 0, 0_u64, 0_u64);
                 let mut failed = Vec::new();
                 for item in project
                     .items
                     .iter_mut()
-                    .filter(|item| request.item_ids.contains(&item.id))
+                    .filter(|item| item_ids.contains(&item.id))
                 {
                     let files: Vec<&mut String> = item
                         .asset
@@ -851,7 +932,7 @@ impl Clothing {
                         .chain(item.alternates.iter_mut())
                         .collect();
                     for digest in files {
-                        if let Some(done) = remade.get(digest.as_str()) {
+                        if let Some(done) = done_with.get(digest.as_str()) {
                             if let Some(made) = done {
                                 *digest = made.clone();
                             }
@@ -860,23 +941,23 @@ impl Clothing {
                         let outcome = store
                             .read_blob(digest)
                             .map_err(|error| ModelError::Unreadable(error.to_string()))
-                            .and_then(|bytes| drop_unused_embedded(&bytes).map(|made| (bytes.len(), made)));
+                            .and_then(|bytes| remake(&bytes).map(|made| (bytes.len(), made)));
                         match outcome {
-                            Ok((size, (out, removed))) => {
+                            Ok((size, (out, count))) => {
                                 let made = store.add_bytes(&out).map_err(super::store_error)?;
                                 let _ = store.put_facts(&made, &facts::read(FileKind::Model, &out));
                                 models += 1;
-                                textures += removed;
+                                textures += count;
                                 before += size as u64;
                                 after += out.len() as u64;
-                                remade.insert(digest.clone(), Some(made.clone()));
+                                done_with.insert(digest.clone(), Some(made.clone()));
                                 *digest = made;
                             }
                             Err(ModelError::NothingToDo) => {
-                                remade.insert(digest.clone(), None);
+                                done_with.insert(digest.clone(), None);
                             }
                             Err(error) => {
-                                remade.insert(digest.clone(), None);
+                                done_with.insert(digest.clone(), None);
                                 failed.push(ModelNotCleaned {
                                     item_id: item.id.clone(),
                                     asset: digest.clone(),
@@ -892,7 +973,7 @@ impl Clothing {
         if models > 0 {
             let resource = project.resource.clone();
             let cause = VersionCause::Edited {
-                edit: "cleanModels".to_owned(),
+                edit: edit.to_owned(),
                 count: models,
             };
             let record = self
@@ -901,7 +982,9 @@ impl Clothing {
             self.audit(
                 Record::by(caller, AuditAction::ClothingProjectEdited)
                     .target(resource)
-                    .details(json!({ "project": id, "version": record.head, "cleanModels": models, "textures": textures })),
+                    .details(
+                        json!({ "project": id, "version": record.head, edit: models, "textures": textures }),
+                    ),
             )
             .await?;
         }

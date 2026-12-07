@@ -597,3 +597,31 @@ pub(crate) async fn ped_body(
         "model/gltf-binary",
     ))
 }
+
+/// Changes some garments' models: their levels of detail's distances, an embedded texture.
+pub(crate) async fn change_models(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(id): Name,
+    JsonBody(request): JsonBody<observer_domain::clothing::ModelsChange>,
+) -> Result<Json<observer_domain::clothing::ModelsCleaned>, Failure> {
+    Ok(Json(
+        state.clothing()?.change_models(&caller, &id, request).await?,
+    ))
+}
+
+/// Makes an embedded texture of some garments' models again from an upload's image.
+pub(crate) async fn replace_embedded(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    path: Result<Path<(String, String)>, axum::extract::rejection::PathRejection>,
+    JsonBody(request): JsonBody<observer_domain::clothing::EmbeddedReplace>,
+) -> Result<Json<observer_domain::clothing::ModelsCleaned>, Failure> {
+    let (id, upload) = path_pair(path)?;
+    Ok(Json(
+        state
+            .clothing()?
+            .replace_embedded(&caller, &id, &upload, request)
+            .await?,
+    ))
+}

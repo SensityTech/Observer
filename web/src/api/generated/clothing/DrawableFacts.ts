@@ -26,6 +26,14 @@ shaders: Array<string>, anySampler: boolean, diffuseSampler: boolean, normalSamp
  */
 embedded: Array<string>, 
 /**
- * The textures the shaders bind, by name.
+ * The textures the shaders bind, by name; unknown for the embedded ones when
+ * `keyedAlike`.
  */
-used: Array<string>, };
+used: Array<string>, 
+/**
+ * Several embedded textures hold one code, as in many shipped models: a shader binds one of
+ * them by its place in the file, which `or-io` does not keep, so which one is unknown. None
+ * for facts read before it was. Measured on Sensity against CodeWalker: the bindings agree
+ * on every other drawable, and differ on almost all of these.
+ */
+keyedAlike: boolean | null, };

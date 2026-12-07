@@ -503,10 +503,12 @@ fn check_model(item_id: &str, asset: &str, drawable: &DrawableFacts, issues: &mu
                 texture: embedded.clone(),
             });
         }
-        if !drawable
-            .used
-            .iter()
-            .any(|used| used.eq_ignore_ascii_case(embedded))
+        // Which of the textures holding one code a shader binds is unknown: none is called unused.
+        if drawable.keyed_alike != Some(true)
+            && !drawable
+                .used
+                .iter()
+                .any(|used| used.eq_ignore_ascii_case(embedded))
         {
             issues.push(Issue::EmbeddedUnused {
                 item_id: ids().0,
@@ -725,6 +727,7 @@ mod tests {
             spec_sampler: true,
             embedded: vec!["jbib_normal".to_owned()],
             used: vec!["JBIB_NORMAL".to_owned()],
+            keyed_alike: Some(false),
         }
     }
 

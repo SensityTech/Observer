@@ -114,6 +114,7 @@ export const VIEW: ClothingProjectView = {
                     specSampler: false,
                     embedded: [],
                     used: ['feet_diff_000_e_uni'],
+                    keyedAlike: false,
                 },
             ],
         },

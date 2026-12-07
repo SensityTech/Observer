@@ -181,6 +181,7 @@ fn drawable_facts(drawable: &GtaDrawable) -> DrawableFacts {
         spec_sampler: false,
         embedded: Vec::new(),
         used: Vec::new(),
+        keyed_alike: Some(keyed_alike(drawable)),
     };
     let Some(group) = drawable.shader_group.as_deref() else {
         return facts;
@@ -230,9 +231,9 @@ pub fn current(store: &crate::store::Store, digest: &str) -> Option<AssetFacts> 
             details,
             ..
         } => details.as_ref().is_none_or(|drawables| {
-            drawables
-                .iter()
-                .any(|drawable| drawable.vertices.len() != drawable.lods.len())
+            drawables.iter().any(|drawable| {
+                drawable.vertices.len() != drawable.lods.len() || drawable.keyed_alike.is_none()
+            })
         }),
         _ => false,
     };
@@ -245,4 +246,17 @@ pub fn current(store: &crate::store::Store, digest: &str) -> Option<AssetFacts> 
     let fresh = read(FileKind::Model, &bytes);
     let _ = store.put_facts(digest, &fresh);
     Some(fresh)
+}
+
+/// Whether several embedded textures of the drawable hold one code.
+pub fn keyed_alike(drawable: &GtaDrawable) -> bool {
+    drawable
+        .shader_group
+        .as_deref()
+        .and_then(|group| group.texture_dictionary.as_deref())
+        .is_some_and(|textures| {
+            let mut codes = textures.codes.clone();
+            codes.sort_unstable();
+            codes.windows(2).any(|pair| pair[0] == pair[1])
+        })
 }

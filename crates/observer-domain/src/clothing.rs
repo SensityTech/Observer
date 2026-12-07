@@ -980,8 +980,15 @@ pub struct DrawableFacts {
     pub spec_sampler: bool,
     /// The textures the drawable carries.
     pub embedded: Vec<String>,
-    /// The textures the shaders bind, by name.
+    /// The textures the shaders bind, by name; unknown for the embedded ones when
+    /// `keyedAlike`.
     pub used: Vec<String>,
+    /// Several embedded textures hold one code, as in many shipped models: a shader binds one of
+    /// them by its place in the file, which `or-io` does not keep, so which one is unknown. None
+    /// for facts read before it was. Measured on Sensity against CodeWalker: the bindings agree
+    /// on every other drawable, and differ on almost all of these.
+    #[serde(default)]
+    pub keyed_alike: Option<bool>,
 }
 
 /// What a file of a project is, read once when it comes in and kept beside it.
@@ -1843,6 +1850,39 @@ pub struct TexturesOptimise {
 #[ts(export, export_to = "clothing/")]
 pub struct ModelsClean {
     pub item_ids: Vec<String>,
+}
+
+/// A change of some garments' models Vestium makes without Blender.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct ModelsChange {
+    pub item_ids: Vec<String>,
+    pub change: ModelChangeKind,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum ModelChangeKind {
+    /// The distances each level of detail switches at, high to very low.
+    #[serde(rename_all = "camelCase")]
+    LodDistances { distances: [f32; 4] },
+    /// An embedded texture taken out: the shaders binding it bind a `.ytd`'s by its name.
+    #[serde(rename_all = "camelCase")]
+    DeleteEmbedded { name: String },
+    /// An embedded texture renamed, the shaders binding it again.
+    #[serde(rename_all = "camelCase")]
+    RenameEmbedded { from: String, to: String },
+}
+
+/// An embedded texture of some garments' models made again from an upload's one image.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct EmbeddedReplace {
+    pub item_ids: Vec<String>,
+    pub name: String,
 }
 
 /// A model left as it was, and why: `or-io` does not read it, or will not write it again.

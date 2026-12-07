@@ -127,15 +127,20 @@ fn facts(texture: &GrcTexture) -> TextureFacts {
     }
 }
 
-/// An image as a one-texture `.ytd`, the texture named `name`, at its size, BC1 or BC3 by its
-/// alpha, with its mips.
-pub fn image_to_ytd(file_name: &str, bytes: &[u8], name: &str) -> Result<Vec<u8>, TextureError> {
+/// An image file's pixels, by its extension.
+pub fn decode_image(file_name: &str, bytes: &[u8]) -> Result<RgbaImage, TextureError> {
     let format = Path::new(file_name)
         .extension()
         .and_then(|extension| extension.to_str())
         .and_then(SourceFormat::from_extension)
         .ok_or_else(|| TextureError::NotAnImage(file_name.to_owned()))?;
-    let image = texture_import::decode(format, bytes)?;
+    Ok(texture_import::decode(format, bytes)?)
+}
+
+/// An image as a one-texture `.ytd`, the texture named `name`, at its size, BC1 or BC3 by its
+/// alpha, with its mips.
+pub fn image_to_ytd(file_name: &str, bytes: &[u8], name: &str) -> Result<Vec<u8>, TextureError> {
+    let image = decode_image(file_name, bytes)?;
     let mut texture = GrcTexture {
         name: name.to_owned(),
         ..GrcTexture::default()

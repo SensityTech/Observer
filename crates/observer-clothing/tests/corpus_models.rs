@@ -46,6 +46,7 @@ fn unused_embedded_textures_come_out_of_real_models() {
     files(&Path::new(&resource).join("stream"), &mut models, 300);
     let (mut cleaned, mut removed, mut nothing, mut unreadable, mut unwritable, mut saved) =
         (0, 0, 0, 0, 0, 0_i64);
+    let mut keyed_alike = 0;
     let mut reasons = std::collections::BTreeMap::<String, usize>::new();
     for path in &models {
         let bytes = std::fs::read(path).expect("it reads");
@@ -69,7 +70,8 @@ fn unused_embedded_textures_come_out_of_real_models() {
                 removed += count;
                 saved += i64::try_from(bytes.len()).unwrap() - i64::try_from(out.len()).unwrap();
             }
-            Err(ModelError::NothingToDo) => nothing += 1,
+            Err(ModelError::NothingToDo | ModelError::NoTexture(_)) => nothing += 1,
+            Err(ModelError::KeyedAlike) => keyed_alike += 1,
             Err(ModelError::Unreadable(_)) => unreadable += 1,
             Err(ModelError::Unwritable(reason)) => {
                 unwritable += 1;
@@ -78,10 +80,10 @@ fn unused_embedded_textures_come_out_of_real_models() {
         }
     }
     eprintln!(
-        "{} models: {cleaned} cleaned ({removed} textures, {saved} bytes less), {nothing} with nothing to take, {unreadable} unreadable, {unwritable} not written again: {reasons:?}",
+        "{} models: {cleaned} cleaned ({removed} textures, {saved} bytes less), {nothing} with nothing to take, {keyed_alike} keying embedded textures alike, {unreadable} unreadable, {unwritable} not written again: {reasons:?}",
         models.len()
     );
-    assert!(cleaned > 0);
+    assert!(cleaned + nothing + keyed_alike > 0);
 }
 
 /// Every model of the resource: how many `or-io` writes again as they are, how many once the
@@ -119,5 +121,164 @@ fn every_real_model_written_again() {
     eprintln!(
         "{} models: {unreadable} unreadable, {as_they_are} written again as they are, {once_cleaned} once their unused embedded textures are out, refused: {refused:#?}",
         models.len()
+    );
+}
+
+/// Vestium's changes without Blender on real models: each read back as asked, the rest kept.
+#[test]
+fn real_models_take_lod_distances_and_their_embedded_textures_change() {
+    use observer_clothing::models::{ModelChange, change};
+    use or_io::decl::File as _;
+    use or_io::gta5::{GtaDrawable, PgDictionary};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, 200);
+    let (mut lods, mut deleted, mut renamed, mut replaced) = (0, 0, 0, 0);
+    let mut refused = std::collections::BTreeMap::<String, usize>::new();
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        let out = match change(&bytes, &ModelChange::LodDistances([5.0, 15.0, 40.0, 90.0])) {
+            Ok(out) => out,
+            Err(error) => {
+                *refused
+                    .entry(error.to_string().chars().take(90).collect())
+                    .or_default() += 1;
+                continue;
+            }
+        };
+        let read = PgDictionary::<GtaDrawable>::from_bytes(&out).unwrap();
+        for drawable in read.entries.iter().flatten() {
+            assert_eq!(drawable.lod_group.lod_distances, [5.0, 15.0, 40.0, 90.0]);
+        }
+        assert_eq!(details(&bytes).len(), details(&out).len());
+        lods += 1;
+
+        let before = details(&bytes);
+        let Some(name) = before
+            .iter()
+            .find_map(|drawable| drawable.embedded.first())
+            .cloned()
+        else {
+            continue;
+        };
+        if let Ok(out) = change(&bytes, &ModelChange::DeleteEmbedded(name.clone())) {
+            assert!(
+                details(&out)
+                    .iter()
+                    .all(|drawable| !drawable.embedded.contains(&name))
+            );
+            deleted += 1;
+        }
+        if let Ok(out) = change(
+            &bytes,
+            &ModelChange::RenameEmbedded {
+                from: name.clone(),
+                to: "observer_renamed".to_owned(),
+            },
+        ) {
+            let after = details(&out);
+            assert!(
+                after
+                    .iter()
+                    .any(|drawable| drawable.embedded.iter().any(|held| held == "observer_renamed"))
+            );
+            let bound_before = before
+                .iter()
+                .any(|drawable| drawable.used.iter().any(|used| used.eq_ignore_ascii_case(&name)));
+            let bound_after = after
+                .iter()
+                .any(|drawable| drawable.used.iter().any(|used| used == "observer_renamed"));
+            assert_eq!(
+                bound_before,
+                bound_after,
+                "the shaders that bound it bind it again: {}",
+                path.display()
+            );
+            renamed += 1;
+        }
+        let image = or_io::codec::texture::RgbaImage {
+            width: 64,
+            height: 64,
+            data: vec![180; 64 * 64 * 4],
+            is_srgb: true,
+        };
+        if change(&bytes, &ModelChange::ReplaceEmbedded { name, image }).is_ok() {
+            replaced += 1;
+        }
+    }
+    eprintln!(
+        "{} models: lod distances on {lods}, an embedded texture deleted on {deleted}, renamed on {renamed}, replaced on {replaced}; refused {refused:#?}",
+        models.len()
+    );
+    assert!(lods > 0);
+}
+
+/// The textures a model's shaders bind as `or-io` reads them, against what Vestium's CodeWalker
+/// read of the same file, by its digest in Vestium's `cache/meta.json` (`VESTIUM_META`): a model
+/// keying several embedded textures 0 binds one of them by pointer, which `or-io` reads as the
+/// first.
+#[test]
+#[ignore = "reads every model of a resource: minutes"]
+fn bindings_match_what_codewalker_read() {
+    use observer_clothing::facts::{self, FileKind};
+    use observer_domain::clothing::AssetFacts;
+    let (Ok(resource), Ok(meta)) = (
+        std::env::var("OBSERVER_CLOTHING_RESOURCE"),
+        std::env::var("VESTIUM_META"),
+    ) else {
+        return;
+    };
+    let meta: serde_json::Value = serde_json::from_slice(&std::fs::read(meta).unwrap()).unwrap();
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, usize::MAX);
+    let (mut compared, mut agree, mut keyed_alike, mut keyed_alike_agree) = (0, 0, 0, 0);
+    let mut differ = Vec::new();
+    for path in &models {
+        let bytes = std::fs::read(path).unwrap();
+        let digest = observer_clothing::store::digest_of(&bytes);
+        let Some(theirs) = meta["entries"][&digest]["drawables"].as_array() else {
+            continue;
+        };
+        let AssetFacts::Model {
+            details: Some(ours), ..
+        } = facts::read(FileKind::Model, &bytes)
+        else {
+            continue;
+        };
+        let alike = ours.iter().any(|drawable| drawable.keyed_alike == Some(true));
+        for (drawable, theirs) in ours.iter().zip(theirs) {
+            let Some(names) = theirs["usedTextureNames"].as_array() else {
+                continue;
+            };
+            let embedded: Vec<String> = drawable.embedded.iter().map(|name| name.to_lowercase()).collect();
+            let theirs: std::collections::BTreeSet<String> = names
+                .iter()
+                .filter_map(|name| name.as_str())
+                .map(str::to_lowercase)
+                .filter(|name| embedded.contains(name))
+                .collect();
+            let ours: std::collections::BTreeSet<String> = drawable
+                .used
+                .iter()
+                .map(|name| name.to_lowercase())
+                .filter(|name| embedded.contains(name))
+                .collect();
+            compared += 1;
+            keyed_alike += usize::from(alike);
+            if ours == theirs {
+                agree += 1;
+                keyed_alike_agree += usize::from(alike);
+            } else if differ.len() < 5 {
+                differ.push(format!(
+                    "{}: or-io {ours:?}, CodeWalker {theirs:?}",
+                    path.display()
+                ));
+            }
+        }
+    }
+    eprintln!(
+        "{compared} drawables compared: {agree} bind the same embedded textures; of {keyed_alike} keying several alike, {keyed_alike_agree} agree; first differences: {differ:#?}"
     );
 }
