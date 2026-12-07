@@ -33,6 +33,30 @@ fn io_error(path: &Path) -> impl FnOnce(io::Error) -> DeployError + '_ {
     }
 }
 
+/// The shortest full path, in characters, FXServer on Windows cannot open: it leaves each file of a
+/// resource whose path is this long or longer out of what it streams, without a word, so the game
+/// never gets it. Measured on a resource of 39,337 files: every path of 257 characters or less
+/// streamed, none of 260 or more.
+pub const PATH_TOO_LONG: usize = 260;
+
+/// How many files of `manifest` lie at a path FXServer on Windows cannot open once in `resource`,
+/// and the longest of those paths, counted as Windows counts it, in UTF-16 units.
+pub fn too_long_paths(resource: &Path, manifest: &Manifest) -> (usize, usize) {
+    manifest
+        .files
+        .keys()
+        .map(|relative| {
+            let path = relative
+                .split('/')
+                .fold(resource.to_path_buf(), |path, part| path.join(part));
+            path.to_string_lossy().encode_utf16().count()
+        })
+        .filter(|length| *length >= PATH_TOO_LONG)
+        .fold((0, 0), |(count, longest), length| {
+            (count + 1, longest.max(length))
+        })
+}
+
 /// Where a project's resource and its copies lie in the server folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
@@ -197,6 +221,37 @@ pub fn roll_back(places: &Places) -> Result<(), DeployError> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn the_files_of_a_resource_at_a_path_too_long_for_fxserver_on_windows_are_counted() {
+        let resource = Path::new(r"C:\servers\deep\server-data\resources\[clothes]\clothes");
+        let mut manifest = Manifest::default();
+        let short = "stream/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd".to_owned();
+        let long = format!(
+            "stream/{}/jbib/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd",
+            "x".repeat(200)
+        );
+        let longer = format!(
+            "stream/{}/jbib/mp_m_freemode_01_mp_m_clothes^jbib_diff_000_a_uni.ytd",
+            "x".repeat(200)
+        );
+        for file in [&short, &long, &longer] {
+            manifest.files.insert(file.clone(), (String::new(), 0));
+        }
+
+        let (count, longest) = too_long_paths(resource, &manifest);
+
+        assert_eq!(count, 2);
+        let joined = longer
+            .split('/')
+            .fold(resource.to_path_buf(), |path, part| path.join(part));
+        assert_eq!(longest, joined.as_os_str().len());
+        assert!(longest >= PATH_TOO_LONG);
+        let only_short = Manifest {
+            files: [(short, (String::new(), 0))].into(),
+        };
+        assert_eq!(too_long_paths(Path::new(r"C:\s"), &only_short), (0, 0));
+    }
+
     use super::*;
 
     fn manifest(files: &[(&str, &str)]) -> Manifest {
