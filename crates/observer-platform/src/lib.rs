@@ -44,13 +44,30 @@ pub use usage::{
 #[cfg(windows)]
 pub use windows::ProcessTree;
 #[cfg(windows)]
+pub use windows::account;
+#[cfg(windows)]
+pub use windows::acl;
+#[cfg(windows)]
 pub use windows::authenticode::{signer_of, verify_signature};
 #[cfg(windows)]
 pub use windows::confined::{ConfinedTree, Folder, TemporaryFile};
 #[cfg(windows)]
 pub use windows::console::{ConsoleEvent, ConsoleEvents};
 #[cfg(windows)]
+pub use windows::event_log::{
+    EventKind, own_message, register_event_source, remove_event_source, report_event,
+};
+#[cfg(windows)]
 pub use windows::message_loop::{MessageLoop, Waker};
+#[cfg(windows)]
+pub use windows::scm::{
+    InstalledService, ServiceAccount, ServiceDefinition, ServiceState, StartType, create_service,
+    delete_service, is_elevated, query_service, start_service, stop_service, virtual_account,
+};
+#[cfg(windows)]
+pub use windows::service::{
+    Service, ServiceControl, ServiceControls, ServiceError, ServiceStatus, run_as_service,
+};
 
 /// What to start: the program, its arguments and the directory it runs in. The environment is
 /// inherited; on Linux it also gets the variable that marks the tree.
@@ -98,12 +115,18 @@ pub enum SpawnError {
 pub fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
     #[cfg(windows)]
     {
-        windows::spawn(launch)
+        windows::spawn(launch, None)
     }
     #[cfg(unix)]
     {
         unix::spawn(launch)
     }
+}
+
+/// Starts `launch` as [`spawn`] does, as the account `account` logged on as.
+#[cfg(windows)]
+pub fn spawn_as(launch: &Launch, account: &account::Logon) -> Result<Spawned, SpawnError> {
+    windows::spawn(launch, Some(account))
 }
 
 /// The processes whose executable lies under `dir`, by pid: what keeps a build from being deleted.
