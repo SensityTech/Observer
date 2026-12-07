@@ -172,11 +172,12 @@ fn route_of(route: &str, server: Option<&str>) -> String {
     }
 }
 
-/// The caller acting on `server`, which their audited actions name.
+/// The caller acting on `server`, with what they hold there; on Observer's own routes, with what
+/// they hold everywhere.
 fn on_server(caller: Caller, server: Option<&str>) -> Caller {
-    Caller {
-        server: server.map(str::to_owned),
-        ..caller
+    match server {
+        Some(server) => caller.on(server),
+        None => caller,
     }
 }
 

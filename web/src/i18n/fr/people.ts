@@ -165,6 +165,7 @@ export const users = section('users', {
         created: (name) => `Le rôle ${name} a été créé.`,
         saved: (name) => `Le rôle ${name} a été enregistré.`,
         deleted: (name) => `Le rôle ${name} a été supprimé.`,
+        onServers: (names) => `Sur ${names} seulement`,
         dialog: {
             createTitle: 'Nouveau rôle',
             editTitle: (name) => `Modifier ${name}`,
@@ -179,6 +180,11 @@ export const users = section('users', {
             removeLink: (name) => `Retirer ${name}`,
             holders: (holders) =>
                 `${count(holders, { one: 'compte a', other: 'comptes ont' })} ce rôle. Un changement les atteint à leur prochain clic\u202f; personne n’est déconnecté.`,
+            servers: 'Où il vaut',
+            reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
+            serversHint:
+                'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : un rôle limité à certains serveurs ne peut pas les donner.',
+            chooseServer: 'Choisissez au moins un serveur.',
             create: 'Créer le rôle',
             save: 'Enregistrer le rôle',
             delete: 'Supprimer le rôle',

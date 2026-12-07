@@ -4,4 +4,8 @@ import type { Permissions } from "./Permissions";
 /**
  * `PATCH /api/roles/{id}`.
  */
-export type UpdateRoleRequest = { name: string, permissions: Permissions, version: number, };
+export type UpdateRoleRequest = { name: string, permissions: Permissions, 
+/**
+ * The servers it holds on; left out or `null` for every server.
+ */
+servers: Array<string> | null, version: number, };

@@ -200,8 +200,9 @@ struct Connection {
     /// Rechecked on every `sub` and whenever sessions change, so its permissions are current.
     caller: Caller,
     queue: Queue,
-    /// The topics followed, with the task forwarding their events when they have any.
-    followed: HashMap<Topic, Option<AbortHandle>>,
+    /// The topics followed, with the server a topic of one server follows and the task forwarding
+    /// their events when they have any.
+    followed: HashMap<Topic, (Option<String>, Option<AbortHandle>)>,
     forwarders: JoinSet<()>,
 }
 
@@ -274,7 +275,13 @@ impl Connection {
     async fn follow(&mut self, topic: Topic, since: Option<u64>, server: Option<String>) -> Result<(), End> {
         self.recheck().await?;
         self.unfollow(topic);
-        if !topics::allows(topic, self.caller.permissions) {
+        let server = topics::of_server(topic)
+            .then(|| server.unwrap_or_else(|| observer_domain::servers::DEFAULT.to_owned()));
+        let caller = match &server {
+            Some(server) => self.caller.clone().on(server),
+            None => self.caller.clone(),
+        };
+        if !topics::allows(topic, caller.permissions) {
             return self.send(&ServerMessage::Unsubscribed {
                 topic,
                 reason: UnsubscribeReason::Forbidden,
@@ -286,15 +293,13 @@ impl Connection {
                 reason: UnsubscribeReason::Disabled,
             });
         }
-        let server = self
-            .state
-            .server(server.as_deref().unwrap_or(observer_domain::servers::DEFAULT));
-        if server.is_none() && topics::of_server(topic) {
+        let scope = server.as_deref().and_then(|server| self.state.server(server));
+        if scope.is_none() && server.is_some() {
             return self.send(&ServerMessage::Error {
                 code: ErrorCode::ServerNotFound,
             });
         }
-        let feed = match topics::open(topic, since, &self.state, server.as_deref(), &self.caller).await {
+        let feed = match topics::open(topic, since, &self.state, scope.as_deref(), &caller).await {
             Ok(feed) => feed,
             Err(failure) => {
                 error!(error = %failure, ?topic, "a live topic could not start");
@@ -308,12 +313,12 @@ impl Connection {
         let forwarder = feed
             .events
             .map(|events| self.forwarders.spawn(forward(topic, events, self.queue.clone())));
-        self.followed.insert(topic, forwarder);
+        self.followed.insert(topic, (server, forwarder));
         Ok(())
     }
 
     fn unfollow(&mut self, topic: Topic) {
-        if let Some(Some(forwarder)) = self.followed.remove(&topic) {
+        if let Some((_, Some(forwarder))) = self.followed.remove(&topic) {
             forwarder.abort();
         }
     }
@@ -331,9 +336,9 @@ impl Connection {
         }
         let withdrawn: Vec<(Topic, UnsubscribeReason)> = self
             .followed
-            .keys()
-            .filter_map(|&topic| {
-                if !topics::allows(topic, self.caller.permissions) {
+            .iter()
+            .filter_map(|(&topic, (server, _))| {
+                if !topics::allows(topic, self.caller.access.on(server.as_deref())) {
                     Some((topic, UnsubscribeReason::Forbidden))
                 } else if !topics::runs(topic, &self.state.features) {
                     Some((topic, UnsubscribeReason::Disabled))

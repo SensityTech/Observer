@@ -1,13 +1,11 @@
-import { useQuery } from '@tanstack/react-query';
 import { Link, Outlet, useRouter, useRouterState } from '@tanstack/react-router';
 import { Bell, ChevronRight, Menu as MenuIcon, Search, Server, TriangleAlert, X } from 'lucide-react';
 import { Suspense, useCallback, useEffect, useRef, useState, type Ref } from 'react';
 
 import { useAdmission } from '../admission/context';
-import { meQuery } from '../api/auth';
 import { Permission } from '../api/generated/Permission';
 import type { Me } from '../api/generated/Me';
-import { allows } from '../auth/me';
+import { allows, useShownAccount } from '../auth/me';
 import { buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { PlainHttpNotice } from '../components/PlainHttpNotice';
@@ -32,7 +30,7 @@ import { UserMenu } from './UserMenu';
 
 export function AppShell() {
     const { t } = useI18n();
-    const { data: me } = useQuery(meQuery);
+    const me = useShownAccount();
     const [menuOpen, setMenuOpen] = useState(false);
     const [playersOpen, setPlayersOpen] = useState(false);
     const [paletteOpen, setPaletteOpen] = useState(false);

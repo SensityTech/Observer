@@ -19,6 +19,8 @@ pub struct RoleRow {
     /// The roles of the community's Discord server that give it. Read only: `discord::set_links`
     /// writes them.
     pub discord_links: Vec<String>,
+    /// The servers it holds on, `None` for every server. Read only: `set_servers` writes them.
+    pub servers: Option<Vec<String>>,
 }
 
 /// Why an account holds a role.
@@ -42,7 +44,10 @@ impl Source {
 const COLUMNS: &str = "id, name, permissions, version, created_at, \
     (SELECT count(DISTINCT user_id) FROM user_roles WHERE role_id = roles.id), \
     (SELECT group_concat(discord_role_id) FROM (SELECT discord_role_id FROM role_discord_links \
-        WHERE role_id = roles.id ORDER BY discord_role_id))";
+        WHERE role_id = roles.id ORDER BY discord_role_id)), \
+    every_server, \
+    (SELECT group_concat(server_id) FROM (SELECT server_id FROM role_servers \
+        WHERE role_id = roles.id ORDER BY server_id))";
 
 /// Every role, by name.
 pub fn list(conn: &Connection) -> Result<Vec<RoleRow>, StoreError> {
@@ -87,6 +92,20 @@ pub fn update(conn: &Connection, role: &RoleRow) -> Result<(), StoreError> {
         "UPDATE roles SET name = ?2, permissions = ?3, version = ?4 WHERE id = ?1",
         params![role.id, role.name, role.permissions.to_blob(), role.version],
     )?;
+    Ok(())
+}
+
+/// Has the role hold on every server for `None`, else on `servers` alone.
+pub fn set_servers(conn: &Connection, id: i64, servers: Option<&[String]>) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE roles SET every_server = ?2 WHERE id = ?1",
+        params![id, servers.is_none()],
+    )?;
+    conn.execute("DELETE FROM role_servers WHERE role_id = ?1", [id])?;
+    let mut insert = conn.prepare("INSERT INTO role_servers (role_id, server_id) VALUES (?1, ?2)")?;
+    for server in servers.unwrap_or_default() {
+        insert.execute(params![id, server])?;
+    }
     Ok(())
 }
 
@@ -165,11 +184,22 @@ fn read(row: &Row<'_>) -> rusqlite::Result<RoleRow> {
             .get::<_, Option<String>>(6)?
             .map(|links| links.split(',').map(str::to_owned).collect())
             .unwrap_or_default(),
+        servers: if row.get(7)? {
+            None
+        } else {
+            Some(
+                row.get::<_, Option<String>>(8)?
+                    .map(|servers| servers.split(',').map(str::to_owned).collect())
+                    .unwrap_or_default(),
+            )
+        },
     })
 }
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::access::Grant;
+
     use super::*;
     use crate::database::memory;
     use crate::users::{self, NewUser};
@@ -248,6 +278,51 @@ mod tests {
         assert_eq!(row.manual_roles, [console, empty]);
         assert_eq!(row.discord_roles, Vec::<i64>::new());
         assert_eq!(row.role_permissions, Permissions::CONSOLE_VIEW);
+    }
+
+    #[test]
+    fn a_role_limited_to_servers_reads_back_with_them_and_a_removed_server_never_widens_it() {
+        let conn = memory();
+        crate::servers::insert(&conn, "test", "Test", at())
+            .unwrap()
+            .unwrap();
+        let ada = user(&conn, "ada", Permissions::NONE);
+        let staff = insert(&conn, "Staff", Permissions::DASHBOARD_VIEW, at())
+            .unwrap()
+            .unwrap();
+        let console = insert(&conn, "Console", Permissions::CONSOLE_VIEW, at())
+            .unwrap()
+            .unwrap();
+        set_servers(&conn, console, Some(&["test".to_owned()])).unwrap();
+        set_held(&conn, ada, Source::Manual, &[staff, console]).unwrap();
+
+        let grants = |conn: &Connection| {
+            let mut grants = users::get(conn, ada).unwrap().unwrap().role_grants;
+            grants.sort_by_key(|grant| grant.permissions.bits());
+            grants
+        };
+        assert_eq!(get(&conn, staff).unwrap().unwrap().servers, None);
+        assert_eq!(
+            get(&conn, console).unwrap().unwrap().servers,
+            Some(vec!["test".to_owned()])
+        );
+        assert_eq!(
+            grants(&conn),
+            [
+                Grant {
+                    permissions: Permissions::DASHBOARD_VIEW,
+                    servers: None,
+                },
+                Grant {
+                    permissions: Permissions::CONSOLE_VIEW,
+                    servers: Some(vec!["test".to_owned()]),
+                },
+            ]
+        );
+
+        crate::servers::delete(&conn, "test").unwrap();
+        assert_eq!(get(&conn, console).unwrap().unwrap().servers, Some(Vec::new()));
+        assert_eq!(grants(&conn)[1].servers, Some(Vec::new()));
     }
 
     #[test]

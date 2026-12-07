@@ -4,4 +4,8 @@ import type { Permissions } from "./Permissions";
 /**
  * `POST /api/roles`.
  */
-export type CreateRoleRequest = { name: string, permissions: Permissions, };
+export type CreateRoleRequest = { name: string, permissions: Permissions, 
+/**
+ * The servers it holds on; left out or `null` for every server.
+ */
+servers: Array<string> | null, };

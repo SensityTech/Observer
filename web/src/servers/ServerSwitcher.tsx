@@ -29,12 +29,14 @@ export function ServerSwitcher() {
     const servers = list.data?.servers ?? [];
     const known = servers.some((server) => server.id === current);
 
-    // A server removed, or one the feature no longer runs: back to the first.
+    // A server removed, one the feature no longer runs or one the account holds nothing on: back to
+    // the first it may see.
+    const first = servers[0]?.id ?? DEFAULT_SERVER;
     useEffect(() => {
-        if (list.isSuccess && !known && current !== DEFAULT_SERVER) {
-            show(DEFAULT_SERVER);
+        if (list.isSuccess && !known && current !== first) {
+            show(first);
         }
-    }, [list.isSuccess, known, current, show]);
+    }, [list.isSuccess, known, current, first, show]);
 
     if (servers.length < 2) {
         return null;

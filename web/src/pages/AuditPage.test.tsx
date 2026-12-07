@@ -33,7 +33,14 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 /** The page over a log of entries 1 to `newest` already read, with a socket the test speaks for. */
 const ONE: ServerList = {
     servers: [
-        { id: 'default', name: 'Main', version: 1, createdAt: '2026-12-07T09:00:00Z', state: 'online' },
+        {
+            id: 'default',
+            name: 'Main',
+            version: 1,
+            createdAt: '2026-12-07T09:00:00Z',
+            state: 'online',
+            permissions: '1',
+        },
     ],
     several: false,
 };
@@ -118,6 +125,7 @@ describe('AuditPage', () => {
                     version: 1,
                     createdAt: '2026-12-07T09:00:00Z',
                     state: 'online',
+                    permissions: '1',
                 },
                 {
                     id: 'test',
@@ -125,6 +133,7 @@ describe('AuditPage', () => {
                     version: 1,
                     createdAt: '2026-12-07T09:00:00Z',
                     state: 'online',
+                    permissions: '1',
                 },
             ],
             several: true,

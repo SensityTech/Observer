@@ -342,6 +342,7 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
             user_agent: None,
         },
         server: None,
+        access: observer_domain::access::Access::default(),
     };
 
     lab.files
@@ -383,6 +384,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
             user_agent: None,
         },
         server: None,
+        access: observer_domain::access::Access::default(),
     };
     let group = lab.files.groups().await.unwrap().remove(0);
 

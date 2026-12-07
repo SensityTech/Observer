@@ -26,13 +26,19 @@ use crate::extract::{JsonBody, Name, Server};
 /// The console route as the table declares it, which a refused `SERVER_CONTROL` is audited as.
 const CONSOLE_ROUTE: &str = "/servers/{server}/console";
 
-pub(crate) async fn list(State(state): State<AppState>) -> Result<Json<ServerList>, Failure> {
+/// The servers the caller holds anything on, with what they hold there.
+pub(crate) async fn list(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<ServerList>, Failure> {
     let mut list = state.servers.list(state.features.runs(Feature::Servers)).await?;
     for entry in &mut list.servers {
+        entry.permissions = caller.access.on(Some(&entry.id));
         entry.state = state
             .server(&entry.id)
             .map(|server| server.supervision.status().borrow().state);
     }
+    list.servers.retain(|entry| !entry.permissions.is_empty());
     Ok(Json(list))
 }
 

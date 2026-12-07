@@ -29,13 +29,15 @@ export const rolesQuery = queryOptions({
     queryFn: ({ signal }) => getJson<Role[]>('/roles', signal),
 });
 
-export const createRole = (name: string, permissions: bigint) =>
-    send<Role>('POST', '/roles', { name, permissions: formatPermissions(permissions) });
+/** `servers` null for every server. */
+export const createRole = (name: string, permissions: bigint, servers: string[] | null) =>
+    send<Role>('POST', '/roles', { name, permissions: formatPermissions(permissions), servers });
 
-export const updateRole = (role: Role, name: string, permissions: bigint) =>
+export const updateRole = (role: Role, name: string, permissions: bigint, servers: string[] | null) =>
     send<Role>('PATCH', `/roles/${role.id}`, {
         name,
         permissions: formatPermissions(permissions),
+        servers,
         version: role.version,
     });
 

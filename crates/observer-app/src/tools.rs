@@ -165,7 +165,7 @@ enum Writing {
 /// Who asked for a run, which its record and its audit entries name.
 #[derive(Debug, Clone)]
 enum Asker {
-    Owner(Caller),
+    Owner(Box<Caller>),
     Cli,
     Start,
 }
@@ -324,8 +324,12 @@ impl Tools {
         caller: &Caller,
         change: ToolSettingsChange,
     ) -> Result<ToolsView, Error> {
-        self.save_settings(&Asker::Owner(caller.clone()), change.settings, change.version)
-            .await?;
+        self.save_settings(
+            &Asker::Owner(Box::new(caller.clone())),
+            change.settings,
+            change.version,
+        )
+        .await?;
         self.view().await
     }
 
@@ -373,7 +377,8 @@ impl Tools {
     /// `plan_changed` when `plan` is not the latest report's, or fixes nothing.
     pub async fn stage(&self, caller: &Caller, plan: &str) -> Result<ToolsView, Error> {
         observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
-        let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixStaged, &self.server());
+        let record =
+            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixStaged, &self.server());
         let (plan, by, now) = (plan.to_owned(), caller.username.clone(), self.inner.clock.now());
         let server = self.server();
         self.inner
@@ -406,7 +411,8 @@ impl Tools {
 
     /// Drops the fix staged for the next start, if there is one.
     pub async fn unstage(&self, caller: &Caller) -> Result<ToolsView, Error> {
-        let record = Asker::Owner(caller.clone()).record(AuditAction::ToolFixUnstaged, &self.server());
+        let record =
+            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixUnstaged, &self.server());
         let now = self.inner.clock.now();
         let server = self.server();
         self.inner
@@ -425,7 +431,7 @@ impl Tools {
     /// nothing; FXServer may run.
     pub async fn scan(&self, caller: &Caller) -> Result<ToolRun, Error> {
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let target = tools.launch_target().await?;
             let (settings, _) = tools.settings().await?;
@@ -464,7 +470,7 @@ impl Tools {
     pub async fn fix(&self, caller: &Caller, plan: &str) -> Result<ToolRun, Error> {
         let confirmed = observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let ran = tools
                 .write(asker, None, None, Writing::Fix(Some(confirmed)))
@@ -477,7 +483,7 @@ impl Tools {
     /// Puts back what the owner names, with FXServer stopped.
     pub async fn undo(&self, caller: &Caller, request: ToolUndoRequest) -> Result<ToolRun, Error> {
         let tools = self.clone();
-        let asker = Asker::Owner(caller.clone());
+        let asker = Asker::Owner(Box::new(caller.clone()));
         detached(async move {
             let ran = tools
                 .write(asker, None, None, Writing::Undo(request.scope))

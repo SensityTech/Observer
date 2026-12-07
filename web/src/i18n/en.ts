@@ -6755,6 +6755,7 @@ export const en = {
             created: (name: string) => `The role ${name} was created.`,
             saved: (name: string) => `The role ${name} was saved.`,
             deleted: (name: string) => `The role ${name} was deleted.`,
+            onServers: (names: string) => `On ${names} only`,
             dialog: {
                 createTitle: 'New role',
                 editTitle: (name: string) => `Edit ${name}`,
@@ -6769,6 +6770,11 @@ export const en = {
                 removeLink: (name: string) => `Remove ${name}`,
                 holders: (holders: number) =>
                     `${count(holders, { one: 'account holds', other: 'accounts hold' })} this role. A change reaches them at their next click; nobody is signed out.`,
+                servers: 'Where it holds',
+                reach: { every: 'Every server', some: 'Some servers' },
+                serversHint:
+                    'Managing accounts, the audit log and file access are Observer’s own: a role limited to some servers cannot give them.',
+                chooseServer: 'Choose at least one server.',
                 create: 'Create the role',
                 save: 'Save the role',
                 delete: 'Delete the role',
@@ -10292,6 +10298,8 @@ export const en = {
         owner_protected: 'Nobody else can change the owner account.',
         escalation: (params) =>
             `You can only grant permissions you hold yourself, not ${permissionNames(stringParam(params, 'permissions'))}.`,
+        role_limits_observer_permissions: (params) =>
+            `A role limited to some servers cannot give ${permissionNames(stringParam(params, 'permissions'))}: they are Observer’s own, not a server’s.`,
         hierarchy: 'You can only do this to accounts whose every permission you hold.',
         conflict: 'This account changed since you opened it. Check it again, then retry.',
         not_found: 'This no longer exists. Someone may have deleted it.',

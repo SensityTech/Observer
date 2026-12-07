@@ -1,4 +1,5 @@
 use jiff::Timestamp;
+use observer_domain::access::Grant;
 use observer_domain::accounts::Language;
 use observer_domain::permissions::Permissions;
 use rusqlite::{Connection, OptionalExtension, Row, params};
@@ -25,8 +26,10 @@ pub struct UserRow {
     pub manual_roles: Vec<i64>,
     /// The roles read from the account's roles on Discord, by id. Read only.
     pub discord_roles: Vec<i64>,
-    /// What all its roles give, masked and closed. Read only.
+    /// What all its roles give, masked and closed, wherever they hold. Read only.
     pub role_permissions: Permissions,
+    /// What each of its roles gives, and on which servers. Read only.
+    pub role_grants: Vec<Grant>,
     /// The Discord user an account made by a Discord sign-in belongs to. Set at creation only.
     pub discord_id: Option<String>,
     /// Read only: `set_language` writes it.
@@ -52,8 +55,9 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
         WHERE user_id = users.id AND source = 'manual' ORDER BY role_id)), \
     (SELECT group_concat(role_id) FROM (SELECT role_id FROM user_roles \
         WHERE user_id = users.id AND source = 'discord' ORDER BY role_id)), \
-    (SELECT group_concat(hex(permissions)) FROM roles \
-        WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
+    (SELECT group_concat(hex(permissions) || ':' || CASE WHEN every_server THEN '*' ELSE \
+        coalesce((SELECT group_concat(server_id, '+') FROM role_servers WHERE role_id = roles.id), '') \
+        END) FROM roles WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
     discord_id, language";
 
 /// Whether no account exists yet, which is when the owner must be created.
@@ -149,6 +153,7 @@ pub fn delete(conn: &Connection, id: i64) -> Result<bool, StoreError> {
 }
 
 fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
+    let role_grants = grants(row.get::<_, Option<String>>(13)?.as_deref());
     Ok(UserRow {
         id: row.get(0)?,
         username: row.get(1)?,
@@ -163,7 +168,10 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
         last_login_at: row.get::<_, Option<Utc>>(10)?.map(|at| at.0),
         manual_roles: ids(row.get::<_, Option<String>>(11)?.as_deref()),
         discord_roles: ids(row.get::<_, Option<String>>(12)?.as_deref()),
-        role_permissions: union(row.get::<_, Option<String>>(13)?.as_deref()),
+        role_permissions: role_grants
+            .iter()
+            .fold(Permissions::NONE, |all, grant| all | grant.permissions),
+        role_grants,
         discord_id: row.get(14)?,
         language: row
             .get::<_, Option<String>>(15)?
@@ -181,16 +189,27 @@ fn ids(list: Option<&str>) -> Vec<i64> {
 }
 
 /// Reads a `group_concat` of permission blobs in hexadecimal, as one set.
-fn union(list: Option<&str>) -> Permissions {
+/// Reads the roles' `hex:servers`, where servers is `*` for every server or the ids joined by `+`.
+fn grants(list: Option<&str>) -> Vec<Grant> {
     list.iter()
         .flat_map(|list| list.split(','))
-        .map(|hex| {
+        .filter_map(|grant| {
+            let (hex, servers) = grant.split_once(':')?;
             let bytes: Vec<u8> = (0..hex.len() / 2)
                 .filter_map(|at| u8::from_str_radix(&hex[at * 2..at * 2 + 2], 16).ok())
                 .collect();
-            Permissions::from_blob(&bytes)
+            Some(Grant {
+                permissions: Permissions::from_blob(&bytes),
+                servers: (servers != "*").then(|| {
+                    servers
+                        .split('+')
+                        .filter(|server| !server.is_empty())
+                        .map(str::to_owned)
+                        .collect()
+                }),
+            })
         })
-        .fold(Permissions::NONE, |all, set| all | set)
+        .collect()
 }
 
 #[cfg(test)]

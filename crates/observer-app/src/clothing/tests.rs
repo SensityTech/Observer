@@ -41,6 +41,7 @@ fn owner() -> Caller {
             user_agent: None,
         },
         server: None,
+        access: observer_domain::access::Access::default(),
     }
 }
 

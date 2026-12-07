@@ -59,6 +59,10 @@ impl Permissions {
     pub const CRASH_NOTES_WRITE: Self = Self(1 << 41);
     pub const LOGS_EXPORT: Self = Self(1 << 42);
 
+    /// What only Observer's own routes ask for, never a server's: the accounts, the audit log and
+    /// the file accesses.
+    pub const OBSERVER_ONLY: Self = Self(Self::USERS_MANAGE.0 | Self::AUDIT_VIEW.0 | Self::FILES_MANAGE.0);
+
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
         CATALOG

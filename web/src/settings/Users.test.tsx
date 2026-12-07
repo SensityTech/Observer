@@ -4,6 +4,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import type { DiscordRole } from '../api/generated/DiscordRole';
 import type { PermissionInfo } from '../api/generated/PermissionInfo';
 import type { Role } from '../api/generated/Role';
+import type { ServerList } from '../api/generated/ServerList';
 import type { User } from '../api/generated/User';
 import { en } from '../i18n/en';
 import { OWNER, openSettings } from './fixtures';
@@ -22,6 +23,7 @@ const MODERATORS: Role = {
     permissions: '20014000',
     holders: 1,
     discordLinks: ['300'],
+    servers: null,
     version: 2,
     createdAt: '2026-12-01T10:00:00Z',
 };
@@ -47,7 +49,18 @@ const ADA: User = {
     lastLoginAt: null,
 };
 
-const serve = () => {
+const server = (id: string, name: string) => ({
+    id,
+    name,
+    version: 1,
+    createdAt: '2026-12-01T10:00:00Z',
+    state: 'online' as const,
+    permissions: '1',
+});
+
+const ONE_SERVER: ServerList = { servers: [server('default', 'Server')], several: false };
+
+const serve = (servers = ONE_SERVER) => {
     const sent: { route: string; body: unknown }[] = [];
     vi.stubGlobal(
         'fetch',
@@ -74,6 +87,8 @@ const serve = () => {
                     ]);
                 case 'GET /roles':
                     return Response.json([MODERATORS]);
+                case 'GET /servers':
+                    return Response.json(servers);
                 case 'GET /permissions':
                     return Response.json(CATALOG);
                 case 'GET /settings/discord':
@@ -140,6 +155,29 @@ describe('Roles in Users and permissions', () => {
         expect(within(row as HTMLElement).getByText('Moderators')).not.toBeNull();
     });
 
+    it('should limit a new role to the servers ticked, and to one at least', async () => {
+        const sent = serve({
+            servers: [server('default', 'Los Santos'), server('test', 'Test')],
+            several: true,
+        });
+        await openSettings('/settings/users');
+
+        fireEvent.click(await screen.findByRole('button', { name: words.add }));
+        const dialog = within(await screen.findByRole('dialog'));
+        fireEvent.change(dialog.getByLabelText(words.dialog.name), { target: { value: 'Support' } });
+        fireEvent.click(await dialog.findByRole('button', { name: words.dialog.reach.some }));
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+        expect(await dialog.findByText(words.dialog.chooseServer)).not.toBeNull();
+        fireEvent.click(dialog.getByLabelText('Test'));
+        fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
+
+        await waitFor(() => expect(sent).toHaveLength(1));
+        expect(sent[0]).toEqual({
+            route: 'POST /roles',
+            body: { name: 'Support', permissions: '0', servers: ['test'] },
+        });
+    });
+
     it('should make a role, then link it to a Discord role', async () => {
         const sent = serve();
         await openSettings('/settings/users');
@@ -154,7 +192,10 @@ describe('Roles in Users and permissions', () => {
         fireEvent.click(dialog.getByRole('button', { name: words.dialog.create }));
 
         await waitFor(() => expect(sent).toHaveLength(2));
-        expect(sent[0]).toEqual({ route: 'POST /roles', body: { name: 'Support', permissions: '0' } });
+        expect(sent[0]).toEqual({
+            route: 'POST /roles',
+            body: { name: 'Support', permissions: '0', servers: null },
+        });
         expect(sent[1]).toEqual({ route: 'PUT /roles/8/discord', body: { links: ['400'], version: 1 } });
         expect(await screen.findByText(words.created('Support'))).not.toBeNull();
     });

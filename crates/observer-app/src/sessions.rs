@@ -1,6 +1,7 @@
 use std::net::IpAddr;
 
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::access::Access;
 use observer_domain::accounts::{AccountSession, Language, Me};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::delegation::Account;
@@ -64,21 +65,35 @@ pub struct Caller {
     pub client: Client,
     /// The server of the route the request went through, which what it does is audited against.
     pub server: Option<String>,
+    /// What the account holds on each server.
+    pub access: Access,
 }
 
 impl Caller {
     pub(crate) fn new(session: &SessionRow, user: &UserRow, client: Client) -> Self {
+        let access = accounts::access(user);
         Self {
             session_id: session.id,
             user_id: user.id,
             username: user.username.clone(),
             is_owner: user.is_owner,
-            permissions: accounts::account(user).effective(),
+            permissions: access.on(None),
             must_change_password: user.must_change_password,
             discord: user.discord_id.is_some(),
             reauthenticated_at: session.reauthenticated_at,
             client,
             server: None,
+            access,
+        }
+    }
+
+    /// The caller acting on `server`: what it does names that server, with what it holds there.
+    #[must_use]
+    pub fn on(self, server: &str) -> Self {
+        Self {
+            permissions: self.access.on(Some(server)),
+            server: Some(server.to_owned()),
+            ..self
         }
     }
 

@@ -301,6 +301,47 @@ async fn every_topic_needs_its_permission_on_every_subscription() {
 }
 
 #[tokio::test]
+async fn a_server_s_topic_needs_its_permission_on_that_server() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.member(&owner, "grace", "0").await;
+    let now = server.clock.now();
+    server
+        .db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let mut roles = Vec::new();
+    for limited in ["default", "test"] {
+        let body = json!({ "name": limited, "permissions": "2", "servers": [limited] });
+        let role = server
+            .call(Method::POST, "/api/roles", Some(&owner), Some(body))
+            .await;
+        roles.push(role.json()["id"].clone());
+    }
+    let status = json!({ "type": "sub", "topic": "server.status" });
+
+    let grace = super::roles::give(&server, &owner, "0", json!([roles[0]])).await;
+    let mut on_default = server.socket(&grace).await;
+    send(&mut on_default, status.clone()).await;
+    let followed = receive(&mut on_default).await;
+    send(&mut on_default, json!({ "type": "sub", "topic": "status" })).await;
+    let observer = receive(&mut on_default).await;
+    let grace = super::roles::give(&server, &owner, "0", json!([roles[1]])).await;
+    let mut on_test = server.socket(&grace).await;
+    send(&mut on_test, status).await;
+    let refused = receive(&mut on_test).await;
+
+    assert_eq!(followed["type"], "snapshot");
+    assert_eq!(observer["reason"], "forbidden", "Observer's own topics");
+    assert_eq!(
+        refused,
+        json!({ "type": "unsubscribed", "topic": "server.status", "reason": "forbidden" })
+    );
+}
+
+#[tokio::test]
 async fn the_server_state_is_open_to_whoever_uses_the_console_or_the_controls() {
     let server = Server::new().await;
     let owner = server.owner().await;

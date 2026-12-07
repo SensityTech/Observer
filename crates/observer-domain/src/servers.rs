@@ -5,6 +5,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::permissions::Permissions;
 use crate::server::ServerState;
 
 /// The first server of every Observer, which keeps everything kept before there could be another.
@@ -54,6 +55,8 @@ pub struct ServerEntry {
     pub created_at: Timestamp,
     /// What its FXServer does; null while its services are not running in this Observer.
     pub state: Option<ServerState>,
+    /// What the account that asked holds on it, implications included.
+    pub permissions: Permissions,
 }
 
 /// `POST /api/settings/servers`.

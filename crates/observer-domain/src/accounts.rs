@@ -202,6 +202,8 @@ pub struct Role {
     pub holders: i64,
     /// The roles of the community's Discord server that give it, by id.
     pub discord_links: Vec<String>,
+    /// The servers it holds on, `null` for every server.
+    pub servers: Option<Vec<String>>,
     /// Sent back with an edit, which fails with `conflict` if the role changed in between.
     pub version: i64,
     pub created_at: Timestamp,
@@ -214,6 +216,9 @@ pub struct Role {
 pub struct CreateRoleRequest {
     pub name: String,
     pub permissions: Permissions,
+    /// The servers it holds on; left out or `null` for every server.
+    #[serde(default)]
+    pub servers: Option<Vec<String>>,
 }
 
 /// `PATCH /api/roles/{id}`.
@@ -223,6 +228,9 @@ pub struct CreateRoleRequest {
 pub struct UpdateRoleRequest {
     pub name: String,
     pub permissions: Permissions,
+    /// The servers it holds on; left out or `null` for every server.
+    #[serde(default)]
+    pub servers: Option<Vec<String>>,
     pub version: i64,
 }
 

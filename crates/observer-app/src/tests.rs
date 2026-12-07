@@ -2043,7 +2043,7 @@ async fn a_role_gives_its_holders_its_permissions_from_their_next_request() {
 
     let role = lab
         .accounts
-        .create_role(&admin, "Moderators", P::PLAYERS_KICK)
+        .create_role(&admin, "Moderators", P::PLAYERS_KICK, None)
         .await
         .unwrap();
     let version = lab.accounts.users().await.unwrap()[1].version;
@@ -2067,6 +2067,7 @@ async fn a_role_gives_its_holders_its_permissions_from_their_next_request() {
             role.id,
             "Mods",
             P::PLAYERS_KICK | P::BANS_VIEW,
+            None,
             role.version,
         )
         .await
@@ -2091,6 +2092,61 @@ async fn a_role_gives_its_holders_its_permissions_from_their_next_request() {
 }
 
 #[tokio::test]
+async fn a_role_limited_to_a_server_counts_there_alone_and_never_on_observer_s_own_routes() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let grace = lab.user(&owner, "grace", P::DASHBOARD_VIEW).await;
+    let grace_id = lab.caller(&grace).await.user_id;
+    let admin = lab.caller(&owner).await;
+    let now = lab.clock.now();
+    lab.db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let test = Some(vec!["test".to_owned()]);
+
+    let role = lab
+        .accounts
+        .create_role(&admin, "Test console", P::CONSOLE_VIEW, test.clone())
+        .await
+        .unwrap();
+    let version = lab.accounts.users().await.unwrap()[1].version;
+    lab.accounts
+        .update_user(&admin, grace_id, P::DASHBOARD_VIEW, &[role.id], version)
+        .await
+        .unwrap();
+    let elsewhere = lab
+        .accounts
+        .create_role(
+            &admin,
+            "Nowhere",
+            P::CONSOLE_VIEW,
+            Some(vec!["staging".to_owned()]),
+        )
+        .await;
+    let auditors = lab
+        .accounts
+        .create_role(&admin, "Test audit", P::AUDIT_VIEW, test)
+        .await;
+
+    let grace = lab
+        .sign_in("grace", &password_of("grace"), &home())
+        .await
+        .unwrap();
+    let caller = lab.caller(&grace).await;
+    assert_eq!(role.servers, Some(vec!["test".to_owned()]));
+    assert!(!caller.permissions.contains(P::CONSOLE_VIEW), "Observer's routes");
+    assert!(caller.clone().on("test").permissions.contains(P::CONSOLE_VIEW));
+    assert!(!caller.clone().on("default").permissions.contains(P::CONSOLE_VIEW));
+    assert!(caller.on("default").permissions.contains(P::DASHBOARD_VIEW));
+    assert_eq!(code(elsewhere), ErrorCode::ServerNotFound);
+    assert_eq!(code(auditors), ErrorCode::RoleLimitsObserverPermissions);
+    let created = &lab.entries(AuditAction::RoleCreated).await[0];
+    assert_eq!(created.details["servers"], json!(["test"]));
+}
+
+#[tokio::test]
 async fn a_manager_neither_makes_nor_gives_a_role_beyond_what_they_hold() {
     let lab = Lab::new().await;
     let owner = lab.owner().await;
@@ -2103,13 +2159,13 @@ async fn a_manager_neither_makes_nor_gives_a_role_beyond_what_they_hold() {
     let grace_id = lab.caller(&grace).await.user_id;
     let strong = lab
         .accounts
-        .create_role(&admin, "Operators", P::SERVER_CONTROL)
+        .create_role(&admin, "Operators", P::SERVER_CONTROL, None)
         .await
         .unwrap();
 
     let made = lab
         .accounts
-        .create_role(&manager, "Mine", P::SERVER_CONTROL)
+        .create_role(&manager, "Mine", P::SERVER_CONTROL, None)
         .await;
     assert_eq!(code(made), ErrorCode::Escalation);
     let widened = lab
@@ -2119,6 +2175,7 @@ async fn a_manager_neither_makes_nor_gives_a_role_beyond_what_they_hold() {
             strong.id,
             "Operators",
             P::SERVER_CONTROL | P::CONSOLE_VIEW,
+            None,
             1,
         )
         .await

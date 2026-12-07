@@ -4,7 +4,7 @@
 use axum::http::{Method, StatusCode};
 use serde_json::json;
 
-use super::Server;
+use super::{Server, Session};
 
 const DASHBOARD_VIEW: &str = "1";
 const USERS_MANAGE: &str = "80";
@@ -101,4 +101,71 @@ async fn roles_are_managed_with_the_accounts_and_add_to_what_an_account_holds() 
     assert_eq!(stale.code(), "conflict");
     assert_eq!(invalid.code(), "invalid_role_name");
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+}
+
+const CONSOLE_VIEW: &str = "2";
+const AUDIT_VIEW: &str = "100";
+
+#[tokio::test]
+async fn a_role_limited_to_a_server_opens_that_server_s_routes_alone() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    server.member(&owner, "grace", DASHBOARD_VIEW).await;
+    let now = server.clock.now();
+    server
+        .db
+        .write(move |tx| observer_store::servers::insert(tx, "test", "Test", now))
+        .await
+        .unwrap()
+        .unwrap();
+    let role = |name: &str, permissions: &str, servers: &[&str]| json!({ "name": name, "permissions": permissions, "servers": servers });
+    let create = |body| server.call(Method::POST, "/api/roles", Some(&owner), Some(body));
+    let on_test = create(role("Test console", CONSOLE_VIEW, &["test"])).await;
+    let on_default = create(role("Default console", CONSOLE_VIEW, &["default"])).await;
+    let auditors = create(role("Test audit", AUDIT_VIEW, &["test"])).await;
+    let nowhere = create(role("Nowhere", CONSOLE_VIEW, &["staging"])).await;
+    assert_eq!(on_test.status, StatusCode::CREATED, "{}", on_test.text);
+    assert_eq!(on_test.json()["servers"], json!(["test"]));
+    assert_eq!(auditors.code(), "role_limits_observer_permissions");
+    assert_eq!(auditors.json()["params"]["permissions"], AUDIT_VIEW);
+    assert_eq!(nowhere.code(), "server_not_found");
+
+    let findings = "/api/servers/default/console/findings";
+
+    let grace = give(&server, &owner, DASHBOARD_VIEW, json!([on_test.json()["id"]])).await;
+    let refused = server.call(Method::GET, findings, Some(&grace), None).await;
+    let listed = server.call(Method::GET, "/api/servers", Some(&grace), None).await;
+    let grace = give(&server, &owner, DASHBOARD_VIEW, json!([on_default.json()["id"]])).await;
+    let allowed = server.call(Method::GET, findings, Some(&grace), None).await;
+    let me = server.call(Method::GET, "/api/auth/me", Some(&grace), None).await;
+
+    assert_eq!(refused.code(), "forbidden");
+    assert_eq!(listed.json()["servers"][0]["permissions"], DASHBOARD_VIEW);
+    assert_eq!(allowed.status, StatusCode::OK, "{}", allowed.text);
+    assert_eq!(me.json()["permissions"], DASHBOARD_VIEW, "Observer's own routes");
+}
+
+/// Gives grace her own permissions and these roles by hand, and signs her in again since that ends
+/// her sessions.
+pub(super) async fn give(server: &Server, owner: &Session, own: &str, roles: serde_json::Value) -> Session {
+    let id = server.user_id(owner, "grace").await;
+    let users = server.call(Method::GET, "/api/users", Some(owner), None).await;
+    let version = users
+        .json()
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|user| user["id"] == id)
+        .unwrap()["version"]
+        .clone();
+    let given = server
+        .call(
+            Method::PATCH,
+            &format!("/api/users/{id}"),
+            Some(owner),
+            Some(json!({ "permissions": own, "roles": roles, "version": version })),
+        )
+        .await;
+    assert_eq!(given.status, StatusCode::OK, "{}", given.text);
+    server.login("grace", "grace chose this one").await.session()
 }
