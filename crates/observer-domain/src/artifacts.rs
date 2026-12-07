@@ -280,6 +280,8 @@ pub struct Job {
 pub enum JobKind {
     Install,
     Import,
+    /// An install from the build archive's copy of the archive Cfx.re served.
+    FromArchive,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]

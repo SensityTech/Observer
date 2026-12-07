@@ -78,6 +78,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ServerNotFound
         | ErrorCode::CfgVersionNotFound
         | ErrorCode::BuildNotListed
+        | ErrorCode::ArchivedBuildNotFound
         | ErrorCode::CrashNotFound
         | ErrorCode::CrashFileNotFound
         | ErrorCode::StartNotFound
@@ -129,6 +130,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::AlreadySelected
         | ErrorCode::NoPending
         | ErrorCode::BuildProtected
+        | ErrorCode::ArchivedBuildProtected
+        | ErrorCode::ArchiveBusy
+        | ErrorCode::AlreadyKept
         | ErrorCode::BuildInUse
         | ErrorCode::KeyInUse
         | ErrorCode::CheckRunning
@@ -201,6 +205,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidSftpListen
         | ErrorCode::InvalidSchedule
         | ErrorCode::InvalidArtifactSettings
+        | ErrorCode::InvalidArchiveSettings
         | ErrorCode::InvalidImportFolder
         | ErrorCode::InvalidGlob
         | ErrorCode::AddressSearch

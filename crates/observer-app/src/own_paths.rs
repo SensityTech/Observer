@@ -41,6 +41,14 @@ impl OwnPaths {
         )
     }
 
+    /// These paths and `path` too: the build archive's folder, when the owner named one outside
+    /// the data folder.
+    #[must_use]
+    pub fn with(mut self, path: PathBuf) -> Self {
+        self.0.push(path);
+        self
+    }
+
     /// These paths alone, for a test or a command that knows them.
     pub fn of(paths: Vec<PathBuf>) -> Self {
         Self(paths)

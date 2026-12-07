@@ -17,7 +17,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
-use observer_artifacts::catalog::{Availability as Offered, Catalog, Support};
+use observer_artifacts::catalog::{Availability as Offered, Support};
 use observer_artifacts::{
     Broken, Error as InstallError, Health, Http, InstallRequest, Installed, Installer, Origin, Platform,
     Progress, Scanned,
@@ -49,12 +49,14 @@ use tokio::time::Instant;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
 
-use self::catalog::CatalogCache;
+pub use self::catalog::BuildCatalog;
 use self::probation::{End, Input, Probation, Verdict};
 use self::retention::Candidate;
 use self::selection::{Change, Context, Server};
+pub(crate) use self::view::failure as failure_of;
 use crate::audit::Record;
-use crate::{Accounts, Caller, Clock, Error, Servers, Supervision};
+use crate::build_archive::KeptCopy;
+use crate::{Accounts, BuildArchive, Caller, Clock, Error, Servers, Supervision};
 
 const COMMANDS: usize = 16;
 /// What the download rate is measured over.
@@ -74,9 +76,12 @@ pub struct ArtifactsSetup {
     pub servers: Servers,
     pub supervision: Supervision,
     pub schedule: watch::Receiver<ScheduleStatus>,
-    /// Where builds are listed and downloaded from: Cfx.re, or a test's local server.
-    pub catalog: Catalog,
+    /// Where builds are listed from: Cfx.re, or a test's fixed catalog, shared by every server.
+    pub catalog: BuildCatalog,
+    /// Where builds are downloaded from: Cfx.re, or a test's local server.
     pub http: Http,
+    /// Where a build Cfx.re no longer offers is installed from.
+    pub archive: Option<BuildArchive>,
 }
 
 /// Where the builds of `program` live under the artifacts folder: FXServer's at its root, as they
@@ -99,10 +104,6 @@ pub(crate) fn program_of(stored: Option<&StoredLaunch>) -> ServerProgram {
 pub struct ArtifactTimings {
     /// How long a new build must stay up once ready to pass its probation.
     pub stable_for: Duration,
-    /// How long a listing of the catalog is answered from memory.
-    pub catalog_fresh_for: Duration,
-    /// How old a listing must be before a refresh fetches again.
-    pub refresh_after: Duration,
     /// How often a job's progress is published.
     pub progress_every: Duration,
     /// How often the latest build is looked for, when the owner follows it.
@@ -113,8 +114,6 @@ impl Default for ArtifactTimings {
     fn default() -> Self {
         Self {
             stable_for: Duration::from_mins(10),
-            catalog_fresh_for: Duration::from_mins(10),
-            refresh_after: Duration::from_secs(30),
             progress_every: Duration::from_millis(250),
             follow_every: Duration::from_hours(1),
         }
@@ -126,7 +125,8 @@ impl Default for ArtifactTimings {
 pub struct Artifacts {
     commands: mpsc::Sender<Command>,
     status: watch::Receiver<ArtifactsStatus>,
-    catalog: Arc<CatalogCache>,
+    catalog: BuildCatalog,
+    archive: Option<BuildArchive>,
     accounts: Accounts,
     clock: Clock,
 }
@@ -159,6 +159,12 @@ enum Command {
         caller: Caller,
         folder: PathBuf,
         build: u32,
+        reply: Reply<ArtifactsStatus>,
+    },
+    InstallKept {
+        caller: Caller,
+        copy: Box<KeptCopy>,
+        allow_end_of_life: bool,
         reply: Reply<ArtifactsStatus>,
     },
     CancelJob {
@@ -236,12 +242,7 @@ impl Artifacts {
             Some((settings, version)) => (settings, Some(version)),
             None => (ArtifactSettings::default(), None),
         };
-        let catalog = Arc::new(CatalogCache::new(
-            setup.catalog,
-            setup.db.clone(),
-            setup.clock.clone(),
-            timings,
-        ));
+        let catalog = setup.catalog;
         let probation = Probation {
             open: state.probation,
             run: None,
@@ -259,7 +260,8 @@ impl Artifacts {
             supervision: setup.supervision,
             schedule: setup.schedule,
             timings,
-            catalog: Arc::clone(&catalog),
+            catalog: catalog.clone(),
+            archive: setup.archive.clone(),
             state,
             settings,
             version,
@@ -288,6 +290,7 @@ impl Artifacts {
             commands,
             status,
             catalog,
+            archive: setup.archive,
             accounts: setup.accounts,
             clock: setup.clock,
         };
@@ -337,9 +340,31 @@ impl Artifacts {
             let status = self.status.borrow();
             (status.program, status.settings.branches.clone())
         };
-        let mut fetched = self.catalog.listing(program, &branches, false).await?;
-        if fetched.listing.find(build).is_none() {
+        let kept = self
+            .archive
+            .as_ref()
+            .is_some_and(|archive| archive.kept(program).contains(&build));
+        let mut fetched = match self.catalog.listing(program, &branches, false).await {
+            Ok(fetched) => fetched,
+            Err(_) if kept => {
+                return self
+                    .install_kept(caller, program, build, None, allow_end_of_life)
+                    .await;
+            }
+            Err(error) => return Err(error),
+        };
+        if fetched.listing.find(build).is_none() && !kept {
             fetched = self.catalog.listing(program, &branches, true).await?;
+        }
+        let offered = fetched
+            .listing
+            .find(build)
+            .is_some_and(|entry| entry.listed && matches!(entry.availability, Offered::Downloadable { .. }));
+        if kept && !offered {
+            let entry = fetched.listing.find(build).cloned();
+            return self
+                .install_kept(caller, program, build, entry, allow_end_of_life)
+                .await;
         }
         let entry = fetched.listing.find(build).ok_or(ErrorCode::BuildNotListed)?;
         let not_downloadable =
@@ -369,6 +394,43 @@ impl Artifacts {
         self.ask(|reply| Command::Install {
             caller: caller.clone(),
             request: Box::new(request),
+            allow_end_of_life,
+            reply,
+        })
+        .await
+    }
+
+    /// Starts the install of a build from the build archive, which Cfx.re no longer offers or
+    /// offers as a `server.7z` alone. `entry` is what the catalog still says of it.
+    async fn install_kept(
+        &self,
+        caller: &Caller,
+        program: ServerProgram,
+        build: u32,
+        entry: Option<observer_artifacts::catalog::CatalogBuild>,
+        allow_end_of_life: bool,
+    ) -> Result<ArtifactsStatus, Error> {
+        if self
+            .status
+            .borrow()
+            .installed
+            .iter()
+            .any(|installed| installed.build == build)
+        {
+            return Err(ErrorCode::AlreadyInstalled.into());
+        }
+        let now = self.clock.now();
+        if entry.is_some_and(|entry| entry.support(now) == Support::EndOfLife) && !allow_end_of_life {
+            return Err(ErrorCode::EndOfLife.into());
+        }
+        let copy = self
+            .archive
+            .as_ref()
+            .and_then(|archive| archive.lend(program, build))
+            .ok_or(ErrorCode::BuildNotListed)?;
+        self.ask(|reply| Command::InstallKept {
+            caller: caller.clone(),
+            copy: Box::new(copy),
             allow_end_of_life,
             reply,
         })
@@ -498,6 +560,11 @@ fn job_running(status: &ArtifactsStatus) -> bool {
 enum Work {
     Install(Box<InstallRequest>),
     Import(PathBuf),
+    /// From the build archive, which keeps its copy until the job ends.
+    Kept {
+        copy: Box<KeptCopy>,
+        fingerprint: Option<String>,
+    },
 }
 
 /// The progress a job reports, which the task reads at its own pace.
@@ -540,7 +607,8 @@ struct Driver {
     supervision: Supervision,
     schedule: watch::Receiver<ScheduleStatus>,
     timings: ArtifactTimings,
-    catalog: Arc<CatalogCache>,
+    catalog: BuildCatalog,
+    archive: Option<BuildArchive>,
     state: ArtifactState,
     settings: ArtifactSettings,
     version: Option<i64>,
@@ -634,6 +702,17 @@ impl Driver {
                 reply,
             } => {
                 let started = self.import(&caller, folder, build, finished).await;
+                let _ = reply.send(started);
+            }
+            Command::InstallKept {
+                caller,
+                copy,
+                allow_end_of_life,
+                reply,
+            } => {
+                let started = self
+                    .install_kept(&caller, copy, allow_end_of_life, finished)
+                    .await;
                 let _ = reply.send(started);
             }
             Command::CancelJob { caller, reply } => {
@@ -736,6 +815,43 @@ impl Driver {
         Ok(self.publish())
     }
 
+    async fn install_kept(
+        &mut self,
+        caller: &Caller,
+        copy: Box<KeptCopy>,
+        allow_end_of_life: bool,
+        finished: &mpsc::Sender<Finished>,
+    ) -> Result<ArtifactsStatus, Error> {
+        let build = copy.kept.build;
+        self.refuse_job(build)?;
+        if copy.kept.program != self.program {
+            return Err(ErrorCode::Conflict.into());
+        }
+        let (program, platform) = (self.program, BuildPlatform::host());
+        let fingerprint = self
+            .db
+            .read(move |conn| stored::fingerprint(conn, program, platform, build))
+            .await?;
+        let kind = match copy.kept.content {
+            observer_artifacts::KeptContent::Archive { .. } => JobKind::FromArchive,
+            observer_artifacts::KeptContent::Folder => JobKind::Import,
+        };
+        let mut details = json!({ "build": build, "kind": kind, "fromArchive": true });
+        if allow_end_of_life {
+            details["allowEndOfLife"] = json!(true);
+        }
+        self.audit(Record::by(caller, AuditAction::BuildInstallStarted).details(details))
+            .await?;
+        self.start_job(
+            Some(caller),
+            kind,
+            build,
+            Work::Kept { copy, fingerprint },
+            finished,
+        );
+        Ok(self.publish())
+    }
+
     fn refuse_job(&self, build: u32) -> Result<(), Error> {
         if self.job.as_ref().is_some_and(|slot| slot.task.is_some()) {
             return Err(ErrorCode::JobRunning.into());
@@ -778,6 +894,11 @@ impl Driver {
                 let result = match work {
                     Work::Install(request) => installer.install(&request, &cancel, report).await,
                     Work::Import(folder) => installer.import(&folder, build, by, &cancel, report).await,
+                    Work::Kept { copy, fingerprint } => {
+                        installer
+                            .install_kept(&copy.kept, &copy.content, fingerprint, None, by, &cancel, report)
+                            .await
+                    }
                 };
                 let _ = finished.send(Finished { id, result }).await;
             })
@@ -910,7 +1031,7 @@ impl Driver {
     /// a build is selected.
     async fn installed_now(&mut self, build: u32, installed: &Installed) {
         let now = self.clock.now();
-        let sha256 = installed.manifest.origin.archive_sha256().map(str::to_owned);
+        let sha256 = installed.manifest.origin.fingerprint().map(str::to_owned);
         let (program, platform) = (self.program, BuildPlatform::host());
         let first = self.state.selected.is_none();
         let legacy_imported = match (&installed.manifest.origin, &self.state.legacy_build_path) {
@@ -942,6 +1063,10 @@ impl Driver {
             Err(error) => warn!(%error, "cannot record the build just installed"),
         }
         self.rescan().await;
+        // The archive keeps the builds installed here.
+        if let Some(archive) = &self.archive {
+            archive.nudge();
+        }
     }
 
     /// What choosing `build` is decided against.
@@ -963,7 +1088,7 @@ impl Driver {
             highest_run: self.state.highest_run,
             end_of_life: self
                 .catalog
-                .latest()
+                .latest(self.program, &self.settings.branches)
                 .is_some_and(|fetched| fetched.end_of_life(build, now)),
             server,
             restart_ahead: self.schedule.borrow().next.is_some(),
@@ -1102,7 +1227,7 @@ impl Driver {
             })
             .collect();
         let (remove, keep) = retention::plan(&candidates, &protected, usize::from(self.settings.keep_builds));
-        let latest = self.catalog.latest();
+        let latest = self.catalog.latest(self.program, &self.settings.branches);
         let remove: Vec<CleanupBuild> = remove
             .into_iter()
             .map(|build| CleanupBuild {
@@ -1690,7 +1815,7 @@ impl Driver {
             .iter()
             .filter_map(|scanned| {
                 let manifest = scanned.manifest.as_ref()?;
-                Some((scanned.build, manifest.origin.archive_sha256()?.to_owned()))
+                Some((scanned.build, manifest.origin.fingerprint()?.to_owned()))
             })
             .collect();
         if fingerprints.is_empty() {

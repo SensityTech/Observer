@@ -5,8 +5,9 @@ use std::time::{Duration, Instant, SystemTime};
 use anyhow::Context;
 use axum::Router;
 use observer_app::{
-    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, Clock, Features, FeaturesSetup, OwnPaths,
-    PasswordCost, Schedule, Servers, Supervision, Takeover, Updates, UpdatesSetup,
+    Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, BuildArchive, BuildArchiveSetup,
+    BuildCatalog, Clock, Features, FeaturesSetup, OwnPaths, PasswordCost, Schedule, Servers, Supervision,
+    Takeover, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -173,6 +174,24 @@ async fn run_until_stopped(
     let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone());
     // Observer's own folders and files, which neither SFTP nor the tools reach.
     let own_paths = OwnPaths::new(&paths.root, &config.path);
+    // Before the servers, whose builds are installed from it once Cfx.re no longer offers them,
+    // and which share its catalog.
+    let (catalog, http) = sources()?;
+    let catalog = BuildCatalog::new(catalog, db.clone(), clock.clone());
+    let (archive, archiving) = BuildArchive::start(BuildArchiveSetup {
+        db: db.clone(),
+        clock: clock.clone(),
+        default_root: paths.root.join("build-archive"),
+        artifacts: paths.artifacts.clone(),
+        catalog: catalog.clone(),
+        http: http.clone(),
+        servers: servers.clone(),
+        own: own_paths.paths().to_vec(),
+    })
+    .await
+    .context("cannot start the build archive")?;
+    // A folder the owner named outside the data folder is Observer's too.
+    let own_paths = own_paths.with(archive.root().to_path_buf());
     // Before the servers' supervisions, which start FXServer as this account from its first spawn.
     #[cfg(windows)]
     let run_as = match args
@@ -197,6 +216,9 @@ async fn run_until_stopped(
         files: files.clone(),
         own_paths: own_paths.clone(),
         paths: paths.clone(),
+        catalog,
+        http,
+        archive: archive.clone(),
         panel: config.http.listen,
         bridges: observer_fxserver::bridge::Bridges::default(),
         #[cfg(windows)]
@@ -286,6 +308,7 @@ async fn run_until_stopped(
         updates: updates.clone(),
         discord: discord.clone(),
         crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
+        build_archive: Some(archive.clone()),
     };
     let state = observer_web::AppState::new(
         BUILD,
@@ -365,6 +388,8 @@ async fn run_until_stopped(
     let scheduled = takeover.as_ref().is_some_and(|takeover| takeover.scheduled);
     runs.stop_fxservers(signals, first, scheduled).await;
     runs.close().await;
+    // Its download stops with Observer; the job's end is audited.
+    archiving.close().await;
     stop.cancel();
     if let Err(error) = sftp.await {
         error!(%error, "the task that keeps SFTP's port failed");
@@ -521,19 +546,36 @@ impl Host {
     }
 }
 
+/// What a server's builds stand on.
+pub(crate) struct Builds<'a> {
+    pub db: &'a Database,
+    pub clock: &'a Clock,
+    pub accounts: &'a Accounts,
+    pub servers: &'a Servers,
+    pub supervision: &'a Supervision,
+    pub schedule: &'a Schedule,
+    pub paths: &'a DataPaths,
+    pub catalog: &'a BuildCatalog,
+    pub http: &'a Http,
+    pub archive: &'a BuildArchive,
+}
+
 /// FXServer's builds, listed and downloaded from Cfx.re. After the schedule, whose next restart a
 /// build can wait for.
-pub(crate) async fn builds(
-    db: &Database,
-    clock: &Clock,
-    accounts: &Accounts,
-    servers: &Servers,
-    supervision: &Supervision,
-    schedule: &Schedule,
-    paths: &DataPaths,
-) -> anyhow::Result<(Artifacts, ArtifactsTask)> {
+pub(crate) async fn builds(builds: Builds<'_>) -> anyhow::Result<(Artifacts, ArtifactsTask)> {
+    let Builds {
+        db,
+        clock,
+        accounts,
+        servers,
+        supervision,
+        schedule,
+        paths,
+        catalog,
+        http,
+        archive,
+    } = builds;
     let root = &paths.artifacts;
-    let (catalog, http) = sources()?;
     #[cfg(feature = "test-catalog")]
     let probation = test_probation()?;
     #[cfg(not(feature = "test-catalog"))]
@@ -546,8 +588,9 @@ pub(crate) async fn builds(
         servers: servers.clone(),
         supervision: supervision.clone(),
         schedule: schedule.status(),
-        catalog,
-        http,
+        catalog: catalog.clone(),
+        http: http.clone(),
+        archive: Some(archive.clone()),
     };
     Artifacts::start(setup, |timings| {
         if let Some(stable_for) = probation {

@@ -8268,6 +8268,11 @@ export const en = {
             build_rolled_back: 'Went back to the last healthy build',
             build_deleted: 'Build deleted',
             artifact_settings_changed: 'Artifact settings changed',
+            build_archived: 'Build kept in the archive',
+            build_archive_pruned: 'Build let go from the archive for its budget',
+            archived_build_removed: 'Build removed from the archive',
+            archived_build_pinned: 'Archived build pinned',
+            build_archive_settings_changed: 'Build archive settings changed',
             observer_stopped: 'Observer stopped',
             tree_process_started: 'Process started by FXServer',
             hang_snapshot_taken: 'Hung server pictured',
@@ -8437,7 +8442,11 @@ export const en = {
             skip: 'a skip',
             delay: 'a delay',
         },
-        buildKinds: { install: 'Install', import: 'Import' } satisfies Record<JobKind, string>,
+        buildKinds: {
+            install: 'Install',
+            import: 'Import',
+            fromArchive: 'From the archive',
+        } satisfies Record<JobKind, string>,
         // When a feature switched or an update applies.
         applies: {
             now: 'At once',
@@ -10476,6 +10485,17 @@ export const en = {
         build_protected: 'This build is in use: it cannot be deleted.',
         build_in_use: 'A process still runs from this build. Stop it, then delete the build.',
         invalid_artifact_settings: 'Some settings need fixing. Each one says why next to its field.',
+        archived_build_not_found: 'The build archive no longer keeps this build. Reload the page.',
+        already_kept: 'The build archive keeps this build already.',
+        archive_busy: 'The build archive is keeping this build right now. Wait for it to end.',
+        archived_build_protected: (params) => {
+            const reasons = Array.isArray(params.reasons) ? params.reasons : [];
+            if (reasons.includes('pinned')) return 'This build is pinned. Unpin it first.';
+            if (reasons.includes('installing'))
+                return 'A server is installing this build from the archive right now.';
+            return 'Cfx.re no longer offers this build: this copy is the last one. Confirm to remove it for good.';
+        },
+        invalid_archive_settings: 'Some settings need fixing. Each one says why next to its field.',
         invalid_import_folder: 'This folder cannot hold a build FXServer runs: the field says why.',
         no_build_selected: 'No build is selected yet. Install or import one on the FXServer builds page.',
         crash_not_found: 'This crash is no longer recorded.',
