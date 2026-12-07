@@ -86,6 +86,9 @@ resources receive name them `local`.
 watches the desktop. The panel listens on every interface by default: allow Observer through the
 firewall only on the networks your staff use, or see [HTTPS](#https).
 
+To start FXServer with Windows, whether or not anyone signs in, install Observer as a
+[Windows service](#windows-service).
+
 ## Install on Linux
 
 x86_64 with glibc 2.35 or later (Ubuntu 22.04, Debian 12 and later).
@@ -165,7 +168,7 @@ configured, and again from **Server → Run the setup**. It has four steps:
    not even the audit log.
 3. **Build.** Install the build Cfx.re recommends, or import a folder of FXServer you already have. On
    Windows, `FXServer.exe` must carry a valid Rockstar Games signature, and so must `cfx-server.exe`
-   for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **Artifacts** page.
+   for [FiveM Enhanced](#fivem-for-gtav-enhanced). **Skip for now** leaves it to the **FXServer builds** page.
 4. **Start.** OneSync, **Start FXServer with Observer**, **Send txAdmin's events too**, and a summary.
    **Save and start** (**Save and restart** when FXServer runs) saves the settings and starts FXServer,
    and the **First launch** checklist follows it: started, port open, licence accepted, Observer bridge
@@ -182,7 +185,7 @@ strings belong in the cfg.
 
 Builds go to `data/artifacts/<build>/`, and builds of cfx-server, the server of FiveM Enhanced, to
 `data/artifacts/cfx-server/<build>/`: the two are numbered apart, and a probation never goes back from
-one to the other. The **Artifacts** page lists the catalog, installs and imports
+one to the other. The **FXServer builds** page lists the catalog, installs and imports
 builds, chooses the one FXServer runs, and cleans up old ones. A new build is on probation: until it has
 stayed up 10 minutes once ready, a crash or a hang sends FXServer back to the last healthy build. A
 server whose heartbeat or HTTP is late when those minutes end passes only once it answers again, so a
@@ -192,6 +195,12 @@ hang detection off, only a crash fails it, and a silent server still waits to an
 Since the end of 2026 Cfx.re links FXServer's Windows builds as `server.7z` on its download page, and
 has a `server.zip` for the recommended and latest builds only: Observer installs those two, and lists
 the others without an archive it can install. Linux builds all come as `fx.tar.xz`.
+
+The catalog reads Cfx.re's versions document first, the one txAdmin reads since 8.1.3: it names the
+recommended and latest builds for each platform, and cfx-server's build with the SHA-256 of its
+archive. When it gives a checksum, a download that does not match it is refused. The download page,
+the changelogs API and the branch listings are read too, and each one stands in for another that
+fails; when one does, the Artifacts page says which sources the builds came from.
 
 ### Following a start
 
@@ -345,6 +354,74 @@ sudo systemctl stop observer   # FXServer stops gracefully first
 Under systemd the setup link is never printed at start: while no account exists, the log says to run
 `observer setup-link`.
 
+## Windows service
+
+`observer service install`, from a terminal opened with **Run as administrator**, installs Observer as a
+Windows service for this executable and this configuration, then starts it:
+
+```powershell
+C:\Observer\observer.exe --config C:\Observer\observer.toml service install
+```
+
+The service:
+
+- starts with Windows, shortly after the services Windows starts first, whether or not anyone signs in:
+  signing out no longer stops FXServer;
+- runs as `NT SERVICE\Observer`, an account Windows manages, with no password and few rights. The
+  install lets it change the executable's folder (where an update writes), the data folder and the
+  server folder, and read the configuration's folder. FXServer runs as the same account;
+- counts as started once the panel answers, whatever FXServer does;
+- on a stop (`net stop Observer`, the Services window, `observer service uninstall`), stops FXServer
+  gracefully, as Ctrl+C does; while resources hold the stop, it asks Windows for the time they take;
+- as Windows shuts down, has two minutes to stop FXServer gracefully;
+- starts again 5 seconds after a failure, and once it has installed a release;
+- logs to `data\logs\` as always. When it cannot start, the reason is also in the Application event log,
+  from the source `Observer`.
+
+Nobody sees a terminal: the setup link is never printed at start, and `observer setup-link` prints one.
+The service has no window either. `observer.exe`, started in a session while the service runs, opens the
+panel and keeps an icon in the notification area that opens it again; **Close this icon** leaves the
+service running.
+
+The install gives the account the server folder the launch settings name. Installed before the server
+setup, or once the panel names another folder, run `observer service install` again: it stops the
+service, FXServer first, and installs it again with the rights it needs.
+
+```powershell
+observer service status               # whether it runs, as which account, where it logs
+observer service install --dry-run    # what the install would set up, from any terminal
+observer service uninstall            # FXServer stops gracefully, then the service and its rights go
+```
+
+`--no-start` installs without starting it. Without an elevated terminal, `install` and `uninstall`
+refuse and say so; `--dry-run` needs none. `uninstall` leaves Observer's data and the server as they are.
+
+### FXServer as an account of its own
+
+`observer service install --fxserver-account [<name>]` runs FXServer as a local account apart from
+Observer, `observer-fxserver` unless named. A resource then can no longer read Observer's database or
+its configuration, or change its executable:
+
+- Observer creates the account in the Users group with a password nobody types or sees: it is kept as
+  an LSA secret, which only administrators and the system read, and goes on no command line and in no
+  log. The account may log on as a service and in no other way, not at the console, over RDP or the
+  network, and the sign-in screen leaves it out.
+- Observer runs as LocalSystem, with only the privileges it needs to start FXServer as that account,
+  with the account's own profile and variables.
+- The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
+  writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
+  folder or `observer.toml`.
+- Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
+  Users or Everyone can change, and warns when another account can: keep Observer in a folder only
+  administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
+  one of Observer's own.
+
+`observer service uninstall` deletes the account, with its profile. An account of that name Observer
+did not create is never used.
+
+Not verified on a real install yet: the start at boot and the stop at shutdown, and FXServer as an
+account of its own.
+
 ## Configuration
 
 Observer reads `observer.toml` from the folder it is started in, or the file `--config` names; the
@@ -455,6 +532,7 @@ the owner adds as destinations, nothing else.
 
 | Host | For |
 |---|---|
+| `txapi.cfx-services.net` | Cfx.re's versions document, `GET /versions/v1/all`: recommended and latest builds, cfx-server's with a checksum. txApi also takes txAdmin's telemetry; Observer sends it nothing |
 | `docs.fivem.net` | the download page: recommended and latest builds, and cfx-server's |
 | `changelogs-live.fivem.net` | recommended and latest builds, end of support and end of life |
 | `runtime.fivem.net` | the build listings of test branches, and the archives of older builds |
@@ -483,6 +561,9 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer db check` | The database's integrity and schema version, while Observer is stopped. |
 | `observer db backup` | A manual backup, while Observer is stopped. |
 | `observer fxserver run --build <folder> --data <folder>` | FXServer under the supervisor in the foreground, without the panel or the database, while Observer is stopped. `--cfg`, `--onesync`, `--port`, `--set NAME=VALUE`, `--hang-timeout <minutes>` from 1 to 60 (6 by default) or `--no-hang-detection`, see [Hang detection](#hang-detection). |
+| `observer service install` | Windows: install the service and start it, from an elevated terminal. `--fxserver-account [<name>]`, `--no-start`, `--dry-run`. See [Windows service](#windows-service). |
+| `observer service uninstall` | Windows: stop FXServer gracefully, then remove the service and its rights. `--dry-run`. |
+| `observer service status` | Windows: whether the service runs, as which account, and where it logs. |
 | `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). |
 | `observer tools run duplicate-archetypes` | Find duplicate archetypes and print the report. `--fix` while Observer is stopped, `--json`, `--data <folder>`, `--cfg <file>` or `--all-resources`. Exits with 2 while duplicates are left, 1 on an error. See [Server tools](#server-tools). |
 | `observer tools undo duplicate-archetypes` | Put back what fixes took out, while Observer is stopped: `--run <id>` or `--all`, and `--data <folder>`. |
@@ -735,7 +816,7 @@ for it: the folder is listed as FXServer boots, and the files that changed are r
 is online, at 64 MB/s at most. The first start reads everything once, in the background; later starts
 read only what changed.
 
-The **Changes** page compares the last two starts, any two, or the last start with the disk now
+The **File changes** page compares the last two starts, any two, or the last start with the disk now
 (**Check the disk**: what the next restart will apply). When a restart cut the previous start's reading
 short, the last start is compared with the latest one that was read in full. It shows what txAdmin cannot: a resource whose
 files changed while its version did not. Text files (Lua, JS, JSON, cfg, YAML and the like, up to
@@ -1512,7 +1593,8 @@ Only the owner installs a release, with the password asked again, and each step 
 - **The restart.** Under systemd, Observer exits with 75 and the unit starts it again. On Linux
   otherwise, the new executable takes the place of the old in the same process. On Windows, the new
   executable starts in the same console; a terminal Observer was started from gets its prompt back
-  while Observer goes on in it.
+  while Observer goes on in it. As the Windows service, Observer stops with 75 and Windows starts it
+  again.
 - **When the new release does not start**, Observer puts the previous executable back, and its
   database too if the new release had changed the database's schema, then starts it again. The
   Updates card says so, with the reason. Once a new release has started, it stays: going back is done
@@ -1532,8 +1614,8 @@ openssl pkeyutl -verify -rawin -pubin -inkey release-key.pem -in SHA256SUMS -sig
 
 Observer installs its releases itself (see [Updates](#updates)). By hand:
 
-1. Stop Observer: **Quit Observer…** in the tray, Ctrl+C in its console, or `sudo systemctl stop
-   observer`. FXServer stops with it.
+1. Stop Observer: **Quit Observer…** in the tray, Ctrl+C in its console, `net stop Observer` from an
+   elevated terminal for the Windows service, or `sudo systemctl stop observer`. FXServer stops with it.
 2. Replace `observer.exe` or `observer` with the new version's. Keep `observer.toml` and the data
    folder. Under systemd, keep the binary's path, or print and install the unit again.
 3. Start it. A version whose database schema is newer first writes a `pre-migration` backup to
@@ -1590,13 +1672,16 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 
 ## Known limits
 
-- **One operating system account for Observer and FXServer.** Any resource FXServer runs can read and
-  change Observer's files, the database included, and so take the owner account. Run only resources you
-  trust.
-- **Signing out of Windows stops everything.** Observer runs in the Windows session it was started
-  from: signing out, over RDP too, stops FXServer and Observer. Disconnecting from RDP, or closing the
-  RDP window, leaves them running.
-- **No Windows service.** Observer starts when someone starts it, in a signed-in session.
+- **One operating system account for Observer and FXServer,** unless the Windows service runs FXServer
+  as an account of its own ([Windows service](#windows-service)). Otherwise any resource FXServer runs
+  can read and change Observer's files, the database included, and so take the owner account. Run only
+  resources you trust.
+- **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
+  runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
+  Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.
+- **The Windows service's account reaches only the folders the install names:** once the panel names
+  another server folder, install the service again. The service has no window: `observer.exe` opens the
+  panel instead.
 - **The status window's memory.** Once opened, the window keeps its graphics memory until Observer exits,
   even after it is closed. `--no-window` avoids it.
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on
@@ -1609,7 +1694,7 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
   Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; no restore from the panel.
-- **Changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
+- **File changes: who changed a file** is told only for SFTP writes, by path and time: a hint, since a file
   can be written again after. Changes made while the server runs show at the next start or with
   **Check the disk**, not as they happen.
 - **Clothing:** no singleplayer, alt:V or RageMP build, and no tattoos; textures are imported as
