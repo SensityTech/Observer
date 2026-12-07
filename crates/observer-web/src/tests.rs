@@ -147,6 +147,7 @@ fn empty_catalog() -> Catalog {
         platform: observer_artifacts::Platform::host(),
         builds: Vec::new(),
         warnings: Vec::new(),
+        answered: Vec::new(),
     }))
 }
 
