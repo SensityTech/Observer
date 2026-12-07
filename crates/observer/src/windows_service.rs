@@ -304,6 +304,9 @@ pub async fn install(config: &Config, args: &InstallArgs) -> anyhow::Result<()> 
         return Err(error);
     }
     println!("the {NAME} service is installed");
+    println!(
+        "observer.exe, started in a session while the service runs, opens the panel and keeps an icon for it in the notification area"
+    );
     if args.no_start {
         println!("it starts with Windows; `net start {NAME}` starts it now");
         return Ok(());
@@ -429,6 +432,23 @@ fn configured(installed: &InstalledService) -> Option<PathBuf> {
     installed.args.get(at + 1).map(PathBuf::from)
 }
 
+/// Whether the service runs Observer with this configuration, as `observer.exe` started in a
+/// session asks before it opens the data folder: it then only shows the icon that opens the panel.
+pub fn runs(config: &Config) -> bool {
+    let Ok(Some(service)) = observer_platform::query_service(NAME) else {
+        return false;
+    };
+    if !matches!(service.state, ServiceState::Running | ServiceState::Starting) {
+        return false;
+    }
+    configured(&service).is_some_and(|installed| runs_with(config, &installed))
+}
+
+fn runs_with(config: &Config, installed: &Path) -> bool {
+    let ours = std::path::absolute(&config.path).unwrap_or_else(|_| config.path.clone());
+    inside(&ours, installed) && inside(installed, &ours)
+}
+
 /// `observer service status`.
 pub fn status(config: &Config) -> anyhow::Result<()> {
     let Some(service) =
@@ -467,8 +487,7 @@ pub fn status(config: &Config) -> anyhow::Result<()> {
         if let Ok(installed_config) = Config::load(&installed) {
             println!("logs:     {}", installed_config.paths().logs.display());
         }
-        let ours = std::path::absolute(&config.path).unwrap_or_else(|_| config.path.clone());
-        if !inside(&ours, &installed) || !inside(&installed, &ours) {
+        if !runs_with(config, &installed) {
             println!("note: it runs {}, not this configuration", installed.display());
         }
     }

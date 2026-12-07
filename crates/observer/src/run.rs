@@ -81,6 +81,19 @@ pub async fn run(
     )]
     mut args: RunArgs,
 ) -> anyhow::Result<Exit> {
+    #[cfg(windows)]
+    if args.service.is_none() && !args.no_window && crate::windows_service::runs(&config) {
+        println!(
+            "Observer runs as the Windows service; its panel is at {}",
+            setup::panel_url(config.http.listen)
+        );
+        let listen = config.http.listen;
+        tokio::task::spawn_blocking(move || crate::desktop::companion::run(listen))
+            .await
+            .context("the tray icon's thread failed")?
+            .context("cannot show the tray icon")?;
+        return Ok(Exit::Stopped);
+    }
     let paths = config.paths();
     let _lock = lock::acquire(&paths.root)?;
     let log_guard = logging::init(&config.log.level, &paths.logs)?;
