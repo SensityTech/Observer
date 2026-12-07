@@ -188,6 +188,16 @@ async fn run_until_stopped(
     let clothing_hook = ClothingHook::switched(features.clone());
     let backups_hook = BackupsHook::default();
     let diagnosing_at_start = features.runs(Feature::Diagnostics);
+    // Before the supervision, which starts FXServer as this account from its first spawn.
+    #[cfg(windows)]
+    let run_as = match args
+        .service
+        .as_ref()
+        .and_then(|service| service.fxserver_account.as_deref())
+    {
+        Some(name) => Some(Arc::new(crate::windows_service::log_on(name)?)),
+        None => None,
+    };
     let (supervision, mut supervised) = Supervision::start(
         Setup {
             db: db.clone(),
@@ -207,6 +217,10 @@ async fn run_until_stopped(
                 backups: backups_hook.clone(),
             }));
             settings.pre_launch_limit = PRE_LAUNCH_LIMIT;
+            #[cfg(windows)]
+            {
+                settings.run_as.clone_from(&run_as);
+            }
             let switches = features.clone();
             settings.counting = Some(Counting::new(move || switches.runs(Feature::Debug)));
             // A hung server's snapshot is the diagnostics' to read.

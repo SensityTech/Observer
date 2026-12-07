@@ -15,8 +15,8 @@ use windows_sys::Win32::Security::Authorization::{
 use windows_sys::Win32::Security::{
     ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetLengthSid,
     GetTokenInformation, INHERIT_ONLY_ACE, INHERITED_ACE, IsValidSid, LookupAccountNameW, LookupAccountSidW,
-    OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE, SUB_CONTAINERS_AND_OBJECTS_INHERIT,
-    TOKEN_QUERY, TOKEN_USER, TokenUser,
+    NO_INHERITANCE, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
+    SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     DELETE, FILE_ALL_ACCESS, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ,
@@ -228,7 +228,8 @@ impl FolderRight {
     }
 }
 
-/// Gives `sid` the right on the folder, inherited by all it holds. What else it had there stays.
+/// Gives `sid` the right on the folder, inherited by all it holds, or on a file alone. What else it
+/// had there stays.
 pub fn grant(folder: &Path, sid: &Sid, right: FolderRight) -> io::Result<()> {
     let (access, mode) = right.entry();
     change(folder, sid, access, mode)
@@ -245,7 +246,11 @@ fn change(folder: &Path, sid: &Sid, access: u32, mode: ACCESS_MODE) -> io::Resul
     let entry = EXPLICIT_ACCESS_W {
         grfAccessPermissions: access,
         grfAccessMode: mode,
-        grfInheritance: SUB_CONTAINERS_AND_OBJECTS_INHERIT,
+        grfInheritance: if folder.is_dir() {
+            SUB_CONTAINERS_AND_OBJECTS_INHERIT
+        } else {
+            NO_INHERITANCE
+        },
         Trustee: TRUSTEE_W {
             pMultipleTrustee: ptr::null_mut(),
             MultipleTrusteeOperation: NO_MULTIPLE_TRUSTEE,
@@ -482,6 +487,21 @@ mod tests {
         assert_eq!(denied.len(), 1, "{denied:?}");
         assert!(!denied[0].allows);
         revoke(folder.path(), &users).unwrap();
+    }
+
+    #[test]
+    fn a_file_alone_takes_a_denial_with_nothing_to_pass_on() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("observer.toml");
+        std::fs::write(&file, b"").unwrap();
+        let users = Sid::parse(USERS).unwrap();
+
+        grant(&file, &users, FolderRight::Deny).unwrap();
+
+        let denied = explicit(&file, &users);
+        assert_eq!(denied.len(), 1, "{denied:?}");
+        assert!(!denied[0].allows);
+        assert_eq!(explicit(folder.path(), &users), Vec::new());
     }
 
     #[test]

@@ -320,6 +320,71 @@ pub fn hide_from_sign_in(name: &str, hidden: bool) -> io::Result<()> {
     registry(deleted)
 }
 
+/// What Observer needs, as the system, to start FXServer as its account: to log on as it and load
+/// its profile, then to start a process with its token.
+pub const START_AS_ANOTHER: [&str; 4] = [
+    "SeAssignPrimaryTokenPrivilege",
+    "SeIncreaseQuotaPrivilege",
+    "SeBackupPrivilege",
+    "SeRestorePrivilege",
+];
+
+/// Turns on privileges this process holds: a privilege may be held and still off. One it does not
+/// hold is an error that names it.
+pub fn enable_privileges(names: &[&str]) -> io::Result<()> {
+    use windows_sys::Win32::Foundation::{ERROR_NOT_ALL_ASSIGNED, GetLastError, LUID};
+    use windows_sys::Win32::Security::{
+        AdjustTokenPrivileges, LUID_AND_ATTRIBUTES, LookupPrivilegeValueW, SE_PRIVILEGE_ENABLED,
+        TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+
+    let mut token: HANDLE = ptr::null_mut();
+    // SAFETY: the pseudo handle of this process needs no closing; `token` is an out pointer.
+    check(unsafe {
+        OpenProcessToken(
+            GetCurrentProcess(),
+            TOKEN_ADJUST_PRIVILEGES | TOKEN_QUERY,
+            &raw mut token,
+        )
+    })?;
+    // SAFETY: opened above and ours.
+    let token = unsafe { OwnedHandle::from_raw_handle(token) };
+    for name in names {
+        let wide_name = wide(name);
+        let mut luid = LUID::default();
+        // SAFETY: the name is NUL-terminated; a null system is this one.
+        check(unsafe { LookupPrivilegeValueW(ptr::null(), wide_name.as_ptr(), &raw mut luid) })?;
+        let privileges = TOKEN_PRIVILEGES {
+            PrivilegeCount: 1,
+            Privileges: [LUID_AND_ATTRIBUTES {
+                Luid: luid,
+                Attributes: SE_PRIVILEGE_ENABLED,
+            }],
+        };
+        // SAFETY: the token is open for adjusting; the structure holds the one privilege it counts.
+        check(unsafe {
+            AdjustTokenPrivileges(
+                token.as_raw_handle(),
+                0,
+                &raw const privileges,
+                0,
+                ptr::null_mut(),
+                ptr::null_mut(),
+            )
+        })?;
+        // The call succeeds for a privilege the token does not hold, and says so only here.
+        // SAFETY: reads this thread's last error, just set by the call above.
+        if unsafe { GetLastError() } == ERROR_NOT_ALL_ASSIGNED {
+            return Err(io::Error::new(
+                io::ErrorKind::PermissionDenied,
+                format!("this process does not hold {name}"),
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// A logon of the account, with its profile loaded: what FXServer starts as. Unloads the profile
 /// and closes the logon as it goes.
 pub struct Logon {
@@ -331,6 +396,7 @@ impl Logon {
     /// Logs on as a service, which the account must be allowed to; needs an elevated process to
     /// load its profile.
     pub fn service(name: &str, password: &Secret) -> io::Result<Self> {
+        enable_privileges(&START_AS_ANOTHER)?;
         let user = wide(name);
         let domain = wide(".");
         let mut token: HANDLE = ptr::null_mut();
@@ -527,6 +593,14 @@ mod tests {
         let secret = Secret::generate().unwrap();
 
         assert_eq!(format!("{secret:?}"), "Secret");
+    }
+
+    #[test]
+    fn a_privilege_held_is_turned_on_and_one_not_held_is_named() {
+        enable_privileges(&["SeChangeNotifyPrivilege"]).unwrap();
+
+        let error = enable_privileges(&["SeTcbPrivilege"]).unwrap_err();
+        assert!(error.to_string().contains("SeTcbPrivilege"), "{error}");
     }
 
     #[test]
