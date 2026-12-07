@@ -418,7 +418,10 @@ mod tests {
         let mut judged = 0;
 
         while started.elapsed() < Duration::from_secs(2) || judged < 3 {
-            assert!(started.elapsed() < Duration::from_mins(1), "never judged within the window");
+            assert!(
+                started.elapsed() < Duration::from_mins(1),
+                "never judged within the window"
+            );
             let writing = Instant::now();
             dump.write_all(&memory).unwrap();
             thread::sleep(Duration::from_millis(100));
