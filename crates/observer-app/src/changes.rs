@@ -484,12 +484,15 @@ impl Changes {
                     Arc::clone(&shared),
                     settings.clone(),
                     spawn,
-                    status,
+                    status.clone(),
                     cancel.clone(),
                 )
                 .await;
+                // A snapshot with nothing to hash ends before FXServer is up, whose bridge would
+                // refuse the event.
                 if let Ok(Ended::Done(id)) = &started
                     && settings.start_event
+                    && job::came_up(status, generation, &cancel).await
                 {
                     changes.announce(*id).await;
                 }

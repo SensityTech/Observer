@@ -115,6 +115,37 @@ pub(crate) async fn start(
     Ok(ended)
 }
 
+/// Whether the run `generation` came up, online or degraded, which it is only once its bridge
+/// reported: false once it ended, at `cancel`, or after half an hour.
+pub(crate) async fn came_up(
+    mut status: watch::Receiver<Status>,
+    generation: u32,
+    cancel: &CancellationToken,
+) -> bool {
+    let deadline = tokio::time::sleep(ONLINE_WAIT);
+    tokio::pin!(deadline);
+    loop {
+        {
+            let now = status.borrow_and_update();
+            if now.generation != generation
+                || matches!(now.state, State::Stopped | State::Crashed | State::CrashLoop)
+            {
+                return false;
+            }
+            if matches!(now.state, State::Online | State::Degraded) {
+                return true;
+            }
+        }
+        tokio::select! {
+            () = cancel.cancelled() => return false,
+            () = &mut deadline => return false,
+            changed = status.changed() => if changed.is_err() {
+                return false;
+            },
+        }
+    }
+}
+
 /// Records a check of the disk, which [`check`] then takes: it shows at once as under way.
 pub(crate) async fn new_check(shared: &Shared, launch: &LaunchSettings) -> Result<i64, Error> {
     let snapshot = NewSnapshot {
@@ -520,31 +551,12 @@ impl Work {
 
     /// Waits for the run to be online, for half an hour at most. A run that ended frees the disk,
     /// so hashing starts at once.
-    async fn wait_online(
-        &self,
-        generation: u32,
-        mut status: watch::Receiver<Status>,
-    ) -> Result<(), Interrupted> {
-        let deadline = tokio::time::sleep(ONLINE_WAIT);
-        tokio::pin!(deadline);
-        loop {
-            {
-                let now = status.borrow_and_update();
-                let up = matches!(now.state, State::Online | State::Degraded);
-                let over = now.generation != generation
-                    || matches!(now.state, State::Stopped | State::Crashed | State::CrashLoop);
-                if up || over {
-                    return Ok(());
-                }
-            }
-            tokio::select! {
-                () = self.cancel.cancelled() => return Err(Interrupted::Cancelled),
-                () = &mut deadline => return Ok(()),
-                changed = status.changed() => if changed.is_err() {
-                    return Ok(());
-                },
-            }
+    async fn wait_online(&self, generation: u32, status: watch::Receiver<Status>) -> Result<(), Interrupted> {
+        came_up(status, generation, &self.cancel).await;
+        if self.cancel.is_cancelled() {
+            return Err(Interrupted::Cancelled);
         }
+        Ok(())
     }
 
     async fn hashing(&mut self) -> Result<(), Interrupted> {

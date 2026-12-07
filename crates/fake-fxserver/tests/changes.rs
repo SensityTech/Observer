@@ -442,6 +442,39 @@ async fn a_restart_after_an_edit_records_the_new_files_with_their_secrets_hidden
 }
 
 #[tokio::test]
+async fn a_restart_with_nothing_to_hash_tells_resources_what_changed_once_its_bridge_is_up() {
+    let mut lab = Lab::new().await;
+    // Text only, read as it is listed: no start waits to hash anything.
+    fs::remove_file(lab.data().join("resources/[qb]/qb-core/stream/car.ytd")).unwrap();
+    lab.supervision.start_server(&lab.owner).await.unwrap();
+    lab.settled_start(1).await;
+    lab.until(|status| status.state == ServerState::Online).await;
+    let data = lab.data();
+    // The bridge reports in after the cfg, which `chat` holds a second and a half, within the
+    // lab's boot grace: long after the listing of a few small files, the whole snapshot.
+    let cfg = fs::read_to_string(data.join("server.cfg")).unwrap();
+    file(
+        &data,
+        "server.cfg",
+        &format!("set fake_start_ms:chat 1500\n{cfg}"),
+    );
+    file(
+        &data,
+        "resources/[qb]/qb-core/fxmanifest.lua",
+        "version '1.3.0'\n",
+    );
+    lab.supervision.restart_server(&lab.owner).await.unwrap();
+
+    let raised = lab.console_until(2, "observer:startChanges").await;
+
+    assert!(
+        raised.contains(r#""from":"1.2.0""#) && raised.contains(r#""to":"1.3.0""#),
+        "{raised}"
+    );
+    lab.stop().await;
+}
+
+#[tokio::test]
 async fn the_restart_compares_with_the_start_before_and_tells_resources_what_changed() {
     let mut lab = Lab::new().await;
 
