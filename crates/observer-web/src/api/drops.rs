@@ -27,6 +27,12 @@ pub(crate) struct RangeQuery {
     range: DropsRange,
 }
 
+impl RangeQuery {
+    pub(crate) fn range(&self) -> DropsRange {
+        self.range
+    }
+}
+
 fn week() -> DropsRange {
     DropsRange::Week
 }

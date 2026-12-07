@@ -323,14 +323,14 @@ impl Discord {
     }
 
     /// Starts a sign-in from the panel at `origin`, which must be the panel's address.
-    pub async fn start_login(&self, origin: &str) -> Result<Started, Error> {
+    pub async fn start_login(&self, origin: &str, client: &Client) -> Result<Started, Error> {
         let setup = self.setup().await?;
         if !origin.eq_ignore_ascii_case(&setup.row.panel_address) {
             return Err(ApiError::new(ErrorCode::DiscordWrongAddress)
                 .with("address", setup.row.panel_address.as_str())
                 .into());
         }
-        self.start(&setup, Purpose::Login)
+        self.start(&setup, Purpose::Login, client)
     }
 
     /// Starts a Discord account's confirmation of who it is, which comes back to `return_to`.
@@ -347,10 +347,11 @@ impl Discord {
                 user_id: caller.user_id,
                 return_to,
             },
+            &caller.client,
         )
     }
 
-    fn start(&self, setup: &Setup, purpose: Purpose) -> Result<Started, Error> {
+    fn start(&self, setup: &Setup, purpose: Purpose, client: &Client) -> Result<Started, Error> {
         let state = secrets::hex(&secrets::random::<32>()?);
         let verifier = secrets::hex(&secrets::random::<32>()?);
         let browser = secrets::random::<32>()?;
@@ -367,6 +368,7 @@ impl Discord {
                 browser: secrets::sha256(&browser),
                 purpose,
                 at: self.inner.clock.now(),
+                network: crate::throttle::neighbourhood(client.ip),
             },
         );
         Ok(Started {

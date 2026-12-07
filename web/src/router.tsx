@@ -122,6 +122,9 @@ const ChangesResourcePage = lazyCode(() =>
     import('./pages/ChangesResourcePage').then((page) => ({ default: page.ChangesResourcePage })),
 );
 const DropsPage = lazyCode(() => import('./pages/DropsPage').then((page) => ({ default: page.DropsPage })));
+const CrashKnowledgePage = lazyCode(() =>
+    import('./pages/CrashKnowledgePage').then((page) => ({ default: page.CrashKnowledgePage })),
+);
 const LogsPage = lazyCode(() => import('./pages/LogsPage').then((page) => ({ default: page.LogsPage })));
 const EntitiesPage = lazyCode(() =>
     import('./pages/EntitiesPage').then((page) => ({ default: page.EntitiesPage })),
@@ -439,6 +442,17 @@ const dropsRoute = createRoute({
     ),
 });
 
+// What the staff found out about crashes, read with the drops; the page says when it is off.
+const crashKnowledgeRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops/knowledge',
+    component: () => (
+        <RequirePermission name="DropsView">
+            <CrashKnowledgePage />
+        </RequirePermission>
+    ),
+});
+
 // The channel, the player, the search and the period are in the address, so that a profile can link
 // to a player's lines.
 const logsRoute = createRoute({
@@ -712,6 +726,7 @@ const routeTree = rootRoute.addChildren([
         changesRoute,
         changesResourceRoute,
         dropsRoute,
+        crashKnowledgeRoute,
         entitiesRoute,
         logsRoute,
         serverRoute,

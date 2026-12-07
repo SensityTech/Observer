@@ -55,7 +55,9 @@ impl Permissions {
     pub const CLOTHING_MANAGE: Self = Self(1 << 37);
     pub const CLOTHING_DEPLOY: Self = Self(1 << 38);
     pub const PLAYERS_WATCH: Self = Self(1 << 39);
-    pub const LOGS_EXPORT: Self = Self(1 << 40);
+    pub const BACKUPS_RESTORE: Self = Self(1 << 40);
+    pub const CRASH_NOTES_WRITE: Self = Self(1 << 41);
+    pub const LOGS_EXPORT: Self = Self(1 << 42);
 
     /// Every permission in the catalog, which is what the owner holds.
     pub fn all() -> Self {
@@ -608,6 +610,24 @@ pub const CATALOG: &[PermissionInfo] = &[
     },
     PermissionInfo {
         bit: 40,
+        constant: "BACKUPS_RESTORE",
+        key: "backupsRestore",
+        area: PermissionArea::Backups,
+        // Writes a backup over the whole game database: every player goes back to that time.
+        danger: Danger::Critical,
+        implies: Permissions::BACKUPS_VIEW,
+    },
+    PermissionInfo {
+        bit: 41,
+        constant: "CRASH_NOTES_WRITE",
+        key: "crashNotesWrite",
+        area: PermissionArea::Drops,
+        // What the rest of the staff reads of a crash, and what an export shares with others.
+        danger: Danger::Normal,
+        implies: Permissions::DROPS_VIEW,
+    },
+    PermissionInfo {
+        bit: 42,
         constant: "LOGS_EXPORT",
         key: "logsExport",
         area: PermissionArea::Logs,
@@ -669,7 +689,9 @@ mod tests {
             (37, "CLOTHING_MANAGE", Permissions::CLOTHING_MANAGE),
             (38, "CLOTHING_DEPLOY", Permissions::CLOTHING_DEPLOY),
             (39, "PLAYERS_WATCH", Permissions::PLAYERS_WATCH),
-            (40, "LOGS_EXPORT", Permissions::LOGS_EXPORT),
+            (40, "BACKUPS_RESTORE", Permissions::BACKUPS_RESTORE),
+            (41, "CRASH_NOTES_WRITE", Permissions::CRASH_NOTES_WRITE),
+            (42, "LOGS_EXPORT", Permissions::LOGS_EXPORT),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());

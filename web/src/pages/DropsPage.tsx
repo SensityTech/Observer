@@ -1,6 +1,6 @@
 import { keepPreviousData, useMutation, useQuery } from '@tanstack/react-query';
-import { useNavigate, useSearch } from '@tanstack/react-router';
-import { Download } from 'lucide-react';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
+import { BookOpen, Download } from 'lucide-react';
 import { useMemo, useRef } from 'react';
 
 import {
@@ -16,9 +16,10 @@ import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropsSummary } from '../api/generated/DropsSummary';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
-import { Button } from '../components/Button';
+import { Button, buttonVariants } from '../components/Button';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { KnowledgeProvider, useKnowledge } from '../crashKnowledge/KnowledgeProvider';
 import { BreakdownCard } from '../drops/BreakdownCard';
 import { ChangesCard } from '../drops/ChangesCard';
 import { DropsChart } from '../drops/DropsChart';
@@ -115,153 +116,177 @@ export function DropsPage() {
     const stale = summary.isPlaceholderData;
 
     return (
-        <div className="flex flex-col gap-5 max-md:gap-4">
-            <div className="page-head">
-                <h1 className="page-title">
-                    {t.drops.title} <span className="gloss">{t.drops.gloss}</span>
-                </h1>
-                <div className="flex flex-wrap items-center gap-3 max-md:w-full">
-                    <ZoneNote zone={zone} />
-                    <Segmented
-                        label={t.drops.range}
-                        choices={RANGES}
-                        value={range}
-                        words={t.drops.ranges}
-                        onChange={(choice) =>
-                            void go({ ...search, range: choice === DEFAULT_RANGE ? undefined : choice }, true)
-                        }
-                    />
-                    <Button
-                        icon={Download}
-                        pending={rates.isPending}
-                        disabled={summary.data === undefined}
-                        className="max-md:flex-1"
-                        onClick={() => summary.data !== undefined && rates.mutate(summary.data)}
-                    >
-                        {t.drops.exportRates}
-                    </Button>
-                </div>
-            </div>
-            {rates.isError && (
-                <Notice tone="danger">
-                    {t.drops.exportFailed} {errorMessage(t, rates.error)}
-                </Notice>
-            )}
-            {summary.isError && summary.data === undefined && (
-                <Notice tone="danger">
-                    {t.drops.failed} {errorMessage(t, summary.error)}
-                </Notice>
-            )}
-            {coverage !== undefined && coverage.sessions > 0 && closed / coverage.sessions > COVERAGE_GAP && (
-                // Its figures change as they are read again: read where it stands, never announced.
-                <Notice live={false}>
-                    {t.drops.coverage(
-                        closed,
-                        coverage.sessions,
-                        formatShare(locale, closed / coverage.sessions),
-                        coverage.missed,
-                        coverage.lost,
-                    )}
-                </Notice>
-            )}
-            <div aria-busy={stale} className={cn('transition-opacity', stale && 'opacity-50')}>
-                {summary.data === undefined ? (
-                    summary.isPending && (
-                        <div
-                            className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4"
-                            aria-busy="true"
-                            aria-label={t.drops.loading}
+        <KnowledgeProvider range={range}>
+            <div className="flex flex-col gap-5 max-md:gap-4">
+                <div className="page-head">
+                    <h1 className="page-title">
+                        {t.drops.title} <span className="gloss">{t.drops.gloss}</span>
+                    </h1>
+                    <div className="flex flex-wrap items-center gap-3 max-md:w-full">
+                        <ZoneNote zone={zone} />
+                        <Segmented
+                            label={t.drops.range}
+                            choices={RANGES}
+                            value={range}
+                            words={t.drops.ranges}
+                            onChange={(choice) =>
+                                void go(
+                                    { ...search, range: choice === DEFAULT_RANGE ? undefined : choice },
+                                    true,
+                                )
+                            }
+                        />
+                        <Button
+                            icon={Download}
+                            pending={rates.isPending}
+                            disabled={summary.data === undefined}
+                            className="max-md:flex-1"
+                            onClick={() => summary.data !== undefined && rates.mutate(summary.data)}
                         >
-                            {[0, 1, 2, 3].map((index) => (
-                                <div key={index} className="skeleton h-40 w-full rounded-card" />
-                            ))}
-                        </div>
-                    )
-                ) : (
-                    <DropTiles summary={summary.data} />
+                            {t.drops.exportRates}
+                        </Button>
+                        <KnowledgeLink />
+                    </div>
+                </div>
+                {rates.isError && (
+                    <Notice tone="danger">
+                        {t.drops.exportFailed} {errorMessage(t, rates.error)}
+                    </Notice>
                 )}
-            </div>
-            <DropsChart
-                range={range}
-                category={chartShown(search)}
-                onCategory={(chart) => void go({ ...search, chart }, true)}
-                rate={chartRate(summary.data, chartShown(search))}
-                zone={zone}
-            />
-            <div className="grid grid-cols-1 gap-3 2xl:grid-cols-3">
-                <div className="flex min-w-0 flex-col 2xl:col-span-2 [&>section]:flex-1">
-                    <BreakdownCard
-                        summary={summary.data}
-                        failed={summary.isError}
-                        stale={stale}
-                        selected={search.category}
-                        onSelect={select}
-                        withLog={withLog}
-                    />
+                {summary.isError && summary.data === undefined && (
+                    <Notice tone="danger">
+                        {t.drops.failed} {errorMessage(t, summary.error)}
+                    </Notice>
+                )}
+                {coverage !== undefined &&
+                    coverage.sessions > 0 &&
+                    closed / coverage.sessions > COVERAGE_GAP && (
+                        // Its figures change as they are read again: read where it stands, never announced.
+                        <Notice live={false}>
+                            {t.drops.coverage(
+                                closed,
+                                coverage.sessions,
+                                formatShare(locale, closed / coverage.sessions),
+                                coverage.missed,
+                                coverage.lost,
+                            )}
+                        </Notice>
+                    )}
+                <div aria-busy={stale} className={cn('transition-opacity', stale && 'opacity-50')}>
+                    {summary.data === undefined ? (
+                        summary.isPending && (
+                            <div
+                                className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4"
+                                aria-busy="true"
+                                aria-label={t.drops.loading}
+                            >
+                                {[0, 1, 2, 3].map((index) => (
+                                    <div key={index} className="skeleton h-40 w-full rounded-card" />
+                                ))}
+                            </div>
+                        )
+                    ) : (
+                        <DropTiles summary={summary.data} />
+                    )}
                 </div>
-                <div className="flex min-w-0 flex-col [&>section]:flex-1">
-                    <UptimeCard
-                        uptime={uptime.data}
-                        failed={uptime.isError}
-                        stale={uptime.isPlaceholderData}
-                        rangeFrom={summary.data?.from}
-                        zone={zone}
-                    />
-                </div>
-            </div>
-            <SignaturesCard
-                signatures={signatures.data}
-                failed={signatures.isError}
-                stale={signatures.isPlaceholderData}
-                zone={zone}
-                windows={windows}
-                rangeFrom={summary.data?.from}
-                repeat={summary.data?.repeatCrashers ?? []}
-                repeatSince={
-                    summary.data === undefined
-                        ? null
-                        : keptSince(
-                              locale,
-                              summary.data.keptFrom,
-                              new Date(Date.parse(summary.data.to) - REPEAT_DAYS * 86_400_000).toISOString(),
-                              zone,
-                          )
-                }
-                seesPlayers={withLog}
-                onShowInLog={withLog ? (signature) => showInLog({ signature }) : undefined}
-            />
-            <div className="grid grid-cols-1 gap-3 2xl:grid-cols-3">
-                <div className="flex min-w-0 flex-col 2xl:col-span-2 [&>section]:flex-1">
-                    <ResourcesCard
-                        resources={resources.data}
-                        failed={resources.isError}
-                        stale={resources.isPlaceholderData}
-                        windows={windows}
-                        rangeFrom={summary.data?.from}
-                        zone={zone}
-                        onShowInLog={withLog ? (resource) => showInLog({ resource }) : undefined}
-                    />
-                </div>
-                <div className="flex min-w-0 flex-col [&>section]:flex-1">
-                    <ChangesCard
-                        changes={changes.data}
-                        failed={changes.isError}
-                        stale={changes.isPlaceholderData}
-                        zone={zone}
-                        onShowRun={withLog ? (run) => showInLog({ run }) : undefined}
-                    />
-                </div>
-            </div>
-            {withLog && (
-                <LogCard
-                    search={{ ...search, range }}
-                    signatures={signatures.data}
+                <DropsChart
+                    range={range}
+                    category={chartShown(search)}
+                    onCategory={(chart) => void go({ ...search, chart }, true)}
+                    rate={chartRate(summary.data, chartShown(search))}
                     zone={zone}
-                    titleRef={logTitle}
-                    onFilters={(filters) => void go(withFilters(search, filters), false)}
                 />
-            )}
-            {me.isOwner && <MovedSettings category="data" setting="sessionDays" page="drops" />}
-        </div>
+                <div className="grid grid-cols-1 gap-3 2xl:grid-cols-3">
+                    <div className="flex min-w-0 flex-col 2xl:col-span-2 [&>section]:flex-1">
+                        <BreakdownCard
+                            summary={summary.data}
+                            failed={summary.isError}
+                            stale={stale}
+                            selected={search.category}
+                            onSelect={select}
+                            withLog={withLog}
+                        />
+                    </div>
+                    <div className="flex min-w-0 flex-col [&>section]:flex-1">
+                        <UptimeCard
+                            uptime={uptime.data}
+                            failed={uptime.isError}
+                            stale={uptime.isPlaceholderData}
+                            rangeFrom={summary.data?.from}
+                            zone={zone}
+                        />
+                    </div>
+                </div>
+                <SignaturesCard
+                    signatures={signatures.data}
+                    failed={signatures.isError}
+                    stale={signatures.isPlaceholderData}
+                    zone={zone}
+                    windows={windows}
+                    rangeFrom={summary.data?.from}
+                    repeat={summary.data?.repeatCrashers ?? []}
+                    repeatSince={
+                        summary.data === undefined
+                            ? null
+                            : keptSince(
+                                  locale,
+                                  summary.data.keptFrom,
+                                  new Date(
+                                      Date.parse(summary.data.to) - REPEAT_DAYS * 86_400_000,
+                                  ).toISOString(),
+                                  zone,
+                              )
+                    }
+                    seesPlayers={withLog}
+                    onShowInLog={withLog ? (signature) => showInLog({ signature }) : undefined}
+                />
+                <div className="grid grid-cols-1 gap-3 2xl:grid-cols-3">
+                    <div className="flex min-w-0 flex-col 2xl:col-span-2 [&>section]:flex-1">
+                        <ResourcesCard
+                            resources={resources.data}
+                            failed={resources.isError}
+                            stale={resources.isPlaceholderData}
+                            windows={windows}
+                            rangeFrom={summary.data?.from}
+                            zone={zone}
+                            onShowInLog={withLog ? (resource) => showInLog({ resource }) : undefined}
+                        />
+                    </div>
+                    <div className="flex min-w-0 flex-col [&>section]:flex-1">
+                        <ChangesCard
+                            changes={changes.data}
+                            failed={changes.isError}
+                            stale={changes.isPlaceholderData}
+                            zone={zone}
+                            onShowRun={withLog ? (run) => showInLog({ run }) : undefined}
+                        />
+                    </div>
+                </div>
+                {withLog && (
+                    <LogCard
+                        search={{ ...search, range }}
+                        signatures={signatures.data}
+                        zone={zone}
+                        titleRef={logTitle}
+                        onFilters={(filters) => void go(withFilters(search, filters), false)}
+                    />
+                )}
+                {me.isOwner && <MovedSettings category="data" setting="sessionDays" page="drops" />}
+            </div>
+        </KnowledgeProvider>
+    );
+}
+
+/** The crash knowledge's page, while it is on. */
+function KnowledgeLink() {
+    const { t } = useI18n();
+    if (useKnowledge() === null) {
+        return null;
+    }
+    return (
+        <Link to="/drops/knowledge" className={cn(buttonVariants({}), 'max-md:flex-1')}>
+            <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" />
+            {t.crashKnowledge.open}
+        </Link>
     );
 }

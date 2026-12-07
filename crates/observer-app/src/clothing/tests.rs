@@ -45,6 +45,11 @@ fn owner() -> Caller {
 
 impl Lab {
     async fn new() -> Self {
+        Self::with(false).await
+    }
+
+    /// FXServer as an account of its own when `apart`.
+    async fn with(fxserver_apart: bool) -> Self {
         let dir = tempfile::tempdir().unwrap();
         let db = Database::open(dir.path().join("observer.sqlite3"), dir.path().join("backups"))
             .await
@@ -78,6 +83,7 @@ impl Lab {
             data_dir: dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
+            fxserver_apart,
         })
         .unwrap();
         let hook = ClothingHook::default();
@@ -263,6 +269,23 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
         .unwrap();
     assert!(back.project.items.iter().any(|garment| garment.id == item));
     assert_eq!(lab.clothing.trash(&id).await.unwrap().len(), 0);
+}
+
+/// FXServer as an account of its own may change the server folder, where Observer runs as the
+/// system: nothing is prepared, put in place or put back there.
+#[tokio::test]
+async fn nothing_is_put_in_place_while_fxserver_runs_as_an_account_of_its_own() {
+    let lab = Lab::with(true).await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("nothing is put in place"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    assert!(!lab.server().join(".observer").exists(), "nothing prepared");
+    let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingDeployUnavailable));
 }
 
 #[tokio::test]
@@ -1187,6 +1210,58 @@ async fn the_drop_folder_is_never_a_folder_that_holds_the_servers_files() {
         assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings), "{path}");
     }
     assert!(lab.server().join("logs/fxserver.log").is_file());
+}
+
+/// FXServer may run as an account that writes the server folder, Observer as the system: a
+/// junction it plants where dropped files go never leads Observer elsewhere.
+#[tokio::test]
+async fn a_junction_planted_where_dropped_files_go_never_takes_them_elsewhere() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let file = drop.join("male/jbib_001_u.ydd");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"another model").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .unwrap();
+    let elsewhere = tempfile::tempdir().unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(elsewhere.path(), drop.join("imported")).unwrap();
+    #[cfg(windows)]
+    assert!(
+        std::process::Command::new("cmd")
+            .arg("/C")
+            .arg("mklink")
+            .arg("/J")
+            .arg(drop.join("imported"))
+            .arg(elsewhere.path())
+            .output()
+            .unwrap()
+            .status
+            .success()
+    );
+
+    lab.clothing.take_drops().await;
+
+    assert_eq!(
+        fs::read_dir(elsewhere.path()).unwrap().count(),
+        0,
+        "nothing went through the junction"
+    );
+    assert!(file.is_file(), "the file waits where it was dropped");
 }
 
 #[tokio::test]

@@ -22,9 +22,9 @@ use axum::response::IntoResponse;
 use axum::{Router, middleware};
 use observer_app::discord::Discord;
 use observer_app::{
-    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, DebugCounts, Diagnostics,
-    Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players, Schedule, Servers,
-    Statistics, Supervision, Tools, Updates, Views,
+    Accounts, Admission, Artifacts, AuditLog, Backups, Bans, Changes, Clothing, CrashNotes, DebugCounts,
+    Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation, Players,
+    Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
 use observer_domain::features::Feature;
@@ -82,6 +82,8 @@ pub struct AppState {
     pub moderation: Moderation,
     pub admission: Admission,
     pub discord: Discord,
+    /// Built whatever the switch says: it runs nothing, and its routes are refused while off.
+    pub crash_notes: CrashNotes,
     pub live: Live,
     /// Cookies ignore ports, so the name carries the instance id: two Observers on one host never
     /// read each other's sessions.
@@ -129,6 +131,7 @@ pub struct Services {
     pub moderation: Moderation,
     pub admission: Admission,
     pub discord: Discord,
+    pub crash_notes: CrashNotes,
 }
 
 impl AppState {
@@ -168,6 +171,7 @@ impl AppState {
             admission,
             statistics,
             discord,
+            crash_notes,
         } = services;
         Self {
             build,
@@ -198,6 +202,7 @@ impl AppState {
             admission,
             statistics,
             discord,
+            crash_notes,
             live: Live::new(),
             cookie: format!("observer_session_{instance_id}"),
             hosts: hosts.into(),

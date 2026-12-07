@@ -1,6 +1,7 @@
 //! The sign-ins under way, in memory only: each waits for Discord to send its browser back, then
 //! for the panel to collect the session. Both are bound to the browser by a cookie, single use,
-//! short-lived and capped, so that a stranger can neither replay one nor fill the memory.
+//! short-lived and capped, so that a stranger can neither replay one nor fill the memory. A
+//! network that starts many only ever makes room among its own: it cannot push others' out.
 
 use std::collections::HashMap;
 
@@ -10,7 +11,9 @@ use jiff::{SignedDuration, Timestamp};
 pub(crate) const PENDING_FOR: SignedDuration = SignedDuration::from_mins(10);
 /// How long the panel has to collect a session once Discord sent the browser back.
 pub(crate) const GRANT_FOR: SignedDuration = SignedDuration::from_mins(2);
-const MAX_PENDING: usize = 256;
+const MAX_PENDING: usize = 4096;
+/// The flows one neighbourhood (a /24, a /48) may have waiting at once.
+const MAX_PER_NETWORK: usize = 8;
 
 /// What a sign-in is for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -32,6 +35,8 @@ pub(crate) struct Pending {
     pub browser: [u8; 32],
     pub purpose: Purpose,
     pub at: Timestamp,
+    /// The neighbourhood the flow was started from.
+    pub network: String,
 }
 
 /// An account a sign-in may open a session for, by the hash of the grant.
@@ -52,13 +57,27 @@ impl Flows {
     pub(crate) fn wait(&mut self, state: [u8; 32], pending: Pending) {
         let now = pending.at;
         self.pending.retain(|_, flow| now < flow.at + PENDING_FOR);
-        if self.pending.len() >= MAX_PENDING
-            && let Some(oldest) = self
-                .pending
-                .iter()
-                .min_by_key(|(_, flow)| flow.at)
-                .map(|(key, _)| *key)
-        {
+        let mut counts: HashMap<&str, usize> = HashMap::new();
+        for flow in self.pending.values() {
+            *counts.entry(flow.network.as_str()).or_default() += 1;
+        }
+        let own = counts.get(pending.network.as_str()).copied().unwrap_or(0);
+        let most = counts.values().copied().max().unwrap_or(0);
+        // The oldest flow of this network when it has its share, else of the fullest ones.
+        let crowded = |network: &str| {
+            if own >= MAX_PER_NETWORK {
+                network == pending.network
+            } else {
+                self.pending.len() >= MAX_PENDING && counts.get(network) == Some(&most)
+            }
+        };
+        let oldest = self
+            .pending
+            .iter()
+            .filter(|(_, flow)| crowded(&flow.network))
+            .min_by_key(|(_, flow)| flow.at)
+            .map(|(key, _)| *key);
+        if let Some(oldest) = oldest {
             self.pending.remove(&oldest);
         }
         self.pending.insert(state, pending);
@@ -100,12 +119,24 @@ mod tests {
     }
 
     fn pending(minutes: i64) -> Pending {
+        from("203.0.113.0/24", minutes)
+    }
+
+    fn from(network: &str, minutes: i64) -> Pending {
         Pending {
             verifier: "v".to_owned(),
             browser: [7; 32],
             purpose: Purpose::Login,
             at: at(minutes),
+            network: network.to_owned(),
         }
+    }
+
+    fn key(index: usize) -> [u8; 32] {
+        let mut key = [0; 32];
+        key[..8].copy_from_slice(&(index as u64).to_be_bytes());
+        key[8] = 1;
+        key
     }
 
     #[test]
@@ -123,15 +154,32 @@ mod tests {
     fn the_oldest_flow_makes_room_when_too_many_wait() {
         let mut flows = Flows::default();
         for index in 0..=MAX_PENDING {
-            let mut key = [0; 32];
-            key[..8].copy_from_slice(&(index as u64).to_be_bytes());
-            let mut flow = pending(0);
+            let mut flow = from(&format!("n{}", index / MAX_PER_NETWORK), 0);
             flow.at += SignedDuration::from_millis(i64::try_from(index).unwrap());
-            flows.wait(key, flow);
+            flows.wait(key(index), flow);
         }
 
         assert_eq!(flows.pending.len(), MAX_PENDING);
-        assert!(flows.take(&[0; 32], at(1)).is_none());
+        assert!(flows.take(&key(0), at(1)).is_none());
+    }
+
+    #[test]
+    fn a_network_that_starts_many_flows_only_pushes_out_its_own() {
+        let mut flows = Flows::default();
+        flows.wait([1; 32], from("198.51.100.0/24", 0));
+        for index in 0..100 {
+            let mut flow = from("203.0.113.0/24", 0);
+            flow.at += SignedDuration::from_millis(i64::try_from(index).unwrap());
+            flows.wait(key(index), flow);
+        }
+        for index in 0..5_000 {
+            let mut flow = from(&format!("n{}", index % 600), 0);
+            flow.at += SignedDuration::from_millis(i64::try_from(index).unwrap());
+            flows.wait(key(index + 100), flow);
+        }
+
+        assert!(flows.pending.len() <= MAX_PENDING);
+        assert!(flows.take(&[1; 32], at(1)).is_some());
     }
 
     #[test]

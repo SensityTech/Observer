@@ -13,6 +13,7 @@ mod bans;
 mod cfg;
 mod changes;
 mod clothing;
+mod crash_knowledge;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -96,6 +97,9 @@ pub(crate) fn routes() -> Vec<Route> {
     // Starting, stopping and restarting a resource, and having FXServer read its folders again:
     // one permission of their own, less than the console's, which runs any command.
     let resources = Permission(P::RESOURCES_CONTROL);
+    // While FXServer is stopped, the Resources page reads its folder: names and versions, as the
+    // dashboard shows them while it runs.
+    let read_disk_resources = Permission(P::DASHBOARD_VIEW);
     // The schedule's settings take the password again; skipping, restoring or delaying its next
     // restart are operations, and so is a single restart, which is the server control's.
     let plan = Permission(P::SCHEDULE_MANAGE);
@@ -169,6 +173,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let change_logs = Reauthenticated(P::SETTINGS_MANAGE);
     // Statistics name nobody; the log, its export and reason groups are `PLAYERS_VIEW`'s.
     let drops = Permission(P::DROPS_VIEW);
+    // The crash knowledge is read with the statistics; writing, importing and exporting it, which
+    // shares the server's entries with others, take its own permission.
+    let write_notes = Permission(P::CRASH_NOTES_WRITE);
     // What changed between starts: the history for its permission, the contents behind the critical
     // one, a refused read of them audited; the settings, the purge and a full verification are the
     // owner's, with the password again to change anything.
@@ -198,6 +205,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let download_backups = Reauthenticated(P::BACKUPS_DOWNLOAD);
     let test_backups = Owner;
     let change_backups = ReauthenticatedOwner;
+    // A restore writes a backup over the whole game database: the critical permission and the
+    // password again, to begin one or to stop it half-way.
+    let restore_backups = Reauthenticated(P::BACKUPS_RESTORE);
     // A release replaces the executable the host runs: the owner's alone, with the password again
     // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
     let read_updates = Owner;
@@ -291,6 +301,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/resources/stop",    resources, resources::stop),
         route(M::POST,   "/servers/default/resources/restart", resources, resources::restart),
         route(M::POST,   "/servers/default/resources/rescan",  resources, resources::rescan),
+        route(M::GET,    "/servers/default/resources/disk",    read_disk_resources, resources::disk),
         route(M::PUT,    "/servers/default/schedule",       edit_schedule, schedule::change),
         route(M::POST,   "/servers/default/schedule/skip",  plan,          schedule::skip),
         route(M::DELETE, "/servers/default/schedule/skip",  plan,          schedule::restore),
@@ -447,6 +458,17 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/drops/settings",    Owner,   drops::settings),
         route(M::PUT,    "/servers/default/drops/settings",    erase,   drops::change_settings),
         route(M::DELETE, "/servers/default/players/{id}",      erase,   players::forget),
+        route(M::GET,    "/servers/default/crash-knowledge",                         drops,       crash_knowledge::list),
+        route(M::POST,   "/servers/default/crash-knowledge",                         write_notes, crash_knowledge::create),
+        route(M::GET,    "/servers/default/crash-knowledge/explain",                 drops,       crash_knowledge::explain),
+        route(M::GET,    "/servers/default/crash-knowledge/export",                  write_notes, crash_knowledge::export),
+        route(M::POST,   "/servers/default/crash-knowledge/import/preview",          write_notes, crash_knowledge::preview),
+        route(M::POST,   "/servers/default/crash-knowledge/import",                  write_notes, crash_knowledge::import),
+        route(M::PUT,    "/servers/default/crash-knowledge/{id}",                    write_notes, crash_knowledge::edit),
+        route(M::DELETE, "/servers/default/crash-knowledge/{id}",                    write_notes, crash_knowledge::delete),
+        route(M::GET,    "/servers/default/crash-knowledge/{id}/findings",           drops,       crash_knowledge::findings),
+        route(M::POST,   "/servers/default/crash-knowledge/{id}/findings",           write_notes, crash_knowledge::add_finding),
+        route(M::DELETE, "/servers/default/crash-knowledge/{id}/findings/{finding}", write_notes, crash_knowledge::delete_finding),
         route(M::GET,    "/servers/default/changes",          changes,  changes::compare),
         route(M::GET,    "/servers/default/changes/starts",   changes,  changes::starts),
         route(M::GET,    "/servers/default/changes/resource", changes,  changes::resource),
@@ -495,6 +517,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/backups/runs/{id}",            read_backups,     backups::run),
         route(M::DELETE, "/servers/default/backups/runs/{id}",            change_backups,   backups::delete_run),
         route(M::GET,    "/servers/default/backups/copies/{id}/download", download_backups, backups::download),
+        route(M::GET,    "/servers/default/backups/restore",              read_backups,     backups::restore_view),
+        route(M::POST,   "/servers/default/backups/restore",              restore_backups,  backups::restore),
+        route(M::DELETE, "/servers/default/backups/restore",              restore_backups,  backups::cancel_restore),
         route(M::GET,    "/updates",         read_updates,   updates::view),
         route(M::POST,   "/updates/check",   read_updates,   updates::check),
         route(M::POST,   "/updates/install", install_update, updates::install),

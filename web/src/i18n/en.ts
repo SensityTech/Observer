@@ -37,6 +37,8 @@ import type { Difference } from '../api/generated/Difference';
 import type { Differences } from '../api/generated/Differences';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropKind } from '../api/generated/DropKind';
+import type { CrashConfidence } from '../api/generated/CrashConfidence';
+import type { CrashNoteOrigin } from '../api/generated/CrashNoteOrigin';
 import type { DropsRange } from '../api/generated/DropsRange';
 import type { EndpointProtocol } from '../api/generated/EndpointProtocol';
 import type { EntityKind } from '../api/generated/EntityKind';
@@ -108,6 +110,10 @@ import type { ReadinessRule } from '../api/generated/ReadinessRule';
 import type { ReadinessSeverity } from '../api/generated/ReadinessSeverity';
 import type { ResourceChangeKind } from '../api/generated/ResourceChangeKind';
 import type { ResourceState } from '../api/generated/ResourceState';
+import type { RestorePhase } from '../api/generated/RestorePhase';
+import type { DiskCfg } from '../api/generated/DiskCfg';
+import type { DiskProblem } from '../api/generated/DiskProblem';
+import type { DiskStart } from '../api/generated/DiskStart';
 import type { ScheduleMode } from '../api/generated/ScheduleMode';
 import type { ScheduleProblem } from '../api/generated/ScheduleProblem';
 import type { ServerFolder } from '../api/generated/ServerFolder';
@@ -145,6 +151,7 @@ import type { LinkState } from '../live/realtime';
 import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
+import type { DiskFilter } from '../resources/disk';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
 import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
@@ -307,6 +314,11 @@ const permissions = {
         description:
             'A backup is the whole game database: every player, and whatever secrets resources keep in it.',
     },
+    backupsRestore: {
+        name: 'Restore backups',
+        description:
+            'Write a backup back over the game database while FXServer is stopped: every player goes back to that time.',
+    },
     bansView: {
         name: 'View bans',
         description: 'Who is banned, why, for how long and by whom, with their names and licences.',
@@ -394,6 +406,11 @@ const permissions = {
         description:
             'See live what a connected player sees in their game, and who else watches. The player is not told.',
     },
+    crashNotesWrite: {
+        name: 'Write the crash knowledge',
+        description:
+            'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -415,9 +432,37 @@ const features = {
     logs: 'Log channels',
     clothing: 'Clothing',
     views: 'Player views',
+    restore: 'Database restores',
+    crashKnowledge: 'Crash knowledge',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
+
+const backupProblems = {
+    launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
+    sourceMissing: 'The cfg sets no mysql_connection_string.',
+    sourceUnreadable: 'The connection cannot be used as it is written.',
+    clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
+    dumpFailed: 'The dump tool failed.',
+    dumpIncomplete: 'The dump ended before its last line.',
+    verifyFailed: 'The file read back is not the one written.',
+    diskFull: 'The disk is full.',
+    io: 'A file could not be written or read.',
+    unreachable: 'The host does not answer.',
+    authentication: 'The login was refused.',
+    hostKeyUnknown: "The server's host key is not trusted yet. Test the connection, then trust its key.",
+    hostKeyMismatch: 'The server showed another host key than the trusted one.',
+    hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
+    permissionDenied: 'Permission denied.',
+    remote: 'The remote end refused the request.',
+    tooLarge: 'The file is larger than one upload takes.',
+    timedOut: 'It took too long.',
+    insideServerFolder: "The folder is inside the server's, which its resources read.",
+    cancelled: 'Cancelled.',
+    interrupted: 'Observer stopped during the backup.',
+    safetyBackupFailed: 'The backup of the database as it was could not be made, so nothing was restored.',
+    restoreFailed: "The database refused the backup's SQL.",
+} satisfies Record<BackupError, string>;
 
 const updateBlocks = {
     developmentBuild:
@@ -3741,6 +3786,161 @@ export const en = {
             done: (name: string) => `The message for ${name} was sent to the server.`,
         },
     },
+    crashKnowledge: {
+        title: 'Crash knowledge',
+        gloss: 'What the staff found out about each crash.',
+        open: 'Crash knowledge',
+        loading: 'Reading the crash knowledge',
+        failed: 'The crash knowledge could not be read.',
+        off: 'Crash knowledge is off. The owner turns it on under Settings, Features.',
+        offOwner: 'Crash knowledge is off.',
+        turnOn: 'Turn it on',
+        search: 'Search the explanations',
+        searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
+        noMatch: 'No explanation matches this search.',
+        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        emptyReader:
+            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+        count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
+        coverageTitle: 'Crashes explained',
+        coverageCounts: (explained: number, crashes: number, range: string) =>
+            `Over ${range}, ${explained} of ${count(crashes, { one: 'crash', other: 'crashes' })} have an explanation.`,
+        coverageNone: 'No crash over this range.',
+        coverageOff: 'Player drops are off: which crashes the base explains is not known.',
+        explainedMeta: (share: string) => `${share} explained`,
+        write: 'New explanation',
+        explain: 'Explain this crash',
+        explained: 'Explained',
+        read: (title: string) => `Read the explanation: ${title}`,
+        readShort: 'Read',
+        more: (others: number) => `and ${count(others, { one: 'other', other: 'others' })}`,
+        import: 'Import a file',
+        export: 'Export',
+        exportHint:
+            'Downloads this server’s explanations as a file, without what the staff found on players’ crashes.',
+        exportFailed: 'The file could not be downloaded.',
+        edit: 'Edit',
+        delete: 'Delete',
+        origins: {
+            shipped: 'Shipped with Observer',
+            server: 'Written here',
+            imported: 'Imported',
+        } satisfies Record<CrashNoteOrigin, string>,
+        confidences: { suspected: 'Suspected', likely: 'Likely', confirmed: 'Confirmed' } satisfies Record<
+            CrashConfidence,
+            string
+        >,
+        confidenceHint: {
+            suspected: 'A guess worth checking.',
+            likely: 'Seen to hold more than once.',
+            confirmed: 'What it says fixed the crash.',
+        } satisfies Record<CrashConfidence, string>,
+        written: (author: string, when: string) => `By ${author}, ${when}`,
+        edited: (author: string, when: string) => `edited by ${author}, ${when}`,
+        cause: 'Likely cause',
+        playerFix: 'What the player can do',
+        serverFix: 'What the server can do',
+        blames: 'Resource named',
+        links: 'Read more',
+        matches: 'Matches',
+        untrusted:
+            'Written by a person: read it as you would any advice, and check a link before you open it.',
+        match: {
+            signature: 'This signature',
+            form: (form: string) => `form ${form}`,
+            label: (label: string) => `code name ${label}`,
+            module: (module: string) => `module ${module}`,
+            build: (build: number) => `game build ${build}`,
+            offsets: (from: string, to: string) => `offset ${from} to ${to}`,
+            resource: (resource: string) => `asset of ${resource}`,
+            code: (code: string) => `code ${code}`,
+        },
+        findings: {
+            title: 'What the staff found',
+            empty: 'Nothing noted yet.',
+            count: (findings: number) => count(findings, { one: 'finding', other: 'findings' }),
+            loading: 'Reading the findings',
+            failed: 'The findings could not be read.',
+            add: 'Note what you found',
+            text: 'What you found',
+            textHint: 'What the player had, what you tried and what fixed it. 2,000 characters at most.',
+            about: (name: string) => `About ${name}’s crash`,
+            aboutHint:
+                'The finding names this player for who sees players. Forgetting the player deletes it.',
+            unnamed: 'A player',
+            hiddenPlayer: 'a player',
+            by: (by: string, when: string) => `${by}, ${when}`,
+            save: 'Note it',
+            delete: 'Delete this finding',
+            missing: 'Write what you found.',
+        },
+        editor: {
+            create: 'New explanation',
+            edit: 'Edit the explanation',
+            matchKind: 'Which crashes it explains',
+            kinds: { signature: 'One signature', pattern: 'A pattern' },
+            signature: 'Signature',
+            signatureHint: 'As the Crash signatures card writes it: hash:GTA5_b3095.exe+1A2B3C.',
+            patternHint: 'Every part you fill must match; one at least. An empty part matches anything.',
+            form: 'Form',
+            anyForm: 'Any form',
+            label: 'Code name',
+            module: 'Module',
+            moduleHint: 'Without the game build: GTA5.exe, gta-streaming-five.dll.',
+            build: 'Game build',
+            offsetFrom: 'Offset from',
+            offsetTo: 'Offset to',
+            offsetHint: 'Hex, both ends included. A module’s offsets move from one game build to the next.',
+            resource: 'Asset of resource',
+            code: 'Code',
+            codeHint: 'An error code, ERR_GFX_D3D_INIT, or a load’s exception code, c0000005.',
+            title: 'Title',
+            titleHint: 'One line: what the crash is, in the words the staff would search for.',
+            cause: 'Likely cause',
+            playerFix: 'What the player can do',
+            serverFix: 'What the server can do',
+            textHint: 'Plain text, 4,000 characters at most. Fill at least one of the three.',
+            blames: 'Resource named',
+            blamesHint: 'The resource at fault, if one is.',
+            links: 'Links',
+            linksHint:
+                'One per line, http or https: a FiveM source file, a Cfx.re page or forum thread. 8 at most.',
+            confidence: 'Confidence',
+            save: 'Save',
+            submitNew: 'Write it',
+            cancel: 'Cancel',
+        },
+        remove: {
+            title: (title: string) => `Delete “${title}”?`,
+            body: (findings: number) =>
+                findings === 0
+                    ? 'The explanation is deleted. The audit log keeps that it was.'
+                    : `The explanation is deleted with ${count(findings, { one: 'finding', other: 'findings' })}. The audit log keeps that it was.`,
+            confirm: 'Delete',
+        },
+        importing: {
+            title: 'Import a crash knowledge file',
+            file: 'File',
+            fileHint: 'A .json file another Observer exported: 1 MB and 1,000 entries at most.',
+            unreadable: 'This file could not be read.',
+            read: 'Read the file',
+            new: (entries: number) =>
+                `${count(entries, { one: 'new explanation', other: 'new explanations' })} to add.`,
+            same: (entries: number) =>
+                `${count(entries, { one: 'explanation is', other: 'explanations are' })} already here.`,
+            skipped: (entries: number) =>
+                `${count(entries, { one: 'entry is', other: 'entries are' })} left out: not shaped as Observer writes them, or given twice.`,
+            conflicts: (entries: number) =>
+                `${count(entries, { one: 'explanation differs', other: 'explanations differ' })} from one here. Yours stays unless you take theirs.`,
+            mine: 'Here',
+            theirs: 'In the file',
+            take: 'Take the file’s',
+            nothing: 'Nothing to import: every entry is already here.',
+            submit: 'Import',
+            done: (added: number, replaced: number) =>
+                `${count(added, { one: 'explanation', other: 'explanations' })} added, ${replaced} replaced.`,
+        },
+    },
     drops: {
         title: 'Player drops',
         gloss: 'How sessions end, and whether it changes.',
@@ -4572,30 +4772,7 @@ export const en = {
                 save: 'Save',
             },
         },
-        problems: {
-            launchNotConfigured: 'Set the server up first: the connection comes from its cfg.',
-            sourceMissing: 'The cfg sets no mysql_connection_string.',
-            sourceUnreadable: 'The connection cannot be used as it is written.',
-            clientMissing: 'No dump tool was found. Install the MariaDB or MySQL client on this host.',
-            dumpFailed: 'The dump tool failed.',
-            dumpIncomplete: 'The dump ended before its last line.',
-            verifyFailed: 'The file read back is not the one written.',
-            diskFull: 'The disk is full.',
-            io: 'A file could not be written or read.',
-            unreachable: 'The host does not answer.',
-            authentication: 'The login was refused.',
-            hostKeyUnknown:
-                "The server's host key is not trusted yet. Test the connection, then trust its key.",
-            hostKeyMismatch: 'The server showed another host key than the trusted one.',
-            hostKeyAlgorithm: 'The server offers only RSA host keys: give it an Ed25519 one.',
-            permissionDenied: 'Permission denied.',
-            remote: 'The remote end refused the request.',
-            tooLarge: 'The file is larger than one upload takes.',
-            timedOut: 'It took too long.',
-            insideServerFolder: "The folder is inside the server's, which its resources read.",
-            cancelled: 'Cancelled.',
-            interrupted: 'Observer stopped during the backup.',
-        } satisfies Record<BackupError, string>,
+        problems: backupProblems,
         short: {
             launchNotConfigured: 'no server',
             sourceMissing: 'no connection',
@@ -4618,6 +4795,8 @@ export const en = {
             insideServerFolder: 'inside server folder',
             cancelled: 'cancelled',
             interrupted: 'interrupted',
+            safetyBackupFailed: 'no backup first',
+            restoreFailed: 'restore refused',
         } satisfies Record<BackupError, string>,
         fieldProblems: {
             required: 'Required.',
@@ -4747,7 +4926,49 @@ export const en = {
                 `${count(tables, { one: 'table', other: 'tables' })} without transactions`,
             download: 'Download',
             downloadOf: (when: string) => `Download the backup of ${when}`,
+            restore: 'Restore',
+            restoreOf: (when: string) => `Restore the backup of ${when}`,
+            restoreOff: 'Restores are off. Turn them on in Settings, under Features.',
+            openFeatures: 'Open Features',
             more: 'Show older',
+        },
+        restore: {
+            title: (when: string) => `Restore the backup of ${when}?`,
+            stopFirst: 'Stop FXServer first: a restore writes over the database it uses.',
+            body: (database: string, when: string) =>
+                `Observer writes this backup over ${database}. Every table it holds goes back to how it was at ${when}; tables made since stay as they are.`,
+            otherDatabase: (made: string, target: string) =>
+                `This backup was made of ${made}. It goes into ${target}, the database the backup settings name now.`,
+            steps: [
+                'First, Observer backs the database up as it is now, to your destinations. Restore that backup to undo this one.',
+                'Then it reads the copy and checks it is the file Observer made.',
+                'Then it sends the SQL to the database. A start of FXServer waits until it is done.',
+            ],
+            from: 'Read the copy from',
+            confirm: (database: string) => `Type ${database} to confirm`,
+            submit: 'Restore',
+            reauth: 'Your password is asked when you restore.',
+            phases: {
+                safetyBackup: 'backing the database up as it is',
+                fetching: 'reading the copy',
+                restoring: 'writing into the database',
+            } satisfies Record<RestorePhase, string>,
+            underWay: (when: string, database: string, phase: string) =>
+                `Restoring the backup of ${when} into ${database}: ${phase}.`,
+            amount: (done: string, total: string | null) => (total === null ? done : `${done} of ${total}`),
+            cancel: 'Cancel the restore',
+            cancelWrites:
+                'Cancelling now leaves the database partly restored: restore the backup made before it to undo.',
+            succeeded: (when: string, database: string) =>
+                `Restored the backup of ${when} into ${database}. The backup made just before is in the history.`,
+            failed: (when: string, problem: string) =>
+                `The restore of the backup of ${when} failed. ${problem}`,
+            cancelled: (when: string) => `The restore of the backup of ${when} was cancelled.`,
+            interrupted: (when: string) => `Observer stopped during the restore of the backup of ${when}.`,
+            untouched: 'The database was not changed.',
+            partial:
+                'The database is partly restored: restore the backup made just before, or this one again, before starting FXServer.',
+            dismiss: 'Dismiss',
         },
     },
     tools: {
@@ -5635,6 +5856,46 @@ export const en = {
         truncated: (listed: number) =>
             `FXServer knows more resources than the ${formatNumber('en', listed)} listed here.`,
         unavailable: 'The resources show again once the live link is back.',
+        disk: {
+            lead: 'FXServer is stopped. This is its server folder as FXServer would read it at its next start: none of these resources runs.',
+            build: 'The build’s own resources show once it runs.',
+            readAgain: 'Read again',
+            readFailed: 'The server folder could not be read.',
+            filters: {
+                all: 'All',
+                starts: 'Start with the cfg',
+                notStarted: 'Not started',
+                problems: 'Problems',
+            } satisfies Record<DiskFilter, string>,
+            notRunning: 'Not running',
+            starts: {
+                starts: 'Starts with the cfg',
+                notStarted: 'The cfg does not start it',
+                refused: 'FXServer refuses its manifest',
+                noManifest: 'No fxmanifest.lua: FXServer does not load it',
+                duplicate: 'Another folder has its name: FXServer loads the one it finds first',
+            } satisfies Record<DiskStart, string>,
+            folder: (starts: number, total: number) =>
+                `${formatNumber('en', starts)} of ${formatNumber('en', total)} start`,
+            cfg: {
+                incomplete:
+                    'The cfg runs a file Observer could not read: more may start than this list says.',
+                unreadable: 'The cfg could not be read, so what starts is not known.',
+            } satisfies Record<Exclude<DiskCfg, 'read'>, string>,
+            missing: (names: string[]) =>
+                `The cfg starts ${list(names)}, which no folder holds: FXServer will say it cannot find ${names.length === 1 ? 'it' : 'them'}.`,
+            truncated: (listed: number) =>
+                `The folder holds more resources than the ${formatNumber('en', listed)} listed here.`,
+            none: 'The server folder holds no resource.',
+            problems: {
+                launchNotConfigured:
+                    'Set the server up first: its resources show here once Observer knows its folder.',
+                folderUnreadable:
+                    'The server folder could not be read: its resources show once FXServer runs.',
+                unsupportedGame:
+                    'Observer reads the folders of GTA V servers only: this server’s resources show once FXServer runs.',
+            } satisfies Record<DiskProblem, string>,
+        },
         empty: {
             stopped: {
                 title: 'The server is not running',
@@ -6830,6 +7091,10 @@ export const en = {
                 label: 'Log channels',
                 about: "What the server's resources write to their channels, and Observer's connections, bans, kicks, messages, console commands, starts and crashes, kept in logs.sqlite3 and searched on the Logs page. Off, the lines the resources write are dropped.",
             },
+            switchRestore: {
+                label: 'Database restores',
+                about: 'Puts a backup back over the game database from the Backups page, while FXServer is stopped, after a backup of the database as it is. Off, nobody can restore, whatever their permissions.',
+            },
             switchClothing: {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
@@ -6837,6 +7102,10 @@ export const en = {
             switchViews: {
                 label: 'Player views',
                 about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
+            },
+            switchCrashKnowledge: {
+                label: 'Crash knowledge',
+                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
             },
             switchUpdates: {
                 label: 'Updates',
@@ -8008,6 +8277,8 @@ export const en = {
             backup_downloaded: 'Backup downloaded',
             backup_deleted: 'Backup deleted',
             backups_expired: 'Old backups deleted by their retention',
+            backup_restore_started: 'Backup restore started',
+            backup_restore_finished: 'Backup restore ended',
             statistics_link_dismissed: 'Crash wave marked not related to a change',
             statistics_link_restored: 'Crash wave link restored',
             observer_update_started: 'Observer update started',
@@ -8066,6 +8337,13 @@ export const en = {
             clothing_ped_clips_set: 'Clothing ped clips sent',
             player_view_started: "Player's view watched",
             player_view_ended: "Player's view closed",
+            crash_note_created: 'Crash explanation written',
+            crash_note_edited: 'Crash explanation edited',
+            crash_note_deleted: 'Crash explanation deleted',
+            crash_finding_added: 'Crash finding noted',
+            crash_finding_deleted: 'Crash finding deleted',
+            crash_knowledge_imported: 'Crash knowledge imported',
+            crash_knowledge_exported: 'Crash knowledge exported',
             logs_exported: 'Log lines exported',
             log_search_saved: 'Log search saved',
             log_search_deleted: 'Log search deleted',
@@ -10317,6 +10595,14 @@ export const en = {
         invalid_backup_destination: 'This destination needs fixing. Each field says why.',
         backup_not_configured: 'Add a destination first: a backup needs somewhere to go.',
         backup_copy_unavailable: 'This copy is no longer stored there.',
+        restore_running: 'A restore of the database is under way. Wait for it to end, or cancel it.',
+        restore_needs_stop: 'Stop FXServer first: a restore writes over the database it uses.',
+        restore_not_confirmed: 'The name typed is not the name of the database the restore writes over.',
+        restore_unavailable: (params) => {
+            const key = stringParam(params, 'error');
+            const problems: Record<string, string> = backupProblems;
+            return `The database cannot be restored now. ${problems[key] ?? ''}`.trim();
+        },
         update_not_available: 'This release is no longer the one Observer found. Check for updates again.',
         update_running: 'An update is already under way. Wait for it to end, or cancel it.',
         no_update: 'No update is under way.',
@@ -10370,6 +10656,8 @@ export const en = {
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
+        clothing_deploy_unavailable:
+            'FXServer runs as an account of its own, which can change the server folder: Observer neither puts a clothing resource in place nor back while it does. See the README.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:
@@ -10378,6 +10666,31 @@ export const en = {
             stringParam(params, 'field') === 'dropFolder'
                 ? 'The drop folder must be a new or empty folder of the server, outside resources and cache.'
                 : 'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_crash_note: (params) =>
+            ({
+                title: 'Give it a title of one line, 120 characters at most.',
+                text: 'Write a cause or a fix, 4,000 characters at most each.',
+                link: 'Links are plain http or https addresses, 8 at most.',
+                signature: 'This is not a signature Observer writes.',
+                signatureAlone: 'A whole signature matches alone: leave the other parts empty.',
+                noPart: 'Say which crashes it explains: a signature, or at least one part.',
+                part: 'A code name, module, resource or code holds letters, digits, _, . and - only.',
+                offset: 'Offsets are hex, and the range must not end before it starts.',
+                author: 'The author’s name is missing or too long.',
+                key: 'This entry’s key is not one Observer writes.',
+                shape: 'This entry is not shaped as one.',
+            })[stringParam(params, 'problem')] ?? 'This explanation was refused.',
+        crash_note_not_found: 'This explanation no longer exists.',
+        crash_note_changed:
+            'Someone changed this explanation meanwhile. It was read again: check it and save again.',
+        too_many_crash_notes: 'The base holds as many explanations as it may: 5,000.',
+        invalid_knowledge_file: (params) =>
+            ({
+                tooLarge: 'This file is over 1 MB.',
+                unreadable: 'This file is not a crash knowledge file Observer reads.',
+                format: 'This file is of another format, or a newer version than this Observer reads.',
+                tooManyEntries: 'This file holds more than 1,000 entries.',
+            })[stringParam(params, 'problem')] ?? 'This file was refused.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

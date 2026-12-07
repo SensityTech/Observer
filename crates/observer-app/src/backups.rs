@@ -1,11 +1,12 @@
 //! Backups of the game server's database: the owner's settings and destinations, one run at a
-//! time, the one before a restart, the timed ones, the retention, the downloads. The dump and the
-//! copies are `observer-backups`'; this service decides when, records every run and copy, and
-//! audits every change. Nothing here ever hands a password or a key back out.
+//! time, the one before a restart, the timed ones, the retention, the downloads, and a restore of
+//! one. The dump and the copies are `observer-backups`'; this service decides when, records every
+//! run and copy, and audits every change. Nothing here ever hands a password or a key back out.
 
 mod job;
+mod restore;
 
-use std::collections::HashSet;
+use std::collections::{BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -21,13 +22,15 @@ use observer_backups::dump::{self, Client};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::backups::{
     BackupDestination, BackupError, BackupPhase, BackupProgress, BackupRun, BackupRunsPage, BackupSettings,
-    BackupSettingsChange, BeforeRestarts, ClientView, CopyState, DatabaseConnection, DeleteReason,
-    DestinationChange, DestinationDraft, DestinationField, DestinationIssue, DestinationTarget,
+    BackupSettingsChange, BeforeRestarts, ClientView, CopyState, DatabaseConnection, DatabaseRestore,
+    DeleteReason, DestinationChange, DestinationDraft, DestinationField, DestinationIssue, DestinationTarget,
     DestinationTestRequest, DestinationTestResult, FieldProblem, MAX_RESTART_WAIT_SECONDS, Secret, SftpAuth,
     SourceKind, SourceTestRequest, SourceTestResult, SourceView, parse_connection_string,
 };
 use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::features::Feature;
 use observer_domain::schedule::ScheduleStatus;
+use observer_domain::server::ServerStatus;
 use observer_fxserver::cfg::ConnectionString;
 use observer_fxserver::pre_launch::{self, PreLaunch, PreLaunchFuture, PreLaunchRequest};
 use observer_fxserver::supervisor::Cause;
@@ -67,6 +70,10 @@ pub struct BackupsSetup {
     pub data_dir: PathBuf,
     /// The restart schedule, whose zone the times are in; the host's zone without it.
     pub schedule: Option<watch::Receiver<ScheduleStatus>>,
+    /// FXServer's state, which a restore must find stopped; none counts as stopped.
+    pub status: Option<watch::Receiver<ServerStatus>>,
+    /// The features that run, which say whether restores are on; none counts as off.
+    pub features: Option<watch::Receiver<BTreeSet<Feature>>>,
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -101,6 +108,16 @@ struct Inner {
     /// Rings when the settings change, so that the timer looks at the times again.
     changed: Notify,
     client: std::sync::Mutex<Option<FoundClient>>,
+    status: Option<watch::Receiver<ServerStatus>>,
+    features: Option<watch::Receiver<BTreeSet<Feature>>>,
+    /// The restore under way, or else the latest that ended since Observer started.
+    restore: watch::Sender<Option<DatabaseRestore>>,
+    restoring: std::sync::Mutex<Option<restore::Restoring>>,
+    /// Says a restore is under way while it is, for the next start of Observer to find one it cut
+    /// short.
+    marker: PathBuf,
+    /// Observer is stopping: no restore begins, and the one under way is cancelled.
+    stopping: AtomicBool,
 }
 
 struct FoundClient {
@@ -117,6 +134,8 @@ struct Running {
     progress: Arc<Progress>,
     dumped: watch::Receiver<Option<Dumped>>,
     server_started: Arc<AtomicBool>,
+    /// Turns true once the run is recorded to its end.
+    ended: watch::Receiver<bool>,
 }
 
 /// How a run's dump ended, which a restart waits for.
@@ -159,13 +178,15 @@ enum Asker {
         by: String,
     },
     Schedule,
+    /// The backup a restore makes of the database before it writes, by whoever restores.
+    BeforeRestore(Caller),
 }
 
 impl Asker {
     fn trigger(&self) -> observer_domain::backups::BackupTrigger {
         use observer_domain::backups::BackupTrigger;
         match self {
-            Self::User(_) => BackupTrigger::Manual,
+            Self::User(_) | Self::BeforeRestore(_) => BackupTrigger::Manual,
             Self::Restart { .. } => BackupTrigger::Restart,
             Self::Schedule => BackupTrigger::Schedule,
         }
@@ -173,7 +194,7 @@ impl Asker {
 
     fn actor(&self) -> Option<String> {
         match self {
-            Self::User(caller) => Some(caller.username.clone()),
+            Self::User(caller) | Self::BeforeRestore(caller) => Some(caller.username.clone()),
             Self::Restart { by } if by != "observer" => Some(by.clone()),
             Self::Restart { .. } | Self::Schedule => None,
         }
@@ -181,7 +202,7 @@ impl Asker {
 
     fn record(&self, action: AuditAction) -> Record {
         match self {
-            Self::User(caller) => Record::by(caller, action),
+            Self::User(caller) | Self::BeforeRestore(caller) => Record::by(caller, action),
             Self::Restart { .. } | Self::Schedule => Record::operator(ActorKind::System, action),
         }
     }
@@ -194,12 +215,16 @@ pub struct BackupsTask {
 }
 
 impl BackupsTask {
-    /// Cancels the run under way and the timer, and waits for both.
+    /// Cancels the run and the restore under way and the timer, and waits for them.
     pub async fn close(self) {
         self.inner.stop.cancel();
         if let Some(running) = self.inner.running.lock().await.as_ref() {
             running.cancel.cancel();
         }
+        Backups {
+            inner: Arc::clone(&self.inner),
+        }
+        .stopping();
         if let Err(error) = self.timer.await {
             warn!(%error, "the backups' timer failed");
         }
@@ -233,7 +258,8 @@ impl Backups {
     ) -> Result<(Self, BackupsTask), Error> {
         let mut timings = BackupsTimings::default();
         tune(&mut timings);
-        let work = setup.data_dir.join("database-backups").join(".work");
+        let folder = setup.data_dir.join("database-backups");
+        let work = folder.join(".work");
         let inner = Arc::new(Inner {
             db: setup.db,
             clock: setup.clock,
@@ -244,6 +270,12 @@ impl Backups {
             stop: CancellationToken::new(),
             changed: Notify::new(),
             client: std::sync::Mutex::new(None),
+            status: setup.status,
+            features: setup.features,
+            restore: watch::Sender::new(None),
+            restoring: std::sync::Mutex::new(None),
+            marker: folder.join("restore.json"),
+            stopping: AtomicBool::new(false),
         });
         let backups = Self { inner };
         backups.recover().await?;
@@ -290,7 +322,7 @@ impl Backups {
             std::fs::create_dir_all(&work)
         })
         .await??;
-        Ok(())
+        self.recover_restore().await
     }
 
     async fn stored_settings(&self) -> Result<(BackupSettings, Option<i64>), Error> {
@@ -362,6 +394,11 @@ impl Backups {
             destinations,
             running,
             recent,
+            restores: self
+                .inner
+                .features
+                .as_ref()
+                .is_some_and(|features| features.borrow().contains(&Feature::Restore)),
         })
     }
 
@@ -879,6 +916,15 @@ impl Backups {
         {
             return Err(ErrorCode::BackupRunning.into());
         }
+        if self
+            .inner
+            .restore
+            .borrow()
+            .as_ref()
+            .is_some_and(|restore| restore.outcome.is_none() && restore.run == id)
+        {
+            return Err(ErrorCode::RestoreRunning.into());
+        }
         self.run(id).await?;
         let copies = self
             .inner
@@ -972,6 +1018,10 @@ impl Backups {
         if slot.is_some() {
             return Err(ErrorCode::BackupRunning.into());
         }
+        // A restore makes its own backup first; no other dumps a database it is writing over.
+        if self.restore_under_way() && !matches!(asker, Asker::BeforeRestore(_)) {
+            return Err(ErrorCode::RestoreRunning.into());
+        }
         if self.inner.stop.is_cancelled() {
             return Err(ErrorCode::ShuttingDown.into());
         }
@@ -1019,12 +1069,14 @@ impl Backups {
             })
             .await?;
         let (dumped_tx, dumped) = watch::channel(None);
+        let (ended_tx, ended) = watch::channel(false);
         let running = Running {
             run,
             cancel: self.inner.stop.child_token(),
             progress: Arc::default(),
             dumped,
             server_started: Arc::default(),
+            ended,
         };
         *slot = Some(running.clone());
         drop(slot);
@@ -1050,6 +1102,7 @@ impl Backups {
                 warn!(run, %error, "a backup could not be recorded to its end");
             }
             *backups.inner.running.lock().await = None;
+            ended_tx.send_replace(true);
         });
         Ok(running)
     }
@@ -1327,6 +1380,11 @@ pub struct BeforeSpawn {
 impl PreLaunch for BeforeSpawn {
     fn run(&self, request: PreLaunchRequest) -> PreLaunchFuture<'_> {
         Box::pin(async move {
+            // Nothing of this start runs beside a restore of the database it would use.
+            let waited = match self.backups.0.get() {
+                Some(backups) => backups.restore_ended().await,
+                None => None,
+            };
             // Before the tools, which then read the resources as FXServer will.
             let server = PathBuf::from(&request.launch.settings.data_path);
             let deployed = self.clothing.before_spawn(&server, request.generation).await;
@@ -1360,7 +1418,8 @@ impl PreLaunch for BeforeSpawn {
                 }
             };
             let (tools, backup) = tokio::join!(tools, backup);
-            let mut lines = deployed;
+            let mut lines: Vec<String> = waited.into_iter().collect();
+            lines.extend(deployed);
             lines.extend(tools?);
             lines.extend(backup);
             Ok(lines)

@@ -86,6 +86,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ApprovalNotFound
         | ErrorCode::PassNotFound
         | ErrorCode::NoMapImage
+        | ErrorCode::CrashNoteNotFound
         | ErrorCode::FeatureDisabled => StatusCode::NOT_FOUND,
         ErrorCode::ContentNotKept => StatusCode::GONE,
         ErrorCode::Conflict
@@ -94,8 +95,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
         | ErrorCode::ClothingNothingToRollBack
+        | ErrorCode::ClothingDeployUnavailable
         | ErrorCode::ClothingNotExportable
         | ErrorCode::ClothingPedUnavailable
+        | ErrorCode::CrashNoteChanged
         | ErrorCode::ServerRunning
         | ErrorCode::ServerNotRunning
         | ErrorCode::ServerStopping
@@ -131,6 +134,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::BackupRunning
         | ErrorCode::BackupNotConfigured
         | ErrorCode::BackupCopyUnavailable
+        | ErrorCode::RestoreRunning
+        | ErrorCode::RestoreNeedsStop
+        | ErrorCode::RestoreUnavailable
         | ErrorCode::BanNotActive
         | ErrorCode::PlayerNotConnected
         | ErrorCode::ViewsNotStarted
@@ -166,7 +172,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage
         | ErrorCode::InvalidDropsSettings
-        | ErrorCode::EditionInSetupOnly => StatusCode::UNPROCESSABLE_ENTITY,
+        | ErrorCode::TooManyCrashNotes
+        | ErrorCode::InvalidKnowledgeFile
+        | ErrorCode::EditionInSetupOnly
+        | ErrorCode::RestoreNotConfirmed => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::JsonRequired => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ErrorCode::UnknownHost => StatusCode::MISDIRECTED_REQUEST,
         ErrorCode::InvalidUsername
@@ -206,6 +215,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::TooManyEntities
         | ErrorCode::InvalidEntitiesSettings
         | ErrorCode::InvalidLogQuery
+        | ErrorCode::InvalidCrashNote
         | ErrorCode::InvalidLogsSettings
         | ErrorCode::InvalidLogSearch
         | ErrorCode::LogSearchesFull
