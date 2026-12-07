@@ -5,6 +5,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import type { LinkState } from '../live/realtime';
 import { cn } from '../lib/cn';
+import { PHONE, useMedia } from '../lib/useMedia';
 import { secondsSince, useNow } from '../lib/useNow';
 import { useArtifacts } from '../artifacts/context';
 import { useSchedule } from '../schedule/context';
@@ -21,26 +22,15 @@ export const LINK_LED = {
 
 /**
  * FXServer's state and for how long, its build and its next restart, updated in place, with the
- * edition when it is FiveM Enhanced. The live link shows only while it is not live: the figures
- * above every page then stop moving.
+ * edition when it is FiveM Enhanced; on a phone, the state alone, the rest being in the actions'
+ * menu. The live link shows only while it is not live: the figures above every page then stop moving.
  */
 export function StatusBar() {
     const { t, format } = useI18n();
     const link = useLinkState();
     const { status } = useServerStatus();
-    const { schedule, refused } = useSchedule();
-    const { status: builds } = useArtifacts();
+    const phone = useMedia(PHONE);
     const now = useNow();
-    const complement =
-        builds === null
-            ? null
-            : builds.running !== null &&
-                builds.probation !== null &&
-                builds.probation.build === builds.running
-              ? t.status.probation
-              : builds.selected !== null && builds.selected !== builds.running
-                ? t.status.nextBuild(String(builds.selected))
-                : null;
     const unknown = <span className="font-normal text-ink-3">{t.status.unknown}</span>;
 
     let lasted = null;
@@ -76,11 +66,48 @@ export function StatusBar() {
                             <span className={cn('font-semibold', STATE_INK[status.state])}>
                                 {t.server_state.states[status.state]}
                             </span>
-                            {lasted !== null && <span className="font-normal text-ink-3"> · {lasted}</span>}
+                            {lasted !== null && (
+                                <span className="status-lasted font-normal text-ink-3"> · {lasted}</span>
+                            )}
                         </>
                     )}
                 </dd>
             </div>
+            {!phone && <StatusDetails />}
+            {link !== 'live' && (
+                <div className="status-cell">
+                    <dt>{t.status.linkLabel}</dt>
+                    <dd>
+                        <span className={cn('led', LINK_LED[link])} aria-hidden="true" />
+                        {t.status.link[link]}
+                    </dd>
+                </div>
+            )}
+        </dl>
+    );
+}
+
+/** The edition, the build and the next restart: beside the state, or in the phone's actions menu. */
+export function StatusDetails() {
+    const { t } = useI18n();
+    const { status } = useServerStatus();
+    const { schedule, refused } = useSchedule();
+    const { status: builds } = useArtifacts();
+    const now = useNow();
+    const complement =
+        builds === null
+            ? null
+            : builds.running !== null &&
+                builds.probation !== null &&
+                builds.probation.build === builds.running
+              ? t.status.probation
+              : builds.selected !== null && builds.selected !== builds.running
+                ? t.status.nextBuild(String(builds.selected))
+                : null;
+    const unknown = <span className="font-normal text-ink-3">{t.status.unknown}</span>;
+
+    return (
+        <>
             {builds?.program === 'cfxServer' && (
                 <div className="status-cell">
                     <dt>{t.status.edition}</dt>
@@ -103,16 +130,7 @@ export function StatusBar() {
                 </dd>
             </div>
             {!refused && <NextRestartCell schedule={schedule} status={status} now={now} />}
-            {link !== 'live' && (
-                <div className="status-cell">
-                    <dt>{t.status.linkLabel}</dt>
-                    <dd>
-                        <span className={cn('led', LINK_LED[link])} aria-hidden="true" />
-                        {t.status.link[link]}
-                    </dd>
-                </div>
-            )}
-        </dl>
+        </>
     );
 }
 

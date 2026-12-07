@@ -11,6 +11,7 @@ import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { ServerStatusProvider } from '../server/context';
+import { PHONE } from '../lib/useMedia';
 import { ServerControls } from './ServerControls';
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
@@ -300,6 +301,28 @@ describe('ServerControls', () => {
         expect(stopped).toBeNull();
         expect(items(announcer)).toEqual([en.moderation.announce.menu, en.moderation.kickAll.menu]);
         announcer.live.stop();
+    });
+
+    it('should hold every action in one menu on a phone, under the build and the next restart', async () => {
+        vi.stubGlobal('matchMedia', (query: string) => ({
+            matches: query === PHONE,
+            addEventListener: () => {},
+            removeEventListener: () => {},
+        }));
+        const phone = await controls('online');
+        const menu = phone.getByRole('menu', { name: en.controls.label, hidden: true });
+
+        expect(phone.queryByRole('button', { name: en.controls.restart })).toBeNull();
+        expect(phone.getByRole('button', { name: en.controls.label }).textContent).toBe(en.controls.actions);
+        expect(
+            within(menu)
+                .getAllByRole('menuitem', { hidden: true })
+                .map((item) => item.textContent),
+        ).toEqual([en.controls.restart, en.controls.stop, en.moderation.kickAll.menu]);
+        expect(phone.getByText(en.status.build)).not.toBeNull();
+        fireEvent.click(within(menu).getByRole('menuitem', { name: en.controls.stop, hidden: true }));
+        expect(phone.getByRole('alertdialog', { name: en.controls.stopTitle })).not.toBeNull();
+        phone.live.stop();
     });
 
     it('should kick everyone for a reason, after saying how many are connected, then how many were', async () => {

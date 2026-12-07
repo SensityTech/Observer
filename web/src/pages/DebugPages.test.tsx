@@ -66,6 +66,19 @@ const COUNTING: DebugStatus = {
     silent: ['screenshot-basic', 'webpack'],
     silentCount: 2,
     refused: null,
+    held: null,
+};
+
+/** What `/debug/status` says while Debug is off. */
+const SAID_OFF: DebugStatus = {
+    state: 'off',
+    running: false,
+    since: null,
+    reporting: 0,
+    silent: [],
+    silentCount: 0,
+    refused: null,
+    held: null,
 };
 
 const EVENTS: DebugEvents = {
@@ -406,6 +419,65 @@ describe('Debug pages', () => {
         expect(queryByRole('table')).toBeNull();
     });
 
+    it.each([
+        ['events', <DebugEventsPage key="events" />],
+        ['state bags', <DebugBagsPage key="bags" />],
+        ['HTTP', <DebugHttpPage key="http" />],
+        ['threads', <DebugThreadsPage key="threads" />],
+        ['profiler', <DebugProfilerPage key="profiler" />],
+    ])('should ask for nothing Debug counts while it is off, on the %s page', async (_, page) => {
+        const asked = serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const { findByText } = open(page);
+
+        expect(await findByText(words.off.title)).not.toBeNull();
+        expect(asked.map((call) => call.route)).toEqual(['GET /debug/status']);
+    });
+
+    it('should say the profiler needs no restart while Debug is off, and the counting pages that they do', async () => {
+        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const profiler = open(<DebugProfilerPage />);
+
+        expect(await profiler.findByText(words.profiler.off.about)).not.toBeNull();
+        expect(profiler.getByRole('button', { name: words.profiler.off.turnOn })).not.toBeNull();
+        expect(profiler.queryByText(words.off.points[0]?.title ?? '')).toBeNull();
+        cleanup();
+
+        serve({ 'GET /debug/status': () => answer(SAID_OFF) });
+        const threads = open(<DebugThreadsPage />);
+
+        expect(await threads.findByRole('button', { name: words.off.turnOn })).not.toBeNull();
+        expect(threads.getByText(words.off.points[0]?.title ?? '')).not.toBeNull();
+    });
+
+    it('should say from its status when observer.toml holds Debug off', async () => {
+        serve({ 'GET /debug/status': () => answer({ ...SAID_OFF, held: 'host' } satisfies DebugStatus) });
+        const { findByText } = open(<DebugThreadsPage />);
+
+        expect(await findByText(words.off.locked)).not.toBeNull();
+    });
+
+    it('should ask for the counts once the owner turned Debug on', async () => {
+        let on = false;
+        const waiting: DebugEvents = {
+            ...EVENTS,
+            status: { ...COUNTING, state: 'waiting', since: null, reporting: 0, silent: [], silentCount: 0 },
+        };
+        const asked = serve({
+            'GET /debug/status': () => answer(on ? waiting.status : SAID_OFF),
+            'GET /debug/events': () => answer(waiting),
+            'PUT /features/debug': () => {
+                on = true;
+                return answer({ features: [] });
+            },
+        });
+        const { findByRole, findByText } = open(<DebugEventsPage />);
+
+        fireEvent.click(await findByRole('button', { name: words.off.turnOn }));
+
+        expect(await findByText(words.waiting.title)).not.toBeNull();
+        expect(asked.some((call) => call.route === 'GET /debug/events')).toBe(true);
+    });
+
     it('should leave the switch to the owner, and say when observer.toml holds Debug off', async () => {
         serve({ 'GET /debug/events': OFF });
         const reader = open(<DebugEventsPage />, READER);
@@ -701,7 +773,7 @@ describe('Debug pages', () => {
         const threads = words.threads;
 
         const table = await findByRole('table', { name: threads.views.resources });
-        expect(asked[0]?.search).toBe('window=5m');
+        expect(asked.find((call) => call.route === 'GET /debug/threads')?.search).toBe('window=5m');
         expect(getByText(threads.totals.luaAbout).previousElementSibling?.textContent).toBe(
             `39 ${threads.totals.luaUnit}`,
         );

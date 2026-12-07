@@ -1,5 +1,16 @@
 import { useMutation } from '@tanstack/react-query';
-import { Ellipsis, LogOut, Megaphone, Play, RotateCw, SkipForward, Square, X } from 'lucide-react';
+import {
+    ChevronDown,
+    Construction,
+    Ellipsis,
+    LogOut,
+    Megaphone,
+    Play,
+    RotateCw,
+    SkipForward,
+    Square,
+    X,
+} from 'lucide-react';
 import { useState } from 'react';
 
 import { restartServer, startServer, stopNow, stopServer } from '../api/server';
@@ -13,11 +24,13 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { PHONE, useMedia } from '../lib/useMedia';
 import { useNow } from '../lib/useNow';
 import { AnnounceDialog, KickAllDialog } from '../moderation/dialogs';
 import { useServerStatus } from '../server/context';
 import { blocked, isRunning, type Action } from '../server/state';
-import { MaintenanceButton } from './Maintenance';
+import { MaintenanceButton, MaintenanceDialog, useMaintenanceOffer } from './Maintenance';
+import { StatusDetails } from './StatusBar';
 
 const SEND = { start: startServer, stop: stopServer, restart: restartServer } satisfies Record<
     Action,
@@ -31,7 +44,8 @@ const SEND = { start: startServer, stop: stopServer, restart: restartServer } sa
  * since a touch screen or the keyboard never shows its title. Stop and Restart ask first, since
  * players are disconnected. While the server runs, a menu holds what reaches every player at once:
  * an announcement, and a kick of everyone, for the accounts that may send them. While resources
- * hold a stop, a line under the card names them.
+ * hold a stop, a line under the card names them. On a phone, every action is in one menu, under the
+ * build and the next restart that the status line leaves out there.
  */
 export function ServerControls() {
     const { t } = useI18n();
@@ -40,7 +54,10 @@ export function ServerControls() {
     const [confirming, setConfirming] = useState<Action | null>(null);
     const [failure, setFailure] = useState<{ tone: 'warning' | 'danger'; text: string } | null>(null);
     const [reaching, setReaching] = useState<'announce' | 'kickAll' | null>(null);
+    const [maintaining, setMaintaining] = useState(false);
     const permitted = allows(me, Permission.ServerControl);
+    const phone = useMedia(PHONE);
+    const offer = useMaintenanceOffer();
 
     // Why a blocked control did nothing holds for the state it was pressed in only: it goes with
     // that state, rather than come back when the server returns to it.
@@ -121,30 +138,60 @@ export function ServerControls() {
                   : []),
           ]
         : [];
+    const actions: MenuItem[] = [
+        running
+            ? { label: label.restart, icon: RotateCw, onSelect: () => act('restart') }
+            : { label: label.start, icon: Play, onSelect: () => act('start') },
+        { label: label.stop, icon: Square, onSelect: () => act('stop') },
+        ...(permitted && offer !== null
+            ? [{ label: t.maintenance.button, icon: Construction, onSelect: () => setMaintaining(true) }]
+            : []),
+        ...more,
+    ];
     // No process runs while FXServer waits to restart or sits in a crash loop: a stop only keeps it down.
     const keepsDown = status?.state === 'crashed' || status?.state === 'crashLoop';
 
     return (
         <>
-            <fieldset className="controls">
-                <legend className="sr-only">{t.controls.label}</legend>
-                {permitted && <MaintenanceButton />}
-                {running ? button('restart', RotateCw, 'secondary') : button('start', Play, 'ink')}
-                {button('stop', Square, 'secondary')}
-                {more.length > 0 && (
-                    <Menu
-                        label={t.moderation.more}
-                        buttonClassName={cn(
-                            buttonVariants({ tone: 'secondary', size: 'icon-sm' }),
-                            'controls-more',
-                        )}
-                        items={more}
-                        placement="below-end"
-                    >
-                        <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
-                    </Menu>
-                )}
-            </fieldset>
+            {phone ? (
+                <Menu
+                    label={t.controls.label}
+                    buttonClassName={cn(
+                        buttonVariants({ tone: 'secondary', size: 'sm' }),
+                        'controls-actions',
+                    )}
+                    items={actions}
+                    header={
+                        <dl className="status-details">
+                            <StatusDetails />
+                        </dl>
+                    }
+                    placement="below-end"
+                >
+                    {t.controls.actions}
+                    <ChevronDown size={14} strokeWidth={1.5} aria-hidden="true" />
+                </Menu>
+            ) : (
+                <fieldset className="controls">
+                    <legend className="sr-only">{t.controls.label}</legend>
+                    {permitted && <MaintenanceButton />}
+                    {running ? button('restart', RotateCw, 'secondary') : button('start', Play, 'ink')}
+                    {button('stop', Square, 'secondary')}
+                    {more.length > 0 && (
+                        <Menu
+                            label={t.moderation.more}
+                            buttonClassName={cn(
+                                buttonVariants({ tone: 'secondary', size: 'icon-sm' }),
+                                'controls-more',
+                            )}
+                            items={more}
+                            placement="below-end"
+                        >
+                            <Ellipsis size={16} strokeWidth={1.5} aria-hidden="true" />
+                        </Menu>
+                    )}
+                </fieldset>
+            )}
             {held !== null && held.holding.length > 0 && <StopHold stop={held} permitted={permitted} />}
             {failure && (
                 <Notice tone={failure.tone} className="controls-failure">
@@ -202,6 +249,9 @@ export function ServerControls() {
                         </>
                     )}
                 </Dialog>
+            )}
+            {maintaining && offer !== null && (
+                <MaintenanceDialog passes={offer} onClose={() => setMaintaining(false)} />
             )}
             {reaching === 'announce' && <AnnounceDialog onClose={() => setReaching(null)} />}
             {reaching === 'kickAll' && <KickAllDialog onClose={() => setReaching(null)} />}

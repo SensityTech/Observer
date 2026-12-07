@@ -25,13 +25,19 @@ async fn debug_is_off_until_the_owner_turns_it_on_and_then_waits_for_a_start() {
     let server = Server::new().await;
     let owner = server.owner().await;
 
-    let off = server.call(Method::GET, STATUS, Some(&owner), None).await;
+    let said_off = server.call(Method::GET, STATUS, Some(&owner), None).await;
+    let off = server
+        .call(Method::GET, "/api/debug/threads", Some(&owner), None)
+        .await;
     let switches = server
         .call(Method::GET, "/api/features", Some(&owner), None)
         .await;
     let turned_on = server.turn_debug(&owner, true).await;
     let waiting = server.call(Method::GET, STATUS, Some(&owner), None).await;
 
+    assert_eq!(said_off.status, StatusCode::OK, "{}", said_off.text);
+    assert_eq!(said_off.json()["state"], "off");
+    assert_eq!(said_off.json()["held"], json!(null));
     assert_eq!(off.status, StatusCode::NOT_FOUND);
     assert_eq!(off.code(), "feature_disabled");
     assert_eq!(off.json()["params"]["feature"], "debug");
@@ -60,6 +66,7 @@ async fn debug_is_off_until_the_owner_turns_it_on_and_then_waits_for_a_start() {
             "silent": [],
             "silentCount": 0,
             "refused": null,
+            "held": null,
         })
     );
 }
@@ -157,11 +164,15 @@ async fn only_the_owner_says_a_host_is_known_and_only_of_a_host_a_resource_calle
         .call(Method::POST, "/api/debug/http/known", Some(&owner), Some(known))
         .await;
     server.turn_debug(&owner, false).await;
-    let off = server.call(Method::GET, STATUS, Some(&owner), None).await;
+    let off = server
+        .call(Method::GET, "/api/debug/http", Some(&owner), None)
+        .await;
+    let said_off = server.call(Method::GET, STATUS, Some(&owner), None).await;
 
     assert_eq!(by_reader.code(), "owner_only");
     assert_eq!(never_called.status, StatusCode::NOT_FOUND);
     assert_eq!(off.code(), "feature_disabled");
+    assert_eq!(said_off.json()["state"], "off");
 }
 
 #[tokio::test]

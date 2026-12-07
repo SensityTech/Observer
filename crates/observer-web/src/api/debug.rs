@@ -10,12 +10,16 @@ use observer_domain::debug::{
     DebugBags, DebugEvents, DebugHttp, DebugProfiler, DebugQuery, DebugStatus, DebugThreads, KnownHost,
     ProfileDetail, ProfileRequest,
 };
+use observer_domain::features::Feature;
 
 use crate::AppState;
 use crate::error::Failure;
 use crate::extract::{JsonBody, QueryParams};
 
 pub(crate) async fn status(State(state): State<AppState>) -> Json<DebugStatus> {
+    if !state.features.runs(Feature::Debug) {
+        return Json(DebugStatus::off(state.features.held(Feature::Debug)));
+    }
     Json(state.debug.status())
 }
 

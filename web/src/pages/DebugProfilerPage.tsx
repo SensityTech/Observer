@@ -14,7 +14,7 @@ import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { table } from '../components/table';
 import { Toggletip } from '../components/Toggletip';
-import { Off, offBy } from '../debug/DebugFrame';
+import { Off, offOf, useDebug } from '../debug/DebugFrame';
 import { Share, Tile, Tiles, useNumbers } from '../debug/parts';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
@@ -39,20 +39,21 @@ const holdsUp = (us: number) => us > HITCH_US;
 export function DebugProfilerPage() {
     const { t } = useI18n();
     const words = t.debug.profiler;
-    const profiler = useQuery(debugProfilerQuery);
-    const off = offBy(profiler.error);
+    const debug = useDebug();
+    const profiler = useQuery({ ...debugProfilerQuery, enabled: debug.runs });
+    const off = offOf(debug, profiler.error);
     return (
         <div className="flex flex-col gap-5 max-md:gap-4">
             <div className="page-head">
                 <h1 className="page-title">{words.title}</h1>
             </div>
             <p className="-mt-2 max-w-3xl text-body text-pretty text-ink-2">{words.lead}</p>
-            {profiler.isPending && (
+            {off === null && (debug.status.isPending || profiler.isPending) && (
                 <div className="skeleton h-40 rounded-card" aria-busy="true">
                     <span className="sr-only">{t.common.loading}</span>
                 </div>
             )}
-            {off !== null && <Off locked={off === 'host'} />}
+            {off !== null && <Off locked={off === 'host'} profiler />}
             {profiler.isError && off === null && (
                 <Notice tone="danger">
                     {t.debug.loadFailed} {errorMessage(t, profiler.error)}

@@ -160,6 +160,12 @@ impl Features {
         }
     }
 
+    /// What holds `feature` off although the owner left it on, if anything does.
+    pub fn held(&self, feature: Feature) -> Option<FeatureHold> {
+        let running = self.inner.running.borrow().clone();
+        self.inner.hold(feature, &running)
+    }
+
     /// Every feature's switch, and what it reaches with the size of its files now.
     pub async fn view(&self) -> FeatureList {
         let data_dir = self.inner.data_dir.clone();
