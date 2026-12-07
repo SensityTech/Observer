@@ -684,3 +684,47 @@ pub struct ProfileDetail {
     /// Spans the trace opened and never closed, or the other way round.
     pub unmatched: u64,
 }
+
+/// `GET /api/debug/costs`: the server time each resource takes, for the Resources page, from what
+/// Debug measures. A resource nothing measured is left out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DebugCosts {
+    pub status: DebugStatus,
+    /// The window the threads' times are taken over.
+    pub window: DebugWindow,
+    /// The seconds of it that were counted.
+    pub seconds: u32,
+    /// The latest capture of FXServer's profiler made in the run that is up.
+    pub capture: Option<CostCapture>,
+    /// The most first: by the threads' time when measured, else by the capture's.
+    pub resources: Vec<ResourceCost>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct CostCapture {
+    pub id: u32,
+    pub at: Timestamp,
+    pub ticks: u32,
+    pub span_us: u64,
+}
+
+/// Server time a second, in microseconds, by each way of measuring it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ResourceCost {
+    pub resource: String,
+    /// Its Lua threads' own time over the window. Zero for a resource whose threads are timed and
+    /// did not run; null for one the hook does not time.
+    pub threads_us: Option<u64>,
+    /// The timing paused for a while: the threads ran at least that long.
+    pub paused: bool,
+    /// False when a report held more time than its window could.
+    pub reliable: bool,
+    /// Its own time over the capture, every runtime of it: null when absent from the capture.
+    pub capture_us: Option<u64>,
+}

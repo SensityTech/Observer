@@ -151,7 +151,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('a console command reaches FXServer and its output comes back', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
 
         await command.fill('fake_print hello from the browser');
         await command.press('Enter');
@@ -226,7 +226,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('a player who joins shows online once FXServer lists them, with a profile of their own', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_join Ada');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_join Ada'))).toBeVisible();
@@ -246,7 +246,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test("a label the server's resources give shows online, finds the player and stays on their profile", async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_label 1 CHAR-1234 Mara Quinn');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_label 1 CHAR-1234 Mara Quinn'))).toBeVisible();
@@ -280,7 +280,7 @@ test.describe.serial('Observer in a browser', () => {
 
     test('the staff writes to a player from the players column, then kicks them with the kick message', async () => {
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         await command.fill('fake_join Bo');
         await command.press('Enter');
         await expect(page.getByText(en.console.sent('fake_join Bo'))).toBeVisible();
@@ -320,7 +320,7 @@ test.describe.serial('Observer in a browser', () => {
         // round, every minute.
         test.setTimeout(200_000);
         await page.getByRole('link', { name: en.nav.console, exact: true }).click();
-        const command = page.getByRole('textbox', { name: en.console.commandLabel });
+        const command = page.getByRole('combobox', { name: en.console.commandLabel });
         const crash = 'fake_drop 1 2 - Game crashed: kilo-ohio-lemon (GTA5_b3095.exe+1A2B3C)';
         await command.fill(crash);
         await command.press('Enter');

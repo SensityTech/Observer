@@ -11,10 +11,10 @@ use crate::user;
 
 /// At start, while no account exists, prints the link that creates the owner, and hands it back
 /// for the status window. It goes to the terminal only, never to the logs: whoever holds it can
-/// take the server. Under systemd nobody reads the terminal, so the operator asks for a link with
-/// `observer setup-link` instead.
+/// take the server. Under systemd, or as a Windows service, nobody reads the terminal, so the
+/// operator asks for a link with `observer setup-link` instead.
 pub async fn offer_link(accounts: &Accounts, listen: SocketAddr) -> anyhow::Result<Option<SetupToken>> {
-    if under_systemd() {
+    if unattended() {
         if accounts.setup_required().await? {
             info!("no account exists yet; run `observer setup-link` to create the owner");
         }
@@ -58,7 +58,11 @@ pub fn setup_url(listen: SocketAddr, token: &str) -> String {
     format!("{}/setup#{token}", panel_url(listen))
 }
 
-fn under_systemd() -> bool {
+fn unattended() -> bool {
+    #[cfg(windows)]
+    if crate::windows_service::active() {
+        return true;
+    }
     env::var_os("INVOCATION_ID").is_some() || env::var_os("NOTIFY_SOCKET").is_some()
 }
 

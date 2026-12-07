@@ -40,9 +40,14 @@ export function ChangesPage() {
         enabled: older && before !== null,
         placeholderData: keepPreviousData,
     });
+    const defaults = search.from === undefined && search.to === undefined;
+    // No start, or the first alone, has nothing before it to compare with: the API would refuse.
+    const alone =
+        defaults && starts.data !== undefined && starts.data.starts.length < 2 && starts.data.next === null;
     const comparison = useQuery({
         ...comparisonQuery(search.from, search.to),
         placeholderData: keepPreviousData,
+        enabled: !defaults || starts.isError || (starts.data !== undefined && !alone),
     });
     const compare = (next: ChangesSearch) => void navigate({ to: '/changes', search: next });
 
@@ -52,11 +57,11 @@ export function ChangesPage() {
     ];
     const check = live?.check ?? starts.data?.check ?? null;
     const compared = comparison.data;
-    const missing = comparison.error instanceof ApiError && comparison.error.code === 'start_not_found';
-    const defaults = search.from === undefined && search.to === undefined;
+    const missing =
+        alone || (comparison.error instanceof ApiError && comparison.error.code === 'start_not_found');
 
     let body: ReactNode;
-    if (comparison.isPending || (missing && defaults && starts.isPending)) {
+    if ((comparison.isPending && !alone) || (missing && defaults && starts.isPending)) {
         body = (
             <div className="flex flex-col gap-5" aria-busy="true" aria-label={t.changes.loading}>
                 <div className="skeleton h-28 w-full rounded-card" />

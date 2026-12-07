@@ -1,4 +1,5 @@
-//! The registry values Observer reads, each from a key Microsoft documents: nothing is written.
+//! The registry values Observer reads, each from a key Microsoft documents. The one key it writes,
+//! its event log source, is `event_log.rs`'s.
 
 use std::ffi::OsStr;
 use std::mem::size_of;

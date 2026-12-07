@@ -376,7 +376,7 @@
         --line-strong: rgba(10, 10, 12, 0.14);
         --ink: #1c1d1f;
         --ink-2: #4b5058;
-        --ink-3: #6b7079;
+        --ink-3: #666b74; /* 4.67:1 on --surface-3 and 4.76 on --accent-soft, the tints of a current row */
         --accent: #1f5bea;
         --accent-ink: #1d4fd7;
         --accent-soft: #edf2fd;

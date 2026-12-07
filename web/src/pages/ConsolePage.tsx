@@ -3,6 +3,7 @@ import { useVirtualizer } from '@tanstack/react-virtual';
 import { ArrowDown, Check, Download, Minus, Pause, Play, Search } from 'lucide-react';
 import {
     useEffect,
+    useId,
     useLayoutEffect,
     useMemo,
     useRef,
@@ -12,7 +13,7 @@ import {
     type KeyboardEvent,
 } from 'react';
 
-import { downloadLog, logFilesQuery, sendCommand } from '../api/server';
+import { consoleWordsQuery, downloadLog, logFilesQuery, sendCommand } from '../api/server';
 import type { LineKind } from '../api/generated/LineKind';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
@@ -21,9 +22,11 @@ import { Dialog } from '../components/Dialog';
 import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { table } from '../components/table';
+import { completionAt, fill, sharedStart, type Spot, type Suggestion } from '../console/complete';
 import { newer, older, readHistory, remember, START, type Position } from '../console/history';
 import type { Tone } from '../console/sgr';
 import { ConsoleStore, type LineRow, type Row } from '../console/store';
+import { optionId, SHOWN, Suggestions, type Menu } from '../console/Suggestions';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState, useTopic } from '../live/context';
@@ -399,23 +402,85 @@ function ConsoleRow({ row }: { row: LineRow }) {
 
 type Feedback = { tone: 'warning' | 'danger'; text: string };
 
-/** The command line: Enter sends, ↑ and ↓ walk the history, Escape clears. */
+/**
+ * The command line: Enter sends, ↑ and ↓ walk the history, Escape clears. Tab completes the word
+ * being typed, or lists what may complete it: while the list is open, ↑ and ↓ move in it, Tab and
+ * Enter fill the field with the one chosen, and Escape closes it. Nothing is ever sent but by Enter
+ * on a closed list.
+ */
 function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) => void }) {
     const { t } = useI18n();
     const me = useMe();
     const { status } = useServerStatus();
+    const writes = allows(me, Permission.ConsoleWrite);
+    const words = useQuery({ ...consoleWordsQuery, enabled: writes });
     const [command, setCommand] = useState('');
     const [history, setHistory] = useState(() => readHistory(me.username));
     const [position, setPosition] = useState<Position>(START);
     const [sending, setSending] = useState(0);
     const [feedback, setFeedback] = useState<Feedback | null>(null);
+    const [menu, setMenu] = useState<Menu | null>(null);
+    const listId = useId();
+    const field = useRef<HTMLInputElement>(null);
+    // Where the caret goes once the field holds what was filled in.
+    const caret = useRef<number | null>(null);
     // Commands typed while one is on its way go out after it, in the order they were typed.
     const queue = useRef<Promise<void>>(Promise.resolve());
 
-    if (!allows(me, Permission.ConsoleWrite)) {
+    // After the render that put the filled-in line in the field.
+    useLayoutEffect(() => {
+        if (caret.current !== null) {
+            field.current?.setSelectionRange(caret.current, caret.current);
+            caret.current = null;
+        }
+    });
+
+    if (!writes) {
         return <p className="cmd-note">{t.console.readOnly}</p>;
     }
     const { open, note } = commandLine(t, status);
+
+    const put = (next: { line: string; caret: number }) => {
+        caret.current = next.caret;
+        setCommand(next.line);
+        setPosition(START);
+        setFeedback(null);
+    };
+
+    const choose = (spot: Spot, suggestion: Suggestion) => {
+        put(fill(command, spot, suggestion.word, true));
+        setMenu(null);
+    };
+
+    /** Completes the word before the caret, or lists what may: false when there is nothing to offer. */
+    const complete = () => {
+        const input = field.current;
+        if (words.data === undefined || input === null || input.selectionStart !== input.selectionEnd) {
+            return false;
+        }
+        if (words.isStale) {
+            void words.refetch();
+        }
+        const spot = completionAt(command, input.selectionStart ?? command.length, words.data);
+        const [first, second] = spot?.suggestions ?? [];
+        if (spot === null || first === undefined) {
+            return false;
+        }
+        if (second === undefined) {
+            choose(spot, first);
+            return true;
+        }
+        const shared = sharedStart(spot.suggestions);
+        if (shared.length > spot.typed.length) {
+            const next = fill(command, spot, shared, false);
+            put(next);
+            const narrowed = completionAt(next.line, next.caret, words.data);
+            setMenu(narrowed === null ? null : { spot: narrowed, active: 0 });
+        } else {
+            setMenu({ spot, active: 0 });
+        }
+        return true;
+    };
 
     const send = async (line: string) => {
         // A refused line comes back to the field, unless something else was typed there since.
@@ -440,6 +505,7 @@ function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) =>
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        setMenu(null);
         const line = command.trim();
         if (line === '') {
             return;
@@ -452,6 +518,37 @@ function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) =>
     };
 
     const onKeyDown = (event: KeyboardEvent<HTMLInputElement>) => {
+        const plain = !event.altKey && !event.ctrlKey && !event.metaKey;
+        if (menu !== null) {
+            const shown = Math.min(menu.spot.suggestions.length, SHOWN);
+            const chosen = menu.spot.suggestions[menu.active];
+            if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
+                event.preventDefault();
+                const step = event.key === 'ArrowDown' ? 1 : -1;
+                setMenu({ ...menu, active: (menu.active + step + shown) % shown });
+                return;
+            }
+            if (((event.key === 'Tab' && !event.shiftKey) || event.key === 'Enter') && chosen !== undefined) {
+                event.preventDefault();
+                choose(menu.spot, chosen);
+                return;
+            }
+            if (event.key === 'Escape') {
+                event.preventDefault();
+                setMenu(null);
+                return;
+            }
+            if (event.key === 'Tab') {
+                setMenu(null);
+                return;
+            }
+        }
+        if (event.key === 'Tab' && !event.shiftKey && plain) {
+            if (complete()) {
+                event.preventDefault();
+            }
+            return;
+        }
         if (event.key === 'ArrowUp' || event.key === 'ArrowDown') {
             event.preventDefault();
             const [next, value] = (event.key === 'ArrowUp' ? older : newer)(history, position, command);
@@ -466,12 +563,21 @@ function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) =>
     return (
         <>
             <form className="cmd" onSubmit={submit}>
+                {menu !== null && (
+                    <Suggestions
+                        id={listId}
+                        menu={menu}
+                        onPoint={(active) => setMenu({ ...menu, active })}
+                        onChoose={(suggestion) => choose(menu.spot, suggestion)}
+                    />
+                )}
                 <label className="cmd-field">
                     <span className="cmd-prompt" aria-hidden="true">
                         &gt;
                     </span>
                     <span className="sr-only">{t.console.commandLabel}</span>
                     <input
+                        ref={field}
                         className="cmd-input"
                         type="text"
                         autoComplete="off"
@@ -481,13 +587,32 @@ function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) =>
                         disabled={!open}
                         placeholder={note ?? undefined}
                         aria-busy={sending > 0 || undefined}
+                        // oxlint-disable-next-line jsx-a11y/prefer-tag-over-role -- an ARIA combobox: the field completes a command as it is typed
+                        role="combobox"
+                        aria-expanded={menu !== null}
+                        aria-controls={listId}
+                        aria-autocomplete="list"
+                        aria-activedescendant={menu === null ? undefined : optionId(listId, menu.active)}
                         value={command}
                         onChange={(event) => {
-                            setCommand(event.target.value);
+                            const { value, selectionStart } = event.target;
+                            setCommand(value);
                             setPosition(START);
                             setFeedback(null);
+                            if (menu !== null && words.data !== undefined) {
+                                // The list follows the word typed, and closes once another word starts.
+                                const spot = completionAt(value, selectionStart ?? value.length, words.data);
+                                setMenu(
+                                    spot !== null &&
+                                        spot.start === menu.spot.start &&
+                                        spot.suggestions.length > 0
+                                        ? { spot, active: 0 }
+                                        : null,
+                                );
+                            }
                         }}
                         onKeyDown={onKeyDown}
+                        onBlur={() => setMenu(null)}
                     />
                 </label>
                 <span className="cmd-hints">
@@ -499,7 +624,16 @@ function CommandLine({ onSent }: { onSent: (command: string, masked: boolean) =>
                         <kbd className="kbd">↑</kbd>
                         {t.console.history}
                     </span>
+                    {words.data !== undefined && (
+                        <span className="label-wide">
+                            <kbd className="kbd">{t.console.complete.tabKey}</kbd>
+                            {t.console.complete.hint}
+                        </span>
+                    )}
                 </span>
+                <output className="sr-only">
+                    {menu === null ? '' : t.console.complete.shown(menu.spot.suggestions.length)}
+                </output>
             </form>
             {feedback && (
                 <p className="cmd-feedback" data-tone={feedback.tone} role="alert">
