@@ -42,6 +42,9 @@ pub enum ConsoleRule {
     ListingUnreachable,
     /// The cfg sets no licence key.
     LicenseMissing,
+    /// An alert rule of the log channels matched lines of a resource, in a channel: not a line of the
+    /// console, and never its text.
+    LogAlert,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, TS)]
@@ -57,7 +60,7 @@ pub enum FindingSeverity {
 }
 
 impl ConsoleRule {
-    pub const ALL: [Self; 15] = [
+    pub const ALL: [Self; 16] = [
         Self::ScriptError,
         Self::ScriptLoad,
         Self::ResourceStartFailed,
@@ -73,6 +76,7 @@ impl ConsoleRule {
         Self::ConfigCommand,
         Self::ListingUnreachable,
         Self::LicenseMissing,
+        Self::LogAlert,
     ];
 
     pub const fn severity(self) -> FindingSeverity {
@@ -88,7 +92,8 @@ impl ConsoleRule {
             | Self::StateBagTooLarge
             | Self::DataFileMissing
             | Self::PoolSize
-            | Self::ConfigCommand => FindingSeverity::Warning,
+            | Self::ConfigCommand
+            | Self::LogAlert => FindingSeverity::Warning,
             Self::DeprecatedNative | Self::NativeArgument | Self::StreamFolder => FindingSeverity::Notice,
         }
     }

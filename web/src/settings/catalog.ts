@@ -55,6 +55,8 @@ export type SettingId =
     | 'entitiesCadence'
     | 'logsRetention'
     | 'logsPrivate'
+    | 'logsChannels'
+    | 'logsAlerts'
     | 'switchSftp'
     | 'switchChanges'
     | 'switchTools'
@@ -292,6 +294,8 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'logsRetention', applies: 'withinHour' },
             { id: 'logsPrivate', applies: 'now' },
+            { id: 'logsChannels', applies: 'now' },
+            { id: 'logsAlerts', applies: 'now' },
         ],
     },
     {

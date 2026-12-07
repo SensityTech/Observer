@@ -388,6 +388,10 @@ pub enum ErrorCode {
     TooManyCrashNotes,
     /// A knowledge file was refused whole. Params: `problem`, a `FileProblem`.
     InvalidKnowledgeFile,
+    /// A saved search's name is empty or too long, or its filters are not the Logs page's.
+    InvalidLogSearch,
+    /// The account keeps as many searches as it may. Params: `max`.
+    LogSearchesFull,
 }
 
 /// The body of every error response.

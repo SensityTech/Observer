@@ -8,6 +8,7 @@ import type { ConsoleBatch } from "./ConsoleBatch";
 import type { DiagnosticsEvent } from "./DiagnosticsEvent";
 import type { EntitiesLive } from "./EntitiesLive";
 import type { LiveSample } from "./LiveSample";
+import type { LogAlerts } from "./LogAlerts";
 import type { LogBatch } from "./LogBatch";
 import type { MapLive } from "./MapLive";
 import type { ResourcesView } from "./ResourcesView";
@@ -15,4 +16,4 @@ import type { ScheduleStatus } from "./ScheduleStatus";
 import type { ServerStatus } from "./ServerStatus";
 import type { ClothingLive } from "./clothing/ClothingLive";
 
-export type TopicEvent = { "topic": "audit", "data": AuditEntry } | { "topic": "server.status", "data": ServerStatus } | { "topic": "console", "data": ConsoleBatch } | { "topic": "metrics.live", "data": LiveSample } | { "topic": "server.schedule", "data": ScheduleStatus } | { "topic": "server.artifacts", "data": ArtifactsStatus } | { "topic": "server.alerts", "data": AlertList } | { "topic": "server.diagnostics", "data": DiagnosticsEvent } | { "topic": "server.changes", "data": ChangesLive } | { "topic": "server.map", "data": MapLive } | { "topic": "server.resources", "data": ResourcesView } | { "topic": "server.entities", "data": EntitiesLive } | { "topic": "server.admission", "data": AdmissionStatus } | { "topic": "server.logs", "data": LogBatch } | { "topic": "server.logs.private", "data": LogBatch } | { "topic": "server.clothing", "data": ClothingLive };
+export type TopicEvent = { "topic": "audit", "data": AuditEntry } | { "topic": "server.status", "data": ServerStatus } | { "topic": "console", "data": ConsoleBatch } | { "topic": "metrics.live", "data": LiveSample } | { "topic": "server.schedule", "data": ScheduleStatus } | { "topic": "server.artifacts", "data": ArtifactsStatus } | { "topic": "server.alerts", "data": AlertList } | { "topic": "server.diagnostics", "data": DiagnosticsEvent } | { "topic": "server.changes", "data": ChangesLive } | { "topic": "server.map", "data": MapLive } | { "topic": "server.resources", "data": ResourcesView } | { "topic": "server.entities", "data": EntitiesLive } | { "topic": "server.admission", "data": AdmissionStatus } | { "topic": "server.logs", "data": LogBatch } | { "topic": "server.logs.private", "data": LogBatch } | { "topic": "server.logs.alerts", "data": LogAlerts } | { "topic": "server.clothing", "data": ClothingLive };

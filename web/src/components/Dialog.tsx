@@ -122,6 +122,8 @@ export function Dialog({
 
     const submit = (event: FormEvent) => {
         event.preventDefault();
+        // A dialog opened from a form, as a settings category, submits itself alone.
+        event.stopPropagation();
         onSubmit?.();
     };
 

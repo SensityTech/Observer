@@ -1,5 +1,5 @@
 import { useNavigate } from '@tanstack/react-router';
-import { Filter, Lock, User } from 'lucide-react';
+import { CircleCheck, Filter, Lock, OctagonAlert, TriangleAlert, User } from 'lucide-react';
 
 import type { LogLine } from '../api/generated/LogLine';
 import type { LogPlayer } from '../api/generated/LogPlayer';
@@ -12,6 +12,13 @@ import { cn } from '../lib/cn';
 import { channelName, fieldOf, playerName, sentenceOf } from './words';
 
 const OUTCOME_TONE = { failure: 'danger', denied: 'warning' } as const;
+
+/** A level said in a word and an icon; an information says nothing. */
+const LEVEL_CHIP = {
+    success: { tone: 'success', icon: CircleCheck },
+    warning: { tone: 'warning', icon: TriangleAlert },
+    error: { tone: 'danger', icon: OctagonAlert },
+} as const;
 
 const sameDay = (a: Date, b: Date) =>
     a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
@@ -41,7 +48,11 @@ export function LogRow({
 }) {
     const { t, format } = useI18n();
     const sentence = sentenceOf(t, line);
-    const player = line.player === null ? null : <PlayerChip player={line.player} onPlayer={onPlayer} />;
+    const player =
+        line.player === null ? null : (
+            <Who player={line.player} label={line.player.label} onPlayer={onPlayer} />
+        );
+    const level = line.level === 'info' ? null : LEVEL_CHIP[line.level];
     const outcome = line.event?.kind === 'audit' ? line.event.outcome : 'success';
     const channel = (
         <span className="text-meta font-medium whitespace-nowrap text-ink-3">
@@ -76,6 +87,11 @@ export function LogRow({
                             <span className="sr-only">{t.logs.privateLine}</span>
                         </span>
                     )}
+                    {level !== null && (
+                        <Chip tone={level.tone} icon={level.icon} className="self-center">
+                            {t.logs.levels[line.level]}
+                        </Chip>
+                    )}
                     {sentence.actor !== null && <span className="font-semibold">{sentence.actor}</span>}
                     {sentence.before !== '' && (
                         <span className="min-w-0 whitespace-pre-line [overflow-wrap:anywhere]">
@@ -85,6 +101,13 @@ export function LogRow({
                     {sentence.holdsPlayer && player}
                     {sentence.after !== '' && <span>{sentence.after}</span>}
                     {!sentence.holdsPlayer && player}
+                    {line.target !== null && (
+                        <Who
+                            player={line.target}
+                            label={line.target.label ?? t.logs.target}
+                            onPlayer={onPlayer}
+                        />
+                    )}
                     {outcome !== 'success' && (
                         <Chip tone={OUTCOME_TONE[outcome]}>{t.audit.outcomes[outcome]}</Chip>
                     )}
@@ -112,6 +135,28 @@ export function LogRow({
                 )}
             </div>
         </li>
+    );
+}
+
+/** A player with what they are to the line, when it says. */
+function Who({
+    player,
+    label,
+    onPlayer,
+}: {
+    player: LogPlayer;
+    label: string | null;
+    onPlayer: (license: string) => void;
+}) {
+    const chip = <PlayerChip player={player} onPlayer={onPlayer} />;
+    if (label === null) {
+        return chip;
+    }
+    return (
+        <span className="inline-flex max-w-full items-center gap-1.25">
+            <span className="text-meta whitespace-nowrap text-ink-3">{label}</span>
+            {chip}
+        </span>
     );
 }
 

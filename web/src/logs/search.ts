@@ -16,6 +16,10 @@ const SPANS: Record<Exclude<Period, 'custom'>, number> = {
     week: 7 * 86_400_000,
 };
 
+/** The least serious a line may be, past any: a success says no more than an information. */
+export const LEVELS = ['warning', 'error'] as const;
+export type LevelFilter = (typeof LEVELS)[number];
+
 /** The longest search the API takes, in characters. */
 export const MAX_SEARCH = 200;
 
@@ -25,6 +29,7 @@ export type LogsSearch = {
     /** A licence. */
     player?: string;
     search?: string;
+    level?: LevelFilter;
     period?: Exclude<Period, 'day'>;
     /** RFC 3339, with `custom` only. */
     since?: string;
@@ -52,6 +57,7 @@ export const parseLogsSearch = (raw: Record<string, unknown>): LogsSearch => {
         channel: channel !== undefined && CHANNEL.test(channel) ? channel : undefined,
         player: player !== undefined && LICENSE.test(player) ? player : undefined,
         search: search === undefined ? undefined : [...search].slice(0, MAX_SEARCH).join(''),
+        level: oneOf(LEVELS, raw.level),
         period: period === DEFAULT_PERIOD ? undefined : period,
         since: custom ? instant(raw.since) : undefined,
         until: custom ? instant(raw.until) : undefined,
@@ -67,6 +73,7 @@ export const filterOf = (search: LogsSearch, now: number): LogFilter => {
         channels: search.channel,
         player: search.player,
         search: search.search,
+        level: search.level,
         from: period === 'custom' ? search.since : new Date(now - SPANS[period]).toISOString(),
         to: period === 'custom' ? search.until : undefined,
     });

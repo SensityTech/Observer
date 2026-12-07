@@ -2,7 +2,7 @@ import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { X } from 'lucide-react';
 import { useState, type KeyboardEvent } from 'react';
 
-import type { LogsSettings as Settings } from '../api/generated/LogsSettings';
+import type { LogsSettingsView } from '../api/generated/LogsSettingsView';
 import { Permission } from '../api/generated/Permission';
 import { logChannelsQuery, logsSettingsQuery, RETENTIONS, saveLogsSettings } from '../api/logs';
 import { allows, useMe } from '../auth/me';
@@ -13,6 +13,8 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { SettingsForm, useSection } from './Form';
+import { LogAlertRules } from './LogAlertRules';
+import { LogChannels } from './LogChannels';
 import { CategoryHead, CategoryLink, CategoryLoading, Segmented, SettingRow, SettingsGroup } from './Row';
 
 type Outcome = { tone: 'success' | 'danger'; message: string };
@@ -43,7 +45,7 @@ export function LogsSettings() {
             )}
             {settings.isSuccess && (
                 <SettingsForm>
-                    <LogsForm stored={settings.data} />
+                    <LogsForm view={settings.data} />
                 </SettingsForm>
             )}
         </>
@@ -53,7 +55,10 @@ export function LogsSettings() {
 const sameList = (a: string[], b: string[]) =>
     a.length === b.length && a.every((name, index) => name === b[index]);
 
-function LogsForm({ stored }: { stored: Settings }) {
+const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
+
+function LogsForm({ view }: { view: LogsSettingsView }) {
+    const stored = view.settings;
     const { t } = useI18n();
     const words = t.settings.logs;
     const me = useMe();
@@ -67,28 +72,37 @@ function LogsForm({ stored }: { stored: Settings }) {
     });
     const [days, setDays] = useState(stored.retentionDays);
     const [hidden, setHidden] = useState(stored.privateChannels);
+    const [channels, setChannels] = useState(stored.channels);
+    const [alerts, setAlerts] = useState(stored.alerts);
     const [typed, setTyped] = useState('');
     const [refused, setRefused] = useState(false);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const save = useMutation({
-        mutationFn: () => saveLogsSettings({ retentionDays: days, privateChannels: hidden }),
+        mutationFn: () =>
+            saveLogsSettings({ retentionDays: days, privateChannels: hidden, channels, alerts }),
         onMutate: () => setOutcome(null),
         onSuccess: (saved) => {
-            client.setQueryData(logsSettingsQuery.queryKey, saved);
+            client.setQueryData(logsSettingsQuery.queryKey, { ...view, settings: saved });
             void client.invalidateQueries({ queryKey: logChannelsQuery.queryKey });
             setDays(saved.retentionDays);
             setHidden(saved.privateChannels);
+            setChannels(saved.channels);
+            setAlerts(saved.alerts);
             setOutcome({ tone: 'success', message: words.saved });
         },
         onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
     });
     const changedDays = days !== stored.retentionDays;
     const changedHidden = !sameList(hidden, stored.privateChannels);
+    const changedChannels = !same(channels, stored.channels);
+    const changedAlerts = !same(alerts, stored.alerts);
     useSection({
         changed: canManage
             ? [
                   ...(changedDays ? (['logsRetention'] as const) : []),
                   ...(changedHidden ? (['logsPrivate'] as const) : []),
+                  ...(changedChannels ? (['logsChannels'] as const) : []),
+                  ...(changedAlerts ? (['logsAlerts'] as const) : []),
               ]
             : [],
         pending: save.isPending,
@@ -96,6 +110,8 @@ function LogsForm({ stored }: { stored: Settings }) {
         discard: () => {
             setDays(stored.retentionDays);
             setHidden(stored.privateChannels);
+            setChannels(stored.channels);
+            setAlerts(stored.alerts);
             setTyped('');
             setRefused(false);
             setOutcome({ tone: 'success', message: words.discarded });
@@ -214,6 +230,28 @@ function LogsForm({ stored }: { stored: Settings }) {
                                 </p>
                             )}
                         </div>
+                    )}
+                </SettingRow>
+                <SettingRow id="logsChannels" field changed={canManage && changedChannels}>
+                    {(ids) => (
+                        <LogChannels
+                            ids={ids}
+                            channels={channels}
+                            roles={view.roles}
+                            known={(known.data?.channels ?? []).map((channel) => channel.name)}
+                            defaultDays={days}
+                            onChange={setChannels}
+                        />
+                    )}
+                </SettingRow>
+                <SettingRow id="logsAlerts" changed={canManage && changedAlerts}>
+                    {(ids) => (
+                        <LogAlertRules
+                            ids={ids}
+                            rules={alerts}
+                            known={(known.data?.channels ?? []).map((channel) => channel.name)}
+                            onChange={setAlerts}
+                        />
                     )}
                 </SettingRow>
             </SettingsGroup>

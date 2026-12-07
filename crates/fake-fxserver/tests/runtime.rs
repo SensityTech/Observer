@@ -3527,6 +3527,7 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
         supervision: observer.supervision.clone(),
         audit: observer.audit.clone(),
         features,
+        sessions: watch::channel(()).1,
     })
     .await
     .unwrap();
@@ -3549,7 +3550,10 @@ async fn a_resources_line_and_a_players_join_reach_the_log_channels_with_the_pla
             };
             let deadline = Instant::now() + WAIT;
             loop {
-                let page = logs.page(query.clone(), Permissions::all()).await.unwrap();
+                let page = logs
+                    .page(query.clone(), &observer_domain::logs::LogReader::OWNER)
+                    .await
+                    .unwrap();
                 if !page.lines.is_empty() {
                     return page.lines;
                 }

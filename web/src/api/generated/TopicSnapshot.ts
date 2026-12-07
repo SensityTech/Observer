@@ -7,6 +7,7 @@ import type { ChangesLive } from "./ChangesLive";
 import type { ConsoleSnapshot } from "./ConsoleSnapshot";
 import type { DiagnosticsSnapshot } from "./DiagnosticsSnapshot";
 import type { EntitiesLive } from "./EntitiesLive";
+import type { LogAlerts } from "./LogAlerts";
 import type { LogsLive } from "./LogsLive";
 import type { MapLive } from "./MapLive";
 import type { MetricsSnapshot } from "./MetricsSnapshot";
@@ -16,4 +17,4 @@ import type { ScheduleStatus } from "./ScheduleStatus";
 import type { ServerStatus } from "./ServerStatus";
 import type { ClothingLive } from "./clothing/ClothingLive";
 
-export type TopicSnapshot = { "topic": "status", "data": ObserverStatus } | { "topic": "audit", "data": AuditSnapshot } | { "topic": "server.status", "data": ServerStatus } | { "topic": "console", "data": ConsoleSnapshot } | { "topic": "metrics.live", "data": MetricsSnapshot } | { "topic": "server.schedule", "data": ScheduleStatus } | { "topic": "server.artifacts", "data": ArtifactsStatus } | { "topic": "server.alerts", "data": AlertList } | { "topic": "server.diagnostics", "data": DiagnosticsSnapshot } | { "topic": "server.changes", "data": ChangesLive } | { "topic": "server.map", "data": MapLive } | { "topic": "server.resources", "data": ResourcesView } | { "topic": "server.entities", "data": EntitiesLive } | { "topic": "server.admission", "data": AdmissionStatus } | { "topic": "server.logs", "data": LogsLive } | { "topic": "server.logs.private", "data": LogsLive } | { "topic": "server.clothing", "data": ClothingLive };
+export type TopicSnapshot = { "topic": "status", "data": ObserverStatus } | { "topic": "audit", "data": AuditSnapshot } | { "topic": "server.status", "data": ServerStatus } | { "topic": "console", "data": ConsoleSnapshot } | { "topic": "metrics.live", "data": MetricsSnapshot } | { "topic": "server.schedule", "data": ScheduleStatus } | { "topic": "server.artifacts", "data": ArtifactsStatus } | { "topic": "server.alerts", "data": AlertList } | { "topic": "server.diagnostics", "data": DiagnosticsSnapshot } | { "topic": "server.changes", "data": ChangesLive } | { "topic": "server.map", "data": MapLive } | { "topic": "server.resources", "data": ResourcesView } | { "topic": "server.entities", "data": EntitiesLive } | { "topic": "server.admission", "data": AdmissionStatus } | { "topic": "server.logs", "data": LogsLive } | { "topic": "server.logs.private", "data": LogsLive } | { "topic": "server.logs.alerts", "data": LogAlerts } | { "topic": "server.clothing", "data": ClothingLive };

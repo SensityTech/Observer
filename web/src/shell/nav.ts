@@ -76,6 +76,8 @@ export type NavEntry = {
     access: bigint | bigint[] | 'owner' | 'everyone';
     /** Shows how many alerts are live. */
     alerts?: boolean;
+    /** Shows how many alerts of the log channels came since the Logs page showed them. */
+    logAlerts?: boolean;
     /** Shows how many requests wait while the allowlist is on. */
     waiting?: boolean;
     /**
@@ -101,7 +103,7 @@ export const navSections = (t: Messages) => ({
     main: [
         { to: '/', label: t.nav.overview, icon: LayoutDashboard, access: Permission.DashboardView },
         { to: '/console', label: t.nav.console, icon: SquareTerminal, access: Permission.ConsoleView },
-        { to: '/logs', label: t.nav.logs, icon: Logs, access: Permission.LogsView },
+        { to: '/logs', label: t.nav.logs, icon: Logs, access: Permission.LogsView, logAlerts: true },
         {
             to: '/resources',
             label: t.nav.resources,

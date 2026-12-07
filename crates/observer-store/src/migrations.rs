@@ -39,6 +39,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0028_follow_latest.sql")),
     M::up(include_str!("../migrations/0029_account_language.sql")),
     M::up(include_str!("../migrations/0030_crash_knowledge.sql")),
+    M::up(include_str!("../migrations/0031_log_searches.sql")),
 ];
 
 /// The schema version this build migrates to.

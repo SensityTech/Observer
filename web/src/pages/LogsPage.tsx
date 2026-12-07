@@ -1,29 +1,48 @@
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useSearch } from '@tanstack/react-router';
-import { ArrowUp, Calendar, ChevronDown, Pause, Play, Search, User, X } from 'lucide-react';
+import {
+    ArrowUp,
+    Bell,
+    Braces,
+    Calendar,
+    ChevronDown,
+    Download,
+    FileSpreadsheet,
+    Pause,
+    Play,
+    Search,
+    User,
+    X,
+} from 'lucide-react';
 import { useEffect, useId, useMemo, useRef, useState, type CSSProperties, type FormEvent } from 'react';
 
 import type { LogLine } from '../api/generated/LogLine';
 import { Permission } from '../api/generated/Permission';
-import { logChannelsQuery, logsQuery, matchesLog, withLive, type LogFilter } from '../api/logs';
+import type { LogExportFormat } from '../api/generated/LogExportFormat';
+import { downloadLogs, logChannelsQuery, logsQuery, matchesLog, withLive, type LogFilter } from '../api/logs';
 import { allows, useMe } from '../auth/me';
-import { Button } from '../components/Button';
+import { Button, buttonVariants } from '../components/Button';
+import { Menu } from '../components/Menu';
 import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { SelectField } from '../components/SelectField';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useLinkState } from '../live/context';
+import { alertSearch, useLogAlerts } from '../logs/alerts';
 import { ChannelList, ChannelSelect } from '../logs/ChannelList';
 import { useLogLines } from '../logs/live';
 import { LogRow, lineTime } from '../logs/LogRow';
 import { PlayerFilter } from '../logs/PlayerFilter';
+import { SavedSearches } from '../logs/SavedSearches';
 import {
     filterOf,
     followsLive,
+    LEVELS,
     MAX_SEARCH,
     parseLogsSearch,
     periodOf,
@@ -74,6 +93,16 @@ export function LogsPage() {
     const [custom, setCustom] = useState(periodOf(search) === 'custom');
     const [draft, setDraft] = useState(search.search ?? '');
     const [typedFor, setTypedFor] = useState(search.search);
+    const alerts = useLogAlerts();
+    const [exportFailed, setExportFailed] = useState<string | null>(null);
+    const exportAs = (kind: LogExportFormat) => {
+        setExportFailed(null);
+        downloadLogs(filter, kind).catch((error: unknown) => setExportFailed(errorMessage(t, error)));
+    };
+    const seenAlerts = alerts.seen;
+    useEffect(() => {
+        seenAlerts();
+    }, [seenAlerts]);
     if (typedFor !== search.search) {
         setTypedFor(search.search);
         setDraft(search.search ?? '');
@@ -187,20 +216,21 @@ export function LogsPage() {
     const playerLine =
         search.player === undefined
             ? undefined
-            : shown.find((line) => line.player?.license === search.player);
+            : shown
+                  .flatMap((line) => [line.player, line.target])
+                  .find((player) => player?.license === search.player);
     const playerShown =
-        search.player === undefined
-            ? null
-            : playerLine?.player
-              ? playerName(t, playerLine.player)
-              : search.player;
+        search.player === undefined ? null : playerLine ? playerName(t, playerLine) : search.player;
     const current = search.channel ?? null;
     const channelInfo = channels.data?.channels.find((channel) => channel.name === current);
     const today = new Date(now);
     const time = (at: string) => lineTime(at, format.timestamp, today);
     const wide = shown.some((line) => time(line.at).length > 8);
     const narrowed =
-        search.channel !== undefined || search.player !== undefined || search.search !== undefined;
+        search.channel !== undefined ||
+        search.player !== undefined ||
+        search.search !== undefined ||
+        search.level !== undefined;
     const state =
         link !== 'live'
             ? { tone: 'neutral' as const, words: t.logs.linkDown }
@@ -216,18 +246,92 @@ export function LogsPage() {
                 <h1 className="page-title">
                     {t.logs.title} <span className="gloss max-md:hidden">{t.logs.gloss}</span>
                 </h1>
-                {follows && (
-                    <Button
-                        tone="secondary"
-                        size="sm"
-                        icon={paused ? Play : Pause}
-                        aria-pressed={paused}
-                        onClick={() => (paused ? showHeld() : setPaused(true))}
-                    >
-                        {paused ? t.logs.resume : t.logs.pause}
-                    </Button>
-                )}
+                <div className="flex flex-wrap items-center gap-2">
+                    {allows(me, Permission.LogsExport) && (
+                        <Menu
+                            label={t.logs.export.label}
+                            buttonClassName={buttonVariants({ tone: 'secondary', size: 'sm' })}
+                            placement="below-end"
+                            items={[
+                                {
+                                    label: t.logs.export.csv,
+                                    icon: FileSpreadsheet,
+                                    onSelect: () => exportAs('csv'),
+                                },
+                                {
+                                    label: t.logs.export.jsonl,
+                                    icon: Braces,
+                                    onSelect: () => exportAs('jsonl'),
+                                },
+                            ]}
+                        >
+                            <Download size={14} strokeWidth={1.75} aria-hidden="true" />
+                            {t.logs.export.label}
+                        </Menu>
+                    )}
+                    {follows && (
+                        <Button
+                            tone="secondary"
+                            size="sm"
+                            icon={paused ? Play : Pause}
+                            aria-pressed={paused}
+                            onClick={() => (paused ? showHeld() : setPaused(true))}
+                        >
+                            {paused ? t.logs.resume : t.logs.pause}
+                        </Button>
+                    )}
+                </div>
             </div>
+
+            {exportFailed !== null && (
+                <Notice tone="danger">
+                    {t.logs.export.failed} {exportFailed}
+                </Notice>
+            )}
+
+            <SavedSearches current={search} narrowed={narrowed} onApply={go} />
+
+            {alerts.recent.length > 0 && (
+                <section className="card min-w-0" aria-labelledby="log-alerts">
+                    <div className="flex flex-wrap items-center gap-2 border-b border-line px-4 py-2.5">
+                        <Bell size={15} strokeWidth={1.75} aria-hidden="true" className="text-warning" />
+                        <h2 id="log-alerts" className="mr-auto text-body font-semibold text-ink">
+                            {t.logs.alerts.title}
+                        </h2>
+                        <Button tone="ghost" size="sm" onClick={alerts.dismiss}>
+                            {t.logs.alerts.clear}
+                        </Button>
+                    </div>
+                    <ul className="flex flex-col">
+                        {alerts.recent.slice(0, 5).map((alert, index) => (
+                            <li key={`${String(alert.rule)}-${String(alert.line.id)}-${String(index)}`}>
+                                <button
+                                    type="button"
+                                    className="grid w-full grid-cols-[var(--log-time)_minmax(0,1fr)] items-baseline gap-3 border-b border-line px-4 py-2 text-left last:border-b-0 hover:bg-surface-2 max-md:grid-cols-1 max-md:gap-0.5"
+                                    style={{ '--log-time': '4.5rem' } as CSSProperties}
+                                    aria-label={t.logs.alerts.show(alert.name)}
+                                    onClick={() => go(alertSearch(alert))}
+                                >
+                                    <time
+                                        dateTime={alert.line.at}
+                                        className="font-mono text-small text-ink-3 tabular-nums"
+                                    >
+                                        {time(alert.line.at)}
+                                    </time>
+                                    <span className="flex min-w-0 flex-wrap items-baseline gap-x-2 text-ui">
+                                        <span className="font-semibold text-ink">{alert.name}</span>
+                                        <span className="text-meta text-ink-3">
+                                            {channelName(t, alert.line.channel)}
+                                            {alert.count > 1 && ` · ${t.logs.alerts.lines(alert.count)}`}
+                                        </span>
+                                        <span className="min-w-0 truncate text-ink-2">{alert.line.text}</span>
+                                    </span>
+                                </button>
+                            </li>
+                        ))}
+                    </ul>
+                </section>
+            )}
 
             {channels.data !== undefined && (
                 <ChannelSelect channels={channels.data.channels} current={current} onPick={pickChannel} />
@@ -309,6 +413,20 @@ export function LogsPage() {
                                 <X size={13} strokeWidth={2} aria-hidden="true" />
                             </button>
                         )}
+                        <SelectField
+                            label={t.logs.level}
+                            labelHidden
+                            value={search.level ?? 'any'}
+                            choices={(['any', ...LEVELS] as const).map((level) => ({
+                                value: level,
+                                label: t.logs.levelChoices[level],
+                            }))}
+                            narrowed={search.level !== undefined}
+                            onChange={(level) =>
+                                go({ ...search, level: level === 'any' ? undefined : level })
+                            }
+                            className="w-44 [&_select]:h-9.5 max-md:w-full"
+                        />
                         <div className="flex items-center gap-1.5 max-md:w-full">
                             <Segmented
                                 label={t.logs.period}

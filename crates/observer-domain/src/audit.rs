@@ -410,10 +410,17 @@ pub enum AuditAction {
     CrashKnowledgeImported,
     /// The base was downloaded as a file; `details` hold how many entries.
     CrashKnowledgeExported,
+    /// Lines of the log channels were exported. `details` hold the format and the filter.
+    LogsExported,
+    /// A search of the Logs page was kept or changed. The target is its name; `details` hold its
+    /// id and whether everyone sees it.
+    LogSearchSaved,
+    /// The target is the search's name; `details` hold its id and whose it was.
+    LogSearchDeleted,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 180] = [
+    pub const ALL: [Self; 183] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -594,6 +601,9 @@ impl AuditAction {
         Self::CrashFindingDeleted,
         Self::CrashKnowledgeImported,
         Self::CrashKnowledgeExported,
+        Self::LogsExported,
+        Self::LogSearchSaved,
+        Self::LogSearchDeleted,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -779,6 +789,9 @@ impl AuditAction {
             Self::CrashFindingDeleted => "crash_finding_deleted",
             Self::CrashKnowledgeImported => "crash_knowledge_imported",
             Self::CrashKnowledgeExported => "crash_knowledge_exported",
+            Self::LogsExported => "logs_exported",
+            Self::LogSearchSaved => "log_search_saved",
+            Self::LogSearchDeleted => "log_search_deleted",
         }
     }
 

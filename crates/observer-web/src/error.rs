@@ -217,6 +217,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidLogQuery
         | ErrorCode::InvalidCrashNote
         | ErrorCode::InvalidLogsSettings
+        | ErrorCode::InvalidLogSearch
+        | ErrorCode::LogSearchesFull
         | ErrorCode::InvalidClothingSettings
         | ErrorCode::ClothingEditRefused
         | ErrorCode::ClothingResourceUnreadable

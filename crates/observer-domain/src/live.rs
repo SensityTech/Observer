@@ -13,7 +13,7 @@ use crate::changes::ChangesLive;
 use crate::diagnostics::{AlertList, DiagnosticsEvent, DiagnosticsSnapshot};
 use crate::entities::EntitiesLive;
 use crate::error::ErrorCode;
-use crate::logs::{LogBatch, LogsLive};
+use crate::logs::{LogAlerts, LogBatch, LogsLive};
 use crate::map::MapLive;
 use crate::metrics::{LiveSample, MetricsSnapshot};
 use crate::resources::ResourcesView;
@@ -97,6 +97,10 @@ pub enum Topic {
     /// permission.
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate,
+    /// What the log channels' alert rules matched, as far as the account reads the lines. Needs
+    /// the logs permission.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts,
     /// Each clothing project's head and where its resource stands: a build's progress, a
     /// deployment. Needs the clothing permission.
     #[serde(rename = "server.clothing")]
@@ -104,7 +108,7 @@ pub enum Topic {
 }
 
 impl Topic {
-    pub const ALL: [Self; 17] = [
+    pub const ALL: [Self; 18] = [
         Self::Status,
         Self::Audit,
         Self::ServerStatus,
@@ -121,6 +125,7 @@ impl Topic {
         Self::ServerAdmission,
         Self::ServerLogs,
         Self::ServerLogsPrivate,
+        Self::ServerLogAlerts,
         Self::ServerClothing,
     ];
 }
@@ -209,6 +214,9 @@ pub enum TopicSnapshot {
     ServerLogs(LogsLive),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogsLive),
+    /// None: the alerts raised before the topic started are gone.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts(LogAlerts),
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),
 }
@@ -256,6 +264,9 @@ pub enum TopicEvent {
     ServerLogs(LogBatch),
     #[serde(rename = "server.logs.private")]
     ServerLogsPrivate(LogBatch),
+    /// The alerts of the lines written in the last moment, oldest first.
+    #[serde(rename = "server.logs.alerts")]
+    ServerLogAlerts(LogAlerts),
     /// Every project again, whenever one moves: during a build, at most a few times a second.
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),

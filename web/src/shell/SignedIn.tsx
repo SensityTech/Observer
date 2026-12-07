@@ -6,6 +6,7 @@ import { meQuery } from '../api/auth';
 import { MeContext } from '../auth/me';
 import { AlertsProvider } from '../diagnostics/alerts';
 import { useRealtime } from '../live/context';
+import { LogAlertsProvider } from '../logs/alerts';
 import { ArtifactsProvider } from '../artifacts/context';
 import { Notifier } from '../notify/Notifier';
 import { ScheduleProvider } from '../schedule/context';
@@ -37,7 +38,7 @@ export function SignedIn({ children }: { children: ReactNode }) {
                         <AlertsProvider>
                             <AdmissionProvider>
                                 <Notifier />
-                                {children}
+                                <LogAlertsProvider>{children}</LogAlertsProvider>
                             </AdmissionProvider>
                         </AlertsProvider>
                     </ArtifactsProvider>

@@ -1,5 +1,5 @@
-import { cleanup, render } from '@testing-library/react';
-import { afterEach, beforeAll, describe, expect, it } from 'vitest';
+import { cleanup, fireEvent, render } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import { Dialog } from './Dialog';
 
@@ -21,6 +21,28 @@ describe('Dialog', () => {
     });
 
     afterEach(cleanup);
+
+    it('should submit itself alone when opened from a form', () => {
+        const outer = vi.fn();
+        const inner = vi.fn();
+        const { getByRole } = render(
+            <form onSubmit={outer}>
+                <Dialog
+                    title="New alert rule"
+                    onClose={() => {}}
+                    onSubmit={inner}
+                    footer={<button type="submit">Add the rule</button>}
+                >
+                    <input aria-label="Name" />
+                </Dialog>
+            </form>,
+        );
+
+        fireEvent.click(getByRole('button', { name: 'Add the rule' }));
+
+        expect(inner).toHaveBeenCalledOnce();
+        expect(outer).not.toHaveBeenCalled();
+    });
 
     it('should start on its first field', () => {
         const { getByLabelText } = render(dialog(true));
