@@ -43,7 +43,7 @@ fn json_files(folder: &Path, found: &mut Vec<std::path::PathBuf>) {
     };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
+        if crate::work::is_folder(&entry) {
             json_files(&path, found);
         } else if path.extension().is_some_and(|extension| extension == "json") {
             found.push(path);

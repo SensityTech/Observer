@@ -1,5 +1,18 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, Clock, Cloud, Database, Download, History, Pencil, Plus, Trash2, X } from 'lucide-react';
+import { Link } from '@tanstack/react-router';
+import {
+    ArchiveRestore,
+    Check,
+    Clock,
+    Cloud,
+    Database,
+    Download,
+    History,
+    Pencil,
+    Plus,
+    Trash2,
+    X,
+} from 'lucide-react';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 
 import {
@@ -13,6 +26,7 @@ import {
     downloadable,
     kindOf,
     placeOf,
+    restoreQuery,
     tookSeconds,
 } from '../api/backups';
 import type { BackupDestination } from '../api/generated/BackupDestination';
@@ -22,6 +36,7 @@ import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import { DestinationDialog } from '../backups/DestinationDialog';
 import { KIND_ICONS } from '../backups/icons';
+import { RestoreDialog, RestoreNotice } from '../backups/Restore';
 import { WhatDialog, WhenDialog } from '../backups/SettingsDialogs';
 import { useBackupsSummary, useServerTime } from '../backups/summary';
 import { Button, buttonVariants } from '../components/Button';
@@ -34,8 +49,19 @@ import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { anchorOf } from '../settings/catalog';
 
 const HISTORY_PAGE = 20;
+/** The start of the latest restore whose end was dismissed: it is not shown again. */
+const RESTORE_SEEN_KEY = 'observer.backups.restoreSeen';
+
+const readSeen = () => {
+    try {
+        return localStorage.getItem(RESTORE_SEEN_KEY);
+    } catch {
+        return null;
+    }
+};
 
 /** The game database's backups: when they run, what they dump, where the copies go, and each run. */
 export function BackupsPage() {
@@ -99,6 +125,28 @@ function Backups({ view }: { view: BackupsView }) {
         onError: (error) => setNotice({ tone: 'danger', message: errorMessage(t, error) }),
     });
 
+    // Read only while restores are on: their route answers nothing else.
+    const restores = useQuery({ ...restoreQuery, enabled: view.restores });
+    const restore = view.restores ? (restores.data?.restore ?? null) : null;
+    const [dismissed, setDismissed] = useState(readSeen);
+    // The history is read again once a restore ends, with the backup it made first.
+    const restoring = restore !== null && restore.outcome === null;
+    const wasRestoring = useRef(restoring);
+    useEffect(() => {
+        if (wasRestoring.current && !restoring) {
+            void queryClient.invalidateQueries({ queryKey: ['backups'] });
+        }
+        wasRestoring.current = restoring;
+    }, [restoring, queryClient]);
+    const dismiss = (startedAt: string) => {
+        setDismissed(startedAt);
+        try {
+            localStorage.setItem(RESTORE_SEEN_KEY, startedAt);
+        } catch {
+            // Private browsing: dismissed for this page only.
+        }
+    };
+
     const enabled = view.destinations.filter((destination) => destination.enabled);
     const { sentence, next } = useBackupsSummary(view);
     const canRun = allows(me, Permission.BackupsRun);
@@ -114,7 +162,9 @@ function Backups({ view }: { view: BackupsView }) {
                         {sentence} {next}
                     </p>
                 </div>
+                {/* A restore under way backs up first by itself, and has its own way to stop. */}
                 {canRun &&
+                    !restoring &&
                     (view.running === null ? (
                         <Button
                             tone="ink"
@@ -143,6 +193,14 @@ function Backups({ view }: { view: BackupsView }) {
                     )}
                 </Notice>
             )}
+            {restore !== null && (restore.outcome === null || restore.startedAt !== dismissed) && (
+                <RestoreNotice
+                    restore={restore}
+                    canCancel={allows(me, Permission.BackupsRestore)}
+                    onCancelled={refresh}
+                    onDismiss={() => dismiss(restore.startedAt)}
+                />
+            )}
             {notice !== null && (
                 <Notice ref={noticeRef} tabIndex={-1} tone={notice.tone}>
                     {notice.message}
@@ -153,7 +211,7 @@ function Backups({ view }: { view: BackupsView }) {
                 <WhatCard view={view} />
             </div>
             <DestinationsCard view={view} />
-            <HistoryCard view={view} />
+            <HistoryCard view={view} restores={view.restores ? 'on' : 'off'} restoring={restoring} />
         </>
     );
 }
@@ -491,11 +549,21 @@ function DestinationRow({
     );
 }
 
-function HistoryCard({ view }: { view: BackupsView }) {
+function HistoryCard({
+    view,
+    restores,
+    restoring,
+}: {
+    view: BackupsView;
+    restores: 'on' | 'off';
+    restoring: boolean;
+}) {
     const { t, format } = useI18n();
     const words = t.backups.history;
     const me = useMe();
+    const queryClient = useQueryClient();
     const id = useId();
+    const [restoringRun, setRestoringRun] = useState<BackupRun | null>(null);
     const [limit, setLimit] = useState(HISTORY_PAGE);
     const runs = useQuery({
         ...backupRunsQuery(limit),
@@ -513,6 +581,9 @@ function HistoryCard({ view }: { view: BackupsView }) {
         onError: (error) => setFailure(errorMessage(t, error)),
     });
     const mayDownload = allows(me, Permission.BackupsDownload);
+    // The database a restore writes over: the one the settings name now.
+    const target = view.source.problem === null ? view.source.database : null;
+    const mayRestore = restores === 'on' && allows(me, Permission.BackupsRestore) && target !== null;
     const page = runs.data;
 
     const why = (run: BackupRun) => {
@@ -611,7 +682,21 @@ function HistoryCard({ view }: { view: BackupsView }) {
                                             {took === null ? '' : format.duration(Math.round(took))}
                                         </td>
                                         <td className={table.td}>{copies(run)}</td>
-                                        <td className={cn(table.td, 'text-right')}>
+                                        <td className={cn(table.td, 'text-right whitespace-nowrap')}>
+                                            {mayRestore && copy !== null && (
+                                                <Button
+                                                    size="sm"
+                                                    tone="ghost"
+                                                    icon={ArchiveRestore}
+                                                    disabled={restoring || view.running !== null}
+                                                    aria-label={words.restoreOf(
+                                                        format.timestamp(run.startedAt, { seconds: false }),
+                                                    )}
+                                                    onClick={() => setRestoringRun(run)}
+                                                >
+                                                    <span className="max-md:sr-only">{words.restore}</span>
+                                                </Button>
+                                            )}
                                             {mayDownload && copy !== null && (
                                                 <Button
                                                     size="sm"
@@ -636,6 +721,30 @@ function HistoryCard({ view }: { view: BackupsView }) {
                         </tbody>
                     </table>
                 </div>
+            )}
+            {restores === 'off' && me.isOwner && page !== undefined && page.runs.length > 0 && (
+                <p className="flex flex-wrap items-center gap-x-2 gap-y-1 border-t border-line px-5 py-3 text-small text-ink-3 max-md:px-4">
+                    {words.restoreOff}
+                    <Link
+                        to="/settings/$category"
+                        params={{ category: 'features' }}
+                        hash={anchorOf('switchRestore')}
+                        className="font-medium text-ink underline-offset-2 hover:underline max-md:inline-flex max-md:min-h-11 max-md:items-center"
+                    >
+                        {words.openFeatures}
+                    </Link>
+                </p>
+            )}
+            {restoringRun !== null && target !== null && (
+                <RestoreDialog
+                    run={restoringRun}
+                    database={target}
+                    onClose={() => setRestoringRun(null)}
+                    onStarted={() => {
+                        setRestoringRun(null);
+                        void queryClient.invalidateQueries({ queryKey: ['backups'] });
+                    }}
+                />
             )}
             {page?.nextBefore != null && (
                 <div className="flex justify-center border-t border-line p-3">

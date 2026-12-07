@@ -356,6 +356,8 @@ impl Server {
                 clock: clock.clone(),
                 data_dir: dir.path().join("data"),
                 schedule: Some(schedule.status()),
+                status: None,
+                features: Some(features.running()),
             },
             |_| {},
         )
@@ -797,7 +799,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "ffffffffff");
+    assert_eq!(session["me"]["permissions"], "1ffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);
@@ -1064,7 +1066,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
         .call(Method::PATCH, &path, Some(&owner), Some(edit("800")))
         .await;
     let unknown = server
-        .call(Method::PATCH, &path, Some(&owner), Some(edit("10000000000")))
+        .call(Method::PATCH, &path, Some(&owner), Some(edit("20000000000")))
         .await;
     let reset = server
         .call(
@@ -1079,7 +1081,7 @@ async fn accounts_are_managed_through_the_api_with_versions() {
     assert_eq!(updated.json()["permissions"], "100");
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.code(), "conflict");
-    assert_eq!(unknown.json()["params"]["permissions"], "10000000000");
+    assert_eq!(unknown.json()["params"]["permissions"], "20000000000");
     assert_eq!(reset.json()["temporaryPassword"].as_str().unwrap().len(), 20);
 
     let catalog = server

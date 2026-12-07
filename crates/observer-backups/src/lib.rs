@@ -1,11 +1,12 @@
 //! Backups of a game server's database, without Observer's state: the dump through the engine's own
-//! tool, the gzip file made of it and checked by reading it back, and the destinations its copies
-//! go to (a folder, SFTP, an S3-compatible store). What runs when, and the records, belong to
-//! `observer-app`.
+//! tool, the gzip file made of it and checked by reading it back, the destinations its copies go
+//! to (a folder, SFTP, an S3-compatible store), and a copy put back through the engine's client.
+//! What runs when, and the records, belong to `observer-app`.
 
 pub mod archive;
 pub mod destination;
 pub mod dump;
+pub mod restore;
 
 use std::io;
 
