@@ -9,7 +9,7 @@ import { Chip } from '../components/Chip';
 import { Menu } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
-import { channelName, fieldName, playerName, sentenceOf } from './words';
+import { channelName, fieldOf, playerName, sentenceOf } from './words';
 
 const OUTCOME_TONE = { failure: 'danger', denied: 'warning' } as const;
 
@@ -46,7 +46,7 @@ export function LogRow({
     time: string;
     onPlayer: (license: string) => void;
 }) {
-    const { t } = useI18n();
+    const { t, format } = useI18n();
     const sentence = sentenceOf(t, line);
     const player =
         line.player === null ? null : (
@@ -114,19 +114,20 @@ export function LogRow({
                 </p>
                 {(line.fields.length > 0 || line.resource !== null) && (
                     <ul className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
-                        {line.fields.map((field, index) => (
-                            <li
-                                key={`${field.key}-${String(index)}`}
-                                className="inline-flex h-5.5 max-w-full items-baseline gap-1.25 rounded-xs border border-line bg-bg-subtle px-1.75 text-meta leading-5.5 dark:bg-surface-2"
-                            >
-                                <span className="whitespace-nowrap text-ink-3">
-                                    {fieldName(t, line, field.key)}
-                                </span>
-                                <span className="truncate text-ink" title={field.value}>
-                                    {field.value}
-                                </span>
-                            </li>
-                        ))}
+                        {line.fields.map((field, index) => {
+                            const shown = fieldOf(t, format, line, field);
+                            return (
+                                <li
+                                    key={`${field.key}-${String(index)}`}
+                                    className="inline-flex h-5.5 max-w-full items-baseline gap-1.25 rounded-xs border border-line bg-bg-subtle px-1.75 text-meta leading-5.5 dark:bg-surface-2"
+                                >
+                                    <span className="whitespace-nowrap text-ink-3">{shown.label}</span>
+                                    <span className="truncate text-ink" title={shown.value}>
+                                        {shown.value}
+                                    </span>
+                                </li>
+                            );
+                        })}
                         {line.resource !== null && (
                             <li className="text-meta text-ink-3">{t.logs.resource(line.resource)}</li>
                         )}
@@ -174,7 +175,9 @@ function PlayerChip({ player, onPlayer }: { player: LogPlayer; onPlayer: (licens
             >
                 {[...name][0]?.toUpperCase() ?? '?'}
             </span>
-            <span className="truncate">{name}</span>
+            <span className="truncate" title={name}>
+                {name}
+            </span>
             {id !== null && <span className="text-ink-3 tabular-nums">{id}</span>}
         </>
     );

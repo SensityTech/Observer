@@ -145,6 +145,38 @@ async fn the_debug_pages_are_read_with_the_diagnostics_permission_over_a_window(
 }
 
 #[tokio::test]
+async fn what_each_resource_costs_is_read_with_diagnostics_only_while_debug_is_on() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let reader = server.member(&owner, "grace", "1000").await;
+    let stranger = server.member(&owner, "kenji", "200").await;
+
+    let off = server
+        .call(Method::GET, "/api/debug/costs", Some(&reader), None)
+        .await;
+    server.turn_debug(&owner, true).await;
+    let costs = server
+        .call(Method::GET, "/api/debug/costs", Some(&reader), None)
+        .await;
+    let refused = server
+        .call(Method::GET, "/api/debug/costs", Some(&stranger), None)
+        .await;
+
+    assert_eq!(off.status, StatusCode::NOT_FOUND);
+    assert_eq!(off.code(), "feature_disabled");
+    assert_eq!(costs.status, StatusCode::OK, "{}", costs.text);
+    let costs = costs.json();
+    assert_eq!(costs["status"]["state"], "waiting");
+    assert_eq!((&costs["window"], &costs["seconds"]), (&json!("5m"), &json!(300)));
+    assert_eq!(
+        (&costs["capture"], &costs["resources"]),
+        (&json!(null), &json!([])),
+        "no server runs: nothing is measured"
+    );
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+}
+
+#[tokio::test]
 async fn only_the_owner_says_a_host_is_known_and_only_of_a_host_a_resource_called() {
     let server = Server::new().await;
     let owner = server.owner().await;

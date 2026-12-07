@@ -13,9 +13,13 @@ use observer_domain::clothing::{
 pub const EXTENSION: &str = "dctpackage";
 const EXT_LZ4_BLOCK_ARRAY: i8 = 98;
 const EXT_LZ4_BLOCK: i8 = 99;
-const MAX_DECOMPRESSED: usize = 4 * 1024 * 1024 * 1024;
+/// Far past a real package, whose garments' files LZ4 barely shrinks, and short of what a file
+/// of a few bytes may make Observer hold.
+const MAX_DECOMPRESSED: usize = 512 * 1024 * 1024;
 const MAX_TEXTURES: usize = 26;
 const MAX_DEPTH: usize = 64;
+/// Each value read takes up to 64 bytes in memory whatever it took in the file.
+const MAX_VALUES: usize = 2_000_000;
 
 #[derive(Debug, thiserror::Error, PartialEq, Eq)]
 pub enum DctError {
@@ -87,11 +91,16 @@ impl<'a> Value<'a> {
 struct Reader<'a> {
     bytes: &'a [u8],
     at: usize,
+    values: usize,
 }
 
 impl<'a> Reader<'a> {
     fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes, at: 0 }
+        Self {
+            bytes,
+            at: 0,
+            values: 0,
+        }
     }
 
     fn done(&self) -> bool {
@@ -160,6 +169,10 @@ impl<'a> Reader<'a> {
     fn read(&mut self, depth: usize) -> Result<Value<'a>, DctError> {
         if depth > MAX_DEPTH {
             return Err(DctError::Broken("MessagePack nesting"));
+        }
+        self.values += 1;
+        if self.values > MAX_VALUES {
+            return Err(DctError::Broken("MessagePack values"));
         }
         let byte = self.take(1)?[0];
         Ok(match byte {
@@ -301,7 +314,8 @@ fn inflate(sizes: &[usize], blocks: &[&[u8]]) -> Result<Vec<u8>, DctError> {
         .try_fold(0_usize, |sum, size| sum.checked_add(*size))
         .filter(|total| *total <= MAX_DECOMPRESSED)
         .ok_or(DctError::Broken("declared size"))?;
-    let mut out = Vec::with_capacity(total);
+    let packed = blocks.iter().map(|block| block.len()).sum::<usize>();
+    let mut out = Vec::with_capacity(total.min(packed.saturating_mul(4)));
     for (size, block) in sizes.iter().zip(blocks) {
         lz4_block(block, &mut out, *size)?;
     }
