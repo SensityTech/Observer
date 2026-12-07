@@ -1,10 +1,13 @@
+import { useQuery } from '@tanstack/react-query';
 import { Ban as BanIcon, ChevronDown, Pencil, Undo2 } from 'lucide-react';
 
 import type { Ban } from '../api/generated/Ban';
+import { serversQuery } from '../api/servers';
 import { Chip } from '../components/Chip';
 import { useI18n } from '../i18n/I18nProvider';
 import { useNow } from '../lib/useNow';
 import { useVisit } from '../players/words';
+import { useCurrentServer } from '../servers/current';
 
 /**
  * A ban's length as it was last set: from when it was made to when it ends, or from the edit that
@@ -17,6 +20,25 @@ export const minutesOf = (ban: Pick<Ban, 'createdAt' | 'endsAt' | 'edits'>) => {
     const since = ban.edits.find((edit) => edit.ends !== null)?.at ?? ban.createdAt;
     return Math.round((Date.parse(ban.endsAt) - Date.parse(since)) / 60_000);
 };
+
+/**
+ * Where bans hold, said once the panel shows more than one server: the server shown, and where a
+ * ban holds. `null` with a single server, where every ban holds on it.
+ */
+export function useBanScope() {
+    const { t } = useI18n();
+    const list = useQuery(serversQuery).data;
+    const current = useCurrentServer();
+    if (list === undefined || list.servers.length < 2) {
+        return null;
+    }
+    const name = (id: string) => list.servers.find((server) => server.id === id)?.name ?? id;
+    return {
+        current: name(current),
+        of: (ban: Pick<Ban, 'server'>) =>
+            ban.server === null ? t.bans.scopeEvery : t.bans.scopeOnly(name(ban.server)),
+    };
+}
 
 /** Its state as a word, with an icon: a colour never carries it alone. */
 export function BanStateChip({ ban }: { ban: Ban }) {

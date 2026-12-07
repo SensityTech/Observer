@@ -15,7 +15,7 @@ import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useVisit } from '../players/words';
 import { EditDialog, LiftDialog } from './dialogs';
-import { BanEdits, BanStateChip, minutesOf } from './words';
+import { BanEdits, BanStateChip, minutesOf, useBanScope } from './words';
 
 /** The bans of a profile: the one in force said at the top, every one listed below. */
 export function PlayerBans({ player, zone }: { player: number; zone: string }) {
@@ -72,6 +72,7 @@ function ActiveBan({
     const words = t.bans.profile;
     const visit = useVisit(zone);
     const now = useNow(60_000);
+    const scopes = useBanScope();
     return (
         <Notice tone="danger">
             <span className="flex min-w-0 flex-1 flex-wrap items-start justify-between gap-x-4 gap-y-2">
@@ -87,6 +88,7 @@ function ActiveBan({
                     <span className="text-ink-2 [overflow-wrap:anywhere]">{ban.reason}</span>
                     <span className="text-ink-3">{words.madeBy(ban.by, visit(ban.createdAt), ban.code)}</span>
                     <span className="text-ink-3">{t.bans.refused(ban.refused)}</span>
+                    {scopes !== null && <span className="text-ink-3">{scopes.of(ban)}</span>}
                 </span>
                 {(onEdit !== undefined || onLift !== undefined) && (
                     <span className="flex flex-wrap gap-2">
@@ -111,6 +113,7 @@ function BansCard({ bans, zone }: { bans: Ban[]; zone: string }) {
     const { t } = useI18n();
     const words = t.bans;
     const visit = useVisit(zone);
+    const scopes = useBanScope();
     const active = bans.filter((ban) => ban.state === 'active').length;
     return (
         <Card
@@ -156,6 +159,7 @@ function BansCard({ bans, zone }: { bans: Ban[]; zone: string }) {
                                 </td>
                                 <td className={cn(table.td, 'align-top')}>
                                     <BanStateChip ban={ban} />
+                                    {scopes !== null && <div className={table.sub}>{scopes.of(ban)}</div>}
                                     {ban.lifted !== null && (
                                         <div className={table.sub}>
                                             {words.liftedBy(ban.lifted.by)}
@@ -182,6 +186,7 @@ function BansCard({ bans, zone }: { bans: Ban[]; zone: string }) {
                         <BanEdits ban={ban} zone={zone} />
                         <p className="text-meta text-ink-3">
                             {words.lengthOf(minutesOf(ban))} · {ban.by} · {visit(ban.createdAt)}
+                            {scopes !== null && ` · ${scopes.of(ban)}`}
                         </p>
                     </li>
                 ))}

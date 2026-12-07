@@ -3556,6 +3556,8 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        scopeEvery: 'On every server',
+        scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
             `${count(identifiers, { one: 'identifier', other: 'identifiers' })} and the licence, ${count(tokens, { one: 'token', other: 'tokens' })}`,
         heldTyped: (identifiers: number, tokens: number) =>
@@ -3633,6 +3635,10 @@ export const en = {
             identifiersMissing: 'Give at least one identifier.',
             online: (name: string) =>
                 `${name} is connected: the server drops them at once, with the refusal message.`,
+            scope: 'Where it holds',
+            scopes: { everyServer: 'Every server', thisServer: 'This server' },
+            scopeEvery: 'Refused on every server Observer runs, servers added later included.',
+            scopeThis: (server: string) => `Refused on ${server} only: the other servers let them in.`,
             submit: (length: string) => `Ban for ${length}`,
             submitPermanent: 'Ban for good',
             submitNoLength: 'Ban',
@@ -3654,6 +3660,7 @@ export const en = {
             neverNow: (before: string) =>
                 `Never ends, instead of ${before}: lift it by hand to let them back in.`,
             unchanged: 'Nothing to save: change the reason or the end.',
+            everyServer: 'This ban holds on every server: the change applies on all of them.',
             submit: 'Save changes',
         },
         liftDialog: {
@@ -3662,6 +3669,7 @@ export const en = {
             lead: 'They can connect again at once. The ban stays in the list as lifted, with your name.',
             why: 'Why',
             whyHint: 'Kept with the ban and in the audit log.',
+            everyServer: 'This ban holds on every server: lifting it lets them in on all of them.',
             submit: 'Lift ban',
         },
         profile: {
