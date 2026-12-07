@@ -1650,7 +1650,7 @@ fn file_rule(
 
 #[tokio::test]
 async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
-    use observer_domain::files::{Effect, Reach, Rights};
+    use observer_domain::files::{Effect, FileGroupRequest, Reach, Rights};
 
     let lab = Lab::new().await;
     let owner = lab.owner().await;
@@ -1662,7 +1662,13 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
     broken.folder = "resources/**".to_owned();
     let refused = lab
         .files
-        .create_group(&owner, "Mappers".to_owned(), String::new(), vec![broken])
+        .create_group(
+            &owner,
+            Servers::DEFAULT,
+            "Mappers".to_owned(),
+            String::new(),
+            vec![broken],
+        )
         .await
         .err()
         .unwrap();
@@ -1676,21 +1682,39 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
     assert_eq!(
         code(
             lab.files
-                .create_group(&manager, "Mappers".to_owned(), String::new(), textures.clone())
+                .create_group(
+                    &manager,
+                    Servers::DEFAULT,
+                    "Mappers".to_owned(),
+                    String::new(),
+                    textures.clone()
+                )
                 .await
         ),
         ErrorCode::OwnerOnly
     );
     let group = lab
         .files
-        .create_group(&owner, "Mappers".to_owned(), String::new(), textures.clone())
+        .create_group(
+            &owner,
+            Servers::DEFAULT,
+            "Mappers".to_owned(),
+            String::new(),
+            textures.clone(),
+        )
         .await
         .unwrap();
     assert_eq!(group.reach, Reach::Assets);
     assert_eq!(
         code(
             lab.files
-                .create_group(&owner, "mappers".to_owned(), String::new(), textures)
+                .create_group(
+                    &owner,
+                    Servers::DEFAULT,
+                    "mappers".to_owned(),
+                    String::new(),
+                    textures
+                )
                 .await
         ),
         ErrorCode::NameTaken
@@ -1704,11 +1728,14 @@ async fn only_the_owner_writes_file_groups_and_every_rule_is_checked() {
             lab.files
                 .update_group(
                     &owner,
+                    Servers::DEFAULT,
                     group.row.id,
-                    group.row.version + 1,
-                    "Mappers".to_owned(),
-                    String::new(),
-                    Vec::new()
+                    FileGroupRequest {
+                        name: "Mappers".to_owned(),
+                        description: String::new(),
+                        rules: Vec::new(),
+                        version: Some(group.row.version + 1),
+                    },
                 )
                 .await
         ),
@@ -1734,7 +1761,13 @@ async fn file_groups(
     ] {
         groups.push(
             lab.files
-                .create_group(owner, name.to_owned(), String::new(), vec![rule])
+                .create_group(
+                    owner,
+                    Servers::DEFAULT,
+                    name.to_owned(),
+                    String::new(),
+                    vec![rule],
+                )
                 .await
                 .unwrap(),
         );
@@ -1895,6 +1928,7 @@ async fn an_sftp_login_needs_a_registered_key_on_a_usable_access_and_locks_after
         .files
         .create_group(
             &owner,
+            Servers::DEFAULT,
             "Mappers".to_owned(),
             String::new(),
             vec![file_rule(Effect::Allow, &[], Rights::VIEW)],
@@ -1915,8 +1949,10 @@ async fn an_sftp_login_needs_a_registered_key_on_a_usable_access_and_locks_after
     };
     assert_eq!(grant.access_id, access_id);
     assert_eq!(grant.login, "linus");
-    assert_eq!(grant.groups.len(), 1);
-    assert_eq!(grant.root, launch_settings().data_path);
+    assert_eq!(grant.sites.len(), 1);
+    assert_eq!(grant.sites[0].server, Servers::DEFAULT);
+    assert_eq!(grant.sites[0].groups.len(), 1);
+    assert_eq!(grant.sites[0].root, launch_settings().data_path);
 
     lab.clock.advance(SignedDuration::from_mins(16));
     lab.files.sweep().await.unwrap();

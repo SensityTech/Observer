@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
-use observer_app::{Files, Grant};
+use observer_app::{Files, Grant, Site};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::files::{self, CaseRules, Decision, Right, Rule, RuleSet};
 use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TemporaryFile, TreeError};
@@ -23,80 +23,18 @@ const MAX_HANDLES: usize = 32;
 /// would pass the size clients accept.
 const LISTING_BATCH: usize = 100;
 
-/// One session's SFTP requests, answered from its tree under its access's rules.
-pub(crate) struct Sftp {
-    files: Files,
-    grant: Grant,
-    ip: String,
-    tree: Arc<ConfinedTree>,
+/// A server folder a session reaches: its tree, under the rules of the groups the access holds on
+/// that server.
+pub(crate) struct Reached {
+    pub(crate) site: Site,
+    pub(crate) tree: Arc<ConfinedTree>,
     /// Observer's own folders and files inside the server folder, as paths below its root.
-    refused: Vec<Vec<String>>,
-    handles: HashMap<String, Open>,
-    next: u64,
-    /// Ends the session's revocation watch when the session ends.
-    _watch: DropGuard,
-    /// Counts the session among those the server waits for when it stops.
-    session: TaskTrackerToken,
+    pub(crate) refused: Vec<Vec<String>>,
 }
 
-enum Open {
-    Read(File),
-    Write(Box<Upload>),
-    Listing(Vec<Listed>),
-}
-
-/// A file being written: a temporary file beside its target, committed by one rename on close.
-struct Upload {
-    folder: Folder,
-    temporary: TemporaryFile,
-    target: String,
-    path: Vec<String>,
-    /// Whether the target existed at the open, so the commit replaces it.
-    replace: bool,
-    /// Whether the target's bytes were copied in at the open (an open without truncation).
-    kept: bool,
-    append: bool,
-    limit: u64,
-    size: u64,
-    record: i64,
-    state: Progress,
-}
-
-/// What an upload came to so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Progress {
-    /// Nothing written or resized since the open.
-    Untouched,
-    Written,
-    /// A write was refused or failed: the upload is never committed.
-    Failed,
-}
-
-impl Sftp {
-    pub(crate) fn new(
-        files: Files,
-        grant: Grant,
-        ip: String,
-        tree: Arc<ConfinedTree>,
-        refused: Vec<Vec<String>>,
-        watch: DropGuard,
-        session: TaskTrackerToken,
-    ) -> Self {
-        Self {
-            files,
-            grant,
-            ip,
-            tree,
-            refused,
-            handles: HashMap::new(),
-            next: 0,
-            _watch: watch,
-            session,
-        }
-    }
-
+impl Reached {
     fn rules(&self) -> Vec<(i64, &[Rule])> {
-        self.grant
+        self.site
             .groups
             .iter()
             .map(|(id, rules)| (*id, rules.as_slice()))
@@ -138,6 +76,109 @@ impl Sftp {
             Decision::Denied { .. } | Decision::NoRule => Err(self.refused(path)),
         }
     }
+}
+
+/// One session's SFTP requests, answered from the folders it reaches under its access's rules.
+/// One folder is the session's root; several are each a folder of the root, named after their
+/// server's id.
+pub(crate) struct Sftp {
+    files: Files,
+    grant: Grant,
+    ip: String,
+    reached: Vec<Reached>,
+    handles: HashMap<String, Open>,
+    next: u64,
+    /// Ends the session's revocation watch when the session ends.
+    _watch: DropGuard,
+    /// Counts the session among those the server waits for when it stops.
+    session: TaskTrackerToken,
+}
+
+enum Open {
+    Read(File),
+    Write(Box<Upload>),
+    Listing(Vec<Listed>),
+}
+
+/// A file being written: a temporary file beside its target, committed by one rename on close.
+struct Upload {
+    /// The folder it is written in, among those the session reaches.
+    at: usize,
+    folder: Folder,
+    temporary: TemporaryFile,
+    target: String,
+    path: Vec<String>,
+    /// Whether the target existed at the open, so the commit replaces it.
+    replace: bool,
+    /// Whether the target's bytes were copied in at the open (an open without truncation).
+    kept: bool,
+    append: bool,
+    limit: u64,
+    size: u64,
+    record: i64,
+    state: Progress,
+}
+
+/// What an upload came to so far.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Progress {
+    /// Nothing written or resized since the open.
+    Untouched,
+    Written,
+    /// A write was refused or failed: the upload is never committed.
+    Failed,
+}
+
+/// Where a path of the session leads: above the server folders, when there are several, or into
+/// one of them, with the path below its root.
+enum Located {
+    Above,
+    In(usize, Vec<String>),
+}
+
+impl Sftp {
+    pub(crate) fn new(
+        files: Files,
+        grant: Grant,
+        ip: String,
+        reached: Vec<Reached>,
+        watch: DropGuard,
+        session: TaskTrackerToken,
+    ) -> Self {
+        Self {
+            files,
+            grant,
+            ip,
+            reached,
+            handles: HashMap::new(),
+            next: 0,
+            _watch: watch,
+            session,
+        }
+    }
+
+    fn locate(&self, path: &str) -> Result<Located, StatusCode> {
+        let path = files::normalise(path).map_err(|_| StatusCode::NoSuchFile)?;
+        if let [_] = self.reached.as_slice() {
+            return Ok(Located::In(0, path));
+        }
+        let Some((server, below)) = path.split_first() else {
+            return Ok(Located::Above);
+        };
+        self.reached
+            .iter()
+            .position(|reached| &reached.site.server == server)
+            .map(|at| Located::In(at, below.to_vec()))
+            .ok_or(StatusCode::NoSuchFile)
+    }
+
+    /// The folder `path` leads into; above the folders, nothing is.
+    fn inside(&self, path: &str) -> Result<(usize, Vec<String>), StatusCode> {
+        match self.locate(path)? {
+            Located::In(at, path) => Ok((at, path)),
+            Located::Above => Err(StatusCode::NoSuchFile),
+        }
+    }
 
     fn handle(&mut self, open: Open) -> String {
         self.next += 1;
@@ -148,15 +189,25 @@ impl Sftp {
 
     async fn audit(
         &self,
+        at: usize,
         action: AuditAction,
         outcome: Outcome,
         path: &[String],
         details: serde_json::Value,
     ) {
         let target = display(path);
+        let server = Some(self.reached[at].site.server.as_str());
         if let Err(error) = self
             .files
-            .record_session(&self.grant, self.ip.clone(), action, outcome, target, details)
+            .record_session(
+                &self.grant,
+                server,
+                self.ip.clone(),
+                action,
+                outcome,
+                target,
+                details,
+            )
             .await
         {
             tracing::error!(%error, "an SFTP audit entry could not be written");
@@ -165,18 +216,19 @@ impl Sftp {
 
     async fn blocking<T: Send + 'static>(
         &self,
+        at: usize,
         work: impl FnOnce(&ConfinedTree) -> Result<T, TreeError> + Send + 'static,
     ) -> Result<T, StatusCode> {
-        let tree = Arc::clone(&self.tree);
+        let tree = Arc::clone(&self.reached[at].tree);
         tokio::task::spawn_blocking(move || work(&tree))
             .await
             .map_err(|_| StatusCode::Failure)?
             .map_err(|error| status(&error))
     }
 
-    async fn existing(&self, path: &[String]) -> Result<Option<Entry>, StatusCode> {
+    async fn existing(&self, at: usize, path: &[String]) -> Result<Option<Entry>, StatusCode> {
         let relative = relative(path)?;
-        self.blocking(move |tree| match tree.entry(&relative) {
+        self.blocking(at, move |tree| match tree.entry(&relative) {
             Ok(entry) => Ok(Some(entry)),
             Err(TreeError::NotFound) => Ok(None),
             Err(error) => Err(error),
@@ -184,16 +236,22 @@ impl Sftp {
         .await
     }
 
-    async fn open_write(&mut self, path: Vec<String>, flags: OpenFlags) -> Result<String, StatusCode> {
+    async fn open_write(
+        &mut self,
+        at: usize,
+        path: Vec<String>,
+        flags: OpenFlags,
+    ) -> Result<String, StatusCode> {
         if self.handles.len() >= MAX_HANDLES {
             return Err(StatusCode::Failure);
         }
+        let reached = &self.reached[at];
         // The rights first: whether the entry exists is never told to an access that may not
         // write it either way.
-        if self.allow(&path, Right::Create).is_err() && self.allow(&path, Right::Modify).is_err() {
-            return Err(self.refused(&path));
+        if reached.allow(&path, Right::Create).is_err() && reached.allow(&path, Right::Modify).is_err() {
+            return Err(reached.refused(&path));
         }
-        let existing = self.existing(&path).await?;
+        let existing = self.existing(at, &path).await?;
         let replace = match &existing {
             Some(entry) if entry.kind != EntryKind::File => return Err(StatusCode::Failure),
             Some(_) if flags.contains(OpenFlags::EXCLUDE) => return Err(StatusCode::Failure),
@@ -205,7 +263,7 @@ impl Sftp {
         if !replace && !files::creatable(&name) {
             return Err(StatusCode::PermissionDenied);
         }
-        let limit = self
+        let limit = self.reached[at]
             .allow(&path, if replace { Right::Modify } else { Right::Create })?
             .unwrap_or(CEILING)
             .min(CEILING);
@@ -218,15 +276,11 @@ impl Sftp {
         let temporary_name = upload_name()?;
         let record = self
             .files
-            .record_upload(
-                self.grant.root.clone(),
-                parent.to_string(),
-                temporary_name.clone(),
-            )
+            .record_upload(&self.reached[at].site, parent.to_string(), temporary_name.clone())
             .await
             .map_err(|_| StatusCode::Failure)?;
         let opened = self
-            .blocking(move |tree| {
+            .blocking(at, move |tree| {
                 let folder = tree.open_folder(&parent)?;
                 let mut temporary = tree.create_temporary(&folder, &temporary_name)?;
                 let mut size = 0;
@@ -245,6 +299,7 @@ impl Sftp {
             }
         };
         Ok(self.handle(Open::Write(Box::new(Upload {
+            at,
             folder,
             temporary,
             target: name,
@@ -262,6 +317,7 @@ impl Sftp {
     /// Ends an upload on close: committed when it changed something and nothing failed,
     /// otherwise removed.
     async fn finish(&mut self, upload: Upload) -> Result<(), StatusCode> {
+        let at = upload.at;
         let failed = upload.state == Progress::Failed;
         let unchanged = upload.kept && upload.state == Progress::Untouched;
         if failed || unchanged {
@@ -272,10 +328,13 @@ impl Sftp {
                 path,
                 ..
             } = upload;
-            let _ = self.blocking(move |tree| tree.discard(&folder, temporary)).await;
+            let _ = self
+                .blocking(at, move |tree| tree.discard(&folder, temporary))
+                .await;
             let _ = self.files.forget_upload(record).await;
             if failed {
                 self.audit(
+                    at,
                     AuditAction::FileRefused,
                     Outcome::Denied,
                     &path,
@@ -288,15 +347,17 @@ impl Sftp {
         }
         // A target gone since the open is created, which takes the right to create.
         let mut replace = upload.replace;
-        if replace && self.existing(&upload.path).await?.is_none() {
-            if let Err(code) = self.allow(&upload.path, Right::Create) {
+        if replace && self.existing(at, &upload.path).await?.is_none() {
+            if let Err(code) = self.reached[at].allow(&upload.path, Right::Create) {
                 let Upload {
                     folder,
                     temporary,
                     record,
                     ..
                 } = upload;
-                let _ = self.blocking(move |tree| tree.discard(&folder, temporary)).await;
+                let _ = self
+                    .blocking(at, move |tree| tree.discard(&folder, temporary))
+                    .await;
                 let _ = self.files.forget_upload(record).await;
                 return Err(code);
             }
@@ -314,13 +375,14 @@ impl Sftp {
         // Shared with other commits, exclusive of the server tools' writes.
         let gate = self.files.commit_gate().shared().await;
         let committed = self
-            .blocking(move |tree| tree.commit(&folder, temporary, &target, replace))
+            .blocking(at, move |tree| tree.commit(&folder, temporary, &target, replace))
             .await;
         drop(gate);
         let _ = self.files.forget_upload(record).await;
         match committed {
             Ok(()) => {
                 self.audit(
+                    at,
                     AuditAction::FileWritten,
                     Outcome::Success,
                     &path,
@@ -331,6 +393,7 @@ impl Sftp {
             }
             Err(code) => {
                 self.audit(
+                    at,
                     AuditAction::FileRefused,
                     Outcome::Denied,
                     &path,
@@ -342,15 +405,20 @@ impl Sftp {
         }
     }
 
-    /// A rename or a move of a file. It never takes a file out from under a deny rule, never
-    /// gains a right, and replaces a file only with the right to modify it. Folders are not moved:
-    /// their contents would need the walk that checks every entry below them.
+    /// A rename or a move of a file, within one server folder. It never takes a file out from
+    /// under a deny rule, never gains a right, and replaces a file only with the right to modify
+    /// it. Folders are not moved: their contents would need the walk that checks every entry
+    /// below them.
     async fn move_entry(&mut self, from: &str, to: &str, replace: bool) -> Result<(), StatusCode> {
-        let source = files::normalise(from).map_err(|_| StatusCode::NoSuchFile)?;
-        let target = files::normalise(to).map_err(|_| StatusCode::NoSuchFile)?;
-        self.allow(&source, Right::Rename)?;
-        self.allow(&target, Right::Create)?;
-        let groups = self.rules();
+        let (at, source) = self.inside(from)?;
+        let (to_at, target) = self.inside(to)?;
+        if to_at != at {
+            return Err(StatusCode::OpUnsupported);
+        }
+        let reached = &self.reached[at];
+        reached.allow(&source, Right::Rename)?;
+        reached.allow(&target, Right::Create)?;
+        let groups = reached.rules();
         let rules = rule_set(&groups);
         if rules.any_deny(&source).is_some() || rules.any_deny(&target).is_some() {
             return Err(StatusCode::PermissionDenied);
@@ -362,19 +430,19 @@ impl Sftp {
         if gains || !files::creatable(&target_name) {
             return Err(StatusCode::PermissionDenied);
         }
-        match self.existing(&source).await? {
+        match self.existing(at, &source).await? {
             Some(entry) if entry.kind == EntryKind::File => {}
             Some(_) => return Err(StatusCode::OpUnsupported),
             None => return Err(StatusCode::NoSuchFile),
         }
-        let replace = replace && self.existing(&target).await?.is_some();
+        let replace = replace && self.existing(at, &target).await?.is_some();
         if replace {
-            self.allow(&target, Right::Modify)?;
+            self.reached[at].allow(&target, Right::Modify)?;
         }
         let (from_folder, name) = parent(&source)?;
         let (to_folder, new_name) = parent(&target)?;
         let gate = self.files.commit_gate().shared().await;
-        self.blocking(move |tree| {
+        self.blocking(at, move |tree| {
             let from = tree.open_folder(&from_folder)?;
             let to = tree.open_folder(&to_folder)?;
             tree.rename(&from, &name, &to, &new_name, replace)
@@ -382,6 +450,7 @@ impl Sftp {
         .await?;
         drop(gate);
         self.audit(
+            at,
             AuditAction::FileRenamed,
             Outcome::Success,
             &source,
@@ -401,7 +470,7 @@ impl Drop for Sftp {
         };
         for (_, open) in self.handles.drain() {
             if let Open::Write(upload) = open {
-                let tree = Arc::clone(&self.tree);
+                let tree = Arc::clone(&self.reached[upload.at].tree);
                 let files = self.files.clone();
                 let session = self.session.clone();
                 let Upload {
@@ -457,12 +526,21 @@ impl russh_sftp::server::Handler for Sftp {
     }
 
     async fn lstat(&mut self, id: u32, path: String) -> Result<Attrs, StatusCode> {
-        let path = files::normalise(&path).map_err(|_| StatusCode::NoSuchFile)?;
-        if !path.is_empty() && !self.shows(&path, true) && !self.shows(&path, false) {
+        let (at, path) = match self.locate(&path)? {
+            Located::Above => {
+                return Ok(Attrs {
+                    id,
+                    attrs: folder_attributes(),
+                });
+            }
+            Located::In(at, path) => (at, path),
+        };
+        let reached = &self.reached[at];
+        if !path.is_empty() && !reached.shows(&path, true) && !reached.shows(&path, false) {
             return Err(StatusCode::NoSuchFile);
         }
         let relative = relative(&path)?;
-        let entry = self.blocking(move |tree| tree.entry(&relative)).await?;
+        let entry = self.blocking(at, move |tree| tree.entry(&relative)).await?;
         Ok(Attrs {
             id,
             attrs: attributes(&entry),
@@ -490,9 +568,11 @@ impl russh_sftp::server::Handler for Sftp {
 
     async fn setstat(&mut self, id: u32, path: String, attrs: FileAttributes) -> Result<Status, StatusCode> {
         // Modes and times are ignored with success; a size change goes through an open handle.
-        let path = files::normalise(&path).map_err(|_| StatusCode::NoSuchFile)?;
-        if !path.is_empty() && !self.shows(&path, true) && !self.shows(&path, false) {
-            return Err(StatusCode::NoSuchFile);
+        if let Located::In(at, path) = self.locate(&path)? {
+            let reached = &self.reached[at];
+            if !path.is_empty() && !reached.shows(&path, true) && !reached.shows(&path, false) {
+                return Err(StatusCode::NoSuchFile);
+            }
         }
         if attrs.size.is_some() {
             return Err(StatusCode::OpUnsupported);
@@ -541,26 +621,39 @@ impl russh_sftp::server::Handler for Sftp {
     }
 
     async fn opendir(&mut self, id: u32, path: String) -> Result<Handle, StatusCode> {
-        let path = files::normalise(&path).map_err(|_| StatusCode::NoSuchFile)?;
-        if !self.may_open_folder(&path) {
-            return Err(StatusCode::NoSuchFile);
-        }
+        let located = self.locate(&path)?;
         if self.handles.len() >= MAX_HANDLES {
             return Err(StatusCode::Failure);
         }
+        let (at, path) = match located {
+            Located::Above => {
+                let listed = self
+                    .reached
+                    .iter()
+                    .map(|reached| Listed::new(reached.site.server.clone(), folder_attributes()))
+                    .collect();
+                let handle = self.handle(Open::Listing(listed));
+                return Ok(Handle { id, handle });
+            }
+            Located::In(at, path) => (at, path),
+        };
+        if !self.reached[at].may_open_folder(&path) {
+            return Err(StatusCode::NoSuchFile);
+        }
         let relative = relative(&path)?;
         let entries = self
-            .blocking(move |tree| {
+            .blocking(at, move |tree| {
                 let folder = tree.open_folder(&relative)?;
                 tree.list(&folder)
             })
             .await?;
+        let reached = &self.reached[at];
         let listed = entries
             .into_iter()
             .filter(|entry| {
                 let mut child = path.clone();
                 child.push(entry.name.clone());
-                self.shows(&child, entry.kind == EntryKind::Folder)
+                reached.shows(&child, entry.kind == EntryKind::Folder)
             })
             .map(|entry| Listed::new(entry.name.clone(), attributes(&entry)))
             .collect();
@@ -586,18 +679,18 @@ impl russh_sftp::server::Handler for Sftp {
         flags: OpenFlags,
         _attrs: FileAttributes,
     ) -> Result<Handle, StatusCode> {
-        let path = files::normalise(&filename).map_err(|_| StatusCode::NoSuchFile)?;
+        let (at, path) = self.inside(&filename)?;
         let writing =
             flags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
         let handle = if writing {
-            self.open_write(path, flags).await?
+            self.open_write(at, path, flags).await?
         } else {
             if self.handles.len() >= MAX_HANDLES {
                 return Err(StatusCode::Failure);
             }
-            self.allow(&path, Right::Read)?;
+            self.reached[at].allow(&path, Right::Read)?;
             let relative = relative(&path)?;
-            let file = self.blocking(move |tree| tree.open_file(&relative)).await?;
+            let file = self.blocking(at, move |tree| tree.open_file(&relative)).await?;
             self.handle(Open::Read(file))
         };
         Ok(Handle { id, handle })
@@ -693,39 +786,45 @@ impl russh_sftp::server::Handler for Sftp {
     }
 
     async fn remove(&mut self, id: u32, filename: String) -> Result<Status, StatusCode> {
-        let path = files::normalise(&filename).map_err(|_| StatusCode::NoSuchFile)?;
-        self.allow(&path, Right::Delete)?;
+        let (at, path) = self.inside(&filename)?;
+        self.reached[at].allow(&path, Right::Delete)?;
         let (folder, name) = parent(&path)?;
         let gate = self.files.commit_gate().shared().await;
-        self.blocking(move |tree| tree.remove_file(&tree.open_folder(&folder)?, &name))
-            .await?;
+        self.blocking(at, move |tree| {
+            tree.remove_file(&tree.open_folder(&folder)?, &name)
+        })
+        .await?;
         drop(gate);
-        self.audit(AuditAction::FileDeleted, Outcome::Success, &path, json!({}))
+        self.audit(at, AuditAction::FileDeleted, Outcome::Success, &path, json!({}))
             .await;
         Ok(ok(id))
     }
 
     async fn mkdir(&mut self, id: u32, path: String, _attrs: FileAttributes) -> Result<Status, StatusCode> {
-        let path = files::normalise(&path).map_err(|_| StatusCode::NoSuchFile)?;
-        self.allow(&path, Right::MakeFolder)?;
+        let (at, path) = self.inside(&path)?;
+        self.reached[at].allow(&path, Right::MakeFolder)?;
         let (folder, name) = parent(&path)?;
         if !files::creatable(&name) {
             return Err(StatusCode::PermissionDenied);
         }
-        self.blocking(move |tree| tree.make_folder(&tree.open_folder(&folder)?, &name))
-            .await?;
-        self.audit(AuditAction::FolderCreated, Outcome::Success, &path, json!({}))
+        self.blocking(at, move |tree| {
+            tree.make_folder(&tree.open_folder(&folder)?, &name)
+        })
+        .await?;
+        self.audit(at, AuditAction::FolderCreated, Outcome::Success, &path, json!({}))
             .await;
         Ok(ok(id))
     }
 
     async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
-        let path = files::normalise(&path).map_err(|_| StatusCode::NoSuchFile)?;
-        self.allow(&path, Right::RemoveFolder)?;
+        let (at, path) = self.inside(&path)?;
+        self.reached[at].allow(&path, Right::RemoveFolder)?;
         let (folder, name) = parent(&path)?;
-        self.blocking(move |tree| tree.remove_folder(&tree.open_folder(&folder)?, &name))
-            .await?;
-        self.audit(AuditAction::FolderRemoved, Outcome::Success, &path, json!({}))
+        self.blocking(at, move |tree| {
+            tree.remove_folder(&tree.open_folder(&folder)?, &name)
+        })
+        .await?;
+        self.audit(at, AuditAction::FolderRemoved, Outcome::Success, &path, json!({}))
             .await;
         Ok(ok(id))
     }
@@ -787,6 +886,14 @@ fn status(error: &TreeError) -> StatusCode {
         }
         _ => StatusCode::Failure,
     }
+}
+
+/// A server's folder as the level above the folders shows it.
+fn folder_attributes() -> FileAttributes {
+    let mut attrs = FileAttributes::empty();
+    attrs.set_dir(true);
+    attrs.permissions = Some(0o040_755);
+    attrs
 }
 
 fn attributes(entry: &Entry) -> FileAttributes {

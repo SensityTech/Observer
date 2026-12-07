@@ -916,6 +916,12 @@ In the panel, under **Files**:
   sftp -b deploy.txt -P 40126 -i deploy.key -o StrictHostKeyChecking=yes +deploy-main@panel.example.com
   ```
 
+Groups belong to a server: each reaches that server's folder. A login whose groups are all on one
+server lands in its folder; with groups on several, its root holds a folder per server, named by the
+server's id (`/default/resources/…`, `/test/resources/…`), each under the rules of its own groups,
+and a file never moves from one to another. While the `servers` feature is off, only the first
+server's folder is served.
+
 Whatever the groups say, no one reaches the cfg files (`*.cfg`, which hold the licence key and the
 database string), `cache/`, Observer's own folders and `observer.toml`, `.git`, `.env` files and key
 files. Every change is in the audit log; uploads are written to a temporary file and swapped in only

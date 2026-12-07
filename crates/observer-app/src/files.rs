@@ -8,22 +8,21 @@ use std::sync::Arc;
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
+use observer_domain::features::Feature;
 use observer_domain::files::{
     self, AccessChange, AccessHolder, AccessKey, CreateServiceRequest, CreatedServiceAccess, FileAccesses,
-    FileGroup, MyFileAccess, Reach, Rule, ServiceAccess, UserAccess,
+    FileGroup, FileGroupRequest, MyFileAccess, Reach, Rule, ServiceAccess, UserAccess,
 };
 use observer_store::files::{self as store, FileAccessRow, FileGroupRow, FileKeyRow, HostKeyRow};
 use observer_store::login_failures::FILES;
-use observer_store::{Connection, Database, StoreError, launch, users};
+use observer_store::{Connection, Database, StoreError, launch, servers, users};
 use serde_json::{Value, json};
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
 
 use crate::audit::Record;
 use crate::throttle;
-use crate::{Accounts, Caller, Clock, Error};
+use crate::{Accounts, Caller, Clock, Error, Features, Servers};
 
-/// The only server today.
-pub const SERVER: &str = "default";
 const MAX_GROUP_NAME: usize = 64;
 const MAX_RULES: usize = 64;
 /// The most keys one access holds.
@@ -53,7 +52,7 @@ pub enum Login {
     /// The key is the login's, but the access cannot log in now: counted toward the lock.
     Failed,
     Locked,
-    /// No server folder is saved yet.
+    /// No server its groups are on has a folder saved yet.
     NoServer,
 }
 
@@ -66,9 +65,8 @@ pub struct Grant {
     pub user_id: Option<i64>,
     /// The username as stored, or `+name` for a pipeline.
     pub login: String,
-    pub groups: Vec<(i64, Vec<Rule>)>,
-    /// The server's data folder, as the launch settings hold it.
-    pub root: String,
+    /// Each server the access holds groups on, in the panel's order.
+    pub sites: Vec<Site>,
     pub max_rate: Option<u64>,
     pub daily_budget: Option<u64>,
     /// The account's sign-in epoch at the login: signing out everywhere or a new password moves
@@ -76,11 +74,22 @@ pub struct Grant {
     pub auth_epoch: Option<i64>,
 }
 
+/// A server a session reaches: its folder, and the rules of the groups the access holds on it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Site {
+    pub server: String,
+    /// The server's data folder, as its launch settings hold it.
+    pub root: String,
+    pub groups: Vec<(i64, Vec<Rule>)>,
+}
+
 #[derive(Clone)]
 pub struct Files {
     db: Database,
     clock: Clock,
     accounts: Accounts,
+    /// Whether the servers besides the first are served; every one when not given.
+    features: Option<Features>,
     /// Bumped on every change to groups and accesses, so that live sessions check theirs again.
     changes: Arc<watch::Sender<()>>,
     gate: CommitGate,
@@ -118,9 +127,24 @@ impl Files {
             db,
             clock,
             accounts,
+            features: None,
             changes: Arc::new(watch::Sender::new(())),
             gate: CommitGate::default(),
         }
+    }
+
+    /// Serves the servers besides the first only while `features` runs several servers.
+    #[must_use]
+    pub fn with_features(mut self, features: Features) -> Self {
+        self.features = Some(features);
+        self
+    }
+
+    /// Whether sessions reach the servers besides the first.
+    fn several(&self) -> bool {
+        self.features
+            .as_ref()
+            .is_none_or(|features| features.runs(Feature::Servers))
     }
 
     /// The gate SFTP commits take shared and the server tools' writes exclusively.
@@ -138,8 +162,10 @@ impl Files {
         self.accounts.session_changes.subscribe()
     }
 
-    pub async fn groups(&self) -> Result<Vec<Group>, Error> {
-        let rows = self.db.read(|conn| store::groups(conn, SERVER)).await?;
+    /// The groups of `server`'s files.
+    pub async fn groups(&self, server: &str) -> Result<Vec<Group>, Error> {
+        let server = server.to_owned();
+        let rows = self.db.read(move |conn| store::groups(conn, &server)).await?;
         Ok(rows.into_iter().map(group).collect())
     }
 
@@ -148,6 +174,7 @@ impl Files {
     pub async fn create_group(
         &self,
         caller: &Caller,
+        server: &str,
         name: String,
         description: String,
         rules: Vec<Rule>,
@@ -156,10 +183,11 @@ impl Files {
         check_group(&name, &rules)?;
         let now = self.clock.now();
         let record = Record::by(caller, AuditAction::FileGroupCreated).target(name.clone());
+        let server = server.to_owned();
         let id = self
             .db
             .write(move |tx| {
-                let id = store::insert_group(tx, SERVER, &name, &description, &rules, now)?
+                let id = store::insert_group(tx, &server, &name, &description, &rules, now)?
                     .ok_or(ErrorCode::NameTaken)?;
                 record
                     .details(json!({ "rules": rules, "reach": files::reach(&rules) }))
@@ -171,23 +199,32 @@ impl Files {
         self.group(id).await
     }
 
+    /// Saves group `id` of `server` as `change` says, at the version it was read at.
     pub async fn update_group(
         &self,
         caller: &Caller,
+        server: &str,
         id: i64,
-        version: i64,
-        name: String,
-        description: String,
-        rules: Vec<Rule>,
+        change: FileGroupRequest,
     ) -> Result<Group, Error> {
+        let FileGroupRequest {
+            name,
+            description,
+            rules,
+            version,
+        } = change;
+        let version = version.ok_or(ErrorCode::InvalidRequest)?;
         owner(caller)?;
         check_group(&name, &rules)?;
         let now = self.clock.now();
         let record = Record::by(caller, AuditAction::FileGroupChanged).target(name.clone());
+        let server = server.to_owned();
         self.db
             .write(move |tx| {
-                let before = store::group(tx, id)?.ok_or(ErrorCode::NotFound)?;
-                if name != before.name && store::groups(tx, SERVER)?.iter().any(|other| other.id != id && other.name.eq_ignore_ascii_case(&name)) {
+                let before = store::group(tx, id)?
+                    .filter(|group| group.server_id == server)
+                    .ok_or(ErrorCode::NotFound)?;
+                if name != before.name && store::groups(tx, &server)?.iter().any(|other| other.id != id && other.name.eq_ignore_ascii_case(&name)) {
                     return Err(ErrorCode::NameTaken.into());
                 }
                 if !store::update_group(tx, id, version, &name, &description, &rules, now)? {
@@ -206,13 +243,16 @@ impl Files {
         self.group(id).await
     }
 
-    pub async fn delete_group(&self, caller: &Caller, id: i64) -> Result<(), Error> {
+    pub async fn delete_group(&self, caller: &Caller, server: &str, id: i64) -> Result<(), Error> {
         owner(caller)?;
         let now = self.clock.now();
         let caller = caller.clone();
+        let server = server.to_owned();
         self.db
             .write(move |tx| {
-                let group = store::group(tx, id)?.ok_or(ErrorCode::NotFound)?;
+                let group = store::group(tx, id)?
+                    .filter(|group| group.server_id == server)
+                    .ok_or(ErrorCode::NotFound)?;
                 store::delete_group(tx, id)?;
                 Record::by(&caller, AuditAction::FileGroupDeleted)
                     .target(group.name)
@@ -350,6 +390,7 @@ impl Files {
     pub async fn login(&self, login: String, fingerprint: String, ip: IpAddr) -> Result<Login, Error> {
         let now = self.clock.now();
         let network = throttle::network(ip);
+        let several = self.several();
         self.db
             .write(move |tx| {
                 if let Some(row) = FILES.get(tx, &login, &network)?
@@ -379,9 +420,10 @@ impl Files {
                     FILES.save(tx, &row)?;
                     return Ok(Login::Failed);
                 }
-                let Some(launch) = launch::get(tx, SERVER)? else {
+                let sites = sites(tx, &groups, several)?;
+                if sites.is_empty() {
                     return Ok(Login::NoServer);
-                };
+                }
                 store::record_login(tx, access.id, key.id, &ip.to_string(), now)?;
                 let epoch = user.as_ref().map(|user| user.auth_epoch);
                 Ok::<_, Error>(Login::Granted(Grant {
@@ -390,8 +432,7 @@ impl Files {
                     user_id: user.as_ref().map(|user| user.id),
 
                     login: user.map_or_else(|| login.clone(), |user| user.username),
-                    groups: groups.into_iter().map(|group| (group.id, group.rules)).collect(),
-                    root: launch.settings.data_path,
+                    sites,
                     max_rate: access.max_rate,
                     daily_budget: access.daily_budget,
                     auth_epoch: epoch,
@@ -439,13 +480,14 @@ impl Files {
             .await
     }
 
-    /// Records a temporary upload file before it is created, so that a crash leaves nothing behind
-    /// the next start does not remove.
-    pub async fn record_upload(&self, root: String, folder: String, name: String) -> Result<i64, Error> {
+    /// Records a temporary upload file in `site`'s folder before it is created, so that a crash
+    /// leaves nothing behind the next start does not remove.
+    pub async fn record_upload(&self, site: &Site, folder: String, name: String) -> Result<i64, Error> {
         let now = self.clock.now();
+        let (server, root) = (site.server.clone(), site.root.clone());
         Ok(self
             .db
-            .write(move |tx| store::record_upload(tx, SERVER, &root, &folder, &name, now))
+            .write(move |tx| store::record_upload(tx, &server, &root, &folder, &name, now))
             .await?)
     }
 
@@ -458,10 +500,16 @@ impl Files {
         Ok(self.db.read(store::uploads).await?)
     }
 
-    /// Writes one audit entry for what a session did or was refused.
+    /// Writes one audit entry for what a session did or was refused in `server`'s folder, or above
+    /// the folders of several when `None`.
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "one audit entry, every part of it named"
+    )]
     pub async fn record_session(
         &self,
         grant: &Grant,
+        server: Option<&str>,
         ip: String,
         action: AuditAction,
         outcome: Outcome,
@@ -469,18 +517,22 @@ impl Files {
         details: Value,
     ) -> Result<(), Error> {
         let now = self.clock.now();
-        let record = Record::file_session(grant.user_id, grant.access_id, &grant.login, &ip, action)
+        let mut record = Record::file_session(grant.user_id, grant.access_id, &grant.login, &ip, action)
             .outcome(outcome)
             .target(target)
             .details(details);
+        if let Some(server) = server {
+            record = record.on(server);
+        }
         Ok(self.db.write(move |tx| record.write(tx, now)).await?)
     }
 
-    /// Whether a session may go on as it logged in: the same access, key and groups, still
-    /// usable. Any change ends the session rather than changing its rights mid-transfer.
+    /// Whether a session may go on as it logged in: the same access, key, groups and folders,
+    /// still usable. Any change ends the session rather than changing its rights mid-transfer.
     pub async fn still_granted(&self, grant: &Grant, ip: IpAddr) -> Result<bool, Error> {
         let now = self.clock.now();
         let grant = grant.clone();
+        let several = self.several();
         Ok(self
             .db
             .read(move |conn| {
@@ -493,24 +545,19 @@ impl Files {
                 else {
                     return Ok(false);
                 };
-                let groups: Vec<(i64, Vec<Rule>)> = store::access_groups(conn, access.id)?
-                    .into_iter()
-                    .map(|group| (group.id, group.rules))
-                    .collect();
+                let sites = sites(conn, &store::access_groups(conn, access.id)?, several)?;
                 let user_usable = match access.user_id {
                     Some(id) => users::get(conn, id)?.is_some_and(|user| {
                         !user.must_change_password && Some(user.auth_epoch) == grant.auth_epoch
                     }),
                     None => true,
                 };
-                let root = launch::get(conn, SERVER)?.map(|launch| launch.settings.data_path);
                 Ok(access.enabled
                     && access.expires_at.is_none_or(|end| end > now)
                     && key.expires_at.is_none_or(|end| end > now)
                     && files::network_allows(&access.networks, ip)
                     && user_usable
-                    && groups == grant.groups
-                    && root.as_deref() == Some(grant.root.as_str()))
+                    && sites == grant.sites)
             })
             .await?)
     }
@@ -801,6 +848,35 @@ impl Files {
 /// Whether `editor` may reset the password of `user_id`, given what its file access reaches: a
 /// reset hands the account over, so an access holding a Code group takes the owner, and one
 /// holding any group takes `FILES_MANAGE` as well.
+/// The servers `groups` are on, in the panel's order, each with its folder and the rules of
+/// its groups; the first one alone unless `several`. A server whose folder is not saved yet is
+/// left out.
+fn sites(conn: &Connection, groups: &[FileGroupRow], several: bool) -> Result<Vec<Site>, StoreError> {
+    let mut sites = Vec::new();
+    for server in servers::list(conn)? {
+        if !several && server.id != Servers::DEFAULT {
+            continue;
+        }
+        let held: Vec<(i64, Vec<Rule>)> = groups
+            .iter()
+            .filter(|group| group.server_id == server.id)
+            .map(|group| (group.id, group.rules.clone()))
+            .collect();
+        if held.is_empty() {
+            continue;
+        }
+        let Some(launch) = launch::get(conn, &server.id)? else {
+            continue;
+        };
+        sites.push(Site {
+            server: server.id,
+            root: launch.settings.data_path,
+            groups: held,
+        });
+    }
+    Ok(sites)
+}
+
 pub(crate) fn may_reset(conn: &Connection, editor: &Account, user_id: i64) -> Result<(), Error> {
     if editor.is_owner {
         return Ok(());
@@ -1055,5 +1131,87 @@ mod tests {
         assert_eq!(reason(parse_key("-----BEGIN OPENSSH PRIVATE KEY-----")), "format");
         assert_eq!(reason(parse_key(&format!("ssh-ed25519 {data}x"))), "format");
         assert_eq!(reason(parse_key(&format!("{}\n{}", line(1), line(2)))), "format");
+    }
+}
+
+#[cfg(test)]
+mod sites {
+    use observer_domain::edition::Edition;
+    use observer_domain::files::{Depth, Effect, Rights};
+    use observer_domain::launch::{LaunchSettings, OneSync, StoredLaunch};
+    use observer_store::scratch::Scratch;
+
+    use super::*;
+
+    fn stored(data_path: &str) -> StoredLaunch {
+        StoredLaunch {
+            settings: LaunchSettings {
+                edition: Edition::FivemLegacy,
+                data_path: data_path.to_owned(),
+                cfg_file: "server.cfg".to_owned(),
+                onesync: OneSync::On,
+                auto_start: false,
+                txadmin_events: false,
+                extra_arguments: Vec::new(),
+                hang_detection: true,
+                hang_timeout_seconds: 360,
+                stop_hold_seconds: 60,
+            },
+            version: 1,
+            legacy_build_path: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_reaches_each_server_its_groups_are_on_and_only_the_first_while_several_do_not_run() {
+        let dir = Scratch::new();
+        let db = dir.database().await;
+        let reached = db
+            .write(|tx| {
+                let now = jiff::Timestamp::now();
+                servers::insert(tx, "test", "Test", now)?.unwrap();
+                servers::insert(tx, "staging", "Staging", now)?.unwrap();
+                launch::save(tx, "default", &stored("C:/servers/live"), now)?;
+                launch::save(tx, "test", &stored("C:/servers/test"), now)?;
+                let rules = vec![Rule {
+                    effect: Effect::Allow,
+                    folder: "resources".to_owned(),
+                    depth: Depth::Tree,
+                    names: Vec::new(),
+                    rights: Rights::VIEW,
+                    max_file_size: None,
+                }];
+                let mut held = Vec::new();
+                for server in ["default", "test", "staging"] {
+                    let id = store::insert_group(tx, server, "Readers", "", &rules, now)?.unwrap();
+                    held.push(store::group(tx, id)?.unwrap());
+                }
+                let several = sites(tx, &held, true)?;
+                let first_only = sites(tx, &held, false)?;
+                Ok::<_, StoreError>((several, first_only))
+            })
+            .await
+            .unwrap();
+        let (several, first_only) = reached;
+
+        let roots = |sites: &[Site]| -> Vec<(String, String)> {
+            sites
+                .iter()
+                .map(|site| (site.server.clone(), site.root.clone()))
+                .collect()
+        };
+        assert_eq!(
+            roots(&several),
+            [
+                ("default".to_owned(), "C:/servers/live".to_owned()),
+                ("test".to_owned(), "C:/servers/test".to_owned()),
+            ],
+            "staging has no folder saved yet"
+        );
+        assert_eq!(
+            roots(&first_only),
+            [("default".to_owned(), "C:/servers/live".to_owned())]
+        );
+        assert_eq!(several[1].groups.len(), 1);
     }
 }
