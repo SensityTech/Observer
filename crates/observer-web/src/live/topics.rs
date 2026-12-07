@@ -168,10 +168,7 @@ pub(super) async fn open(
         )),
         Topic::ServerLogs => log_feed(scope()?, false, caller).await,
         Topic::ServerLogsPrivate => log_feed(scope()?, true, caller).await,
-        Topic::ServerLogAlerts => Ok(Feed {
-            snapshot: TopicSnapshot::ServerLogAlerts(LogAlerts::default()),
-            events: Some(log_events(scope()?.logs()?.follow_alerts(caller).await?, false)),
-        }),
+        Topic::ServerLogAlerts => log_alerts(scope()?, caller).await,
         Topic::ServerEntities => {
             let (snapshot, live, watching) = scope()?.entities()?.watch();
             Ok(Feed {
@@ -208,6 +205,14 @@ fn diagnostics_events(events: broadcast::Receiver<DiagnosticsEvent>) -> Events {
         };
         Some((delivery, events))
     }))
+}
+
+/// The alerts of the channels `caller` reads, from now on.
+async fn log_alerts(server: &Scope, caller: &Caller) -> Result<Feed, Error> {
+    Ok(Feed {
+        snapshot: TopicSnapshot::ServerLogAlerts(LogAlerts::default()),
+        events: Some(log_events(server.logs()?.follow_alerts(caller).await?, false)),
+    })
 }
 
 /// The newest line, then the lines of the private channels when `private`, of the others
