@@ -201,6 +201,15 @@ impl Clothing {
                     let Ok((_, project)) = store.head(&id) else {
                         continue;
                     };
+                    if files::clean_category(&project.category).as_deref() != Some(project.category.as_str())
+                    {
+                        let line = format!(
+                            "clothing: {} is not put in place: its category is not a folder under resources/",
+                            project.resource
+                        );
+                        done.push((line, None));
+                        continue;
+                    }
                     let places = files::places(&server, &project);
                     if files::touches_own(&places, &own) {
                         let line = format!(

@@ -283,6 +283,29 @@ async fn a_deployment_leaves_a_resource_the_project_did_not_put_in_place_alone()
 }
 
 #[tokio::test]
+async fn a_project_whose_category_leaves_resources_is_never_put_in_place() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let (_, mut project) = store.head(&id).unwrap();
+    project.category = "../..".to_owned();
+    store
+        .commit(
+            &project,
+            lab.clothing.inner.clock.now(),
+            None,
+            VersionCause::Created,
+        )
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+
+    let lines = lab.hook.before_spawn(&lab.server(), 1).await;
+
+    assert!(lines[0].contains("not put in place"), "{lines:?}");
+    assert!(!lab.dir.path().join("clothes").exists());
+}
+
+#[tokio::test]
 async fn a_project_moved_onto_another_resource_does_not_replace_it() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

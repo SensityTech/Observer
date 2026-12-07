@@ -14,24 +14,7 @@ use super::hook::{PreparedBuild, prepared_path};
 use super::store_error;
 use crate::{Error, OwnPaths};
 
-/// The folders under `resources/` a project's resource goes in, `/` separated, each a bracketed
-/// category as FiveM names them (`[clothes]`) or a plain folder; none goes up or out.
-pub fn clean_category(category: &str) -> Option<String> {
-    let parts: Vec<&str> = category
-        .split(['/', '\\'])
-        .filter(|part| !part.is_empty())
-        .collect();
-    let fine = parts.len() <= 8
-        && parts.iter().all(|part| {
-            part.len() <= 64
-                && *part != "."
-                && *part != ".."
-                && part.bytes().all(|byte| {
-                    byte.is_ascii_alphanumeric() || matches!(byte, b'[' | b']' | b'_' | b'-' | b'.')
-                })
-        });
-    fine.then(|| parts.join("/"))
-}
+pub use observer_clothing::rules::clean_category;
 
 pub fn joined(category: &str, resource: &str) -> String {
     if category.is_empty() {
