@@ -177,3 +177,31 @@ RegisterCommand('observer_example_log', function(source, args)
         log('line refused: ' .. tostring(refused))
     end
 end, true)
+
+-- Reads what a clothing resource Observer builds streams, from the console:
+-- `observer_example_clothing sensity_vestium` counts its places, hidden ones included. Its exports
+-- answer on the clients too: a clothing shop reads `GetHiddenIndexes()` there to skip those places.
+RegisterCommand('observer_example_clothing', function(source, args)
+    if source ~= 0 then
+        return
+    end
+    local clothing = args[1] or ''
+    if GetResourceState(clothing) ~= 'started' then
+        log(('^3%s is not a started resource^7'):format(clothing))
+        return
+    end
+    local dump = exports[clothing]:GetDump()
+    local hidden = exports[clothing]:GetHiddenIndexes()
+    for _, gender in ipairs(dump.genders) do
+        local places, kept = 0, 0
+        for _, component in ipairs(gender.components) do
+            places = places + #component.drawables
+            local hiddenHere = ((hidden[gender.gender == 'male' and 1 or 2] or {})[gender.dlcName] or {}).components or {}
+            for _ in pairs(hiddenHere[component.componentId] or {}) do
+                kept = kept + 1
+            end
+        end
+        log(('%s %s: %d component places, %d kept out of the shops, %d props'):format(
+            gender.gender, gender.collection, places, kept, #gender.props))
+    end
+end, true)

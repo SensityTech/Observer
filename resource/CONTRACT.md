@@ -519,6 +519,88 @@ txAdmin has no way to hold a stop: a resource written for it gets `delay`, and s
 
 Exports to read the next restart, the server's state or whether maintenance is on come later.
 
+## Clothing resources
+
+A clothing resource Observer builds, from a project of the Clothing page, carries a script of its own,
+`observer_clothing.lua`, so that your resources read what it streams from the resource itself rather
+than from a copy that could drift. The same build writes the streamed files and the script, so what a
+script reads is always what the players received. It is not part of the bridge: it has no contract
+version, and its name is the resource's own, the one the project builds, such as `sensity_vestium`.
+
+The script is a `shared_script`, so its exports answer on the server and on every client. They take
+no argument and return tables built once, when the resource starts; treat them as read only.
+
+| Export | Returns |
+|---|---|
+| `GetHiddenIndexes()` | the places a shop must not offer |
+| `GetDump()` | every place the resource streams, garment by garment |
+| `GetCollections()` | the collections the resource adds, one per sex and pack |
+
+```lua
+local clothing = 'sensity_vestium' -- the resource the clothing project builds
+if GetResourceState(clothing) == 'started' then
+    local hidden = exports[clothing]:GetHiddenIndexes()
+    local dump = exports[clothing]:GetDump()
+    local collections = exports[clothing]:GetCollections()
+end
+```
+
+### `GetHiddenIndexes()`
+
+Keyed by sex, `1` male and `2` female, then by the collection's DLC name, the `dlcName` of
+`GetCollections()` (`mp_m_` or `mp_f_` and the collection), `''` for the base game, then
+`components` or `props`, then the component id or the prop anchor id, then the drawable's index in
+that collection, set to `true`:
+
+```lua
+{
+    [1] = {
+        ['mp_m_2024_01'] = {
+            components = {
+                [11] = { [4] = true, [9] = true },
+            },
+            props = {
+                [0] = { [2] = true },
+            },
+        },
+        [''] = { components = { [8] = { [15] = true } } },
+    },
+}
+```
+
+A place is hidden when it is a dummy holding a number for a garment to come, a place Rockstar keeps
+for the consoles, a garment the project keeps out of the shops, or a base-game drawable that shows
+nothing. It is the table Vestium writes into `clothes_hidden_indexes.lua`, keyed by numbers rather
+than by the shop's sex enum.
+
+### `GetDump()`
+
+What the resource streams, as `clothes_dump.json` holds it:
+
+- `dlcName`, the resource's DLC name;
+- `packs`, each with `pack`, `collection`, `mode` (`addon` or `replace`) and `replaceTarget`, the
+  collection a replace pack overwrites, or `nil`;
+- `genders`, each with `gender` (`male` or `female`), `collection`, `dlcName`, then:
+  - `components`, each with `slot` (`uppr`, `jbib`…), `componentId` and `drawables`, each with
+    `index` in the collection, `kind` (`drawable`, `dummy` or `gen9`), `textures`, `skin` (`u` or
+    `r`) and `gameName`, the streamed model's name, `nil` for a dummy;
+  - `props`, each with `anchorId`, `slot`, `index`, `kind` and `textures`.
+
+An index is the drawable's place in its collection, counted from 0, as the game's collection natives
+take it: it stays the same when another pack grows.
+
+### `GetCollections()`
+
+One entry per sex and collection: `gender` (`male` or `female`), `collection`, the pack's name for
+an addon pack and the replaced collection's short name (`2024_01`) for a replace pack, `dlcName`,
+the same with `mp_m_` or `mp_f_` before it, and `pack`, the project's pack that fills it.
+
+### When it changes
+
+A new build changes the tables at the next start of the resource, never while it runs: Observer
+swaps the built resource in before FXServer starts. A resource that caches them can read them again
+when it sees `onResourceStart` for the clothing resource.
+
 ## Example
 
 [`observer_example`](observer_example) finds the bridge and checks the contract version when it
@@ -527,5 +609,6 @@ a team plugs in its notifications, its cancellation notice, its saves and what s
 announcements and messages. It holds each stop for as long as its convar
 `observer_example_save_ms` says, 0 by default, as a save would. Its console command
 `observer_example_label` gives a player a label, or clears it, and `observer_example_log` writes a
-line to a log channel, to try the panel's side. It shows
+line to a log channel, to try the panel's side. `observer_example_clothing <resource>` reads a
+clothing resource's exports and counts its places. It shows
 nothing to players. Copy what fits into your own resources rather than running it as is.
