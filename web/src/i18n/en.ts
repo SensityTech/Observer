@@ -140,7 +140,8 @@ import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
 import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
-import type { Filter as ResourceFilter } from '../resources/list';
+import type { WordKind } from '../console/complete';
+import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
 import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
@@ -5375,6 +5376,23 @@ export const en = {
         enterKey: 'Enter',
         send: 'to send',
         history: 'history',
+        complete: {
+            label: 'Suggestions',
+            hint: 'complete',
+            tabKey: 'Tab',
+            escapeKey: 'Esc',
+            kinds: {
+                command: 'command',
+                convar: 'convar',
+                resource: 'resource',
+            } satisfies Record<WordKind, string>,
+            more: (value: number) =>
+                `${formatNumber('en', value)} more: type more of the name to narrow them`,
+            move: 'move',
+            choose: 'fill in',
+            close: 'close',
+            shown: (value: number) => count(value, { one: 'suggestion', other: 'suggestions' }),
+        },
         stopped: 'FXServer is stopped.',
         notRunning: 'FXServer is not running.',
         stopping: 'FXServer is stopping: it takes commands until it has quit.',
@@ -5417,6 +5435,25 @@ export const en = {
         find: 'Find a resource',
         noMatch: 'No resource matches.',
         none: 'FXServer knows no resource.',
+        orderLabel: 'Order of the list',
+        orders: { folder: 'By folder', cost: 'By server time' } satisfies Record<ListOrder, string>,
+        cost: {
+            about: (span: string) =>
+                `Server time is how long the Lua threads of each started resource ran themselves, a second, over the last ${span}, as Debug times them.`,
+            aboutCapture: (at: string) =>
+                ` A resource whose threads Debug does not time shows its time in the profiler's capture of ${at}.`,
+            threadsPage: 'Threads',
+            figure: (ms: string) => `${ms} ms/s`,
+            fromCapture: 'profiler',
+            threads: (ms: string, span: string) =>
+                `Its Lua threads ran ${ms} ms a second themselves, over the last ${span}.`,
+            capture: (ms: string, at: string, ticks: string) =>
+                `In the profiler's capture of ${at}, over ${ticks} ticks: ${ms} ms a second, its ticks and its events.`,
+            paused: 'Its timing paused for a while: its threads ran at least that long.',
+            doubt: 'A report of it held more time than its second could: the figure is in doubt.',
+            ranked: 'Every folder',
+            label: 'Server time',
+        },
         states: {
             started: 'Started',
             starting: 'Starting',
