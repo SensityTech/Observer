@@ -248,10 +248,10 @@ describe('ResourcesPage', () => {
 
     beforeEach(() => {
         vi.stubGlobal('fetch', (url: string, init?: RequestInit) => {
-            if (url.startsWith('/api/debug/')) {
+            if (url.startsWith('/api/servers/default/debug/')) {
                 debugAsked.push(url);
                 return Promise.resolve(
-                    Response.json(url === '/api/debug/status' ? debug.status : debug.costs),
+                    Response.json(url === '/api/servers/default/debug/status' ? debug.status : debug.costs),
                 );
             }
             return new Promise<Response>((answer) => {
@@ -391,7 +391,7 @@ describe('ResourcesPage', () => {
         const owner = await page();
         owner.say('snapshot', listed());
         await settle();
-        expect(debugAsked).toEqual(['/api/debug/status']);
+        expect(debugAsked).toEqual(['/api/servers/default/debug/status']);
         expect(owner.queryByRole('button', { name: words.orders.cost })).toBeNull();
         owner.live.stop();
         cleanup();
@@ -405,7 +405,7 @@ describe('ResourcesPage', () => {
         counting.say('snapshot', listed());
         await settle();
         await settle();
-        expect(debugAsked).toEqual(['/api/debug/status', '/api/debug/costs']);
+        expect(debugAsked).toEqual(['/api/servers/default/debug/status', '/api/servers/default/debug/costs']);
         expect(counting.queryByRole('button', { name: words.orders.cost })).toBeNull();
         counting.live.stop();
         cleanup();

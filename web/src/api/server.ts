@@ -42,7 +42,7 @@ export const sendCommand = (line: string) => send<CommandAck>('POST', `${SERVER(
 /** What the command line completes. The resources change with the run: read again once a while old. */
 export const consoleWordsQuery = queryOptions({
     queryKey: ['console-words'],
-    queryFn: ({ signal }) => getJson<ConsoleWords>(`${SERVER}/console/words`, signal),
+    queryFn: ({ signal }) => getJson<ConsoleWords>(`${SERVER()}/console/words`, signal),
     staleTime: 10_000,
 });
 

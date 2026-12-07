@@ -21,7 +21,7 @@ export const orderResource = (verb: ResourceVerb, order: ResourceOrder) =>
 /** The server folder's resources as FXServer would find them at its next start, read while it is stopped. */
 export const diskResourcesQuery = queryOptions({
     queryKey: ['resources', 'disk'],
-    queryFn: ({ signal }) => getJson<DiskResources>(`${PATH}/disk`, signal),
+    queryFn: ({ signal }) => getJson<DiskResources>(`${PATH()}/disk`, signal),
 });
 
 /** Has FXServer read its resource folders again. */

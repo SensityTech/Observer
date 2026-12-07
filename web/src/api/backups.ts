@@ -64,7 +64,7 @@ export const cancelBackup = () => send('DELETE', `${PATH()}/run`);
 /** The restore under way, or the latest that ended. Refused with `feature_disabled` while restores are off. */
 export const restoreQuery = queryOptions({
     queryKey: ['backups', 'restore'],
-    queryFn: ({ signal }) => getJson<DatabaseRestoreView>(`${PATH}/restore`, signal),
+    queryFn: ({ signal }) => getJson<DatabaseRestoreView>(`${PATH()}/restore`, signal),
     retry: false,
     refetchInterval: (query) =>
         query.state.data?.restore != null && query.state.data.restore.outcome === null
@@ -74,9 +74,9 @@ export const restoreQuery = queryOptions({
 
 /** Answers once every check passed: FXServer stopped, the copy stored, the database's name typed. */
 export const restoreCopy = (request: RestoreRequest) =>
-    send<DatabaseRestoreView>('POST', `${PATH}/restore`, request);
+    send<DatabaseRestoreView>('POST', `${PATH()}/restore`, request);
 
-export const cancelRestore = () => send('DELETE', `${PATH}/restore`);
+export const cancelRestore = () => send('DELETE', `${PATH()}/restore`);
 
 /** Hands a copy to the browser, as the console logs go: a plain link carries no session key. */
 export const downloadCopy = (copy: BackupCopy, name: string) =>
