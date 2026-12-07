@@ -42,6 +42,11 @@ pub enum Feature {
     /// Clothing projects for the freemode peds: built after every change into a resource of the
     /// server folder, which goes in place before the next start of FXServer.
     Clothing,
+    /// What the staff found out about crash signatures, kept here and shared as a file with other
+    /// servers. Off until the owner turns it on: it shows text the staff and other communities
+    /// wrote. Runs no task; its entries live in Observer's state, and which crashes they explain
+    /// is read from the drops while those run.
+    CrashKnowledge,
 }
 
 /// When a change of a switch takes effect.
@@ -169,7 +174,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 12] = [
+    pub const ALL: [Self; 13] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -182,6 +187,7 @@ impl Feature {
         Self::Entities,
         Self::Logs,
         Self::Clothing,
+        Self::CrashKnowledge,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -199,13 +205,14 @@ impl Feature {
             Self::Entities => "entities",
             Self::Logs => "logs",
             Self::Clothing => "clothing",
+            Self::CrashKnowledge => "crashKnowledge",
         }
     }
 
-    /// Whether it is on until the owner says otherwise. Debug alone waits to be asked for: it
-    /// changes a file of the build.
+    /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
+    /// changes a file of the build; the crash knowledge too, since it shows what others wrote.
     pub const fn on_by_default(self) -> bool {
-        !matches!(self, Self::Debug)
+        !matches!(self, Self::Debug | Self::CrashKnowledge)
     }
 
     pub fn from_name(name: &str) -> Option<Self> {
@@ -226,7 +233,8 @@ impl Feature {
     /// Observer's start.
     pub const fn turn_on(self) -> Applies {
         match self {
-            Self::Sftp => Applies::Now,
+            // The crash knowledge runs nothing: its routes are all it has.
+            Self::Sftp | Self::CrashKnowledge => Applies::Now,
             Self::Tools | Self::Debug => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
@@ -296,6 +304,7 @@ impl Feature {
             Self::Entities => ENTITIES,
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
+            Self::CrashKnowledge => &[],
         }
     }
 
@@ -338,7 +347,7 @@ impl Feature {
     /// The files and folders it keeps, under Observer's data folder.
     pub const fn files(self) -> &'static [&'static str] {
         match self {
-            Self::Sftp | Self::Debug | Self::Entities => &[],
+            Self::Sftp | Self::Debug | Self::Entities | Self::CrashKnowledge => &[],
             Self::Changes => &["changes.sqlite3"],
             Self::Tools => &["tools/backups"],
             Self::Diagnostics => &["crashes"],
@@ -360,7 +369,8 @@ impl Feature {
             | Self::Updates
             | Self::Debug
             | Self::Entities
-            | Self::Logs => ServerFolder::Untouched,
+            | Self::Logs
+            | Self::CrashKnowledge => ServerFolder::Untouched,
         }
     }
 
@@ -379,6 +389,7 @@ impl Feature {
             Self::Entities => &["/servers/default/entities"],
             Self::Logs => &["/servers/default/logs"],
             Self::Clothing => &["/servers/default/clothing"],
+            Self::CrashKnowledge => &["/servers/default/crash-knowledge"],
         }
     }
 
@@ -400,7 +411,9 @@ impl Feature {
             Self::Entities => &[Topic::ServerEntities],
             Self::Logs => &[Topic::ServerLogs, Topic::ServerLogsPrivate],
             Self::Clothing => &[Topic::ServerClothing],
-            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug => &[],
+            Self::Sftp | Self::Tools | Self::Drops | Self::Updates | Self::Debug | Self::CrashKnowledge => {
+                &[]
+            }
         }
     }
 

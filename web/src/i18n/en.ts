@@ -378,6 +378,11 @@ const permissions = {
         name: 'Deploy the clothing',
         description: 'Put back the resource before the latest deployment, at the next start.',
     },
+    crashNotesWrite: {
+        name: 'Write the crash knowledge',
+        description:
+            'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -398,6 +403,7 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    crashKnowledge: 'Crash knowledge',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -6644,6 +6650,10 @@ export const en = {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
             },
+            switchCrashKnowledge: {
+                label: 'Crash knowledge',
+                about: "What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.",
+            },
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
@@ -7746,6 +7756,13 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            crash_note_created: 'Crash explanation written',
+            crash_note_edited: 'Crash explanation edited',
+            crash_note_deleted: 'Crash explanation deleted',
+            crash_finding_added: 'Crash finding noted',
+            crash_finding_deleted: 'Crash finding deleted',
+            crash_knowledge_imported: 'Crash knowledge imported',
+            crash_knowledge_exported: 'Crash knowledge exported',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -10013,6 +10030,31 @@ export const en = {
             'Nothing to download: the resource is not built yet, or downloads are turned off.',
         invalid_clothing_settings:
             'Keep between 5 and 10,000 versions, and the trash between 1 and 3,650 days.',
+        invalid_crash_note: (params) =>
+            ({
+                title: 'Give it a title of one line, 120 characters at most.',
+                text: 'Write a cause or a fix, 4,000 characters at most each.',
+                link: 'Links are plain http or https addresses, 8 at most.',
+                signature: 'This is not a signature Observer writes.',
+                signatureAlone: 'A whole signature matches alone: leave the other parts empty.',
+                noPart: 'Say which crashes it explains: a signature, or at least one part.',
+                part: 'A code name, module, resource or code holds letters, digits, _, . and - only.',
+                offset: 'Offsets are hex, and the range must not end before it starts.',
+                author: 'The author’s name is missing or too long.',
+                key: 'This entry’s key is not one Observer writes.',
+                shape: 'This entry is not shaped as one.',
+            })[stringParam(params, 'problem')] ?? 'This explanation was refused.',
+        crash_note_not_found: 'This explanation no longer exists.',
+        crash_note_changed:
+            'Someone changed this explanation meanwhile. It was read again: check it and save again.',
+        too_many_crash_notes: 'The base holds as many explanations as it may: 5,000.',
+        invalid_knowledge_file: (params) =>
+            ({
+                tooLarge: 'This file is over 1 MB.',
+                unreadable: 'This file is not a crash knowledge file Observer reads.',
+                format: 'This file is of another format, or a newer version than this Observer reads.',
+                tooManyEntries: 'This file holds more than 1,000 entries.',
+            })[stringParam(params, 'problem')] ?? 'This file was refused.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

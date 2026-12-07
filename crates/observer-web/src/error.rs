@@ -79,6 +79,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ApprovalNotFound
         | ErrorCode::PassNotFound
         | ErrorCode::NoMapImage
+        | ErrorCode::CrashNoteNotFound
         | ErrorCode::FeatureDisabled => StatusCode::NOT_FOUND,
         ErrorCode::ContentNotKept => StatusCode::GONE,
         ErrorCode::Conflict
@@ -89,6 +90,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ClothingNothingToRollBack
         | ErrorCode::ClothingNotExportable
         | ErrorCode::ClothingPedUnavailable
+        | ErrorCode::CrashNoteChanged
         | ErrorCode::ServerRunning
         | ErrorCode::ServerNotRunning
         | ErrorCode::ServerStopping
@@ -157,6 +159,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage
         | ErrorCode::InvalidDropsSettings
+        | ErrorCode::TooManyCrashNotes
+        | ErrorCode::InvalidKnowledgeFile
         | ErrorCode::EditionInSetupOnly => StatusCode::UNPROCESSABLE_ENTITY,
         ErrorCode::JsonRequired => StatusCode::UNSUPPORTED_MEDIA_TYPE,
         ErrorCode::UnknownHost => StatusCode::MISDIRECTED_REQUEST,
@@ -197,6 +201,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::TooManyEntities
         | ErrorCode::InvalidEntitiesSettings
         | ErrorCode::InvalidLogQuery
+        | ErrorCode::InvalidCrashNote
         | ErrorCode::InvalidLogsSettings
         | ErrorCode::InvalidClothingSettings
         | ErrorCode::ClothingEditRefused

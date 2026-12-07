@@ -377,10 +377,24 @@ pub enum AuditAction {
     ClothingPedSet,
     /// The `.ycd` files the ped plays were sent; `details` hold their names.
     ClothingPedClipsSet,
+    /// A crash knowledge entry was written. The target is its key; `details` hold its title.
+    CrashNoteCreated,
+    /// An entry was changed. The target is its key; `details` hold its title and version.
+    CrashNoteEdited,
+    /// An entry was deleted, with what the staff found for it. The target is its key.
+    CrashNoteDeleted,
+    /// What the staff found of a crash was added to an entry. The target is the entry's key;
+    /// `details` hold the player's profile, if one was named.
+    CrashFindingAdded,
+    CrashFindingDeleted,
+    /// A knowledge file was imported; `details` hold the counts.
+    CrashKnowledgeImported,
+    /// The base was downloaded as a file; `details` hold how many entries.
+    CrashKnowledgeExported,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 167] = [
+    pub const ALL: [Self; 174] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -548,6 +562,13 @@ impl AuditAction {
         Self::ClothingStoreChecked,
         Self::ClothingPedSet,
         Self::ClothingPedClipsSet,
+        Self::CrashNoteCreated,
+        Self::CrashNoteEdited,
+        Self::CrashNoteDeleted,
+        Self::CrashFindingAdded,
+        Self::CrashFindingDeleted,
+        Self::CrashKnowledgeImported,
+        Self::CrashKnowledgeExported,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -720,6 +741,13 @@ impl AuditAction {
             Self::ClothingStoreChecked => "clothing_store_checked",
             Self::ClothingPedSet => "clothing_ped_set",
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
+            Self::CrashNoteCreated => "crash_note_created",
+            Self::CrashNoteEdited => "crash_note_edited",
+            Self::CrashNoteDeleted => "crash_note_deleted",
+            Self::CrashFindingAdded => "crash_finding_added",
+            Self::CrashFindingDeleted => "crash_finding_deleted",
+            Self::CrashKnowledgeImported => "crash_knowledge_imported",
+            Self::CrashKnowledgeExported => "crash_knowledge_exported",
         }
     }
 

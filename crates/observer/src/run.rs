@@ -496,6 +496,7 @@ async fn run_until_stopped(
         admission,
         statistics,
         discord: discord.clone(),
+        crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
     };
     let state = observer_web::AppState::new(
         BUILD,

@@ -347,6 +347,13 @@ const AUDIT_ACTIONS = {
     clothing_store_checked: true,
     clothing_ped_set: true,
     clothing_ped_clips_set: true,
+    crash_note_created: true,
+    crash_note_edited: true,
+    crash_note_deleted: true,
+    crash_finding_added: true,
+    crash_finding_deleted: true,
+    crash_knowledge_imported: true,
+    crash_knowledge_exported: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

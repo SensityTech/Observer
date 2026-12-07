@@ -8,6 +8,7 @@ mod bans;
 mod cfg;
 mod changes;
 mod clothing;
+mod crash_knowledge;
 mod debug;
 mod diagnostics;
 mod discord;
@@ -419,6 +420,7 @@ impl Server {
                 &["observer.test".to_owned()],
                 discord.port,
             ),
+            crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
         };
         let state = AppState::new(
             BUILD,
@@ -788,7 +790,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "7fffffffff");
+    assert_eq!(session["me"]["permissions"], "ffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);

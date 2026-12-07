@@ -356,6 +356,15 @@ pub enum ErrorCode {
     /// The garments are not drawn on the ped: the settings turned it off, or the ped's files were
     /// never sent. Params: `reason`, `off` or `missing`.
     ClothingPedUnavailable,
+    /// A crash knowledge entry was refused. Params: `problem`, a `NoteProblem`.
+    InvalidCrashNote,
+    CrashNoteNotFound,
+    /// The entry changed since the panel read it. Params: `version`, its version now.
+    CrashNoteChanged,
+    /// The server keeps as many entries as it may. Params: `most`.
+    TooManyCrashNotes,
+    /// A knowledge file was refused whole. Params: `problem`, a `FileProblem`.
+    InvalidKnowledgeFile,
 }
 
 /// The body of every error response.
