@@ -551,9 +551,9 @@ mod tests {
         while spawned.tree.members().unwrap().len() < 2 && std::time::Instant::now() < deadline {
             tokio::time::sleep(std::time::Duration::from_millis(20)).await;
         }
-        assert_eq!(
-            spawned.tree.members().unwrap().len(),
-            2,
+        // cmd's console host, conhost.exe, sometimes joins the job beside cmd and ping (measured).
+        assert!(
+            spawned.tree.members().unwrap().len() >= 2,
             "cmd and ping should both be in the job"
         );
 

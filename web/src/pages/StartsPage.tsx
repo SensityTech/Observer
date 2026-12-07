@@ -82,6 +82,14 @@ const useTime = () => {
             : `${format.number(ms / 1000, { maximumFractionDigits: ms >= 10_000 ? 1 : 2, minimumFractionDigits: ms >= 10_000 ? 1 : 2 })} ${t.starts.seconds}`;
 };
 
+/** How long a whole start took: seconds with one decimal, the unit apart for a tile's value. */
+const useStartSeconds = () => {
+    const { t, format } = useI18n();
+    const value = (ms: number) =>
+        format.number(ms / 1000, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+    return { value, text: (ms: number | null) => (ms === null ? '—' : `${value(ms)} ${t.starts.seconds}`) };
+};
+
 function Starts({ starts }: { starts: StartSummary[] }) {
     const [picked, setPicked] = useState<number | null>(null);
     const shown = starts.find((start) => start.id === picked) ?? starts[0];
@@ -106,8 +114,7 @@ function Totals({ starts }: { starts: StartSummary[] }) {
         .filter((ms): ms is number => ms !== null);
     const middle = median(took);
     const change = last?.tookMs != null && before?.tookMs != null ? last.tookMs - before.tookMs : null;
-    const seconds = (ms: number) =>
-        format.number(ms / 1000, { maximumFractionDigits: 1, minimumFractionDigits: 1 });
+    const seconds = useStartSeconds().value;
     if (last === undefined) {
         return null;
     }
@@ -256,10 +263,7 @@ function List({
     const titleId = useId();
     const [all, setAll] = useState(false);
     const listed = all ? starts : starts.slice(0, LISTED);
-    const seconds = (ms: number | null) =>
-        ms === null
-            ? '—'
-            : `${format.number(ms / 1000, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ${words.seconds}`;
+    const seconds = useStartSeconds().text;
     const middle = medianOf(starts);
     return (
         <section className="card min-w-0" aria-labelledby={titleId}>
@@ -280,6 +284,9 @@ function List({
                                 className={cn(
                                     'flex w-full flex-col gap-1.5 px-4 py-3 text-left',
                                     start.id === shown && 'bg-accent-soft',
+                                    start.id === listed.at(-1)?.id &&
+                                        listed.length === starts.length &&
+                                        'rounded-b-card',
                                 )}
                                 onClick={() => onPick(start.id)}
                             >
@@ -455,9 +462,10 @@ function Heading({
     comparison: StartComparison | undefined;
     onAgainst: (id: number) => void;
 }) {
-    const { t, format } = useI18n();
+    const { t } = useI18n();
     const words = t.starts;
     const when = useWhen();
+    const seconds = useStartSeconds().text;
     const selectId = useId();
     const index = starts.findIndex((other) => other.id === start.id);
     const previous = starts[index + 1];
@@ -465,9 +473,7 @@ function Heading({
     const meta = [
         words.kinds[start.kind],
         start.build === null ? null : words.meta.build(start.build),
-        start.tookMs === null
-            ? null
-            : `${format.number(start.tookMs / 1000, { maximumFractionDigits: 1, minimumFractionDigits: 1 })} ${words.seconds}`,
+        start.tookMs === null ? null : seconds(start.tookMs),
         words.meta.started(start.started, start.failed),
         start.cut ? words.meta.cut : null,
     ].filter((part): part is string => part !== null);

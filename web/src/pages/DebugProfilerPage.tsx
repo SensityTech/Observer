@@ -248,6 +248,7 @@ function Captures({
                                 className={cn(
                                     'flex w-full flex-col gap-1.5 px-4 py-3 text-left',
                                     row.id === shown && 'bg-accent-soft',
+                                    row.id === data.captures.at(-1)?.id && 'rounded-b-card',
                                 )}
                                 onClick={() => onPick(row.id)}
                             >
