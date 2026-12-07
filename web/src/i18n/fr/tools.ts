@@ -435,7 +435,7 @@ export const tools = section('tools', {
             },
             commandNotFound: {
                 title: 'Commande inconnue de cfx-server',
-                todo: 'cfx-server refuse la ligne avec «\u00a0Command not found\u00a0»\u00a0: retirez-la.',
+                todo: 'cfx-server refuse la ligne avec «\u00a0\u00a0\u00a0Command not found\u00a0\u00a0\u00a0»\u00a0: retirez-la.',
             },
             poolNotAllowed: {
                 title: 'Pool qui ne peut pas grandir',

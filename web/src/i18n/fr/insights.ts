@@ -149,8 +149,8 @@ export const findings = section('findings', {
             about: 'Une native appelée avec un argument d’un type qu’elle ne prend pas.',
         },
         streamFolder: {
-            name: 'Ancien dossier «\u00a0\u00a0\u00a0\u00a0stream/\u00a0\u00a0\u00a0\u00a0»',
-            about: 'FiveM Enhanced demande «\u00a0\u00a0\u00a0\u00a0stream_enhanced/\u00a0\u00a0\u00a0\u00a0» à la place.',
+            name: 'Ancien dossier «\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0stream/\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0»',
+            about: 'FiveM Enhanced demande «\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0stream_enhanced/\u00a0\u00a0\u00a0\u00a0\u00a0\u00a0» à la place.',
         },
         dataFileMissing: {
             name: 'Fichier de données absent',

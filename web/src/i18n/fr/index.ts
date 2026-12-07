@@ -1,17 +1,25 @@
 // French. Each file holds sections of the catalog; whatever they lack reads in English.
 
+import { about, docs, download, updates } from './about';
 import { artifacts, distribution, tiles, tree } from './artifacts';
+import { audit, logs } from './audit';
 import { backups } from './backups';
 import { cfg, overview } from './cfg';
 import { changes } from './changes';
+import { clothing } from './clothing';
 import { console, controls, resources, server_state } from './console';
 import { debug } from './debug';
 import { drops } from './drops';
+import { danger, errors, failure, permissionAreas, permissions, validation } from './errors';
 import { charts, findings, starts, threads } from './insights';
 import { allowlist, bans, entities, maintenance, map, moderation } from './moderation';
+import { files, myAccount, users } from './people';
 import { players } from './players';
 import { alerts, diagnostics, schedule } from './schedule';
+import { settings } from './settings';
+import { serverSetup } from './setup';
 import { account, app, common, language, nav, online, palette, shell, status, theme } from './shell';
+import { forbidden, login, notFound, passwordChange, reauth, server, setup, signIn } from './signin';
 import { statistics } from './statistics';
 import { tools } from './tools';
 
@@ -56,4 +64,30 @@ export const fr = {
     controls,
     console,
     resources,
+    notFound,
+    forbidden,
+    signIn,
+    login,
+    setup,
+    passwordChange,
+    reauth,
+    server,
+    serverSetup,
+    files,
+    users,
+    myAccount,
+    settings,
+    logs,
+    audit,
+    download,
+    updates,
+    about,
+    docs,
+    permissions,
+    clothing,
+    permissionAreas,
+    danger,
+    validation,
+    errors,
+    failure,
 };

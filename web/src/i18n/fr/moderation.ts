@@ -344,7 +344,7 @@ export const maintenance = section('maintenance', {
         preview: 'Ce que lit un joueur refusé',
         previewFailed: 'Le message de maintenance n’a pas pu être lu.',
         listed: (name) =>
-            `Dans la liste des serveurs de FiveM, le serveur prend le nom «\u00a0\u00a0\u00a0${name}\u00a0\u00a0\u00a0».`,
+            `Dans la liste des serveurs de FiveM, le serveur prend le nom «\u00a0\u00a0\u00a0\u00a0\u00a0${name}\u00a0\u00a0\u00a0\u00a0\u00a0».`,
         connected: 'Les joueurs connectés restent jusqu’à ce qu’ils partent.',
         change: 'Changer le message ou la liste',
         submit: 'Activer la maintenance',

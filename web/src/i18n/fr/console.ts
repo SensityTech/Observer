@@ -148,6 +148,22 @@ export const console = section('console', {
     enterKey: 'Entrée',
     send: 'pour envoyer',
     history: 'historique',
+    complete: {
+        label: 'Suggestions',
+        hint: 'compléter',
+        tabKey: 'Tab',
+        escapeKey: 'Échap',
+        kinds: {
+            command: 'commande',
+            convar: 'convar',
+            resource: 'ressource',
+        },
+        more: (value) => `${number(value)} de plus\u00a0: tapez plus du nom pour affiner`,
+        move: 'naviguer',
+        choose: 'remplir',
+        close: 'fermer',
+        shown: (value) => count(value, { one: 'suggestion', other: 'suggestions' }),
+    },
     stopped: 'FXServer est arrêté.',
     notRunning: 'FXServer ne tourne pas.',
     stopping: 'FXServer s’arrête\u00a0: il prend des commandes jusqu’à ce qu’il ait quitté.',
@@ -192,6 +208,24 @@ export const resources = section('resources', {
     find: 'Chercher une ressource',
     noMatch: 'Aucune ressource ne correspond.',
     none: 'FXServer ne connaît aucune ressource.',
+    orderLabel: 'Ordre de la liste',
+    orders: { folder: 'Par dossier', cost: 'Par temps serveur' },
+    cost: {
+        about: (span) =>
+            `Le temps serveur est la durée pendant laquelle les threads Lua de chaque ressource démarrée ont tourné eux-mêmes, par seconde, sur ${span}, tel que le débogage les mesure.`,
+        aboutCapture: (at) =>
+            ` Une ressource dont le débogage ne mesure pas les threads montre son temps dans la capture du profileur de ${at}.`,
+        threadsPage: 'Threads',
+        figure: (ms) => `${ms} ms/s`,
+        fromCapture: 'profileur',
+        threads: (ms, span) => `Ses threads Lua ont tourné eux-mêmes ${ms} ms par seconde, sur ${span}.`,
+        capture: (ms, at, ticks) =>
+            `Dans la capture du profileur de ${at}, sur ${ticks} ticks\u00a0: ${ms} ms par seconde, ses ticks et ses événements.`,
+        paused: 'Sa mesure s’est mise en pause un moment\u00a0: ses threads ont tourné au moins aussi longtemps.',
+        doubt: 'Un de ses relevés contenait plus de temps que sa seconde\u00a0: le chiffre est douteux.',
+        ranked: 'Tous les dossiers',
+        label: 'Temps serveur',
+    },
     states: {
         started: 'Démarrée',
         starting: 'Démarrage',

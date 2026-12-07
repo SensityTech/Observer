@@ -222,7 +222,7 @@ export const changes = section('changes', {
         purge: (name) => `Purger le contenu gardé de ${name}`,
         purgeTitle: 'Purger le contenu gardé\u202f?',
         purgeBody:
-            'Chaque version gardée de ce fichier quitte l’historique d’Observer, dans chaque démarrage et chaque vérification. Ses changements restent listés, sans leurs lignes. Ajoutez un motif «\u00a0\u00a0jamais montré\u00a0\u00a0» pour qu’il ne soit plus gardé.',
+            'Chaque version gardée de ce fichier quitte l’historique d’Observer, dans chaque démarrage et chaque vérification. Ses changements restent listés, sans leurs lignes. Ajoutez un motif «\u00a0\u00a0\u00a0\u00a0jamais montré\u00a0\u00a0\u00a0\u00a0» pour qu’il ne soit plus gardé.',
         purgeConfirm: 'Purger le contenu',
         purged: (path, versions, bytes) =>
             `${path}\u00a0: ${count(versions, { one: 'version effacée', other: 'versions effacées' })}, ${bytes}.`,

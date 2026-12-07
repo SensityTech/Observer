@@ -24,6 +24,12 @@ export type Translation<T> = T extends string
 export const section = <K extends keyof Messages, T extends Translation<Messages[K]>>(_key: K, words: T): T =>
     words;
 
+/** A part of a section, for a section long enough to span several files: `piece<Messages['a']['b']>()({…})`. */
+export const piece =
+    <T>() =>
+    <W extends Translation<T>>(words: W): W =>
+        words;
+
 const isRecord = (value: unknown): value is Record<string, unknown> =>
     typeof value === 'object' && value !== null && !Array.isArray(value);
 
