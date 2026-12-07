@@ -569,17 +569,18 @@ fn new_server(data_path: &str, port: u16) -> Value {
         "edition": "fivemLegacy",
         "port": port,
         "maxClients": 48,
-        "licenceKey": NEW_KEY,
     })
 }
 
 #[tokio::test]
-async fn a_new_server_is_written_in_an_empty_folder_audited_without_its_key_and_then_saved() {
+async fn a_new_server_is_written_in_an_empty_folder_takes_its_key_at_the_cfg_step_and_is_saved() {
     let server = Server::new().await;
     let owner = server.owner().await;
     let fresh = server.dir.path().join("fresh");
     let fresh = fresh.to_str().unwrap();
     let port = listener().local_addr().unwrap().port();
+    let cfg =
+        json!({ "dataPath": fresh, "cfgFile": "server.cfg", "edition": "fivemLegacy", "onesync": "on" });
 
     let checked = server
         .call(
@@ -591,6 +592,9 @@ async fn a_new_server_is_written_in_an_empty_folder_audited_without_its_key_and_
         .await;
     let created = server
         .call(Method::POST, NEW, Some(&owner), Some(new_server(fresh, port)))
+        .await;
+    let keyless = server
+        .call(Method::POST, CFG, Some(&owner), Some(cfg.clone()))
         .await;
 
     assert_eq!(checked.status, StatusCode::OK, "{}", checked.text);
@@ -608,13 +612,14 @@ async fn a_new_server_is_written_in_an_empty_folder_audited_without_its_key_and_
     assert_eq!(created.json()["problem"], Value::Null);
     assert_eq!(created.json()["detectedCfg"], "server.cfg");
     assert_eq!(created.json()["resources"]["resources"], 1);
-    assert!(!created.text.contains(NEW_KEY));
-    let cfg = fs::read_to_string(server.dir.path().join("fresh/server.cfg")).unwrap();
-    assert!(cfg.contains(&format!("sv_licenseKey \"{NEW_KEY}\"")), "{cfg}");
+    let path = server.dir.path().join("fresh/server.cfg");
+    let written = fs::read_to_string(&path).unwrap();
     assert!(
-        cfg.contains(&format!("endpoint_add_udp \"0.0.0.0:{port}\"")),
-        "{cfg}"
+        written.contains(&format!("endpoint_add_udp \"0.0.0.0:{port}\"")),
+        "{written}"
     );
+    assert!(!written.contains("sv_licenseKey"), "{written}");
+    assert_eq!(keyless.json()["facts"]["licence"], "missing");
     let audited = server.audited("server_created").await;
     assert_eq!(audited.len(), 1);
     assert_eq!(audited[0]["target"], fresh);
@@ -622,8 +627,15 @@ async fn a_new_server_is_written_in_an_empty_folder_audited_without_its_key_and_
         audited[0]["details"],
         json!({ "edition": "fivemLegacy", "port": port, "maxClients": 48 })
     );
-    assert!(!audited[0].to_string().contains("cfxk_"));
 
+    let keyed = server
+        .call(
+            Method::PUT,
+            LICENCE,
+            Some(&owner),
+            Some(json!({ "cfg": cfg, "key": NEW_KEY })),
+        )
+        .await;
     let again = server
         .call(Method::POST, NEW, Some(&owner), Some(new_server(fresh, port)))
         .await;
@@ -631,6 +643,13 @@ async fn a_new_server_is_written_in_an_empty_folder_audited_without_its_key_and_
         .call(Method::PUT, SETUP, Some(&owner), Some(change(fresh, None)))
         .await;
 
+    assert_eq!(keyed.status, StatusCode::OK, "{}", keyed.text);
+    assert_eq!(keyed.json()["facts"]["licence"], "set");
+    assert!(
+        fs::read_to_string(&path)
+            .unwrap()
+            .contains(&format!("sv_licenseKey \"{NEW_KEY}\""))
+    );
     assert_eq!(
         again.json(),
         json!({ "code": "new_server_refused", "params": { "folder": "notEmpty", "pathProblem": null } })
@@ -659,9 +678,10 @@ async fn a_new_server_is_refused_where_observer_does_not_write_and_nothing_is_wr
     let mut crowded = new_server(fresh_path, 30120);
     crowded["maxClients"] = json!(2049);
     let crowded = call(crowded).await;
-    let mut keyless = new_server(fresh_path, 30120);
-    keyless["licenceKey"] = json!("changeme");
-    let keyless = call(keyless).await;
+    // The key is the cfg step's: creation takes none.
+    let mut keyed = new_server(fresh_path, 30120);
+    keyed["licenceKey"] = json!(NEW_KEY);
+    let keyed = call(keyed).await;
     let checked = server
         .call(
             Method::POST,
@@ -693,8 +713,8 @@ async fn a_new_server_is_refused_where_observer_does_not_write_and_nothing_is_wr
     );
     assert_eq!(reserved.json()["params"], json!({ "port": "reserved" }));
     assert_eq!(crowded.json()["params"], json!({ "maxClients": 2049 }));
-    assert_eq!(keyless.code(), "invalid_licence_key");
-    assert!(!keyless.text.contains("changeme"));
+    assert_eq!(keyed.code(), "invalid_request");
+    assert!(!keyed.text.contains(NEW_KEY));
     assert_eq!(checked.json()["problem"], "notEmpty");
     assert_eq!(checked.json()["portProblem"], "reserved");
     assert!(!fresh.exists());

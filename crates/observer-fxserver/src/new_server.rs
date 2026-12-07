@@ -1,7 +1,8 @@
 //! A new server made from nothing: a cfg with the lines FXServer needs to start under Observer, and
 //! Observer's example resource as its first resource. Observer writes them in an empty folder, or
 //! in one it makes in an existing parent, and nowhere else. Nothing is downloaded: FXServer itself
-//! comes from the builds.
+//! comes from the builds. The cfg has no licence key: the setup's cfg step writes the one the owner
+//! gives ([`cfg_edit::with_licence_key`](crate::cfg_edit::with_licence_key)), as in any cfg without one.
 
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write as _};
@@ -124,20 +125,20 @@ fn folder(folder: &Path, own: &[PathBuf]) -> Result<bool, NewFolderProblem> {
 
 /// What Observer writes for a new server, each file named from its folder with `/`: the example
 /// resource, then the cfg.
-pub fn files(edition: Edition, port: u16, max_clients: u16, licence_key: &str) -> Vec<(String, Vec<u8>)> {
+pub fn files(edition: Edition, port: u16, max_clients: u16) -> Vec<(String, Vec<u8>)> {
     contract::EXAMPLE
         .iter()
         .map(|(name, text)| (format!("{EXAMPLE_CATEGORY}/{name}"), text.as_bytes().to_vec()))
         .chain([(
             CFG_FILE.to_owned(),
-            cfg_text(edition, port, max_clients, licence_key).into_bytes(),
+            cfg_text(edition, port, max_clients).into_bytes(),
         )])
         .collect()
 }
 
 /// The cfg of a new server. OneSync is left out: Observer sets it at each start, from the launch
 /// settings. RedM's game is Cfx.re's `set gamename rdr3`; GTA V is FXServer's default.
-pub fn cfg_text(edition: Edition, port: u16, max_clients: u16, licence_key: &str) -> String {
+pub fn cfg_text(edition: Edition, port: u16, max_clients: u16) -> String {
     let program = edition.program().name();
     let game = match edition {
         Edition::Redm => "set gamename rdr3\n\n",
@@ -152,14 +153,12 @@ pub fn cfg_text(edition: Edition, port: u16, max_clients: u16, licence_key: &str
          endpoint_add_tcp \"0.0.0.0:{port}\"\n\
          endpoint_add_udp \"0.0.0.0:{port}\"\n\
          \n\
-         sv_licenseKey \"{key}\"\n\
          sv_maxclients {max_clients}\n\
          \n\
          # chat comes with {program}'s builds. observer_example prints the events Observer raises:\n\
          # copy what fits into your own resources, then remove it.\n\
          ensure chat\n\
-         ensure observer_example\n",
-        key = licence_key.trim(),
+         ensure observer_example\n"
     )
 }
 
@@ -240,7 +239,7 @@ mod tests {
     use super::*;
     use crate::server_data;
 
-    /// A test fixture, not a real key.
+    /// A test fixture, not a real key, as the setup's cfg step would write it.
     const KEY: &str = "cfxk_ObserverLabFixture_k3y";
 
     fn path(path: &Path) -> &str {
@@ -274,7 +273,7 @@ mod tests {
         create(
             path(folder),
             &[],
-            &files(edition, DEFAULT_PORT, DEFAULT_MAX_CLIENTS, KEY),
+            &files(edition, DEFAULT_PORT, DEFAULT_MAX_CLIENTS),
         )
     }
 
@@ -382,7 +381,7 @@ mod tests {
                 Some(NewFolderProblem::InsideObserver)
             );
             assert!(matches!(
-                create(path(&target), &own, &files(Edition::FivemLegacy, 30120, 48, KEY)),
+                create(path(&target), &own, &files(Edition::FivemLegacy, 30120, 48)),
                 Err(CreateError::Refused(NewFolderProblem::InsideObserver))
             ));
         }
@@ -426,7 +425,7 @@ mod tests {
         let made = dir.path().join("made");
         let kept = dir.path().join("kept");
         fs::create_dir(&kept).unwrap();
-        let mut twice = files(Edition::FivemLegacy, DEFAULT_PORT, DEFAULT_MAX_CLIENTS, KEY);
+        let mut twice = files(Edition::FivemLegacy, DEFAULT_PORT, DEFAULT_MAX_CLIENTS);
         twice.push(twice[0].clone());
 
         for folder in [&made, &kept] {
@@ -441,13 +440,12 @@ mod tests {
     }
 
     #[test]
-    fn the_cfg_sets_the_port_the_key_and_the_players_and_leaves_onesync_to_observer() {
-        let legacy = cfg_text(Edition::FivemLegacy, 30125, 64, &format!(" {KEY} "));
+    fn the_cfg_sets_the_port_and_the_players_and_leaves_onesync_and_the_key_to_the_setup() {
+        let legacy = cfg_text(Edition::FivemLegacy, 30125, 64);
 
         for line in [
             "endpoint_add_tcp \"0.0.0.0:30125\"",
             "endpoint_add_udp \"0.0.0.0:30125\"",
-            &format!("sv_licenseKey \"{KEY}\""),
             "sv_maxclients 64",
             "ensure chat",
             "ensure observer_example",
@@ -461,15 +459,21 @@ mod tests {
             .lines()
             .filter(|line| !line.is_empty() && !line.starts_with('#'))
             .collect();
-        assert_eq!(commands.len(), 6, "{legacy}");
+        assert_eq!(commands.len(), 5, "{legacy}");
         assert!(!legacy.contains("gamename"));
-        assert!(cfg_text(Edition::FivemEnhanced, 30125, 64, KEY).contains("cfx-server runs this file"));
-        let redm = cfg_text(Edition::Redm, 30125, 64, KEY);
+        assert!(!legacy.contains("sv_licenseKey"));
+        assert!(
+            !commands
+                .iter()
+                .any(|line| line.to_ascii_lowercase().contains("onesync"))
+        );
+        assert!(cfg_text(Edition::FivemEnhanced, 30125, 64).contains("cfx-server runs this file"));
+        let redm = cfg_text(Edition::Redm, 30125, 64);
         assert!(redm.lines().any(|line| line == "set gamename rdr3"), "{redm}");
     }
 
     #[test]
-    fn the_cfg_of_each_edition_passes_observer_s_own_check_without_a_finding() {
+    fn the_cfg_of_each_edition_wants_only_its_key_and_once_the_setup_writes_it_passes_without_a_finding() {
         let dir = tempfile::tempdir().unwrap();
         // A build's system resources, as Cfx.re's archives of both programs hold `chat`.
         let system = dir.path().join("build/system_resources");
@@ -478,12 +482,7 @@ mod tests {
 
         for edition in Edition::ALL {
             let folder = dir.path().join(edition.as_str());
-            create(
-                path(&folder),
-                &[],
-                &files(edition, 30125, DEFAULT_MAX_CLIENTS, KEY),
-            )
-            .unwrap();
+            create(path(&folder), &[], &files(edition, 30125, DEFAULT_MAX_CLIENTS)).unwrap();
             let context = cfg::Context {
                 edition,
                 panel: Some(SocketAddr::from(([127, 0, 0, 1], 40125))),
@@ -494,11 +493,22 @@ mod tests {
                 convars: None,
             };
 
+            let kinds = |report: &observer_domain::server_data::CfgReport| -> Vec<FindingKind> {
+                report.findings.iter().map(|finding| finding.kind).collect()
+            };
+
+            let keyless = server_data::check_cfg(path(&folder), CFG_FILE, &observer, &context);
+            let text = fs::read_to_string(folder.join(CFG_FILE)).unwrap();
+            fs::write(
+                folder.join(CFG_FILE),
+                crate::cfg_edit::with_licence_key(&text, KEY),
+            )
+            .unwrap();
             let report = server_data::check_cfg(path(&folder), CFG_FILE, &observer, &context);
 
-            assert_eq!((report.folder, report.problem), (None, None), "{edition:?}");
-            let kinds: Vec<FindingKind> = report.findings.iter().map(|finding| finding.kind).collect();
-            assert_eq!(kinds, [], "{edition:?}");
+            assert_eq!((keyless.folder, keyless.problem), (None, None), "{edition:?}");
+            assert_eq!(kinds(&keyless), [FindingKind::LicenceMissing], "{edition:?}");
+            assert_eq!(kinds(&report), [], "{edition:?}");
             let facts = report.facts.unwrap();
             assert_eq!(facts.licence, LicenceState::Set);
             assert_eq!(facts.max_clients, Some(u32::from(DEFAULT_MAX_CLIENTS)));

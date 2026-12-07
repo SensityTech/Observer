@@ -1,5 +1,5 @@
 import { useMutation } from '@tanstack/react-query';
-import { CircleCheck, ExternalLink, FileText, FolderPlus, LoaderCircle } from 'lucide-react';
+import { CircleCheck, FileText, FolderPlus, LoaderCircle } from 'lucide-react';
 import { useId, useRef, useState, type ReactNode, type Ref } from 'react';
 
 import { ApiError } from '../api/client';
@@ -9,21 +9,21 @@ import type { NewServerCheck } from '../api/generated/NewServerCheck';
 import type { NewServerReport } from '../api/generated/NewServerReport';
 import { checkNewServer, createServer } from '../api/serverSetup';
 import { Button } from '../components/Button';
-import { PasswordField, TextField } from '../components/Field';
+import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { FolderField } from './FolderField';
-import { LICENCE_PORTAL, newServerInput, refusedFor, type NewServerInput } from './newServer';
+import { newServerInput, refusedFor, type NewServerInput } from './newServer';
 import { folderName } from './paths';
 import type { Checked } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
 
 /**
- * A server made from nothing: the folder Observer writes it in, checked as it is chosen, the port
- * and players its cfg sets, and the licence key, which goes in the cfg alone. Once written, the
- * setup goes on with that folder as with a server found.
+ * A server made from nothing: the folder Observer writes it in, checked as it is chosen, and the
+ * port and players its cfg sets. Once written, the setup goes on with that folder as with a server
+ * found: the cfg step, where the licence key is given as for any cfg without one.
  */
 export function NewServerStep({
     titleRef,
@@ -47,10 +47,9 @@ export function NewServerStep({
     const [path, setPath] = useState('');
     const [port, setPort] = useState('30120');
     const [players, setPlayers] = useState('48');
-    const [key, setKey] = useState('');
     // What the last try to create showed wrong in the form, until the field is changed.
     const [shown, setShown] = useState<Partial<Record<keyof NewServerInput, true>>>({});
-    const input = newServerInput({ path, port, players, key });
+    const input = newServerInput({ path, port, players });
 
     // Checks sent one after the other may be answered in any order: only the last one sent counts.
     const lastCheck = useRef<NewServerCheck | null>(null);
@@ -82,12 +81,8 @@ export function NewServerStep({
                 edition,
                 port: input.port ?? 0,
                 maxClients: input.players ?? 0,
-                licenceKey: key.trim(),
             }),
-        onSuccess: (created) => {
-            setKey('');
-            onCreated(path.trim(), created);
-        },
+        onSuccess: (created) => onCreated(path.trim(), created),
         onError: () => checkNow(path),
     });
     const refused = create.error instanceof ApiError ? create.error : null;
@@ -110,16 +105,9 @@ export function NewServerStep({
     const playersRefused = refused?.code === 'new_server_refused' && refused.params.maxClients !== undefined;
     const playersError =
         playersRefused || (shown.players && input.players === null) ? words.playersRange : undefined;
-    const keyError =
-        refused?.code === 'invalid_licence_key'
-            ? errorMessage(t, refused)
-            : shown.key && input.key === null
-              ? words.keyMissing
-              : undefined;
     // A refusal the fields do not say goes above the form.
     const otherError =
-        create.error !== null &&
-        !(refused?.code === 'new_server_refused' || refused?.code === 'invalid_licence_key')
+        create.error !== null && refused?.code !== 'new_server_refused'
             ? errorMessage(t, create.error)
             : null;
 
@@ -239,29 +227,6 @@ export function NewServerStep({
                             {t.serverSetup.folder.portTaken(input.port, portReport.portHolder, false)}
                         </Notice>
                     )}
-                    <PasswordField
-                        label={words.key}
-                        hint={words.keyHint}
-                        value={key}
-                        error={keyError}
-                        autoComplete="off"
-                        inputClassName="font-mono"
-                        onChange={(event) => {
-                            setKey(event.target.value);
-                            changed('key');
-                        }}
-                        below={
-                            <a
-                                href={LICENCE_PORTAL}
-                                target="_blank"
-                                rel="noreferrer noopener"
-                                className="inline-flex items-center gap-1 self-start text-small font-medium text-ink underline-offset-2 hover:underline max-md:min-h-11"
-                            >
-                                {words.portal}
-                                <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
-                            </a>
-                        }
-                    />
                 </form>
                 <section className="flex flex-col gap-3">
                     <h2 className="eyebrow">{words.writes}</h2>

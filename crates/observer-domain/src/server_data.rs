@@ -286,8 +286,9 @@ pub enum PortProblem {
 }
 
 /// `POST /api/servers/default/setup/new`: a new server Observer writes in an empty folder, or in a
-/// folder it makes. Answered with the folder's check, as the setup goes on with it.
-#[derive(Clone, PartialEq, Eq, Deserialize, TS)]
+/// folder it makes. Answered with the folder's check, as the setup goes on with it. Its cfg has no
+/// licence key: the cfg step takes one, as for any cfg without it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct NewServer {
@@ -295,22 +296,6 @@ pub struct NewServer {
     pub edition: Edition,
     pub port: u16,
     pub max_clients: u16,
-    /// Written in the cfg, and nowhere else.
-    pub licence_key: String,
-}
-
-// The key is a secret: a debug print shows it hidden.
-impl std::fmt::Debug for NewServer {
-    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        formatter
-            .debug_struct("NewServer")
-            .field("data_path", &self.data_path)
-            .field("edition", &self.edition)
-            .field("port", &self.port)
-            .field("max_clients", &self.max_clients)
-            .field("licence_key", &"<hidden>")
-            .finish()
-    }
 }
 
 /// What tells the edition of a server folder, the strongest first.

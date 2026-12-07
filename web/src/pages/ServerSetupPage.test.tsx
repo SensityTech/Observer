@@ -149,8 +149,6 @@ const FOLDERS_ROUTE = 'POST /servers/default/setup/folders';
 const NEW_CHECK_ROUTE = 'POST /servers/default/setup/new/check';
 const NEW_ROUTE = 'POST /servers/default/setup/new';
 const NEW_PATH = 'D:\\FiveM\\fresh';
-/** A test fixture, not a real key. */
-const NEW_KEY = 'cfxk_ObserverLabFixture_n3w';
 
 const PLACES: Discovery['places'] = [
     { kind: 'drive', path: 'C:\\' },
@@ -1075,11 +1073,16 @@ describe('ServerSetupPage', () => {
             await settle();
         };
 
-        it('should write the server in the folder checked, the key in the request alone, and go on to its cfg', async () => {
+        it('should write the server in the folder checked, then ask its cfg for the licence key', async () => {
+            const keyless: CfgReport = {
+                ...CFG,
+                facts: CFG.facts === null ? null : { ...CFG.facts, licence: 'missing' },
+                findings: [finding('licenceMissing', 'warning', null)],
+            };
             const api = serve({
                 [NEW_CHECK_ROUTE]: json(CLEAR),
                 [NEW_ROUTE]: json({ ...FOLDER, resources: { ...FOLDER.resources, resources: 1 } }),
-                [CFG_ROUTE]: json(CFG),
+                [CFG_ROUTE]: json(keyless),
             });
             const view = await page();
 
@@ -1087,23 +1090,17 @@ describe('ServerSetupPage', () => {
             expect(view.getByText(newWords.made('fresh'))).toBeTruthy();
             expect(view.getByText(words.promiseNew)).toBeTruthy();
             fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '64' } });
-            fireEvent.change(view.getByLabelText(newWords.key), { target: { value: ` ${NEW_KEY} ` } });
             await view.press(newWords.create);
 
             expect(api.of(NEW_CHECK_ROUTE)).toEqual([{ dataPath: NEW_PATH, port: 30120 }]);
             expect(api.of(NEW_ROUTE)).toEqual([
-                {
-                    dataPath: NEW_PATH,
-                    edition: 'fivemLegacy',
-                    port: 30120,
-                    maxClients: 64,
-                    licenceKey: NEW_KEY,
-                },
+                { dataPath: NEW_PATH, edition: 'fivemLegacy', port: 30120, maxClients: 64 },
             ]);
             expect(api.of(CFG_ROUTE)).toEqual([
                 { dataPath: NEW_PATH, cfgFile: 'server.cfg', edition: 'fivemLegacy', onesync: 'on' },
             ]);
             expect(view.getByRole('heading', { level: 1 }).textContent).toBe(words.headings.cfg);
+            expect(view.getByLabelText(words.cfg.licenceForm.key)).toBeTruthy();
             expect(view.queryByText(words.promiseNew)).toBeNull();
         });
 
@@ -1114,7 +1111,11 @@ describe('ServerSetupPage', () => {
                     json({ ...CLEAR, portProblem: 'reserved' }),
                     json(CLEAR),
                 ],
-                [NEW_ROUTE]: () => Response.json({ code: 'invalid_licence_key' }, { status: 400 }),
+                [NEW_ROUTE]: () =>
+                    Response.json(
+                        { code: 'new_server_refused', params: { folder: 'notEmpty', pathProblem: null } },
+                        { status: 422 },
+                    ),
             });
             const view = await page();
 
@@ -1124,7 +1125,6 @@ describe('ServerSetupPage', () => {
             fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '0' } });
             await view.press(newWords.create);
             expect(described(view.getByLabelText(newWords.players))).toBe(newWords.playersRange);
-            expect(described(view.getByLabelText(newWords.key))).toBe(newWords.keyMissing);
             expect(api.of(NEW_ROUTE)).toEqual([]);
 
             const port = view.getByLabelText(newWords.port);
@@ -1136,18 +1136,11 @@ describe('ServerSetupPage', () => {
 
             fireEvent.change(port, { target: { value: '30130' } });
             fireEvent.change(view.getByLabelText(newWords.players), { target: { value: '48' } });
-            fireEvent.change(view.getByLabelText(newWords.key), { target: { value: 'changeme' } });
             await view.press(newWords.create);
             expect(api.of(NEW_ROUTE)).toEqual([
-                {
-                    dataPath: NEW_PATH,
-                    edition: 'fivemLegacy',
-                    port: 30130,
-                    maxClients: 48,
-                    licenceKey: 'changeme',
-                },
+                { dataPath: NEW_PATH, edition: 'fivemLegacy', port: 30130, maxClients: 48 },
             ]);
-            expect(described(view.getByLabelText(newWords.key))).toBe(en.errors.invalid_licence_key);
+            expect(described(folder)).toBe(newWords.problems.notEmpty);
             expect(view.getByRole('heading', { level: 1 }).textContent).toBe(words.headings.folder);
         });
     });

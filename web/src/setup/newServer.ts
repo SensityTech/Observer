@@ -1,14 +1,10 @@
 import { ApiError } from '../api/client';
 
-/** Where FXServer's own message sends an owner for a key. */
-export const LICENCE_PORTAL = 'https://portal.cfx.re/servers/registration-keys';
-
 /** The form of a new server as typed: each field read, or null when it cannot be sent as it is. */
 export type NewServerInput = {
     path: string | null;
     port: number | null;
     players: number | null;
-    key: string | null;
 };
 
 const whole = (text: string, min: number, max: number) => {
@@ -20,19 +16,11 @@ const whole = (text: string, min: number, max: number) => {
     return value >= min && value <= max ? value : null;
 };
 
-const filled = (text: string) => (text.trim() === '' ? null : text.trim());
-
-/** The fields of the form read as the API takes them. The key's shape is the API's to judge. */
-export const newServerInput = (typed: {
-    path: string;
-    port: string;
-    players: string;
-    key: string;
-}): NewServerInput => ({
-    path: filled(typed.path),
+/** The fields of the form read as the API takes them. */
+export const newServerInput = (typed: { path: string; port: string; players: string }): NewServerInput => ({
+    path: typed.path.trim() === '' ? null : typed.path.trim(),
     port: whole(typed.port, 1, 65_535),
     players: whole(typed.players, 1, 2048),
-    key: filled(typed.key),
 });
 
 /** What a `new_server_refused` names under `param`, when it is one of `known`. */

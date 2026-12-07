@@ -1,6 +1,6 @@
 //! A new server for the setup: the check of the folder Observer would write it in, then the
 //! writing, the owner's, password given again. Observer writes it only in a folder that was empty
-//! or missing, never in its own folders, and the licence key only in the cfg.
+//! or missing, never in its own folders. The licence key comes after, at the cfg step.
 
 use std::path::PathBuf;
 
@@ -9,7 +9,7 @@ use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::launch::{self, Platform};
 use observer_domain::server_data::{FolderReport, NewServer, NewServerCheck, NewServerReport};
 use observer_fxserver::new_server::{self, CreateError};
-use observer_fxserver::{cfg, server_data};
+use observer_fxserver::server_data;
 use serde_json::json;
 
 use super::Supervision;
@@ -28,13 +28,9 @@ impl Supervision {
         blocking(move || new_server::check(&check.data_path, check.port, &own, panel, probe)).await
     }
 
-    /// Writes a new server in the folder: its cfg, with the licence key, and Observer's example
-    /// resource. Answers the folder's check, as the setup goes on with it. The key goes nowhere
-    /// else: not in the audit log, not in a log.
+    /// Writes a new server in the folder: its cfg and Observer's example resource. Answers the
+    /// folder's check, as the setup goes on with it.
     pub async fn create_server(&self, caller: &Caller, server: NewServer) -> Result<FolderReport, Error> {
-        if !cfg::licence_usable(&server.licence_key) {
-            return Err(ErrorCode::InvalidLicenceKey.into());
-        }
         let refused = ApiError::new(ErrorCode::NewServerRefused);
         if !new_server::max_clients_allowed(server.max_clients) {
             return Err(refused.with("maxClients", json!(server.max_clients)).into());
@@ -45,12 +41,7 @@ impl Supervision {
                 .into());
         }
         let own = self.own_folders();
-        let files = new_server::files(
-            server.edition,
-            server.port,
-            server.max_clients,
-            &server.licence_key,
-        );
+        let files = new_server::files(server.edition, server.port, server.max_clients);
         let path = server.data_path.clone();
         match blocking(move || new_server::create(&path, &own, &files)).await? {
             Ok(()) => {}

@@ -176,21 +176,21 @@ setup**. It has four steps:
 
 At the **Server folder** step, **A new server** writes one from nothing in place of a server found. It
 asks for the folder, empty or not there yet inside a folder that is, the port players connect on over
-TCP and UDP (30120 at first), the players (48 at first), and the licence key from the
-[Cfx.re portal](https://portal.cfx.re/servers/registration-keys), typed in a masked field. Observer writes
-two things in that folder, and nothing outside it:
+TCP and UDP (30120 at first), and the players (48 at first). Observer writes two things in that
+folder, and nothing outside it:
 
-- `server.cfg`: `endpoint_add_tcp` and `endpoint_add_udp` on the port, `sv_licenseKey`,
-  `sv_maxclients`, `set gamename rdr3` for RedM, `ensure chat` (FXServer's and cfx-server's builds
-  carry the chat) and `ensure observer_example`. OneSync stays with the launch settings.
+- `server.cfg`: `endpoint_add_tcp` and `endpoint_add_udp` on the port, `sv_maxclients`,
+  `set gamename rdr3` for RedM, `ensure chat` (FXServer's and cfx-server's builds carry the chat) and
+  `ensure observer_example`. OneSync stays with the launch settings.
 - [`resource/observer_example`](resource/observer_example), under `resources/[local]/`: it prints the
   events Observer raises, for your own resources to follow. Remove it once they do.
 
 It refuses a folder that holds anything, a link, a folder whose parent is missing, and Observer's own
-folders; a write that fails takes back what it wrote. It downloads nothing: Cfx.re's `cfx-server-data`
-is archived and carries no licence, so a map, a spawn and a game mode come with the resources or the
-framework you add. The key goes in the cfg alone, not in the audit log. The setup then goes on with the
-new folder as with one it found, from its cfg.
+folders; a write that fails takes back what it wrote. The setup then goes on with the new folder as
+with one it found: the **Config file** step asks for the licence key, as for any cfg without one, and
+writes it in `server.cfg`. Observer downloads nothing for a new server: Cfx.re's `cfx-server-data` is
+archived and carries no licence, so a map, a spawn and a game mode come with the resources or the
+framework you add.
 
 The **Server** page holds the same settings, [hang detection](#hang-detection), and convars that go on
 the command line as `+set <name> <value>`. A name field suggests the convars FXServer declares, from a
