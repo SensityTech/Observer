@@ -17,7 +17,8 @@ const IMPORTED: &str = "imported";
 const REFUSED: &str = "refused";
 
 /// The files of the folder that stopped changing, by their paths below it, outside `imported/`
-/// and `refused/`.
+/// and `refused/`. A link or a junction is never followed nor taken: it could name any file of
+/// the host.
 fn settled(folder: &Path, now: SystemTime) -> Vec<(String, PathBuf)> {
     let mut found = Vec::new();
     let mut pending = vec![folder.to_path_buf()];
@@ -39,9 +40,10 @@ fn settled(folder: &Path, now: SystemTime) -> Vec<(String, PathBuf)> {
             };
             if metadata.is_dir() {
                 pending.push(path);
-            } else if metadata
-                .modified()
-                .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED))
+            } else if metadata.is_file()
+                && metadata
+                    .modified()
+                    .is_ok_and(|modified| now.duration_since(modified).is_ok_and(|age| age >= SETTLED))
             {
                 found.push((relative, path));
             }
@@ -203,5 +205,36 @@ mod tests {
             0,
             "a file just written waits"
         );
+    }
+
+    #[test]
+    fn a_link_in_the_folder_is_never_taken() {
+        let folder = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        std::fs::write(elsewhere.path().join("server.cfg"), b"sv_licenseKey secret").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(
+            elsewhere.path().join("server.cfg"),
+            folder.path().join("jbib_000_u.ydd"),
+        )
+        .unwrap();
+        // A junction asks for no privilege, unlike a symbolic link.
+        #[cfg(windows)]
+        assert!(
+            std::process::Command::new("cmd")
+                .arg("/C")
+                .arg("mklink")
+                .arg("/J")
+                .arg(folder.path().join("male"))
+                .arg(elsewhere.path())
+                .output()
+                .unwrap()
+                .status
+                .success()
+        );
+
+        let later = SystemTime::now() + Duration::from_secs(60);
+
+        assert_eq!(settled(folder.path(), later), []);
     }
 }
