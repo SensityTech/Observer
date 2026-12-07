@@ -296,7 +296,8 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     if (key === 'from' && has(t.audit.stopSources, value)) {
         return t.audit.stopSources[value];
     }
-    if (TIMES.has(key)) {
+    // `from` also names where garments came from: an upload, the drop folder, packages.
+    if (TIMES.has(key) && !Number.isNaN(Date.parse(value))) {
         return format.timestamp(value);
     }
     if (key === 'permission' && has(t.permissions, value)) {
