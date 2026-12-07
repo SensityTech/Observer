@@ -351,6 +351,8 @@ const AUDIT_ACTIONS = {
     clothing_ped_clips_set: true,
     player_view_started: true,
     player_view_ended: true,
+    backup_restore_started: true,
+    backup_restore_finished: true,
     crash_note_created: true,
     crash_note_edited: true,
     crash_note_deleted: true,

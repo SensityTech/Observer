@@ -4,6 +4,7 @@
 //! folder and its cfg.
 
 mod cfg;
+mod disk;
 mod findings;
 mod new_server;
 mod resources;

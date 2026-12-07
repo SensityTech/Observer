@@ -246,6 +246,13 @@ pub enum AuditAction {
     /// A destination's retention let copies go after a run. The target is the destination;
     /// `details` hold the `run` and the copies `deleted`.
     BackupsExpired,
+    /// Someone began to write a backup back into the database. The target is the run restored;
+    /// `details` hold the `copy`, its `destination` and the `database`.
+    BackupRestoreStarted,
+    /// A restore ended. The target is the run restored; `details` hold the `outcome`, the
+    /// `database`, the `safetyRun` made before, whether the database was `leftPartial`, and the
+    /// `error` it failed with.
+    BackupRestoreFinished,
     /// Someone said a crash wave the statistics linked to a change is not related to it. The
     /// target is the link's key.
     StatisticsLinkDismissed,
@@ -406,7 +413,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 178] = [
+    pub const ALL: [Self; 180] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -578,6 +585,8 @@ impl AuditAction {
         Self::ClothingPedClipsSet,
         Self::PlayerViewStarted,
         Self::PlayerViewEnded,
+        Self::BackupRestoreStarted,
+        Self::BackupRestoreFinished,
         Self::CrashNoteCreated,
         Self::CrashNoteEdited,
         Self::CrashNoteDeleted,
@@ -761,6 +770,8 @@ impl AuditAction {
             Self::ClothingPedClipsSet => "clothing_ped_clips_set",
             Self::PlayerViewStarted => "player_view_started",
             Self::PlayerViewEnded => "player_view_ended",
+            Self::BackupRestoreStarted => "backup_restore_started",
+            Self::BackupRestoreFinished => "backup_restore_finished",
             Self::CrashNoteCreated => "crash_note_created",
             Self::CrashNoteEdited => "crash_note_edited",
             Self::CrashNoteDeleted => "crash_note_deleted",

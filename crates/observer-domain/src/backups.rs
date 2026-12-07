@@ -742,10 +742,15 @@ pub enum BackupError {
     InsideServerFolder,
     Cancelled,
     Interrupted,
+    /// The backup a restore makes of the database first did not reach any destination: the
+    /// restore wrote nothing.
+    SafetyBackupFailed,
+    /// The database's client refused the restore's SQL: the detail holds what it said.
+    RestoreFailed,
 }
 
 impl BackupError {
-    pub const ALL: [Self; 21] = [
+    pub const ALL: [Self; 23] = [
         Self::LaunchNotConfigured,
         Self::SourceMissing,
         Self::SourceUnreadable,
@@ -767,6 +772,8 @@ impl BackupError {
         Self::InsideServerFolder,
         Self::Cancelled,
         Self::Interrupted,
+        Self::SafetyBackupFailed,
+        Self::RestoreFailed,
     ];
 
     pub const fn as_str(self) -> &'static str {
@@ -792,6 +799,8 @@ impl BackupError {
             Self::InsideServerFolder => "insideServerFolder",
             Self::Cancelled => "cancelled",
             Self::Interrupted => "interrupted",
+            Self::SafetyBackupFailed => "safetyBackupFailed",
+            Self::RestoreFailed => "restoreFailed",
         }
     }
 
@@ -995,6 +1004,8 @@ pub struct BackupsView {
     pub running: Option<BackupProgress>,
     /// The latest runs, newest first, the one under way included.
     pub recent: Vec<BackupRun>,
+    /// Whether restores are on: a backup can be put back from the page.
+    pub restores: bool,
 }
 
 /// `GET /api/servers/default/backups/runs`.
@@ -1055,6 +1066,109 @@ pub struct DestinationTestResult {
     pub error_detail: Option<String>,
     /// The key an SFTP host showed, pinned or not.
     pub host_key: Option<HostKey>,
+}
+
+/// `POST /api/servers/default/backups/restore`: a stored copy written back into the database.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct RestoreRequest {
+    /// A copy stored at a destination.
+    pub copy: i64,
+    /// The name of the database it goes into, typed in by whoever restores it.
+    pub confirm: String,
+}
+
+/// What a restore is doing.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RestorePhase {
+    /// A backup of the database as it is, which must reach a destination before anything else.
+    SafetyBackup,
+    /// The copy is read from its destination and checked against the file Observer made.
+    Fetching,
+    /// The SQL goes into the database.
+    Restoring,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum RestoreOutcome {
+    Succeeded,
+    Failed,
+    Cancelled,
+    /// Observer stopped before the restore ended.
+    Interrupted,
+}
+
+impl RestoreOutcome {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Succeeded => "succeeded",
+            Self::Failed => "failed",
+            Self::Cancelled => "cancelled",
+            Self::Interrupted => "interrupted",
+        }
+    }
+}
+
+/// A restore of the database, under way or ended.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DatabaseRestore {
+    /// The backup put back.
+    pub run: i64,
+    /// When that backup was made.
+    pub backed_up_at: Timestamp,
+    /// The copy it is read from, and the destination that holds it.
+    pub copy: i64,
+    pub destination: String,
+    /// The database written to.
+    pub database: String,
+    pub by: String,
+    pub started_at: Timestamp,
+    /// The phase it is in, or the one it ended in.
+    pub phase: RestorePhase,
+    /// The backup of the database as it was before, once it began.
+    pub safety_run: Option<i64>,
+    #[ts(type = "number")]
+    pub fetched_bytes: u64,
+    #[ts(type = "number | null")]
+    pub file_bytes: Option<u64>,
+    /// The SQL sent to the database so far, of `sql_bytes`.
+    #[ts(type = "number")]
+    pub restored_bytes: u64,
+    #[ts(type = "number | null")]
+    pub sql_bytes: Option<u64>,
+    /// Null while it runs.
+    pub finished_at: Option<Timestamp>,
+    pub outcome: Option<RestoreOutcome>,
+    pub error: Option<BackupError>,
+    pub error_detail: Option<String>,
+}
+
+impl DatabaseRestore {
+    /// Whether the database may differ from what it was before the restore: it ended in the
+    /// phase that writes, other than by succeeding.
+    pub fn left_partial(&self) -> bool {
+        self.phase == RestorePhase::Restoring
+            && matches!(
+                self.outcome,
+                Some(RestoreOutcome::Failed | RestoreOutcome::Cancelled | RestoreOutcome::Interrupted)
+            )
+    }
+}
+
+/// `GET /api/servers/default/backups/restore`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct DatabaseRestoreView {
+    /// The restore under way, or else the latest that ended since Observer started.
+    pub restore: Option<DatabaseRestore>,
 }
 
 /// A stored copy as the retention sees it.

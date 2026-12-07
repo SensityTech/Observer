@@ -66,7 +66,7 @@ async fn a_statistics_viewer_reads_the_base_and_only_a_writer_changes_or_shares_
     server.turn_crash_knowledge(&owner).await;
     // DROPS_VIEW, then CRASH_NOTES_WRITE.
     let reader = server.member(&owner, "grace", "10000").await;
-    let writer = server.member(&owner, "kenji", "10000000000").await;
+    let writer = server.member(&owner, "kenji", "20000000000").await;
 
     let refused = server
         .call(Method::POST, BASE, Some(&reader), Some(note("Old driver.")))

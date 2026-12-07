@@ -1,11 +1,12 @@
+import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
-import { ScanSearch, X } from 'lucide-react';
+import { RefreshCw, ScanSearch, X } from 'lucide-react';
 import { useState, type ReactNode } from 'react';
 
 import { Permission } from '../api/generated/Permission';
 import type { ResourceRow } from '../api/generated/ResourceRow';
 import type { ResourcesRescan } from '../api/generated/ResourcesRescan';
-import type { ResourceVerb } from '../api/resources';
+import { diskResourcesQuery, type ResourceVerb } from '../api/resources';
 import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { Notice } from '../components/Notice';
@@ -20,6 +21,7 @@ import { startTotal } from '../overview/StartCard';
 import { useWhen } from '../lib/useWhen';
 import { byCost, costOf, useCosts, type Costs } from '../resources/costs';
 import { RestartDialog, StopDialog } from '../resources/Dialogs';
+import { DiskList } from '../resources/DiskList';
 import { Folder, Ranked } from '../resources/Folder';
 import {
     countByFilter,
@@ -212,6 +214,12 @@ export function ResourcesPage() {
     const [listOrder, setListOrder] = useState(readOrder);
     const [confirming, setConfirming] = useState<{ verb: 'restart' | 'stop'; name: string } | null>(null);
 
+    // While FXServer is stopped, its folder as it would read it, for who reads the dashboard.
+    const readsDisk = allows(me, Permission.DashboardView);
+    const stopped = view?.stage === 'stopped';
+    const disk = useQuery({ ...diskResourcesQuery, enabled: stopped && readsDisk });
+    const onDisk = stopped && readsDisk ? (disk.data ?? null) : null;
+
     const listed = view !== null && view.stage === 'listed' ? view : null;
     const rows = listed?.resources ?? [];
     const costs = useCosts(listed !== null);
@@ -273,6 +281,11 @@ export function ResourcesPage() {
                         {words.rescan}
                     </Button>
                 )}
+                {onDisk !== null && onDisk.problem === null && (
+                    <Button icon={RefreshCw} pending={disk.isFetching} onClick={() => void disk.refetch()}>
+                        {words.disk.readAgain}
+                    </Button>
+                )}
             </div>
             <p className="-mt-2 max-w-3xl text-body text-pretty text-ink-2">{words.lead}</p>
             {outcome !== null && <OrderNotice outcome={outcome} onDismiss={dismiss} />}
@@ -284,8 +297,32 @@ export function ResourcesPage() {
                         <span className="sr-only">{t.common.loading}</span>
                     </div>
                 ))}
-            {view?.stage === 'stopped' && (
-                <Empty led="led-off" title={words.empty.stopped.title} text={words.empty.stopped.text} />
+            {stopped && readsDisk && disk.isPending && (
+                <div className="skeleton h-40 rounded-card" aria-busy="true">
+                    <span className="sr-only">{t.common.loading}</span>
+                </div>
+            )}
+            {stopped && readsDisk && disk.isError && (
+                <Notice tone="danger">
+                    {words.disk.readFailed} {errorMessage(t, disk.error)}
+                </Notice>
+            )}
+            {onDisk !== null && onDisk.problem !== null && onDisk.problem !== 'launchNotConfigured' && (
+                <Notice tone="warning">{words.disk.problems[onDisk.problem]}</Notice>
+            )}
+            {stopped && (onDisk === null || onDisk.problem !== null) && !(readsDisk && disk.isPending) && (
+                <Empty
+                    led="led-off"
+                    title={words.empty.stopped.title}
+                    text={
+                        onDisk?.problem === 'launchNotConfigured'
+                            ? words.disk.problems.launchNotConfigured
+                            : words.empty.stopped.text
+                    }
+                />
+            )}
+            {onDisk !== null && onDisk.problem === null && (
+                <DiskList disk={onDisk} folded={folded} onFold={fold} />
             )}
             {view?.stage === 'starting' && (
                 <Empty

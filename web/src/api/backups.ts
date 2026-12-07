@@ -7,17 +7,22 @@ import type { BackupRun } from './generated/BackupRun';
 import type { BackupRunsPage } from './generated/BackupRunsPage';
 import type { BackupSettingsChange } from './generated/BackupSettingsChange';
 import type { BackupsView } from './generated/BackupsView';
+import type { DatabaseRestore } from './generated/DatabaseRestore';
+import type { DatabaseRestoreView } from './generated/DatabaseRestoreView';
 import type { DestinationChange } from './generated/DestinationChange';
 import type { DestinationDraft } from './generated/DestinationDraft';
 import type { DestinationTarget } from './generated/DestinationTarget';
 import type { DestinationTestRequest } from './generated/DestinationTestRequest';
 import type { DestinationTestResult } from './generated/DestinationTestResult';
+import type { RestoreRequest } from './generated/RestoreRequest';
 import type { SourceTestRequest } from './generated/SourceTestRequest';
 import type { SourceTestResult } from './generated/SourceTestResult';
 
 const PATH = '/servers/default/backups';
 /** How often the page reads again while a backup runs, for its phase and its bytes. */
 const RUNNING_EVERY_MS = 2000;
+/** How often the page reads a restore under way again: its bytes move faster than a dump's phases. */
+const RESTORING_EVERY_MS = 1000;
 
 /** The settings, where the next backup reads from, the destinations and the latest runs. */
 export const backupsQuery = queryOptions({
@@ -54,6 +59,23 @@ export const testDestination = (test: DestinationTestRequest) =>
 export const backUpNow = () => send<BackupRun>('POST', `${PATH}/run`);
 
 export const cancelBackup = () => send('DELETE', `${PATH}/run`);
+
+/** The restore under way, or the latest that ended. Refused with `feature_disabled` while restores are off. */
+export const restoreQuery = queryOptions({
+    queryKey: ['backups', 'restore'],
+    queryFn: ({ signal }) => getJson<DatabaseRestoreView>(`${PATH}/restore`, signal),
+    retry: false,
+    refetchInterval: (query) =>
+        query.state.data?.restore != null && query.state.data.restore.outcome === null
+            ? RESTORING_EVERY_MS
+            : false,
+});
+
+/** Answers once every check passed: FXServer stopped, the copy stored, the database's name typed. */
+export const restoreCopy = (request: RestoreRequest) =>
+    send<DatabaseRestoreView>('POST', `${PATH}/restore`, request);
+
+export const cancelRestore = () => send('DELETE', `${PATH}/restore`);
 
 /** Hands a copy to the browser, as the console logs go: a plain link carries no session key. */
 export const downloadCopy = (copy: BackupCopy, name: string) =>
@@ -107,11 +129,18 @@ export const copiesOf = (run: BackupRun) => ({
     total: run.copies.length,
 });
 
-/** The copy a download reads: a stored one, on this host's own folders first, the quickest. */
-export const downloadable = (run: BackupRun): BackupCopy | null =>
+/** A run's stored copies, on this host's own folders first, the quickest to read. */
+export const storedCopies = (run: BackupRun): BackupCopy[] =>
     run.copies
         .filter((copy) => copy.state === 'stored')
-        .toSorted((a, b) => Number(b.kind === 'local') - Number(a.kind === 'local'))[0] ?? null;
+        .toSorted((a, b) => Number(b.kind === 'local') - Number(a.kind === 'local'));
+
+/** The copy a download reads. */
+export const downloadable = (run: BackupRun): BackupCopy | null => storedCopies(run)[0] ?? null;
+
+/** Whether a restore that ended left the database changed part-way: it ended while writing, short of its end. */
+export const leftPartial = (restore: DatabaseRestore) =>
+    restore.phase === 'restoring' && restore.outcome !== null && restore.outcome !== 'succeeded';
 
 /** How long a run took, in seconds, once it ended. */
 export const tookSeconds = (run: BackupRun) =>

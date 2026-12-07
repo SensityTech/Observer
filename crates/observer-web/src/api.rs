@@ -97,6 +97,9 @@ pub(crate) fn routes() -> Vec<Route> {
     // Starting, stopping and restarting a resource, and having FXServer read its folders again:
     // one permission of their own, less than the console's, which runs any command.
     let resources = Permission(P::RESOURCES_CONTROL);
+    // While FXServer is stopped, the Resources page reads its folder: names and versions, as the
+    // dashboard shows them while it runs.
+    let read_disk_resources = Permission(P::DASHBOARD_VIEW);
     // The schedule's settings take the password again; skipping, restoring or delaying its next
     // restart are operations, and so is a single restart, which is the server control's.
     let plan = Permission(P::SCHEDULE_MANAGE);
@@ -201,6 +204,9 @@ pub(crate) fn routes() -> Vec<Route> {
     let download_backups = Reauthenticated(P::BACKUPS_DOWNLOAD);
     let test_backups = Owner;
     let change_backups = ReauthenticatedOwner;
+    // A restore writes a backup over the whole game database: the critical permission and the
+    // password again, to begin one or to stop it half-way.
+    let restore_backups = Reauthenticated(P::BACKUPS_RESTORE);
     // A release replaces the executable the host runs: the owner's alone, with the password again
     // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
     let read_updates = Owner;
@@ -294,6 +300,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/default/resources/stop",    resources, resources::stop),
         route(M::POST,   "/servers/default/resources/restart", resources, resources::restart),
         route(M::POST,   "/servers/default/resources/rescan",  resources, resources::rescan),
+        route(M::GET,    "/servers/default/resources/disk",    read_disk_resources, resources::disk),
         route(M::PUT,    "/servers/default/schedule",       edit_schedule, schedule::change),
         route(M::POST,   "/servers/default/schedule/skip",  plan,          schedule::skip),
         route(M::DELETE, "/servers/default/schedule/skip",  plan,          schedule::restore),
@@ -503,6 +510,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/default/backups/runs/{id}",            read_backups,     backups::run),
         route(M::DELETE, "/servers/default/backups/runs/{id}",            change_backups,   backups::delete_run),
         route(M::GET,    "/servers/default/backups/copies/{id}/download", download_backups, backups::download),
+        route(M::GET,    "/servers/default/backups/restore",              read_backups,     backups::restore_view),
+        route(M::POST,   "/servers/default/backups/restore",              restore_backups,  backups::restore),
+        route(M::DELETE, "/servers/default/backups/restore",              restore_backups,  backups::cancel_restore),
         route(M::GET,    "/updates",         read_updates,   updates::view),
         route(M::POST,   "/updates/check",   read_updates,   updates::check),
         route(M::POST,   "/updates/install", install_update, updates::install),
