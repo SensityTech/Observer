@@ -86,6 +86,7 @@ import type { LeaveReason } from '../api/generated/LeaveReason';
 import type { LicenceState } from '../api/generated/LicenceState';
 import type { LineKind } from '../api/generated/LineKind';
 import type { LiveChangeKind } from '../api/generated/LiveChangeKind';
+import type { LogLevel } from '../api/generated/LogLevel';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { ModelInfoKind } from '../api/generated/ModelInfoKind';
 import type { NoticeReason } from '../api/generated/NoticeReason';
@@ -138,7 +139,7 @@ import { parsePermissions, permissionKeys, type PermissionKey } from '../auth/pe
 import type { InvisibleKind } from '../changes/invisible';
 import type { DocMatch } from '../docs/model';
 import type { LinkState } from '../live/realtime';
-import type { Period as LogPeriod } from '../logs/search';
+import type { LevelFilter as LogLevelFilter, Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { Filter as ResourceFilter } from '../resources/list';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
@@ -7462,6 +7463,19 @@ export const en = {
         channel: 'Channel',
         private: 'Private',
         privateLine: 'Private line',
+        levels: {
+            info: 'Info',
+            success: 'Success',
+            warning: 'Warning',
+            error: 'Error',
+        } satisfies Record<LogLevel, string>,
+        level: 'Level',
+        levelChoices: {
+            any: 'Any level',
+            warning: 'Warnings and errors',
+            error: 'Errors only',
+        } satisfies Record<'any' | LogLevelFilter, string>,
+        target: 'Target',
         unseen: (value: number) => count(value, { one: 'new line', other: 'new lines' }),
         search: 'Search the lines',
         searchPlaceholder: 'Search the lines',

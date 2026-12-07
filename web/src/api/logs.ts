@@ -2,6 +2,7 @@ import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
 import type { LogChannels } from './generated/LogChannels';
+import type { LogLevel } from './generated/LogLevel';
 import type { LogLine } from './generated/LogLine';
 import type { LogPage } from './generated/LogPage';
 import type { LogQuery } from './generated/LogQuery';
@@ -12,6 +13,12 @@ const PAGE_SIZE = 100;
 
 /** How long lines can be kept, in days, as the API takes it. */
 export const RETENTIONS = [7, 14, 30, 90, 180, 365] as const;
+
+/** How serious each level is, as the API weighs them. */
+export const LEVEL_WEIGHT = { info: 0, success: 0, warning: 1, error: 2 } as const satisfies Record<
+    LogLevel,
+    number
+>;
 
 /** What the page asks for: none of the paging. */
 export type LogFilter = Omit<LogQuery, 'before' | 'limit'>;
@@ -65,7 +72,10 @@ export const matchesLog = (line: LogLine, filter: LogFilter) => {
     return (
         (filter.search ?? '').trim() === '' &&
         (channels.length === 0 || channels.includes(line.channel)) &&
-        (filter.player === undefined || line.player?.license === filter.player) &&
+        (filter.player === undefined ||
+            line.player?.license === filter.player ||
+            line.target?.license === filter.player) &&
+        (filter.level === undefined || LEVEL_WEIGHT[line.level] >= LEVEL_WEIGHT[filter.level]) &&
         (filter.from === undefined || at >= Date.parse(filter.from)) &&
         (filter.to === undefined || at < Date.parse(filter.to))
     );

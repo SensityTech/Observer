@@ -15,6 +15,8 @@ pub const MAX_FIELDS: usize = 24;
 pub const MAX_FIELD_KEY_CHARS: usize = 64;
 pub const MAX_FIELD_VALUE_CHARS: usize = 1024;
 pub const MAX_PLAYER_NAME_CHARS: usize = 64;
+/// What a player is to a line: `Staff`, `Suspect`, `Buyer`.
+pub const MAX_PLAYER_LABEL_CHARS: usize = 32;
 pub const MAX_RESOURCE_CHARS: usize = 64;
 /// The most private channels the owner names.
 pub const MAX_PRIVATE_CHANNELS: usize = 256;
@@ -118,6 +120,63 @@ pub enum LogEvent {
     Hung,
 }
 
+/// How much a line matters, which the panel says in a word and an icon.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum LogLevel {
+    #[default]
+    Info,
+    /// Something went as it should: a purchase made, a mission done.
+    Success,
+    Warning,
+    Error,
+}
+
+impl LogLevel {
+    pub const ALL: [Self; 4] = [Self::Info, Self::Success, Self::Warning, Self::Error];
+
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Info => "info",
+            Self::Success => "success",
+            Self::Warning => "warning",
+            Self::Error => "error",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|level| level.as_str() == name)
+    }
+
+    /// Stored as this number.
+    pub const fn index(self) -> u8 {
+        self as u8
+    }
+
+    pub fn from_index(index: u8) -> Self {
+        Self::ALL.get(usize::from(index)).copied().unwrap_or_default()
+    }
+
+    /// How serious: a success says no more than an information.
+    pub const fn weight(self) -> u8 {
+        match self {
+            Self::Info | Self::Success => 0,
+            Self::Warning => 1,
+            Self::Error => 2,
+        }
+    }
+
+    /// The levels at least as serious as this one, as stored.
+    pub fn at_least(self) -> Vec<u8> {
+        Self::ALL
+            .into_iter()
+            .filter(|level| level.weight() >= self.weight())
+            .map(Self::index)
+            .collect()
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[ts(export)]
 pub struct LogField {
@@ -136,6 +195,8 @@ pub struct LogPlayer {
     pub server_id: Option<u32>,
     /// Their profile among the players, when Observer knows them.
     pub profile: Option<i64>,
+    /// What they are to the line, as the resource wrote it: `Staff`, `Suspect`.
+    pub label: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -150,7 +211,10 @@ pub struct LogLine {
     /// What a resource wrote; empty on Observer's lines.
     pub text: String,
     pub fields: Vec<LogField>,
+    pub level: LogLevel,
     pub player: Option<LogPlayer>,
+    /// A second player the line is about: who was killed, whose car was searched.
+    pub target: Option<LogPlayer>,
     /// The member of the staff behind one of Observer's lines.
     pub actor: Option<String>,
     /// The resource that wrote the line.
@@ -169,7 +233,8 @@ pub struct LogPage {
 }
 
 /// The query of `GET /api/servers/default/logs`. `channels` is a comma-separated list; `player` a
-/// licence; `search` words that each start a word of the line; `from` inclusive, `to` exclusive.
+/// licence, the line's player or its target; `search` words that each start a word of the line;
+/// `level` the least serious a line may be; `from` inclusive, `to` exclusive.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export, optional_fields)]
@@ -180,6 +245,8 @@ pub struct LogQuery {
     pub player: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub search: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub level: Option<LogLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]

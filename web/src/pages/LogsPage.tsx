@@ -12,6 +12,7 @@ import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import { SelectField } from '../components/SelectField';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -24,6 +25,7 @@ import { PlayerFilter } from '../logs/PlayerFilter';
 import {
     filterOf,
     followsLive,
+    LEVELS,
     MAX_SEARCH,
     parseLogsSearch,
     periodOf,
@@ -187,20 +189,21 @@ export function LogsPage() {
     const playerLine =
         search.player === undefined
             ? undefined
-            : shown.find((line) => line.player?.license === search.player);
+            : shown
+                  .flatMap((line) => [line.player, line.target])
+                  .find((player) => player?.license === search.player);
     const playerShown =
-        search.player === undefined
-            ? null
-            : playerLine?.player
-              ? playerName(t, playerLine.player)
-              : search.player;
+        search.player === undefined ? null : playerLine ? playerName(t, playerLine) : search.player;
     const current = search.channel ?? null;
     const channelInfo = channels.data?.channels.find((channel) => channel.name === current);
     const today = new Date(now);
     const time = (at: string) => lineTime(at, format.timestamp, today);
     const wide = shown.some((line) => time(line.at).length > 8);
     const narrowed =
-        search.channel !== undefined || search.player !== undefined || search.search !== undefined;
+        search.channel !== undefined ||
+        search.player !== undefined ||
+        search.search !== undefined ||
+        search.level !== undefined;
     const state =
         link !== 'live'
             ? { tone: 'neutral' as const, words: t.logs.linkDown }
@@ -309,6 +312,20 @@ export function LogsPage() {
                                 <X size={13} strokeWidth={2} aria-hidden="true" />
                             </button>
                         )}
+                        <SelectField
+                            label={t.logs.level}
+                            labelHidden
+                            value={search.level ?? 'any'}
+                            choices={(['any', ...LEVELS] as const).map((level) => ({
+                                value: level,
+                                label: t.logs.levelChoices[level],
+                            }))}
+                            narrowed={search.level !== undefined}
+                            onChange={(level) =>
+                                go({ ...search, level: level === 'any' ? undefined : level })
+                            }
+                            className="w-44 [&_select]:h-9.5 max-md:w-full"
+                        />
                         <div className="flex items-center gap-1.5 max-md:w-full">
                             <Segmented
                                 label={t.logs.period}

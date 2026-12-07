@@ -202,7 +202,13 @@ async fn a_resources_lines_are_written_within_the_limits_and_odd_ones_dropped() 
         server_id: Some(12),
         license: Some(LICENSE.to_owned()),
         name: Some("Ada".to_owned()),
+        label: Some(format!("  Buyer{}", "y".repeat(40))),
     });
+    deposit.target = Some(ReportedPlayer {
+        license: Some("license:not hex".to_owned()),
+        ..ReportedPlayer::default()
+    });
+    deposit.level = Some("warning".to_owned());
     deposit.private = true;
 
     writer.reported(report(vec![
@@ -227,6 +233,29 @@ async fn a_resources_lines_are_written_within_the_limits_and_odd_ones_dropped() 
         (player.server_id, player.license.as_deref()),
         (Some(12), Some(LICENSE))
     );
+    assert_eq!(
+        player.label.as_deref().map(|label| label.chars().count()),
+        Some(32)
+    );
+    assert!(player.label.as_deref().unwrap().starts_with("Buyery"));
+    assert_eq!(
+        line.target, None,
+        "a target named by nothing that holds is left out"
+    );
+    assert_eq!(line.level, LogLevel::Warning);
+}
+
+#[tokio::test]
+async fn a_level_observer_does_not_know_reads_as_information() {
+    let lab = Lab::new().await;
+    let mut writer = lab.writer();
+    let mut odd = reported("bank", "Deposit");
+    odd.level = Some("critical".to_owned());
+
+    writer.reported(report(vec![odd]));
+    writer.flush().await;
+
+    assert_eq!(lab.all().await[0].level, LogLevel::Info);
 }
 
 #[tokio::test]

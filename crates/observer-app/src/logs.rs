@@ -13,8 +13,8 @@ use observer_domain::audit::{AuditAction, AuditEntry};
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::logs::{
-    DEFAULT_PAGE, LogBatch, LogChannel, LogChannels, LogPage, LogQuery, LogsLive, LogsSettings, MAX_PAGE,
-    MAX_SEARCH_CHARS, ObserverChannel,
+    DEFAULT_PAGE, LogBatch, LogChannel, LogChannels, LogLevel, LogPage, LogQuery, LogsLive, LogsSettings,
+    MAX_PAGE, MAX_SEARCH_CHARS, ObserverChannel,
 };
 use observer_domain::permissions::Permissions;
 use observer_fxserver::logs::LogReport;
@@ -137,6 +137,8 @@ impl Logs {
             channels,
             license,
             words: query.words(),
+            levels: query.level.map(LogLevel::at_least).unwrap_or_default(),
+            after: None,
             from: query.from,
             to: query.to,
             before: query.before,

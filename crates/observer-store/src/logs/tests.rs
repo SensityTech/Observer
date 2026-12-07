@@ -20,7 +20,9 @@ fn line(seconds: i64, channel: &str, text: &str) -> NewLine {
         event: None,
         text: text.to_owned(),
         fields: Vec::new(),
+        level: LogLevel::Info,
         player: None,
+        target: None,
         actor: None,
         resource: Some("bank".to_owned()),
         private: false,
@@ -56,6 +58,7 @@ fn lines_come_back_newest_first_as_written() {
         name: Some("Ada".to_owned()),
         server_id: Some(12),
         profile: None,
+        label: Some("Buyer".to_owned()),
     });
     let mut joined = line(2, "observer.connections", "");
     joined.event = Some(LogEvent::Joined);
@@ -282,4 +285,81 @@ async fn the_file_opens_searches_and_shrinks_and_a_corrupt_one_is_set_aside() {
     db.write(|tx| expire(tx, at(5))).await.unwrap();
     db.maintain(|conn| shrink(conn)).await.unwrap();
     db.close().await.unwrap();
+}
+
+#[test]
+fn a_line_keeps_its_level_its_target_and_each_players_label() {
+    let mut conn = database();
+    let mut kill = line(1, "deaths", "Killed");
+    kill.level = LogLevel::Error;
+    kill.player = Some(LogPlayer {
+        license: Some("license:ada".to_owned()),
+        label: Some("Killer".to_owned()),
+        ..LogPlayer::default()
+    });
+    kill.target = Some(LogPlayer {
+        license: Some("license:bob".to_owned()),
+        name: Some("Bob Marley".to_owned()),
+        server_id: Some(4),
+        label: Some("Victim".to_owned()),
+        ..LogPlayer::default()
+    });
+    let mut sale = line(2, "shop", "Sold");
+    sale.level = LogLevel::Success;
+    write(&mut conn, vec![kill.clone(), sale, line(3, "shop", "Opened")]);
+
+    let read = |conn: &Connection, filter: LineFilter| texts(&page(conn, &filter, 10).unwrap()).join(",");
+    let all = page(&conn, &LineFilter::default(), 10).unwrap();
+    assert_eq!(all[2].level, LogLevel::Error);
+    assert_eq!(all[2].target, kill.target);
+    assert_eq!(all[2].player.as_ref().unwrap().label.as_deref(), Some("Killer"));
+    assert_eq!(all[1].level, LogLevel::Success);
+    assert_eq!(all[0].target, None);
+
+    assert_eq!(
+        read(
+            &conn,
+            LineFilter {
+                license: Some("license:bob".to_owned()),
+                ..LineFilter::default()
+            }
+        ),
+        "Killed"
+    );
+    assert_eq!(
+        read(
+            &conn,
+            LineFilter {
+                words: vec!["marl".to_owned()],
+                ..LineFilter::default()
+            }
+        ),
+        "Killed"
+    );
+    assert_eq!(
+        read(
+            &conn,
+            LineFilter {
+                levels: LogLevel::Warning.at_least(),
+                ..LineFilter::default()
+            }
+        ),
+        "Killed"
+    );
+    assert_eq!(
+        read(
+            &conn,
+            LineFilter {
+                levels: LogLevel::Info.at_least(),
+                after: Some(all[2].id),
+                ..LineFilter::default()
+            }
+        ),
+        "Opened,Sold"
+    );
+
+    let tx = conn.transaction().unwrap();
+    assert_eq!(forget(&tx, "license:bob").unwrap(), 1);
+    tx.commit().unwrap();
+    assert_eq!(read(&conn, LineFilter::default()), "Opened,Sold");
 }

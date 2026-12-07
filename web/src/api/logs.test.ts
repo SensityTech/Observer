@@ -10,7 +10,9 @@ const line = (id: number, changes: Partial<LogLine> = {}): LogLine => ({
     event: null,
     text: 'Deposit',
     fields: [],
-    player: { license: 'license:ab', name: 'Ada', serverId: 1, profile: null },
+    player: { license: 'license:ab', name: 'Ada', serverId: 1, profile: null, label: null },
+    level: 'info',
+    target: null,
     actor: null,
     resource: 'sensity',
     private: false,
@@ -33,6 +35,17 @@ describe('the log lines API', () => {
         expect(matchesLog(line(1), { from: '2026-12-06T20:00:01Z' })).toBe(false);
         expect(matchesLog(line(1), { to: '2026-12-06T20:00:00Z' })).toBe(false);
         expect(matchesLog(line(1), { search: 'deposit' })).toBe(false);
+    });
+
+    it('should match a player as the target too, and a level at least as serious', () => {
+        const kill = line(1, {
+            level: 'warning',
+            target: { license: 'license:cd', name: 'Bob', serverId: 2, profile: null, label: 'Victim' },
+        });
+        expect(matchesLog(kill, { player: 'license:cd' })).toBe(true);
+        expect(matchesLog(kill, { level: 'warning' })).toBe(true);
+        expect(matchesLog(kill, { level: 'error' })).toBe(false);
+        expect(matchesLog(line(2, { level: 'success' }), { level: 'warning' })).toBe(false);
     });
 
     it('should put the live lines above the pages without repeating what they hold', () => {

@@ -5,7 +5,7 @@
 -- the staff's announcements and messages would go.
 
 -- The contract this resource was written for.
-local CONTRACT_VERSION = 9
+local CONTRACT_VERSION = 10
 
 local function log(text)
     print(('[observer_example] %s'):format(text))
@@ -161,16 +161,28 @@ end, true)
 
 -- Writes a line to one of the panel's log channels from the server console:
 -- `observer_example_log bank 1 Deposit of 500` writes "Deposit of 500" to the channel `bank`,
--- about player 1, with the amount as a field. Writing to a channel came with contract 8.
+-- about player 1, with the amount as a field. Writing to a channel came with contract 8; a level,
+-- a target and labels with contract 10: `observer_example_log deaths 1 2 Killed` writes a warning
+-- about player 1 as the killer and player 2 as the victim, with Discord's form of fields.
 RegisterCommand('observer_example_log', function(source, args)
     if source ~= 0 then
         return
     end
     local bridge = GetConvar('observer_bridge', '')
-    local ok, refused = exports[bridge]:log(args[1], table.concat(args, ' ', 3), {
-        player = tonumber(args[2]),
-        fields = { { 'amount', 500 }, { 'account', 'main' } },
-    })
+    local ok, refused
+    if tonumber(args[3]) then
+        ok, refused = exports[bridge]:log(args[1], table.concat(args, ' ', 4), {
+            level = 'warning',
+            player = { id = tonumber(args[2]), label = 'Killer' },
+            target = { id = tonumber(args[3]), label = 'Victim' },
+            fields = { { name = 'Weapon', value = 'WEAPON_PISTOL', inline = true } },
+        })
+    else
+        ok, refused = exports[bridge]:log(args[1], table.concat(args, ' ', 3), {
+            player = tonumber(args[2]),
+            fields = { { 'amount', 500 }, { 'account', 'main' } },
+        })
+    end
     if ok then
         log('line sent to Observer')
     else

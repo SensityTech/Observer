@@ -37,10 +37,10 @@ local bridge = GetConvar('observer_bridge', '') -- empty when Observer did not s
 
 ## Version
 
-This is contract version **9**.
+This is contract version **10**.
 
 ```lua
-local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 9
+local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 10
 ```
 
 Within a version, fields and `reason` values are only ever added. Ignore fields you do not know, and
@@ -49,6 +49,10 @@ a `cause` you do not know as a refusal you have no details for. A field renamed 
 change of meaning, is a new version. So is a new export of the
 bridge, so that a resource can check for it before calling it.
 
+Version 10 gave the log channels' lines a level, a second player and what each player is to the
+line (`level`, `target`, and a player as `{ id = , label = }`), took fields in Discord's form
+(`{ name = , value = }`), and raised each resource's budget to 50 lines a second. A call written for
+version 8 or 9 works as it did.
 Version 9 changed whom a kick, the drop of a banned player and a direct message reach: the player
 under the server id the staff saw, while they still hold the licence the staff saw. FiveM for GTAV
 Enhanced gives a server id to the next player as soon as one leaves. `observer:directMessage`
@@ -288,26 +292,35 @@ local ok, refused = exports[bridge]:log('bank', 'Deposit', {
     player = source,
     fields = { { 'Amount', 500 }, { 'Account', 'main' } },
 })
+
+exports[bridge]:log('deaths', 'Killed in a shootout', {
+    level = 'warning',
+    player = { id = killer, label = 'Killer' },
+    target = { id = victim, label = 'Victim' },
+    fields = { { name = 'Weapon', value = 'WEAPON_PISTOL', inline = true } },
+})
 ```
 
 | Argument | Type | Meaning |
 |---|---|---|
 | `channel` | string | The channel's name: lowercase letters, digits, `-` and `_`, starting with a letter or a digit, up to 32 characters. A channel exists from its first line. |
 | `text` | string, number, or nil | The line, up to 2000 characters, line breaks kept. |
-| `options.fields` | table, or nil | Up to 24 fields, each a name of up to 64 characters and a value of up to 1024: an array of `{ name, value }` pairs, kept in that order, or a table by name, sorted by name. Values may be strings, numbers or booleans. |
-| `options.player` | number, string, or nil | The player the line is about: a server id, or a licence (`license:` and hexadecimal digits) for a player who is not connected. |
+| `options.fields` | table, or nil | Up to 24 fields, each a name of up to 64 characters and a value of up to 1024: an array of `{ name, value }` pairs or of Discord's `{ name = , value = , inline = }` (`inline` is not used), kept in that order, or a table by name, sorted by name. Values may be strings, numbers or booleans. |
+| `options.level` | string, or nil | How much the line matters: `info` (the default), `success`, `warning` or `error`. The panel shows it in a word and an icon, and the staff can look for the lines at least as serious. |
+| `options.player` | number, string, table, or nil | The player the line is about: a server id, or a licence (`license:` and hexadecimal digits) for a player who is not connected. As a table, `{ id = , label = }` or `{ license = , label = }`, where `label` (up to 32 characters) says what they are to the line: `Staff`, `Suspect`, `Buyer`. |
+| `options.target` | number, string, table, or nil | A second player the line is about, as `player`: who was killed, whose car was searched. |
 | `options.private` | boolean, or nil | Only the staff who see the private channels read this line, whatever its channel. |
 
 - Give a text, fields, or both. Spaces around a text are dropped; a text or a value past its length
   is cut, never refused. Past 24 fields, the others are left out.
 - The export returns `true`, or `false` and why: `invalid` (a channel that is not a name, a type
   that is not one above, nothing to write), `tooFast`.
-- Each resource writes 20 lines a second, and 100 at once; past that, its lines are dropped and
+- Each resource writes 50 lines a second, and 250 at once; past that, its lines are dropped and
   counted, and the export returns `tooFast`. The bridge sends the lines to Observer four times a
   second.
-- For a connected player's server id, the bridge adds their licence and FiveM name, as FXServer
-  gives them then; the panel links the line to the player's profile. A server id nobody holds is
-  kept as it is.
+- For a connected player's server id, the player's or the target's, the bridge adds their licence
+  and FiveM name, as FXServer gives them then; the panel links the line to the player's profile. A
+  server id nobody holds is kept as it is.
 - Observer notes which resource wrote each line, and the panel shows it.
 
 What Observer does with a line:
@@ -315,7 +328,9 @@ What Observer does with a line:
 - It checks the limits again, and removes control characters but line breaks. A line to a channel
   that is not a name is dropped.
 - It keeps the line for as long as the owner says, 30 days by default, and finds it by the start of
-  any of its words, in its text, fields, player and resource, in any case and without accents.
+  any of its words, in its text, fields, player, target and resource, in any case and without
+  accents. Looking for a player finds the lines where they are the player or the target.
+- A level Observer does not know reads as `info`.
 - The owner can make whole channels private in the panel. Observer writes its own channels beside
   yours, under names your resources cannot take (they hold a `.`): connections, bans, kicks,
   announcements and messages, console commands, the server's starts and crashes, and the staff's
@@ -515,7 +530,7 @@ written for txAdmin's events shows them, the events alone show nothing.
 
 txAdmin has no way to hold a stop: a resource written for it gets `delay`, and saves within it.
 
-## Not in version 9
+## Not in version 10
 
 Exports to read the next restart, the server's state or whether maintenance is on come later.
 

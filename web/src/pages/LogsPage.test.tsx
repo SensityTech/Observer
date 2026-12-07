@@ -46,7 +46,9 @@ const line = (id: number, changes: Partial<LogLine> = {}): LogLine => ({
     event: null,
     text: `Line ${String(id)}`,
     fields: [],
+    level: 'info',
     player: null,
+    target: null,
     actor: null,
     resource: 'sensity',
     private: false,
@@ -56,13 +58,13 @@ const line = (id: number, changes: Partial<LogLine> = {}): LogLine => ({
 const DEPOSIT = line(3, {
     text: 'Deposit',
     fields: [{ key: 'Amount', value: '$500' }],
-    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41 },
+    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: null },
 });
 const JOINED = line(2, {
     channel: 'observer.connections',
     event: { kind: 'joined' },
     text: '',
-    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41 },
+    player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: null },
     resource: null,
 });
 const BANNED = line(1, {
@@ -70,7 +72,7 @@ const BANNED = line(1, {
     event: { kind: 'audit', action: 'player_banned', outcome: 'success' },
     text: '',
     fields: [{ key: 'reason', value: 'Money exploit' }],
-    player: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null },
+    player: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null, label: null },
     actor: 'ada',
     resource: null,
 });
@@ -180,6 +182,35 @@ describe('LogsPage', () => {
         expect(banned?.textContent).toContain(`ada${words.verbs.player_banned ?? ''}`);
         expect(banned?.textContent).toContain(`${words.fieldNames.reason ?? ''}Money exploit`);
         expect(screen.getByText(words.live)).toBeTruthy();
+    });
+
+    it('should say a level in a word, and name the target with what each player is to the line', async () => {
+        const kill = line(4, {
+            channel: 'deaths',
+            text: 'Killed',
+            level: 'warning',
+            player: { license: ADA, name: 'Ada Kovač', serverId: 12, profile: 41, label: 'Killer' },
+            target: { license: 'license:ff', name: 'Rex Halden', serverId: 18, profile: null, label: null },
+        });
+        await open(READER, api([kill]));
+
+        const row = screen.getByText('Killed').closest('li');
+        expect(row).not.toBeNull();
+        const shown = within(row as HTMLElement);
+        expect(shown.getByText(words.levels.warning)).toBeTruthy();
+        expect(shown.getByText('Killer')).toBeTruthy();
+        expect(shown.getByText(words.target)).toBeTruthy();
+        expect(shown.getByText('Rex Halden')).toBeTruthy();
+    });
+
+    it('should narrow the lines to a level and keep it in the address', async () => {
+        const { fetch, router } = await open(READER);
+
+        fireEvent.change(screen.getByLabelText(words.level), { target: { value: 'error' } });
+        await settle();
+
+        expect(router.state.location.search).toEqual({ level: 'error' });
+        expect(asked(fetch).at(-1)?.get('level')).toBe('error');
     });
 
     it('should list the channels, private ones marked, and narrow the lines to the one picked', async () => {
