@@ -31,7 +31,7 @@ type ChipProps = VariantProps<typeof chipVariants> & {
 export function Chip({ tone, icon: Icon, className, children }: ChipProps) {
     return (
         <span className={cn(chipVariants({ tone }), className)}>
-            {Icon && <Icon size={12} strokeWidth={2} aria-hidden="true" />}
+            {Icon && <Icon size={12} strokeWidth={2} className="shrink-0" aria-hidden="true" />}
             {children}
         </span>
     );
