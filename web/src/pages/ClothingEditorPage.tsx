@@ -143,6 +143,8 @@ function Editor({
     const [gender, setGender] = useState<Gender>('male');
     const [query, setQuery] = useState('');
     const [selection, setSelection] = useState<Selection>(NOTHING);
+    // The texture picked in a garment's list, which the preview column draws it in.
+    const [worn, setWorn] = useState<{ item: string; texture: string } | null>(null);
     const [folded, setFolded] = useState<ReadonlySet<string>>(new Set());
     const [help, setHelp] = useState<HelpPart | null>(null);
     const [sortBy, setSortBy] = useState<GarmentSort>('place');
@@ -220,6 +222,7 @@ function Editor({
 
     const last = undo.label === null ? null : t.clothing.causes(undo.label);
     const shown = picked.length > 1 ? null : active;
+    const wornTexture = worn !== null && worn.item === shown?.id ? worn.texture : null;
 
     return (
         <div className="flex h-dvh flex-col overflow-hidden bg-bg text-ink">
@@ -481,7 +484,7 @@ function Editor({
                                 </Button>
                             </div>
                             <div className="hidden h-72 overflow-hidden rounded-box border border-line max-md:relative max-md:block">
-                                <PreviewOf item={shown} view={view} />
+                                <PreviewOf item={shown} view={view} texture={wornTexture} />
                             </div>
                             <GarmentPanel
                                 key={shown.id}
@@ -503,6 +506,8 @@ function Editor({
                                 onStep={step}
                                 onClose={() => setSelection(NOTHING)}
                                 stage={false}
+                                shown={wornTexture ?? look(shown).textures[0]?.id ?? null}
+                                onShow={(texture) => setWorn({ item: shown.id, texture })}
                             />
                         </div>
                     )}
@@ -512,7 +517,7 @@ function Editor({
                     aria-label={words.preview}
                     className="relative flex w-[30rem] flex-none flex-col border-l border-line bg-[radial-gradient(90%_70%_at_50%_35%,var(--surface-3),var(--bg-subtle))] max-2xl:w-[24rem] max-xl:hidden"
                 >
-                    {shown !== null && <PreviewOf item={shown} view={view} />}
+                    {shown !== null && <PreviewOf item={shown} view={view} texture={wornTexture} />}
                 </section>
             </div>
 
@@ -541,10 +546,19 @@ function Editor({
     );
 }
 
-/** The garment turning, wearing its first texture, or its picture when it has no model. */
-function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
+/** The garment turning in the texture picked in its list, or its picture when it has no model. */
+function PreviewOf({
+    item,
+    view,
+    texture,
+}: {
+    item: Item;
+    view: ClothingProjectView;
+    texture: string | null;
+}) {
     const { t, locale } = useI18n();
     const look = lookOf(view, t, locale)(item);
+    const worn = look.textures.find((one) => one.id === texture) ?? look.textures[0];
     const ped = usePedLayers(item.gender, item.slot);
     const flat = (
         <span className="absolute inset-0 grid place-items-center">
@@ -569,7 +583,7 @@ function PreviewOf({ item, view }: { item: Item; view: ClothingProjectView }) {
                 <Preview3D
                     key={item.asset}
                     model={item.asset}
-                    texture={look.textures[0]?.thumb ?? null}
+                    texture={worn?.thumb ?? null}
                     layers={ped.layers}
                     ped={ped.gender}
                     clip={ped.clip}

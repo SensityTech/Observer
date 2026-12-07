@@ -77,6 +77,8 @@ export function GarmentPanel({
     onStep,
     onClose,
     stage = true,
+    shown: worn,
+    onShow,
 }: {
     item: Item;
     position: number;
@@ -101,11 +103,16 @@ export function GarmentPanel({
     onClose: () => void;
     /** Whether the panel draws the garment itself; the editor draws it in a column of its own. */
     stage?: boolean;
+    /** The texture the garment is drawn in, when the page that draws it keeps it. */
+    shown?: string | null;
+    onShow?: (id: string) => void;
 }) {
     const { t } = useI18n();
     const words = t.clothing.panel;
     const ids = [item.id];
-    const [shown, setShown] = useState<string | null>(textures[0]?.id ?? null);
+    const [own, setOwn] = useState<string | null>(textures[0]?.id ?? null);
+    const shown = worn === undefined ? own : worn;
+    const setShown = onShow ?? setOwn;
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const [optimising, setOptimising] = useState<string[] | null>(null);
     const ped = usePedLayers(item.gender, item.slot);
@@ -238,32 +245,27 @@ export function GarmentPanel({
                             <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
                         </span>
                     )}
-                    {!dummy && textures.length > 1 && (
-                        <fieldset
+                </div>
+            )}
+            {stage && !dummy && textures.length > 1 && (
+                <fieldset className="mx-3.5 mt-2 flex flex-wrap gap-1.5">
+                    <legend className="sr-only">{words.wear}</legend>
+                    {textures.slice(0, 26).map((texture, index) => (
+                        <button
+                            key={texture.id}
+                            type="button"
+                            aria-pressed={texture.id === shown}
+                            aria-label={words.wearLetter(letterOf(index))}
+                            onClick={() => setShown(texture.id)}
                             className={cn(
-                                'absolute left-2.5 flex flex-wrap gap-1.5',
-                                ped.clip === null ? 'bottom-2.5' : 'bottom-14',
+                                'grid size-6.5 place-items-center rounded-sm border border-line-strong bg-surface-2 font-mono text-caption font-semibold text-ink-2 max-md:size-9',
+                                texture.id === shown && 'border-transparent bg-accent text-on-accent',
                             )}
                         >
-                            <legend className="sr-only">{words.wear}</legend>
-                            {textures.slice(0, 26).map((texture, index) => (
-                                <button
-                                    key={texture.id}
-                                    type="button"
-                                    aria-pressed={texture.id === shown}
-                                    aria-label={words.wearLetter(letterOf(index))}
-                                    onClick={() => setShown(texture.id)}
-                                    className={cn(
-                                        'grid size-6.5 place-items-center rounded-sm border border-line-strong bg-[color-mix(in_srgb,var(--surface)_80%,transparent)] font-mono text-caption font-semibold text-ink-2 backdrop-blur-sm',
-                                        texture.id === shown && 'border-transparent bg-accent text-on-accent',
-                                    )}
-                                >
-                                    {letterOf(index)}
-                                </button>
-                            ))}
-                        </fieldset>
-                    )}
-                </div>
+                            {letterOf(index)}
+                        </button>
+                    ))}
+                </fieldset>
             )}
             {(facts.length > 0 || !dummy) && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4.5 pt-2.5">

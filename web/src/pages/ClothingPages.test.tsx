@@ -32,7 +32,11 @@ import { ClothingImportPage } from './ClothingImportPage';
 import { ClothingPage } from './ClothingPage';
 import { ClothingProjectPage } from './ClothingProjectPage';
 
-vi.mock('../clothing/Preview3D', () => ({ Preview3D: () => null }));
+vi.mock('../clothing/Preview3D', () => ({
+    Preview3D: ({ texture }: { texture: string | null }) => (
+        <span data-testid="preview" data-texture={texture ?? ''} />
+    ),
+}));
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
@@ -787,6 +791,22 @@ describe('ClothingEditorPage', () => {
                 .getAllByRole('option')
                 .map((option) => option.textContent),
         ).toEqual(['Game default', 'shoe_trainers', 'cloth_lower_cotton']);
+    });
+
+    it('should draw the garment in the texture picked in its list', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, getAllByTestId } = await panel(`/clothing/${PROJECT_ID}/editor`);
+        const worn = () => getAllByTestId('preview').map((preview) => preview.dataset.texture);
+
+        fireEvent.click(await findByRole('button', { name: /^001, feet_001/ }));
+        await settle();
+        expect(worn()).toEqual(['texture-feet_001', 'texture-feet_001']);
+        expect(getByRole('button', { name: /^Texture a:/ }).getAttribute('aria-pressed')).toBe('true');
+
+        fireEvent.click(getByRole('button', { name: /^Texture b:/ }));
+        await settle();
+        expect(worn()).toEqual(['texture-feet_001b', 'texture-feet_001b']);
+        expect(getByRole('button', { name: /^Texture b:/ }).getAttribute('aria-pressed')).toBe('true');
     });
 
     it('should show the triangles of each level of detail the build read', async () => {
