@@ -169,6 +169,39 @@ pub(crate) fn attachment(said: Option<String>) -> Option<String> {
     said.filter(|said| said.trim_start().to_ascii_lowercase().starts_with("attachment"))
 }
 
+fn pieces(body: RelayBody) -> impl futures_util::Stream<Item = Result<Bytes, observer_app::Error>> {
+    stream::unfold(body, |mut body| async move {
+        body.next().await.map(|piece| (piece.map(Bytes::from), body))
+    })
+}
+
+pub(crate) async fn link(State(state): State<AppState>) -> Result<Json<NodeLink>, Failure> {
+    Ok(Json(state.node()?.view().await?))
+}
+
+pub(crate) async fn pair(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(pair): JsonBody<NodePair>,
+) -> Result<Json<NodeLink>, Failure> {
+    Ok(Json(state.node()?.pair(Some(&caller), pair).await?))
+}
+
+pub(crate) async fn unpair(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+) -> Result<Json<NodeLink>, Failure> {
+    Ok(Json(state.node()?.unpair(Some(&caller)).await?))
+}
+
+pub(crate) async fn change_settings(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(settings): JsonBody<NodeSettings>,
+) -> Result<Json<NodeLink>, Failure> {
+    Ok(Json(state.node()?.change_settings(&caller, settings).await?))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -202,37 +235,4 @@ mod tests {
             Some("attachment; filename=\"x.csv\"")
         );
     }
-}
-
-fn pieces(body: RelayBody) -> impl futures_util::Stream<Item = Result<Bytes, observer_app::Error>> {
-    stream::unfold(body, |mut body| async move {
-        body.next().await.map(|piece| (piece.map(Bytes::from), body))
-    })
-}
-
-pub(crate) async fn link(State(state): State<AppState>) -> Result<Json<NodeLink>, Failure> {
-    Ok(Json(state.node()?.view().await?))
-}
-
-pub(crate) async fn pair(
-    State(state): State<AppState>,
-    Extension(caller): Extension<Caller>,
-    JsonBody(pair): JsonBody<NodePair>,
-) -> Result<Json<NodeLink>, Failure> {
-    Ok(Json(state.node()?.pair(Some(&caller), pair).await?))
-}
-
-pub(crate) async fn unpair(
-    State(state): State<AppState>,
-    Extension(caller): Extension<Caller>,
-) -> Result<Json<NodeLink>, Failure> {
-    Ok(Json(state.node()?.unpair(Some(&caller)).await?))
-}
-
-pub(crate) async fn change_settings(
-    State(state): State<AppState>,
-    Extension(caller): Extension<Caller>,
-    JsonBody(settings): JsonBody<NodeSettings>,
-) -> Result<Json<NodeLink>, Failure> {
-    Ok(Json(state.node()?.change_settings(&caller, settings).await?))
 }

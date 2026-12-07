@@ -844,189 +844,191 @@ fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) ->
     }
 }
 
+/// A hub and its node `paris`, each with its owner `ada`; the node runs the fake FXServer.
+struct HubAndNode {
+    hub: Observer,
+    hub_owner: (String, String),
+    node: Observer,
+    node_owner: (String, String),
+    data: PathBuf,
+}
+
+impl HubAndNode {
+    fn start() -> Self {
+        let nodes_port = free_port();
+        let (mut hub, hub_owner) = Observer::start_with(&format!(
+            "[hub]\nlisten = \"127.0.0.1:{nodes_port}\"\nurl = \"wss://127.0.0.1:{nodes_port}\"\n"
+        ));
+        hub.turn_on(&hub_owner, "hub");
+        let (mut node, node_owner) = Observer::start();
+        node.turn_on(&node_owner, "node");
+        let (_, data) = node.lay_out_fake();
+        node.select(35245);
+        Self {
+            hub,
+            hub_owner,
+            node,
+            node_owner,
+            data,
+        }
+    }
+
+    fn at_hub(&self, method: &str, path: &str, body: Option<Value>) -> Reply {
+        call(self.hub.port, method, path, Some(&self.hub_owner), body)
+    }
+
+    fn at_node(&self, method: &str, path: &str, body: Option<Value>) -> Reply {
+        call(self.node.port, method, path, Some(&self.node_owner), body)
+    }
+
+    fn state(&self) -> Value {
+        node_at(&self.hub, &self.hub_owner)["state"].clone()
+    }
+
+    /// The string the hub shows once, pasted into the node, which pins the hub's own certificate.
+    fn pair(&self) {
+        let added = self.at_hub("POST", "/nodes", Some(json!({ "id": "paris", "name": "Paris" })));
+        assert_eq!(added.status, 201, "{}", added.body);
+        let pair = json!({ "pairing": added.body["pairing"] });
+        let paired = self.at_node("POST", "/settings/node/pair", Some(pair));
+        assert_eq!(paired.status, 200, "{}", paired.body);
+        assert_eq!(paired.body["hub"]["pinnedCertificate"], true);
+        wait_for("the node online at the hub, with its server", || {
+            let entry = node_at(&self.hub, &self.hub_owner);
+            entry["state"] == "online" && entry["servers"][0]["id"] == "default"
+        });
+    }
+
+    /// A change made through the hub is the node's, behind its own gate, audited as the hub's
+    /// user; a body larger than a piece goes in pieces, as the clothing uploads do.
+    fn change_through_the_hub(&self) {
+        save_launch(
+            self.hub.port,
+            "/nodes/paris",
+            &self.hub_owner,
+            &self.data,
+            "a.cfg",
+        );
+        let own = self.at_node("GET", "/servers/default/launch", None);
+        assert_eq!(own.body["settings"]["cfgFile"], "a.cfg", "{}", own.body);
+        let changes = self.at_node("GET", "/audit?action=launch_settings_changed", None);
+        assert_eq!(changes.body["entries"][0]["actorKind"], "hub", "{}", changes.body);
+        assert_eq!(changes.body["entries"][0]["actorName"], "hub:ada");
+
+        let uploads = "/nodes/paris/servers/default/clothing/uploads";
+        let upload = self.at_hub("POST", uploads, None);
+        assert_eq!(upload.status, 200, "{}", upload.body);
+        let part = format!(
+            "{uploads}/{}/archive?offset=0",
+            upload.body["id"].as_str().unwrap()
+        );
+        let body = vec![7_u8; 600 * 1024];
+        let sent = exchange(
+            self.hub.port,
+            "PUT",
+            &part,
+            Some(&self.hub_owner),
+            "application/octet-stream",
+            &body,
+        );
+        assert_eq!(sent.status, 200, "{}", sent.body);
+        assert_eq!(sent.body["archive"], 600 * 1024);
+    }
+
+    /// The node's live topic, followed on the hub, shows a start and a stop asked through the hub.
+    fn follow_a_start(&self) -> LiveSocket {
+        let mut socket = live(self.hub.port, &self.hub_owner);
+        let sub = json!({ "type": "sub", "topic": "server.status", "server": "default", "node": "paris" });
+        socket
+            .send(tungstenite::Message::Text(sub.to_string().into()))
+            .unwrap();
+        let snapshot = next(&mut socket, "the node's status", |message| {
+            message["type"] == "snapshot"
+        });
+        assert_eq!(snapshot["topic"], "server.status", "{snapshot}");
+        let start = self.at_hub("POST", "/nodes/paris/servers/default/start", None);
+        assert_eq!(start.status, 204, "{}", start.body);
+        next(&mut socket, "the start, from the node", |message| {
+            message["type"] == "event" && message["data"]["state"] == "starting"
+        });
+        wait_for("a.cfg running on the node", || {
+            self.node.console_log().contains("] running a.cfg")
+        });
+        let stop = self.at_hub("POST", "/nodes/paris/servers/default/stop", None);
+        assert!(stop.status < 300, "{}", stop.body);
+        next(&mut socket, "the stop, from the node", |message| {
+            message["type"] == "event" && message["data"]["state"] == "stopped"
+        });
+        socket
+    }
+
+    /// The node's owner keeps from the hub what runs code on the host.
+    fn keep_host_code_back(&self) {
+        let limits = json!({ "hostCode": false, "loopbackPanel": false });
+        let limited = self.at_node("PUT", "/settings/node", Some(limits));
+        assert_eq!(limited.status, 200, "{}", limited.body);
+        let capped = self.at_hub("GET", "/nodes/paris/servers/default/launch", None);
+        assert_eq!(capped.status, 403, "{}", capped.body);
+        assert_eq!(capped.body["code"], "node_capped");
+    }
+
+    /// The node goes away: the hub says so, refuses, and ends the topic; then it comes back.
+    fn cut_the_node(&mut self, socket: &mut LiveSocket) {
+        self.node.kill();
+        wait_for("the node offline at the hub", || self.state() == "offline");
+        let refused = self.at_hub("GET", "/nodes/paris/servers/default/console/findings", None);
+        assert_eq!(refused.status, 503, "{}", refused.body);
+        assert_eq!(refused.body["code"], "node_offline");
+        next(socket, "the topic ending with the node", |message| {
+            message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
+        });
+        let entry = node_at(&self.hub, &self.hub_owner);
+        assert_eq!(entry["servers"][0]["id"], "default", "the last values stay");
+        self.node.respawn();
+        self.node.answering();
+        wait_for("the node online again", || self.state() == "online");
+    }
+
+    /// The hub goes away: the node goes on alone, and its audit log reaches the hub on its return.
+    fn cut_the_hub(&mut self) {
+        self.hub.kill();
+        wait_for("the node seeing its hub gone", || {
+            self.at_node("GET", "/settings/node", None).body["hub"]["link"] != "online"
+        });
+        let open = json!({ "hostCode": true, "loopbackPanel": false });
+        let reopened = self.at_node("PUT", "/settings/node", Some(open));
+        assert_eq!(reopened.status, 200, "{}", reopened.body);
+        self.hub.respawn();
+        self.hub.answering();
+        wait_for("the node back at the hub", || self.state() == "online");
+        wait_for("the node's audit copied to the hub", || {
+            self.hub
+                .copied()
+                .iter()
+                .any(|(action, _)| action == "node_settings_changed")
+        });
+        let copied = self.hub.copied();
+        let by_hub = |wanted: &str| {
+            copied
+                .iter()
+                .any(|(action, actor)| action == wanted && actor.as_deref() == Some("hub:ada"))
+        };
+        assert!(by_hub("launch_settings_changed"), "{copied:?}");
+        assert!(
+            by_hub("permission_denied"),
+            "the refusal of the hub's limits too: {copied:?}"
+        );
+    }
+}
+
 #[test]
 fn a_hub_runs_a_node_s_server_through_the_node_s_own_gates_and_keeps_its_audit_log() {
-    let nodes_port = free_port();
-    let (mut hub, hub_owner) = Observer::start_with(&format!(
-        "[hub]\nlisten = \"127.0.0.1:{nodes_port}\"\nurl = \"wss://127.0.0.1:{nodes_port}\"\n"
-    ));
-    hub.turn_on(&hub_owner, "hub");
-    let (mut node, node_owner) = Observer::start();
-    node.turn_on(&node_owner, "node");
-    let (_, data) = node.lay_out_fake();
-    node.select(35245);
+    let mut lab = HubAndNode::start();
 
-    // The string the hub shows once, pasted into the node, which pins the hub's own certificate.
-    let new = json!({ "id": "paris", "name": "Paris" });
-    let added = call(hub.port, "POST", "/nodes", Some(&hub_owner), Some(new));
-    assert_eq!(added.status, 201, "{}", added.body);
-    let pairing = added.body["pairing"].as_str().unwrap().to_owned();
-    let pair = json!({ "pairing": pairing });
-    let paired = call(
-        node.port,
-        "POST",
-        "/settings/node/pair",
-        Some(&node_owner),
-        Some(pair),
-    );
-    assert_eq!(paired.status, 200, "{}", paired.body);
-    assert_eq!(paired.body["hub"]["pinnedCertificate"], true);
-    wait_for("the node online at the hub, with its server", || {
-        let entry = node_at(&hub, &hub_owner);
-        entry["state"] == "online" && entry["servers"][0]["id"] == "default"
-    });
-
-    // A change made through the hub is the node's, behind its own gate, audited as the hub's user.
-    save_launch(hub.port, "/nodes/paris", &hub_owner, &data, "a.cfg");
-    let own = call(
-        node.port,
-        "GET",
-        "/servers/default/launch",
-        Some(&node_owner),
-        None,
-    );
-    assert_eq!(own.body["settings"]["cfgFile"], "a.cfg", "{}", own.body);
-    let changes = call(
-        node.port,
-        "GET",
-        "/audit?action=launch_settings_changed",
-        Some(&node_owner),
-        None,
-    );
-    assert_eq!(changes.body["entries"][0]["actorKind"], "hub", "{}", changes.body);
-    assert_eq!(changes.body["entries"][0]["actorName"], "hub:ada");
-
-    // A body larger than a piece goes in pieces, as the clothing uploads do.
-    let uploads = "/nodes/paris/servers/default/clothing/uploads";
-    let upload = call(hub.port, "POST", uploads, Some(&hub_owner), None);
-    assert_eq!(upload.status, 200, "{}", upload.body);
-    let part = format!(
-        "{uploads}/{}/archive?offset=0",
-        upload.body["id"].as_str().unwrap()
-    );
-    let sent = exchange(
-        hub.port,
-        "PUT",
-        &part,
-        Some(&hub_owner),
-        "application/octet-stream",
-        &vec![7_u8; 600 * 1024],
-    );
-    assert_eq!(sent.status, 200, "{}", sent.body);
-    assert_eq!(sent.body["archive"], 600 * 1024);
-
-    // The node's live topic, followed on the hub, shows a start asked through the hub.
-    let mut socket = live(hub.port, &hub_owner);
-    let sub = json!({ "type": "sub", "topic": "server.status", "server": "default", "node": "paris" });
-    socket
-        .send(tungstenite::Message::Text(sub.to_string().into()))
-        .unwrap();
-    let snapshot = next(&mut socket, "the node's status", |message| {
-        message["type"] == "snapshot"
-    });
-    assert_eq!(snapshot["topic"], "server.status", "{snapshot}");
-    let start = call(
-        hub.port,
-        "POST",
-        "/nodes/paris/servers/default/start",
-        Some(&hub_owner),
-        None,
-    );
-    assert_eq!(start.status, 204, "{}", start.body);
-    next(&mut socket, "the start, from the node", |message| {
-        message["type"] == "event" && message["data"]["state"] == "starting"
-    });
-    wait_for("a.cfg running on the node", || {
-        node.console_log().contains("] running a.cfg")
-    });
-    let stop = call(
-        hub.port,
-        "POST",
-        "/nodes/paris/servers/default/stop",
-        Some(&hub_owner),
-        None,
-    );
-    assert!(stop.status < 300, "{}", stop.body);
-    next(&mut socket, "the stop, from the node", |message| {
-        message["type"] == "event" && message["data"]["state"] == "stopped"
-    });
-
-    // The node's owner keeps from the hub what runs code on the host.
-    let limits = json!({ "hostCode": false, "loopbackPanel": false });
-    let limited = call(
-        node.port,
-        "PUT",
-        "/settings/node",
-        Some(&node_owner),
-        Some(limits),
-    );
-    assert_eq!(limited.status, 200, "{}", limited.body);
-    let capped = call(
-        hub.port,
-        "GET",
-        "/nodes/paris/servers/default/launch",
-        Some(&hub_owner),
-        None,
-    );
-    assert_eq!(capped.status, 403, "{}", capped.body);
-    assert_eq!(capped.body["code"], "node_capped");
-
-    // The node goes away: the hub says so, refuses, and ends the topic; then it comes back.
-    node.kill();
-    wait_for("the node offline at the hub", || {
-        node_at(&hub, &hub_owner)["state"] == "offline"
-    });
-    let refused = call(
-        hub.port,
-        "GET",
-        "/nodes/paris/servers/default/console/findings",
-        Some(&hub_owner),
-        None,
-    );
-    assert_eq!(refused.status, 503, "{}", refused.body);
-    assert_eq!(refused.body["code"], "node_offline");
-    next(&mut socket, "the topic ending with the node", |message| {
-        message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
-    });
-    assert_eq!(
-        node_at(&hub, &hub_owner)["servers"][0]["id"],
-        "default",
-        "the last values stay"
-    );
-    node.respawn();
-    node.answering();
-    wait_for("the node online again", || {
-        node_at(&hub, &hub_owner)["state"] == "online"
-    });
-
-    // The hub goes away: the node goes on alone, and its audit log reaches the hub on its return.
-    hub.kill();
-    wait_for("the node seeing its hub gone", || {
-        let link = call(node.port, "GET", "/settings/node", Some(&node_owner), None);
-        link.body["hub"]["link"] != "online"
-    });
-    let open = json!({ "hostCode": true, "loopbackPanel": false });
-    let reopened = call(node.port, "PUT", "/settings/node", Some(&node_owner), Some(open));
-    assert_eq!(reopened.status, 200, "{}", reopened.body);
-    hub.respawn();
-    hub.answering();
-    wait_for("the node back at the hub", || {
-        node_at(&hub, &hub_owner)["state"] == "online"
-    });
-    wait_for("the node's audit copied to the hub", || {
-        hub.copied()
-            .iter()
-            .any(|(action, _)| action == "node_settings_changed")
-    });
-    let copied = hub.copied();
-    let by_hub = |wanted: &str| {
-        copied
-            .iter()
-            .any(|(action, actor)| action == wanted && actor.as_deref() == Some("hub:ada"))
-    };
-    assert!(by_hub("launch_settings_changed"), "{copied:?}");
-    assert!(
-        by_hub("permission_denied"),
-        "the refusal of the hub's limits too: {copied:?}"
-    );
+    lab.pair();
+    lab.change_through_the_hub();
+    let mut socket = lab.follow_a_start();
+    lab.keep_host_code_back();
+    lab.cut_the_node(&mut socket);
+    lab.cut_the_hub();
 }
