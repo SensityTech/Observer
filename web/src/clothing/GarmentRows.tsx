@@ -175,8 +175,12 @@ function RowList({
                     : undefined
             }
         >
-            {garments.map((garment) => (
-                <li key={garment.id}>
+            {garments.map((garment, index) => (
+                <li
+                    key={garment.id}
+                    aria-setsize={many ? group.garments.length : undefined}
+                    aria-posinset={many ? first + index + 1 : undefined}
+                >
                     <Row garment={garment} selected={selection.ids.has(garment.id)} card={card(garment.id)} />
                 </li>
             ))}

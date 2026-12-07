@@ -883,7 +883,7 @@ function Label({
                         setDraft(item.label);
                     }
                 }}
-                className="-mx-1 w-full rounded-xs bg-transparent px-1 outline-none hover:bg-hover focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:outline-accent"
+                className="-mx-1 w-full rounded-xs bg-transparent px-1 outline-hidden hover:bg-hover focus-visible:bg-surface-2 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
             />
         </h2>
     );
@@ -1026,7 +1026,7 @@ function Tags({
                             }
                         }}
                         onBlur={add}
-                        className="h-6.5 w-28 rounded-xs bg-transparent px-1 text-small outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
+                        className="h-6.5 w-28 rounded-xs bg-transparent px-1 text-small outline-hidden placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
                     />
                 </span>
             )}

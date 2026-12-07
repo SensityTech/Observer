@@ -324,7 +324,7 @@ describe('ClothingProjectPage', () => {
         expect(within(aside).getByRole('button', { name: 'Move lowr_005 to a pack' })).toBeTruthy();
     });
 
-    it('should keep a model worn twice on purpose, as one edit at the revision read', async () => {
+    it('should keep a model worn twice on purpose, as one edit at the revision read, and say it is done', async () => {
         const asked = serve(SERVED);
         const { findByRole } = await panel(`/clothing/${PROJECT_ID}?tab=duplicates`);
 
@@ -335,6 +335,7 @@ describe('ClothingProjectPage', () => {
             baseRevision: 7,
             edits: [{ kind: 'setDuplicateExclusions', assets: ['model-feet_000'] }],
         });
+        expect(document.querySelector('output.sr-only')?.textContent).toMatch(/^Done: \w/);
     });
 
     it('should leave out every change for someone who may only look', async () => {

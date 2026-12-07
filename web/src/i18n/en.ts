@@ -8618,6 +8618,11 @@ export const en = {
         },
         project: {
             loadFailed: 'This clothing resource could not be read.',
+            said: {
+                done: (what: string) => `Done: ${what}`,
+                undone: (what: string) => `Undone: ${what}`,
+                redone: (what: string) => `Redone: ${what}`,
+            },
             undo: (what: string | null) => (what === null ? 'Nothing to undo' : `Undo ${what} · Ctrl Z`),
             redo: (what: string | null) => (what === null ? 'Nothing to redo' : `Redo ${what} · Ctrl Y`),
             parts: 'Parts of the resource',

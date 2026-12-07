@@ -124,7 +124,7 @@ export function BatchMore({
                                 }
                             }}
                             onBlur={addTag}
-                            className="h-6.5 w-36 rounded-xs bg-transparent px-1 text-small outline-none placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-accent"
+                            className="h-6.5 w-36 rounded-xs bg-transparent px-1 text-small outline-hidden placeholder:text-ink-3 focus-visible:outline-2 focus-visible:outline-solid focus-visible:outline-accent"
                         />
                     </span>
                 </div>

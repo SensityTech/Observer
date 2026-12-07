@@ -108,7 +108,7 @@ export function GarmentGrid({
             }
             className="grid grid-cols-[repeat(auto-fill,minmax(7rem,1fr))] gap-x-2.5 gap-y-3.5 max-md:grid-cols-3 max-md:gap-x-2"
         >
-            {drawn.map((garment) => {
+            {drawn.map((garment, index) => {
                 const selected = selection.ids.has(garment.id);
                 const said = [
                     t.clothing.position(garment.position),
@@ -120,7 +120,12 @@ export function GarmentGrid({
                     .filter((part) => part !== null)
                     .join(', ');
                 return (
-                    <li key={garment.id} className="flex min-w-0">
+                    <li
+                        key={garment.id}
+                        aria-setsize={many ? garments.length : undefined}
+                        aria-posinset={many ? first * shape.columns + index + 1 : undefined}
+                        className="flex min-w-0"
+                    >
                         <button
                             type="button"
                             {...card(garment.id)}

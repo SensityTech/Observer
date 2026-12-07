@@ -66,7 +66,8 @@ export function ClothingProjectPage() {
             }),
         [navigate, id, search.tab],
     );
-    const { query, catalog, manage, deploy, edit, undo, redo, canUndo, canRedo, failure } = useProject(id);
+    const { query, catalog, manage, deploy, edit, undo, redo, canUndo, canRedo, failure, said } =
+        useProject(id);
     const settings = useQuery(clothingSettingsQuery);
     const features = useClothingFeatures();
     const download = useMutation({ mutationFn: () => saveExport(id) });
@@ -187,6 +188,7 @@ export function ClothingProjectPage() {
                     </div>
                 </div>
                 {download.isError && <Notice tone="danger">{errorMessage(t, download.error)}</Notice>}
+                <output className="sr-only">{said}</output>
 
                 <nav aria-label={words.parts} className="flex flex-wrap gap-0.5 border-b border-line">
                     {TABS.map((part) => {
@@ -233,6 +235,7 @@ export function ClothingProjectPage() {
                         );
                     })}
                 </nav>
+                <h2 className="sr-only">{words.tabs[tab]}</h2>
 
                 {failure !== null && <Notice tone="danger">{errorMessage(t, failure)}</Notice>}
 
