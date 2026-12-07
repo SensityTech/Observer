@@ -135,6 +135,11 @@ export const artifacts = section('artifacts', {
             insideArtifacts: 'le dossier est dans le dossier des artifacts d’Observer.',
             tooManyFiles: 'le dossier contient plus de 20 000 entrées.',
             tooLarge: 'le dossier dépasse 2 Go.',
+            notAnArchive:
+                'le fichier n’est pas l’archive d’un build : un .zip ou un .7z sous Windows, un .tar.xz sous Linux.',
+            alreadyKept: 'l’archive des builds garde déjà ce build.',
+            keptChanged:
+                'l’archive gardée a changé depuis qu’elle a été gardée : elle n’est plus digne de confiance.',
         },
         httpStatus: (status) => `Cfx.re a répondu HTTP ${status}.`,
         layout: {
@@ -235,6 +240,7 @@ export const artifacts = section('artifacts', {
         install: 'Installer…',
         isInstalled: 'Installé',
         noArchive: (platform) => `Pas d’archive pour ${platform}`,
+        packed: 'Cfx.re ne le propose qu’en 7z',
         noCommit: 'Son commit est inconnu',
         unknownDate: 'inconnue',
         never: 'jamais',

@@ -121,7 +121,7 @@ pub(crate) fn extract(archive: &Path, plan: &Plan, into: &Path, track: &Track) -
 
 /// Windows drops a trailing dot or space, so `a.lua.` would write over `a.lua`, and opens a device
 /// for `NUL` or `COM1.txt` in any folder, whatever the extension.
-fn windows_name(name: &str) -> Result<(), Refusal> {
+pub(super) fn windows_name(name: &str) -> Result<(), Refusal> {
     if name.ends_with(['.', ' ']) {
         return Err(Refusal::TrailingDot);
     }

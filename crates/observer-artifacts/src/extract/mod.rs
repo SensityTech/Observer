@@ -1,7 +1,8 @@
-//! The rules both archive formats share. The archives come from Cfx.re over HTTPS, but they are
+//! The rules the archive formats share. The archives come from Cfx.re over HTTPS, but they are
 //! still read as hostile: nothing may land outside the build folder, overwrite another entry, or
 //! grow past fixed bounds.
 
+mod seven_zip;
 mod tar_xz;
 mod zip;
 
@@ -15,6 +16,9 @@ use std::sync::atomic::{AtomicU64, Ordering};
 
 use tokio_util::sync::CancellationToken;
 
+pub(crate) use self::seven_zip::{
+    Plan as SevenZipPlan, extract as extract_seven_zip, plan as plan_seven_zip,
+};
 pub(crate) use self::tar_xz::extract as extract_tar_xz;
 pub(crate) use self::tar_xz::{create_link, keep_mode};
 pub(crate) use self::zip::{Plan, extract as extract_zip, plan as plan_zip};

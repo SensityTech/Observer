@@ -4,6 +4,8 @@
 use std::io::{Cursor, Write};
 
 use lzma_rust2::{XzOptions, XzWriter};
+use sevenz_rust2::encoder_options::Lzma2Options;
+use sevenz_rust2::{ArchiveEntry, ArchiveWriter, EncoderConfiguration, EncoderMethod};
 use tar::EntryType;
 use zip::CompressionMethod;
 use zip::write::{SimpleFileOptions, ZipWriter};
@@ -53,6 +55,35 @@ pub fn patch_zip_entry(bytes: &mut [u8], patch: impl Fn(&mut [u8], usize, usize)
     for (at, method, size) in headers {
         patch(&mut bytes[at..], method, size);
     }
+}
+
+pub enum SevenZipEntry<'a> {
+    File(&'a str, &'a [u8]),
+    Folder(&'a str),
+}
+
+/// A solid 7z in the methods Cfx.re's `server.7z` uses: LZMA2 behind the x86 branch filter.
+pub fn seven_zip_archive(entries: &[SevenZipEntry]) -> Vec<u8> {
+    let mut writer = ArchiveWriter::new(Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![
+        EncoderConfiguration::new(EncoderMethod::BCJ_X86_FILTER),
+        Lzma2Options::from_level(1).into(),
+    ]);
+    for entry in entries {
+        match entry {
+            SevenZipEntry::File(name, data) => {
+                writer
+                    .push_archive_entry(ArchiveEntry::new_file(name), Some(*data))
+                    .unwrap();
+            }
+            SevenZipEntry::Folder(name) => {
+                writer
+                    .push_archive_entry::<&[u8]>(ArchiveEntry::new_directory(name), None)
+                    .unwrap();
+            }
+        }
+    }
+    writer.finish().unwrap().into_inner()
 }
 
 pub enum TarEntry<'a> {
@@ -116,6 +147,16 @@ pub fn noise(length: usize) -> Vec<u8> {
             state.to_le_bytes()[0]
         })
         .collect()
+}
+
+/// The smallest Windows build as Cfx.re's `server.7z` holds it. Its `FXServer.exe` is not signed.
+pub fn windows_build_7z() -> Vec<u8> {
+    seven_zip_archive(&[
+        SevenZipEntry::File("FXServer.exe", b"MZ not really"),
+        SevenZipEntry::File("components.json", b"[]"),
+        SevenZipEntry::Folder("citizen"),
+        SevenZipEntry::File("citizen/scripting/lua/scheduler.lua", b"-- scheduler"),
+    ])
 }
 
 /// The smallest archive that passes the layout check of the host's platform. Its `FXServer.exe` is

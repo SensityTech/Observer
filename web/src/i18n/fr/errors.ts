@@ -449,7 +449,9 @@ export const errors = section('errors', {
     not_downloadable: (params) =>
         stringParam(params, 'reason') === 'noArchive'
             ? 'Cfx.re n’a pas d’archive de ce build pour ce système.'
-            : 'Ce build ne peut pas être téléchargé\u00a0: seule la politique de support le nomme.',
+            : stringParam(params, 'reason') === 'packed'
+              ? 'Cfx.re ne propose ce build qu’en 7z, qu’Observer n’installe que depuis son archive des builds. Gardez-le d’abord dans l’archive.'
+              : 'Ce build ne peut pas être téléchargé\u00a0: seule la politique de support le nomme.',
     already_installed: 'Ce build est déjà installé.',
     end_of_life:
         'Ce build est en fin de vie\u00a0: les joueurs ne peuvent pas rejoindre un serveur qui tourne dessus. Autorisez-le pour continuer quand même.',

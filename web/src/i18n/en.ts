@@ -1688,6 +1688,11 @@ export const en = {
                 insideArtifacts: "the folder is inside Observer's artifacts folder.",
                 tooManyFiles: 'the folder holds more than 20,000 entries.',
                 tooLarge: 'the folder is larger than 2 GB.',
+                notAnArchive:
+                    "the file is not a build's archive: a .zip or a .7z on Windows, a .tar.xz on Linux.",
+                alreadyKept: 'the build archive keeps this build already.',
+                keptChanged:
+                    'the archive in the build archive changed since it was kept, so it is not trusted.',
             } satisfies Record<InstallFailure['code'], string>,
             httpStatus: (status: number) => `Cfx.re answered HTTP ${status}.`,
             layout: {
@@ -1789,6 +1794,7 @@ export const en = {
             install: 'Install…',
             isInstalled: 'Installed',
             noArchive: (platform: string) => `No archive for ${platform}`,
+            packed: 'Cfx.re offers it as a 7z only',
             noCommit: 'Its commit is unknown',
             unknownDate: 'unknown',
             never: 'never',
@@ -8475,6 +8481,9 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            notAnArchive: 'not an archive',
+            alreadyKept: 'kept already',
+            keptChanged: 'kept archive changed',
             followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
@@ -10448,7 +10457,9 @@ export const en = {
         not_downloadable: (params) =>
             stringParam(params, 'reason') === 'noArchive'
                 ? 'Cfx.re has no archive of this build for this system.'
-                : 'This build cannot be downloaded: only the support policy names it.',
+                : stringParam(params, 'reason') === 'packed'
+                  ? 'Cfx.re offers this build as a 7z only, which Observer installs from its build archive alone. Keep it there first.'
+                  : 'This build cannot be downloaded: only the support policy names it.',
         already_installed: 'This build is installed already.',
         end_of_life:
             'This build is past its end of life: players cannot join a server running it. Allow it to go on anyway.',

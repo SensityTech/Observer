@@ -348,6 +348,7 @@ impl Artifacts {
             Offered::Downloadable { .. } => {}
             Offered::NoCommit => return Err(not_downloadable("noCommit").into()),
             Offered::NoArchive => return Err(not_downloadable("noArchive").into()),
+            Offered::Packed { .. } => return Err(not_downloadable("packed").into()),
         }
         if self
             .status

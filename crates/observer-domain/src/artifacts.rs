@@ -377,6 +377,12 @@ pub enum InstallFailure {
     InsideArtifacts,
     TooManyFiles,
     TooLarge,
+    /// The owner's file is not a build's archive of this platform.
+    NotAnArchive,
+    /// The build is in the build archive already.
+    AlreadyKept,
+    /// The kept archive is no longer the one the build archive kept.
+    KeptChanged,
 }
 
 /// `GET /api/servers/default/artifacts/catalog`: the builds of the host's platform.
@@ -441,6 +447,10 @@ pub enum SupportLevel {
 #[ts(export)]
 pub enum Availability {
     Downloadable {
+        size: Option<u64>,
+    },
+    /// Cfx.re offers it as `server.7z` alone, which Observer installs only from its build archive.
+    Packed {
         size: Option<u64>,
     },
     /// Only the support policy names it.

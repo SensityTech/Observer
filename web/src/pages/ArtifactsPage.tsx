@@ -1093,13 +1093,15 @@ function AvailableCard({
                                     ? words.isInstalled
                                     : entry.availability.kind === 'noArchive'
                                       ? words.noArchive(words.platforms[view?.platform ?? 'windows'])
-                                      : entry.availability.kind === 'noCommit'
-                                        ? words.noCommit
-                                        : !canManage
-                                          ? t.artifacts.installed.notPermitted
-                                          : jobRunning
-                                            ? t.errors.job_running
-                                            : null;
+                                      : entry.availability.kind === 'packed'
+                                        ? words.packed
+                                        : entry.availability.kind === 'noCommit'
+                                          ? words.noCommit
+                                          : !canManage
+                                            ? t.artifacts.installed.notPermitted
+                                            : jobRunning
+                                              ? t.errors.job_running
+                                              : null;
                                 const supportEnds = policyDay(entry.endOfSupport, words.never);
                                 const lifeEnds = policyDay(entry.endOfLife, words.never);
                                 return (
