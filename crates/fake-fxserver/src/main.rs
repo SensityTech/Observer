@@ -32,6 +32,9 @@
 //!   twenty characters, and counts the warnings on the line that says the resource started;
 //! - `fake_heartbeat_ms` (3000): the bridge heartbeat period;
 //! - `fake_heap_ms` (10000): how often the bridge reports the JS heap;
+//! - `fake_log_rate <n>` (0): resources write `n` lines a second to the log channels, about the
+//!   connected players in turn, which the bridge reports every 250 ms in pages of 100 lines, as it
+//!   reports what resources write; for measuring Observer under a busy server's logs;
 //! - a build whose scheduler loads Observer's hook, which is its first line naming the bridge and
 //!   `hook.lua` in the bridge's folder: every started resource but the bridge prints the hook's
 //!   first report, as each server Lua runtime would, save those of `fake_debug_silent <names>`,
@@ -355,6 +358,8 @@ struct Fake {
     stopping: Option<Vec<(Instant, String)>>,
     quit_at: Option<Instant>,
     profiler: profiler::Profiler,
+    /// `fake_log_rate`: when the next page of lines is due, and how many were written.
+    flood: (Option<Instant>, u64),
     /// What `fake_spawn` started, reaped as they end.
     children: Vec<Child>,
     connections: Vec<TcpStream>,
@@ -510,6 +515,7 @@ fn main() {
             stopping: None,
             quit_at: None,
             profiler: profiler::Profiler::default(),
+            flood: (None, 0),
             children: Vec::new(),
             connections: Vec::new(),
             datagrams: Vec::new(),
@@ -630,6 +636,7 @@ impl Fake {
                 self.report_holds(&[]);
             }
             self.count(now);
+            self.flood_logs(now);
             self.profiler.tick();
             self.server.tick();
             thread::sleep(TICK);
@@ -1322,6 +1329,46 @@ impl Fake {
                 "fields": [["amount", "500"]], "player": player,
             }],
         }));
+    }
+
+    /// `fake_log_rate`: the lines due since the last report, in the bridge's pages.
+    fn flood_logs(&mut self, now: Instant) {
+        const EVERY: Duration = Duration::from_millis(250);
+        const PAGE: usize = 100;
+        const CHANNELS: [&str; 5] = ["heist", "bank", "garage", "admin", "chat"];
+        let rate = self.server.number("fake_log_rate").unwrap_or(0);
+        if rate == 0 || self.flood.0.is_some_and(|due| now < due) {
+            return;
+        }
+        self.flood.0 = Some(now + EVERY);
+        let due = rate / 4;
+        let players = self.server.players();
+        let ids = players.ids();
+        let mut lines = Vec::new();
+        for _ in 0..due {
+            self.flood.1 += 1;
+            let line = self.flood.1;
+            let player = usize::try_from(line)
+                .ok()
+                .and_then(|line| ids.get(line % ids.len().max(1)))
+                .and_then(|&id| {
+                    let player = players.get(id)?;
+                    let license = player
+                        .identifiers
+                        .iter()
+                        .find(|identifier| identifier.starts_with("license:"));
+                    Some(json!({ "id": id, "license": license, "name": player.name }))
+                });
+            let channel = CHANNELS[usize::try_from(line % 5).unwrap_or(0)];
+            lines.push(json!({
+                "channel": channel, "text": format!("Line {line} of a busy server"), "resource": "fake",
+                "fields": [["amount", line.to_string()]], "player": player,
+            }));
+        }
+        drop(players);
+        for page in lines.chunks(PAGE) {
+            self.bridge_report(&json!({ "type": "observer", "kind": "logs", "lines": page }));
+        }
     }
 
     /// Player `id` standing at `[x, y, z]`.

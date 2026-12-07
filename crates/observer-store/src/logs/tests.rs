@@ -174,6 +174,38 @@ fn filters_narrow_by_channel_player_period_and_page() {
 }
 
 #[test]
+fn a_period_is_read_newest_first_without_sorting_its_lines() {
+    let mut conn = database();
+    write(
+        &mut conn,
+        [0, 40, 15, 35, 20, 5, 25]
+            .into_iter()
+            .map(|seconds| line(seconds, "bank", &format!("at {seconds}")))
+            .collect(),
+    );
+    let period = LineFilter {
+        from: Some(at(10)),
+        to: Some(at(30)),
+        ..LineFilter::default()
+    };
+
+    assert_eq!(
+        texts(&page(&conn, &period, 10).unwrap()),
+        ["at 25", "at 20", "at 15"]
+    );
+    assert_eq!(texts(&page(&conn, &period, 2).unwrap()), ["at 25", "at 20"]);
+    let (sql, values) = page_query(&period, 10);
+    let plan: Vec<String> = conn
+        .prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(params_from_iter(values), |row| row.get(3))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert!(plan.iter().all(|step| !step.contains("TEMP B-TREE")), "{plan:?}");
+}
+
+#[test]
 fn hiding_the_private_leaves_out_private_channels_and_lines_a_resource_made_private() {
     let mut conn = database();
     let mut secret = line(1, "bank", "secret");

@@ -1333,7 +1333,7 @@ fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
     fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
         for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
             let path = entry.path();
-            if path.is_dir() {
+            if observer_clothing::work::is_folder(&entry) {
                 walk(&path, found);
             } else {
                 found.push(path);
