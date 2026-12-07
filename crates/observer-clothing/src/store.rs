@@ -990,6 +990,38 @@ mod tests {
     }
 
     #[test]
+    fn an_upload_left_past_the_grace_goes_with_its_files() {
+        let folder = tempfile::tempdir().expect("a folder");
+        let store = Store::open(folder.path()).expect("opened");
+        let sent = store
+            .add_bytes(b"a model sent and never imported")
+            .expect("added");
+        let upload = folder.path().join("uploads").join("0123456789abcdef01234567");
+        fs::create_dir_all(&upload).expect("made");
+        fs::write(
+            upload.join("upload.json"),
+            format!("{{\"files\":{{\"male/jbib_000_u.ydd\":\"{sent}\"}},\"bytes\":31,\"archive\":0}}"),
+        )
+        .expect("written");
+        let under_way = Retention {
+            versions: None,
+            trash_before: None,
+            files_before: SystemTime::now() - std::time::Duration::from_secs(3600),
+        };
+        store.prune(&under_way).expect("swept");
+        assert!(upload.is_dir(), "an upload sent within the grace stays");
+        assert!(store.has_blob(&sent));
+
+        let later = Retention {
+            files_before: SystemTime::now() + std::time::Duration::from_secs(3600),
+            ..under_way
+        };
+        store.prune(&later).expect("swept");
+        assert!(!upload.exists(), "an upload left past the grace goes");
+        assert!(!store.has_blob(&sent), "and the files only it named");
+    }
+
+    #[test]
     fn a_damaged_or_missing_file_is_found_and_comes_back_from_a_build() {
         let folder = tempfile::tempdir().expect("a folder");
         let store = Store::open(folder.path()).expect("opened");
