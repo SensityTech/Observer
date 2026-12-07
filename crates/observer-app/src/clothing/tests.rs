@@ -1012,3 +1012,63 @@ async fn a_budget_of_the_settings_warns_every_project_once_passed() {
         .unwrap_err();
     assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
 }
+
+#[tokio::test]
+async fn files_dropped_in_the_watched_folder_come_into_the_project_and_are_filed_away() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&caller, watched).await.unwrap();
+    let escaping = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "../outside".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    let refused = lab.clothing.change_settings(&caller, escaping).await.unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
+
+    let drop = lab.server().join("clothing-drop");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    for (path, bytes) in [
+        ("male/jbib_001_u.ydd", &b"another model"[..]),
+        ("male/jbib_diff_001_a_uni.ytd", &b"another texture"[..]),
+        ("notes.txt", &b"read me"[..]),
+    ] {
+        let file = drop.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    lab.clothing.take_drops().await;
+
+    let view = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(view.project.items.len(), 2, "the dropped top came in");
+    assert!(!drop.join("male/jbib_001_u.ydd").exists());
+    let filed: Vec<_> = fs::read_dir(drop.join("imported")).unwrap().flatten().collect();
+    assert_eq!(filed.len(), 1);
+    assert!(filed[0].path().join("male/jbib_001_u.ydd").is_file());
+    assert!(filed[0].path().join("notes.txt").is_file());
+
+    lab.clothing.take_drops().await;
+    assert_eq!(
+        lab.clothing.view(&id).await.unwrap().project.items.len(),
+        2,
+        "nothing twice"
+    );
+}

@@ -15,6 +15,7 @@
 //!   whole. If FXServer then says it could not start it, the previous one goes back before the
 //!   start after.
 
+mod drop;
 mod files;
 mod hook;
 mod import;
@@ -542,8 +543,21 @@ impl Clothing {
         removed: Vec<Item>,
         removed_after: u32,
     ) -> Result<StoredRecord, Error> {
+        self.commit_by(Some(caller), project, cause, removed, removed_after)
+            .await
+    }
+
+    /// A change made by `caller`, or by Observer alone when none.
+    async fn commit_by(
+        &self,
+        caller: Option<&Caller>,
+        project: Project,
+        cause: VersionCause,
+        removed: Vec<Item>,
+        removed_after: u32,
+    ) -> Result<StoredRecord, Error> {
         let now = self.inner.clock.now();
-        let by = caller.username.clone();
+        let by = caller.map_or_else(|| "observer".to_owned(), |caller| caller.username.clone());
         let record = self
             .blocking(move |store| {
                 let trash = removed
@@ -763,11 +777,12 @@ impl Clothing {
         loop {
             tokio::select! {
                 () = self.inner.wake.notified() => {}
-                () = tokio::time::sleep(std::time::Duration::from_hours(1)) => {}
+                () = tokio::time::sleep(std::time::Duration::from_mins(1)) => {}
             }
             if self.inner.stopping.load(Ordering::Relaxed) {
                 return;
             }
+            self.take_drops().await;
             if swept.is_none_or(|at| at.elapsed() >= std::time::Duration::from_hours(24)) {
                 swept = Some(std::time::Instant::now());
                 if let Err(error) = self.prune(None).await {
@@ -869,6 +884,19 @@ impl Clothing {
     ) -> Result<observer_domain::clothing::ClothingSettings, Error> {
         if !settings.is_valid() {
             return Err(ErrorCode::InvalidClothingSettings.into());
+        }
+        if let Some(drop) = &settings.drop_folder {
+            let (_, project) = self
+                .head(&drop.project_id)
+                .await
+                .map_err(|_| Error::from(ErrorCode::InvalidClothingSettings))?;
+            if drop
+                .pack_id
+                .as_ref()
+                .is_some_and(|pack| !project.packs.iter().any(|held| held.id == *pack))
+            {
+                return Err(ErrorCode::InvalidClothingSettings.into());
+            }
         }
         let _writer = self.inner.writer.lock().await;
         let saved = settings.clone();
