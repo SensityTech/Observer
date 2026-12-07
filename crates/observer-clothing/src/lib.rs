@@ -3,6 +3,7 @@
 //! read and written by OpenRage's `or-io`.
 
 pub mod alternates;
+pub mod bindings;
 pub mod build;
 pub mod catalog;
 pub mod compaction;

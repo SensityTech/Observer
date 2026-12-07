@@ -983,10 +983,10 @@ pub struct DrawableFacts {
     /// The textures the shaders bind, by name; unknown for the embedded ones when
     /// `keyedAlike`.
     pub used: Vec<String>,
-    /// Several embedded textures hold one code, as in many shipped models: a shader binds one of
-    /// them by its place in the file, which `or-io` does not keep, so which one is unknown. None
-    /// for facts read before it was. Measured on Sensity against CodeWalker: the bindings agree
-    /// on every other drawable, and differ on almost all of these.
+    /// Several embedded textures hold one code, as in many shipped models, and the file's
+    /// pointers, which say which one a shader binds, did not read: which one is unknown. None for
+    /// facts read before it was. Read by pointer, the bindings agree with CodeWalker on every
+    /// drawable of Sensity.
     #[serde(default)]
     pub keyed_alike: Option<bool>,
 }

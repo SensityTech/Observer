@@ -234,6 +234,7 @@ fn bindings_match_what_codewalker_read() {
     let mut models = Vec::new();
     files(&Path::new(&resource).join("stream"), &mut models, usize::MAX);
     let (mut compared, mut agree, mut keyed_alike, mut keyed_alike_agree) = (0, 0, 0, 0);
+    let (mut by_pointer, mut by_pointer_alike) = (0, 0);
     let mut differ = Vec::new();
     for path in &models {
         let bytes = std::fs::read(path).unwrap();
@@ -248,7 +249,8 @@ fn bindings_match_what_codewalker_read() {
             continue;
         };
         let alike = ours.iter().any(|drawable| drawable.keyed_alike == Some(true));
-        for (drawable, theirs) in ours.iter().zip(theirs) {
+        let pointed = observer_clothing::bindings::of(&bytes).unwrap_or_default();
+        for (at, (drawable, theirs)) in ours.iter().zip(theirs).enumerate() {
             let Some(names) = theirs["usedTextureNames"].as_array() else {
                 continue;
             };
@@ -265,6 +267,19 @@ fn bindings_match_what_codewalker_read() {
                 .map(|name| name.to_lowercase())
                 .filter(|name| embedded.contains(name))
                 .collect();
+            let read: std::collections::BTreeSet<String> = pointed
+                .get(at)
+                .map(|bindings| bindings.bound().iter().map(|name| name.to_lowercase()).collect())
+                .unwrap_or_default();
+            if read == theirs {
+                by_pointer += 1;
+                by_pointer_alike += usize::from(alike);
+            } else if differ.len() < 5 {
+                differ.push(format!(
+                    "{} by pointer: {read:?}, CodeWalker {theirs:?}",
+                    path.display()
+                ));
+            }
             compared += 1;
             keyed_alike += usize::from(alike);
             if ours == theirs {
@@ -279,6 +294,65 @@ fn bindings_match_what_codewalker_read() {
         }
     }
     eprintln!(
-        "{compared} drawables compared: {agree} bind the same embedded textures; of {keyed_alike} keying several alike, {keyed_alike_agree} agree; first differences: {differ:#?}"
+        "{compared} drawables compared: {agree} bind the same embedded textures by code, {by_pointer} by pointer; of {keyed_alike} keying several alike, {keyed_alike_agree} agree by code, {by_pointer_alike} by pointer; first differences: {differ:#?}"
     );
+}
+
+/// Every model keying several embedded textures alike written again through the file's pointers:
+/// each shader binds, by pointer, the texture it bound before, and the codes are no longer alike.
+#[test]
+#[ignore = "reads every model of a resource: minutes"]
+fn models_keying_textures_alike_are_written_binding_the_same() {
+    use observer_clothing::models::{ModelChange, change};
+    use or_io::decl::File as _;
+    use or_io::gta5::{GtaDrawable, PgDictionary};
+    let Ok(resource) = std::env::var("OBSERVER_CLOTHING_RESOURCE") else {
+        return;
+    };
+    let mut models = Vec::new();
+    files(&Path::new(&resource).join("stream"), &mut models, usize::MAX);
+    let alike = |bytes: &[u8]| {
+        PgDictionary::<GtaDrawable>::from_bytes(bytes).is_ok_and(|dictionary| {
+            dictionary
+                .entries
+                .iter()
+                .flatten()
+                .any(|drawable| facts::keyed_alike(drawable))
+        })
+    };
+    let (mut tried, mut written) = (0, 0);
+    let mut reasons = std::collections::BTreeMap::<String, usize>::new();
+    for path in &models {
+        let bytes = std::fs::read(path).expect("it reads");
+        if !alike(&bytes) {
+            continue;
+        }
+        tried += 1;
+        match change(&bytes, &ModelChange::LodDistances([10.0, 20.0, 40.0, 80.0])) {
+            Ok(out) => {
+                assert!(!alike(&out), "{}", path.display());
+                let bound = |bytes: &[u8]| {
+                    observer_clothing::bindings::of(bytes)
+                        .expect("it reads in place")
+                        .iter()
+                        .map(|drawable| {
+                            drawable
+                                .bound()
+                                .into_iter()
+                                .map(str::to_owned)
+                                .collect::<Vec<_>>()
+                        })
+                        .collect::<Vec<_>>()
+                };
+                assert_eq!(bound(&bytes), bound(&out), "{}", path.display());
+                written += 1;
+            }
+            Err(error) => {
+                let reason: String = error.to_string().chars().take(90).collect();
+                *reasons.entry(reason).or_default() += 1;
+            }
+        }
+    }
+    eprintln!("{tried} models keying embedded textures alike: {written} written again; refused {reasons:#?}");
+    assert!(tried == 0 || written > 0);
 }

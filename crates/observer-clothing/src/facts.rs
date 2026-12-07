@@ -44,13 +44,7 @@ pub fn read(kind: FileKind, bytes: &[u8]) -> AssetFacts {
                 size,
                 drawables: count(dict.entries.len()),
                 enhanced: false,
-                details: Some(
-                    dict.entries
-                        .iter()
-                        .flatten()
-                        .map(|drawable| drawable_facts(drawable))
-                        .collect(),
-                ),
+                details: Some(model_facts(&dict, bytes)),
             },
             Ok(Asset::DrawableDictGen9(dict)) => AssetFacts::Model {
                 size,
@@ -130,6 +124,38 @@ fn shader_name(hash: u32) -> String {
         .iter()
         .find(|name| or_io::hash::string_hash_str(name) == hash)
         .map_or_else(|| format!("{hash:#010x}"), |name| (*name).to_owned())
+}
+
+/// Each drawable's facts, the embedded textures of one keying several alike bound by pointer.
+fn model_facts(dict: &or_io::gta5::PgDictionary<GtaDrawable>, bytes: &[u8]) -> Vec<DrawableFacts> {
+    let mut bindings: Option<Option<Vec<crate::bindings::DrawableBindings>>> = None;
+    let mut all = Vec::new();
+    for (at, drawable) in dict.entries.iter().flatten().enumerate() {
+        let mut facts = drawable_facts(drawable);
+        if facts.keyed_alike == Some(true)
+            && let Some(bound) = bindings
+                .get_or_insert_with(|| crate::bindings::of(bytes))
+                .as_ref()
+                .and_then(|bindings| bindings.get(at))
+        {
+            let mut used: BTreeSet<String> = facts
+                .used
+                .iter()
+                .filter(|name| {
+                    !facts
+                        .embedded
+                        .iter()
+                        .any(|embedded| embedded.eq_ignore_ascii_case(name))
+                })
+                .cloned()
+                .collect();
+            used.extend(bound.bound().into_iter().map(str::to_owned));
+            facts.used = used.into_iter().collect();
+            facts.keyed_alike = Some(false);
+        }
+        all.push(facts);
+    }
+    all
 }
 
 /// What Vestium's checks of a model read of a drawable, as its engine reads it with CodeWalker.
@@ -232,7 +258,7 @@ pub fn current(store: &crate::store::Store, digest: &str) -> Option<AssetFacts> 
             ..
         } => details.as_ref().is_none_or(|drawables| {
             drawables.iter().any(|drawable| {
-                drawable.vertices.len() != drawable.lods.len() || drawable.keyed_alike.is_none()
+                drawable.vertices.len() != drawable.lods.len() || drawable.keyed_alike != Some(false)
             })
         }),
         _ => false,

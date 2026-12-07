@@ -3,7 +3,7 @@
 
 use std::collections::BTreeSet;
 
-use or_io::decl::File as _;
+use or_io::decl::{File as _, Keyed};
 use or_io::gta5::gen8::EntryData;
 use or_io::gta5::{GtaDrawable, PgDictionary, TextureSlot};
 
@@ -17,9 +17,8 @@ pub enum ModelError {
     NothingToDo,
     #[error("the model carries no embedded texture named {0}")]
     NoTexture(String),
-    /// Several embedded textures hold one code: a shader binds one of them by its place in the
-    /// file, which `or-io` does not keep, so it is not written again. Measured on Sensity
-    /// against CodeWalker; to correct in OpenRage, whose reader turns the pointer into the code.
+    /// Several embedded textures hold one code, and the file's pointers, which say which one a
+    /// shader binds, do not read or do not match what `or-io` read: it is not written again.
     #[error("several embedded textures hold one code, and which one a shader binds is not known")]
     KeyedAlike,
 }
@@ -55,24 +54,138 @@ fn unused(drawable: &GtaDrawable) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// The model without the embedded textures no shader binds, read back to be sure, and how many
-/// went.
-pub fn drop_unused_embedded(bytes: &[u8]) -> Result<(Vec<u8>, u32), ModelError> {
+/// The model read, each drawable keying several embedded textures alike keyed again by their
+/// names, each shader binding again the texture its pointer reaches in the file.
+fn read(bytes: &[u8]) -> Result<PgDictionary<GtaDrawable>, ModelError> {
     let mut dictionary = PgDictionary::<GtaDrawable>::from_bytes(bytes)
         .map_err(|error| ModelError::Unreadable(error.to_string()))?;
-    if dictionary
+    if !dictionary
         .entries
         .iter()
         .flatten()
         .any(|drawable| crate::facts::keyed_alike(drawable))
     {
+        return Ok(dictionary);
+    }
+    let bindings = crate::bindings::of(bytes).ok_or(ModelError::KeyedAlike)?;
+    let drawables: Vec<&mut GtaDrawable> = dictionary
+        .entries
+        .iter_mut()
+        .flatten()
+        .map(|drawable| &mut **drawable)
+        .collect();
+    if drawables.len() != bindings.len() {
         return Err(ModelError::KeyedAlike);
     }
+    for (drawable, bindings) in drawables.into_iter().zip(&bindings) {
+        if crate::facts::keyed_alike(drawable) {
+            rekey(drawable, bindings)?;
+        }
+    }
+    Ok(dictionary)
+}
+
+/// Keys each embedded texture of `drawable` by its name and binds each shader slot again to the
+/// texture `bindings` read; refused when the file and `or-io` do not agree on what is there.
+fn rekey(drawable: &mut GtaDrawable, bindings: &crate::bindings::DrawableBindings) -> Result<(), ModelError> {
+    let group = drawable
+        .base
+        .shader_group
+        .as_deref_mut()
+        .ok_or(ModelError::KeyedAlike)?;
+    let textures = group
+        .texture_dictionary
+        .as_deref_mut()
+        .ok_or(ModelError::KeyedAlike)?;
+    let names: Vec<Option<String>> = textures
+        .entries
+        .iter()
+        .map(|texture| texture.as_ref().map(|texture| texture.name.clone()))
+        .collect();
+    if names != bindings.textures || textures.codes.len() != names.len() {
+        return Err(ModelError::KeyedAlike);
+    }
+    let codes: Vec<u32> = names
+        .iter()
+        .map(|name| {
+            name.as_deref()
+                .map(|name| or_io::hash::string_hash_str(&name.to_ascii_lowercase()))
+        })
+        .collect::<Option<_>>()
+        .ok_or(ModelError::KeyedAlike)?;
+    if codes.iter().collect::<BTreeSet<_>>().len() != codes.len()
+        || group.shaders.len() != bindings.shaders.len()
+    {
+        return Err(ModelError::KeyedAlike);
+    }
+    for (shader, bound) in group.shaders.iter_mut().zip(&bindings.shaders) {
+        let slots: Vec<_> = shader.textures_mut().collect();
+        if slots.len() != bound.len() {
+            return Err(ModelError::KeyedAlike);
+        }
+        for (slot, place) in slots.into_iter().zip(bound) {
+            match (&*slot, place) {
+                (TextureSlot::Embedded(_), Some(place)) => {
+                    *slot = TextureSlot::Embedded(Keyed::to(codes[*place]));
+                }
+                (TextureSlot::Embedded(_), None) | (_, Some(_)) => return Err(ModelError::KeyedAlike),
+                _ => {}
+            }
+        }
+    }
+    let mut order: Vec<usize> = (0..codes.len()).collect();
+    order.sort_by_key(|at| codes[*at]);
+    let mut entries: Vec<_> = textures.entries.drain(..).map(Some).collect();
+    textures.entries = order.iter().map(|at| entries[*at].take().flatten()).collect();
+    textures.codes = order.iter().map(|at| codes[*at]).collect();
+    Ok(())
+}
+
+/// The names each shader of each drawable binds among its embedded textures, by pointer.
+fn bound_names(bytes: &[u8]) -> Option<Vec<Vec<Vec<Option<String>>>>> {
+    Some(
+        crate::bindings::of(bytes)?
+            .into_iter()
+            .map(|drawable| {
+                drawable
+                    .shaders
+                    .iter()
+                    .map(|shader| {
+                        shader
+                            .iter()
+                            .map(|place| {
+                                place.and_then(|place| drawable.textures.get(place).cloned().flatten())
+                            })
+                            .collect()
+                    })
+                    .collect()
+            })
+            .collect(),
+    )
+}
+
+/// The model without the embedded textures no shader binds, read back to be sure, and how many
+/// went.
+pub fn drop_unused_embedded(bytes: &[u8]) -> Result<(Vec<u8>, u32), ModelError> {
+    let mut dictionary = read(bytes)?;
     let removed = drop_unused(&mut dictionary);
     if removed == 0 {
         return Err(ModelError::NothingToDo);
     }
-    Ok((write(&dictionary)?, removed))
+    let out = write(&dictionary)?;
+    keeps_bindings(bytes, &out)?;
+    Ok((out, removed))
+}
+
+/// Refuses a model written again whose shaders do not bind, by pointer, the embedded textures
+/// they bound before.
+fn keeps_bindings(before: &[u8], after: &[u8]) -> Result<(), ModelError> {
+    if bound_names(before) == bound_names(after) {
+        return Ok(());
+    }
+    Err(ModelError::Unwritable(
+        "a shader would bind another embedded texture".into(),
+    ))
 }
 
 /// Takes out the embedded textures no shader binds; how many went.
@@ -158,16 +271,7 @@ fn embedded_names(drawable: &GtaDrawable) -> Vec<String> {
 /// texture it names is not in it, when several of its embedded textures hold one code, or when
 /// `or-io` will not write it again.
 pub fn change(bytes: &[u8], change: &ModelChange) -> Result<Vec<u8>, ModelError> {
-    let mut dictionary = PgDictionary::<GtaDrawable>::from_bytes(bytes)
-        .map_err(|error| ModelError::Unreadable(error.to_string()))?;
-    if dictionary
-        .entries
-        .iter()
-        .flatten()
-        .any(|drawable| crate::facts::keyed_alike(drawable))
-    {
-        return Err(ModelError::KeyedAlike);
-    }
+    let mut dictionary = read(bytes)?;
     let mut done = false;
     for drawable in dictionary.entries.iter_mut().flatten() {
         if let ModelChange::LodDistances(distances) = change {
@@ -236,5 +340,12 @@ pub fn change(bytes: &[u8], change: &ModelChange) -> Result<Vec<u8>, ModelError>
             | ModelChange::ReplaceEmbedded { name, .. } => missing(name),
         });
     }
-    write(&dictionary)
+    let out = write(&dictionary)?;
+    if matches!(
+        change,
+        ModelChange::LodDistances(_) | ModelChange::ReplaceEmbedded { .. }
+    ) {
+        keeps_bindings(bytes, &out)?;
+    }
+    Ok(out)
 }
