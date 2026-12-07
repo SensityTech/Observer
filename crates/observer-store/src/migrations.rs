@@ -36,6 +36,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0025_program_builds.sql")),
     M::up(include_str!("../migrations/0026_discord.sql")),
     M::up(include_str!("../migrations/0027_schedule_rules.sql")),
+    M::up(include_str!("../migrations/0028_servers.sql")),
 ];
 
 /// The schema version this build migrates to.
@@ -388,5 +389,45 @@ mod tests {
             [],
         )
         .unwrap();
+    }
+    #[test]
+    fn a_0027_database_keeps_everything_on_the_default_server() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 27).unwrap();
+        conn.execute_batch(
+            "INSERT INTO launch_settings (server_id, data_path, cfg_file, onesync, auto_start,
+                 txadmin_events, extra_arguments, version, updated_at)
+                 VALUES ('default', '/srv/fivem/server-data', 'server.cfg', 'on', 1, 0, '[]', 4,
+                     '2026-12-06T09:00:00.000Z');
+             INSERT INTO schedule_settings (server_id, enabled, mode, times, interval_minutes, warnings,
+                 skip_after_start, version, updated_at)
+                 VALUES ('default', 1, 'fixed_times', '[\"06:00\"]', 360, '[5]', 0, 2,
+                     '2026-12-06T09:00:00.000Z');",
+        )
+        .unwrap();
+        let created: String = conn
+            .query_row("SELECT created_at FROM instance", [], |row| row.get(0))
+            .unwrap();
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let servers = crate::servers::list(&conn).unwrap();
+        assert_eq!(servers.len(), 1);
+        assert_eq!((servers[0].id.as_str(), servers[0].position), ("default", 0));
+        assert_eq!(servers[0].created_at, created.parse().unwrap());
+        let stored = crate::launch::get(&conn, "default").unwrap().unwrap();
+        assert_eq!(
+            (stored.version, stored.settings.cfg_file.as_str()),
+            (4, "server.cfg")
+        );
+        let schedule: i64 = conn
+            .query_row(
+                "SELECT version FROM schedule_settings WHERE server_id = 'default'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(schedule, 2);
     }
 }

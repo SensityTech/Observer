@@ -28,6 +28,7 @@ pub mod moderation;
 pub mod players;
 pub mod roles;
 pub mod schedule;
+pub mod servers;
 pub mod sessions;
 pub mod settings;
 pub mod setup_tokens;
