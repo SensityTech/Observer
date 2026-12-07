@@ -132,6 +132,26 @@ fn roll_back_project(
     )))
 }
 
+/// A deployment still waiting to be judged, its start having ended before FXServer listed its
+/// resources, is judged by this start, which runs the same files.
+fn take_unjudged(
+    store: &observer_clothing::store::Store,
+    id: &str,
+    record: &observer_clothing::store::Record,
+    history: &mut [Deployment],
+    generation: u32,
+) -> Result<(), Error> {
+    if let Some(latest) = history.first_mut()
+        && latest.outcome == DeployOutcome::Placed
+        && record.deployed == Some(latest.version)
+        && latest.generation != Some(generation)
+    {
+        latest.generation = Some(generation);
+        files::save_deployments(store, id, history)?;
+    }
+    Ok(())
+}
+
 /// Puts one project's prepared build in place, or its previous resource back.
 fn deploy_project(
     store: &observer_clothing::store::Store,
@@ -152,6 +172,7 @@ fn deploy_project(
     }) {
         return roll_back_project(store, id, places, record, &project.resource, history);
     }
+    take_unjudged(store, id, &record, &mut history, generation)?;
     let Some(prepared) = std::fs::read(prepared_path(places))
         .ok()
         .and_then(|bytes| serde_json::from_slice::<PreparedBuild>(&bytes).ok())

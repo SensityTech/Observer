@@ -27,6 +27,7 @@ observer-web = { path = "crates/observer-web" }
 anyhow = "1.0.104"
 argon2 = "0.6.0"
 axum = "0.8.9"
+base64 = "0.22.1"
 clap = { version = "4.6.7", features = ["derive"] }
 # The version ssh-key brings: the signature of Observer's releases.
 ed25519-dalek = { version = "3.0.0", default-features = false }

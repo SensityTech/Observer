@@ -29,9 +29,11 @@ export type SettingId =
     | 'skipAfterStart'
     | 'skipWhenEmpty'
     | 'memoryLimit'
+    | 'notifications'
     | 'keepBuilds'
     | 'autoRollback'
     | 'branches'
+    | 'followLatest'
     | 'backupsBeforeRestarts'
     | 'backupsTimes'
     | 'backupsDestinations'
@@ -65,6 +67,7 @@ export type SettingId =
     | 'switchEntities'
     | 'switchLogs'
     | 'switchClothing'
+    | 'switchViews'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -196,6 +199,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'keepBuilds', applies: 'cleanup' },
             { id: 'autoRollback', applies: 'now' },
+            { id: 'followLatest', applies: 'now' },
             { id: 'branches', applies: 'now' },
         ],
     },
@@ -304,6 +308,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchEntities' },
             { id: 'switchLogs' },
             { id: 'switchClothing' },
+            { id: 'switchViews' },
         ],
     },
     {
@@ -387,7 +392,12 @@ export const CATEGORIES: readonly Category[] = [
         id: 'account',
         group: 'people',
         access: 'everyone',
-        settings: [{ id: 'password' }, { id: 'sessions' }, { id: 'sshKeys' }],
+        settings: [
+            { id: 'password' },
+            { id: 'sessions' },
+            { id: 'sshKeys' },
+            { id: 'notifications', applies: 'now' },
+        ],
     },
 ];
 
@@ -407,6 +417,7 @@ export const SWITCH_OF = {
     entities: 'switchEntities',
     logs: 'switchLogs',
     clothing: 'switchClothing',
+    views: 'switchViews',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

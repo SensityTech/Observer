@@ -15,9 +15,10 @@ import { FilesCard } from '../files/FilesCard';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { anchorOf } from './catalog';
+import { NotificationsSetting } from './Notifications';
 import { CategoryHead } from './Row';
 
-/** The signed-in user's own password, sessions and SSH keys: what was the My account page. */
+/** The signed-in user's own password, sessions, SSH keys and notifications in this browser. */
 export function AccountSettings() {
     return (
         <>
@@ -28,6 +29,7 @@ export function AccountSettings() {
                 <div id={anchorOf('sshKeys')}>
                     <FilesCard />
                 </div>
+                <NotificationsSetting />
             </div>
         </>
     );

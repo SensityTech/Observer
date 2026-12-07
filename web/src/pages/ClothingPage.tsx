@@ -194,12 +194,12 @@ function ProjectCard({ project }: { project: ClothingProjectSummary }) {
                                             : words.addon}
                                     </Chip>
                                 </span>
-                                <span className="flex gap-2.5 text-small text-ink-2 max-md:col-span-2">
-                                    <span>
+                                <span className="flex flex-wrap gap-x-2.5 text-small text-ink-2 max-md:col-span-2">
+                                    <span className="whitespace-nowrap">
                                         <span className="text-ink-3">{t.clothing.genders.male}</span>{' '}
                                         {format.number(pack.male)}
                                     </span>
-                                    <span>
+                                    <span className="whitespace-nowrap">
                                         <span className="text-ink-3">{t.clothing.genders.female}</span>{' '}
                                         {format.number(pack.female)}
                                     </span>

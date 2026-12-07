@@ -96,6 +96,7 @@ import type { Outcome } from '../api/generated/Outcome';
 import type { PartialReason } from '../api/generated/PartialReason';
 import type { PermissionArea } from '../api/generated/PermissionArea';
 import type { PlayerSort } from '../api/generated/PlayerSort';
+import type { PlayerViewEnd } from '../api/generated/PlayerViewEnd';
 import type { PlayersFileProblem } from '../api/generated/PlayersFileProblem';
 import type { PortProblem } from '../api/generated/PortProblem';
 import type { ProfilerFailure } from '../api/generated/ProfilerFailure';
@@ -144,6 +145,7 @@ import type { Period as LogPeriod } from '../logs/search';
 import type { ObserverChannel } from '../logs/words';
 import type { WordKind } from '../console/complete';
 import type { ListOrder, Filter as ResourceFilter } from '../resources/list';
+import type { NotifyEvent, NotifyKind } from '../notify/events';
 import type { Applies as SettingApplies, CategoryGroup, CategoryId, SettingId } from '../settings/catalog';
 import type { LaunchStep, SetupStep } from '../setup/state';
 import { formatBytes, formatDuration, formatNumber, plural } from './format';
@@ -381,6 +383,11 @@ const permissions = {
         name: 'Deploy the clothing',
         description: 'Put back the resource before the latest deployment, at the next start.',
     },
+    playersWatch: {
+        name: "Watch a player's view",
+        description:
+            'See live what a connected player sees in their game, and who else watches. The player is not told.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -401,6 +408,7 @@ const features = {
     entities: 'Entities',
     logs: 'Log channels',
     clothing: 'Clothing',
+    views: 'Player views',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -2589,6 +2597,29 @@ export const en = {
             warnings: 'At most 16 warnings.',
         },
     },
+    notify: {
+        titles: {
+            crash: 'FXServer crashed',
+            hang: 'FXServer stopped responding',
+            restartFailed: 'FXServer did not start again',
+            unreachable: 'FXServer is not answering',
+            probationFailed: 'A new build failed its trial',
+        } satisfies Record<NotifyKind, string>,
+        bodies: {
+            crash: (event) => `${event.server ?? 'The server'} stopped by itself. Observer starts it again.`,
+            hang: (event) =>
+                `${event.server ?? 'The server'} stopped responding. Observer stops it and starts it again.`,
+            restartFailed: (event) =>
+                event.failures === null
+                    ? `${event.server ?? 'The server'} could not start.`
+                    : `${event.server ?? 'The server'} crashed ${count(event.failures, { one: 'time', other: 'times' })} in a row: Observer stopped starting it.`,
+            unreachable: (event) => `${event.server ?? 'The server'} does not answer Observer's checks.`,
+            probationFailed: (event) =>
+                event.other === null
+                    ? `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes.`
+                    : `Build ${event.build ?? ''} crashed or hung before it stayed up 10 minutes: FXServer went back to build ${event.other}.`,
+        } satisfies Record<NotifyKind, (event: NotifyEvent) => string>,
+    },
     alerts: {
         title: 'Alerts',
         meta: 'Last 24 hours',
@@ -2809,6 +2840,7 @@ export const en = {
             session: 'This session',
             total: 'Total play time',
             serverId: (id: number) => `ID ${id}`,
+            actions: 'Actions',
             confirming: 'Confirming',
             confirmingHint: 'FXServer has not listed this player yet.',
             unconfirmed: 'Unconfirmed',
@@ -3596,6 +3628,55 @@ export const en = {
             }
             return count(minutes, { one: 'minute', other: 'minutes' });
         },
+    },
+    views: {
+        watch: 'Watch',
+        watchName: (name: string) => `Watch what ${name} sees`,
+        title: (name: string) => `${name}'s view`,
+        close: 'Close',
+        fullscreen: 'Full screen',
+        picture: (name: string) => `What ${name} sees, live`,
+        states: {
+            connecting: 'Connecting',
+            asking: "Waiting for the player's game",
+            live: 'Live',
+            stalled: 'Paused',
+            ended: 'Ended',
+        },
+        askingHint: 'Their game starts sending its view within a few seconds.',
+        stalledHint:
+            "Nothing came from the player's game for a few seconds: a loading screen, the pause menu, or a game that stopped answering.",
+        facts: {
+            picture: 'Picture',
+            frameRate: 'Frame rate',
+            dataRate: 'Data rate',
+            watching: 'Watching',
+            endsAt: 'Ends at the latest',
+        },
+        size: (width: number, height: number) =>
+            `${formatNumber('en', width)} × ${formatNumber('en', height)}`,
+        frameRate: (fps: number) => `${formatNumber('en', fps)} fps`,
+        watching: (viewers: number) =>
+            count(viewers, { one: 'member of the staff', other: 'members of the staff' }),
+        unknown: '—',
+        privacy: (name: string) =>
+            `${name} is not told and sees nothing on screen. Their game encodes this view, which can cost them a few frames per second. No sound is sent.`,
+        ended: {
+            left: (name: string) => `${name} left the server.`,
+            serverStopped: () => 'FXServer stopped or restarted.',
+            timeUp: () => 'A view lasts 30 minutes at most. Watch again to start a new one.',
+            unsupported: (name: string) =>
+                `${name}'s game cannot encode video: its browser lacks the encoder, or WebGL, or the game's picture.`,
+            captureFailed: (name: string) => `${name}'s game reported an error while it captured.`,
+            noAnswer: (name: string) =>
+                `${name}'s game sent nothing. The view's resource may not have reached it: it starts with the server.`,
+            off: () => 'The owner turned the player views off.',
+            forbidden: () => 'Your account may no longer watch players.',
+        } satisfies Record<PlayerViewEnd, (name: string) => string>,
+        lost: 'The connection to Observer was lost.',
+        browser:
+            'This browser cannot show the view: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+        watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,
     },
     moderation: {
         actions: (name: string) => `Actions for ${name}`,
@@ -6667,6 +6748,10 @@ export const en = {
                 label: 'Go back to the last healthy build',
                 about: 'A new build that crashes or stops answering before it stayed up 10 minutes is replaced by the last healthy one, and FXServer restarts on it.',
             },
+            followLatest: {
+                label: 'Follow the latest build',
+                about: 'Observer looks for the newest build Cfx.re lists every hour, downloads it, and runs it from the next scheduled restart, on trial as any new build. A build that already ran here, one that failed its trial included, is never taken again. Needs restarts on a schedule.',
+            },
             branches: {
                 label: 'Test branches',
                 about: "Builds of these runtime.fivem.net branches are listed next to master's on the FXServer builds page, to try one before it is released. 10 at most.",
@@ -6730,6 +6815,10 @@ export const en = {
             switchClothing: {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
+            },
+            switchViews: {
+                label: 'Player views',
+                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
             },
             switchUpdates: {
                 label: 'Updates',
@@ -6899,6 +6988,10 @@ export const en = {
                 label: 'My SSH keys',
                 about: 'The keys you log in with over SFTP.',
             },
+            notifications: {
+                label: 'Browser notifications',
+                about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, or a new build failed its trial. Only what your account can see.',
+            },
             refusalMessage: {
                 label: 'Refusal message',
                 about: 'What a banned player reads when the server refuses them, or drops them. {reason}, {ends}, {id}, {name} and {by} are filled in.',
@@ -7052,7 +7145,8 @@ export const en = {
         movedAbout: {
             schedule:
                 'Restart times or interval, time zone, warnings, and when a restart is skipped or added: after a start, with no one online, past a memory limit.',
-            artifacts: 'Builds to keep, going back to the last healthy build, test branches.',
+            artifacts:
+                'Builds to keep, going back to the last healthy build, following the latest, test branches.',
             changes: 'What a snapshot looks at, what it keeps, and how long starts stay.',
             drops: 'How long player sessions and their crash and kick texts stay.',
             players: "How long player data stays, and taking in txAdmin's players.",
@@ -7134,6 +7228,15 @@ export const en = {
             memoryGigabytes: 'Limit in GB',
             memoryNeedsStatistics:
                 "Statistics are off, so Observer does not read FXServer's memory and this limit does nothing.",
+        },
+        notifications: {
+            group: 'This browser',
+            blocked: {
+                insecure:
+                    'Browsers show notifications only to a panel reached over HTTPS, or opened on the machine Observer runs on.',
+                unsupported: 'This browser shows no notifications.',
+                denied: "This browser blocks the panel's notifications: allow them in the site's settings, then turn this on.",
+            },
         },
         builds: {
             openArtifacts: 'Open the FXServer builds page',
@@ -7487,6 +7590,8 @@ export const en = {
                 logsUpkeep: 'the retention of the log channels',
                 clothingBuilds: 'building each clothing project after a change',
                 clothingDeploy: 'putting the clothing builds in place before a start',
+                viewResource: "writing the player views' resource into FXServer's build",
+                viewRelay: "relaying a player's view while someone watches it",
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -7833,6 +7938,8 @@ export const en = {
             clothing_store_checked: 'Clothing store checked',
             clothing_ped_set: 'Clothing ped files sent',
             clothing_ped_clips_set: 'Clothing ped clips sent',
+            player_view_started: "Player's view watched",
+            player_view_ended: "Player's view closed",
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -7910,6 +8017,7 @@ export const en = {
             insideArtifacts: 'inside the artifacts folder',
             tooManyFiles: 'too many files',
             tooLarge: 'too large',
+            followLatest: 'following the latest build',
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
@@ -7967,6 +8075,7 @@ export const en = {
             keepBuilds: 'Builds kept',
             autoRollback: 'Automatic return',
             branches: 'Test branches',
+            followLatest: 'Follow the latest build',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
             edition: 'Edition',
@@ -9969,6 +10078,16 @@ export const en = {
                 ? `Write a refusal message of ${formatNumber('en', params.maxMessage)} characters at most, ask for 0 to ${formatNumber('en', params.maxTokens)} tokens, and keep to ${formatNumber('en', params.maxTemplates)} templates, each with a reason and a length a ban can take.`
                 : 'These settings are out of range.',
         player_not_connected: 'This player is no longer connected.',
+        too_many_views: (params) =>
+            typeof params.max === 'number'
+                ? `The staff already watch ${count(params.max, { one: 'player', other: 'players' })}, as many as Observer lets at once. Close one of those views first.`
+                : 'The staff already watch as many players as Observer lets at once.',
+        too_many_viewers: (params) =>
+            typeof params.max === 'number'
+                ? `${count(params.max, { one: 'member', other: 'members' })} of the staff already watch this player, as many as Observer lets.`
+                : 'As many members of the staff as Observer lets already watch this player.',
+        views_not_started:
+            "FXServer was started before the player views were turned on: they work from its next start. RedM's servers have none.",
         invalid_kick: (params) =>
             typeof params.max === 'number'
                 ? `Give a reason of ${formatNumber('en', params.max)} characters at most: the player reads it.`

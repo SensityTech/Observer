@@ -44,7 +44,7 @@ use observer_domain::clothing::{
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
 use tokio::sync::{Mutex, Notify, watch};
-use tracing::warn;
+use tracing::{info, warn};
 
 use crate::audit::Record;
 use crate::{Caller, Clock, Error, OwnPaths, Servers};
@@ -884,6 +884,12 @@ impl Clothing {
     /// Builds the head of every project whose head is not built, one at a time, until Observer
     /// stops.
     pub async fn run_builds(&self) {
+        let _ = self
+            .blocking(|store| {
+                warm(store);
+                Ok(())
+            })
+            .await;
         self.inner.wake.notify_one();
         let mut swept: Option<std::time::Instant> = None;
         loop {
@@ -1414,6 +1420,37 @@ impl Assets for StoreAssets<'_> {
     }
 }
 
+/// Every project's items and facts in memory, and in the snapshots the next start reads, so that
+/// the first view after a start does not read them one file at a time.
+fn warm(store: &Store) {
+    let started = std::time::Instant::now();
+    let items = store.warm_items().unwrap_or_else(|error| {
+        warn!(%error, "the clothing items could not be read ahead");
+        0
+    });
+    let projects: Vec<Project> = store
+        .project_ids()
+        .unwrap_or_default()
+        .iter()
+        .filter_map(|id| store.head(id).ok().map(|(_, project)| project))
+        .collect();
+    let mut read = 0;
+    for project in &projects {
+        read += store.warm_facts(assets_of(project));
+    }
+    if read > 0
+        && let Err(error) = store.save_facts_snapshot(projects.iter().flat_map(assets_of))
+    {
+        warn!(%error, "the clothing facts snapshot could not be written");
+    }
+    info!(
+        items,
+        facts = read,
+        seconds = started.elapsed().as_secs_f32(),
+        "clothing items and facts in memory"
+    );
+}
+
 fn assets_of(project: &Project) -> BTreeSet<&str> {
     let mut assets = BTreeSet::new();
     for item in &project.items {
@@ -1685,7 +1722,9 @@ fn summary(
         .iter()
         .filter(|item| !item.is_dummy() && item.set_aside.is_none())
         .collect();
-    let bytes = assets_of(project)
+    let assets = assets_of(project);
+    store.warm_facts(assets.iter().copied());
+    let bytes = assets
         .iter()
         .filter_map(|digest| store.facts(digest))
         .map(|facts| facts.size())
@@ -1792,7 +1831,9 @@ fn view(
         .iter()
         .map(|item| positions.get(item.id.as_str()).copied())
         .collect();
-    let facts: BTreeMap<String, AssetFacts> = assets_of(&project)
+    let assets = assets_of(&project);
+    store.warm_facts(assets.iter().copied());
+    let facts: BTreeMap<String, AssetFacts> = assets
         .into_iter()
         .filter_map(|digest| {
             observer_clothing::facts::current(store, digest).map(|facts| (digest.to_owned(), facts))
