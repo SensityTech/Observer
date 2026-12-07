@@ -46,6 +46,7 @@ import type { ErrorCode } from '../api/generated/ErrorCode';
 import type { EscrowPolicy } from '../api/generated/EscrowPolicy';
 import type { Feature } from '../api/generated/Feature';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
+import type { ClothingFeature } from '../clothing/features';
 import type { GarmentSort } from '../clothing/model';
 import type { Gender as ClothingGender } from '../api/generated/clothing/Gender';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
@@ -8957,6 +8958,38 @@ export const en = {
             sort: 'Order by original letters',
             sortAbout: 'Back to the letters the files came with.',
             sortFrozen: 'The numbers are frozen: unfreeze them in Settings to reorder the letters.',
+        },
+        everySearch: {
+            title: 'Find a garment in every resource',
+            placeholder: 'Find a garment in every resource: name, number, file or tag',
+            results: 'Garments found',
+            none: (query: string) => `No garment of any resource answers “${query}”.`,
+            where: (resource: string, slot: string, position: string, gender: string) =>
+                `${resource} · ${slot} ${position} · ${gender}`,
+            more: (value: number) => `${formatNumber('en', value)} more: type more to narrow them.`,
+        },
+        batch: {
+            tags: 'Tags',
+            on: (holding: number, of: number) => `${formatNumber('en', holding)}/${formatNumber('en', of)}`,
+            addTag: 'Add a tag to each',
+            removeTag: (tag: string) => `Take the tag ${tag} off each`,
+            shops: 'Shops',
+            shopChoices: { offered: 'Offered', hidden: 'Hidden' },
+            setCreator: 'Set for each',
+        },
+        features: {
+            title: 'Tools',
+            about: 'Turned on or off in this browser only.',
+            names: {
+                search: {
+                    title: 'Find a garment in every resource',
+                    about: 'A search above the resources, through every garment of each.',
+                },
+                batch: {
+                    title: 'Change several garments at once',
+                    about: 'Tags, shops, sound, flags and creator for a selection in the editor.',
+                },
+            } satisfies Record<ClothingFeature, { title: string; about: string }>,
         },
         optimise: {
             title: (garments: number) =>

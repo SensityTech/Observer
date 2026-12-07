@@ -27,6 +27,8 @@ import type { Gender } from '../api/generated/clothing/Gender';
 import type { Item } from '../api/generated/clothing/Item';
 import { AssetImage, AssetsProject } from '../clothing/AssetImage';
 import { garmentActions } from '../clothing/actions';
+import { BatchMore } from '../clothing/BatchMore';
+import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
@@ -437,7 +439,14 @@ function Editor({
                     )}
                 >
                     {picked.length > 1 ? (
-                        <Batch view={view} ids={picked} manage={manage} onEdit={onEdit} />
+                        <Batch
+                            view={view}
+                            ids={picked}
+                            manage={manage}
+                            sounds={sounds}
+                            flags={flags}
+                            onEdit={onEdit}
+                        />
                     ) : shown === null ? (
                         <div className="flex h-full flex-col gap-3">
                             <SetAsideZone project={project} readOnly={!manage} onEdit={onEdit} />
@@ -556,13 +565,18 @@ function Batch({
     view,
     ids,
     manage,
+    sounds,
+    flags,
     onEdit,
 }: {
     view: ClothingProjectView;
     ids: string[];
     manage: boolean;
+    sounds: readonly AudioPreset[];
+    flags: readonly { key: string; bit: number }[];
     onEdit: (edits: Edit[]) => void;
 }) {
+    const features = useClothingFeatures();
     const { t } = useI18n();
     const words = t.clothing.editor;
     const [optimising, setOptimising] = useState(false);
@@ -583,10 +597,19 @@ function Batch({
                         key={item.id}
                         className="relative size-14 overflow-hidden rounded-sm border border-line bg-surface-2"
                     >
-                        <AssetImage
-                            digest={look(item).thumb}
-                            className="absolute inset-0 size-full object-cover"
-                        />
+                        {look(item).thumb === null ? (
+                            <Shirt
+                                size={18}
+                                strokeWidth={1.5}
+                                className="absolute inset-0 m-auto text-ink-3"
+                                aria-hidden="true"
+                            />
+                        ) : (
+                            <AssetImage
+                                digest={look(item).thumb}
+                                className="absolute inset-0 size-full object-cover"
+                            />
+                        )}
                     </span>
                 ))}
             </div>
@@ -658,6 +681,9 @@ function Batch({
                         </Button>
                     </div>
                 </>
+            )}
+            {manage && features.isOn('batch') && (
+                <BatchMore items={items} sounds={sounds} flags={flags} onEdit={onEdit} />
             )}
             {optimising && (
                 <OptimiseDialog

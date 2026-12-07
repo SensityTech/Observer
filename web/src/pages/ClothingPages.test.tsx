@@ -210,6 +210,42 @@ describe('ClothingPage', () => {
     });
 });
 
+describe('clothing tools', () => {
+    it('should find a garment in every resource, and leave the search out once turned off', async () => {
+        serve(SERVED);
+        const { findByRole, getByRole, queryByRole } = await panel('/clothing');
+
+        fireEvent.change(await findByRole('searchbox', { name: 'Find a garment in every resource' }), {
+            target: { value: 'feet_001' },
+        });
+        const results = await findByRole('list', { name: 'Garments found' });
+        expect(within(results).getByRole('link').getAttribute('href')).toBe(
+            `/clothing/${PROJECT_ID}?tab=garments&item=feet_001`,
+        );
+
+        fireEvent.click(getByRole('switch', { name: /Find a garment in every resource/ }));
+        expect(queryByRole('searchbox', { name: 'Find a garment in every resource' })).toBeNull();
+        fireEvent.click(getByRole('switch', { name: /Find a garment in every resource/ }));
+    });
+
+    it('should add a tag to each garment picked, keeping the tags each had', async () => {
+        const asked = serve(SERVED);
+        const { findByRole, getByRole } = await panel(`/clothing/${PROJECT_ID}/editor`);
+
+        fireEvent.click(await findByRole('button', { name: /^000, feet_000, 1 texture/ }));
+        fireEvent.click(getByRole('button', { name: /^001, feet_001/ }), { ctrlKey: true });
+        const tag = getByRole('textbox', { name: 'Add a tag to each' });
+        fireEvent.change(tag, { target: { value: 'Summer' } });
+        fireEvent.keyDown(tag, { key: 'Enter' });
+        await settle();
+
+        expect(asked.find((request) => request.route === `POST ${PATH}/${PROJECT_ID}/edits`)?.body).toEqual({
+            baseRevision: 7,
+            edits: [{ kind: 'setTags', ids: ['feet_000', 'feet_001'], tags: ['summer'] }],
+        });
+    });
+});
+
 describe('ClothingProjectPage', () => {
     it('should count what each part holds, and show the garments set aside', async () => {
         serve(SERVED);
