@@ -791,7 +791,7 @@ export const en = {
             unpairedAbout:
                 'Nothing goes through until it pairs again, with the string Settings › Nodes shows.',
             featureThere:
-                "On a node's server, this is turned on in the node's own panel, under Settings › Features.",
+                "On a node's server, this feature is turned on and off in the node's own panel, under Settings › Features.",
         },
     },
     status: {
@@ -6819,6 +6819,7 @@ export const en = {
         },
     },
     files: {
+        onNode: "File access is each Observer's own. A node's is set in the node's own panel; this hub's once one of its own servers is shown in the rail.",
         intro: 'Groups say which parts of the server folder an access reaches. People log in with their own SSH keys; pipelines with a key Observer makes. Nothing connects until SFTP has an address to listen on.',
         groups: 'Groups',
         newGroup: 'New group',

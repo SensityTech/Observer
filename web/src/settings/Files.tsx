@@ -28,7 +28,7 @@ import { cn } from '../lib/cn';
 import { anchorOf } from './catalog';
 import { CategoryHead } from './Row';
 import { SftpAddress, sftpNotListening } from './SftpAddress';
-import { serverPath } from '../servers/current';
+import { serverPath, useOnNode } from '../servers/current';
 
 type Open =
     | { dialog: 'group'; group: FileGroup | null }
@@ -43,11 +43,14 @@ export function FilesSettings() {
     const { t } = useI18n();
     const me = useMe();
     const queryClient = useQueryClient();
-    const listen = useQuery(sftpListenQuery);
+    // The groups of a node's server are the node's, its accesses and pipelines this Observer's:
+    // mixing them would hand out this Observer's group of the same id.
+    const onNode = useOnNode();
+    const listen = useQuery({ ...sftpListenQuery, enabled: !onNode });
     // Its routes refuse while SFTP does not listen: they are asked once it does.
     const listening = listen.data === undefined ? listen.isError : listen.data.open;
-    const groups = useQuery({ ...fileGroupsQuery, enabled: listening });
-    const accesses = useQuery({ ...fileAccessesQuery, enabled: listening });
+    const groups = useQuery({ ...fileGroupsQuery, enabled: listening && !onNode });
+    const accesses = useQuery({ ...fileAccessesQuery, enabled: listening && !onNode });
     const [open, setOpen] = useState<Open | null>(null);
 
     const close = () => setOpen(null);
@@ -56,6 +59,14 @@ export function FilesSettings() {
         void queryClient.invalidateQueries({ queryKey: ['files'] });
     };
     const names = new Map((groups.data ?? []).map((group) => [group.id, group.name]));
+    if (onNode) {
+        return (
+            <>
+                <CategoryHead category="files" />
+                <Notice tone="neutral">{t.files.onNode}</Notice>
+            </>
+        );
+    }
     // Without its address or its port SFTP answers nothing: its address takes the place of three
     // failed cards.
     if (listen.data?.open === false || sftpNotListening(groups.error) || sftpNotListening(accesses.error)) {

@@ -2,6 +2,7 @@ import { section } from '../translation';
 import { count, list } from './words';
 
 export const files = section('files', {
+    onNode: 'L’accès aux fichiers est propre à chaque Observer. Celui d’un nœud se règle dans le panel du nœud lui-même\u202f; celui de ce hub, une fois l’un de ses propres serveurs affiché dans la barre latérale.',
     intro: 'Les groupes disent quelles parties du dossier serveur un accès atteint. Les personnes se connectent avec leurs propres clés SSH\u202f; les pipelines avec une clé créée par Observer. Rien ne se connecte tant que SFTP n’a pas d’adresse où écouter.',
     groups: 'Groupes',
     newGroup: 'Nouveau groupe',
@@ -142,7 +143,7 @@ export const users = section('users', {
             'Ce compte se connecte avec Discord et n’a pas de mot de passe ici. Il confirme son identité par Discord.',
         servers: 'Où valent ses propres permissions',
         serversHint:
-            'Ses rôles valent là où chaque rôle le dit. Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : des permissions limitées à certains serveurs ne peuvent pas les inclure.',
+            'Ses rôles valent là où chaque rôle le dit. Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même\u202f: des permissions limitées à certains serveurs ne peuvent pas les inclure.',
     },
     serversChoice: {
         reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
@@ -200,7 +201,7 @@ export const users = section('users', {
                 `${count(holders, { one: 'compte a', other: 'comptes ont' })} ce rôle. Un changement les atteint à leur prochain clic\u202f; personne n’est déconnecté.`,
             servers: 'Où il vaut',
             serversHint:
-                'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : un rôle limité à certains serveurs ne peut pas les donner.',
+                'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même\u202f: un rôle limité à certains serveurs ne peut pas les donner.',
             create: 'Créer le rôle',
             save: 'Enregistrer le rôle',
             delete: 'Supprimer le rôle',

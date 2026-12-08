@@ -14,6 +14,7 @@ import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { DebugBagsPage } from './DebugBagsPage';
 import { DebugEventsPage } from './DebugEventsPage';
 import { DebugHttpPage } from './DebugHttpPage';
@@ -395,6 +396,7 @@ describe('Debug pages', () => {
         cleanup();
         vi.unstubAllGlobals();
         vi.restoreAllMocks();
+        setCurrentServer(DEFAULT_SERVER);
     });
 
     it('should say Debug is off with what turning it on changes, and wait for a start once the owner did', async () => {
@@ -515,6 +517,30 @@ describe('Debug pages', () => {
         expect(await findByText(words.refused.title)).not.toBeNull();
         expect(await findByText(words.refused.said(reason))).not.toBeNull();
         expect(getByRole('button', { name: words.waiting.turnOff })).not.toBeNull();
+    });
+
+    it("should leave a node's Debug switch to the node's panel, never turning off this Observer's", async () => {
+        setCurrentPlace({ node: 'paris', server: 'default' });
+        const asked = serve({
+            'GET /nodes/paris/servers/default/debug/events': () =>
+                answer({
+                    ...EVENTS,
+                    status: {
+                        ...COUNTING,
+                        state: 'waiting',
+                        since: null,
+                        reporting: 0,
+                        silent: [],
+                        silentCount: 0,
+                    },
+                } satisfies DebugEvents),
+        });
+        const { findByText, queryByRole } = open(<DebugEventsPage />);
+
+        expect(await findByText(words.waiting.title)).not.toBeNull();
+        expect(await findByText(en.shell.node.featureThere)).not.toBeNull();
+        expect(queryByRole('button', { name: words.waiting.turnOff })).toBeNull();
+        expect(asked.some(({ route }) => route.startsWith('PUT /features'))).toBe(false);
     });
 
     it('should say FiveM Enhanced counts nothing yet, on every Debug page', async () => {

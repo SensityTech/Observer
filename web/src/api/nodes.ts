@@ -41,6 +41,9 @@ export const MAX_NODE_NAME = 64;
 /** Whether a node's servers can be reached through the hub now. */
 export const reachable = (entry: Pick<NodeEntry, 'state'>) => entry.state === 'online';
 
+/** How often a link that is neither up nor refused is read again, to show it settle. */
+const LINK_SETTLING_MS = 3_000;
+
 /** This Observer as a node: its hub and what it allows it. Null where the node feature does not run. */
 export const nodeLinkQuery = queryOptions({
     queryKey: ['node-link'],
@@ -53,6 +56,10 @@ export const nodeLinkQuery = queryOptions({
             }
             throw error;
         }
+    },
+    refetchInterval: (query) => {
+        const link = query.state.data?.hub?.link;
+        return link === undefined || link === 'online' || link === 'revoked' ? false : LINK_SETTLING_MS;
     },
 });
 

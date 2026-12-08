@@ -109,7 +109,7 @@ export const shell = section('shell', {
         unpairedAbout:
             'Rien ne passe avant qu’il soit appairé de nouveau, avec la chaîne que montre Paramètres › Nœuds.',
         featureThere:
-            'Sur le serveur d’un nœud, cela s’active dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
+            'Sur le serveur d’un nœud, cette fonctionnalité s’active et se désactive dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
     },
 });
 

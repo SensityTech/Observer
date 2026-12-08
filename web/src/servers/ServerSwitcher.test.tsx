@@ -113,6 +113,7 @@ describe('ServerSwitcher', () => {
         };
         client.setQueryData(meQuery.queryKey, me);
         client.setQueryData(['players'], ['shown on the first server']);
+        client.setQueryData(['servers', 'default', 'setup', 'discovery'], ['a folder of the first host']);
         const { findByLabelText } = shown(
             {
                 servers: [entry('default', 'Los Santos', 'online'), entry('test', 'Test', 'online')],
@@ -126,6 +127,7 @@ describe('ServerSwitcher', () => {
 
         expect(client.getQueryData(meQuery.queryKey)).toBe(me);
         expect(client.getQueryData(['players'])).toBeUndefined();
+        expect(client.getQueryData(['servers', 'default', 'setup', 'discovery'])).toBeUndefined();
     });
 
     it('should show the first server the account may see when the one shown is not among them', async () => {
