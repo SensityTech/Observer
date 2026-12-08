@@ -239,8 +239,8 @@ if not unknown then
 end
 
 AddEventHandler('observer:stateChanged', function(state)
-    -- state.server, state.nextRestart, state.maintenance, state.allowlist; state.changed names
-    -- the parts that moved
+    -- state.changed names the parts that moved: server, nextRestart,
+    -- maintenance or allowlist, each in state as the exports give it
 end)
 ```
 
