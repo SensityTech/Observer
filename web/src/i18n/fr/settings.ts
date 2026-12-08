@@ -770,7 +770,7 @@ export const settings = section('settings', {
             ready: (zooms) =>
                 `Découpée en tuiles sur ${count(zooms, { one: 'niveau de zoom', other: 'niveaux de zoom' })}\u00a0: la carte ne charge que ce qu’elle montre, jusqu’aux pixels de l’image.`,
             tooLarge:
-                'Trop grande pour être découpée en JPEG ou en WebP\u00a0: la carte la charge entière. Enregistrée en PNG, elle est découpée quelle que soit sa taille.',
+                'Trop grande pour être découpée en JPEG, en WebP ou en PNG entrelacé\u00a0: la carte la charge entière. Enregistrée en PNG non entrelacé, elle est découpée quelle que soit sa taille.',
             failed: 'Elle n’a pas pu être découpée en tuiles\u00a0: la carte la charge entière.',
         },
         apply: 'Placer l’image',

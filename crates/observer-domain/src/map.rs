@@ -124,8 +124,8 @@ pub enum MapTiles {
     /// Zoom 0 is the whole image in one tile; each zoom after it doubles, up to `deepest`, the
     /// image at its own size. A tile at the right or bottom edge is narrower.
     Ready { deepest: u8, size: u32 },
-    /// A JPEG or a WebP too large to decode within the memory Observer allows a cut: the map
-    /// loads the image whole. A PNG of any size is cut.
+    /// A JPEG, a WebP or an interlaced PNG too large to decode whole within the memory Observer
+    /// allows a cut: the map loads the image whole. A PNG without interlacing is cut whatever its size.
     TooLarge,
     /// The image could not be cut: the map loads it whole.
     Failed,
