@@ -291,7 +291,10 @@ pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary
         PlayerSort::Recent => "recent",
         PlayerSort::LastSeen => "unixepoch(last_seen, 'subsec') * 1000",
         PlayerSort::FirstSeen => "unixepoch(first_seen, 'subsec') * 1000",
-        PlayerSort::Sessions => "sessions",
+        // The list shows a connected player's session under way among their sessions: it sorts so.
+        PlayerSort::Sessions => {
+            "listed.sessions + EXISTS (SELECT 1 FROM player_open_session o WHERE o.player = listed.id)"
+        }
     };
     let after = match query.after {
         Some((sort, id)) => {
@@ -311,7 +314,7 @@ pub fn page(conn: &Connection, query: &PlayerQuery) -> Result<Vec<(PlayerSummary
                          AS recent,
                      p.sessions, p.first_seen, p.last_seen
                  FROM player p WHERE p.server_id = ?{server}{filter}
-             )
+             ) AS listed
          ){after} ORDER BY sort_key DESC, id DESC LIMIT ?{}",
         values.len()
     );
