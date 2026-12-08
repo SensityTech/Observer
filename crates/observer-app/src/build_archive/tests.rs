@@ -425,6 +425,24 @@ async fn the_settings_refuse_a_folder_of_observer_s_own_and_move_on_by_version()
     assert!(stored.is_some_and(|text| text.contains("\"rateMib\":20")));
 }
 
+/// A folder that does not exist yet, named past a link or a junction into the data folder, is
+/// still in it: the part that exists is resolved before the rest is compared.
+#[tokio::test]
+async fn the_settings_refuse_a_folder_of_observer_s_own_named_past_a_link_before_it_exists() {
+    let lab = Lab::new(|_| Vec::new()).await;
+    let data = lab.dir.path().join("data");
+    let link = lab.dir.path().join("link");
+    fs::create_dir_all(&data).unwrap();
+    observer_platform::test_support::folder_link(&link, &data);
+
+    let refused = lab
+        .settings(|settings| settings.folder = Some(link.join("elsewhere").display().to_string()))
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidArchiveSettings));
+}
+
 #[tokio::test]
 async fn an_import_of_a_file_that_is_not_an_archive_is_refused_and_audited() {
     let lab = Lab::new(|_| Vec::new()).await;
