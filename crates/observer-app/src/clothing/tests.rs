@@ -1509,6 +1509,46 @@ async fn a_garment_takes_a_first_person_model_and_physics_from_the_panel_and_giv
 }
 
 #[tokio::test]
+async fn turning_the_pool_check_off_leaves_its_warning_out_of_the_resource_and_the_overview() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let pool = |findings: &[Finding]| {
+        findings
+            .iter()
+            .any(|finding| matches!(finding.issue, Issue::TxdStorePool { .. }))
+    };
+    let warned = lab.clothing.view(&id).await.unwrap();
+    assert!(pool(&warned.findings));
+    let warnings = lab.clothing.overview().await.unwrap().projects[0]
+        .findings
+        .warnings;
+
+    let off = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: warned.revision,
+                edits: vec![Edit::SetDisabledRules {
+                    codes: vec!["txd-store-pool".to_owned()],
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert!(!pool(&off.findings));
+    assert!(!pool(&lab.clothing.view(&id).await.unwrap().findings));
+    assert_eq!(
+        lab.clothing.overview().await.unwrap().projects[0]
+            .findings
+            .warnings,
+        warnings - 1
+    );
+}
+
+#[tokio::test]
 async fn clothing_that_streams_more_dictionaries_than_the_cfg_adds_to_the_pool_is_told_the_line_to_add() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;

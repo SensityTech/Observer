@@ -1701,6 +1701,7 @@ fn txd_store_increase(settings: &observer_domain::launch::LaunchSettings) -> Opt
         system_resources: None,
         follow_outside: true,
         convars: None,
+        arguments: Vec::new(),
     };
     Some(
         cfg::scan(&data, &settings.cfg_file, &text, &resources, &context)
@@ -1815,7 +1816,11 @@ fn findings(
             .or_else(|| observer_clothing::facts::current(store, digest))
     })
     .into_iter()
-    .chain(over_budget(store, streamed))
+    .chain(
+        over_budget(store, streamed)
+            .into_iter()
+            .filter(|issue| !rules::left_out(project, issue)),
+    )
     .map(|issue| Finding {
         severity: rules::severity(&issue),
         issue,
