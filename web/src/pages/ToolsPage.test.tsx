@@ -279,9 +279,9 @@ describe('ToolWarningsPage', () => {
 
         expect((await findByRole('heading', { level: 2 })).textContent).toBe(words.heavy.count(3));
         expect(rows()).toEqual([
-            ['maps', 'dock.ydr', '49.5 MiB', `${words.heavy.memory.physical}${words.heavy.oversized}`],
-            ['cars', 'gt.ytd', '48.0 MiB', words.heavy.memory.virtual],
-            ['maps', 'pier.ytd', '16.2 MiB', words.heavy.memory.physical],
+            ['maps', 'dock.ydr', '49.5\u00a0MiB', `${words.heavy.memory.physical}${words.heavy.oversized}`],
+            ['cars', 'gt.ytd', '48.0\u00a0MiB', words.heavy.memory.virtual],
+            ['maps', 'pier.ytd', '16.2\u00a0MiB', words.heavy.memory.physical],
         ]);
         fireEvent.click(getByRole('switch'));
         expect(rows().map((row) => row[1])).toEqual(['dock.ydr']);

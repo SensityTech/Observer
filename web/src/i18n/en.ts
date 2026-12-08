@@ -3791,7 +3791,7 @@ export const en = {
                 count: (files: number) => count(files, { one: 'heavy file', other: 'heavy files' }),
                 onlyOversized: 'Oversized only',
                 oversized: 'Oversized',
-                size: (mib: string) => `${mib} MiB`,
+                size: (mib: string) => `${mib}\u00a0MiB`,
                 memory: { physical: 'Physical', virtual: 'Virtual' },
                 next: 'Observer makes texture dictionaries (.ytd) lighter, on FiveM for GTAV Legacy: tick them above. Models (.ydr, .ydd, .yft) are not rewritten; a model is made lighter in a modelling tool.',
             },

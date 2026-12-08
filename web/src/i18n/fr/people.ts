@@ -148,7 +148,7 @@ export const files = section('files', {
         rateHint: 'Lectures et écritures de chaque session. Vide pour la seule limite partagée.',
         budget: 'Budget quotidien d’envoi, en Mo',
         budgetHint: 'Compté par jour UTC. Vide pour aucun.',
-        budgetUsed: (used) => `${used} envoyés aujourd’hui.`,
+        budgetUsed: (used) => `Envoyé aujourd’hui\u00a0: ${used}.`,
     },
 });
 
