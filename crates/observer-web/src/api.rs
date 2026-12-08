@@ -258,7 +258,8 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::DELETE, "/account/files/keys/{id}",    Session,      files::remove_key),
         route(M::DELETE, "/account/sessions/{id}",      Session,      account::revoke_session),
         // Setting two-factor authentication up stays open to an account the owner asks to: it
-        // asks for the password in its body, as turning it off and new recovery codes do.
+        // asks for the password in its body. Turning it off and new recovery codes ask for the
+        // password and a code: the password alone never stands for the phone.
         route(M::GET,    "/account/two-factor",         Account,      account::two_factor),
         route(M::POST,   "/account/two-factor/setup",   Account,      account::start_two_factor),
         route(M::POST,   "/account/two-factor/confirm", Account,      account::confirm_two_factor),

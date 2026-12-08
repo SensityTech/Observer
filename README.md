@@ -225,7 +225,8 @@ one every 30 seconds, SHA-1.
 - Signing in then asks for a code after the password, and so does the panel each time it asks for the
   password again. A code works once: the same code is refused a second time, even within its 30 seconds.
   A wrong code counts as a wrong password for the login locks.
-- Turning it off asks for the password again.
+- Turning it off, and **New recovery codes**, ask for the password and a code again: the password
+  alone never stands for the phone.
 - The owner can require it in **Settings › Users and permissions**, once it is on for their own
   account. An account with a password and without it can then only set it up, from the page the panel
   opens on, and the API refuses everything else until it does.

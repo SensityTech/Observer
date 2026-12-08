@@ -285,10 +285,11 @@ export const myAccount = section('myAccount', {
         turnedOff: 'La double authentification est désactivée.',
         renewed: 'Les nouveaux codes de secours sont prêts. Les anciens ne fonctionnent plus.',
         turnOffTitle: 'Désactiver la double authentification',
-        turnOffBody: 'Votre mot de passe seul vous connectera de nouveau. Saisissez-le pour confirmer.',
+        turnOffBody:
+            'Votre mot de passe seul vous connectera de nouveau. Saisissez-le, avec un code de votre application d’authentification, pour confirmer.',
         newCodesTitle: 'Créer de nouveaux codes de secours',
         newCodesBody:
-            'Vos codes de secours actuels cessent de fonctionner. Saisissez votre mot de passe pour confirmer.',
+            'Vos codes de secours actuels cessent de fonctionner. Saisissez votre mot de passe et un code de votre application d’authentification pour confirmer.',
         newCodesSubmit: 'Créer les codes',
         password: 'Mot de passe',
     },

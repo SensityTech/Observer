@@ -122,6 +122,8 @@ export const twoFactorFlows = (page: () => Page) => {
         await at.getByRole('button', { name: words.turnOff, exact: true }).click();
         const dialog = at.locator('dialog[open]');
         await dialog.getByLabel(words.password, { exact: true }).fill(PASSWORD);
+        // The password alone never turns it off: a recovery code not used yet stands for the phone.
+        await dialog.getByLabel(en.reauth.code, { exact: true }).fill(recovery[2] ?? '');
         await dialog.getByRole('button', { name: words.turnOff, exact: true }).click();
         await expect(at.getByText(words.turnedOff)).toBeVisible();
         await expect(at.getByText(words.aboutOff)).toBeVisible();

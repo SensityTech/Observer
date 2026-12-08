@@ -7095,9 +7095,11 @@ export const en = {
             turnedOff: 'Two-factor authentication is off.',
             renewed: 'New recovery codes are ready. The old ones no longer work.',
             turnOffTitle: 'Turn off two-factor authentication',
-            turnOffBody: 'Your password alone will sign you in again. Enter it to confirm.',
+            turnOffBody:
+                'Your password alone will sign you in again. Enter it and a code from your authenticator app to confirm.',
             newCodesTitle: 'Make new recovery codes',
-            newCodesBody: 'Your current recovery codes stop working. Enter your password to confirm.',
+            newCodesBody:
+                'Your current recovery codes stop working. Enter your password and a code from your authenticator app to confirm.',
             newCodesSubmit: 'Make new codes',
             password: 'Password',
         },

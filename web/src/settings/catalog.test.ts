@@ -88,6 +88,8 @@ describe('search', () => {
         expect(found(OWNER, 'password')).toContain('password');
         expect(found(MANAGER, 'onesync')).toEqual([]);
         expect(found(MANAGER, 'accounts')).toContain('accounts');
+        expect(found(MANAGER, 'require two-factor')).toEqual([]);
+        expect(found(OWNER, 'require two-factor')).toEqual(['twoFactorRequired']);
         expect(found(NOBODY, 'restart')).toEqual([]);
         expect(found(NOBODY, 'password')).toEqual(['password', 'twoFactor']);
     });

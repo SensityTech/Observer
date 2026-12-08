@@ -145,13 +145,22 @@ pub struct TwoFactorStatus {
     pub recovery_codes_left: u32,
 }
 
-/// `POST /api/account/two-factor/setup`, `/recovery-codes` and `/disable`: each asks for the
-/// password again.
+/// `POST /api/account/two-factor/setup`: the password again.
 #[derive(Deserialize, TS)]
 #[serde(deny_unknown_fields)]
 #[ts(export)]
 pub struct TwoFactorPasswordRequest {
     pub password: String,
+}
+
+/// `POST /api/account/two-factor/recovery-codes` and `/disable`: the password again and a code from
+/// the app or a recovery code, so that the password alone never stands for the phone.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TwoFactorChangeRequest {
+    pub password: String,
+    pub code: String,
 }
 
 /// The key a new authenticator app takes, shown once: as a QR code and as text. Nothing is on
