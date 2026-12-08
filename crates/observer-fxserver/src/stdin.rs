@@ -150,15 +150,19 @@ impl SystemLine {
         match self {
             Self::Quit(_) | Self::Resource(..) | Self::Refresh | Self::Profiler(_) => Some(self.render()),
             Self::Bridge(event) => Some(format!("observer_cmd {}", event.name())),
-            // Verdicts come one per connection, and the asks for positions and entities every few
-            // seconds: the console would fill with them.
+            // Verdicts come one per connection, the asks for positions and entities every few
+            // seconds, and the state at each change of the server's health: the console would fill
+            // with them.
             Self::SetPerfUser
             | Self::SetPerfPassword(_)
             | Self::SetPlayersToken(_)
             | Self::SetProfileToken(_)
             | Self::SetViewKey(_)
             | Self::Action(
-                BridgeAction::Verdict { .. } | BridgeAction::Positions { .. } | BridgeAction::Entities { .. },
+                BridgeAction::Verdict { .. }
+                | BridgeAction::Positions { .. }
+                | BridgeAction::Entities { .. }
+                | BridgeAction::State(_),
             ) => None,
             Self::Action(action) => Some(format!("observer_cmd {}", action.name())),
         }

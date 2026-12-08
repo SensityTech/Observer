@@ -1023,13 +1023,18 @@ mod tests {
         fs::write(root.join("observer-settings.toml"), "listen").unwrap();
         let tree = ConfinedTree::open(&root).unwrap();
         let top = tree.root();
+        let short_names = root.join("OBSERV~1.TOM").exists();
 
         // Whether the volume makes short names or not, nothing happens to the long-named entries.
         assert!(tree.rename(top, "GITIGN~1", top, "public", false).is_err());
         assert!(tree.remove_file(top, "OBSERV~1.TOM").is_err());
         let mut upload = tree.create_temporary(top, ".observer-upload-h").unwrap();
         upload.file().write_all(b"x").unwrap();
-        assert!(tree.commit(top, upload, "OBSERV~1.TOM", true).is_err());
+        // Without short names, that name is a file's own, which the upload may take.
+        assert_eq!(
+            tree.commit(top, upload, "OBSERV~1.TOM", true).is_ok(),
+            !short_names
+        );
         assert_eq!(read(&tree, "observer-settings.toml").unwrap(), "listen");
         assert!(tree.entry(&path(".gitignored-repository")).is_ok());
     }

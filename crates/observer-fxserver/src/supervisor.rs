@@ -357,6 +357,9 @@ pub enum EventKind {
         waited_ms: u64,
         end: HoldEnd,
     },
+    /// The bridge is ready, once the cfg has run: at each start of FXServer, and again whenever
+    /// someone starts the bridge anew, which then holds nothing it was told before.
+    BridgeReady,
 }
 
 /// How the wait for the resources that held a stop ended.
@@ -2432,9 +2435,12 @@ impl Actor {
             return;
         };
         let event = match Report::from_trace(&trace.kind, &run.bridge) {
-            Some(Report::Ready { .. } | Report::Heartbeat) => {
+            Some(report @ (Report::Ready { .. } | Report::Heartbeat)) => {
                 run.health.heartbeat(Instant::now());
                 run.bridge_ready = true;
+                if matches!(report, Report::Ready { .. }) {
+                    self.emit(EventKind::BridgeReady);
+                }
                 return;
             }
             Some(Report::Holds {

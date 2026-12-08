@@ -17,13 +17,17 @@ use observer_store::files::{self as store, FileAccessRow, FileGroupRow, FileKeyR
 use observer_store::login_failures::FILES;
 use observer_store::{Connection, Database, StoreError, launch, servers, users};
 use serde_json::{Value, json};
-use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
+use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, broadcast, watch};
 
 use crate::audit::Record;
 use crate::throttle;
 use crate::{Accounts, Caller, Clock, Error, Features, Servers};
 
+pub use observer_fxserver::bridge::{FileChangeKind, FolderChange};
+
 const MAX_GROUP_NAME: usize = 64;
+/// A deploy commits hundreds of files in a few seconds.
+const FILE_CHANGES: usize = 8192;
 const MAX_RULES: usize = 64;
 /// The most keys one access holds.
 const MAX_KEYS: usize = 10;
@@ -98,6 +102,17 @@ pub struct Files {
     /// Bumped on every change to groups and accesses, so that live sessions check theirs again.
     changes: Arc<watch::Sender<()>>,
     gate: CommitGate,
+    file_changes: broadcast::Sender<FileChange>,
+}
+
+/// A change an SFTP session committed under a server folder, which the server's resources hear of.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileChange {
+    pub server: String,
+    /// The session's login.
+    pub login: String,
+    pub at: jiff::Timestamp,
+    pub change: FolderChange,
 }
 
 /// What every SFTP commit under the server folder takes shared, and the server tools' writes take
@@ -135,6 +150,7 @@ impl Files {
             features: None,
             changes: Arc::new(watch::Sender::new(())),
             gate: CommitGate::default(),
+            file_changes: broadcast::Sender::new(FILE_CHANGES),
         }
     }
 
@@ -155,6 +171,21 @@ impl Files {
     /// The gate SFTP commits take shared and the server tools' writes exclusively.
     pub fn commit_gate(&self) -> CommitGate {
         self.gate.clone()
+    }
+
+    /// Notes a change a session committed under `server`'s folder, for its resources to hear of.
+    pub fn file_changed(&self, server: &str, login: &str, change: FolderChange) {
+        let _ = self.file_changes.send(FileChange {
+            server: server.to_owned(),
+            login: login.to_owned(),
+            at: self.clock.now(),
+            change,
+        });
+    }
+
+    /// The changes sessions commit, every server's.
+    pub fn file_changes(&self) -> broadcast::Receiver<FileChange> {
+        self.file_changes.subscribe()
     }
 
     /// Changes to groups and accesses, for the sessions they may end.

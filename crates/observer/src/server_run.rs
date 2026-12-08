@@ -10,12 +10,12 @@ use jiff::tz::TimeZone;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, ArtifactsTask, AuditLog, Backups, BackupsHook,
     BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, BuildArchive, BuildCatalog, Changes,
-    ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup,
-    DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files,
-    LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
-    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace,
-    Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views,
-    ViewsSetup, updates,
+    ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, ContractSetup, ContractTask, DatabaseFiles,
+    DebugCounts, DebugSetup, DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities,
+    EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation,
+    ModerationSetup, OwnPaths, PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup,
+    ScheduleTask, ScheduleTimings, ServerPlace, Servers, Setup, Sources, Statistics, Supervision, Switched,
+    Tools, ToolsHook, ToolsSetup, Views, ViewsSetup, feed_bridge, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -55,6 +55,8 @@ pub struct Shared {
     #[cfg(windows)]
     pub run_as: Option<Arc<observer_platform::account::Logon>>,
     pub fxserver_apart: bool,
+    /// Observer's own, but in the browser tests.
+    pub schedule: ScheduleTimings,
 }
 
 /// One server's services and the tasks they run, until its stop.
@@ -74,6 +76,7 @@ pub struct ServerRun {
     debugging: DebugTask,
     banning: BansTask,
     admitting: AdmissionTask,
+    feeding: ContractTask,
     diagnosing: Option<Switched>,
     following: Option<Switched>,
     playing: Option<Switched>,
@@ -117,6 +120,7 @@ impl ServerRun {
             #[cfg(windows)]
             run_as,
             fxserver_apart,
+            schedule: timings,
         } = shared;
         let place = paths.server(id);
         let console_log = ConsoleLog::start(&place.console_logs, LogLimits::default(), TimeZone::system())
@@ -230,7 +234,7 @@ impl ServerRun {
                     .filter(|_| features.runs(Feature::Metrics))
                     .map(|metrics| metrics.live().1),
             },
-            |_| {},
+            |tuned| *tuned = *timings,
         )
         .await?;
         // After the schedule, whose zone the backups' times are in.
@@ -374,6 +378,13 @@ impl ServerRun {
             schedule: schedule.status(),
         })
         .await?;
+        // Before FXServer boots, so that its first start is told the state once it is online.
+        let feeding = feed_bridge(ContractSetup {
+            supervision: supervision.clone(),
+            schedule: schedule.status(),
+            admission: admission.status(),
+            files: files.file_changes(),
+        });
         let moderation = Moderation::new(ModerationSetup {
             db: db.clone(),
             clock: clock.clone(),
@@ -468,6 +479,7 @@ impl ServerRun {
             debugging,
             banning,
             admitting,
+            feeding,
             diagnosing,
             following,
             playing,
@@ -600,6 +612,7 @@ impl ServerRun {
         close(self.dropping.take()).await;
         // After the supervision: the bridge answers no one once FXServer is down.
         self.admitting.close().await;
+        self.feeding.close().await;
         self.banning.close().await;
         self.debugging.close().await;
         // After the supervision: a stop of FXServer ends a snapshot's job, which this joins.

@@ -17,7 +17,9 @@ use std::path::PathBuf;
 use observer_domain::changes::DEFAULT_EXTENSIONS;
 
 pub use content::{FileRead, Rate, Treatment, decode, read};
-pub use walk::{Entry, Found, ListError, Listing, ResourceListing, Shortened, Stat, list};
+pub use walk::{
+    Entry, Found, ListError, Listing, ResourceListing, Shortened, Stat, is_resource_folder, list,
+};
 
 /// The work was cancelled: a newer start, or Observer stopping.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]

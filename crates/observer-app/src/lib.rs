@@ -13,6 +13,7 @@ mod build_archive;
 mod changes;
 mod clock;
 pub mod clothing;
+mod contract;
 mod crash_knowledge;
 mod debug;
 mod diagnostics;
@@ -63,6 +64,7 @@ pub use build_archive::{BuildArchive, BuildArchiveSetup, BuildArchiveTask};
 pub use changes::{Changes, ChangesSetup, ChangesTask, ComparedTo, DiffOptions};
 pub use clock::Clock;
 pub use clothing::{Clothing, ClothingHook, ClothingSetup};
+pub use contract::{ContractSetup, ContractTask, start as feed_bridge};
 pub use crash_knowledge::CrashNotes;
 pub use debug::{DebugCounts, DebugSetup, DebugTask};
 pub use diagnostics::{Diagnostics, DiagnosticsSetup, DiagnosticsTask, MAX_DOWNLOAD};
@@ -71,7 +73,9 @@ pub use drops::{DayRates, Drops, DropsSetup, DropsTask, LogQuery};
 pub use entities::{Entities, EntitiesSetup, EntitiesTask};
 pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
-pub use files::{CommitGate, Files, Grant, Group, Login, Site, file_group};
+pub use files::{
+    CommitGate, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, Login, Site, file_group,
+};
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};
 pub use metrics::{DatabaseFiles, Metrics, MetricsSetup, Sampling, Sources};
