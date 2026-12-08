@@ -189,6 +189,7 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
         system_resources: Some(layout.system_resources()),
         follow_outside: true,
         convars: None,
+        arguments: settings.extra_arguments.clone(),
     };
     let resources = server_data::walk(&data);
     let scan = cfg::scan(&data, &settings.cfg_file, &text, &resources, &context);
@@ -526,6 +527,42 @@ mod tests {
                 .warnings
                 .iter()
                 .all(|finding| finding.severity == Severity::Warning)
+        );
+    }
+
+    #[test]
+    fn the_extra_arguments_count_in_the_cfgs_warnings_as_set_before_it() {
+        let fixture = Fixture::new(QUIET);
+        let redm = |extra_arguments| LaunchSettings {
+            edition: Edition::Redm,
+            extra_arguments,
+            ..fixture.settings()
+        };
+        let kinds = |settings| {
+            prepare(&with(&fixture, settings), Flavour::HOST, BRIDGE)
+                .unwrap()
+                .warnings
+                .iter()
+                .map(|finding| (finding.kind, finding.argument))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(kinds(redm(Vec::new())), [(FindingKind::GameMismatch, None)]);
+        let gamename = ExtraArgument {
+            name: "gamename".to_owned(),
+            value: "rdr3".to_owned(),
+        };
+        assert_eq!(kinds(redm(vec![gamename])), []);
+        let players = ExtraArgument {
+            name: "sv_maxclients".to_owned(),
+            value: "64".to_owned(),
+        };
+        assert_eq!(
+            kinds(redm(vec![players])),
+            [
+                (FindingKind::MaxClientsNeedOneSync, Some(1)),
+                (FindingKind::GameMismatch, None)
+            ]
         );
     }
 

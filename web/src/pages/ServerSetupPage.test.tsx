@@ -192,6 +192,17 @@ const ENHANCED: Discovery['servers'][number] = {
     build: 'cfxServer',
 };
 
+/** Serves a search for servers that answers once told to, with the FiveM Enhanced server found. */
+const searchLate = () => {
+    let answer: ((response: Response) => void) | undefined;
+    const response = new Promise<Response>((resolve) => {
+        answer = resolve;
+    });
+    serve({ [DISCOVER_ROUTE]: () => response });
+    return () =>
+        act(() => answer?.(Response.json({ places: PLACES, servers: [ENHANCED], truncated: false })));
+};
+
 /** The folders of `D:\FXServer`, as the listing gives them. */
 const FXSERVER_FOLDERS: FolderListing = {
     path: 'D:\\FXServer\\',
@@ -488,6 +499,24 @@ describe('ServerSetupPage', () => {
         await press(words.cfg.checkAgain);
 
         expect(button(words.continue).disabled).toBe(false);
+    });
+
+    it('should name the extra argument a finding is about, with no file to open', async () => {
+        const fromArgument: CfgReport = {
+            ...CFG,
+            findings: [
+                { ...finding('maxClientsNeedOneSync', 'warning', null, { count: 64 }, ''), argument: 2 },
+                ...CFG.findings,
+            ],
+        };
+        serve({ [FOLDER_ROUTE]: json(FOLDER), [CFG_ROUTE]: json(fromArgument) });
+        const { getByText, toCfg } = await page();
+
+        await toCfg();
+
+        const row = getByText(words.cfg.argument(2)).closest('li') as HTMLElement;
+        within(row).getByText(words.cfg.kinds.maxClientsNeedOneSync({ count: 64 }));
+        expect(within(row).queryByRole('button')).toBeNull();
     });
 
     it('should write a licence key in the cfg, send it only there, and check the cfg again', async () => {
@@ -1064,19 +1093,10 @@ describe('ServerSetupPage', () => {
     });
 
     it('should keep the edition clicked, the one checked already too, or gone on with, when the search answers late', async () => {
-        const late = () => {
-            let answer: (response: Response) => void = () => {};
-            const response = new Promise<Response>((resolve) => {
-                answer = resolve;
-            });
-            serve({ [DISCOVER_ROUTE]: () => response });
-            return () =>
-                act(() => answer(Response.json({ places: PLACES, servers: [ENHANCED], truncated: false })));
-        };
         const legacy = (view: Awaited<ReturnType<typeof page>>) =>
             (view.getByRole('radio', { name: /FiveM Legacy/ }) as HTMLInputElement).checked;
 
-        const clicked = late();
+        const clicked = searchLate();
         const first = await page({ atEdition: true });
         expect(legacy(first)).toBe(true);
         fireEvent.click(first.getByRole('radio', { name: /FiveM Legacy/ }));
@@ -1085,7 +1105,7 @@ describe('ServerSetupPage', () => {
         expect(legacy(first)).toBe(true);
         cleanup();
 
-        const passed = late();
+        const passed = searchLate();
         const second = await page({ atEdition: true });
         await second.press(words.continue);
         await passed();

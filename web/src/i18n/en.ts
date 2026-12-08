@@ -6582,6 +6582,8 @@ export const en = {
                     `${plural('en', value, { one: 'Note', other: 'Notes' })} · ${formatNumber('en', value)}`,
             } satisfies Record<Severity, (value: number) => string>,
             clean: 'Nothing in the cfg works against Observer.',
+            argument: (number: number) =>
+                `Extra argument ${formatNumber('en', number)} of the launch settings`,
             kinds: cfgFindings,
         },
         build: {
