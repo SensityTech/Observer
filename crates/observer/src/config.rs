@@ -166,6 +166,8 @@ pub struct DataPaths {
     pub backups: PathBuf,
     pub logs: PathBuf,
     pub artifacts: PathBuf,
+    /// The server folders FXServer's own account was given, to take back once no server names them.
+    pub fxserver_folders: PathBuf,
 }
 
 /// What belongs to one server under Observer's data folder.
@@ -211,6 +213,7 @@ impl DataPaths {
             backups: root.join("backups"),
             logs: root.join("logs"),
             artifacts: root.join("artifacts"),
+            fxserver_folders: root.join("fxserver-folders.txt"),
             root,
         }
     }

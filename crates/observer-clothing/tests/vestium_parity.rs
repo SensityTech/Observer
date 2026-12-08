@@ -6,17 +6,22 @@ use std::path::{Path, PathBuf};
 
 use observer_clothing::output::{self, Options};
 use observer_clothing::reopen::{Assets, reopen};
+use observer_clothing::resource::ResourceFiles;
 use observer_clothing::{formats, plan, rules, ymt};
 use observer_domain::clothing::{ProjectOptions, Severity};
 
 /// Names each file by its path in the resource, so that a planned copy can be traced to its source.
-struct ByPath(PathBuf);
+struct ByPath;
 
 impl Assets for ByPath {
-    fn add(&mut self, path: &Path) -> std::io::Result<String> {
-        let relative = path.strip_prefix(&self.0).map_err(std::io::Error::other)?;
-        Ok(relative.to_string_lossy().replace('\\', "/"))
+    fn add(&mut self, path: &str, _: &ResourceFiles) -> std::io::Result<String> {
+        Ok(path.to_owned())
     }
+}
+
+/// The resource's folder, read through a tree of the folder that holds it.
+fn files_of(root: &Path) -> ResourceFiles {
+    ResourceFiles::open(root.parent().expect("a parent"), root).expect("the resource opens")
 }
 
 fn files(folder: &Path, root: &Path, found: &mut BTreeSet<String>) {
@@ -52,10 +57,10 @@ fn a_resource_vestium_built_plans_again_to_the_same_files() {
         format!("id{counter}")
     };
     let reopened = reopen(
-        &root,
+        &files_of(&root),
         &name,
         ProjectOptions::default(),
-        &mut ByPath(root.clone()),
+        &mut ByPath,
         &mut next_id,
     )
     .expect("it reopens");
@@ -211,10 +216,10 @@ fn a_resource_reopens_in_measured_time() {
     };
     let started = std::time::Instant::now();
     let reopened = reopen(
-        &root,
+        &files_of(&root),
         "measured",
         ProjectOptions::default(),
-        &mut ByPath(root.clone()),
+        &mut ByPath,
         &mut next_id,
     )
     .expect("it reopens");

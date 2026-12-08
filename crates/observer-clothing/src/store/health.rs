@@ -1,7 +1,8 @@
 //! The store checked against what the projects name: every file read again and its digest
 //! compared with its name, and every file a garment names looked for. A file missing or damaged
 //! comes back from a build that holds it, or from the server's resource, when one does: those
-//! copies are named by the same digest in their manifests.
+//! copies are named by the same digest in their manifests. The server's resource is read through a
+//! confined tree of the server folder, which follows no link nor junction.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -11,8 +12,9 @@ use std::path::{Path, PathBuf};
 use observer_domain::clothing::{Item, MissingFile, StoreHealth};
 use sha2::{Digest, Sha256};
 
-use super::{Result, Store, StoredVersion, hex, is_digest, read_json, sharded, write_atomic};
+use super::{Result, Store, StoredVersion, digest_of, hex, is_digest, read_json, sharded, write_atomic};
 use crate::build::{self, Manifest};
+use crate::resource::ResourceFiles;
 
 /// Every file a garment names: its models, its textures and its Gen9 files.
 pub fn item_files(item: &Item) -> Vec<&str> {
@@ -37,6 +39,21 @@ pub fn item_files(item: &Item) -> Vec<&str> {
         );
     }
     files
+}
+
+/// Where the files a manifest names lie: a build in the store, or a resource of the server.
+enum Copies<'a> {
+    Build(&'a Path),
+    Resource(&'a ResourceFiles),
+}
+
+impl Copies<'_> {
+    fn read(&self, relative: &str) -> Option<Vec<u8>> {
+        match self {
+            Self::Build(folder) => fs::read(folder.join(relative)).ok(),
+            Self::Resource(files) => files.read(relative).ok(),
+        }
+    }
 }
 
 fn digest_of_file(path: &Path) -> Option<String> {
@@ -122,8 +139,8 @@ impl Store {
     }
 
     /// Checks the store; with `repair`, a file missing or damaged comes back from a copy named by
-    /// the same digest in a build or in `elsewhere`, a folder with its manifest.
-    pub fn check_health(&self, repair: bool, elsewhere: &[(PathBuf, Manifest)]) -> Result<StoreHealth> {
+    /// the same digest in a build or in `elsewhere`, a resource of the server with its manifest.
+    pub fn check_health(&self, repair: bool, elsewhere: &[(ResourceFiles, Manifest)]) -> Result<StoreHealth> {
         let mut health = StoreHealth::default();
         let mut damaged = BTreeSet::new();
         let blobs = self.root.join("blobs");
@@ -160,18 +177,19 @@ impl Store {
         if !repair || wanted.is_empty() {
             return Ok(health);
         }
-        let mut sources = self.kept_builds();
-        sources.extend(elsewhere.iter().cloned());
-        for (folder, manifest) in &sources {
+        let kept = self.kept_builds();
+        let builds = kept
+            .iter()
+            .map(|(folder, manifest)| (Copies::Build(folder), manifest));
+        let resources = elsewhere
+            .iter()
+            .map(|(files, manifest)| (Copies::Resource(files), manifest));
+        for (copies, manifest) in builds.chain(resources) {
             for (relative, (digest, _)) in &manifest.files {
                 if !wanted.contains(digest) {
                     continue;
                 }
-                let copy = folder.join(relative);
-                if digest_of_file(&copy).as_deref() != Some(digest.as_str()) {
-                    continue;
-                }
-                let Ok(bytes) = fs::read(&copy) else {
+                let Some(bytes) = copies.read(relative).filter(|bytes| digest_of(bytes) == *digest) else {
                     continue;
                 };
                 write_atomic(&sharded(&blobs, digest, ""), &bytes)?;

@@ -281,12 +281,16 @@ fn players_database(version: u64) -> Value {
 
 impl Server {
     async fn import_finished(&self, owner: &Session, path: &std::path::Path) -> Value {
+        self.import_asked(owner, json!({ "path": path })).await
+    }
+
+    async fn import_asked(&self, owner: &Session, request: Value) -> Value {
         let started = self
             .call(
                 Method::POST,
                 "/api/servers/default/players/import",
                 Some(owner),
-                Some(json!({ "path": path })),
+                Some(request),
             )
             .await;
         assert_eq!(started.status, StatusCode::ACCEPTED, "{}", started.text);
@@ -430,4 +434,147 @@ async fn an_unreadable_players_database_is_refused_whole_and_only_the_owner_impo
             .json()["players"],
         json!([])
     );
+}
+
+/// txAdmin's players database as its version 8 writes it: actions first, bans of each kind, a
+/// warning, and two bans it never writes.
+const SAMPLE: &str = concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../observer-app/src/players/testdata/playersDB.json"
+);
+
+#[tokio::test]
+async fn txadmins_bans_come_in_after_its_players_once_and_show_their_profiles() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let file = server.dir.path().join("playersDB.json");
+    std::fs::copy(SAMPLE, &file).unwrap();
+    server.reauthenticate_owner(&owner).await;
+    let request = json!({ "path": file, "bans": "everyServer" });
+
+    let first = server.import_asked(&owner, request.clone()).await;
+    let second = server.import_asked(&owner, request).await;
+    let without = server.import_finished(&owner, &file).await;
+
+    assert_eq!(first["state"], "finished", "{first}");
+    assert_eq!(
+        first["bans"],
+        json!({ "scope": "everyServer", "read": 7, "written": 5, "imported": 5, "known": 0, "invalid": 2 })
+    );
+    assert_eq!(
+        (&second["bans"]["imported"], &second["bans"]["known"]),
+        (&json!(0), &json!(5))
+    );
+    assert_eq!(without["bans"], Value::Null);
+    let bans = server
+        .call(
+            Method::GET,
+            "/api/servers/default/bans?filter=all",
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    let all = bans["bans"].as_array().unwrap();
+    assert_eq!(all.len(), 5);
+    let ban = |code: &str| all.iter().find(|ban| ban["code"] == code).unwrap().clone();
+    let kaito = ban("BXQ2-7KAD");
+    assert_eq!(
+        (
+            &kaito["name"],
+            &kaito["by"],
+            &kaito["state"],
+            &kaito["fromTxadmin"]
+        ),
+        (&json!("Kaito"), &json!("maxime"), &json!("active"), &json!(true))
+    );
+    assert_eq!(
+        (&kaito["identifiers"], &kaito["tokens"], &kaito["server"]),
+        (&json!(3), &json!(2), &Value::Null)
+    );
+    assert_eq!(kaito["createdAt"], "2024-07-03T09:46:40Z");
+    assert_eq!(ban("B4M9-PL2E")["endsAt"], "2030-03-17T17:46:40Z");
+    assert_eq!(ban("B7C3-1Z9Q")["state"], "ended");
+    let revoked = ban("BR8T-W3NE");
+    assert_eq!(
+        (&revoked["state"], &revoked["lifted"]["by"]),
+        (&json!("lifted"), &json!("sarah"))
+    );
+    let typed = ban("BL5G-Q7YV");
+    assert_eq!((&typed["player"], &typed["name"]), (&Value::Null, &Value::Null));
+    let profile = kaito["player"].as_i64().unwrap();
+    let shown = server
+        .call(
+            Method::GET,
+            &format!("/api/servers/default/players/{profile}"),
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    assert_eq!(shown["name"], "Kaito");
+    let profile_bans = server
+        .call(
+            Method::GET,
+            &format!("/api/servers/default/players/{profile}/bans"),
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    let codes: Vec<&str> = profile_bans
+        .as_array()
+        .unwrap()
+        .iter()
+        .filter_map(|ban| ban["code"].as_str())
+        .collect();
+    assert_eq!(codes, ["BXQ2-7KAD"]);
+    let searched = server
+        .call(
+            Method::GET,
+            "/api/servers/default/bans?filter=all&search=b7c31z9q",
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    assert_eq!(searched["bans"][0]["code"], "B7C3-1Z9Q");
+    let entries = server.audited("bans_imported").await;
+    assert_eq!(entries.len(), 2);
+    assert_eq!(entries[1]["details"]["imported"], 5);
+    assert_eq!(entries[1]["details"]["holdsOn"], Value::Null);
+    assert_eq!(entries[0]["details"]["known"], 5);
+}
+
+#[tokio::test]
+async fn bans_imported_for_this_server_alone_hold_there_alone() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let file = server.dir.path().join("playersDB.json");
+    std::fs::copy(SAMPLE, &file).unwrap();
+    server.reauthenticate_owner(&owner).await;
+
+    let import = server
+        .import_asked(&owner, json!({ "path": file, "bans": "thisServer" }))
+        .await;
+
+    assert_eq!(import["bans"]["scope"], "thisServer");
+    let bans = server
+        .call(
+            Method::GET,
+            "/api/servers/default/bans?filter=all",
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    assert!(
+        bans["bans"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .all(|ban| ban["server"] == "default")
+    );
+    let entries = server.audited("bans_imported").await;
+    assert_eq!(entries[0]["details"]["holdsOn"], "default");
 }

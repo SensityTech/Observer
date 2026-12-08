@@ -9,6 +9,7 @@ import { Chip } from '../components/Chip';
 import { Menu } from '../components/Menu';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { useServerName } from '../servers/ServersChoice';
 import { channelName, fieldOf, playerName, sentenceOf } from './words';
 
 const OUTCOME_TONE = { failure: 'danger', denied: 'warning' } as const;
@@ -47,6 +48,7 @@ export function LogRow({
     onPlayer: (license: string) => void;
 }) {
     const { t, format } = useI18n();
+    const server = useServerName();
     const sentence = sentenceOf(t, line);
     const player =
         line.player === null ? null : (
@@ -115,7 +117,7 @@ export function LogRow({
                 {(line.fields.length > 0 || line.resource !== null) && (
                     <ul className="flex flex-wrap items-center gap-x-1.5 gap-y-1">
                         {line.fields.map((field, index) => {
-                            const shown = fieldOf(t, format, line, field);
+                            const shown = fieldOf(t, { ...format, server }, line, field);
                             return (
                                 <li
                                     key={`${field.key}-${String(index)}`}

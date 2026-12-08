@@ -124,12 +124,10 @@ impl Places {
 
     /// `path`, one of the places, below the server folder.
     fn relative(&self, path: &Path) -> Result<RelativePath, DeployError> {
-        let escaped = || DeployError::Tree {
+        crate::resource::below(&self.server, path).ok_or_else(|| DeployError::Tree {
             path: path.display().to_string(),
             source: TreeError::Escaped,
-        };
-        let rest = path.strip_prefix(&self.server).map_err(|_| escaped())?;
-        RelativePath::new(rest.iter().map(|part| part.to_string_lossy().into_owned())).map_err(|_| escaped())
+        })
     }
 }
 
@@ -493,7 +491,11 @@ pub fn write_record(places: &Places, bytes: &[u8]) -> Result<(), DeployError> {
     let mut temporary = tree
         .create_temporary(&folder, &temporary_name)
         .map_err(tree_error(&path))?;
-    if let Err(error) = temporary.file().write_all(bytes) {
+    if let Err(error) = temporary
+        .file()
+        .write_all(bytes)
+        .and_then(|()| temporary.file().sync_all())
+    {
         let _ = tree.discard(&folder, temporary);
         return Err(DeployError::Tree {
             path: path.to_string(),

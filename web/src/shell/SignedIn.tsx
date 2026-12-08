@@ -9,7 +9,8 @@ import { ArtifactsProvider } from '../artifacts/context';
 import { Notifier } from '../notify/Notifier';
 import { ScheduleProvider } from '../schedule/context';
 import { ServerStatusProvider } from '../server/context';
-import { useCurrentServer } from '../servers/current';
+import { placeKey, useCurrentPlace } from '../servers/current';
+import { NodesFeed } from '../servers/NodesFeed';
 
 /**
  * What every signed-in screen stands on, the panel's shell or a full-screen flow: the account, the
@@ -18,7 +19,7 @@ import { useCurrentServer } from '../servers/current';
 export function SignedIn({ children }: { children: ReactNode }) {
     const me = useShownAccount();
     const live = useRealtime();
-    const server = useCurrentServer();
+    const place = useCurrentPlace();
 
     // The socket lives as long as a signed-in screen: signing out unmounts it, and closes it.
     useEffect(() => {
@@ -32,8 +33,9 @@ export function SignedIn({ children }: { children: ReactNode }) {
     }
     return (
         <MeContext value={me}>
-            {/* Mounted again for another server: nothing below keeps what the previous one showed. */}
-            <Fragment key={server}>
+            <NodesFeed />
+            {/* Mounted again for another place: nothing below keeps what the previous one showed. */}
+            <Fragment key={placeKey(place)}>
                 <ServerStatusProvider>
                     <ScheduleProvider>
                         <ArtifactsProvider>

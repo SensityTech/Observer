@@ -358,8 +358,10 @@ async fn print_events(mut events: broadcast::Receiver<Event>, terminal: Terminal
         match &event.kind {
             EventKind::State { .. } => {}
             // Routine reports, every few seconds.
-            kind
-            @ (EventKind::Heap { .. } | EventKind::Resources { .. } | EventKind::ResourceList { .. }) => {
+            kind @ (EventKind::Heap { .. }
+            | EventKind::Resources { .. }
+            | EventKind::ResourceList { .. }
+            | EventKind::BridgeReady) => {
                 debug!(generation = event.generation, ?kind, "bridge report");
             }
             kind => {

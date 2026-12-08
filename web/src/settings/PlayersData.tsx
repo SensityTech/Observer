@@ -3,6 +3,7 @@ import { FileInput } from 'lucide-react';
 import { useEffect, useId, useRef, useState } from 'react';
 
 import { ApiError } from '../api/client';
+import type { BanScope } from '../api/generated/BanScope';
 import type { PlayersImport } from '../api/generated/PlayersImport';
 import type { PlayersSettings } from '../api/generated/PlayersSettings';
 import {
@@ -14,10 +15,12 @@ import {
     savePlayersSettings,
     startImport,
 } from '../api/players';
+import { useBanScope } from '../bans/words';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { FieldError, inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -224,11 +227,15 @@ function PlayersImportForm() {
     const client = useQueryClient();
     const imports = useQuery(importQuery);
     const id = useId();
+    const bansId = useId();
     const zone = useSchedule().zone ?? 'UTC';
+    const scopes = useBanScope();
     const [path, setPath] = useState('');
     const [touched, setTouched] = useState(false);
+    const [bans, setBans] = useState(true);
+    const [scope, setScope] = useState<BanScope>('everyServer');
     const start = useMutation({
-        mutationFn: () => startImport(path.trim()),
+        mutationFn: () => startImport(path.trim(), bans ? (scopes === null ? 'everyServer' : scope) : null),
         onSuccess: async (started) => {
             // A read still on its way would put the status from before the start back, and end the polling.
             await client.cancelQueries({ queryKey: importQuery.queryKey });
@@ -290,6 +297,41 @@ function PlayersImportForm() {
                     {words.pathHint}
                 </p>
             </div>
+            <label
+                htmlFor={bansId}
+                className="-mx-2 flex cursor-pointer items-start gap-3 rounded-sm px-2 py-2 hover:bg-hover"
+            >
+                <Checkbox
+                    id={bansId}
+                    checked={bans}
+                    aria-labelledby={`${bansId}-label`}
+                    aria-describedby={`${bansId}-hint`}
+                    onChange={(event) => setBans(event.target.checked)}
+                />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                    <span id={`${bansId}-label`} className="text-body font-medium text-ink">
+                        {words.bans}
+                    </span>
+                    <span id={`${bansId}-hint`} className="text-small text-ink-2">
+                        {words.bansHint}
+                    </span>
+                </span>
+            </label>
+            {bans && scopes !== null && (
+                <div className="flex flex-col gap-2">
+                    <Segmented
+                        label={words.bansScope}
+                        choices={['everyServer', 'thisServer'] as const}
+                        value={scope}
+                        words={t.bans.dialog.scopes}
+                        onChange={setScope}
+                        className="self-start"
+                    />
+                    <p className="text-small text-ink-3" aria-live="polite">
+                        {scope === 'everyServer' ? words.bansEvery : words.bansThis(scopes.current)}
+                    </p>
+                </div>
+            )}
             {start.isError && refused === null && (
                 <Notice tone="danger">
                     {start.error instanceof ApiError && start.error.code === 'job_running'
@@ -314,15 +356,18 @@ function ImportState({ state, zone }: { state: PlayersImport; zone: string }) {
     const visit = useVisit(zone);
     const at = visit(state.finishedAt ?? state.startedAt);
     if (state.state === 'writing') {
-        const progress = words.writing(state.written, state.read);
+        // Once its players are written, an import writes its bans.
+        const bans = state.bans !== null && state.bans.written > 0 ? state.bans : null;
+        const [written, read] = bans === null ? [state.written, state.read] : [bans.written, bans.read];
+        const progress = bans === null ? words.writing(written, read) : words.writingBans(written, read);
         return (
             <div className="flex flex-col gap-2">
                 <p className="text-small text-ink-2">{words.started}</p>
                 <progress
                     aria-label={words.progress}
                     aria-valuetext={progress}
-                    max={Math.max(state.read, 1)}
-                    value={state.written}
+                    max={Math.max(read, 1)}
+                    value={written}
                     className="h-1.5 w-full appearance-none overflow-hidden rounded-pill bg-surface-2 [&::-moz-progress-bar]:bg-accent [&::-webkit-progress-bar]:bg-surface-2 [&::-webkit-progress-value]:rounded-pill [&::-webkit-progress-value]:bg-accent"
                 />
                 <output className="block text-small text-ink-2">{progress}</output>
@@ -332,6 +377,8 @@ function ImportState({ state, zone }: { state: PlayersImport; zone: string }) {
     return state.state === 'finished' ? (
         <Notice tone="success">
             {words.finished(at, state.imported, state.updated, state.forgotten, state.invalid)}
+            {state.bans !== null &&
+                ` ${words.bansFinished(state.bans.imported, state.bans.known, state.bans.invalid)}`}
         </Notice>
     ) : (
         <Notice tone="warning">{words.stopped(at, state.written, state.read)}</Notice>
