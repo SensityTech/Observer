@@ -2,7 +2,8 @@
 //! in a file of its own, outside the database and its backups.
 
 use jiff::Timestamp;
-use rusqlite::{Connection, OptionalExtension, Row, params};
+use observer_domain::nodes::{NodeAuditEntry, NodeAuditFilter};
+use rusqlite::{Connection, OptionalExtension, Row, ToSql, params, params_from_iter};
 use serde_json::Value;
 
 use crate::database::StoreError;
@@ -22,10 +23,13 @@ pub struct NodeRow {
     /// Its servers as it last said, as JSON.
     pub servers: String,
     pub audit_seq: i64,
+    pub update_requested_at: Option<Timestamp>,
+    /// The hub's account that asked.
+    pub update_requested_by: Option<String>,
 }
 
 const COLUMNS: &str = "id, name, public_key, pairing_expires_at, created_at, paired_at, last_seen_at, version, \
-                       servers, audit_seq";
+                       servers, audit_seq, update_requested_at, update_requested_by";
 
 pub fn list(conn: &Connection) -> Result<Vec<NodeRow>, StoreError> {
     let sql = format!("SELECT {COLUMNS} FROM hub_nodes ORDER BY name, id");
@@ -121,10 +125,18 @@ pub fn seen(
     Ok(())
 }
 
-/// Forgets the node, its key and the audit entries it copied here.
+/// Forgets the node, its key and the audit entries it copied here, and takes its servers out of
+/// the roles' and the accounts' lists, which never widens one to every server.
 pub fn remove(conn: &Connection, id: &str) -> Result<bool, StoreError> {
     let removed = conn.execute("DELETE FROM hub_nodes WHERE id = ?1", [id])?;
     conn.execute("DELETE FROM hub_node_audit WHERE node_id = ?1", [id])?;
+    let prefix = format!("{id}/");
+    for table in ["role_servers", "user_servers"] {
+        conn.execute(
+            &format!("DELETE FROM {table} WHERE substr(server_id, 1, length(?1)) = ?1"),
+            [&prefix],
+        )?;
+    }
     Ok(removed == 1)
 }
 
@@ -216,6 +228,78 @@ pub fn copies(conn: &Connection, node: &str) -> Result<Vec<CopiedEntry>, StoreEr
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// Every node's copied entries that `filter` keeps, latest first, from below the copy `before`.
+pub fn audit_page(
+    conn: &Connection,
+    filter: &NodeAuditFilter,
+    before: Option<i64>,
+    limit: u32,
+) -> Result<Vec<NodeAuditEntry>, StoreError> {
+    let mut clauses = String::new();
+    let mut values: Vec<Box<dyn ToSql>> = Vec::new();
+    let mut add = |clause: &str, value: Box<dyn ToSql>| {
+        values.push(value);
+        clauses.push_str(" AND ");
+        clauses.push_str(&clause.replace('?', &format!("?{}", values.len())));
+    };
+    if let Some(node) = &filter.node {
+        add("node_id = ?", Box::new(node.clone()));
+    }
+    if let Some(server) = &filter.server {
+        add("server = ?", Box::new(server.clone()));
+    }
+    if let Some(actor) = &filter.actor {
+        add("actor_name = ? COLLATE NOCASE", Box::new(actor.clone()));
+    }
+    if let Some(action) = filter.action {
+        add("action = ?", Box::new(action.as_str()));
+    }
+    if let Some(outcome) = filter.outcome {
+        add("outcome = ?", Box::new(outcome.as_str()));
+    }
+    if let Some(from) = filter.from {
+        add("at >= ?", Box::new(Utc(from)));
+    }
+    if let Some(to) = filter.to {
+        add("at < ?", Box::new(Utc(to)));
+    }
+    if let Some(before) = before {
+        add(
+            "(at, rowid) < (SELECT b.at, b.rowid FROM hub_node_audit b WHERE b.rowid = ?)",
+            Box::new(before),
+        );
+    }
+    values.push(Box::new(limit));
+    let sql = format!(
+        "SELECT rowid, node_id, seq, at, actor_kind, actor_id, actor_name, ip, user_agent, action, target, outcome,
+             details, server, received_at
+         FROM hub_node_audit WHERE 1{clauses} ORDER BY at DESC, rowid DESC LIMIT ?{}",
+        values.len()
+    );
+    let mut statement = conn.prepare(&sql)?;
+    let rows = statement.query_map(params_from_iter(values), |row| {
+        let details: String = row.get(12)?;
+        Ok(NodeAuditEntry {
+            id: row.get(0)?,
+            node: row.get(1)?,
+            seq: row.get(2)?,
+            at: row.get::<_, Utc>(3)?.0,
+            actor_kind: row.get(4)?,
+            actor_id: row.get(5)?,
+            actor_name: row.get(6)?,
+            ip: row.get(7)?,
+            user_agent: row.get(8)?,
+            action: row.get(9)?,
+            target: row.get(10)?,
+            outcome: row.get(11)?,
+            details: serde_json::from_str(&details).unwrap_or(Value::Null),
+            server: row.get(13)?,
+            received_at: row.get::<_, Utc>(14)?.0,
+        })
+    })?;
+    Ok(rows.collect::<Result<_, _>>()?)
+}
+
 fn read(row: &Row<'_>) -> rusqlite::Result<NodeRow> {
     Ok(NodeRow {
         id: row.get(0)?,
@@ -228,7 +312,23 @@ fn read(row: &Row<'_>) -> rusqlite::Result<NodeRow> {
         version: row.get(7)?,
         servers: row.get(8)?,
         audit_seq: row.get(9)?,
+        update_requested_at: row.get::<_, Option<Utc>>(10)?.map(|at| at.0),
+        update_requested_by: row.get(11)?,
     })
+}
+
+/// Asks the node to run the hub's version for the account `by`, or forgets the request with
+/// `None`.
+pub fn request_update(
+    conn: &Connection,
+    id: &str,
+    asked: Option<(Timestamp, &str)>,
+) -> Result<bool, StoreError> {
+    let changed = conn.execute(
+        "UPDATE hub_nodes SET update_requested_at = ?2, update_requested_by = ?3 WHERE id = ?1",
+        params![id, asked.map(|(at, _)| Utc(at)), asked.map(|(_, by)| by)],
+    )?;
+    Ok(changed == 1)
 }
 
 /// The hub a node paired with.
@@ -425,5 +525,98 @@ mod tests {
 
         assert!(clear_hub(&conn).unwrap());
         assert!(hub(&conn).unwrap().is_none());
+    }
+
+    #[test]
+    fn every_node_s_copies_read_latest_first_by_node_server_action_and_time_a_page_at_a_time() {
+        let conn = migrated();
+        let now = at("2026-12-07T10:00:00Z");
+        for node in ["paris", "lyon"] {
+            let pairing = if node == "paris" { [1; 32] } else { [2; 32] };
+            insert(&conn, node, &node.to_uppercase(), pairing, now, now)
+                .unwrap()
+                .unwrap();
+        }
+        let copied = |seq: i64, minute: u8, server: Option<&str>, action: &str| CopiedEntry {
+            at: at(&format!("2026-12-07T10:{minute:02}:00Z")),
+            server: server.map(str::to_owned),
+            action: action.to_owned(),
+            ..entry(seq)
+        };
+        copy_audit(
+            &conn,
+            "paris",
+            &[
+                copied(1, 1, Some("default"), "server_started"),
+                copied(2, 5, None, "node_settings_changed"),
+            ],
+            now,
+        )
+        .unwrap();
+        copy_audit(
+            &conn,
+            "lyon",
+            &[copied(1, 3, Some("default"), "server_started")],
+            now,
+        )
+        .unwrap();
+        let read = |filter: NodeAuditFilter, before: Option<i64>| -> Vec<(String, i64)> {
+            audit_page(&conn, &filter, before, 2)
+                .unwrap()
+                .into_iter()
+                .map(|entry| (entry.node, entry.seq))
+                .collect()
+        };
+
+        let first = audit_page(&conn, &NodeAuditFilter::default(), None, 2).unwrap();
+        let next = read(NodeAuditFilter::default(), first.last().map(|entry| entry.id));
+
+        let names = |entries: &[NodeAuditEntry]| -> Vec<(String, i64)> {
+            entries
+                .iter()
+                .map(|entry| (entry.node.clone(), entry.seq))
+                .collect()
+        };
+        assert_eq!(names(&first), [("paris".to_owned(), 2), ("lyon".to_owned(), 1)]);
+        assert_eq!(next, [("paris".to_owned(), 1)]);
+        let paris = NodeAuditFilter {
+            node: Some("paris".to_owned()),
+            server: Some("default".to_owned()),
+            ..NodeAuditFilter::default()
+        };
+        assert_eq!(read(paris, None), [("paris".to_owned(), 1)]);
+        let started = NodeAuditFilter {
+            action: Some(observer_domain::audit::AuditAction::ServerStarted),
+            from: Some(at("2026-12-07T10:02:00Z")),
+            ..NodeAuditFilter::default()
+        };
+        assert_eq!(read(started, None), [("lyon".to_owned(), 1)]);
+    }
+
+    #[test]
+    fn removing_a_node_takes_its_servers_out_of_the_lists_and_leaves_the_others() {
+        let conn = migrated();
+        let now = at("2026-12-07T10:00:00Z");
+        insert(&conn, "paris", "Paris", [7; 32], now, now)
+            .unwrap()
+            .unwrap();
+        conn.execute_batch(
+            "INSERT INTO roles (id, name, created_at, every_server) VALUES (1, 'Staff', '2026-12-07T10:00:00Z', 0);
+             INSERT INTO role_servers (role_id, server_id) VALUES
+                 (1, 'paris/default'), (1, 'paris/*'), (1, 'parisien/default'), (1, 'default');",
+        )
+        .unwrap();
+
+        assert!(remove(&conn, "paris").unwrap());
+
+        let mut kept = conn
+            .prepare("SELECT server_id FROM role_servers ORDER BY server_id")
+            .unwrap();
+        let kept: Vec<String> = kept
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(kept, ["default", "parisien/default"]);
     }
 }

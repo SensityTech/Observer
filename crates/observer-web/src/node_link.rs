@@ -16,16 +16,20 @@ use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use futures_util::{StreamExt, stream};
 use http_body_util::BodyExt;
-use observer_app::nodes::{Node, Opened};
+use observer_app::nodes::{HubUpdate, Node, Opened};
 use observer_app::{Caller, Client};
+use observer_domain::bans::HubBan;
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::live::{ServerMessage, Topic, UnsubscribeReason};
 use observer_domain::nodes::{HubLinkState, NodeServer};
+use observer_domain::permissions::Permissions;
+use observer_domain::updates::{InstallUpdate, UpdateWhen};
 use observer_link::wire::{
     AUDIT_BATCH, CHUNK_BYTES, Request as Relayed_, Response as Answer, ToHub, ToNode, Who,
 };
 use observer_link::{decode_vec, encode};
+use serde_json::json;
 use tokio::sync::mpsc;
 use tokio::task::{AbortHandle, JoinSet};
 use tokio::time::{Instant, interval, interval_at, sleep, timeout};
@@ -62,6 +66,10 @@ const INVENTORY_EVERY: Duration = Duration::from_secs(5);
 const AUDIT_EVERY: Duration = Duration::from_secs(2);
 /// Waits between attempts double from one second up to this, plus up to a second at random.
 const RETRY_CAP: Duration = Duration::from_secs(60);
+/// How long a node waits before it tries again an update its hub still asks for.
+const UPDATE_AGAIN: Duration = Duration::from_mins(10);
+/// The most of its hub's bans a node keeps: past them, the hub's are not taken.
+const MAX_HUB_BANS: usize = 100_000;
 /// How often an unpaired node looks whether the command line paired it.
 const UNPAIRED_CHECK: Duration = Duration::from_secs(30);
 
@@ -69,6 +77,9 @@ const UNPAIRED_CHECK: Duration = Duration::from_secs(30);
 pub async fn run(state: AppState, node: Node, stop: CancellationToken) {
     let mut pairings = node.pairings();
     let mut attempt = 0_u32;
+    // The version the hub last asked for, whether the hub could run code here then, and when:
+    // asked again, it is tried again once the node's owner lets the hub do so, or a while later.
+    let mut asked: Option<(String, bool, Instant)> = None;
     loop {
         if stop.is_cancelled() {
             return;
@@ -87,6 +98,16 @@ pub async fn run(state: AppState, node: Node, stop: CancellationToken) {
             Ok(None) => UNPAIRED_CHECK,
             Err(error) => {
                 debug!(%error, "the hub could not be reached");
+                if let Some(update) = node.take_update() {
+                    let host_code = node.settings().borrow().host_code;
+                    let seen = asked.as_ref().is_some_and(|(version, could, at)| {
+                        *version == update.version && (*could || !host_code) && at.elapsed() < UPDATE_AGAIN
+                    });
+                    if !seen {
+                        asked = Some((update.version.clone(), host_code, Instant::now()));
+                        update_for_hub(&state, &node, &update, host_code).await;
+                    }
+                }
                 let state_now = node
                     .view()
                     .await
@@ -104,6 +125,65 @@ pub async fn run(state: AppState, node: Node, stop: CancellationToken) {
             () = stop.cancelled() => return,
             () = sleep(wait) => {}
             Ok(()) = pairings.changed() => {}
+        }
+    }
+}
+
+/// Takes the hub's bans, then drops the players of each server a ban added or brought back
+/// refuses, as a ban made on another server of this node would.
+async fn take_bans(state: &AppState, node: &Node, bans: Vec<HubBan>) {
+    let codes = match node.take_bans(bans).await {
+        Ok(codes) => codes,
+        Err(error) => {
+            warn!(%error, "the hub's bans could not be taken");
+            return;
+        }
+    };
+    for server in state.running_servers() {
+        for code in &codes {
+            if let Err(error) = server.bans.enforce(code).await {
+                warn!(%error, server = %server.id, "a ban of the hub could not drop its players");
+            }
+        }
+    }
+}
+
+/// Runs the version the hub asked for, when the node's owner lets the hub run code on this host,
+/// updates may run here, and that version is the latest release; audits why not otherwise.
+async fn update_for_hub(state: &AppState, node: &Node, update: &HubUpdate, host_code: bool) {
+    if !host_code {
+        return node.refuse_update(update, json!("hostCode")).await;
+    }
+    let Some(updates) = state
+        .updates
+        .as_ref()
+        .filter(|_| state.features.runs(Feature::Updates))
+    else {
+        return node.refuse_update(update, json!("updatesOff")).await;
+    };
+    let view = updates.check().await;
+    if let Some(blocked) = view.blocked {
+        return node.refuse_update(update, json!({ "blocked": blocked })).await;
+    }
+    if view
+        .available
+        .as_ref()
+        .is_none_or(|release| release.version != update.version)
+    {
+        let latest = view.available.map(|release| release.version);
+        return node
+            .refuse_update(update, json!({ "notAvailable": latest }))
+            .await;
+    }
+    let request = InstallUpdate {
+        version: update.version.clone(),
+        when: UpdateWhen::Now,
+    };
+    match updates.install(&Node::hub_caller(update), request).await {
+        Ok(_) => info!(version = %update.version, "updating to the hub's version, as it asked"),
+        Err(error) => {
+            let code = error.code().map(|code| json!(code));
+            node.refuse_update(update, json!({ "failed": code })).await;
         }
     }
 }
@@ -159,6 +239,7 @@ async fn session(state: &AppState, node: &Node, opened: Opened, stop: &Cancellat
         requests: HashMap::new(),
         bodies: HashMap::new(),
         subs: HashMap::new(),
+        bans: HubBans::default(),
     };
     let mut pairings = node.pairings();
     pairings.borrow_and_update();
@@ -229,6 +310,35 @@ struct Work {
     requests: HashMap<u64, AbortHandle>,
     bodies: HashMap<u64, mpsc::Sender<Bytes>>,
     subs: HashMap<u64, AbortHandle>,
+    bans: HubBans,
+}
+
+/// The hub's bans as their batches come, until the last, which makes them whole.
+#[derive(Default)]
+struct HubBans {
+    held: Vec<HubBan>,
+    /// More than a node keeps came: this sending is left out whole, since a part of it taken as
+    /// the whole would lift the rest.
+    too_many: bool,
+}
+
+impl HubBans {
+    /// Every ban the hub holds, once the last batch came and none was left out.
+    fn add(&mut self, batch: Vec<HubBan>, last: bool) -> Option<Vec<HubBan>> {
+        if !self.too_many && self.held.len() + batch.len() > MAX_HUB_BANS {
+            warn!("the hub sends more bans than a node keeps: they are left out");
+            self.too_many = true;
+            self.held.clear();
+        }
+        if !self.too_many {
+            self.held.extend(batch);
+        }
+        if !last {
+            return None;
+        }
+        let held = std::mem::take(&mut self.held);
+        (!std::mem::take(&mut self.too_many)).then_some(held)
+    }
 }
 
 impl Work {
@@ -295,6 +405,13 @@ impl Work {
             ToNode::AuditAck { seq } => {
                 if let Err(error) = self.node.acknowledge(seq).await {
                     warn!(%error, "the hub's acknowledgement could not be kept");
+                }
+            }
+            ToNode::Bans { bans, last } => {
+                if let Some(bans) = self.bans.add(bans, last) {
+                    let (state, node) = (self.state.clone(), self.node.clone());
+                    self.tasks
+                        .spawn(async move { take_bans(&state, &node, bans).await });
                 }
             }
         }
@@ -487,6 +604,7 @@ async fn follow(
         &who.name,
         who.owner && relayed.host_code,
         who.permissions,
+        Some(&server),
         None,
         relayed.client.clone(),
     )
@@ -563,6 +681,7 @@ async fn inventory_of(state: &AppState) -> Vec<NodeServer> {
                     .map(|server| server.supervision.status().borrow().state),
                 id: entry.id,
                 name: entry.name,
+                permissions: Permissions::NONE,
             })
             .collect(),
         Err(error) => {
@@ -601,6 +720,36 @@ mod tests {
         }
     }
 
+    fn hub_ban(code: &str) -> HubBan {
+        HubBan {
+            code: code.to_owned(),
+            name: None,
+            license: None,
+            reason: "Aimbot".to_owned(),
+            by: "ada".to_owned(),
+            created_at: jiff::Timestamp::UNIX_EPOCH,
+            ends_at: None,
+            held: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_hub_s_bans_are_taken_whole_at_their_last_batch_or_not_at_all() {
+        let mut bans = HubBans::default();
+
+        assert_eq!(bans.add(vec![hub_ban("AAAA-AAAA")], false), None);
+        let whole = bans.add(vec![hub_ban("BBBB-BBBB")], true).unwrap();
+        assert_eq!(whole.len(), 2);
+
+        let many = vec![hub_ban("CCCC-CCCC"); MAX_HUB_BANS];
+        assert_eq!(bans.add(many, false), None);
+        assert_eq!(bans.add(vec![hub_ban("DDDD-DDDD")], false), None);
+        assert_eq!(bans.add(vec![hub_ban("EEEE-EEEE")], true), None);
+
+        let next = bans.add(vec![hub_ban("FFFF-FFFF")], true).unwrap();
+        assert_eq!(next.len(), 1);
+    }
+
     #[test]
     fn only_a_route_of_one_server_is_built() {
         let request = |path: &str, query: Option<&str>| Relayed_ {
@@ -616,7 +765,7 @@ mod tests {
                 id: 1,
                 name: "ada".to_owned(),
                 owner: false,
-                permissions: observer_domain::permissions::Permissions::NONE,
+                permissions: Permissions::NONE,
                 reauthenticated: false,
             },
         };

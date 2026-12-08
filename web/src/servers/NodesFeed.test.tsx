@@ -16,11 +16,12 @@ const paris = (state: NodeEntry['state'], since: string): NodeEntry => ({
     state,
     since,
     version: '0.1.0',
-    servers: [{ id: 'default', name: 'Server', state: 'online' }],
+    servers: [{ id: 'default', name: 'Server', state: 'online', permissions: 'fffff' }],
     key: 'ab12 cd34 ef56 7890',
     pairingExpiresAt: null,
     createdAt: '2026-12-07T08:00:00Z',
     permissions: 'fffff',
+    updateRequestedAt: null,
 });
 
 /** The feed on node paris's server, the list as the topic last gave it; how often the topics started over. */

@@ -326,7 +326,7 @@ async fn run_until_stopped(
                 url: hub_config.url.clone(),
                 port: hub_config.listen.port(),
                 tls: hub_config.tls == HubTls::Own,
-                version: BUILD.version.to_owned(),
+                version: current_version()?.to_string(),
             })?;
             let nodes_port = TcpListener::bind(hub_config.listen)
                 .await
@@ -342,7 +342,7 @@ async fn run_until_stopped(
                 db: db.clone(),
                 clock: clock.clone(),
                 data_dir: paths.root.clone(),
-                version: BUILD.version.to_owned(),
+                version: current_version()?.to_string(),
             })
             .await?,
         )

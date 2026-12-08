@@ -34,11 +34,17 @@ const node = (id: string, name: string, state: NodeEntry['state'], servers: stri
     state,
     since: '2026-12-08T01:00:00Z',
     version: '0.9.0',
-    servers: servers.map((server) => ({ id: server, name: server.toUpperCase(), state: 'online' })),
+    servers: servers.map((server) => ({
+        id: server,
+        name: server.toUpperCase(),
+        state: 'online',
+        permissions: '1',
+    })),
     key: 'ab12 cd34 ef56 7890',
     pairingExpiresAt: null,
     createdAt: '2026-12-07T08:00:00Z',
     permissions: '1',
+    updateRequestedAt: null,
 });
 
 /** The switcher, the API answering `list` for the servers and `nodes` for a hub's, or that it is none. */

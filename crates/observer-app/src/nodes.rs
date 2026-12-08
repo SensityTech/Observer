@@ -9,7 +9,7 @@ mod node;
 mod tests;
 
 pub use hub::{Hub, HubSetup, RelayBody, RelayRequest, RelayResponse, Subscription};
-pub use node::{Node, NodeSetup, Opened};
+pub use node::{HubUpdate, Node, NodeSetup, Opened};
 
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_link::LinkError;

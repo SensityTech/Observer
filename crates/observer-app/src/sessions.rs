@@ -102,14 +102,16 @@ impl Caller {
         }
     }
 
-    /// A user of this Observer's hub, as the hub vouches for them: what they hold on this node's
-    /// servers, and the owner's rights only when the node lets its hub run code on its host. No
-    /// session of this Observer stands behind them.
+    /// A user of this Observer's hub, as the hub vouches for them: what they hold on `server`
+    /// alone, which the hub works out for each server of each node, and the owner's rights only
+    /// when the node lets its hub run code on its host. No session of this Observer stands behind
+    /// them.
     pub fn relayed(
         user_id: i64,
         name: &str,
         owner: bool,
         permissions: Permissions,
+        server: Option<&str>,
         reauthenticated_at: Option<Timestamp>,
         client: Client,
     ) -> Self {
@@ -117,7 +119,7 @@ impl Caller {
             is_owner: owner,
             own: Grant {
                 permissions: (permissions & Permissions::all()).closed(),
-                servers: None,
+                servers: Some(server.map(str::to_owned).into_iter().collect()),
             },
             roles: Vec::new(),
         };

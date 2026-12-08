@@ -1,9 +1,10 @@
 import { useInfiniteQuery, useMutation, useQuery } from '@tanstack/react-query';
 import { ChevronDown, Clock, Download, Filter } from 'lucide-react';
-import { useEffect, useId, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type FormEvent } from 'react';
 
 import { auditQuery, auditSearch, downloadAuditExport, matchesFilter, withLive } from '../api/audit';
 import { auditDetails } from '../audit/details';
+import { AuditSources, FilterField, OUTCOME_TONE, Select } from '../audit/parts';
 import type { AuditAction } from '../api/generated/AuditAction';
 import type { AuditEntry } from '../api/generated/AuditEntry';
 import type { AuditFilter } from '../api/generated/AuditFilter';
@@ -21,8 +22,6 @@ import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { useTopic } from '../live/context';
 import { useServerName } from '../servers/ServersChoice';
-
-const OUTCOME_TONE = { success: 'success', failure: 'danger', denied: 'warning' } as const;
 
 type Draft = {
     actor: string;
@@ -112,6 +111,7 @@ export function AuditPage() {
                     {t.audit.title} <span className="gloss">{t.audit.gloss}</span>
                 </h1>
                 <div className="flex flex-wrap items-center gap-3 max-md:w-full">
+                    <AuditSources shown="here" />
                     <span className="inline-flex items-center gap-1.5 text-ui text-ink-3">
                         <Clock size={14} strokeWidth={1.5} aria-hidden="true" />
                         {t.audit.timeNote}
@@ -355,58 +355,3 @@ function EntryRow({ entry, serverNames }: { entry: AuditEntry; serverNames?: Map
 }
 
 const actorName = (t: Messages, entry: AuditEntry) => entry.actorName ?? t.audit.actors[entry.actorKind];
-
-function FilterField({
-    label,
-    className,
-    children,
-}: {
-    label: string;
-    className?: string;
-    children: (id: string) => ReactNode;
-}) {
-    const id = useId();
-    return (
-        <div className={cn('flex min-w-0 flex-col gap-1.5', className)}>
-            <label htmlFor={id} className="text-ui font-medium text-ink">
-                {label}
-            </label>
-            {children(id)}
-        </div>
-    );
-}
-
-function Select({
-    id,
-    value,
-    options,
-    onChange,
-}: {
-    id: string;
-    value: string;
-    options: [string, string][];
-    onChange: (value: string) => void;
-}) {
-    return (
-        <div className="relative">
-            <select
-                id={id}
-                className={cn(inputClass, 'appearance-none pr-9')}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-            >
-                {options.map(([option, label]) => (
-                    <option key={option} value={option}>
-                        {label}
-                    </option>
-                ))}
-            </select>
-            <ChevronDown
-                size={16}
-                strokeWidth={1.5}
-                className="pointer-events-none absolute top-1/2 right-3 -translate-y-1/2 text-ink-3"
-                aria-hidden="true"
-            />
-        </div>
-    );
-}

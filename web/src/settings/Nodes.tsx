@@ -1,11 +1,19 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound, Plus, Trash2, TriangleAlert, Unplug } from 'lucide-react';
+import { ArrowUpCircle, KeyRound, Plus, Trash2, TriangleAlert, Unplug } from 'lucide-react';
 import { useState } from 'react';
 
 import type { NodeEntry } from '../api/generated/NodeEntry';
 import type { NodePairing } from '../api/generated/NodePairing';
 import type { NodeState } from '../api/generated/NodeState';
-import { addNode, MAX_NODE_ID, MAX_NODE_NAME, nodesQuery, removeNode, renewPairing } from '../api/nodes';
+import {
+    addNode,
+    MAX_NODE_ID,
+    MAX_NODE_NAME,
+    nodesQuery,
+    removeNode,
+    renewPairing,
+    requestNodeUpdate,
+} from '../api/nodes';
 import { validServerId } from '../api/servers';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -121,6 +129,12 @@ function NodeRows({
         onSuccess: onPairing,
         onError: failed,
     });
+    const update = useMutation({
+        mutationFn: (id: string) => requestNodeUpdate(id),
+        onMutate: () => onOutcome(null),
+        onSuccess: (asked) => onOutcome({ tone: 'success', message: words.updateAsked(asked.name) }),
+        onError: failed,
+    });
     const remove = useMutation({
         mutationFn: (id: string) => removeNode(id),
         onSuccess: () => {
@@ -148,6 +162,8 @@ function NodeRows({
                             node={node}
                             renewing={renew.isPending && renew.variables === node.id}
                             onRenew={() => renew.mutate(node.id)}
+                            updating={update.isPending && update.variables === node.id}
+                            onUpdate={() => update.mutate(node.id)}
                             onRemove={() => setRemoving(node)}
                         />
                     ))}
@@ -182,11 +198,15 @@ function NodeRow({
     node,
     renewing,
     onRenew,
+    updating,
+    onUpdate,
     onRemove,
 }: {
     node: NodeEntry;
     renewing: boolean;
     onRenew: () => void;
+    updating: boolean;
+    onUpdate: () => void;
     onRemove: () => void;
 }) {
     const { t, locale } = useI18n();
@@ -229,6 +249,11 @@ function NodeRow({
                 {about !== null && about !== '' && (
                     <p className="text-small text-pretty text-ink-2">{about}</p>
                 )}
+                {state === 'outdated' && node.updateRequestedAt !== null && (
+                    <p className="text-small text-pretty text-ink-3">
+                        {words.updateAskedAt(when(node.updateRequestedAt))}
+                    </p>
+                )}
                 {node.servers.length > 0 && (
                     <div className="mt-1 flex flex-col gap-1.5">
                         <span className="text-meta text-ink-3">
@@ -258,6 +283,17 @@ function NodeRow({
                 )}
             </div>
             <div className="flex flex-wrap items-center gap-1">
+                {state === 'outdated' && (
+                    <Button
+                        size="sm"
+                        tone="secondary"
+                        icon={ArrowUpCircle}
+                        pending={updating}
+                        onClick={onUpdate}
+                    >
+                        {words.askUpdate}
+                    </Button>
+                )}
                 <Button
                     size="sm"
                     tone={paired ? 'ghost' : 'secondary'}

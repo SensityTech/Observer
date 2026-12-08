@@ -1,13 +1,13 @@
 use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::access::{Access, Grant, unlimitable};
+use observer_domain::access::{Access, EVERY_SERVER_OF_NODE, Grant, split_node_server, unlimitable};
 use observer_domain::accounts::{Me, User};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
 use observer_store::users::{self, UserRow};
-use observer_store::{Connection, Database, login_failures, servers, sessions, setup_tokens};
+use observer_store::{Connection, Database, login_failures, nodes, servers, sessions, setup_tokens};
 use tokio::sync::watch;
 
 use crate::audit::{Denials, Record};
@@ -240,7 +240,7 @@ pub(crate) fn check_servers(
         return Err(ErrorCode::InvalidRequest.into());
     }
     for server in &servers {
-        if servers::get(conn, server)?.is_none() {
+        if !known(conn, server)? {
             return Err(ErrorCode::ServerNotFound.into());
         }
     }
@@ -251,6 +251,23 @@ pub(crate) fn check_servers(
             .into());
     }
     Ok(Some(servers))
+}
+
+/// Whether a list may name `server`: one of this Observer's, or at a hub one its node last said it
+/// runs, or every server of a known node.
+fn known(conn: &Connection, server: &str) -> Result<bool, Error> {
+    let Some((node, server)) = split_node_server(server) else {
+        return Ok(servers::get(conn, server)?.is_some());
+    };
+    let Some(row) = nodes::get(conn, node)? else {
+        return Ok(false);
+    };
+    if server == EVERY_SERVER_OF_NODE {
+        return Ok(true);
+    }
+    let said: Vec<observer_domain::nodes::NodeServer> =
+        serde_json::from_str(&row.servers).unwrap_or_default();
+    Ok(said.iter().any(|each| each.id == server))
 }
 
 /// Permissions from a client may only name bits the catalog knows.

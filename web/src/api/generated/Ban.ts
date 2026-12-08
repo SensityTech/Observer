@@ -34,6 +34,10 @@ refused: number,
  */
 edits: Array<BanEdit>, 
 /**
+ * It came from this Observer's hub, which alone lifts or changes it.
+ */
+fromHub: boolean, 
+/**
  * Taken in from txAdmin's players database: `by` names a txAdmin account.
  */
 fromTxadmin: boolean, };

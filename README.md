@@ -1696,23 +1696,55 @@ second drawn at random.
 **What the hub's users do on a node.** Once a node has paired, the top of the hub's rail chooses a
 node, then one of its servers, and every page of the panel shows that server. A request of the hub's
 panel for a node's server goes to the node, which answers it through its own API, behind the route's
-own permission check, with what the hub's account holds there and whether it entered its password
+own permission check, with what the hub's account holds on that server and whether it entered its password
 lately. The node's audit log names the account `hub:<name>`, and the node copies its audit log to
 the hub, which keeps it. Only the routes of a server go through: the node's accounts, roles,
 features and settings stay in its own panel. The live topics of a node's servers follow the same
 way. A request body stops at 1 MiB, the clothing uploads at 64 MiB.
 
+**What lives at the hub.** The people who come through the hub have accounts and roles at the hub,
+signed in as anywhere else, with Discord if the hub uses it. Where their permissions hold is the
+same choice as for this Observer's own servers, with each node's servers in the list: a role or an
+account can hold on `paris/default` alone, on every server of a node, `paris/*`, servers the node
+adds later included, or everywhere. The hub works out what an account holds on the server a request
+names and tells the node that much, and the node checks it again route by route. An account limited
+to some servers sees only the nodes and servers where it holds something; the owner, and whoever
+manages the accounts, see them all. A node's own accounts stay for its own panel. Removing a node
+takes its servers out of every list, which never widens a role or an account to every server.
+
+- **Every node's audit log**, as each node copies it, reads at the hub under Audit, Nodes
+  (`GET /api/audit/nodes`, with `AUDIT_VIEW`), by node, server, action, outcome, user and time. A node
+  away sends what it missed when it comes back.
+- **Bans.** A ban the hub holds on every server holds on every node too: each node takes the hub's
+  bans as it connects, and again within seconds of any change, and drops the players already in that
+  a new one refuses. A ban the hub lifts is lifted on its nodes; a node that was away takes all of it
+  as it comes back. A node's staff cannot lift or change a ban from the hub, which says so
+  (`ban_from_hub`): that is done at the hub. A ban the hub limits to one of its own servers stays
+  there, and a ban made on a node, through the hub or not, stays the node's, on the servers it names.
+- **Updates.** Once the hub runs a newer version, its owner can ask an outdated node to run it, with
+  the password again (`POST /api/nodes/{node}/update`). The node hears it as it next tries to connect,
+  and installs that release as its own Updates page would, now, if its owner lets the hub run code on
+  the host and the release is the latest GitHub has; otherwise its audit log says why it did not
+  (`node_update_refused`). The request holds until the node connects with the hub's version.
+
 **What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
 owner may. The node's owner can keep from the hub what runs code on the host, every route only the
-owner may use: the launch settings, the host's folders, the server tools, the crash dumps. The hub's
+owner may use: the launch settings, the host's folders, the server tools, the crash dumps, and the
+updates the hub asks for. The hub's
 owner then gets `node_capped`, and the refusal is audited. The node can also answer its own panel on
 loopback only, so that from elsewhere the hub is the way in, and the host's own browser the way in
 when the hub is gone. Both are under **Settings › Node** (`PUT /api/settings/node`), with the
 password again.
 
 **A hub that falls into the wrong hands commands its nodes**, within what each node allows: that is
-the design. Keep host code from the hub on any node whose owner is not the hub's, and give the hub's
-accounts only what they need. A node never gives its hub a password, a session, a backup's
+the design. With host code allowed, that is everything the node's owner can do from the panel:
+change how FXServer starts and with which build, read and write the host's folders the server uses,
+run the server tools, and have the node install the latest Observer release. With host code kept
+back, it is what the hub's accounts may do on each server: the console, players, bans and the rest
+of a server's pages, never a route only an owner may use. Either way it bans on every node, since
+the hub's bans hold there, and it cannot install anything but a release signed with Observer's
+release key. Keep host code from the hub on any node whose owner is not the hub's, and give the
+hub's accounts only what they need. A node never gives its hub a password, a session, a backup's
 credentials, a setup link or a private key: its API does not give them to its own panel either. A
 node that falls into the wrong hands reaches no further than its own answers: the hub serves them as
 JSON, text, images or downloads, never as a page or a script, keeps only the servers whose ids can go

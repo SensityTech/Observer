@@ -33,8 +33,16 @@ export function PlayerBans({ player, zone }: { player: number; zone: string }) {
                 <ActiveBan
                     ban={active}
                     zone={zone}
-                    onEdit={allows(me, Permission.BansEdit) ? () => setEditing(active) : undefined}
-                    onLift={allows(me, Permission.BansLift) ? () => setLifting(active) : undefined}
+                    onEdit={
+                        allows(me, Permission.BansEdit) && !active.fromHub
+                            ? () => setEditing(active)
+                            : undefined
+                    }
+                    onLift={
+                        allows(me, Permission.BansLift) && !active.fromHub
+                            ? () => setLifting(active)
+                            : undefined
+                    }
                 />
             )}
             <BansCard bans={bans.data} zone={zone} />
@@ -91,6 +99,7 @@ function ActiveBan({
                     </span>
                     <span className="text-ink-3">{t.bans.refused(ban.refused)}</span>
                     {scopes !== null && <span className="text-ink-3">{scopes.of(ban)}</span>}
+                    {ban.fromHub && <span className="text-ink-3">{t.bans.fromHub}</span>}
                 </span>
                 {(onEdit !== undefined || onLift !== undefined) && (
                     <span className="flex flex-wrap gap-2">

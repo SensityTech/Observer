@@ -6,12 +6,16 @@ use axum::{Extension, Json};
 use futures_util::stream;
 use observer_app::Caller;
 use observer_app::nodes::{RelayBody, RelayRequest};
+use observer_domain::access::node_server;
 use observer_domain::error::{ApiError, ErrorCode};
-use observer_domain::nodes::{NodeAdd, NodeLink, NodeList, NodePair, NodePairing, NodeSettings, valid_id};
+use observer_domain::nodes::{
+    NodeAdd, NodeAuditFilter, NodeAuditPage, NodeEntry, NodeLink, NodeList, NodePair, NodePairing,
+    NodeSettings, valid_id,
+};
 use observer_link::wire::Who;
 
 use crate::error::Failure;
-use crate::extract::{JsonBody, Name};
+use crate::extract::{JsonBody, Name, QueryParams};
 use crate::{AppState, MAX_BODY_BYTES, MAX_UPLOAD_BYTES, is_upload};
 
 pub(crate) async fn list(
@@ -51,19 +55,27 @@ pub(crate) async fn remove(
     Ok(StatusCode::NO_CONTENT)
 }
 
+pub(crate) async fn request_update(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    Name(node): Name,
+) -> Result<Json<NodeEntry>, Failure> {
+    Ok(Json(state.hub()?.request_update(&caller, &node).await?))
+}
+
 /// The name the panel was reached by, which the gate already checked against the known hosts.
 fn reached_as(headers: &axum::http::HeaderMap) -> Option<&str> {
     headers.get(header::HOST).and_then(|host| host.to_str().ok())
 }
 
-/// The hub's user, as the hub vouches for them to its nodes: what they hold everywhere here, and
-/// whether they entered their password again lately.
-pub(crate) fn who(state: &AppState, caller: &Caller) -> Who {
+/// The hub's user, as the hub vouches for them to a node for one of its servers: what they hold
+/// on that server here, and whether they entered their password again lately.
+pub(crate) fn who(state: &AppState, caller: &Caller, node: &str, server: &str) -> Who {
     Who {
         id: caller.user_id,
         name: caller.username.clone(),
         owner: caller.is_owner,
-        permissions: caller.access.on(None),
+        permissions: caller.access.on(Some(&node_server(node, server))),
         reauthenticated: state.accounts.require_reauthentication(caller).is_ok(),
     }
 }
@@ -90,6 +102,14 @@ pub(crate) async fn relay(
     if !valid_id(node) {
         return Err(ErrorCode::NodeNotFound.into());
     }
+    // The node routes by this same path, which it refuses unless it names one server plainly.
+    let Some(server) = path
+        .strip_prefix("/servers/")
+        .and_then(|rest| rest.split('/').next())
+    else {
+        return Err(ErrorCode::NotFound.into());
+    };
+    let who = who(&state, &caller, node, server);
     let limit = if is_upload(full) {
         MAX_UPLOAD_BYTES
     } else {
@@ -108,7 +128,7 @@ pub(crate) async fn relay(
     let answer = hub
         .relay(
             node,
-            who(&state, &caller),
+            who,
             RelayRequest {
                 method: parts.method.to_string(),
                 path,
@@ -173,6 +193,13 @@ fn pieces(body: RelayBody) -> impl futures_util::Stream<Item = Result<Bytes, obs
     stream::unfold(body, |mut body| async move {
         body.next().await.map(|piece| (piece.map(Bytes::from), body))
     })
+}
+
+pub(crate) async fn audit(
+    State(state): State<AppState>,
+    QueryParams(filter): QueryParams<NodeAuditFilter>,
+) -> Result<Json<NodeAuditPage>, Failure> {
+    Ok(Json(state.hub()?.audit(filter).await?))
 }
 
 pub(crate) async fn link(State(state): State<AppState>) -> Result<Json<NodeLink>, Failure> {

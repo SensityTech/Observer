@@ -110,6 +110,8 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NodeOutdated
         | ErrorCode::NodeAlreadyPaired
         | ErrorCode::NodeNotPaired
+        | ErrorCode::NodeUpToDate
+        | ErrorCode::BanFromHub
         | ErrorCode::EndpointTaken
         | ErrorCode::AlreadySetUp
         | ErrorCode::LaunchNotConfigured

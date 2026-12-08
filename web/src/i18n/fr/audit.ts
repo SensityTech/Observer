@@ -169,6 +169,16 @@ export const audit = section('audit', {
     shown: (value) => count(value, { one: 'entrée affichée', other: 'entrées affichées' }),
     allShown: (value) =>
         value === 1 ? 'La seule entrée est affichée' : `Les ${number(value)} entrées sont affichées`,
+    logOf: { here: 'Cet Observer', nodes: 'Nœuds' },
+    logOfLabel: 'Journal de qui',
+    node: 'Nœud',
+    anyNode: 'Tout nœud',
+    nodesGloss: 'Ce qui s’est passé sur chaque nœud, tel que le hub le garde.',
+    nodesTimeNote:
+        'Un nœud envoie ses entrées tant qu’il est relié, et celles qu’il a manquées à son retour.',
+    nodesCaption: 'Entrées d’audit des nœuds, les plus récentes d’abord',
+    nodesEmpty: 'Aucune entrée d’un nœud ne correspond à ces filtres.',
+    nodesLoadFailed: 'Le journal d’audit des nœuds n’a pas pu être chargé.',
     actions: {
         setup_completed: 'Configuration terminée',
         setup_link_created: 'Lien de configuration créé',
@@ -373,6 +383,9 @@ export const audit = section('audit', {
         hub_unpaired: 'Hub oublié',
         hub_signature_refused: 'Hub refusé : mauvaise clé',
         node_settings_changed: 'Limites du hub modifiées',
+        node_update_requested: 'Mise à jour demandée à un nœud',
+        node_update_refused: 'Mise à jour du hub non faite',
+        hub_bans_received: 'Bans du hub reçus',
         two_factor_enabled: 'Double authentification activée',
         two_factor_disabled: 'Double authentification désactivée',
         two_factor_reset: 'Double authentification réinitialisée depuis l’hôte',

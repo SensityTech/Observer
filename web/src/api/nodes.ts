@@ -33,6 +33,8 @@ export const addNode = (id: string, name: string) => send<NodePairing>('POST', '
 /** A new pairing string for a node; the one it replaces no longer pairs. */
 export const renewPairing = (id: string) => send<NodePairing>('POST', `${node(id)}/pairing`);
 export const removeNode = (id: string) => send('DELETE', node(id));
+/** Asks a node behind the hub's version to run it, which it does if its owner lets the hub. */
+export const requestNodeUpdate = (id: string) => send<NodeEntry>('POST', `${node(id)}/update`);
 
 /** What `valid_id` on the server takes, as for a server's id. */
 export const MAX_NODE_ID = 32;

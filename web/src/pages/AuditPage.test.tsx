@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { auditQuery } from '../api/audit';
 import type { AuditEntry } from '../api/generated/AuditEntry';
 import type { ServerList } from '../api/generated/ServerList';
+import { nodesQuery } from '../api/nodes';
 import { serversQuery } from '../api/servers';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -49,6 +50,7 @@ const page = async (newest: number, servers = ONE, server: string | null = null)
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     const entries = Array.from({ length: newest }, (_, index) => entry(newest - index, server));
     client.setQueryData(serversQuery.queryKey, servers);
+    client.setQueryData(nodesQuery.queryKey, null);
     client.setQueryData(auditQuery({}).queryKey, {
         pages: [{ entries, next: null }],
         pageParams: [undefined],

@@ -2,12 +2,13 @@
 //! player is checked against, and the bans' settings with their templates. A ban holds on every
 //! server, or on the one it names: a server sees those two kinds alone.
 
+use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use jiff::Timestamp;
 use observer_domain::bans::{
     Ban, BanCounts, BanEdit, BanEndChange, BanFilter, BanLift, BanReasonChange, BanState, BanTemplate,
-    BansSettings,
+    BansSettings, HubBan,
 };
 use rusqlite::{Connection, OptionalExtension, Row, ToSql, Transaction, params, params_from_iter};
 
@@ -366,7 +367,7 @@ const COLUMNS: &str =
     b.ends_at, b.lifted_at, b.lifted_by, b.lift_reason, b.refused,
     (SELECT count(*) FROM ban_identifier i WHERE i.ban = b.id AND i.kind NOT IN ('license', 'token')),
     (SELECT count(*) FROM ban_identifier i WHERE i.ban = b.id AND i.kind = 'token'),
-    b.server_id, b.txadmin_id IS NOT NULL";
+    b.server_id, b.txadmin_id IS NOT NULL, b.from_hub";
 
 /// A page of the bans the server sees, latest first, with each one's id for the next page.
 pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, StoreError> {
@@ -565,8 +566,157 @@ fn ban(row: &Row<'_>, now: Timestamp) -> rusqlite::Result<(Ban, i64)> {
         tokens: row.get(14)?,
         edits: Vec::new(),
         from_txadmin: row.get(16)?,
+        from_hub: row.get(17)?,
     };
     Ok((ban, row.get(0)?))
+}
+
+/// Whether the ban of that code came from this Observer's hub.
+pub fn from_hub(conn: &Connection, code: &str) -> Result<bool, StoreError> {
+    Ok(conn
+        .query_row("SELECT from_hub FROM ban WHERE code = ?1", [code], |row| {
+            row.get(0)
+        })
+        .optional()?
+        .unwrap_or(false))
+}
+
+/// What a hub's bans changed since the last time; the hub's codes it adds or brings back.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct HubBansTaken {
+    pub added: Vec<String>,
+    pub changed: Vec<String>,
+    pub lifted: u32,
+    /// Codes this Observer gave its own bans, which a hub's ban of the same code cannot take.
+    pub clashing: u32,
+}
+
+/// What changes a hub's bans as a whole: a ban made, changed or lifted there.
+pub fn hub_marker(conn: &Connection) -> Result<(i64, i64, i64), StoreError> {
+    Ok(conn.query_row(
+        "SELECT (SELECT coalesce(max(id), 0) FROM ban), (SELECT count(*) FROM ban WHERE lifted_at IS NOT NULL),
+             (SELECT coalesce(max(id), 0) FROM ban_edit)",
+        [],
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+    )?)
+}
+
+/// The bans this Observer holds on every server and made itself, active at `now`, oldest first:
+/// what a hub sends its nodes.
+pub fn for_nodes(conn: &Connection, now: Timestamp) -> Result<Vec<HubBan>, StoreError> {
+    let mut statement = conn.prepare(
+        "SELECT b.id, b.code, b.name, b.license, b.reason, b.by_name, b.created_at, b.ends_at FROM ban b
+         WHERE b.server_id IS NULL AND b.from_hub = 0 AND b.lifted_at IS NULL
+             AND (b.ends_at IS NULL OR b.ends_at > ?1)
+         ORDER BY b.id",
+    )?;
+    let rows = statement.query_map([Utc(now)], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            HubBan {
+                code: row.get(1)?,
+                name: row.get(2)?,
+                license: row.get(3)?,
+                reason: row.get(4)?,
+                by: row.get(5)?,
+                created_at: row.get::<_, Utc>(6)?.0,
+                ends_at: row.get::<_, Option<Utc>>(7)?.map(|at| at.0),
+                held: Vec::new(),
+            },
+        ))
+    })?;
+    let mut bans: Vec<(i64, HubBan)> = rows.collect::<Result<_, _>>()?;
+    let mut held =
+        conn.prepare_cached("SELECT kind, value FROM ban_identifier WHERE ban = ?1 ORDER BY kind, value")?;
+    for (id, ban) in &mut bans {
+        ban.held = held
+            .query_map([*id], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<Result<_, _>>()?;
+    }
+    Ok(bans.into_iter().map(|(_, ban)| ban).collect())
+}
+
+/// Takes every ban the hub holds now: each new one is added, each one it changed or brought back
+/// takes its reason and end, and each active one it no longer holds is lifted by the hub.
+pub fn take_from_hub(
+    tx: &Transaction<'_>,
+    bans: &[HubBan],
+    now: Timestamp,
+) -> Result<HubBansTaken, StoreError> {
+    let mut taken = HubBansTaken::default();
+    let mut codes: HashSet<&str> = HashSet::with_capacity(bans.len());
+    for hub in bans {
+        let kept = tx
+            .query_row(
+                "SELECT id, from_hub, reason, ends_at, lifted_at IS NOT NULL FROM ban WHERE code = ?1",
+                [&hub.code],
+                |row| {
+                    Ok((
+                        row.get::<_, i64>(0)?,
+                        row.get::<_, bool>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, Option<Utc>>(3)?.map(|at| at.0),
+                        row.get::<_, bool>(4)?,
+                    ))
+                },
+            )
+            .optional()?;
+        match kept {
+            Some((_, false, ..)) => taken.clashing += 1,
+            Some((id, true, reason, ends_at, lifted)) => {
+                codes.insert(&hub.code);
+                if reason != hub.reason || ends_at != hub.ends_at || lifted {
+                    tx.execute(
+                        "UPDATE ban SET reason = ?2, ends_at = ?3, lifted_at = NULL, lifted_by = NULL, lift_reason = NULL
+                         WHERE id = ?1",
+                        params![id, hub.reason, hub.ends_at.map(Utc)],
+                    )?;
+                    taken.changed.push(hub.code.clone());
+                }
+            }
+            None => {
+                codes.insert(&hub.code);
+                let by = format!("hub:{}", hub.by);
+                let id = insert(
+                    tx,
+                    &NewBan {
+                        code: &hub.code,
+                        server: None,
+                        player: None,
+                        name: hub.name.as_deref(),
+                        license: hub.license.as_deref(),
+                        reason: &hub.reason,
+                        by_user: None,
+                        by_name: &by,
+                        at: hub.created_at,
+                        ends_at: hub.ends_at,
+                        held: &hub.held,
+                        txadmin_id: None,
+                        lifted: None,
+                    },
+                )?;
+                tx.execute("UPDATE ban SET from_hub = 1 WHERE id = ?1", [id])?;
+                taken.added.push(hub.code.clone());
+            }
+        }
+    }
+    let mut active = tx.prepare(
+        "SELECT code FROM ban WHERE from_hub = 1 AND lifted_at IS NULL AND (ends_at IS NULL OR ends_at > ?1)",
+    )?;
+    let gone: Vec<String> = active
+        .query_map([Utc(now)], |row| row.get::<_, String>(0))?
+        .filter(|code| {
+            code.as_ref().is_err() || code.as_ref().is_ok_and(|code| !codes.contains(code.as_str()))
+        })
+        .collect::<Result<_, _>>()?;
+    for code in gone {
+        tx.execute(
+            "UPDATE ban SET lifted_at = ?2, lifted_by = 'hub' WHERE code = ?1",
+            params![code, Utc(now)],
+        )?;
+        taken.lifted += 1;
+    }
+    Ok(taken)
 }
 
 pub fn settings(conn: &Connection) -> Result<BansSettings, StoreError> {

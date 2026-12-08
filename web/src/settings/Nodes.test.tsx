@@ -23,11 +23,12 @@ const entry = (overrides: Partial<NodeEntry>): NodeEntry => ({
     state: 'online',
     since: '2026-12-08T01:00:00Z',
     version: '0.1.0',
-    servers: [{ id: 'main', name: 'Main', state: 'online' }],
+    servers: [{ id: 'main', name: 'Main', state: 'online', permissions: 'fffff' }],
     key: 'ab12 cd34 ef56 7890',
     pairingExpiresAt: null,
     createdAt: '2026-12-07T08:00:00Z',
     permissions: 'fffff',
+    updateRequestedAt: null,
     ...overrides,
 });
 
@@ -132,6 +133,23 @@ describe('Nodes settings', () => {
         fireEvent.click(within(dialog).getByRole('button', { name: nodes.pairing.done }));
         await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
         expect(screen.queryByDisplayValue(/observer-pair/)).toBeNull();
+    });
+
+    it("should ask only an outdated node to run the hub's version, then say when it was asked", async () => {
+        const outdated = entry({ state: 'outdated', version: '0.0.9' });
+        const sent = serve({
+            'GET /nodes': () => Response.json({ nodes: [outdated, entry({ id: 'lyon', name: 'Lyon' })] }),
+            'POST /nodes/paris/update': () =>
+                Response.json({ ...outdated, updateRequestedAt: '2026-12-08T05:00:00Z' }),
+        });
+        await openSettings('/settings/nodes');
+
+        const asks = screen.getAllByRole('button', { name: nodes.askUpdate });
+        expect(asks).toHaveLength(1);
+        fireEvent.click(asks[0]!);
+
+        await screen.findByText(nodes.updateAsked('Paris'));
+        expect(sent.some(({ route }) => route === 'POST /nodes/paris/update')).toBe(true);
     });
 
     it('should remove a node only once asked again', async () => {

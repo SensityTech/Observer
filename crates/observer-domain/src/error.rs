@@ -465,6 +465,11 @@ pub enum ErrorCode {
     NodeAlreadyPaired,
     /// This Observer is not paired with a hub.
     NodeNotPaired,
+    /// The node runs the hub's version already, or a newer one: there is nothing to ask it.
+    /// Params: `version`, the node's.
+    NodeUpToDate,
+    /// The ban came from the hub, which lifts or changes it: this Observer cannot.
+    BanFromHub,
 }
 
 /// The body of every error response.

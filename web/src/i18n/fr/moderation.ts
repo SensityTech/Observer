@@ -385,6 +385,7 @@ export const bans = section('bans', {
     by: 'Par',
     code: 'ID de ban',
     noProfile: 'Sans profil',
+    fromHub: 'Venu du hub, qui seul le lève ou le modifie',
     fromTxadmin: (by) => `${by} (txAdmin)`,
     scopeEvery: 'Sur tous les serveurs',
     scopeOnly: (server) => `Sur ${server} seulement`,

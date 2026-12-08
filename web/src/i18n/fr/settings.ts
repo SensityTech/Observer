@@ -1291,6 +1291,10 @@ export const settings = section('settings', {
         notRunning: 'arrêté',
         serverState: (name, state) => `${name} · ${state}`,
         newString: 'Nouvelle chaîne d’appairage',
+        askUpdate: 'Demander la version de ce hub',
+        updateAsked: (name) =>
+            `${name} passe à la version de ce hub à sa prochaine tentative de connexion, si son propriétaire laisse le hub faire tourner du code sur son hôte. Sinon, son journal d’audit dit pourquoi.`,
+        updateAskedAt: (when) => `Version de ce hub demandée le ${when}.`,
         remove: (name) => `Retirer ${name}…`,
         removeTitle: (name) => `Retirer ${name} ?`,
         removeAbout:

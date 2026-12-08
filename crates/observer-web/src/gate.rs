@@ -252,6 +252,7 @@ async fn admit_relayed(
         &who.name,
         who.owner && relayed.host_code,
         who.permissions,
+        server,
         who.reauthenticated.then(|| accounts.now()),
         relayed.client,
     );

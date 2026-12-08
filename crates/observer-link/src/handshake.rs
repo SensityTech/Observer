@@ -81,8 +81,13 @@ pub enum Refusal {
     Unknown,
     /// The signature did not prove the key the hub pinned.
     Signature,
-    /// The hub runs another version.
-    Version { expected: String },
+    /// The hub runs another version. `update` names the hub's account that asked the node to run
+    /// the hub's version, when one did.
+    Version {
+        expected: String,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        update: Option<String>,
+    },
     /// The node is connected already, on another connection.
     Connected,
     /// The hub is stopping, or does not take nodes now.

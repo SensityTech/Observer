@@ -459,6 +459,14 @@ pub enum AuditAction {
     HubSignatureRefused,
     /// The owner of a node changed what its hub may do; `details` hold the settings before and after.
     NodeSettingsChanged,
+    /// The owner of a hub asked a node, the target, to run the hub's version; `details` hold it.
+    NodeUpdateRequested,
+    /// The hub asked this Observer to run its version and it did not; `details` hold the version and
+    /// why: the hub may not run code on this host, the update is blocked here, or not available.
+    NodeUpdateRefused,
+    /// This Observer took the bans its hub holds on every server; `details` count those added,
+    /// changed and lifted.
+    HubBansReceived,
     /// A user turned on two-factor authentication for their account.
     TwoFactorEnabled,
     /// A user turned it off with their password; a wrong password is a failure.
@@ -477,7 +485,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 209] = [
+    pub const ALL: [Self; 212] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -681,6 +689,9 @@ impl AuditAction {
         Self::HubUnpaired,
         Self::HubSignatureRefused,
         Self::NodeSettingsChanged,
+        Self::NodeUpdateRequested,
+        Self::NodeUpdateRefused,
+        Self::HubBansReceived,
         Self::TwoFactorEnabled,
         Self::TwoFactorDisabled,
         Self::TwoFactorReset,
@@ -895,6 +906,9 @@ impl AuditAction {
             Self::HubUnpaired => "hub_unpaired",
             Self::HubSignatureRefused => "hub_signature_refused",
             Self::NodeSettingsChanged => "node_settings_changed",
+            Self::NodeUpdateRequested => "node_update_requested",
+            Self::NodeUpdateRefused => "node_update_refused",
+            Self::HubBansReceived => "hub_bans_received",
             Self::TwoFactorEnabled => "two_factor_enabled",
             Self::TwoFactorDisabled => "two_factor_disabled",
             Self::TwoFactorReset => "two_factor_reset",

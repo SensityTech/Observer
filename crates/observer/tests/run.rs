@@ -14,6 +14,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use observer_domain::edition::ServerProgram;
+use observer_domain::permissions::Permissions;
 use observer_fxserver::hook;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_store::Database;
@@ -1125,6 +1126,156 @@ impl HubAndNode {
     }
 }
 
+impl HubAndNode {
+    /// An account of the hub whose own permissions hold on `servers` alone, signed in with a
+    /// password of its own.
+    fn hub_account(&self, name: &str, permissions: Permissions, servers: &Value) -> (String, String) {
+        let port = self.hub.port;
+        let new = json!({ "username": name, "permissions": permissions.to_hex(), "servers": servers });
+        let created = self.at_hub("POST", "/users", Some(new));
+        assert_eq!(created.status, 201, "{}", created.body);
+        let temporary = created.body["temporaryPassword"].as_str().unwrap().to_owned();
+        let login = json!({ "username": name, "password": temporary });
+        let signed = call(port, "POST", "/auth/login", None, Some(login));
+        assert_eq!(signed.status, 200, "{}", signed.body);
+        let session = (
+            signed.cookie.unwrap(),
+            signed.body["sessionKey"].as_str().unwrap().to_owned(),
+        );
+        let change = json!({ "current": temporary, "next": PASSWORD });
+        let changed = call(port, "POST", "/account/password", Some(&session), Some(change));
+        assert!(changed.status < 300, "{}", changed.body);
+        session
+    }
+
+    /// Accounts of the hub limited to one server of the node, to every server of the node, or to
+    /// a server of the hub's own: the node takes what each holds on its server, and no more.
+    fn hold_on_some_of_the_node_s_servers(&self) {
+        let findings = "/nodes/paris/servers/default/console/findings";
+        let grace = self.hub_account("grace", Permissions::CONSOLE_VIEW, &json!(["paris/default"]));
+        let kenji = self.hub_account("kenji", Permissions::CONSOLE_VIEW, &json!(["paris/*"]));
+        let alan = self.hub_account("alan", Permissions::CONSOLE_VIEW, &json!(["default"]));
+
+        for (name, session) in [("grace", &grace), ("kenji", &kenji)] {
+            let nodes = call(self.hub.port, "GET", "/nodes", Some(session), None);
+            let held = nodes.body["nodes"][0]["servers"][0]["permissions"]
+                .as_str()
+                .unwrap();
+            let held = Permissions::from_hex(held).unwrap();
+            assert!(held.contains(Permissions::CONSOLE_VIEW), "{name}: {}", nodes.body);
+            let read = call(self.hub.port, "GET", findings, Some(session), None);
+            assert_eq!(read.status, 200, "{name}: {}", read.body);
+        }
+        let unseen = call(self.hub.port, "GET", "/nodes", Some(&alan), None);
+        assert_eq!(unseen.body["nodes"], json!([]), "{}", unseen.body);
+        let refused = call(self.hub.port, "GET", findings, Some(&alan), None);
+        assert_eq!(refused.status, 403, "{}", refused.body);
+        assert_eq!(refused.body["code"], "forbidden");
+
+        let nowhere = json!({ "username": "linus", "permissions": "2", "servers": ["paris/nowhere"] });
+        let unknown = self.at_hub("POST", "/users", Some(nowhere));
+        assert_eq!(unknown.status, 404, "{}", unknown.body);
+        assert_eq!(unknown.body["code"], "server_not_found");
+    }
+
+    /// Every node's audit log, as the hub keeps it, read by node, action, server and time.
+    fn read_every_node_s_audit(&self) {
+        let limits = json!({ "hostCode": true, "loopbackPanel": false });
+        let changed = self.at_node("PUT", "/settings/node", Some(limits));
+        assert_eq!(changed.status, 200, "{}", changed.body);
+        let asked = "/audit/nodes?node=paris&action=node_settings_changed";
+        wait_for("the node's change in the hub's view of its audit", || {
+            self.at_hub("GET", asked, None).body["entries"]
+                .as_array()
+                .is_some_and(|entries| !entries.is_empty())
+        });
+        let page = self.at_hub("GET", asked, None).body;
+        assert_eq!(page["entries"][0]["node"], "paris", "{page}");
+        assert_eq!(page["entries"][0]["actorName"], "ada");
+        let on_a_server = self.at_hub("GET", &format!("{asked}&server=default"), None);
+        assert_eq!(on_a_server.body["entries"], json!([]), "{}", on_a_server.body);
+        let later = self.at_hub("GET", &format!("{asked}&from=2100-01-01T00:00:00Z"), None);
+        assert_eq!(later.body["entries"], json!([]), "{}", later.body);
+        let other = self.at_hub("GET", "/audit/nodes?node=lyon", None);
+        assert_eq!(other.body["entries"], json!([]), "{}", other.body);
+    }
+
+    fn ban_at_hub(&self, license: &str, scope: &str) -> String {
+        let ban = json!({
+            "player": null,
+            "identifiers": [format!("license:{license}")],
+            "reason": "Aimbot",
+            "minutes": null,
+            "scope": scope,
+        });
+        let made = self.at_hub("POST", "/servers/default/bans", Some(ban));
+        assert_eq!(made.status, 201, "{}", made.body);
+        made.body["code"].as_str().unwrap().to_owned()
+    }
+
+    fn ban_at_node(&self, code: &str) -> Value {
+        let page = self.at_node(
+            "GET",
+            &format!("/servers/default/bans?filter=all&search={code}"),
+            None,
+        );
+        assert_eq!(page.status, 200, "{}", page.body);
+        page.body["bans"][0].clone()
+    }
+
+    /// The hub's bans on every server reach the node, which cannot lift them; a lift at the hub
+    /// lifts them there too, and a node that was away takes what it missed as it comes back.
+    fn spread_the_hub_s_bans(&mut self) {
+        let everywhere = self.ban_at_hub(&"a".repeat(40), "everyServer");
+        let here = self.ban_at_hub(&"b".repeat(40), "thisServer");
+        wait_for("the hub's ban on the node", || {
+            self.ban_at_node(&everywhere)["fromHub"] == true
+        });
+        assert_eq!(self.ban_at_node(&everywhere)["by"], "hub:ada");
+        assert_eq!(
+            self.ban_at_node(&here),
+            Value::Null,
+            "a ban of the hub's own server stays there"
+        );
+        let lift = format!("/servers/default/bans/{everywhere}/lift");
+        let refused = self.at_node("POST", &lift, Some(json!({})));
+        assert_eq!(refused.status, 409, "{}", refused.body);
+        assert_eq!(refused.body["code"], "ban_from_hub");
+
+        let lifted = self.at_hub("POST", &lift, Some(json!({})));
+        assert!(lifted.status < 300, "{}", lifted.body);
+        wait_for("the lift on the node", || {
+            self.ban_at_node(&everywhere)["state"] == "lifted"
+        });
+        assert_eq!(self.ban_at_node(&everywhere)["lifted"]["by"], "hub");
+
+        self.node.kill();
+        wait_for("the node offline at the hub", || self.state() == "offline");
+        let missed = self.ban_at_hub(&"c".repeat(40), "everyServer");
+        self.node.respawn();
+        self.node.answering();
+        wait_for("the node online again", || self.state() == "online");
+        wait_for("the ban made while the node was away", || {
+            self.ban_at_node(&missed)["fromHub"] == true
+        });
+        let received = self.at_node("GET", "/audit?action=hub_bans_received", None);
+        assert!(
+            received.body["entries"]
+                .as_array()
+                .is_some_and(|entries| entries.len() >= 2),
+            "{}",
+            received.body
+        );
+    }
+
+    /// The hub asks only a node behind its version to update.
+    fn ask_for_an_update(&self) {
+        let asked = self.at_hub("POST", "/nodes/paris/update", None);
+        assert_eq!(asked.status, 409, "{}", asked.body);
+        assert_eq!(asked.body["code"], "node_up_to_date");
+    }
+}
+
 /// [`wait_for`], for what a running node looks at every half minute only.
 fn waits_long(what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + Duration::from_secs(90);
@@ -1145,4 +1296,15 @@ fn a_hub_runs_a_node_s_server_through_the_node_s_own_gates_and_keeps_its_audit_l
     lab.cut_the_node(&mut socket);
     lab.cut_the_hub();
     lab.pair_again_from_the_command_line();
+}
+
+#[test]
+fn a_hub_s_accounts_bans_and_audit_reach_its_node_within_what_each_holds() {
+    let mut lab = HubAndNode::start();
+
+    lab.pair();
+    lab.hold_on_some_of_the_node_s_servers();
+    lab.read_every_node_s_audit();
+    lab.spread_the_hub_s_bans();
+    lab.ask_for_an_update();
 }

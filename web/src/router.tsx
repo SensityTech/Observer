@@ -90,6 +90,9 @@ const BackupsPage = lazyCode(() =>
     import('./pages/BackupsPage').then((page) => ({ default: page.BackupsPage })),
 );
 const AuditPage = lazyCode(() => import('./pages/AuditPage').then((page) => ({ default: page.AuditPage })));
+const NodeAuditPage = lazyCode(() =>
+    import('./pages/NodeAuditPage').then((page) => ({ default: page.NodeAuditPage })),
+);
 const AboutPage = lazyCode(() => import('./pages/AboutPage').then((page) => ({ default: page.AboutPage })));
 const DocsPage = lazyCode(() => import('./pages/DocsPage').then((page) => ({ default: page.DocsPage })));
 const DiagnosticsPage = lazyCode(() =>
@@ -704,6 +707,16 @@ const auditRoute = createRoute({
     ),
 });
 
+const nodeAuditRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/audit/nodes',
+    component: () => (
+        <RequirePermission name="AuditView">
+            <NodeAuditPage />
+        </RequirePermission>
+    ),
+});
+
 // Every category guards itself, as the pages it took in did: the API refuses the rest anyway.
 const settingsRoute = createRoute({
     getParentRoute: () => panelRoute,
@@ -812,6 +825,7 @@ const routeTree = rootRoute.addChildren([
         usersRoute,
         filesRoute,
         auditRoute,
+        nodeAuditRoute,
         settingsRoute.addChildren([settingsIndexRoute, settingsCategoryRoute]),
         accountRoute,
         aboutRoute,
