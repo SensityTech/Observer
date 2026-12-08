@@ -101,8 +101,8 @@ server events, and your own resources decide what to do with them.
 
 ### Run it your way
 
-- **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
-  action.
+- **Accounts and audit.** An owner and sub-users with fine-grained permissions, two-factor
+  authentication that the owner can require, and an audit log of every action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
@@ -207,7 +207,30 @@ From the host, even while Observer runs:
 observer user list                    # accounts, roles and permissions
 observer user reset-password <name>   # a temporary password, and the account's sessions end; the owner too
 observer user unlock <name>           # lift the login locks on an account
+observer user reset-two-factor <name> # two-factor authentication off, for a lost phone; the owner too
 ```
+
+### Two-factor authentication
+
+An account with a password turns it on in **My account › Two-factor authentication**: its password
+again, then the QR code to scan in an authenticator app (2FAS, Aegis, Google Authenticator, a password
+manager), or the key to type, and a first code from the app. The codes follow RFC 6238: 6 digits, a new
+one every 30 seconds, SHA-1.
+
+- Ten recovery codes are shown once, when it is turned on. Each signs in once in place of the app's
+  code. **New recovery codes** makes ten more and the old ones stop working.
+- Signing in then asks for a code after the password, and so does the panel each time it asks for the
+  password again. A code works once: the same code is refused a second time, even within its 30 seconds.
+  A wrong code counts as a wrong password for the login locks.
+- Turning it off asks for the password again.
+- The owner can require it in **Settings › Users and permissions**, once it is on for their own
+  account. An account with a password and without it can then only set it up, from the page the panel
+  opens on, and the API refuses everything else until it does.
+- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
+  turn on two-factor authentication in Discord itself.
+- A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
+  host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
+  it works for the owner too. Each change, and each recovery code used, is in the audit log.
 
 ## The server setup page
 
@@ -704,6 +727,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
 | `observer user unlock <name>` | Lift the login locks on an account, from every network. |
+| `observer user reset-two-factor <name>` | Turn off an account's two-factor authentication, end its sessions and lift its login locks. |
 | `observer node pair` | Pair this Observer with a hub: paste the hub's pairing string on standard input. See [Nodes and a hub](#nodes-and-a-hub). |
 | `observer node unpair` | Forget the hub and this node's key. |
 | `observer artifacts list` | This platform's builds with channel, dates and support. `--platform windows\|linux`, `--branch <name>` for a test branch, `--all` for old builds only the support policy names. |
@@ -2084,6 +2108,9 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
   as an account of its own ([Windows service](#windows-service)). Otherwise any resource FXServer runs
   can read and change Observer's files, the database included, and so take the owner account. Run only
   resources you trust.
+- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
+  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+  `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
   Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.
