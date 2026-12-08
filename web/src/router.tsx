@@ -31,8 +31,10 @@ import { firstCategory, isCategory, type CategoryId } from './settings/catalog';
 import { AppShell } from './shell/AppShell';
 import { FocusShell } from './shell/FocusShell';
 import type { Me } from './api/generated/Me';
+import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
-import { currentServer, setCurrentServer } from './servers/current';
+import { currentPlace, setCurrentPlace } from './servers/current';
+import { resolvePlace } from './servers/places';
 
 // Pages beyond the Overview load when someone opens them: the statistics and their charts, the
 // console's virtual list and colour parser, the restart schedule, the diagnostics, the players and
@@ -209,17 +211,18 @@ const passwordRoute = createRoute({
 });
 
 /**
- * The account with what it holds on the server shown, once the list of servers is read. A server it
- * may not see gives way to the first it may, as the rail's switcher would, before the landing is
- * chosen: an account limited to some servers holds nothing on the others.
+ * The account with what it holds on the place shown, once the lists are read. A server it may not
+ * see, or a node gone, gives way to the first server it may, as the rail's switcher would, before
+ * the landing is chosen: an account limited to some servers holds nothing on the others.
  */
 const onShownServer = async (queryClient: QueryClient, me: Me) => {
     const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
-    const first = list?.servers[0]?.id;
-    if (first !== undefined && !list?.servers.some((server) => server.id === currentServer())) {
-        setCurrentServer(first);
-    }
-    return shownOn(me, list, currentServer());
+    const nodes =
+        currentPlace().node === null
+            ? undefined
+            : await queryClient.ensureQueryData(nodesQuery).catch(() => undefined);
+    setCurrentPlace(resolvePlace(currentPlace(), list, nodes));
+    return shownOn(me, currentPlace(), list, nodes);
 };
 
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */

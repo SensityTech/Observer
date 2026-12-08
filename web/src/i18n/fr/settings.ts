@@ -80,6 +80,10 @@ export const settings = section('settings', {
             name: 'Serveurs',
             about: 'Les serveurs de jeu que fait tourner cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements. Le premier garde tout ce qu’Observer avait avant qu’il y en ait d’autres.',
         },
+        nodes: {
+            name: 'Nœuds',
+            about: 'Les autres Observer dont ce hub montre les serveurs. Chacun s’appaire une fois, avec une chaîne montrée ici, puis ouvre lui-même sa liaison vers le hub.',
+        },
         data: {
             name: 'Données gardées',
             about: 'Ce qu’Observer enregistre, et combien de temps\u00a0: fichiers modifiés, joueurs et leurs sessions, statistiques.',
@@ -1221,6 +1225,57 @@ export const settings = section('settings', {
         nameMissing: 'Donnez un nom au serveur.',
         addButton: 'Ajouter',
         added: (name) => `${name} ajouté. Configurez son dossier sous Lancement, puis choisissez son build.`,
+    },
+    nodes: {
+        list: 'Nœuds',
+        off: 'Cet Observer n’est pas un hub. Donnez à observer.toml une section [hub], activez la fonctionnalité Hub sous Fonctionnalités, puis redémarrez Observer.',
+        loadFailed: 'Les nœuds n’ont pas pu être lus.',
+        empty: 'Aucun nœud pour l’instant. Ajoutez-en un ci-dessous : le hub montre alors la chaîne à y coller.',
+        states: {
+            pairing: 'En attente d’appairage',
+            expired: 'Chaîne expirée',
+            online: 'En ligne',
+            offline: 'Hors ligne',
+            outdated: 'À mettre à jour',
+        },
+        key: (key) => `clé ${key}`,
+        onlineSince: (when) => `En ligne depuis le ${when}.`,
+        lastSeen: (when) => `Vu pour la dernière fois le ${when}.`,
+        neverSeen: 'Pas vu depuis son appairage.',
+        runs: (version) => `Observer ${version}.`,
+        outdated: (version) =>
+            version === null
+                ? 'Fait tourner une autre version d’Observer que ce hub : mettez l’un des deux à jour.'
+                : `Fait tourner Observer ${version}, une autre version que ce hub : mettez l’un des deux à jour.`,
+        waiting: (until) => `Sa chaîne vaut jusqu’à ${until}.`,
+        expired: 'Sa chaîne a expiré sans servir : montrez-en une nouvelle pour l’appairer.',
+        servers: 'Serveurs',
+        lastServers: 'Serveurs, tels que vus la dernière fois',
+        notRunning: 'arrêté',
+        serverState: (name, state) => `${name}, ${state}`,
+        newString: 'Nouvelle chaîne d’appairage',
+        remove: (name) => `Retirer ${name}…`,
+        removeTitle: (name) => `Retirer ${name} ?`,
+        removeAbout:
+            'Le hub oublie sa clé et ferme sa liaison : il ne peut plus se connecter, et les copies de son journal d’audit gardées ici s’en vont. Ses serveurs continuent de tourner sur leur hôte. Pour l’appairer de nouveau, ajoutez-le à nouveau.',
+        removeConfirm: 'Retirer le nœud',
+        removed: 'Retiré.',
+        add: 'Ajouter un nœud',
+        name: 'Nom',
+        id: 'ID',
+        idHint: 'Dans les adresses du hub et dans le journal d’audit : il ne change jamais.',
+        idRule: (max) => `Lettres minuscules, chiffres et tirets, ${max} au plus, ni au début ni à la fin.`,
+        nameMissing: 'Donnez un nom au nœud.',
+        addButton: 'Ajouter',
+        pairing: {
+            title: (name) => `Appairer ${name}`,
+            body: 'Sur le nœud, sa fonctionnalité Nœud activée, collez cette chaîne sous Paramètres › Nœud. Ou lancez observer node pair sur son hôte, et collez-la là.',
+            once: (until) =>
+                `Elle n’est montrée qu’une fois, n’appaire qu’une fois, et vaut jusqu’à ${until}. Qui la détient peut s’appairer comme ce nœud jusque-là : transmettez-la comme un mot de passe.`,
+            again: 'Le nœud garde sa liaison jusqu’à ce qu’il s’appaire avec cette chaîne ; la clé qu’il apporte remplace alors la précédente.',
+            label: 'Chaîne d’appairage',
+            done: 'Terminé',
+        },
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

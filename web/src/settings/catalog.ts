@@ -150,6 +150,7 @@ export type CategoryId =
     | 'logs'
     | 'features'
     | 'servers'
+    | 'nodes'
     | 'data'
     | 'tools'
     | 'panel'
@@ -373,6 +374,12 @@ export const CATEGORIES: readonly Category[] = [
     },
     {
         id: 'servers',
+        group: 'observer',
+        access: 'owner',
+        settings: [],
+    },
+    {
+        id: 'nodes',
         group: 'observer',
         access: 'owner',
         settings: [],
