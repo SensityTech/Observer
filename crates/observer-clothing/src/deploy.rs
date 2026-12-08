@@ -483,7 +483,11 @@ pub fn write_record(places: &Places, bytes: &[u8]) -> Result<(), DeployError> {
     let mut temporary = tree
         .create_temporary(&folder, &temporary_name)
         .map_err(tree_error(&path))?;
-    if let Err(error) = temporary.file().write_all(bytes) {
+    if let Err(error) = temporary
+        .file()
+        .write_all(bytes)
+        .and_then(|()| temporary.file().sync_all())
+    {
         let _ = tree.discard(&folder, temporary);
         return Err(DeployError::Tree {
             path: path.to_string(),

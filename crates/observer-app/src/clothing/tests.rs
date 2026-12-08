@@ -2427,3 +2427,35 @@ async fn a_lost_file_never_comes_back_through_a_junction() {
     assert_eq!(repaired.missing.len(), 1);
     assert!(!store.has_blob(&model));
 }
+
+/// The history of deployments is written beside and renamed over the one before: a stop halfway
+/// leaves one or the other, never a part read as no history at all.
+#[tokio::test]
+async fn the_deployments_are_written_whole_in_place_of_the_ones_before() {
+    use std::io::Read as _;
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let path = store.project_folder(&id).unwrap().join("deployments.json");
+    let before = fs::read(&path).unwrap();
+    let mut reader = fs::File::open(&path).unwrap();
+
+    lab.settle(1, false).await;
+
+    let mut read = Vec::new();
+    reader.read_to_end(&mut read).unwrap();
+    assert_eq!(
+        read, before,
+        "the file read before is the one written before, whole"
+    );
+    let after = fs::read(&path).unwrap();
+    assert_ne!(after, before);
+    let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}

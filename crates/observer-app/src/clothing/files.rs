@@ -130,8 +130,8 @@ pub fn save_deployed_manifest(store: &Store, id: &str, manifest: &Manifest) -> R
     let Some(path) = deployed_manifest_path(store, id) else {
         return Ok(());
     };
-    std::fs::write(&path, serde_json::to_vec(manifest).unwrap_or_default())?;
-    Ok(())
+    observer_clothing::store::write_atomic(&path, &serde_json::to_vec(manifest).unwrap_or_default())
+        .map_err(store_error)
 }
 
 /// A taken-over resource's files, by their path in it with their digest and size, as the first
@@ -169,8 +169,8 @@ pub fn save_deployments(store: &Store, id: &str, deployments: &[Deployment]) -> 
     let Some(path) = deployments_path(store, id) else {
         return Ok(());
     };
-    std::fs::write(path, serde_json::to_vec_pretty(deployments).unwrap_or_default())?;
-    Ok(())
+    observer_clothing::store::write_atomic(&path, &serde_json::to_vec_pretty(deployments).unwrap_or_default())
+        .map_err(store_error)
 }
 
 /// The build a new build of `version` starts from, and changes only what changed in: `version`'s
