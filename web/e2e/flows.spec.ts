@@ -104,14 +104,11 @@ test.describe.serial('Observer in a browser', () => {
         await expect(page.getByText(setup.cfg.kinds.licenceMissing())).toBeVisible();
         await page.getByRole('button', { name: setup.continue }).click();
 
+        // FXServer never ran: there is no restart to time, so the build is taken at once.
         const build = env('E2E_BUILD');
         await page.getByRole('button', { name: setup.build.use(build) }).click();
-        const dialog = page.getByRole('dialog', { name: en.artifacts.use.title(build) });
-        await expect(
-            dialog.getByRole('radio', { name: new RegExp(en.artifacts.use.nextStart) }),
-        ).toBeChecked();
-        await dialog.getByRole('button', { name: en.artifacts.use.confirm, exact: true }).click();
         await expect(page.getByText(en.artifacts.use.done.nextStart(build))).toBeVisible();
+        await expect(page.getByRole('dialog', { name: en.artifacts.use.title(build) })).toHaveCount(0);
         await page.getByRole('button', { name: setup.continue }).click();
 
         await page.getByRole('button', { name: setup.start.saveAndStart }).click();
