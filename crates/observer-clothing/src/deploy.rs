@@ -124,12 +124,10 @@ impl Places {
 
     /// `path`, one of the places, below the server folder.
     fn relative(&self, path: &Path) -> Result<RelativePath, DeployError> {
-        let escaped = || DeployError::Tree {
+        crate::resource::below(&self.server, path).ok_or_else(|| DeployError::Tree {
             path: path.display().to_string(),
             source: TreeError::Escaped,
-        };
-        let rest = path.strip_prefix(&self.server).map_err(|_| escaped())?;
-        RelativePath::new(rest.iter().map(|part| part.to_string_lossy().into_owned())).map_err(|_| escaped())
+        })
     }
 }
 

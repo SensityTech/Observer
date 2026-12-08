@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use observer_clothing::build::Manifest;
 use observer_domain::clothing::{
@@ -2305,4 +2305,125 @@ mod erased {
             serde_json::to_vec(self).map_or(0, |bytes| bytes.len())
         }
     }
+}
+
+/// Every file of `from` copied below `to`, folders made on the way.
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_folder(&path, &to.join(entry.file_name()));
+        } else {
+            fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+/// FXServer may run as an account that changes the server folder, Observer as the system: a
+/// junction it plants in a resource, or in its place, never leads a take-over to files elsewhere.
+#[tokio::test]
+async fn a_take_over_reads_nothing_through_a_junction() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    // One component at a time: `mklink` reads a `/` as the start of an option.
+    let taken = lab.server().join("resources").join("[taken]").join("taken");
+    copy_folder(&lab.resource(), &taken);
+    let top = "mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd";
+    assert!(
+        taken
+            .join("stream/mp_m_freemode_01_mp_m_clothes/jbib")
+            .join(top)
+            .is_file()
+    );
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(
+        outside
+            .path()
+            .join("mp_m_freemode_01_mp_m_clothes^jbib_001_u.ydd"),
+        b"a file of the host",
+    )
+    .unwrap();
+    junction(&taken.join("stream").join("planted"), outside.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    copy_folder(&taken, &elsewhere.path().join("taken"));
+    junction(
+        &lab.server().join("resources").join("[elsewhere]"),
+        elsewhere.path(),
+    );
+    let caller = owner();
+
+    let candidates: Vec<String> = lab
+        .clothing
+        .candidates()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.path)
+        .collect();
+    assert_eq!(candidates, ["[clothes]/clothes", "[taken]/taken"]);
+    let refused = lab
+        .clothing
+        .take_over(
+            &caller,
+            TakeOver {
+                path: "[elsewhere]/taken".to_owned(),
+                single_pack: false,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingResourceUnreadable));
+    let over = lab
+        .clothing
+        .take_over(
+            &caller,
+            TakeOver {
+                path: "[taken]/taken".to_owned(),
+                single_pack: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    let garments: Vec<_> = over
+        .view
+        .project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy())
+        .collect();
+    assert_eq!(garments.len(), 1, "{garments:?}");
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    assert!(!store.has_blob(&observer_clothing::store::digest_of(b"a file of the host")));
+}
+
+/// A junction planted in place of the deployed resource's `stream/` is not where the store's lost
+/// files come back from.
+#[tokio::test]
+async fn a_lost_file_never_comes_back_through_a_junction() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let model = lab.clothing.view(&id).await.unwrap().project.items[0]
+        .asset
+        .clone()
+        .unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    fs::remove_dir_all(store.project_folder(&id).unwrap().join("builds")).unwrap();
+    fs::remove_file(store.blob_path(&model).unwrap()).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let resource = lab.server().join("resources").join("[clothes]").join("clothes");
+    fs::rename(resource.join("stream"), outside.path().join("stream")).unwrap();
+    junction(&resource.join("stream"), &outside.path().join("stream"));
+
+    let repaired = lab.clothing.check_store(&caller, true).await.unwrap();
+
+    assert_eq!(repaired.repaired, Vec::<String>::new());
+    assert_eq!(repaired.missing.len(), 1);
+    assert!(!store.has_blob(&model));
 }

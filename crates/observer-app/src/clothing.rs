@@ -25,13 +25,14 @@ mod tests;
 mod uploads;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
 
 use jiff::Timestamp;
 use observer_clothing::build::{self, Extras};
 use observer_clothing::reopen::{self, Assets};
+use observer_clothing::resource::ResourceFiles;
 use observer_clothing::store::{Record as StoredRecord, Store, StoreError as ClothingStoreError};
 use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
@@ -429,7 +430,7 @@ impl Clothing {
             .into_iter()
             .map(|project| files::joined(&project.category, &project.resource))
             .collect();
-        self.blocking(move |_| Ok(files::candidates(&server.join("resources"), &managed)))
+        self.blocking(move |_| Ok(files::candidates(&server, &managed)))
             .await
     }
 
@@ -440,11 +441,16 @@ impl Clothing {
         let (category, resource) = files::split_resource_path(&request.path)
             .ok_or_else(|| ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"))?;
         let folder = files::resource_folder(&server, &category, &resource);
-        if !folder.join("stream").is_dir() {
-            return Err(ApiError::new(ErrorCode::ClothingResourceUnreadable)
-                .with("reason", "noStream")
-                .into());
-        }
+        let no_stream =
+            || Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"));
+        let source = self
+            .blocking(move |_| {
+                Ok(ResourceFiles::open(&server, &folder)
+                    .ok()
+                    .filter(|source| source.is_folder("stream")))
+            })
+            .await?
+            .ok_or_else(no_stream)?;
         let _writer = self.inner.writer.lock().await;
         self.refuse_taken(&resource, &category, None).await?;
         let now = self.inner.clock.now();
@@ -456,11 +462,11 @@ impl Clothing {
                 let mut assets = StoreAssets {
                     store,
                     files: HashMap::new(),
-                    known: kept_at_once(store, &folder.join("stream")),
+                    known: kept_at_once(store, &source),
                 };
                 let mut next_id = ids();
                 let mut reopened = reopen::reopen(
-                    &folder,
+                    &source,
                     &named,
                     ProjectOptions::default(),
                     &mut assets,
@@ -491,7 +497,7 @@ impl Clothing {
                     )
                     .map_err(store_error)?;
                 // What the server holds now is what the first deployment compares with.
-                files::remember_deployed(store, &reopened.project.id, &folder, &assets.files)?;
+                files::remember_deployed(store, &reopened.project.id, &assets.files)?;
                 let (mut record, project) = store.head(&reopened.project.id).map_err(store_error)?;
                 record.placed = Some(files::joined(&project.category, &project.resource));
                 store.save_record(&record).map_err(store_error)?;
@@ -1027,8 +1033,11 @@ impl Clothing {
                         let Ok((_, project)) = store.head(&id) else {
                             continue;
                         };
-                        if let Some(manifest) = files::deployed_manifest(store, &id) {
-                            elsewhere.push((files::places(server, &project).resource, manifest));
+                        if let Some(manifest) = files::deployed_manifest(store, &id)
+                            && let Ok(source) =
+                                ResourceFiles::open(server, &files::places(server, &project).resource)
+                        {
+                            elsewhere.push((source, manifest));
                         }
                     }
                 }
@@ -1074,11 +1083,9 @@ impl Clothing {
                 .drop_folder
                 .is_none_or(|before| before.path != drop.path);
             if moved && let Ok(server) = self.server_folder().await {
-                let folder = server.join(&drop.path);
+                let asked = drop.clone();
                 let holds = self
-                    .blocking(move |_| {
-                        Ok(std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()))
-                    })
+                    .blocking(move |_| Ok(drop::holds_anything(&server, &asked)))
                     .await?;
                 if holds {
                     return Err(drop_refused());
@@ -1390,18 +1397,18 @@ fn removed_garments(before: &Project, after: &Project) -> Vec<Item> {
         .collect()
 }
 
-/// The project's files, kept in the store as the take-over reads them, with the path each came
-/// from.
+/// The project's files, kept in the store as the take-over reads them, by their path in the
+/// resource, with their digest and size.
 struct StoreAssets<'a> {
     store: &'a Store,
-    files: HashMap<String, String>,
-    /// The files already kept, by their path, with their digest.
-    known: HashMap<PathBuf, String>,
+    files: HashMap<String, (String, u64)>,
+    /// The files already kept, by their path in the resource, with their digest and size.
+    known: HashMap<String, (String, u64)>,
 }
 
-/// A file kept in the store, read once for its digest, its copy and its facts.
-fn keep(store: &Store, path: &Path) -> std::io::Result<String> {
-    let bytes = std::fs::read(path)?;
+/// A file kept in the store, read once for its digest, its copy and its facts; with its size.
+fn keep(store: &Store, path: &str, source: &ResourceFiles) -> std::io::Result<(String, u64)> {
+    let bytes = source.read(path)?;
     let digest = observer_clothing::store::digest_of(&bytes);
     if !store.has_blob(&digest)
         && let Err(error) = store.add_bytes(&bytes)
@@ -1410,43 +1417,32 @@ fn keep(store: &Store, path: &Path) -> std::io::Result<String> {
         return Err(std::io::Error::other(error.to_string()));
     }
     if store.facts(&digest).is_none() {
-        let kind = observer_clothing::facts::FileKind::of_name(&path.to_string_lossy());
+        let kind = observer_clothing::facts::FileKind::of_name(path);
         let _ = store.put_facts(&digest, &observer_clothing::facts::read(kind, &bytes));
     }
-    Ok(digest)
+    Ok((digest, u64::try_from(bytes.len()).unwrap_or(u64::MAX)))
 }
 
-/// Every file under `folder` kept in the store on several threads, by its path; a file that does
-/// not read is left to be read again, and refused, where the take-over names it.
-fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
-    fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if observer_clothing::work::is_folder(&entry) {
-                walk(&path, found);
-            } else {
-                found.push(path);
-            }
-        }
-    }
-    let mut paths = Vec::new();
-    walk(folder, &mut paths);
-    let digests = observer_clothing::work::each(&paths, |path| keep(store, path).ok());
+/// Every file of the resource's `stream/` kept in the store on several threads, by its path; a
+/// file that does not read is left to be read again, and refused, where the take-over names it.
+fn kept_at_once(store: &Store, source: &ResourceFiles) -> HashMap<String, (String, u64)> {
+    let paths = source.files_below("stream").unwrap_or_default();
+    let kept = observer_clothing::work::each(&paths, |path| keep(store, path, source).ok());
     paths
         .into_iter()
-        .zip(digests)
-        .filter_map(|(path, digest)| Some((path, digest?)))
+        .zip(kept)
+        .filter_map(|(path, kept)| Some((path, kept?)))
         .collect()
 }
 
 impl Assets for StoreAssets<'_> {
-    fn add(&mut self, path: &Path) -> std::io::Result<String> {
-        let digest = match self.known.get(path) {
-            Some(digest) => digest.clone(),
-            None => keep(self.store, path)?,
+    fn add(&mut self, path: &str, source: &ResourceFiles) -> std::io::Result<String> {
+        let kept = match self.known.get(path) {
+            Some(kept) => kept.clone(),
+            None => keep(self.store, path, source)?,
         };
-        self.files
-            .insert(path.to_string_lossy().into_owned(), digest.clone());
+        let digest = kept.0.clone();
+        self.files.insert(path.to_owned(), kept);
         Ok(digest)
     }
 }

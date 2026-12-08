@@ -35,6 +35,19 @@ fn drop_path(drop: &DropFolder) -> Option<RelativePath> {
     RelativePath::new(drop.path.split('/')).ok()
 }
 
+/// Whether the drop folder holds anything, or is not a plain folder in its place: a link, a
+/// junction or a file there. A folder not there yet holds nothing.
+pub(super) fn holds_anything(server: &Path, drop: &DropFolder) -> bool {
+    let (Some(root), Ok(tree)) = (drop_path(drop), ConfinedTree::open(server)) else {
+        return true;
+    };
+    match tree.open_folder(&root) {
+        Ok(folder) => tree.list(&folder).map_or(true, |entries| !entries.is_empty()),
+        Err(TreeError::NotFound) => false,
+        Err(_) => true,
+    }
+}
+
 /// SFTP's upload under way, which takes its name by a rename once whole.
 fn uploading(name: &str) -> bool {
     name.starts_with(UPLOAD_PREFIX)
