@@ -244,7 +244,7 @@ pub fn per_hundred_hours(count: i64, ms: i64) -> f64 {
 }
 
 /// Deletes the sessions that ended before `before_ms`, then the incidents and reason groups no
-/// session kept holds. The hourly rollups stay.
+/// session kept holds. The rollups stay.
 pub fn expire(tx: &Transaction<'_>, before_ms: i64) -> Result<usize, StoreError> {
     let cut_ms = drops::hour_of(before_ms) * 1000;
     let sessions = tx.execute(

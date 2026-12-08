@@ -875,3 +875,65 @@ async fn every_signature_of_the_range_is_counted_beyond_the_fifty_the_table_list
             .any(|(row, drops)| row.signature == "ERR_TEST_59" && *drops == 1)
     );
 }
+
+#[tokio::test]
+async fn a_day_of_india_starts_at_its_own_midnight_after_its_sessions_are_gone() {
+    let mut lab = Lab::new().await;
+    let india = TimeZone::get("Asia/Kolkata").unwrap();
+    // Midnight of 2025-10-30 in India: 18:30 UTC the day before.
+    let midnight = NOW_MS - 41 * HOUR_MS - 30 * 60_000;
+    let run = lab.run(1, midnight - DAY_MS, None, 3095).await;
+    for ended in [midnight - 10 * 60_000, midnight + 10 * 60_000] {
+        lab.play(
+            run,
+            ended - 5 * 60_000,
+            5 * 60_000,
+            DropCategory::Crash,
+            None,
+            None,
+        )
+        .await;
+    }
+    let hours = lab.read(|conn| stored::pending_hours(conn, NOW_MS)).await;
+    lab.metrics
+        .write(move |tx| -> Result<(), StoreError> {
+            for hour in hours {
+                stored::roll_up(tx, hour, NOW_MS)?;
+            }
+            sessions::expire(tx, NOW_MS)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let days = lab
+        .read(move |conn| day_rates(conn, midnight - DAY_MS, midnight + DAY_MS, NOW_MS, &india))
+        .await;
+
+    let crashes: Vec<(&str, i64)> = days
+        .iter()
+        .map(|day| {
+            let crashes = day
+                .drops
+                .iter()
+                .find(|(category, _)| *category == DropCategory::Crash)
+                .map_or(0, |(_, drops)| *drops);
+            (day.day.as_str(), crashes)
+        })
+        .collect();
+    assert_eq!(crashes, [("2025-10-29", 1), ("2025-10-30", 1)]);
+}
+
+#[test]
+fn the_hours_of_a_day_chart_start_on_the_zones_own_hours() {
+    let india = TimeZone::get("Asia/Kolkata").unwrap();
+    let newfoundland = TimeZone::get("America/St_Johns").unwrap();
+
+    // 12:00 UTC is 17:30 in India and 09:30 in Newfoundland: their hour began at 11:30 UTC.
+    for zone in [&india, &newfoundland] {
+        let starts = buckets(DropsRange::Day, NOW_MS, zone);
+        assert_eq!(starts[23], NOW_MS - 30 * 60_000);
+        assert_eq!(starts[24], NOW_MS + 30 * 60_000);
+    }
+    assert_eq!(buckets(DropsRange::Day, NOW_MS, &TimeZone::UTC)[23], NOW_MS);
+}

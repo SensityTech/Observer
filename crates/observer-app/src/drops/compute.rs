@@ -55,8 +55,8 @@ const AFTER_A_CHANGE: [DropCategory; 4] = [
 ];
 
 /// The times a range reads: what it shows, and the two windows its trends compare. Every edge but
-/// now and the day range's "yesterday at this time" falls on an hour, so that whole hours are read
-/// from their rollups.
+/// now and the day range's "yesterday at this time" falls on a quarter of an hour, so that whole
+/// quarters are read from their rollups.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) struct Windows {
     pub from_ms: i64,
@@ -250,15 +250,15 @@ fn trend_of(now: &Counts, before: &Counts, phi: f64, keep: impl Fn(&Group) -> bo
     trend(&comparison, stats::verdict(&comparison), now, before)
 }
 
-/// The hours from `from_ms` to `to_ms`, read once for what several answers need.
+/// The quarters of an hour from `from_ms` to now, read once for what several answers need.
 struct Hours {
-    hours: BTreeMap<i64, Counts>,
+    quarters: BTreeMap<i64, Counts>,
 }
 
 impl Hours {
     fn read(conn: &Connection, from_ms: i64, now_ms: i64) -> Result<Self, StoreError> {
         Ok(Self {
-            hours: stored::hourly(
+            quarters: stored::quarterly(
                 conn,
                 stored::hour_of(from_ms),
                 stored::hour_of(now_ms) + 3600,
@@ -267,16 +267,16 @@ impl Hours {
         })
     }
 
-    /// The counts of the hours that start from `from_ms` to before `to_ms`. A day of a time zone
-    /// that is not on whole hours is read on the hours around it.
+    /// The counts of the quarters that start from `from_ms` to before `to_ms`: a day of any time
+    /// zone starts on a quarter.
     fn between(&self, from_ms: i64, to_ms: i64) -> Counts {
         let mut counts = Counts::default();
-        for hour in self
-            .hours
+        for quarter in self
+            .quarters
             .range(from_ms.div_euclid(1000)..to_ms.div_euclid(1000))
-            .map(|(_, hour)| hour)
+            .map(|(_, quarter)| quarter)
         {
-            counts.add(hour);
+            counts.add(quarter);
         }
         counts
     }
@@ -520,12 +520,16 @@ fn categories(reads: &Reads, hours: &Hours, zone: &TimeZone) -> Vec<CategoryShar
         .collect()
 }
 
-/// The starts of a range's buckets, and the end of the last: hours up to a week, days of `zone`
+/// The starts of a range's buckets, and the end of the last: hours of `zone` up to a week, its days
 /// beyond.
 fn buckets(range: DropsRange, now_ms: i64, zone: &TimeZone) -> Vec<i64> {
     if range.step() == 3600 {
         let count = range.days() * 24;
-        let last = stored::hour_of(now_ms) * 1000;
+        // In India an hour starts at half past one of UTC's.
+        let offset_ms = Timestamp::from_millisecond(now_ms).map_or(0, |now| {
+            i64::from(zone.to_offset(now).seconds()).rem_euclid(3600) * 1000
+        });
+        let last = (now_ms - offset_ms).div_euclid(HOUR_MS) * HOUR_MS + offset_ms;
         return (0..=count)
             .map(|step| last - (count - 1 - step) * HOUR_MS)
             .collect();
