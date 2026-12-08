@@ -1063,6 +1063,37 @@ describe('ServerSetupPage', () => {
         within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
     });
 
+    it('should keep the edition clicked, the one checked already too, or gone on with, when the search answers late', async () => {
+        const late = () => {
+            let answer: (response: Response) => void = () => {};
+            const response = new Promise<Response>((resolve) => {
+                answer = resolve;
+            });
+            serve({ [DISCOVER_ROUTE]: () => response });
+            return () =>
+                act(() => answer(Response.json({ places: PLACES, servers: [ENHANCED], truncated: false })));
+        };
+        const legacy = (view: Awaited<ReturnType<typeof page>>) =>
+            (view.getByRole('radio', { name: /FiveM Legacy/ }) as HTMLInputElement).checked;
+
+        const clicked = late();
+        const first = await page({ atEdition: true });
+        expect(legacy(first)).toBe(true);
+        fireEvent.click(first.getByRole('radio', { name: /FiveM Legacy/ }));
+        await clicked();
+        await settle();
+        expect(legacy(first)).toBe(true);
+        cleanup();
+
+        const passed = late();
+        const second = await page({ atEdition: true });
+        await second.press(words.continue);
+        await passed();
+        await settle();
+        await second.press(words.back);
+        expect(legacy(second)).toBe(true);
+    });
+
     it('should browse to a folder, show what its check finds, and go on with it', async () => {
         const api = serve({
             [FOLDERS_ROUTE]: json(FXSERVER_FOLDERS),
