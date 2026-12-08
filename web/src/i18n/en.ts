@@ -7067,6 +7067,10 @@ export const en = {
                 name: 'Nodes',
                 about: 'The other Observers whose servers this hub shows. Each pairs once, with a string shown here, then opens its own link to the hub.',
             },
+            node: {
+                name: 'Node',
+                about: 'This Observer as the node of a hub: the hub it pairs with, the link between them, and what the hub may do here.',
+            },
             data: {
                 name: 'Data kept',
                 about: 'What Observer records, and for how long: file changes, players and their sessions, statistics.',
@@ -7276,6 +7280,14 @@ export const en = {
             switchNode: {
                 label: 'Node',
                 about: "Lets the hub this Observer pairs with use its servers' API, over a link this Observer opens itself: no port to open here. The hub's users act within the permissions the hub gives them and what this node allows. Applies at Observer's next start; turned off, the link closes at once.",
+            },
+            nodeHostCode: {
+                label: 'Host code from the hub',
+                about: "Lets the hub's owner do here what only this Observer's owner may: the launch settings, the host's folders, the server tools, the crash dumps. Off, the hub is refused there, and each refusal goes in the audit log.",
+            },
+            nodeLoopbackPanel: {
+                label: 'This panel on this host only',
+                about: 'This panel answers browsers on this host only: from anywhere else, the hub is the way in. A browser on the host stays the way in while the hub is gone.',
             },
             switchServers: {
                 label: 'Several servers',
@@ -8257,6 +8269,52 @@ export const en = {
                 label: 'Pairing string',
                 done: 'Done',
             },
+        },
+        node: {
+            off: 'This Observer is no node. Turn the Node feature on under Features, then restart Observer.',
+            loadFailed: 'The link to the hub could not be read.',
+            pair: 'Pair with a hub',
+            pairing: 'Pairing string',
+            pairingHint:
+                "The hub's owner adds this Observer under Settings › Nodes, which shows the string once. It works once, for 30 minutes.",
+            pairButton: 'Pair',
+            pairingMissing: 'Paste the string the hub shows.',
+            paired: (url: string) => `Paired with ${url}.`,
+            hub: 'Hub',
+            link: 'Link',
+            links: {
+                connecting: 'Connecting',
+                online: 'Connected',
+                offline: 'Not connected',
+                outdated: 'Versions differ',
+                revoked: 'Refused by the hub',
+            },
+            since: (when: string) => `since ${when}`,
+            revokedAbout:
+                "The hub no longer knows this Observer's key: it was removed at the hub, or the key file was lost. Forget the hub, then pair again with a new string.",
+            outdatedAbout:
+                'Hub and node run different versions of Observer: nothing goes through until one of them is updated.',
+            address: 'Address',
+            nodeId: 'Known to the hub as',
+            hubKey: "Hub's key",
+            certificate: 'Certificate',
+            pinned: 'Pinned at pairing',
+            authorities: "Checked against the system's authorities",
+            pairedAt: 'Paired',
+            auditPending: 'Audit entries to send',
+            unpair: 'Forget the hub…',
+            unpairTitle: 'Forget the hub?',
+            unpairAbout:
+                "This Observer's key is erased and the link closes: the hub can no longer reach its servers. Pairing again takes a new string from the hub.",
+            unpairConfirm: 'Forget the hub',
+            unpaired: 'The hub is forgotten.',
+            limits: 'What the hub may do',
+            saved: 'Saved.',
+            discarded: 'Changes dropped.',
+            awayTitle: 'Keep this panel to its host?',
+            awayAbout:
+                'You reach this panel from another machine. Once this is saved, this browser loses it: the way in is then the hub, or a browser on the host.',
+            awayConfirm: 'Save',
         },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,

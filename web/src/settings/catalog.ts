@@ -80,6 +80,8 @@ export type SettingId =
     | 'switchServers'
     | 'switchHub'
     | 'switchNode'
+    | 'nodeHostCode'
+    | 'nodeLoopbackPanel'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -151,6 +153,7 @@ export type CategoryId =
     | 'features'
     | 'servers'
     | 'nodes'
+    | 'node'
     | 'data'
     | 'tools'
     | 'panel'
@@ -383,6 +386,15 @@ export const CATEGORIES: readonly Category[] = [
         group: 'observer',
         access: 'owner',
         settings: [],
+    },
+    {
+        id: 'node',
+        group: 'observer',
+        access: 'owner',
+        settings: [
+            { id: 'nodeHostCode', applies: 'now' },
+            { id: 'nodeLoopbackPanel', applies: 'now' },
+        ],
     },
     {
         id: 'panel',

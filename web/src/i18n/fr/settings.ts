@@ -84,6 +84,10 @@ export const settings = section('settings', {
             name: 'Nœuds',
             about: 'Les autres Observer dont ce hub montre les serveurs. Chacun s’appaire une fois, avec une chaîne montrée ici, puis ouvre lui-même sa liaison vers le hub.',
         },
+        node: {
+            name: 'Nœud',
+            about: 'Cet Observer comme nœud d’un hub : le hub auquel il s’appaire, la liaison entre eux, et ce que le hub peut faire ici.',
+        },
         data: {
             name: 'Données gardées',
             about: 'Ce qu’Observer enregistre, et combien de temps\u00a0: fichiers modifiés, joueurs et leurs sessions, statistiques.',
@@ -293,6 +297,14 @@ export const settings = section('settings', {
         switchNode: {
             label: 'Nœud',
             about: 'Laisse le hub auquel cet Observer est appairé utiliser l’API de ses serveurs, par une liaison que cet Observer ouvre lui-même : aucun port à ouvrir ici. Les utilisateurs du hub agissent dans les permissions que le hub leur donne et ce que ce nœud autorise. S’applique au prochain démarrage d’Observer ; désactivé, la liaison se ferme aussitôt.',
+        },
+        nodeHostCode: {
+            label: 'Code de l’hôte depuis le hub',
+            about: 'Laisse le propriétaire du hub faire ici ce que seul le propriétaire de cet Observer peut faire : les réglages de lancement, les dossiers de l’hôte, les outils serveur, les dumps de crash. Désactivé, le hub y est refusé, et chaque refus va dans le journal d’audit.',
+        },
+        nodeLoopbackPanel: {
+            label: 'Ce panel sur cet hôte seulement',
+            about: 'Ce panel ne répond qu’aux navigateurs de cet hôte : de partout ailleurs, on passe par le hub. Un navigateur sur l’hôte reste l’accès tant que le hub n’est plus là.',
         },
         switchServers: {
             label: 'Plusieurs serveurs',
@@ -1276,6 +1288,52 @@ export const settings = section('settings', {
             label: 'Chaîne d’appairage',
             done: 'Terminé',
         },
+    },
+    node: {
+        off: 'Cet Observer n’est pas un nœud. Activez la fonctionnalité Nœud sous Fonctionnalités, puis redémarrez Observer.',
+        loadFailed: 'La liaison avec le hub n’a pas pu être lue.',
+        pair: 'S’appairer à un hub',
+        pairing: 'Chaîne d’appairage',
+        pairingHint:
+            'Le propriétaire du hub ajoute cet Observer sous Paramètres › Nœuds, qui montre la chaîne une fois. Elle ne sert qu’une fois, pendant 30 minutes.',
+        pairButton: 'Appairer',
+        pairingMissing: 'Collez la chaîne que montre le hub.',
+        paired: (url) => `Appairé avec ${url}.`,
+        hub: 'Hub',
+        link: 'Liaison',
+        links: {
+            connecting: 'Connexion…',
+            online: 'Connecté',
+            offline: 'Pas connecté',
+            outdated: 'Versions différentes',
+            revoked: 'Refusé par le hub',
+        },
+        since: (when) => `depuis le ${when}`,
+        revokedAbout:
+            'Le hub ne connaît plus la clé de cet Observer : il a été retiré au hub, ou le fichier de clé a été perdu. Oubliez le hub, puis appairez-vous de nouveau avec une nouvelle chaîne.',
+        outdatedAbout:
+            'Le hub et le nœud font tourner des versions différentes d’Observer : rien ne passe avant que l’un des deux soit mis à jour.',
+        address: 'Adresse',
+        nodeId: 'Connu du hub comme',
+        hubKey: 'Clé du hub',
+        certificate: 'Certificat',
+        pinned: 'Épinglé à l’appairage',
+        authorities: 'Vérifié auprès des autorités du système',
+        pairedAt: 'Appairé',
+        auditPending: 'Entrées d’audit à envoyer',
+        unpair: 'Oublier le hub…',
+        unpairTitle: 'Oublier le hub ?',
+        unpairAbout:
+            'La clé de cet Observer est effacée et la liaison se ferme : le hub ne peut plus atteindre ses serveurs. S’appairer de nouveau demande une nouvelle chaîne au hub.',
+        unpairConfirm: 'Oublier le hub',
+        unpaired: 'Le hub est oublié.',
+        limits: 'Ce que le hub peut faire',
+        saved: 'Enregistré.',
+        discarded: 'Modifications abandonnées.',
+        awayTitle: 'Garder ce panel à son hôte ?',
+        awayAbout:
+            'Vous atteignez ce panel depuis une autre machine. Une fois ceci enregistré, ce navigateur le perd : on y entre alors par le hub, ou par un navigateur sur l’hôte.',
+        awayConfirm: 'Enregistrer',
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

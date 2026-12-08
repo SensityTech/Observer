@@ -23,6 +23,7 @@ import { FilesSettings } from './Files';
 import { LaunchSettings } from './Launch';
 import { PanelSettings } from './Panel';
 import { RestartSettings } from './Restarts';
+import { NodeSettings } from './Node';
 import { NodesSettings } from './Nodes';
 import { ServersSettings } from './Servers';
 import { CategoryHead } from './Row';
@@ -45,6 +46,7 @@ const CONTENT = {
     features: FeatureSettings,
     servers: ServersSettings,
     nodes: NodesSettings,
+    node: NodeSettings,
     data: DataSettings,
     tools: ToolSettings,
     panel: PanelSettings,
