@@ -482,6 +482,14 @@ export const settings = section('settings', {
             label: 'Pipelines',
             about: 'Des envois depuis la CI/CD, chacun avec sa propre clé.',
         },
+        fileSessions: {
+            label: 'Sessions en direct',
+            about: 'Qui est connecté en SFTP maintenant, ce que chacun a transféré, et en fermer une.',
+        },
+        fileLimits: {
+            label: 'Limites de transfert',
+            about: 'Le débit d’envoi que partagent les sessions, l’espace libre à garder, et les connexions avant identification.',
+        },
         language: {
             label: 'Langue',
             about: 'La langue dans laquelle le panel vous parle, partout où vous vous connectez.',
@@ -794,7 +802,7 @@ export const settings = section('settings', {
             ready: (zooms) =>
                 `Découpée en tuiles sur ${count(zooms, { one: 'niveau de zoom', other: 'niveaux de zoom' })}\u00a0: la carte ne charge que ce qu’elle montre, jusqu’aux pixels de l’image.`,
             tooLarge:
-                'Trop grande pour être découpée en JPEG ou en WebP\u00a0: la carte la charge entière. Enregistrée en PNG, elle est découpée quelle que soit sa taille.',
+                'Trop grande pour être découpée en JPEG, en WebP ou en PNG entrelacé\u00a0: la carte la charge entière. Enregistrée en PNG non entrelacé, elle est découpée quelle que soit sa taille.',
             failed: 'Elle n’a pas pu être découpée en tuiles\u00a0: la carte la charge entière.',
         },
         apply: 'Placer l’image',

@@ -440,7 +440,7 @@ impl Clothing {
         upload_id: &str,
     ) -> Result<ClothingProjectView, Error> {
         let _writer = self.inner.writer.lock().await;
-        let (record, mut project) = self.head(id).await?;
+        let (record, project) = self.head(id).await?;
         let Some(index) = project
             .items
             .iter()
@@ -448,6 +448,12 @@ impl Clothing {
         else {
             return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
         };
+        // The build streams a prop's model and textures only.
+        if project.items[index].slot.is_prop() {
+            return Err(uploads::to_error(uploads::UploadError::Refused(
+                uploads::UploadRefusal::NotLinked,
+            )));
+        }
         let upload_id = upload_id.to_owned();
         let (file, digest) = self
             .blocking(move |store| {
@@ -481,11 +487,14 @@ impl Clothing {
                 Ok((file, digest))
             })
             .await?;
-        let item = &mut project.items[index];
+        let mut after = project.clone();
+        let item = &mut after.items[index];
         match file {
             LinkedFile::FirstPerson => item.first_person = Some(digest),
             LinkedFile::Physics => item.physics = Some(digest),
         }
+        edit::check(&project, &after).map_err(|refusal| super::refused(&refusal))?;
+        let project = after;
         let resource = project.resource.clone();
         let cause = VersionCause::Edited {
             edit: match file {

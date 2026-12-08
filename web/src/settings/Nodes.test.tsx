@@ -166,5 +166,7 @@ describe('Nodes settings', () => {
 
         await screen.findByText(nodes.removed);
         expect(sent.some(({ route }) => route === 'DELETE /nodes/paris')).toBe(true);
+        // Read again, the live topic or not.
+        await waitFor(() => expect(sent.filter(({ route }) => route === 'GET /nodes')).toHaveLength(2));
     });
 });

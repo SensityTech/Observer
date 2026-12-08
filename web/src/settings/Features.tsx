@@ -82,7 +82,10 @@ export function FeatureSettings() {
         onError: (error, { feature }) =>
             setOutcome({
                 tone: 'danger',
-                message: `${t.settings.items[SWITCH_OF[feature]].label}: ${errorMessage(t, error)}`,
+                message: t.common.labelled(
+                    t.settings.items[SWITCH_OF[feature]].label,
+                    errorMessage(t, error),
+                ),
             }),
     });
 

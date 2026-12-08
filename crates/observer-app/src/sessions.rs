@@ -368,8 +368,9 @@ impl Accounts {
     }
 
     /// The caller as their session stands now, or `None` once it has ended: signed out, expired,
-    /// revoked, or its user's password or permissions changed. Unlike a request, this does not
-    /// count as activity: a socket left open alone does not keep a session alive.
+    /// revoked, or its user's password or permissions changed; or once the owner asks the account to
+    /// set up two-factor authentication first. Unlike a request, this does not count as activity:
+    /// a socket left open alone does not keep a session alive.
     pub async fn recheck(&self, caller: &Caller) -> Result<Option<Caller>, Error> {
         let (session_id, client) = (caller.session_id, caller.client.clone());
         let now = self.clock.now();
@@ -379,7 +380,10 @@ impl Accounts {
                     return Ok(None);
                 };
                 let user = live_user(conn, &session, now)?;
-                Ok(user.map(|user| Caller::new(&session, &user, client)))
+                // A socket is no way around what the owner now asks of the account first.
+                Ok(user
+                    .map(|user| Caller::new(&session, &user, client))
+                    .filter(|caller| !caller.must_set_up_two_factor))
             })
             .await
     }
@@ -503,49 +507,27 @@ impl Accounts {
         }
         self.confirm_password(caller, password, AuditAction::Reauthenticated)
             .await?;
-        let attempt = if caller.two_factor {
-            Some(self.attempts.reserve(caller.client.ip, true)?)
-        } else {
-            None
-        };
         let record = Record::by(caller, AuditAction::Reauthenticated).target(&caller.username);
-        let used = Record::by(caller, AuditAction::RecoveryCodeUsed).target(&caller.username);
-        let (session_id, user_id, username) = (caller.session_id, caller.user_id, caller.username.clone());
+        let (session_id, username) = (caller.session_id, caller.username.clone());
         let network = throttle::network(caller.client.ip);
-        let code = code.map(str::to_owned);
         let now = self.clock.now();
-        let confirmed = self
-            .db
-            .write(move |tx| -> Result<_, Error> {
-                let second = match code.as_deref() {
-                    Some(code) if existing(tx, user_id)?.two_factor => {
-                        match two_factor::redeem(tx, user_id, code, now)? {
-                            Some(redeemed) => Some(redeemed),
-                            None => return Ok(false),
-                        }
-                    }
-                    _ => None,
-                };
-                clear_failures(tx, &username, &network, now)?;
-                let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
-                session.reauthenticated_at = Some(now);
-                sessions::update(tx, &session)?;
-                record.write(tx, now)?;
-                if let Some(Redeemed::Recovery { left }) = second {
-                    used.details(json!({ "left": left })).write(tx, now)?;
-                }
-                Ok(true)
-            })
-            .await?;
-        if !confirmed {
-            self.record_confirmation_failure(caller, AuditAction::Reauthenticated)
-                .await?;
-            return Err(ErrorCode::InvalidTwoFactorCode.into());
+        let confirm = move |tx: &Connection| -> Result<(), Error> {
+            clear_failures(tx, &username, &network, now)?;
+            let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
+            session.reauthenticated_at = Some(now);
+            sessions::update(tx, &session)?;
+            record.write(tx, now)?;
+            Ok(())
+        };
+        match code {
+            Some(code) if caller.two_factor => {
+                self.with_second_factor(caller, code, AuditAction::Reauthenticated, move |tx, _| {
+                    confirm(tx)
+                })
+                .await
+            }
+            _ => self.db.write(move |tx| confirm(tx)).await,
         }
-        if let Some(attempt) = attempt {
-            attempt.succeeded();
-        }
-        Ok(())
     }
 
     pub async fn logout(&self, caller: &Caller) -> Result<(), Error> {
@@ -564,7 +546,7 @@ impl Accounts {
     }
 
     /// Changes the caller's own password. Every other session of theirs ends; this one stays, and
-    /// counts as just re-authenticated.
+    /// counts as just re-authenticated unless the account also asks for a code.
     pub async fn change_password(&self, caller: &Caller, current: String, next: String) -> Result<(), Error> {
         passwords::check_new(&next)?;
         if next == current {
@@ -589,7 +571,10 @@ impl Accounts {
 
                 let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
                 session.auth_epoch = user.auth_epoch;
-                session.reauthenticated_at = Some(now);
+                // The password alone never stands for the code such an account also asks for.
+                if !user.two_factor {
+                    session.reauthenticated_at = Some(now);
+                }
                 sessions::update(tx, &session)?;
                 sessions::delete_for_user(tx, user_id, Some(session_id))?;
                 record.write(tx, now)?;
@@ -702,7 +687,7 @@ impl Accounts {
 
     /// Counts a wrong password or code from a signed-in caller toward their locks, and audits it as
     /// a failed `attempted` in their name.
-    async fn record_confirmation_failure(
+    pub(crate) async fn record_confirmation_failure(
         &self,
         caller: &Caller,
         attempted: AuditAction,

@@ -451,6 +451,34 @@ impl Neighbours for Others {
     }
 }
 
+/// Endpoints that never come, as from a server whose folder sits on a share that stopped answering.
+#[derive(Debug)]
+struct Unanswered;
+
+impl Neighbours for Unanswered {
+    fn endpoints(&self) -> NeighboursFuture<'_> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn a_launch_whose_other_servers_never_answer_starts_without_checking_them() {
+    let work = Work::new([]);
+    let mut lab = Lab::tuned(&work, |settings| settings.neighbours = Some(Arc::new(Unanswered))).await;
+
+    timeout(WAIT, lab.supervisor.start("test"))
+        .await
+        .expect("the start waited for the other servers")
+        .unwrap();
+    lab.state(State::Online).await;
+
+    timeout(WAIT, lab.supervisor.stop("test"))
+        .await
+        .expect("the stop waited for the other servers")
+        .unwrap();
+    lab.shut_down(false).await;
+}
+
 #[tokio::test]
 async fn a_launch_warns_of_an_endpoint_another_server_adds_and_starts_all_the_same() {
     let work = Work::new([]);

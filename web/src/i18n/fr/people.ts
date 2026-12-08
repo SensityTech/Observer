@@ -2,6 +2,7 @@ import { section } from '../translation';
 import { count, list } from './words';
 
 export const files = section('files', {
+    onNode: 'L’accès aux fichiers est propre à chaque Observer. Celui d’un nœud se règle dans le panel du nœud lui-même\u202f; celui de ce hub, une fois l’un de ses propres serveurs affiché dans la barre latérale.',
     intro: 'Les groupes disent quelles parties du dossier serveur un accès atteint. Les personnes se connectent avec leurs propres clés SSH\u202f; les pipelines avec une clé créée par Observer. Rien ne se connecte tant que SFTP n’a pas d’adresse où écouter.',
     groups: 'Groupes',
     newGroup: 'Nouveau groupe',
@@ -28,6 +29,60 @@ export const files = section('files', {
     deleteGroupMessage: 'Chaque accès qui l’a perd ce qu’il donne, et ses sessions se terminent.',
     deletePipeline: (name) => `Supprimer +${name}\u202f?`,
     deletePipelineMessage: 'Sa clé cesse de fonctionner tout de suite et ses sessions se terminent.',
+    pipelineOff: 'Coupé',
+    noKey: 'Sans clé',
+    limitsTitle: 'Limites',
+    amountInvalid: 'Saisissez un nombre, comme 2,5.',
+    countInvalid: 'Saisissez un nombre entier, comme 8.',
+    budget: (used, budget) => `${used} sur ${budget} aujourd’hui`,
+    sharedOnly: 'Limites partagées',
+    actionsFor: (name) => `Actions pour +${name}`,
+    newKey: 'Nouvelle clé',
+    revokeKey: 'Révoquer la clé',
+    whileOff:
+        'SFTP est éteint ou n’a pas d’adresse : rien ne se connecte. La clé d’un pipeline se révoque quand même ici, et chacun retire ses propres clés dans Mon compte.',
+    newKeyTitle: (name) => `Nouvelle clé pour +${name} ?`,
+    newKeyMessage:
+        'Observer crée une nouvelle paire de clés et montre sa clé privée une seule fois. La clé actuelle cesse de fonctionner tout de suite et les sessions du pipeline se terminent : mettez à jour le secret de la CI juste après.',
+    newKeyAction: 'Créer une nouvelle clé',
+    revokeKeyTitle: (name) => `Révoquer la clé de +${name} ?`,
+    revokeKeyMessage:
+        'Le pipeline ne peut plus se connecter, et ses sessions se terminent. Il garde ses groupes et ses réglages : créez-lui une nouvelle clé pour le réutiliser.',
+    revokeKeyAction: 'Révoquer',
+    sessions: {
+        title: 'Sessions en direct',
+        about: 'Qui est connecté en SFTP maintenant. Actualisé toutes les 5 secondes.',
+        none: 'Personne n’est connecté en SFTP en ce moment.',
+        login: 'Identifiant',
+        servers: 'Serveurs',
+        opened: 'Ouverte',
+        transfer: (moved, bytes) => `${count(moved, { one: 'fichier', other: 'fichiers' })} · ${bytes}`,
+        moved: 'Lu et écrit',
+        readLine: (moved) => `Lu : ${moved}`,
+        writtenLine: (moved) => `Écrit : ${moved}`,
+        pipeline: 'Pipeline',
+        close: 'Fermer',
+        closeNamed: (login, ip) => `Fermer la session de ${login} depuis ${ip}`,
+        closeTitle: (login) => `Fermer la session de ${login} ?`,
+        closeMessage:
+            'Ses transferts s’arrêtent et un envoi inachevé est jeté. Elle peut se reconnecter : retirez son accès pour la tenir dehors.',
+    },
+    limits: {
+        title: 'Limites de transfert',
+        about: 'Ce que partagent toutes les sessions SFTP. Elles s’appliquent tout de suite.',
+        rate: 'Débit partagé des envois, en Mbit/s',
+        rateHint: 'Tous les envois ensemble. Vide pour aucune limite.',
+        floor: 'Espace libre à garder, en Go',
+        floorHint: 'Un envoi qui laisserait moins sur le disque du dossier serveur échoue.',
+        pending: 'Connexions pas encore identifiées',
+        pendingHint:
+            'En même temps. Une de plus est fermée dès qu’elle arrive, et chacune a une minute pour s’identifier.',
+        perNetwork: 'Depuis un même réseau',
+        perNetworkHint: 'Une adresse IPv4 ou un /64 IPv6.',
+        save: 'Enregistrer les limites',
+        saved: 'Enregistré.',
+        ownerOnly: 'Seul le propriétaire change ces limites.',
+    },
     reach: { read: 'Lecture', assets: 'Assets', code: 'Code' },
     effects: { allow: 'Autoriser', deny: 'Refuser' },
     depths: { tree: 'Ce dossier et tout ce qu’il contient', folder: 'Ce dossier seulement' },
@@ -84,6 +139,16 @@ export const files = section('files', {
         copyKey: 'Copier la clé',
         copied: 'Copiée',
         downloadKey: (name) => `Télécharger ${name}.key`,
+        edit: (name) => `Modifier +${name}`,
+        save: 'Enregistrer',
+        enabled: 'Il peut se connecter',
+        ends: 'Fin de la clé',
+        endsHint: '365 jours à partir de maintenant au plus. Seul le propriétaire la repousse.',
+        rate: 'Débit par session, en Mbit/s',
+        rateHint: 'Lectures et écritures de chaque session. Vide pour la seule limite partagée.',
+        budget: 'Budget quotidien d’envoi, en Mo',
+        budgetHint: 'Compté par jour UTC. Vide pour aucun.',
+        budgetUsed: (used) => `${used} envoyés aujourd’hui.`,
     },
 });
 
@@ -142,7 +207,7 @@ export const users = section('users', {
             'Ce compte se connecte avec Discord et n’a pas de mot de passe ici. Il confirme son identité par Discord.',
         servers: 'Où valent ses propres permissions',
         serversHint:
-            'Ses rôles valent là où chaque rôle le dit. Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : des permissions limitées à certains serveurs ne peuvent pas les inclure.',
+            'Ses rôles valent là où chaque rôle le dit. Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même\u202f: des permissions limitées à certains serveurs ne peuvent pas les inclure.',
     },
     serversChoice: {
         reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
@@ -205,7 +270,7 @@ export const users = section('users', {
                 `${count(holders, { one: 'compte a', other: 'comptes ont' })} ce rôle. Un changement les atteint à leur prochain clic\u202f; personne n’est déconnecté.`,
             servers: 'Où il vaut',
             serversHint:
-                'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même : un rôle limité à certains serveurs ne peut pas les donner.',
+                'Gérer les comptes, le journal d’audit et l’accès aux fichiers sont à Observer lui-même\u202f: un rôle limité à certains serveurs ne peut pas les donner.',
             create: 'Créer le rôle',
             save: 'Enregistrer le rôle',
             delete: 'Supprimer le rôle',
@@ -256,6 +321,7 @@ export const myAccount = section('myAccount', {
         addKey: 'Ajouter une clé publique SSH',
         addKeyHint: 'Collez une ligne de votre fichier .pub. Créez-en une avec ssh-keygen -t ed25519.',
         add: 'Ajouter la clé',
+        off: 'SFTP est éteint : rien ne se connecte. Vos clés se retirent quand même.',
     },
     password: {
         title: 'Mot de passe',
@@ -290,10 +356,11 @@ export const myAccount = section('myAccount', {
         turnedOff: 'La double authentification est désactivée.',
         renewed: 'Les nouveaux codes de secours sont prêts. Les anciens ne fonctionnent plus.',
         turnOffTitle: 'Désactiver la double authentification',
-        turnOffBody: 'Votre mot de passe seul vous connectera de nouveau. Saisissez-le pour confirmer.',
+        turnOffBody:
+            'Votre mot de passe seul vous connectera de nouveau. Saisissez-le, avec un code de votre application d’authentification, pour confirmer.',
         newCodesTitle: 'Créer de nouveaux codes de secours',
         newCodesBody:
-            'Vos codes de secours actuels cessent de fonctionner. Saisissez votre mot de passe pour confirmer.',
+            'Vos codes de secours actuels cessent de fonctionner. Saisissez votre mot de passe et un code de votre application d’authentification pour confirmer.',
         newCodesSubmit: 'Créer les codes',
         password: 'Mot de passe',
     },

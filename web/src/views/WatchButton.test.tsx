@@ -7,6 +7,7 @@ import { Permission } from '../api/generated/Permission';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
+import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { WatchButton } from './WatchButton';
 
 const account = (...held: bigint[]): Me => ({
@@ -51,6 +52,7 @@ describe('WatchButton', () => {
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
+        setCurrentServer(DEFAULT_SERVER);
     });
 
     it('should offer to watch once the server says the views run, without reading the views under way', async () => {
@@ -66,6 +68,14 @@ describe('WatchButton', () => {
 
         expect(screen.queryByRole('button')).toBeNull();
         expect(asked).toEqual(['/api/servers/default/views/status']);
+    });
+
+    it("should offer nothing on a node's server, whose view the hub cannot pass on", async () => {
+        setCurrentPlace({ node: 'paris', server: 'default' });
+        const asked = await button(account(Permission.PlayersView, Permission.PlayersWatch), true);
+
+        expect(screen.queryByRole('button')).toBeNull();
+        expect(asked).toEqual([]);
     });
 
     it('should ask nothing for an account that may not watch', async () => {

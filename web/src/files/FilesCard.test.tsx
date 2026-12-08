@@ -7,7 +7,7 @@ import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { FilesCard } from './FilesCard';
 
-const MINE: MyFileAccess = { login: 'ada', groups: [], keys: [], folders: [] };
+const MINE: MyFileAccess = { login: 'ada', groups: [], keys: [], folders: [], running: true };
 
 /** The card, `GET /api/account/files` answering `status` with `body`. */
 const card = (status: number, body: unknown) => {
@@ -46,6 +46,25 @@ describe('FilesCard', () => {
         const { findByText } = card(200, { ...MINE, folders: ['default', 'test'] });
 
         expect(await findByText(en.myAccount.files.folders('/default, /test'))).not.toBeNull();
+    });
+
+    it('should offer only to remove the keys while SFTP is off', async () => {
+        const key = {
+            id: 1,
+            algorithm: 'ssh-ed25519',
+            fingerprint: 'SHA256:leaked',
+            comment: '',
+            createdAt: '2026-12-08T00:00:00Z',
+            expiresAt: null,
+            lastUsedAt: null,
+            lastUsedIp: null,
+        };
+
+        const { findByText, queryByText, getByRole } = card(200, { ...MINE, running: false, keys: [key] });
+
+        expect(await findByText(en.myAccount.files.off)).not.toBeNull();
+        expect(getByRole('button', { name: en.myAccount.files.removeNamed('SHA256:leaked') })).not.toBeNull();
+        expect(queryByText(en.myAccount.files.add)).toBeNull();
     });
 
     it('should stay away while SFTP does not run', async () => {

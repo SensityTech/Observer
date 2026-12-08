@@ -12,7 +12,7 @@ import { PasswordField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
-import { RecoveryCodesList, SetupDialog, refreshAccount } from './SetupDialog';
+import { CodeField, RecoveryCodesList, SetupDialog, refreshAccount } from './SetupDialog';
 
 /** Below this many recovery codes, the card asks for new ones. */
 const FEW_CODES = 3;
@@ -143,14 +143,14 @@ export function TwoFactorCard({ id }: { id: string }) {
                 />
             )}
             {open === 'off' && (
-                <PasswordDialog
+                <ProofDialog
                     title={t.myAccount.twoFactor.turnOffTitle}
                     body={t.myAccount.twoFactor.turnOffBody}
                     submit={t.myAccount.twoFactor.turnOff}
                     danger
                     onClose={() => setOpen(null)}
-                    onConfirm={async (password) => {
-                        await disableTwoFactor(password);
+                    onConfirm={async (password, code) => {
+                        await disableTwoFactor(password, code);
                         setOpen(null);
                         setDone(t.myAccount.twoFactor.turnedOff);
                         void refreshAccount(queryClient);
@@ -192,13 +192,13 @@ function NewCodesDialog({ onClose, onRenewed }: { onClose: () => void; onRenewed
         );
     }
     return (
-        <PasswordDialog
+        <ProofDialog
             title={t.myAccount.twoFactor.newCodesTitle}
             body={t.myAccount.twoFactor.newCodesBody}
             submit={t.myAccount.twoFactor.newCodesSubmit}
             onClose={onClose}
-            onConfirm={async (password) => {
-                const renewed = await renewRecoveryCodes(password);
+            onConfirm={async (password, code) => {
+                const renewed = await renewRecoveryCodes(password, code);
                 onRenewed();
                 setCodes(renewed.codes);
             }}
@@ -206,8 +206,11 @@ function NewCodesDialog({ onClose, onRenewed }: { onClose: () => void; onRenewed
     );
 }
 
-/** The password asked again before a change to two-factor authentication. */
-function PasswordDialog({
+/**
+ * The password and a code from the app, or a recovery code, asked again before a change to two-factor
+ * authentication: the password alone never stands for the phone.
+ */
+function ProofDialog({
     title,
     body,
     submit,
@@ -220,29 +223,42 @@ function PasswordDialog({
     submit: string;
     danger?: boolean;
     onClose: () => void;
-    onConfirm: (password: string) => Promise<void>;
+    onConfirm: (password: string, code: string) => Promise<void>;
 }) {
     const { t } = useI18n();
     const [password, setPassword] = useState('');
-    const [problem, setProblem] = useState<string | null>(null);
+    const [code, setCode] = useState('');
+    const [problems, setProblems] = useState<{ password: string | null; code: string | null }>({
+        password: null,
+        code: null,
+    });
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
     const confirm = async () => {
-        if (password === '') {
-            setProblem(t.validation.required);
+        const blank = { password: password === '', code: code.trim() === '' };
+        setProblems({
+            password: blank.password ? t.validation.required : null,
+            code: blank.code ? t.validation.required : null,
+        });
+        if (blank.password || blank.code) {
             return;
         }
         setPending(true);
         setFailure(null);
         try {
-            await onConfirm(password);
+            await onConfirm(password, code);
         } catch (error) {
             setPending(false);
-            setPassword('');
-            if (error instanceof ApiError && error.code === 'wrong_password') {
-                setProblem(errorMessage(t, error));
+            setCode('');
+            const reason = error instanceof ApiError ? error.code : null;
+            if (reason === 'invalid_two_factor_code') {
+                setProblems({ password: null, code: errorMessage(t, error) });
+            } else if (reason === 'wrong_password') {
+                setPassword('');
+                setProblems({ password: errorMessage(t, error), code: null });
             } else {
+                setPassword('');
                 setFailure(errorMessage(t, error));
             }
         }
@@ -253,7 +269,7 @@ function PasswordDialog({
             title={title}
             onClose={onClose}
             onSubmit={() => void confirm()}
-            closeOnBackdrop={password === ''}
+            closeOnBackdrop={password === '' && code === ''}
             footer={
                 <>
                     <Button tone="ghost" onClick={onClose}>
@@ -271,10 +287,20 @@ function PasswordDialog({
                 label={t.myAccount.twoFactor.password}
                 autoComplete="current-password"
                 value={password}
-                error={problem}
+                error={problems.password}
                 onChange={(event) => {
                     setPassword(event.target.value);
-                    setProblem(null);
+                    setProblems((found) => ({ ...found, password: null }));
+                }}
+            />
+            <CodeField
+                label={t.reauth.code}
+                hint={t.reauth.codeHint}
+                value={code}
+                error={problems.code}
+                onChange={(value) => {
+                    setCode(value);
+                    setProblems((found) => ({ ...found, code: null }));
                 }}
             />
         </Dialog>

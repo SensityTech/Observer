@@ -397,7 +397,7 @@ function BanItem({ ban, zone, onEdit, onLift }: { ban: Ban; zone: string } & Row
                 </div>
             </dl>
             {ban.state === 'active' && !ban.fromHub && (onEdit !== undefined || onLift !== undefined) && (
-                <div className="flex gap-2 [&>button]:flex-1">
+                <div className="flex flex-wrap gap-2 [&>button]:flex-1">
                     {onEdit !== undefined && (
                         <Button icon={Pencil} onClick={onEdit}>
                             {words.edit}

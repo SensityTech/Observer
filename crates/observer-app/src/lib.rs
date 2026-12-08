@@ -75,7 +75,8 @@ pub use entities::{Entities, EntitiesSetup, EntitiesTask};
 pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
 pub use files::{
-    CommitGate, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, Login, Site, file_group,
+    CommitGate, Counts, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, LiveSession, Login,
+    Opened, OtherSite, Rate, Site, file_group,
 };
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};
@@ -89,7 +90,7 @@ pub use servers::Servers;
 pub use sessions::{Caller, Client, SignedIn};
 pub use setup::SetupToken;
 pub use statistics::Statistics;
-pub use supervision::{ConsoleLines, LinesMissed, Running, ServerPlace, Setup, Supervision};
+pub use supervision::{ConsoleLines, LinesMissed, OtherServers, Running, ServerPlace, Setup, Supervision};
 pub use tools::{ReportError, RunResult, Target, Tools, ToolsHook, ToolsSetup, outcome_text, report};
 #[cfg(any(test, feature = "test-support"))]
 pub use two_factor::code_at as two_factor_code;

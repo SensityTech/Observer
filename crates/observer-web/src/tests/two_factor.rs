@@ -136,12 +136,13 @@ async fn a_recovery_code_signs_in_once_and_the_codes_left_are_counted() {
     assert_eq!(used.len(), 1);
     assert_eq!(used[0]["details"]["left"], 9);
 
+    let renew = json!({ "password": OWNER_PASSWORD, "code": enrolled.recovery[5] });
     let renewed = server
         .call(
             Method::POST,
             "/api/account/two-factor/recovery-codes",
             Some(&session),
-            Some(json!({ "password": OWNER_PASSWORD })),
+            Some(renew),
         )
         .await;
     assert_eq!(renewed.status, StatusCode::OK, "{}", renewed.text);
@@ -197,6 +198,55 @@ async fn confirming_who_one_is_takes_the_code_too() {
     );
 }
 
+#[tokio::test]
+async fn an_open_session_and_the_password_never_stand_for_the_phone() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let enrolled = server.enroll(&owner, OWNER_PASSWORD).await;
+    server.clock.advance(SignedDuration::from_mins(11));
+
+    let renew = |body: Value| {
+        server.call(
+            Method::POST,
+            "/api/account/two-factor/recovery-codes",
+            Some(&owner),
+            Some(body),
+        )
+    };
+    let wrong = renew(json!({ "password": OWNER_PASSWORD, "code": "000000" })).await;
+    assert_eq!(wrong.code(), "invalid_two_factor_code", "{}", wrong.text);
+    server.clock.advance(SignedDuration::from_secs(2));
+    let without = renew(json!({ "password": OWNER_PASSWORD })).await;
+    assert!(without.status.is_client_error(), "{}", without.text);
+    let status = server
+        .call(Method::GET, "/api/account/two-factor", Some(&owner), None)
+        .await;
+    assert_eq!(status.json()["recoveryCodesLeft"], 10);
+
+    let change = json!({ "current": OWNER_PASSWORD, "next": "a new passphrase for ada" });
+    let changed = server
+        .call(Method::POST, "/api/account/password", Some(&owner), Some(change))
+        .await;
+    assert_eq!(changed.status, StatusCode::NO_CONTENT, "{}", changed.text);
+    let after_the_change = require(&server, &owner, true).await;
+    assert_eq!(
+        after_the_change.code(),
+        "reauth_required",
+        "{}",
+        after_the_change.text
+    );
+
+    let reauth = json!({ "password": "a new passphrase for ada", "code": enrolled.recovery[0] });
+    let confirmed = server
+        .call(Method::POST, "/api/auth/reauth", Some(&owner), Some(reauth))
+        .await;
+    assert_eq!(confirmed.status, StatusCode::NO_CONTENT, "{}", confirmed.text);
+    assert_eq!(
+        require(&server, &owner, true).await.status,
+        StatusCode::NO_CONTENT
+    );
+}
+
 async fn require(server: &Server, owner: &Session, required: bool) -> super::Reply {
     server
         .call(
@@ -246,22 +296,22 @@ async fn turning_it_off_asks_for_the_password_and_the_owner_can_require_it_of_ev
         .await;
     assert_eq!(status.json()["required"], true);
 
-    server.enroll(&grace, "grace chose this one").await;
+    let graces = server.enroll(&grace, "grace chose this one").await;
     let opened = server
         .call(Method::GET, "/api/account/sessions", Some(&grace), None)
         .await;
     assert_eq!(opened.status, StatusCode::OK, "{}", opened.text);
 
-    let disable = |password: &str| {
+    let disable = |password: &str, code: &str| {
         server.call(
             Method::POST,
             "/api/account/two-factor/disable",
             Some(&grace),
-            Some(json!({ "password": password })),
+            Some(json!({ "password": password, "code": code })),
         )
     };
     assert_eq!(
-        disable("grace chose this one").await.code(),
+        disable("grace chose this one", &graces.recovery[0]).await.code(),
         "two_factor_enforced"
     );
 
@@ -278,10 +328,13 @@ async fn turning_it_off_asks_for_the_password_and_the_owner_can_require_it_of_ev
         require(&server, &owner, false).await.status,
         StatusCode::NO_CONTENT
     );
-    let wrong = disable("not the password").await;
+    let wrong = disable("not the password", &graces.recovery[0]).await;
     assert_eq!(wrong.code(), "wrong_password");
     server.clock.advance(SignedDuration::from_secs(2));
-    let off = disable("grace chose this one").await;
+    let without_the_phone = disable("grace chose this one", "000000").await;
+    assert_eq!(without_the_phone.code(), "invalid_two_factor_code");
+    server.clock.advance(SignedDuration::from_secs(2));
+    let off = disable("grace chose this one", &graces.recovery[0]).await;
     assert_eq!(off.status, StatusCode::NO_CONTENT, "{}", off.text);
     let signed_in = server.login("grace", "grace chose this one").await;
     assert_eq!(signed_in.status, StatusCode::OK, "{}", signed_in.text);
@@ -289,7 +342,7 @@ async fn turning_it_off_asks_for_the_password_and_the_owner_can_require_it_of_ev
     let changed = server.actions(&owner, "two_factor_requirement_changed").await;
     assert_eq!(changed.len(), 2);
     let disabled = server.actions(&owner, "two_factor_disabled").await;
-    assert_eq!(disabled.len(), 2, "{disabled:?}");
+    assert_eq!(disabled.len(), 3, "{disabled:?}");
     assert!(
         !disabled
             .iter()

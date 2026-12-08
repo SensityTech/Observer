@@ -84,6 +84,10 @@ const DAYS = new Set<string>([
     'keepDays',
 ]);
 
+/** Where an import of garments came from: an upload, the drop folder or packages. */
+const isGarmentSource = (key: string, value: unknown) =>
+    key === 'from' && (value === 'upload' || value === 'drop' || value === 'packages');
+
 const has = <T extends object>(record: T, key: unknown): key is keyof T =>
     typeof key === 'string' && Object.hasOwn(record, key);
 
@@ -175,9 +179,11 @@ export const auditDetail = (t: Messages, format: DetailFormat, key: string, valu
 const pairs = (t: Messages, format: DetailFormat, details: Record<string, unknown>, snapshots = false) => {
     // `name` is a process's program beside its pid or image, and anywhere else what something was called.
     const process = 'pid' in details || 'image' in details;
-    return Object.entries(details).map(
-        ([key, value]) =>
-            `${key === 'name' && !process ? t.audit.detail.called : label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
+    return Object.entries(details).map(([key, value]) =>
+        t.audit.pair(
+            key === 'name' && !process ? t.audit.detail.called : label(t, key, value, snapshots),
+            word(t, format, key, value),
+        ),
     );
 };
 
@@ -191,6 +197,9 @@ const label = (t: Messages, key: string, value: unknown, snapshots: boolean) => 
             return key === 'from' ? t.audit.detail.fromSnapshot : t.audit.detail.toSnapshot;
         }
         return key === 'from' ? t.audit.detail.fromBuild : t.audit.detail.toBuild;
+    }
+    if (isGarmentSource(key, value)) {
+        return t.audit.detail.garmentSource;
     }
     // The players' retentions, as they were and as they became.
     if (isRecord(value) && (key === 'from' || key === 'to')) {
@@ -350,6 +359,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
             (permission) => t.permissions[permission].name,
         );
         return names.length > 0 ? names.join(', ') : t.audit.noPermission;
+    }
+    if (isGarmentSource(key, value) && has(t.audit.garmentSources, value)) {
+        return t.audit.garmentSources[value];
     }
     // `from` is a time in a filter, and where a stop of Observer came from.
     if (key === 'from' && has(t.audit.stopSources, value)) {

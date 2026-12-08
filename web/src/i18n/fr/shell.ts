@@ -15,6 +15,7 @@ export const common = section('common', {
     close: 'Fermer',
     copy: 'Copier',
     copied: 'Copié',
+    labelled: (label, value) => `${label}\u00a0: ${value}`,
     copyBlocked: 'La copie est bloquée ici\u00a0: le texte est sélectionné, copiez-le au clavier.',
     copyBlockedValue: (value) => `La copie est bloquée ici. La valeur complète est ${value}.`,
     showPassword: 'Afficher le mot de passe',
@@ -108,7 +109,7 @@ export const shell = section('shell', {
         unpairedAbout:
             'Rien ne passe avant qu’il soit appairé de nouveau, avec la chaîne que montre Paramètres › Nœuds.',
         featureThere:
-            'Sur le serveur d’un nœud, cela s’active dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
+            'Sur le serveur d’un nœud, cette fonctionnalité s’active et se désactive dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
     },
 });
 

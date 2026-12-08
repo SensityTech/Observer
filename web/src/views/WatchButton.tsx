@@ -8,11 +8,16 @@ import { viewsStatusQuery } from '../api/views';
 import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
+import { useOnNode } from '../servers/current';
 import { ViewerDialog, type Watched } from './ViewerDialog';
 
-/** Whether the user may watch players now: their permission, and the feature running. */
+/**
+ * Whether the user may watch players now: their permission, and the feature running. Never on a
+ * node's server: a view is a socket of its own, which the hub does not pass on.
+ */
 export function useCanWatch() {
-    const allowed = allows(useMe(), Permission.PlayersWatch);
+    const onNode = useOnNode();
+    const allowed = allows(useMe(), Permission.PlayersWatch) && !onNode;
     const status = useQuery({ ...viewsStatusQuery, enabled: allowed });
     return allowed && status.data?.running === true;
 }

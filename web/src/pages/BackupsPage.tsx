@@ -333,7 +333,7 @@ function WhatCard({ view }: { view: BackupsView }) {
                         <>
                             <span className="text-ink">{words.fromCfg}</span>{' '}
                             <span className="text-ink-3">
-                                · <span className="font-mono">mysql_connection_string</span>
+                                · <span className="font-mono break-all">mysql_connection_string</span>
                             </span>
                         </>
                     ) : (

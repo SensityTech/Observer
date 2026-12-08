@@ -29,7 +29,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useMedia } from '../lib/useMedia';
 import { AssetsProject } from './AssetImage';
-import { materialsOf, meshes, readModel } from './gltf';
+import { allThatLoad, materialsOf, meshes, readModel } from './gltf';
 
 /** What the stage holds once the model is in: kept between renders, disposed on the way out. */
 type Stage = {
@@ -207,28 +207,32 @@ export function Preview3D({
 
         setState('loading');
         setLength(0);
+        // Only the garment's own model fails the stage: a layer that does not load is left out, and
+        // one whose texture does not load keeps its own.
         Promise.all([
             (byLevel
                 ? modelBytes(project, model, null, null, true)
                 : modelBytes(project, model, ped, clipKey === '' ? null : latestClip.current)
             ).then(readModel),
-            ...latestLayers.current
-                .filter((layer) => !byLevel && layersKey.split('|').includes(layer.key))
-                .map(async (layer) => {
-                    const loaded = await readModel(await layer.load());
-                    if (layer.texture !== null) {
-                        wear(
-                            loaded.root,
-                            await new TextureLoader().loadAsync(
-                                await assetUrl(project, layer.texture, 'texture.png', 1024),
-                            ),
-                        );
-                    }
-                    return loaded;
-                }),
+            allThatLoad(
+                latestLayers.current
+                    .filter((layer) => !byLevel && layersKey.split('|').includes(layer.key))
+                    .map(async (layer) => {
+                        const loaded = await readModel(await layer.load());
+                        if (layer.texture !== null) {
+                            const map = await assetUrl(project, layer.texture, 'texture.png', 1024)
+                                .then((url) => new TextureLoader().loadAsync(url))
+                                .catch(() => null);
+                            if (map !== null) {
+                                wear(loaded.root, map);
+                            }
+                        }
+                        return loaded;
+                    }),
+            ),
         ])
-            .then(([main, ...others]) => {
-                if (!live || main === undefined) {
+            .then(([main, others]) => {
+                if (!live) {
                     return;
                 }
                 const root = main.root;
@@ -271,7 +275,12 @@ export function Preview3D({
                 }
                 setState('ready');
             })
-            .catch(() => live && setState('failed'));
+            .catch(() => {
+                if (live) {
+                    cancelAnimationFrame(frame);
+                    setState('failed');
+                }
+            });
 
         return () => {
             live = false;
@@ -352,123 +361,121 @@ export function Preview3D({
     const leading = lead !== null && (
         <span className="pointer-events-auto flex min-w-0 flex-wrap gap-1.5">{lead}</span>
     );
-    if (state === 'failed') {
-        return (
-            <>
-                {fallback}
-                {leading !== false && (
-                    <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex">{leading}</div>
-                )}
-            </>
-        );
-    }
+    // The stage stays mounted when the model could not be drawn, so that the next change draws again.
+    const failed = state === 'failed';
     return (
-        <div className="absolute inset-0">
-            <div ref={host} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
-            {state === 'loading' && (
-                <span className="absolute inset-0 grid place-items-center text-small text-ink-3">
-                    {words.loading}
-                </span>
+        <>
+            {failed && fallback}
+            {failed && leading !== false && (
+                <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex">{leading}</div>
             )}
-            <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-start gap-1.5">
-                {leading}
-                {state === 'ready' && (
-                    <span className="pointer-events-auto ml-auto flex gap-1.5">
-                        <Button
-                            size="icon-sm"
-                            icon={turning ? Pause : Play}
-                            aria-pressed={turning}
-                            aria-label={turning ? words.stop : words.turn}
-                            title={turning ? words.stop : words.turn}
-                            disabled={calm}
-                            onClick={() => setTurning(!turning)}
-                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+            <div className={cn('absolute inset-0', failed && 'hidden')}>
+                <div ref={host} className="absolute inset-0 cursor-grab active:cursor-grabbing" />
+                {state === 'loading' && (
+                    <span className="absolute inset-0 grid place-items-center text-small text-ink-3">
+                        {words.loading}
+                    </span>
+                )}
+                <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-start gap-1.5">
+                    {!failed && leading}
+                    {state === 'ready' && (
+                        <span className="pointer-events-auto ml-auto flex gap-1.5">
+                            <Button
+                                size="icon-sm"
+                                icon={turning ? Pause : Play}
+                                aria-pressed={turning}
+                                aria-label={turning ? words.stop : words.turn}
+                                title={turning ? words.stop : words.turn}
+                                disabled={calm}
+                                onClick={() => setTurning(!turning)}
+                                className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                            />
+                            <Button
+                                size="icon-sm"
+                                icon={Box}
+                                aria-pressed={wireframe}
+                                aria-label={words.wireframe}
+                                title={words.wireframe}
+                                onClick={() => setWireframe(!wireframe)}
+                                className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                            />
+                            <Button
+                                size="icon-sm"
+                                icon={RotateCcw}
+                                aria-label={words.reset}
+                                title={words.reset}
+                                onClick={() => {
+                                    const current = stage.current;
+                                    if (current?.home != null) {
+                                        current.camera.position.copy(current.home.position);
+                                        current.controls.target.copy(current.home.target);
+                                    }
+                                }}
+                                className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                            />
+                        </span>
+                    )}
+                </div>
+                {levels > 1 && (
+                    <span
+                        className={cn(
+                            'absolute left-2.5 flex rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] p-0.5 backdrop-blur-sm',
+                            state === 'ready' && length > 0 ? 'bottom-14' : 'bottom-2.5',
+                        )}
+                    >
+                        <Segmented
+                            label={words.level}
+                            choices={LEVEL_KEYS.slice(0, levels)}
+                            value={LEVEL_KEYS[level] ?? 'l0'}
+                            words={{
+                                l0: names[0] ?? 'l0',
+                                l1: names[1] ?? 'l1',
+                                l2: names[2] ?? 'l2',
+                                l3: names[3] ?? 'l3',
+                            }}
+                            onChange={(key) => setLevel(LEVEL_KEYS.indexOf(key))}
                         />
+                    </span>
+                )}
+                {state === 'ready' && length === 0 && levels <= 1 && (
+                    <span className="pointer-events-none absolute right-2.5 bottom-2.5 text-meta text-ink-3 max-md:hidden">
+                        {words.hint}
+                    </span>
+                )}
+                {state === 'ready' && length > 0 && (
+                    <div className="absolute right-2.5 bottom-2.5 left-2.5 flex items-center gap-2 rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2 py-1.5 backdrop-blur-sm">
                         <Button
                             size="icon-sm"
-                            icon={Box}
-                            aria-pressed={wireframe}
-                            aria-label={words.wireframe}
-                            title={words.wireframe}
-                            onClick={() => setWireframe(!wireframe)}
-                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                            tone="ghost"
+                            icon={playing ? Pause : Play}
+                            aria-pressed={playing}
+                            aria-label={playing ? words.pauseClip : words.playClip}
+                            title={playing ? words.pauseClip : words.playClip}
+                            onClick={() => setPlaying(!playing)}
                         />
-                        <Button
-                            size="icon-sm"
-                            icon={RotateCcw}
-                            aria-label={words.reset}
-                            title={words.reset}
-                            onClick={() => {
-                                const current = stage.current;
-                                if (current?.home != null) {
-                                    current.camera.position.copy(current.home.position);
-                                    current.controls.target.copy(current.home.target);
+                        <input
+                            type="range"
+                            min={0}
+                            max={length}
+                            step={0.01}
+                            value={Math.min(time % length, length)}
+                            aria-label={words.clipTime}
+                            onChange={(event) => {
+                                const at = Number(event.currentTarget.value);
+                                setPlaying(false);
+                                setTime(at);
+                                for (const mixer of stage.current?.mixers ?? []) {
+                                    mixer.setTime(at);
                                 }
                             }}
-                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                            className="min-w-0 flex-1 accent-[var(--accent)]"
                         />
-                    </span>
+                        <span className="w-16 flex-none text-right font-mono text-caption text-ink-2">
+                            {words.clipAt((time % length).toFixed(2), length.toFixed(2))}
+                        </span>
+                    </div>
                 )}
             </div>
-            {levels > 1 && (
-                <span
-                    className={cn(
-                        'absolute left-2.5 flex rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] p-0.5 backdrop-blur-sm',
-                        state === 'ready' && length > 0 ? 'bottom-14' : 'bottom-2.5',
-                    )}
-                >
-                    <Segmented
-                        label={words.level}
-                        choices={LEVEL_KEYS.slice(0, levels)}
-                        value={LEVEL_KEYS[level] ?? 'l0'}
-                        words={{
-                            l0: names[0] ?? 'l0',
-                            l1: names[1] ?? 'l1',
-                            l2: names[2] ?? 'l2',
-                            l3: names[3] ?? 'l3',
-                        }}
-                        onChange={(key) => setLevel(LEVEL_KEYS.indexOf(key))}
-                    />
-                </span>
-            )}
-            {state === 'ready' && length === 0 && levels <= 1 && (
-                <span className="pointer-events-none absolute right-2.5 bottom-2.5 text-meta text-ink-3 max-md:hidden">
-                    {words.hint}
-                </span>
-            )}
-            {state === 'ready' && length > 0 && (
-                <div className="absolute right-2.5 bottom-2.5 left-2.5 flex items-center gap-2 rounded-sm border border-line bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2 py-1.5 backdrop-blur-sm">
-                    <Button
-                        size="icon-sm"
-                        tone="ghost"
-                        icon={playing ? Pause : Play}
-                        aria-pressed={playing}
-                        aria-label={playing ? words.pauseClip : words.playClip}
-                        title={playing ? words.pauseClip : words.playClip}
-                        onClick={() => setPlaying(!playing)}
-                    />
-                    <input
-                        type="range"
-                        min={0}
-                        max={length}
-                        step={0.01}
-                        value={Math.min(time % length, length)}
-                        aria-label={words.clipTime}
-                        onChange={(event) => {
-                            const at = Number(event.currentTarget.value);
-                            setPlaying(false);
-                            setTime(at);
-                            for (const mixer of stage.current?.mixers ?? []) {
-                                mixer.setTime(at);
-                            }
-                        }}
-                        className="min-w-0 flex-1 accent-[var(--accent)]"
-                    />
-                    <span className="w-16 flex-none text-right font-mono text-caption text-ink-2">
-                        {words.clipAt((time % length).toFixed(2), length.toFixed(2))}
-                    </span>
-                </div>
-            )}
-        </div>
+        </>
     );
 }

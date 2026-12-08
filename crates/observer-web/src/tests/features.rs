@@ -34,20 +34,26 @@ fn every_prefix_of_a_feature_holds_routes_and_the_switches_belong_to_no_feature(
             let gated = routes
                 .iter()
                 .filter(|route| route.path.starts_with(prefix))
-                .filter(|route| !feature.open_routes().contains(&route.path))
-                .all(|route| Feature::of_route(route.path) == Some(feature));
+                .filter(|route| {
+                    !feature
+                        .open_routes()
+                        .contains(&(route.method.as_str(), route.path))
+                })
+                .all(|route| Feature::of_route(route.method.as_str(), route.path) == Some(feature));
             let any = routes.iter().any(|route| route.path.starts_with(prefix));
             assert!(any && gated, "{prefix} must gate routes of {feature:?} only");
         }
-        for open in feature.open_routes() {
+        for &(method, path) in feature.open_routes() {
             assert!(
-                routes.iter().any(|route| route.path == *open),
-                "{open} is a route"
+                routes
+                    .iter()
+                    .any(|route| route.method.as_str() == method && route.path == path),
+                "{method} {path} is a route"
             );
             assert_eq!(
-                Feature::of_route(open),
+                Feature::of_route(method, path),
                 None,
-                "{open} answers while {feature:?} is off"
+                "{method} {path} answers while {feature:?} is off"
             );
         }
     }
@@ -55,7 +61,12 @@ fn every_prefix_of_a_feature_holds_routes_and_the_switches_belong_to_no_feature(
         .iter()
         .filter(|route| route.path.starts_with(FEATURES.trim_start_matches("/api")))
     {
-        assert_eq!(Feature::of_route(route.path), None, "{}", route.path);
+        assert_eq!(
+            Feature::of_route(route.method.as_str(), route.path),
+            None,
+            "{}",
+            route.path
+        );
     }
 }
 

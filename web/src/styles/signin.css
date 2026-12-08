@@ -616,7 +616,9 @@
         display: flex;
         align-items: center;
         gap: 14px;
-        width: 360px;
+        width: max-content;
+        min-width: 360px;
+        max-width: 480px;
         flex: none;
         padding: 12px;
         border: 1px solid var(--line);

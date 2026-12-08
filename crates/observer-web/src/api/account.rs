@@ -3,8 +3,8 @@ use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::accounts::{
-    AccountSession, LanguageRequest, PasswordChangeRequest, RecoveryCodes, TwoFactorConfirmRequest,
-    TwoFactorPasswordRequest, TwoFactorSettings, TwoFactorSetup, TwoFactorStatus,
+    AccountSession, LanguageRequest, PasswordChangeRequest, RecoveryCodes, TwoFactorChangeRequest,
+    TwoFactorConfirmRequest, TwoFactorPasswordRequest, TwoFactorSettings, TwoFactorSetup, TwoFactorStatus,
 };
 
 use crate::AppState;
@@ -78,12 +78,12 @@ pub(crate) async fn confirm_two_factor(
 pub(crate) async fn recovery_codes(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    JsonBody(request): JsonBody<TwoFactorPasswordRequest>,
+    JsonBody(request): JsonBody<TwoFactorChangeRequest>,
 ) -> Result<Json<RecoveryCodes>, Failure> {
     Ok(Json(
         state
             .accounts
-            .regenerate_recovery_codes(&caller, request.password)
+            .regenerate_recovery_codes(&caller, request.password, &request.code)
             .await?,
     ))
 }
@@ -91,11 +91,11 @@ pub(crate) async fn recovery_codes(
 pub(crate) async fn disable_two_factor(
     State(state): State<AppState>,
     Extension(caller): Extension<Caller>,
-    JsonBody(request): JsonBody<TwoFactorPasswordRequest>,
+    JsonBody(request): JsonBody<TwoFactorChangeRequest>,
 ) -> Result<StatusCode, Failure> {
     state
         .accounts
-        .disable_two_factor(&caller, request.password)
+        .disable_two_factor(&caller, request.password, &request.code)
         .await?;
     Ok(StatusCode::NO_CONTENT)
 }

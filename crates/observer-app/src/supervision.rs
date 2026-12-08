@@ -223,10 +223,22 @@ impl Launches {
     }
 }
 
-/// The endpoints the cfgs of the servers besides `server` add, read again for each of its launches.
-struct OtherServers {
+/// The endpoints the cfgs of the servers besides `server` add, read again for each of its launches
+/// while `several` says other servers run: with the `servers` feature off, they never do.
+pub struct OtherServers {
     servers: Servers,
     server: Arc<str>,
+    several: Box<dyn Fn() -> bool + Send + Sync>,
+}
+
+impl OtherServers {
+    pub fn new(servers: Servers, server: &str, several: impl Fn() -> bool + Send + Sync + 'static) -> Self {
+        Self {
+            servers,
+            server: Arc::from(server),
+            several: Box::new(several),
+        }
+    }
 }
 
 impl std::fmt::Debug for OtherServers {
@@ -240,6 +252,9 @@ impl std::fmt::Debug for OtherServers {
 impl Neighbours for OtherServers {
     fn endpoints(&self) -> NeighboursFuture<'_> {
         Box::pin(async move {
+            if !(self.several)() {
+                return Vec::new();
+            }
             self.servers
                 .other_endpoints(&self.server)
                 .await
@@ -338,10 +353,6 @@ impl Supervision {
     ) -> Result<(Self, Running), Error> {
         let console = Arc::new(ConsoleHub::new(setup.log));
         let mut settings = Settings::new(None, &place.dir);
-        settings.neighbours = Some(Arc::new(OtherServers {
-            servers: setup.servers.clone(),
-            server: Arc::clone(&place.id),
-        }));
         tune(&mut settings);
         let (supervisor, supervisor_task) = Supervisor::spawn(settings, Arc::clone(&console));
         let launches = Launches {
