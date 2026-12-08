@@ -164,7 +164,7 @@ export function FindingsView({
                         return (
                             <article
                                 key={group.code}
-                                className="grid grid-cols-[92px_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1.5 border-t border-line px-4.5 py-3.5 first:border-t-0 max-md:grid-cols-1 max-md:px-4"
+                                className="grid grid-cols-[minmax(92px,max-content)_minmax(0,1fr)_auto] items-start gap-x-3.5 gap-y-1.5 border-t border-line px-4.5 py-3.5 first:border-t-0 max-md:grid-cols-1 max-md:px-4"
                             >
                                 <SeverityChip severity={group.severity} />
                                 <div className="flex min-w-0 flex-col gap-1">
