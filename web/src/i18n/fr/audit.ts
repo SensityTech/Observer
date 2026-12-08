@@ -655,6 +655,7 @@ export const audit = section('audit', {
         reach: 'Portée',
         repair: 'Réparation',
         repaired: 'Fichiers réparés',
+        garmentSource: 'Pris dans',
         retention: 'Conservation',
         keepLast: 'Copies gardées',
         keepDays: 'Gardées pendant',
@@ -701,6 +702,11 @@ export const audit = section('audit', {
     sources: {
         schedule: 'le planning',
         oneOff: 'un redémarrage ponctuel',
+    },
+    garmentSources: {
+        upload: 'fichiers envoyés depuis le panel',
+        drop: 'le dossier de dépôt',
+        packages: 'fichiers Vestium et DurtyClothTool',
     },
     stopSources: {
         window: 'la fenêtre de l’hôte',

@@ -109,10 +109,11 @@ describe('auditDetails', () => {
         );
     });
 
-    it('should show where garments came from as it is written, never as a time', () => {
+    it('should say where garments came from, never as a time', () => {
         expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
-            'From: upload · Garments: 32',
+            'Taken from: files sent from the panel · Garments: 32',
         );
+        expect(auditDetails(en, format, { from: 'drop' })).toBe('Taken from: the drop folder');
     });
 
     it('should show times in local time and counts as numbers', () => {

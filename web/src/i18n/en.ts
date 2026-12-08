@@ -8867,6 +8867,7 @@ export const en = {
             reach: 'Reach',
             repair: 'Repair',
             repaired: 'Repaired files',
+            garmentSource: 'Taken from',
             retention: 'Retention',
             keepLast: 'Copies kept',
             keepDays: 'Kept for',
@@ -8913,6 +8914,11 @@ export const en = {
             oneOff: 'a single restart',
         },
         // Where the request to stop Observer came from.
+        garmentSources: {
+            upload: 'files sent from the panel',
+            drop: 'the drop folder',
+            packages: 'Vestium and DurtyClothTool files',
+        },
         stopSources: {
             window: 'the host window',
             console: "Observer's console",
