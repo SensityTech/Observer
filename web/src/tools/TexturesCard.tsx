@@ -1,4 +1,4 @@
-import { useMutation, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { CalendarClock, ImageDown, ScanSearch } from 'lucide-react';
 import { useId, useRef, useState } from 'react';
 
@@ -7,6 +7,7 @@ import type { TextureAsked } from '../api/generated/TextureAsked';
 import type { TextureFile } from '../api/generated/TextureFile';
 import type { ToolRun } from '../api/generated/ToolRun';
 import type { ToolView } from '../api/generated/ToolView';
+import { launchQuery } from '../api/launch';
 import {
     planTextures,
     scopeKey,
@@ -51,6 +52,9 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
     const { status } = useServerStatus();
     const blocked =
         status === null ? t.tools.stateUnknown : STOPPED.has(status.state) ? null : t.tools.stopFirst;
+    const launch = useQuery(launchQuery);
+    // Refused by the API as well: the texture layout of Enhanced is not measured.
+    const enhanced = launch.data?.settings.edition === 'fivemEnhanced';
     const [side, setSide] = useState<Side>('2048');
     const [notice, setNotice] = useState<Outcome | null>(null);
     const [undoNotice, setUndoNotice] = useState<Outcome | null>(null);
@@ -127,6 +131,7 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
             <Card id={`${id}-plan`} icon={ImageDown} title={words.title} flush>
                 <div className="flex flex-col gap-4 px-5 py-4 max-md:px-4">
                     <p className="max-w-3xl text-ui text-ink-2">{words.about}</p>
+                    {enhanced && <Notice tone="warning">{words.enhanced}</Notice>}
                     <div className="flex flex-wrap items-center gap-x-4 gap-y-3">
                         <span className="flex flex-wrap items-center gap-2">
                             <span className="text-small font-medium text-ink-2" aria-hidden="true">
@@ -153,7 +158,7 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
                             icon={ScanSearch}
                             className="ml-auto max-md:ml-0"
                             pending={planning.isPending}
-                            disabled={busy || ticked.length === 0}
+                            disabled={busy || enhanced || ticked.length === 0}
                             onClick={() => planning.mutate()}
                         >
                             {words.plan}
