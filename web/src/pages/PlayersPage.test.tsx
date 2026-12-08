@@ -426,7 +426,7 @@ describe('PlayerPage', () => {
 
         const drops = card('player-drops');
         expect(drops.getByRole('link', { name: en.drops.profileLog }).getAttribute('href')).toBe(
-            '/drops?range=90d&profile=7',
+            '/statistics/stability?range=90d&profile=7',
         );
     });
 

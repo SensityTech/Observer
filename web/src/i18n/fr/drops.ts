@@ -4,8 +4,6 @@ import { count, list, number } from './words';
 const player = (value: number) => count(value, { one: 'joueur', other: 'joueurs' });
 
 export const drops = section('drops', {
-    title: 'Déconnexions',
-    gloss: 'Comment se terminent les sessions, et si cela change.',
     range: 'Période des déconnexions',
     ranges: { '24h': '24 h', '7d': '7 j', '30d': '30 j', '90d': '90 j' },
     over: {
@@ -391,7 +389,7 @@ export const drops = section('drops', {
         ended: 'Terminées de façon imprévue',
         drops: 'Déconnexions imprévues',
         trend: 'Déconnexions imprévues pour 100 heures-joueur sur les dernières 24 heures',
-        open: 'Ouvrir les déconnexions',
+        open: 'Ouvrir la stabilité',
     },
     crash: {
         dropped: (value) => `${count(value, { one: 'joueur déconnecté', other: 'joueurs déconnectés' })}`,

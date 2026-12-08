@@ -279,7 +279,7 @@ export function EventLine({ event, words }: { event: TimelineEvent; words: Event
             )}
             {signature !== null && (
                 <Link
-                    to="/drops"
+                    to="/statistics/stability"
                     search={{ category: 'crash', signature }}
                     className="text-small text-ink-2 underline-offset-2 hover:underline"
                 >

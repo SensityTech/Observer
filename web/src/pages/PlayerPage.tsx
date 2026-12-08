@@ -517,7 +517,7 @@ function DropsCard({ profile }: { profile: PlayerProfile }) {
             aside={
                 // The drop log keeps them over its longest range, with what each one said.
                 <Link
-                    to="/drops"
+                    to="/statistics/stability"
                     search={{ range: '90d', profile: profile.id }}
                     className={cn(buttonVariants({ tone: 'ghost', size: 'sm' }), 'md:-my-1.5')}
                 >

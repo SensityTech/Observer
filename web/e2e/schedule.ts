@@ -82,10 +82,8 @@ export const scheduleFlows = (page: () => Page, env: (name: string) => string) =
 
         await restart(at);
         await fromRail(at, en.nav.overview);
-        await at.getByRole('button', { name: new RegExp(`^${en.overview.details}`) }).click();
-        const memory = at
-            .getByRole('region', { name: en.overview.details, exact: true })
-            .getByRole('region', { name: en.tiles.memory.label, exact: true });
+        await at.getByRole('link', { name: en.overview.measures, exact: true }).click();
+        const memory = at.getByRole('main').getByRole('region', { name: en.tiles.memory.label, exact: true });
         await expect
             .poll(
                 async () => {
