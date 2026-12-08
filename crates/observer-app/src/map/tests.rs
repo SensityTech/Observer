@@ -347,6 +347,8 @@ async fn an_image_is_cut_into_tiles_once_and_its_tiles_go_with_it() {
     std::fs::write(&mark, "").unwrap();
     let stale = folder.join("tiles-0bad.partial");
     std::fs::create_dir_all(stale.join("0")).unwrap();
+    let under_way = folder.join(format!("tiles-{}.partial", replaced.version));
+    std::fs::create_dir_all(&under_way).unwrap();
     let (map, task) = lab.map();
     assert_eq!(
         tiles_once_cut(&map).await,
@@ -357,6 +359,7 @@ async fn an_image_is_cut_into_tiles_once_and_its_tiles_go_with_it() {
     );
     assert!(mark.exists(), "the image was cut again");
     assert!(!stale.exists());
+    assert!(under_way.exists(), "the cut of the image kept may be under way");
 
     map.remove_image(&owner()).await.unwrap();
     assert!(!kept.exists());
@@ -377,5 +380,80 @@ async fn an_image_that_cannot_be_cut_is_said_so_and_served_whole() {
     assert!(map.image_file().await.is_ok());
     map.set_image(&owner(), &broken).await.unwrap();
     assert_eq!(tiles_once_cut(&map).await, Some(MapTiles::Failed));
+    task.close().await;
+}
+
+#[tokio::test]
+async fn the_cut_follows_the_image_stored_whatever_order_the_changes_come_back_in() {
+    let lab = Lab::new().await;
+    let (map, task) = lab.map();
+    let first = lab.real_png("atlas.png", 600, 300);
+    map.set_image(&owner(), &first).await.unwrap();
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 2,
+            size: 256
+        })
+    );
+
+    // Another image stored while the cut still follows the first: the change that stored it came
+    // back before an older one, or its request ended before it could follow.
+    let later = lab.real_png("roads.png", 300, 300);
+    let file = "map-0bad1dea.png".to_owned();
+    std::fs::copy(&later, lab.dir.path().join("data").join("map").join(&file)).unwrap();
+    let image = MapImage {
+        width: 300,
+        height: 300,
+        bytes: 1,
+        added_at: lab.clock.now(),
+        added_by: "grace".to_owned(),
+        version: "0bad1dea".to_owned(),
+    };
+    let server = map.server();
+    lab.db
+        .write(move |tx| -> Result<(), Error> { Ok(stored::save_image(tx, &server, Some((&image, &file)))?) })
+        .await
+        .unwrap();
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 1,
+            size: 256
+        })
+    );
+    assert!(map.tile_file("0bad1dea", 1, 0, 0).is_ok());
+
+    // And a removal that came back last, which left no cut while an image is stored.
+    map.end_cut().await;
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 1,
+            size: 256
+        })
+    );
+    task.close().await;
+}
+
+#[tokio::test]
+async fn two_images_given_at_once_leave_the_tiles_of_the_one_stored() {
+    let lab = Lab::new().await;
+    let (map, task) = lab.map();
+    let first = lab.real_png("atlas.png", 600, 300);
+    let second = lab.real_png("roads.png", 300, 300);
+
+    let owner = owner();
+    for _ in 0..4 {
+        let (one, two) = tokio::join!(map.set_image(&owner, &first), map.set_image(&owner, &second));
+        one.unwrap();
+        two.unwrap();
+        let tiles = tiles_once_cut(&map).await;
+        let stored = map.view().await.unwrap().image.unwrap();
+
+        let deepest = if stored.width == 600 { 2 } else { 1 };
+        assert_eq!(tiles, Some(MapTiles::Ready { deepest, size: 256 }));
+        assert!(map.tile_file(&stored.version, 0, 0, 0).is_ok());
+    }
     task.close().await;
 }
