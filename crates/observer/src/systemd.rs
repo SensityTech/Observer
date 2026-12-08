@@ -28,9 +28,9 @@ const STATUS_EVERY: Duration = Duration::from_secs(1);
 /// The account FXServer runs as, apart from Observer, unless named.
 const DEFAULT_ACCOUNT: &str = "observer-fxserver";
 /// What Observer keeps of root's powers when FXServer runs apart: to start it as its account, to
-/// stop and read its processes, and to reach and set the rights of the files of both.
-const CAPABILITIES: &str =
-    "CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_KILL CAP_SETUID CAP_SETGID CAP_SYS_PTRACE";
+/// stop and read its processes, to reach and set the rights of the files of both without dropping a
+/// shared folder's setgid bit, and to listen on a port below 1024 as an earlier root unit could.
+const CAPABILITIES: &str = "CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_NET_BIND_SERVICE";
 
 #[derive(Debug, clap::Args)]
 pub struct PrintUnitArgs {
@@ -81,19 +81,29 @@ pub fn print_unit(config: &Path, args: &PrintUnitArgs) -> anyhow::Result<()> {
     }
     eprint!(
         "{}",
-        instructions(plain(binary.as_os_str())?, plain(config.as_os_str())?, &user)
+        instructions(
+            plain(binary.as_os_str())?,
+            plain(config.as_os_str())?,
+            &user,
+            fxserver
+        )
     );
     Ok(())
 }
 
 /// What to do with the unit. The commands name this binary, which an extracted archive does not
 /// put on `PATH`, and run as printed in a POSIX shell.
-fn instructions(binary: &str, config: &str, user: &str) -> String {
+fn instructions(binary: &str, config: &str, user: &str, fxserver: Option<&str>) -> String {
     let observer = format!("{} --config {}", shell_quoted(binary), shell_quoted(config));
+    // The unit of the account apart is printed as root, and asks for the account again.
+    let print = match fxserver {
+        Some(name) => format!("sudo {observer} service print-unit --fxserver-account {name}"),
+        None => format!("{observer} service print-unit"),
+    };
     format!(
         "
 Install it with:
-  {observer} service print-unit | sudo tee /etc/systemd/system/observer.service
+  {print} | sudo tee /etc/systemd/system/observer.service
   sudo systemctl daemon-reload && sudo systemctl enable --now observer
 Then, as {user}, print the link that creates the owner:
   {observer} setup-link
@@ -481,6 +491,20 @@ mod tests {
             "{bounded}"
         );
         assert!(account_instructions("observer-fxserver").contains("useradd --system"));
+        assert!(
+            bounded.contains("CAP_FSETID"),
+            "a shared folder keeps its setgid bit: {bounded}"
+        );
+        let printed = instructions(
+            "/opt/observer/observer",
+            "/srv/fivem/observer.toml",
+            "root",
+            Some("observer-fxserver"),
+        );
+        assert!(
+            printed.contains("  sudo /opt/observer/observer --config /srv/fivem/observer.toml service print-unit --fxserver-account observer-fxserver | sudo tee /etc/systemd/system/observer.service"),
+            "the unit installed is the one apart: {printed}"
+        );
     }
 
     #[test]
@@ -546,6 +570,7 @@ mod tests {
             "/home/ada/observer-0.1.0/observer",
             "/srv/bob's server/observer.toml",
             "ada",
+            None,
         );
 
         for line in [
