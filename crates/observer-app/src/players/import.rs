@@ -1,17 +1,21 @@
 //! txAdmin's players database, read and checked whole before anything is written: one malformed
-//! file is refused rather than half imported. Only players are read; notes, bans, warnings and
+//! file is refused rather than half imported. Players and bans are read; notes, warnings and
 //! whitelist entries are skipped as they stream past.
 //!
-//! The file is read as a stream, each player turned into a [`Record`] as it comes, its strings
-//! and lists capped: what Observer holds stays in proportion to the players it keeps, whatever the
-//! file holds. The folder it is in can be written by FXServer's resources.
+//! The file is read as a stream, each player turned into a [`Record`] and each ban into a
+//! [`BanRecord`] as they come, their strings and lists capped: what Observer holds stays in
+//! proportion to what it keeps, whatever the file holds. The folder it is in can be written by
+//! FXServer's resources. The format is txAdmin's `DatabaseDataType`
+//! (`core/modules/Database/databaseTypes.ts`), versions 4 and 5.
 
 use std::fmt;
 use std::io::{BufReader, Read};
 use std::path::Path;
 
 use jiff::Timestamp;
+use observer_domain::bans::{MAX_REASON_CHARS, imported_line, parse_ban_code};
 use observer_domain::players::{IdentifierKind, Identifiers, PlayersFileProblem, clean_name};
+use observer_store::bans::LICENSE;
 use serde::Deserialize;
 use serde::de::{DeserializeSeed, Deserializer, IgnoredAny, MapAccess, SeqAccess, Visitor};
 
@@ -28,6 +32,10 @@ const MAX_STRING_BYTES: usize = 1024;
 const MAX_MINUTES: f64 = 100.0 * 365.25 * 24.0 * 60.0;
 /// The versions whose players have `ids` and `hwids`.
 const VERSIONS: [u64; 2] = [4, 5];
+/// Bans and warnings, as many as players at most.
+const MAX_ACTIONS: usize = MAX_PLAYERS;
+/// txAdmin's admin names are 3 to 20 characters long.
+const MAX_AUTHOR_CHARS: usize = 64;
 
 /// A player of the file, checked.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -40,12 +48,34 @@ pub(super) struct Record {
     pub(super) others: Vec<(IdentifierKind, String)>,
 }
 
+/// A ban of the file, checked: `type` `ban` in txAdmin's actions.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct BanRecord {
+    /// The id txAdmin gave it, in Observer's code form: `B1AB-7XQ2`.
+    pub(crate) id: String,
+    /// The first licence it holds, `license:` and its hex.
+    pub(crate) license: Option<String>,
+    /// Every identifier and token it holds, as a ban stores them.
+    pub(crate) held: Vec<(String, String)>,
+    pub(crate) name: Option<String>,
+    pub(crate) reason: String,
+    pub(crate) by: String,
+    pub(crate) at: Timestamp,
+    /// `None` for a permanent ban.
+    pub(crate) ends_at: Option<Timestamp>,
+    /// When and by whom txAdmin revoked it.
+    pub(crate) lifted: Option<(Timestamp, String)>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct Parsed {
     pub(super) bytes: u64,
     pub(super) records: Vec<Record>,
     /// Players without a valid licence.
     pub(super) invalid: u64,
+    pub(super) bans: Vec<BanRecord>,
+    /// Bans that could not be read.
+    pub(super) bans_invalid: u64,
 }
 
 /// Reads the file at `path`, a regular local file of at most 512 MiB, and checks every player.
@@ -71,12 +101,20 @@ pub(super) fn read(path: &Path, now: Timestamp) -> Result<Parsed, PlayersFilePro
         }
     })?;
     source.end().map_err(|_| PlayersFileProblem::NotPlayersDatabase)?;
-    let (version, records, invalid) = database;
+    let Database {
+        version,
+        records,
+        invalid,
+        bans,
+        bans_invalid,
+    } = database;
     match version {
         Some(version) if VERSIONS.contains(&version) => Ok(Parsed {
             bytes: metadata.len(),
             records,
             invalid,
+            bans,
+            bans_invalid,
         }),
         Some(_) => Err(PlayersFileProblem::UnsupportedVersion),
         None => Err(PlayersFileProblem::NotPlayersDatabase),
@@ -85,13 +123,22 @@ pub(super) fn read(path: &Path, now: Timestamp) -> Result<Parsed, PlayersFilePro
 
 const TOO_MANY: &str = "more players than";
 
-/// The top-level object: its `version`, and its `players` turned into records as they come.
+struct Database {
+    version: Option<u64>,
+    records: Vec<Record>,
+    invalid: u64,
+    bans: Vec<BanRecord>,
+    bans_invalid: u64,
+}
+
+/// The top-level object: its `version`, and its `players` and `actions` turned into records as
+/// they come, in whichever order the file has them: txAdmin writes the actions first.
 struct DatabaseSeed {
     now: Timestamp,
 }
 
 impl<'de> DeserializeSeed<'de> for DatabaseSeed {
-    type Value = (Option<u64>, Vec<Record>, u64);
+    type Value = Database;
 
     fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
         deserializer.deserialize_map(self)
@@ -99,7 +146,7 @@ impl<'de> DeserializeSeed<'de> for DatabaseSeed {
 }
 
 impl<'de> Visitor<'de> for DatabaseSeed {
-    type Value = (Option<u64>, Vec<Record>, u64);
+    type Value = Database;
 
     fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str("txAdmin's players database")
@@ -108,17 +155,66 @@ impl<'de> Visitor<'de> for DatabaseSeed {
     fn visit_map<A: MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
         let mut version = None;
         let mut players = None;
+        let mut actions = None;
         while let Some(key) = map.next_key::<String>()? {
             match key.as_str() {
                 "version" => version = Some(map.next_value::<u64>()?),
                 "players" => players = Some(map.next_value_seed(PlayersSeed { now: self.now })?),
+                "actions" => actions = Some(map.next_value_seed(ActionsSeed { now: self.now })?),
                 _ => {
                     map.next_value::<IgnoredAny>()?;
                 }
             }
         }
         let (records, invalid) = players.ok_or_else(|| serde::de::Error::missing_field("players"))?;
-        Ok((version, records, invalid))
+        let (bans, bans_invalid) = actions.unwrap_or_default();
+        Ok(Database {
+            version,
+            records,
+            invalid,
+            bans,
+            bans_invalid,
+        })
+    }
+}
+
+struct ActionsSeed {
+    now: Timestamp,
+}
+
+impl<'de> DeserializeSeed<'de> for ActionsSeed {
+    type Value = (Vec<BanRecord>, u64);
+
+    fn deserialize<D: Deserializer<'de>>(self, deserializer: D) -> Result<Self::Value, D::Error> {
+        deserializer.deserialize_seq(self)
+    }
+}
+
+impl<'de> Visitor<'de> for ActionsSeed {
+    type Value = (Vec<BanRecord>, u64);
+
+    fn expecting(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("a list of actions")
+    }
+
+    fn visit_seq<A: SeqAccess<'de>>(self, mut seq: A) -> Result<Self::Value, A::Error> {
+        let mut bans = Vec::new();
+        let mut invalid = 0;
+        let mut seen = 0;
+        while let Some(action) = seq.next_element::<Action>()? {
+            seen += 1;
+            if seen > MAX_ACTIONS {
+                return Err(serde::de::Error::custom(format!("{TOO_MANY} {MAX_ACTIONS}")));
+            }
+            if action.kind.0.as_deref() != Some("ban") {
+                continue;
+            }
+            match ban_record(&action, self.now) {
+                Some(ban) => bans.push(ban),
+                None => invalid += 1,
+            }
+        }
+        Ok((bans, invalid))
     }
 }
 
@@ -177,9 +273,59 @@ struct Entry {
     ts_last_connection: Number,
 }
 
+/// An action as txAdmin writes it, each field taken only if it has the expected type.
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Action {
+    #[serde(default, rename = "type")]
+    kind: Text,
+    #[serde(default)]
+    id: Text,
+    #[serde(default)]
+    ids: Texts,
+    #[serde(default)]
+    hwids: Texts,
+    /// `false` for identifiers banned by hand.
+    #[serde(default)]
+    player_name: Text,
+    #[serde(default)]
+    reason: Line,
+    #[serde(default)]
+    author: Line,
+    #[serde(default)]
+    timestamp: Number,
+    /// A date, or `false` for a permanent ban.
+    #[serde(default)]
+    expiration: Expiration,
+    #[serde(default)]
+    revocation: Revocation,
+}
+
 /// A string of at most [`MAX_STRING_BYTES`]; anything else is skipped as it streams past.
 #[derive(Default)]
 struct Text(Option<String>);
+
+/// A string cut to its first [`MAX_STRING_BYTES`], for a text that may run long.
+#[derive(Default)]
+struct Line(Option<String>);
+
+#[derive(Default)]
+enum Expiration {
+    #[default]
+    Unreadable,
+    /// `false`: a permanent ban.
+    Never,
+    /// Seconds.
+    At(f64),
+}
+
+/// `{ timestamp, author }`, both null while the action stands.
+#[derive(Default, Deserialize)]
+#[serde(default)]
+struct Revocation {
+    timestamp: Number,
+    author: Line,
+}
 
 /// The first [`MAX_IDS`] strings of a list.
 #[derive(Default)]
@@ -210,6 +356,29 @@ impl<'de> Deserialize<'de> for Number {
     }
 }
 
+impl<'de> Deserialize<'de> for Line {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer
+            .deserialize_any(Lenient::Line)
+            .map(|value| match value {
+                Found::Text(text) => Self(Some(text)),
+                _ => Self(None),
+            })
+    }
+}
+
+impl<'de> Deserialize<'de> for Expiration {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        deserializer
+            .deserialize_any(Lenient::Expiration)
+            .map(|value| match value {
+                Found::Number(seconds) => Self::At(seconds),
+                Found::False => Self::Never,
+                _ => Self::Unreadable,
+            })
+    }
+}
+
 impl<'de> Deserialize<'de> for Texts {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
         deserializer
@@ -225,7 +394,9 @@ impl<'de> Deserialize<'de> for Texts {
 #[derive(Clone, Copy)]
 enum Lenient {
     Text,
+    Line,
     Number,
+    Expiration,
     Texts,
 }
 
@@ -233,6 +404,7 @@ enum Found {
     Text(String),
     Number(f64),
     Texts(Vec<String>),
+    False,
     Nothing,
 }
 
@@ -246,6 +418,13 @@ impl<'de> Visitor<'de> for Lenient {
     fn visit_str<E: serde::de::Error>(self, text: &str) -> Result<Found, E> {
         Ok(match self {
             Self::Text if text.len() <= MAX_STRING_BYTES => Found::Text(text.to_owned()),
+            Self::Line => {
+                let mut end = text.len().min(MAX_STRING_BYTES);
+                while !text.is_char_boundary(end) {
+                    end -= 1;
+                }
+                Found::Text(text[..end].to_owned())
+            }
             _ => Found::Nothing,
         })
     }
@@ -253,7 +432,7 @@ impl<'de> Visitor<'de> for Lenient {
     #[expect(clippy::cast_precision_loss, reason = "dates and minutes are far below 2^52")]
     fn visit_u64<E: serde::de::Error>(self, number: u64) -> Result<Found, E> {
         Ok(match self {
-            Self::Number => Found::Number(number as f64),
+            Self::Number | Self::Expiration => Found::Number(number as f64),
             _ => Found::Nothing,
         })
     }
@@ -261,20 +440,23 @@ impl<'de> Visitor<'de> for Lenient {
     #[expect(clippy::cast_precision_loss, reason = "dates and minutes are far below 2^52")]
     fn visit_i64<E: serde::de::Error>(self, number: i64) -> Result<Found, E> {
         Ok(match self {
-            Self::Number => Found::Number(number as f64),
+            Self::Number | Self::Expiration => Found::Number(number as f64),
             _ => Found::Nothing,
         })
     }
 
     fn visit_f64<E: serde::de::Error>(self, number: f64) -> Result<Found, E> {
         Ok(match self {
-            Self::Number => Found::Number(number),
+            Self::Number | Self::Expiration => Found::Number(number),
             _ => Found::Nothing,
         })
     }
 
-    fn visit_bool<E: serde::de::Error>(self, _: bool) -> Result<Found, E> {
-        Ok(Found::Nothing)
+    fn visit_bool<E: serde::de::Error>(self, value: bool) -> Result<Found, E> {
+        Ok(match (self, value) {
+            (Self::Expiration, false) => Found::False,
+            _ => Found::Nothing,
+        })
     }
 
     fn visit_unit<E: serde::de::Error>(self) -> Result<Found, E> {
@@ -306,6 +488,82 @@ impl<'de> Visitor<'de> for Lenient {
     }
 }
 
+/// A date in seconds as txAdmin writes them, within reason.
+fn seconds(value: Option<f64>) -> Option<Timestamp> {
+    value
+        .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds < 2.0e11)
+        .and_then(|seconds| {
+            #[expect(clippy::cast_possible_truncation, reason = "within the range checked above")]
+            Timestamp::from_second(seconds.floor() as i64).ok()
+        })
+}
+
+/// A ban, or `None` when it lacks what txAdmin always writes: an id, something to hold, a
+/// reason, an author, a date, an expiration, and a revocation either whole or empty.
+fn ban_record(action: &Action, now: Timestamp) -> Option<BanRecord> {
+    let id = parse_ban_code(action.id.0.as_deref()?)?;
+    let reason = imported_line(action.reason.0.as_deref()?, MAX_REASON_CHARS)?;
+    let by = imported_line(action.author.0.as_deref()?, MAX_AUTHOR_CHARS)?;
+    let at = seconds(action.timestamp.0)?.min(now);
+    let ends_at = match action.expiration {
+        Expiration::Unreadable => return None,
+        Expiration::Never => None,
+        Expiration::At(expiration) => Some(seconds(Some(expiration))?),
+    };
+    let lifted = match (
+        action.revocation.timestamp.0,
+        action.revocation.author.0.as_deref(),
+    ) {
+        (None, None) => None,
+        (Some(when), Some(author)) => Some((
+            seconds(Some(when))?.min(now),
+            imported_line(author, MAX_AUTHOR_CHARS)?,
+        )),
+        _ => return None,
+    };
+    let mut license = None;
+    let mut held = Vec::new();
+    // One by one: a ban typed by hand in txAdmin may hold several licences.
+    for id in &action.ids.0 {
+        let parsed = Identifiers::parse([id.as_str()], []);
+        if let Some(found) = parsed.license {
+            if let Some(hex) = found.strip_prefix("license:") {
+                held.push((LICENSE.to_owned(), hex.to_owned()));
+            }
+            license.get_or_insert(found);
+        }
+        held.extend(
+            parsed
+                .others
+                .into_iter()
+                .map(|other| (other.kind.as_str().to_owned(), other.value)),
+        );
+    }
+    let tokens = Identifiers::parse([], action.hwids.0.iter().map(String::as_str));
+    held.extend(
+        tokens
+            .others
+            .into_iter()
+            .map(|token| (token.kind.as_str().to_owned(), token.value)),
+    );
+    held.sort();
+    held.dedup();
+    if held.is_empty() {
+        return None;
+    }
+    Some(BanRecord {
+        id,
+        license,
+        held,
+        name: action.player_name.0.as_deref().and_then(clean_name),
+        reason,
+        by,
+        at,
+        ends_at,
+        lifted,
+    })
+}
+
 fn record(entry: &Entry, now: Timestamp) -> Option<Record> {
     let license = entry.license.0.as_deref()?.trim().to_ascii_lowercase();
     let hex = license.strip_prefix("license:").unwrap_or(&license);
@@ -326,16 +584,7 @@ fn record(entry: &Entry, now: Timestamp) -> Option<Record> {
         Some(_) => return None,
         None => 0,
     };
-    let date = |value: &Number| {
-        value
-            .0
-            .filter(|seconds| seconds.is_finite() && *seconds > 0.0 && *seconds < 2.0e11)
-            .and_then(|seconds| {
-                #[expect(clippy::cast_possible_truncation, reason = "within the range checked above")]
-                Timestamp::from_second(seconds.floor() as i64).ok()
-            })
-            .map(|at| at.min(now))
-    };
+    let date = |value: &Number| seconds(value.0).map(|at| at.min(now));
     let (joined, last) = match (date(&entry.ts_joined), date(&entry.ts_last_connection)) {
         (Some(joined), Some(last)) => (joined.min(last), joined.max(last)),
         (Some(one), None) | (None, Some(one)) => (one, one),
@@ -419,6 +668,115 @@ mod tests {
                 IdentifierKind::Token
             ]
         );
+    }
+
+    /// A database as txAdmin 8 writes it, its actions first, with every kind of ban it makes.
+    fn sample() -> std::path::PathBuf {
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("src/players/testdata/playersDB.json")
+    }
+
+    fn token(kind: u8, digit: char) -> (String, String) {
+        (
+            "token".to_owned(),
+            format!("{kind}:{}", digit.to_string().repeat(64)),
+        )
+    }
+
+    #[test]
+    fn bans_come_in_with_what_they_hold_their_dates_and_their_revocation_and_warnings_stay_out() {
+        let parsed = read(&sample(), now()).unwrap();
+
+        assert_eq!(parsed.records.len(), 2);
+        let ids: Vec<&str> = parsed.bans.iter().map(|ban| ban.id.as_str()).collect();
+        assert_eq!(
+            ids,
+            ["BXQ2-7KAD", "B4M9-PL2E", "B7C3-1Z9Q", "BR8T-W3NE", "BL5G-Q7YV"]
+        );
+        assert_eq!(parsed.bans_invalid, 2);
+
+        let first = &parsed.bans[0];
+        assert_eq!(
+            first.license.as_deref(),
+            Some(format!("license:{}", "a".repeat(40)).as_str())
+        );
+        assert_eq!(
+            first.held,
+            [
+                ("discord".to_owned(), "302050872383242240".to_owned()),
+                ("fivem".to_owned(), "1234567".to_owned()),
+                ("license".to_owned(), "a".repeat(40)),
+                ("license2".to_owned(), "d".repeat(40)),
+                token(2, 'e'),
+                token(4, 'f'),
+            ]
+        );
+        assert_eq!(
+            (first.name.as_deref(), first.reason.as_str(), first.by.as_str()),
+            (Some("Kaito"), "Aimbot on stream", "maxime")
+        );
+        assert_eq!(first.at, Timestamp::from_second(1_720_000_000).unwrap());
+        assert_eq!((first.ends_at, first.lifted.clone()), (None, None));
+
+        let temporary = &parsed.bans[1];
+        assert_eq!(temporary.reason, "Combat logging, third time");
+        assert_eq!(
+            temporary.ends_at,
+            Some(Timestamp::from_second(1_900_000_000).unwrap())
+        );
+
+        let revoked = &parsed.bans[3];
+        assert_eq!(revoked.license, None);
+        assert_eq!(
+            revoked.lifted,
+            Some((Timestamp::from_second(1_722_000_000).unwrap(), "sarah".to_owned()))
+        );
+
+        let typed = &parsed.bans[4];
+        assert_eq!(typed.name, None);
+        assert_eq!(
+            typed.license.as_deref(),
+            Some(format!("license:{}", "c".repeat(40)).as_str())
+        );
+        let licences = typed.held.iter().filter(|(kind, _)| kind == "license").count();
+        assert_eq!(licences, 2);
+    }
+
+    #[test]
+    fn a_ban_without_its_id_its_reason_its_author_or_a_whole_revocation_is_not_read() {
+        let ban = |change: &dyn Fn(&mut Value)| {
+            let mut ban = json!({
+                "id": "BXQ2-7KAD", "type": "ban", "ids": [format!("license:{HEX}")], "hwids": [],
+                "playerName": "Kaito", "reason": "Aimbot", "author": "maxime", "timestamp": 1_760_000_000,
+                "expiration": false, "revocation": { "timestamp": null, "author": null },
+            });
+            change(&mut ban);
+            ban
+        };
+        let actions = vec![
+            ban(&|ban| ban["id"] = json!("nonsense")),
+            ban(&|ban| ban["reason"] = json!(" \n\t ")),
+            ban(&|ban| ban["author"] = json!(null)),
+            ban(&|ban| ban["timestamp"] = json!("yesterday")),
+            ban(&|ban| ban["expiration"] = json!(true)),
+            ban(&|ban| ban["revocation"]["author"] = json!("sarah")),
+            ban(&|ban| ban["ids"] = json!(["ip:192.0.2.7", "steam:x"])),
+            ban(&|ban| ban["reason"] = json!("x".repeat(5000))),
+        ];
+        let (_dir, path) = written(&json!({ "version": 5, "actions": actions, "players": [] }));
+
+        let parsed = read(&path, now()).unwrap();
+
+        assert_eq!(parsed.bans_invalid, 7);
+        assert_eq!(parsed.bans[0].reason.chars().count(), MAX_REASON_CHARS);
+    }
+
+    #[test]
+    fn a_file_without_actions_has_no_bans() {
+        let (_dir, path) = written(&json!({ "version": 4, "players": [player()] }));
+
+        let parsed = read(&path, now()).unwrap();
+
+        assert_eq!((parsed.bans.len(), parsed.bans_invalid), (0, 0));
     }
 
     #[test]

@@ -4,6 +4,7 @@ import { Ban as BanIcon, ChevronDown, Pencil, Undo2 } from 'lucide-react';
 import type { Ban } from '../api/generated/Ban';
 import { serversQuery } from '../api/servers';
 import { Chip } from '../components/Chip';
+import type { Messages } from '../i18n/en';
 import { useI18n } from '../i18n/I18nProvider';
 import { useNow } from '../lib/useNow';
 import { useVisit } from '../players/words';
@@ -39,6 +40,10 @@ export function useBanScope() {
             ban.server === null ? t.bans.scopeEvery : t.bans.scopeOnly(name(ban.server)),
     };
 }
+
+/** Who made it, and where when it came in from txAdmin, whose accounts Observer does not know. */
+export const madeBy = (t: Messages, ban: Pick<Ban, 'by' | 'fromTxadmin'>) =>
+    ban.fromTxadmin ? t.bans.fromTxadmin(ban.by) : ban.by;
 
 /** Its state as a word, with an icon: a colour never carries it alone. */
 export function BanStateChip({ ban }: { ban: Ban }) {

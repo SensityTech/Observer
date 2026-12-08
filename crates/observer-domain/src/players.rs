@@ -10,6 +10,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::bans::{BanScope, BansImport};
 use crate::drops::{DropCategory, DropKind};
 
 /// The longest name kept, in bytes.
@@ -550,6 +551,9 @@ pub struct PlayerProfile {
 #[ts(export)]
 pub struct PlayersImportRequest {
     pub path: String,
+    /// Where the file's bans hold, once its players are written; `None` leaves them out.
+    #[serde(default)]
+    pub bans: Option<BanScope>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -583,6 +587,8 @@ pub struct PlayersImport {
     pub forgotten: u64,
     /// Skipped: no valid licence.
     pub invalid: u64,
+    /// `None` when the import leaves the bans out.
+    pub bans: Option<BansImport>,
 }
 
 /// Why a players database was refused, whole.

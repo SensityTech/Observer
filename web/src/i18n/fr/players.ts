@@ -301,6 +301,16 @@ export const players = section('players', {
             `Importé ${at}\u00a0: ${count(imported, { one: 'nouveau profil', other: 'nouveaux profils' })}, ${number(updated)} mis à jour, ${number(forgotten)} ignorés car oubliés, ${number(invalid)} sans licence valide.`,
         stopped: (at, written, read) =>
             `L’import du ${at} s’est arrêté après ${number(written)} sur ${player(read)}. Importez de nouveau le fichier pour terminer\u00a0: ce qui a été écrit reste.`,
+        bans: 'Importer aussi les bans de txAdmin',
+        bansHint:
+            'Après les joueurs. Les bans terminés et levés viennent aussi, pour l’historique de chaque joueur, et chacun garde l’ID que txAdmin lui a donné, celui que citent les joueurs bannis. Un ban déjà importé reste tel quel.',
+        bansScope: 'Où ils s’appliquent',
+        bansEvery: 'Les bans valent sur tous les serveurs.',
+        bansThis: (server) => `Les bans valent sur ${server} seulement.`,
+        writingBans: (written, read) =>
+            `Écriture de ${number(written)} sur ${count(read, { one: 'ban', other: 'bans' })}`,
+        bansFinished: (imported, known, invalid) =>
+            `Bans\u00a0: ${count(imported, { one: 'nouveau ban', other: 'nouveaux bans' })}, ${number(known)} déjà importés, ${number(invalid)} illisibles.`,
     },
 });
 
