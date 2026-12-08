@@ -26,8 +26,13 @@ you write yourself: the refusal messages for bans, for maintenance and for the a
 message, and the name your server takes in the server list during maintenance. It raises documented
 server events, and your own resources decide what to do with them.
 
-> **Status: proof of concept.** Settings, the panel and the integration contract may still change
-> between versions.
+> **Status: 1.0.** A change to the integration contract raises its version, and
+> [`resource/CONTRACT.md`](resource/CONTRACT.md) says what each version changed; [`CHANGELOG.md`](CHANGELOG.md)
+> says what each release changed. Observer is tested against a fake FXServer that behaves as a real one was
+> measured to. Some parts have never run on a real server with real players yet: cfx-server for FiveM
+> Enhanced (measured on build 180 without players), the Windows service at boot and at shutdown, player
+> views, Discord sign-in, a clothing pack loaded in the game, and a hub with its nodes on other hosts. Their
+> sections say so.
 
 ## What it does
 
