@@ -8269,6 +8269,10 @@ export const en = {
             notRunning: 'not running',
             serverState: (name: string, state: string) => `${name} · ${state}`,
             newString: 'New pairing string',
+            askUpdate: "Ask to run this hub's version",
+            updateAsked: (name: string) =>
+                `${name} runs this hub's version at its next attempt to connect, if its owner lets the hub run code on its host. Its audit log says why not otherwise.`,
+            updateAskedAt: (when: string) => `Asked to run this hub's version ${when}.`,
             remove: (name: string) => `Remove ${name}…`,
             removeTitle: (name: string) => `Remove ${name}?`,
             removeAbout:
