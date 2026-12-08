@@ -17,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use observer_platform::{ConfinedTree, EntryKind, Folder, RelativePath, TreeError};
+use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TreeError};
 
 use crate::build::Manifest;
 
@@ -446,15 +446,23 @@ pub fn landed(places: &Places, manifest: &Manifest) -> bool {
     let Ok(resource) = places.relative(&places.resource) else {
         return false;
     };
+    // Each folder is listed rather than each file looked up: a file a swap put in place is often a
+    // hard link to the deployed one, which a lookup on Unix refuses.
+    let mut listed: BTreeMap<Vec<String>, Vec<Entry>> = BTreeMap::new();
     manifest.files.iter().all(|(relative, (_, size))| {
         let Some((parts, name)) = split(relative) else {
             return false;
         };
-        below(&resource, &parts)
-            .ok()
-            .and_then(|folder| folder.join(&name).ok())
-            .and_then(|path| tree.entry(&path).ok())
-            .is_some_and(|entry| entry.kind == EntryKind::File && entry.size == *size)
+        let entries = listed.entry(parts).or_insert_with_key(|parts| {
+            below(&resource, parts)
+                .ok()
+                .and_then(|folder| tree.open_folder(&folder).ok())
+                .and_then(|folder| tree.list(&folder).ok())
+                .unwrap_or_default()
+        });
+        entries
+            .iter()
+            .any(|entry| entry.name == name && entry.kind == EntryKind::File && entry.size == *size)
     })
 }
 
