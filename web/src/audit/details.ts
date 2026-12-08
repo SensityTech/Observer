@@ -39,8 +39,10 @@ const LISTS = new Set<string>([
     'hidden',
     'dependants',
     'resources',
+    'discordRoles',
+    'filters',
 ]);
-const NESTED = new Set<string>(['scheduled', 'dropped']);
+const NESTED = new Set<string>(['scheduled', 'dropped', 'retention']);
 /** The schedule's settings counted in minutes. */
 const MINUTES = new Set<string>(['intervalMinutes', 'skipAfterStart', 'warnings']);
 /** The players' retentions and change tracking's, in days. */
@@ -51,6 +53,7 @@ const DAYS = new Set<string>([
     'profileDays',
     'retentionDays',
     'verifyDays',
+    'keepDays',
 ]);
 
 const has = <T extends object>(record: T, key: unknown): key is keyof T =>

@@ -31,6 +31,15 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { language: 'fr' })).toBe('Language: Français');
     });
 
+    it("should word a backup destination's retention and a clothing project's import rather than show their keys", () => {
+        expect(
+            auditDetails(en, format, { destination: 'Disk', retention: { keepLast: 14, keepDays: null } }),
+        ).toBe('Destination: Disk · Retention: (Copies kept: 14, Kept for: not set)');
+        expect(auditDetails(en, format, { project: 'a1', garments: 3, category: '[clothes]' })).toBe(
+            'Project: a1 · Garments: 3 · Category: [clothes]',
+        );
+    });
+
     it('should give the size of a build as the panel shows sizes', () => {
         expect(auditDetails(en, format, { build: 38004, bytes: 196_642_542 })).toBe(
             'Build: 38004 · Size: 188 MB',
@@ -94,7 +103,7 @@ describe('auditDetails', () => {
 
     it('should show where garments came from as it is written, never as a time', () => {
         expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
-            'From: upload · garments: 32',
+            'From: upload · Garments: 32',
         );
     });
 
@@ -245,8 +254,8 @@ describe('auditDetails', () => {
     });
 
     it('should show what it does not know as the log stores it', () => {
-        expect(auditDetails(en, format, { trigger: 'manual', refusal: 'unheard_of', extra: { a: 1 } })).toBe(
-            'trigger: manual · Reason: unheard_of · extra: {"a":1}',
+        expect(auditDetails(en, format, { mood: 'manual', refusal: 'unheard_of', extra: { a: 1 } })).toBe(
+            'mood: manual · Reason: unheard_of · extra: {"a":1}',
         );
         expect(auditDetails(en, format, { reason: 'gremlins' })).toBe('Reason: gremlins');
     });
