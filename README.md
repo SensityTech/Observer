@@ -468,6 +468,34 @@ The unit:
 
 Printed as root, it warns that Observer and FXServer would run as root.
 
+### FXServer as an account of its own under systemd
+
+`sudo observer service print-unit --fxserver-account [<name>]` prints a unit that runs FXServer as a local
+account apart from Observer, `observer-fxserver` unless named. A resource then can no longer read
+Observer's database or its configuration, or change its executable:
+
+- the account comes first, made by `useradd` as the command prints it: a system account with a home of
+  its own under `/var/lib/` and no shell, which no one logs in as;
+- Observer runs as root, with only the powers it needs (`CapabilityBoundingSet=`): to start FXServer as
+  that account, with its home and its name in `HOME`, `USER` and `LOGNAME`; to stop it and read its
+  processes; and to reach and set the rights of the files of both. Its files are its own (`UMask=0077`);
+- at each start, Observer keeps the account out of its data folder, `observer.toml`, its executable and a
+  build archive kept elsewhere, by POSIX access lists, and lets it change the builds' folder,
+  `data/artifacts/`, where FXServer runs from. It refuses to start from an executable, or a folder of
+  it, that an account other than root may change: keep Observer in a folder only root can change, such
+  as `/opt/observer`;
+- the account may change the folder of each server the panel names, and loses it once no server names it,
+  as on [Windows](#fxserver-as-an-account-of-its-own). A folder above one of them that would keep the
+  account out lets it pass through, and nothing more. A server folder that is one of Observer's folders,
+  lies inside one or holds one is never given;
+- as on Windows, Observer reaches the server folder without following any link where it writes there,
+  and copies a clothing resource's files rather than linking them to its own.
+
+The file system must keep access lists, as ext4, XFS and btrfs do. A file moved into a server folder keeps
+the access list it had, as `mv` keeps it: copy it in, or upload it over SFTP.
+
+Not verified on a real Linux install yet.
+
 ```sh
 systemctl status observer      # Status: "FXServer online · 12 / 64 players"
 journalctl -u observer -f      # the log, without colour codes
@@ -492,7 +520,7 @@ The service:
   signing out no longer stops FXServer;
 - runs as `NT SERVICE\Observer`, an account Windows manages, with no password and few rights. The
   install lets it change the executable's folder (where an update writes), the data folder and the
-  server folder, and read the configuration's folder. FXServer runs as the same account;
+  folder of each server, and read the configuration's folder. FXServer runs as the same account;
 - counts as started once the panel answers, whatever FXServer does;
 - on a stop (`net stop Observer`, the Services window, `observer service uninstall`), stops FXServer
   gracefully, as Ctrl+C does; while resources hold the stop, it asks Windows for the time they take;
@@ -506,9 +534,11 @@ The service has no window either. `observer.exe`, started in a session while the
 panel and keeps an icon in the notification area that opens it again; **Close this icon** leaves the
 service running.
 
-The install gives the account the server folder the launch settings name. Installed before the server
-setup, or once the panel names another folder, run `observer service install` again: it stops the
-service, FXServer first, and installs it again with the rights it needs.
+The install gives the account the folder of each server whose launch settings name one. Installed before
+the server setup, or once the panel adds a server or names another folder, run `observer service install`
+again: it stops the service, FXServer first, and installs it again with the rights it needs, and takes
+back those on a folder no server names any longer. With FXServer as an account of its own, the service
+follows the panel by itself.
 
 ```powershell
 observer service status               # whether it runs, as which account, where it logs
@@ -531,9 +561,11 @@ its configuration, or change its executable:
   network, and the sign-in screen leaves it out.
 - Observer runs as LocalSystem, with only the privileges it needs to start FXServer as that account,
   with the account's own profile and variables.
-- The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
-  writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
-  folder or `observer.toml`.
+- The account may change the builds' folder, `data\artifacts\`, where FXServer writes its crash dumps
+  and TLS files, and the folder of each server. While the service runs, it is given the folder of a
+  server the panel adds or names another folder for, within a minute, and loses one no server names any
+  longer; the folders given are kept in `data\fxserver-folders.txt`, which `uninstall` reads to take them
+  back. It may not reach the rest of the data folder, the executable's folder or `observer.toml`.
 - Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
   follow, Observer reaches that folder without following any link or junction where it writes there:
   the [clothing](#clothing) deployments, which prepare, put in place and put back a resource, and the
@@ -543,7 +575,8 @@ its configuration, or change its executable:
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
-  one of Observer's own.
+  one of Observer's own, lies inside one or holds one; while the service runs, such a folder is never
+  given, and the log says why.
 
 `observer service uninstall` deletes the account, with its profile. An account of that name Observer
 did not create is never used.
@@ -642,6 +675,7 @@ data/
 │                          (last.json), and while one restarts Observer, handover.json
 ├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
 │                          trash, builds and deployments (projects/<id>/), deleted ones (trash/)
+├── fxserver-folders.txt   the server folders FXServer's own account was given, when it runs apart
 └── fxserver.pid           Linux: the running FXServer, which the next start ends if Observer died
 ```
 
@@ -699,7 +733,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 
 | Command | |
 |---|---|
-| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. |
+| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. `--fxserver-account <name>` on Linux, as root: FXServer runs as that local account, see [FXServer as an account of its own under systemd](#fxserver-as-an-account-of-its-own-under-systemd). |
 | `observer setup-link` | A new link that creates the owner, while no account exists. |
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
@@ -714,7 +748,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer service install` | Windows: install the service and start it, from an elevated terminal. `--fxserver-account [<name>]`, `--no-start`, `--dry-run`. See [Windows service](#windows-service). |
 | `observer service uninstall` | Windows: stop FXServer gracefully, then remove the service and its rights. `--dry-run`. |
 | `observer service status` | Windows: whether the service runs, as which account, and where it logs. |
-| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). |
+| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). `--fxserver-account [<name>]`, printed with sudo. |
 | `observer tools run duplicate-archetypes` | Find duplicate archetypes and print the report. `--fix` while Observer is stopped, `--json`, `--data <folder>`, `--cfg <file>` or `--all-resources`. Exits with 2 while duplicates are left, 1 on an error. See [Server tools](#server-tools). |
 | `observer tools undo duplicate-archetypes` | Put back what fixes took out, while Observer is stopped: `--run <id>` or `--all`, and `--data <folder>`. |
 | `observer tools readiness` | Report what will not pass as is on FiveM for GTAV Enhanced: `--json`, `--data <folder>`, `--cfg <file>`. Reads only. Exits with 2 while something blocks, 1 on an error. See [Enhanced readiness](#enhanced-readiness). |
@@ -2080,16 +2114,17 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 
 ## Known limits
 
-- **One operating system account for Observer and FXServer,** unless the Windows service runs FXServer
-  as an account of its own ([Windows service](#windows-service)). Otherwise any resource FXServer runs
-  can read and change Observer's files, the database included, and so take the owner account. Run only
-  resources you trust.
+- **One operating system account for Observer and FXServer,** unless FXServer runs as an account of its
+  own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
+  `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
+  database included, and so take the owner account. Run only resources you trust.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
   Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.
-- **The Windows service's account reaches only the folders the install names:** once the panel names
-  another server folder, install the service again. The service has no window: `observer.exe` opens the
-  panel instead.
+- **The Windows service's own account reaches only the folders the install names:** once the panel adds a
+  server or names another server folder, install the service again, unless FXServer runs as an account
+  of its own, whose rights follow the panel. The service has no window: `observer.exe` opens the panel
+  instead.
 - **The status window's memory.** Once opened, the window keeps its graphics memory until Observer exits,
   even after it is closed. `--no-window` avoids it.
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on
