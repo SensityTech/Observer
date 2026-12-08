@@ -785,7 +785,7 @@ export const en = {
             unpairedAbout:
                 'Nothing goes through until it pairs again, with the string Settings › Nodes shows.',
             featureThere:
-                "On a node's server, this is turned on in the node's own panel, under Settings › Features.",
+                "On a node's server, this feature is turned on and off in the node's own panel, under Settings › Features.",
         },
     },
     status: {
