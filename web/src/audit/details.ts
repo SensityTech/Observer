@@ -70,7 +70,7 @@ const LISTS = new Set<string>([
     'holders',
     'signedOut',
 ]);
-const NESTED = new Set<string>(['scheduled', 'dropped']);
+const NESTED = new Set<string>(['scheduled', 'dropped', 'retention']);
 /** The schedule's settings counted in minutes. */
 const MINUTES = new Set<string>(['intervalMinutes', 'skipAfterStart', 'warnings']);
 /** The players' retentions and change tracking's, in days. */
@@ -81,6 +81,7 @@ const DAYS = new Set<string>([
     'profileDays',
     'retentionDays',
     'verifyDays',
+    'keepDays',
 ]);
 
 const has = <T extends object>(record: T, key: unknown): key is keyof T =>
@@ -144,9 +145,6 @@ const changedSettings = ({
             .map((key) => [key, { before: before[key], after: after[key] }]),
     );
 
-/** Actions whose `name` is the name a server or a node was given, not a process's program. */
-const CALLED = new Set<string>(['server_added', 'server_removed', 'node_added']);
-
 /** Launch settings the log only says changed. */
 const HIDDEN = new Set<string>(['buildPath', 'dataPath', 'cfgFile']);
 
@@ -166,7 +164,6 @@ export const auditDetails = (
         format,
         isWholeChange(details, action) ? changedSettings(details) : details,
         action === 'change_contents_viewed',
-        action !== undefined && CALLED.has(action),
     ).join(' · ');
 
 /** One detail of an entry, its name and its value, as the audit log words them. */
@@ -175,17 +172,14 @@ export const auditDetail = (t: Messages, format: DetailFormat, key: string, valu
     value: word(t, format, key, value),
 });
 
-const pairs = (
-    t: Messages,
-    format: DetailFormat,
-    details: Record<string, unknown>,
-    snapshots = false,
-    called = false,
-) =>
-    Object.entries(details).map(
+const pairs = (t: Messages, format: DetailFormat, details: Record<string, unknown>, snapshots = false) => {
+    // `name` is a process's program beside its pid or image, and anywhere else what something was called.
+    const process = 'pid' in details || 'image' in details;
+    return Object.entries(details).map(
         ([key, value]) =>
-            `${called && key === 'name' ? t.audit.detail.called : label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
+            `${key === 'name' && !process ? t.audit.detail.called : label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
     );
+};
 
 /**
  * `from` and `to` name times in most entries, builds in a return to the last healthy one, and in a

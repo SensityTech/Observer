@@ -66,8 +66,11 @@ describe('auditDetails', () => {
             'Program: cfx-server · Kind: copied from an installed build · Archive size limit: 20 GiB · Ped: Female',
         );
         expect(auditDetails(en, format, { name: 'Test server' }, 'server_added')).toBe('Name: Test server');
-        expect(auditDetails(en, format, { name: 'FXServer.exe' }, 'tree_process_started')).toBe(
-            'Program: FXServer.exe',
+        expect(auditDetails(en, format, { name: 'Nightly', retention: { keepLast: 7, keepDays: 30 } })).toBe(
+            'Name: Nightly · Retention: (Copies kept: 7, Kept for: 30 days)',
+        );
+        expect(auditDetails(en, format, { pid: 4120, name: 'FXServer.exe' }, 'tree_process_started')).toBe(
+            'Pid: 4120 · Program: FXServer.exe',
         );
     });
 
