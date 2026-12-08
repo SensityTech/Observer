@@ -304,7 +304,7 @@ export const settings = section('settings', {
         },
         switchCrashKnowledge: {
             label: 'Explications des crashs',
-            about: 'Ce que le staff a découvert sur les signatures de crash, affiché à côté de chaque crash sur la page Déconnexions, et partagé avec d’autres serveurs sous forme de fichier. Ses entrées sont gardées dans observer.sqlite3. Désactivé tant que vous ne l’activez pas, car il affiche des textes écrits par le staff et par d’autres communautés\u202f; désactivé, la page et les explications disparaissent, et les entrées restent.',
+            about: 'Ce que le staff a découvert sur les signatures de crash, affiché à côté de chaque crash dans Statistiques › Stabilité, et partagé avec d’autres serveurs sous forme de fichier. Ses entrées sont gardées dans observer.sqlite3. Désactivé tant que vous ne l’activez pas, car il affiche des textes écrits par le staff et par d’autres communautés\u202f; désactivé, la page et les explications disparaissent, et les entrées restent.',
         },
         switchUpdates: {
             label: 'Mises à jour',

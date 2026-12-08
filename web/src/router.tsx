@@ -292,6 +292,12 @@ const statisticsRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/statistics',
     validateSearch: (search: Record<string, unknown>): StatisticsSearch => parseStatisticsSearch(search),
+    // Who sees the drops but not the dashboard opens the one view they may read.
+    beforeLoad: ({ context: { me } }) => {
+        if (!allows(me, Permission.DashboardView) && allows(me, Permission.DropsView)) {
+            throw redirect({ to: '/statistics/stability', replace: true });
+        }
+    },
     component: () => (
         <RequirePermission name="DashboardView">
             <StatisticsPage />
@@ -449,11 +455,11 @@ const playerRoute = createRoute({
     ),
 });
 
-// The range, the chart and the log's filters are in the address, so other pages link to a narrowed
-// view: the profile to a player's drops, Diagnostics to a crash's.
-const dropsRoute = createRoute({
+// Statistics' stability view. The range, the chart and the log's filters are in the address, so
+// other pages link to a narrowed view: the profile to a player's drops, Diagnostics to a crash's.
+const stabilityRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops',
+    path: '/statistics/stability',
     validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
     component: () => (
         <RequirePermission name="DropsView">
@@ -465,12 +471,30 @@ const dropsRoute = createRoute({
 // What the staff found out about crashes, read with the drops; the page says when it is off.
 const crashKnowledgeRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops/knowledge',
+    path: '/statistics/stability/knowledge',
     component: () => (
         <RequirePermission name="DropsView">
             <CrashKnowledgePage />
         </RequirePermission>
     ),
+});
+
+// The drops had a page of their own: its address, bookmarked or linked, leads to the same view.
+const dropsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops',
+    validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
+    beforeLoad: ({ search }) => {
+        throw redirect({ to: '/statistics/stability', search, replace: true });
+    },
+});
+
+const dropsKnowledgeRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops/knowledge',
+    beforeLoad: () => {
+        throw redirect({ to: '/statistics/stability/knowledge', replace: true });
+    },
 });
 
 // The channel, the player, the search and the period are in the address, so that a profile can link
@@ -745,8 +769,10 @@ const routeTree = rootRoute.addChildren([
         allowlistRoute,
         changesRoute,
         changesResourceRoute,
-        dropsRoute,
+        stabilityRoute,
         crashKnowledgeRoute,
+        dropsRoute,
+        dropsKnowledgeRoute,
         entitiesRoute,
         logsRoute,
         serverRoute,

@@ -32,6 +32,7 @@ import {
     forgetPlayer,
     onlineQuery,
     profileQuery,
+    sessionsOf,
     shortLicence,
     shortToken,
     totalOf,
@@ -282,7 +283,7 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
             <Tile
                 icon={History}
                 label={words.sessions}
-                value={format.number(profile.sessions)}
+                value={format.number(sessionsOf(profile))}
                 facts={
                     profile.sessions > 0
                         ? [
@@ -296,7 +297,9 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
                 }
                 trend={
                     profile.sessions > 0 ? null : (
-                        <p className="self-end text-small text-ink-3">{words.noSession}</p>
+                        <p className="self-end text-small text-ink-3">
+                            {profile.online ? words.firstInProgress : words.noSession}
+                        </p>
                     )
                 }
             />
@@ -517,7 +520,7 @@ function DropsCard({ profile }: { profile: PlayerProfile }) {
             aside={
                 // The drop log keeps them over its longest range, with what each one said.
                 <Link
-                    to="/drops"
+                    to="/statistics/stability"
                     search={{ range: '90d', profile: profile.id }}
                     className={cn(buttonVariants({ tone: 'ghost', size: 'sm' }), 'md:-my-1.5')}
                 >

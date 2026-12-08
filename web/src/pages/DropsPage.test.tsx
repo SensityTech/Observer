@@ -119,11 +119,13 @@ const open = async (path: string, me: Me, fetch = api(me)) => {
         routeTree: root.addChildren([
             createRoute({
                 getParentRoute: () => root,
-                path: '/drops',
+                path: '/statistics/stability',
                 validateSearch: (search: Record<string, unknown>) => parseDropsSearch(search),
                 component: DropsPage,
             }),
             createRoute({ getParentRoute: () => root, path: '/players/$id', component: () => null }),
+            createRoute({ getParentRoute: () => root, path: '/players', component: () => null }),
+            createRoute({ getParentRoute: () => root, path: '/statistics', component: () => null }),
         ]),
         history: createMemoryHistory({ initialEntries: [path] }),
     });
@@ -177,7 +179,7 @@ describe('DropsPage', () => {
     });
 
     it('should give the tiles their rates and verdicts, and one player share without the player', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         const crashes = within(screen.getByRole('region', { name: en.drops.tiles.labels.crashes }));
         expect(crashes.getByText('4.6').textContent).toBe(`4.6${en.drops.unit}`);
@@ -188,10 +190,12 @@ describe('DropsPage', () => {
         expect(timeouts.getByRole('button', { name: 'Falling −20%' })).not.toBeNull();
         // 82 of 1,520 sessions closed by Observer: more than 5%, said once.
         expect(screen.getByText(en.drops.coverage(82, 1_520, '5.4%', 70, 12))).not.toBeNull();
+        // 3 reported drops FXServer's next list contradicted, said whatever their share.
+        expect(screen.getByText(en.drops.stillListed(3))).not.toBeNull();
     });
 
     it('should keep the log, the reason groups and the names from a statistics viewer', async () => {
-        const { fetch } = await open('/drops', ANALYST);
+        const { fetch } = await open('/statistics/stability', ANALYST);
 
         expect(document.querySelector('section[aria-labelledby="drops-log"]')).toBeNull();
         expect(asked(fetch, 'log')).toEqual([]);
@@ -211,7 +215,7 @@ describe('DropsPage', () => {
     });
 
     it('should tell the changes in time, worded after them, and say what they cannot hold yet', async () => {
-        await open('/drops', ANALYST);
+        await open('/statistics/stability', ANALYST);
 
         const changes = card('drops-changes');
         expect(changes.getByText(en.drops.changes.incident(38, '2.4 s'))).not.toBeNull();
@@ -223,7 +227,7 @@ describe('DropsPage', () => {
     });
 
     it('should say a hidden signature stays hidden until a second player crashes with it', async () => {
-        await open('/drops', ANALYST);
+        await open('/statistics/stability', ANALYST);
 
         const signatures = card('drops-signatures');
         // In the table and in its phone card.
@@ -231,7 +235,7 @@ describe('DropsPage', () => {
     });
 
     it('should not open an empty list of examples, and say why a statistics viewer has none', async () => {
-        await open('/drops', ANALYST);
+        await open('/statistics/stability', ANALYST);
 
         const signatures = card('drops-signatures');
         // Only the asset crash has an example two players shared: its button, in the table and the card.
@@ -239,7 +243,7 @@ describe('DropsPage', () => {
         expect(signatures.getAllByText(en.drops.signatures.noSharedExample)).toHaveLength(2);
         cleanup();
 
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
         expect(
             card('drops-signatures').getAllByRole('button', { name: en.drops.signatures.examples }),
         ).toHaveLength(4);
@@ -249,7 +253,7 @@ describe('DropsPage', () => {
     it('should say since when players are counted when the sessions kept start after the range', async () => {
         const kept = '2026-10-02T22:00:00Z';
         await open(
-            '/drops?range=30d',
+            '/statistics/stability?range=30d',
             MODERATOR,
             api(MODERATOR, (url) => {
                 const month = { range: '30d', keptFrom: kept };
@@ -280,14 +284,14 @@ describe('DropsPage', () => {
     });
 
     it('should say nothing of it when the sessions kept cover the range', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         expect(screen.queryByText(en.drops.playersCounted)).toBeNull();
         expect(screen.queryByText(new RegExp(en.drops.playersSince('')))).toBeNull();
     });
 
     it('should write the examples a client wrote as plain text', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         const signatures = card('drops-signatures');
         fireEvent.click(signatures.getAllByRole('button', { name: en.drops.signatures.examples })[0]!);
@@ -297,7 +301,10 @@ describe('DropsPage', () => {
     });
 
     it('should read the log filters from the address and ask the API for them', async () => {
-        const { fetch } = await open('/drops?range=24h&category=kick&kind=resource&player=Ruby', MODERATOR);
+        const { fetch } = await open(
+            '/statistics/stability?range=24h&category=kick&kind=resource&player=Ruby',
+            MODERATOR,
+        );
 
         expect(asked(fetch, 'log')).toContain('?range=24h&category=kick&kind=resource&player=Ruby');
         const log = card('drops-log');
@@ -307,7 +314,7 @@ describe('DropsPage', () => {
     });
 
     it('should put the filters applied in the address', async () => {
-        const { fetch, router } = await open('/drops', MODERATOR);
+        const { fetch, router } = await open('/statistics/stability', MODERATOR);
 
         const log = card('drops-log');
         fireEvent.change(log.getByLabelText(en.drops.log.category), { target: { value: 'timeout' } });
@@ -317,12 +324,12 @@ describe('DropsPage', () => {
         await settle();
 
         expect(router.state.location.search).toEqual({ category: 'timeout', run: 41 });
-        expect(router.state.location.href).toBe('/drops?category=timeout&run=41');
+        expect(router.state.location.href).toBe('/statistics/stability?category=timeout&run=41');
         expect(asked(fetch, 'log')).toContain('?range=7d&category=timeout&run=41');
     });
 
     it('should open the log on a resource from its row, and on a run from a server crash', async () => {
-        const { router } = await open('/drops', MODERATOR);
+        const { router } = await open('/statistics/stability', MODERATOR);
 
         fireEvent.click(
             card('drops-resources').getAllByRole('button', { name: en.drops.resources.showInLog })[0]!,
@@ -338,7 +345,7 @@ describe('DropsPage', () => {
     });
 
     it('should name the player of a drop, and say when who it was is not confirmed', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         const rows = card('drops-log').getAllByRole('row').slice(1);
         expect(within(rows[0]!).getByRole('link', { name: 'Ruby Vex' }).getAttribute('href')).toBe(
@@ -350,10 +357,12 @@ describe('DropsPage', () => {
         expect(within(rows[2]!).getByText(en.drops.log.noPlayer)).not.toBeNull();
         // A reason a resource wrote stays text.
         expect(within(rows[1]!).getByText(LOG.rows[1]!.reason!)).not.toBeNull();
+        expect(within(rows[1]!).getByText(en.drops.log.stillListed)).not.toBeNull();
+        expect(within(rows[0]!).queryByText(en.drops.log.stillListed)).toBeNull();
     });
 
     it('should narrow the log to the signature of a row', async () => {
-        const { fetch, router } = await open('/drops', MODERATOR);
+        const { fetch, router } = await open('/statistics/stability', MODERATOR);
 
         const [crash] = card('drops-log').getAllByRole('row').slice(1);
         fireEvent.click(
@@ -373,7 +382,7 @@ describe('DropsPage', () => {
     });
 
     it('should give the server stops and crashes no player rate and no verdict', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         const breakdown = card('drops-breakdown');
         const stops = breakdown
@@ -384,7 +393,7 @@ describe('DropsPage', () => {
     });
 
     it('should narrow the chart and the log to a category picked in the breakdown', async () => {
-        const { fetch, router } = await open('/drops', MODERATOR);
+        const { fetch, router } = await open('/statistics/stability', MODERATOR);
 
         const breakdown = card('drops-breakdown');
         fireEvent.click(breakdown.getAllByRole('button', { name: en.drops.categories.timeout })[0]!);
@@ -400,16 +409,16 @@ describe('DropsPage', () => {
     });
 
     it('should lead the owner to the retention, now on the Settings page, and nobody else', async () => {
-        await open('/drops', OWNER);
+        await open('/statistics/stability', OWNER);
         expect(settingsLink()?.getAttribute('href')).toBe('/settings/data#setting-sessionDays');
         cleanup();
 
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
         expect(settingsLink()).toBeUndefined();
     });
 
     it('should keep the keyboard on Apply, and a draft through a change of range', async () => {
-        const { router } = await open('/drops', MODERATOR);
+        const { router } = await open('/statistics/stability', MODERATOR);
 
         const apply = card('drops-log').getByRole('button', { name: en.drops.log.apply });
         fireEvent.change(card('drops-log').getByLabelText(en.drops.log.resource), {
@@ -434,7 +443,7 @@ describe('DropsPage', () => {
     });
 
     it('should refuse a run that is not a number under its field, and keep the address', async () => {
-        const { router } = await open('/drops', MODERATOR);
+        const { router } = await open('/statistics/stability', MODERATOR);
 
         const log = card('drops-log');
         fireEvent.change(log.getByLabelText(en.drops.log.run), { target: { value: 'forty' } });
@@ -448,7 +457,7 @@ describe('DropsPage', () => {
 
     it('should not announce the coverage, nor the log count but after Load more', async () => {
         await open(
-            '/drops',
+            '/statistics/stability',
             MODERATOR,
             api(MODERATOR, (url) =>
                 url.pathname === `${DROPS}/log` && url.searchParams.has('before')
@@ -471,7 +480,7 @@ describe('DropsPage', () => {
     });
 
     it('should leave out a group for a viewer without identifiers', async () => {
-        const { fetch } = await open('/drops?group=5&profile=7', MODERATOR);
+        const { fetch } = await open('/statistics/stability?group=5&profile=7', MODERATOR);
 
         const log = card('drops-log');
         expect(
@@ -484,7 +493,7 @@ describe('DropsPage', () => {
     });
 
     it('should let a player typed take the place of the profile kept', async () => {
-        const { router } = await open('/drops?profile=7', MODERATOR);
+        const { router } = await open('/statistics/stability?profile=7', MODERATOR);
 
         const log = card('drops-log');
         fireEvent.change(log.getByLabelText(en.drops.log.player), { target: { value: 'Ruby' } });
@@ -498,7 +507,7 @@ describe('DropsPage', () => {
     it('should say a refusal of the group where the group is, not under the player field', async () => {
         const refusal = { code: 'forbidden', params: { permission: 'playerIdentifiersView' } };
         await open(
-            '/drops?group=5',
+            '/statistics/stability?group=5',
             OWNER,
             api(OWNER, (url) => (url.pathname === `${DROPS}/log` ? json(refusal, 403) : undefined)),
         );
@@ -512,7 +521,7 @@ describe('DropsPage', () => {
     });
 
     it('should make a category a button only where it narrows something', async () => {
-        await open('/drops', ANALYST);
+        await open('/statistics/stability', ANALYST);
 
         const breakdown = card('drops-breakdown');
         expect(breakdown.queryByRole('button', { name: en.drops.categories.quit })).toBeNull();
@@ -521,7 +530,7 @@ describe('DropsPage', () => {
         expect(breakdown.getAllByRole('button', { name: en.drops.categories.unknown })).toHaveLength(2);
         cleanup();
 
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
         expect(
             card('drops-breakdown').getAllByRole('button', { name: en.drops.categories.quit }),
         ).toHaveLength(2);
@@ -529,7 +538,7 @@ describe('DropsPage', () => {
 
     it('should word the times of the chart in the server zone and name its baseline', async () => {
         await open(
-            '/drops',
+            '/statistics/stability',
             MODERATOR,
             api(MODERATOR, (url) =>
                 url.pathname === `${DROPS}/summary` ? json({ ...SUMMARY, zone: 'Asia/Tokyo' }) : undefined,
@@ -547,7 +556,7 @@ describe('DropsPage', () => {
 
     it('should count the repeat crashers it cannot name after those it names', async () => {
         await open(
-            '/drops',
+            '/statistics/stability',
             MODERATOR,
             api(MODERATOR, (url) =>
                 url.pathname === `${DROPS}/summary`
@@ -565,7 +574,7 @@ describe('DropsPage', () => {
     });
 
     it('should open the hints of New and Unconfirmed from the keyboard', async () => {
-        await open('/drops', MODERATOR);
+        await open('/statistics/stability', MODERATOR);
 
         const [fresh] = card('drops-signatures').getAllByRole('button', { name: en.drops.signatures.new });
         fireEvent.click(fresh!);

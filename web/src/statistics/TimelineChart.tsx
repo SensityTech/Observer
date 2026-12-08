@@ -81,6 +81,8 @@ const HEIGHTS: Record<LaneKey, number> = {
 const AXIS = 28;
 /** A drag shorter than this is a click, not a zoom. */
 const LEAST_DRAG = 8;
+/** Narrower than this, the forecast band puts its label left of its line rather than cut it. */
+const FORECAST_LABEL_ROOM = 88;
 const SHORTEST_ZOOM = 60;
 const LOG_FLOOR = 0.01;
 
@@ -908,7 +910,14 @@ export default function TimelineChart(props: TimelineChartProps) {
                             className="absolute top-0 right-0 border-l border-dashed border-ink-3 bg-bg-subtle/60"
                             style={{ left: placed.left + placed.now, bottom: AXIS }}
                         >
-                            <span className="absolute top-1 left-2 font-mono text-micro tracking-label text-ink-3 uppercase">
+                            <span
+                                className={cn(
+                                    'absolute top-1 font-mono text-micro tracking-label whitespace-nowrap text-ink-3 uppercase',
+                                    placed.width - placed.now >= FORECAST_LABEL_ROOM
+                                        ? 'left-2'
+                                        : 'right-full mr-2',
+                                )}
+                            >
                                 {t.statistics.timeline.forecast}
                             </span>
                         </div>

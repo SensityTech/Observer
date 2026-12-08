@@ -121,6 +121,7 @@ export const players = section('players', {
         average: 'Moyenne',
         longest: 'La plus longue',
         noSession: 'Aucune vue par Observer pour l’instant',
+        firstInProgress: 'La première est en cours',
         crashRate: 'Crashs',
         perHundredHours: 'pour 100 h',
         serverRate: 'Celui du serveur',

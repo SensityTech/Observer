@@ -385,6 +385,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/servers/{server}/players/map/image",     map_image,  map::set_image),
         route(M::DELETE, "/servers/{server}/players/map/image",     map_image,  map::remove_image),
         route(M::GET,    "/servers/{server}/views",             watch,                  views::list),
+        route(M::GET,    "/servers/{server}/views/status",      watch,                  views::status),
         route(M::GET,    "/servers/{server}/views/{id}",        watch_player,           views::watch),
         route(M::GET,    "/servers/{server}/entities",          entities,               entities::page),
         route(M::GET,    "/servers/{server}/entities/map",      entities,               entities::map),

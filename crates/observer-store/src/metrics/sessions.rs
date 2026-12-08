@@ -114,6 +114,22 @@ pub fn close(tx: &Transaction<'_>, closure: &Closure) -> Result<(), StoreError> 
     Ok(())
 }
 
+/// Marks a reported drop whose player FXServer's next list still showed, under the same net id and
+/// licence. A session Observer closed itself is never marked.
+pub fn still_listed(tx: &Transaction<'_>, id: i64) -> Result<(), StoreError> {
+    let marked = tx.execute(
+        "UPDATE player_session SET still_listed = 1 WHERE id = ?1 AND ended_ms IS NOT NULL AND synthesized = 0",
+        [id],
+    )?;
+    if marked == 1 {
+        tx.execute(
+            "DELETE FROM drop_rolled WHERE hour = (SELECT ended_ms / 3600000 * 3600 FROM player_session WHERE id = ?1)",
+            [id],
+        )?;
+    }
+    Ok(())
+}
+
 /// Gives a session Observer closed as missed the drop FXServer reported for it afterwards: its
 /// end and length stay, since its play time was credited with them.
 pub fn reclassify(tx: &Transaction<'_>, closure: &Closure) -> Result<(), StoreError> {
@@ -244,7 +260,7 @@ pub fn per_hundred_hours(count: i64, ms: i64) -> f64 {
 }
 
 /// Deletes the sessions that ended before `before_ms`, then the incidents and reason groups no
-/// session kept holds. The hourly rollups stay.
+/// session kept holds. The rollups stay.
 pub fn expire(tx: &Transaction<'_>, before_ms: i64) -> Result<usize, StoreError> {
     let cut_ms = drops::hour_of(before_ms) * 1000;
     let sessions = tx.execute(
