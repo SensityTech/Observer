@@ -8,7 +8,7 @@
 //! kept under `.observer/clothing/<project>/` of the server folder. A new server's files it writes
 //! only in a folder that was empty or missing.
 
-use std::path::{MAIN_SEPARATOR, Path, PathBuf};
+use std::path::{Path, PathBuf};
 
 /// Observer's own folders and files, as full paths.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -75,40 +75,14 @@ fn program_folder() -> Option<PathBuf> {
 /// first, so a link or another spelling of the same folder is caught; on Windows the comparison
 /// ignores case, as the file system does. A path that does not exist is never inside.
 pub fn paths_inside(root: &Path, refused: &[PathBuf]) -> Vec<Vec<String>> {
-    let Ok(root) = std::fs::canonicalize(root) else {
+    if !root.exists() {
         return Vec::new();
-    };
-    let key = |path: &Path| {
-        let text = path.to_string_lossy().into_owned();
-        if cfg!(windows) { text.to_lowercase() } else { text }
-    };
-    let root_key = key(&root);
+    }
     refused
         .iter()
-        .filter_map(|path| std::fs::canonicalize(path).ok())
-        .filter_map(|path| {
-            let path_key = key(&path);
-            let rest = path_key.strip_prefix(&root_key)?;
-            if !rest.starts_with(MAIN_SEPARATOR) {
-                return None;
-            }
-            let components = path.strip_prefix(&root).ok().map_or_else(
-                // Another case of the same root: split the lowercased rest instead.
-                || {
-                    rest.split(MAIN_SEPARATOR)
-                        .filter(|part| !part.is_empty())
-                        .map(str::to_owned)
-                        .collect()
-                },
-                |relative| {
-                    relative
-                        .components()
-                        .map(|part| part.as_os_str().to_string_lossy().into_owned())
-                        .collect()
-                },
-            );
-            Some(components)
-        })
+        .filter(|path| path.exists())
+        .filter_map(|path| observer_platform::below(path, root))
+        .filter(|rest| !rest.is_empty())
         .collect()
 }
 
