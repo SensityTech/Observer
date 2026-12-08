@@ -309,6 +309,8 @@ export const players = section('players', {
         bansThis: (server) => `Les bans valent sur ${server} seulement.`,
         writingBans: (written, read) =>
             `Écriture de ${number(written)} sur ${count(read, { one: 'ban', other: 'bans' })}`,
+        stoppedBans: (at, written, read) =>
+            `L’import du ${at} a écrit ses joueurs, puis s’est arrêté après ${number(written)} sur ${count(read, { one: 'ban', other: 'bans' })}. Importez de nouveau le fichier pour terminer\u00a0: ce qui a été écrit reste, et un ban déjà importé reste tel quel.`,
         bansFinished: (imported, known, invalid) =>
             `Bans\u00a0: ${count(imported, { one: 'nouveau ban', other: 'nouveaux bans' })}, ${number(known)} déjà importés, ${number(invalid)} illisibles.`,
     },

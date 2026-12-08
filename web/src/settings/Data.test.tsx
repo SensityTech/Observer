@@ -250,6 +250,37 @@ describe('Data kept settings', () => {
         expect(players.getByText(/Bans: 37 new bans, 2 imported already, 1 unreadable\.$/)).not.toBeNull();
     });
 
+    it('should say an import stopped among its bans once its players were all written', async () => {
+        const bans = {
+            scope: 'everyServer',
+            read: 1_201,
+            written: 200,
+            imported: 200,
+            known: 0,
+            invalid: 1,
+        } as const;
+        let current: PlayersImport = {
+            ...writing,
+            state: 'failed',
+            finishedAt: '2026-10-30T20:01:00Z',
+            written: 4_990,
+            forgotten: 6,
+            invalid: 4,
+            bans,
+        };
+        serve(() => current);
+        const { client } = await openSettings('/settings/data');
+        const players = group(en.settings.data.players);
+
+        expect(players.getByText(/wrote its players, then stopped after 200 of 1,200 bans\./)).not.toBeNull();
+        expect(players.queryByText(/of 5,000 players/)).toBeNull();
+
+        current = { ...current, written: 1_200 };
+        await act(() => client.refetchQueries({ queryKey: importQuery.queryKey }));
+        await settle();
+        expect(players.getByText(/stopped after 1,200 of 5,000 players\./)).not.toBeNull();
+    });
+
     it('should say how long the statistics stay, which nothing here changes', async () => {
         serve();
         await openSettings('/settings/data');
