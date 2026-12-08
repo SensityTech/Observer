@@ -152,18 +152,24 @@ async fn take_bans(state: &AppState, node: &Node, bans: Vec<HubBan>) {
 /// updates may run here, and that version is the latest release; audits why not otherwise.
 async fn update_for_hub(state: &AppState, node: &Node, update: &HubUpdate, host_code: bool) {
     if !host_code {
-        return node.refuse_update(update, json!("hostCode")).await;
+        return node
+            .refuse_update(update, json!({ "updateRefusal": "hostCode" }))
+            .await;
     }
     let Some(updates) = state
         .updates
         .as_ref()
         .filter(|_| state.features.runs(Feature::Updates))
     else {
-        return node.refuse_update(update, json!("updatesOff")).await;
+        return node
+            .refuse_update(update, json!({ "updateRefusal": "updatesOff" }))
+            .await;
     };
     let view = updates.check().await;
     if let Some(blocked) = view.blocked {
-        return node.refuse_update(update, json!({ "blocked": blocked })).await;
+        return node
+            .refuse_update(update, json!({ "updateRefusal": "blocked", "block": blocked }))
+            .await;
     }
     if view
         .available
@@ -172,7 +178,10 @@ async fn update_for_hub(state: &AppState, node: &Node, update: &HubUpdate, host_
     {
         let latest = view.available.map(|release| release.version);
         return node
-            .refuse_update(update, json!({ "notAvailable": latest }))
+            .refuse_update(
+                update,
+                json!({ "updateRefusal": "notAvailable", "latest": latest }),
+            )
             .await;
     }
     let request = InstallUpdate {
@@ -183,7 +192,8 @@ async fn update_for_hub(state: &AppState, node: &Node, update: &HubUpdate, host_
         Ok(_) => info!(version = %update.version, "updating to the hub's version, as it asked"),
         Err(error) => {
             let code = error.code().map(|code| json!(code));
-            node.refuse_update(update, json!({ "failed": code })).await;
+            node.refuse_update(update, json!({ "updateRefusal": "failed", "code": code }))
+                .await;
         }
     }
 }

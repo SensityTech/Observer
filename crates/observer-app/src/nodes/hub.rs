@@ -41,6 +41,8 @@ use crate::{Caller, Client, Clock, Error};
 
 /// Frames waiting for one node. A node that lets this many pile up has stopped reading.
 const OUTGOING_FRAMES: usize = 256;
+/// Frames of the hub's bans waiting for room on a node's link.
+const BAN_FRAMES: usize = 2;
 const PING_EVERY: Duration = Duration::from_secs(20);
 /// A node that sends nothing for this long, not even a pong, is gone.
 const SILENCE_LIMIT: Duration = Duration::from_secs(60);
@@ -117,6 +119,9 @@ struct Link {
     node: String,
     connected_at: Timestamp,
     outgoing: mpsc::Sender<ToNode>,
+    /// The hub's bans, which go out only while `outgoing` holds nothing: a long list never holds
+    /// up a request, a cancel or an unsubscription.
+    bans: mpsc::Sender<ToNode>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Piece>>>,
     subs: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
     servers: Mutex<Vec<NodeServer>>,
@@ -203,7 +208,7 @@ impl Drop for Pending {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
         if !self.finished {
-            let _ = self.link.outgoing.try_send(ToNode::Cancel { id: self.id });
+            send_soon(&self.link.outgoing, ToNode::Cancel { id: self.id });
         }
     }
 }
@@ -234,7 +239,7 @@ impl Drop for Subscription {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
-        let _ = self.link.outgoing.try_send(ToNode::Unsubscribe { id: self.id });
+        send_soon(&self.link.outgoing, ToNode::Unsubscribe { id: self.id });
     }
 }
 
@@ -781,10 +786,12 @@ impl Hub {
     async fn run(&self, socket: Socket, proven: Proven) {
         let (mut sender, mut receiver) = socket.numbered::<ToHub, ToNode>();
         let (outgoing, mut queue) = mpsc::channel(OUTGOING_FRAMES);
+        let (bans, mut ban_queue) = mpsc::channel(BAN_FRAMES);
         let link = Arc::new(Link {
             node: proven.node,
             connected_at: proven.at,
             outgoing,
+            bans,
             pending: Mutex::default(),
             subs: Mutex::default(),
             servers: Mutex::new(proven.servers),
@@ -803,12 +810,14 @@ impl Hub {
             let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
             loop {
                 let sent = tokio::select! {
+                    biased;
                     () = closed.cancelled() => break,
                     message = queue.recv() => match message {
                         Some(message) => sender.send(message).await,
                         None => break,
                     },
                     _ = ping.tick() => sender.ping().await,
+                    Some(message) = ban_queue.recv() => sender.send(message).await,
                 };
                 if sent.is_err() {
                     closed.cancel();
@@ -894,7 +903,7 @@ impl Hub {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&id);
-                    let _ = link.outgoing.try_send(ToNode::Cancel { id });
+                    send_soon(&link.outgoing, ToNode::Cancel { id });
                 }
             }
             ToHub::Live { sub, message } => {
@@ -904,15 +913,15 @@ impl Hub {
                     .unwrap_or_else(PoisonError::into_inner)
                     .get(&sub)
                     .cloned();
-                // A panel that reads slower than the node sends loses the topic, which it starts over.
-                if let Some(target) = target
-                    && target.try_send(message).is_err()
-                {
+                // A panel that reads slower than the node sends loses the topic, which it starts over;
+                // a topic no one here follows any more is ended at the node.
+                let delivered = target.is_some_and(|target| target.try_send(message).is_ok());
+                if !delivered {
                     link.subs
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&sub);
-                    let _ = link.outgoing.try_send(ToNode::Unsubscribe { id: sub });
+                    send_soon(&link.outgoing, ToNode::Unsubscribe { id: sub });
                 }
             }
             ToHub::Inventory { version, servers } => {
@@ -987,7 +996,7 @@ impl Hub {
                     bans: batch.to_vec(),
                     last: index + 1 == count,
                 };
-                if link.outgoing.send(frame).await.is_err() {
+                if link.bans.send(frame).await.is_err() {
                     return;
                 }
             }
@@ -1190,6 +1199,17 @@ fn inventory(version: &str, servers: Vec<NodeServer>) -> (String, Vec<NodeServer
     (version, servers)
 }
 
+/// Queues a frame for a node at once, or, while its queue is full, as soon as there is room: a
+/// cancel or an unsubscription that never reached the node would leave it working for no one.
+fn send_soon(outgoing: &mpsc::Sender<ToNode>, frame: ToNode) {
+    if let Err(mpsc::error::TrySendError::Full(frame)) = outgoing.try_send(frame)
+        && let Ok(runtime) = tokio::runtime::Handle::try_current()
+    {
+        let outgoing = outgoing.clone();
+        runtime.spawn(async move { outgoing.send(frame).await });
+    }
+}
+
 fn pending(link: &Link, id: u64) -> Option<mpsc::Sender<Piece>> {
     link.pending
         .lock()
@@ -1257,6 +1277,18 @@ mod tests {
 
         assert_eq!(version, "1.0.0script");
         assert_eq!(kept, [server("default", "Main")]);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_on_a_full_queue_still_reaches_the_node_once_there_is_room() {
+        let (outgoing, mut queue) = mpsc::channel(1);
+        outgoing.send(ToNode::AuditAck { seq: 1 }).await.unwrap();
+
+        send_soon(&outgoing, ToNode::Cancel { id: 7 });
+
+        assert_eq!(queue.recv().await, Some(ToNode::AuditAck { seq: 1 }));
+        let next = timeout(Duration::from_secs(5), queue.recv()).await.unwrap();
+        assert_eq!(next, Some(ToNode::Cancel { id: 7 }));
     }
 
     #[test]

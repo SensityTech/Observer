@@ -571,7 +571,18 @@ fn ban(row: &Row<'_>, now: Timestamp) -> rusqlite::Result<(Ban, i64)> {
     Ok((ban, row.get(0)?))
 }
 
-/// Whether the ban of that code came from this Observer's hub.
+/// Makes the bans a hub sent this Observer its own, as it leaves that hub; returns how many.
+pub fn keep_from_hub(tx: &Transaction<'_>) -> Result<usize, StoreError> {
+    Ok(tx.execute("UPDATE ban SET from_hub = 0 WHERE from_hub = 1", [])?)
+}
+
+/// Whether the ban of that code came from the hub this Observer is paired with: only that hub
+/// lifts or changes it. One left by a hub it no longer has is its own.
+pub fn held_for_hub(conn: &Connection, code: &str) -> Result<bool, StoreError> {
+    Ok(from_hub(conn, code)? && crate::nodes::hub(conn)?.is_some())
+}
+
+/// Whether the ban of that code came from a hub.
 pub fn from_hub(conn: &Connection, code: &str) -> Result<bool, StoreError> {
     Ok(conn
         .query_row("SELECT from_hub FROM ban WHERE code = ?1", [code], |row| {
@@ -591,11 +602,15 @@ pub struct HubBansTaken {
     pub clashing: u32,
 }
 
-/// What changes a hub's bans as a whole: a ban made, changed or lifted there.
+/// What changes the bans a hub sends its nodes: one of them made, changed or lifted. A ban of one
+/// of the hub's own servers changes nothing.
 pub fn hub_marker(conn: &Connection) -> Result<(i64, i64, i64), StoreError> {
     Ok(conn.query_row(
-        "SELECT (SELECT coalesce(max(id), 0) FROM ban), (SELECT count(*) FROM ban WHERE lifted_at IS NOT NULL),
-             (SELECT coalesce(max(id), 0) FROM ban_edit)",
+        "SELECT
+             (SELECT coalesce(max(id), 0) FROM ban WHERE server_id IS NULL AND from_hub = 0),
+             (SELECT count(*) FROM ban WHERE server_id IS NULL AND from_hub = 0 AND lifted_at IS NOT NULL),
+             (SELECT coalesce(max(e.id), 0) FROM ban_edit e JOIN ban b ON b.id = e.ban
+              WHERE b.server_id IS NULL AND b.from_hub = 0)",
         [],
         |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
     )?)

@@ -244,6 +244,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     if (SERVERS.has(key) && isNames(value)) {
         return value.length === 0 ? t.audit.unset : value.map((id) => format.server?.(id) ?? id).join(', ');
     }
+    if (key === 'updateRefusal' && typeof value === 'string') {
+        return t.audit.updateRefusals[value] ?? value;
+    }
     if (key === 'rules' && Array.isArray(value)) {
         return t.audit.rules(value.length);
     }

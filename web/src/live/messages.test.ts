@@ -629,11 +629,12 @@ describe('the nodes topic', () => {
         state: 'offline',
         since: '2026-12-08T01:00:00Z',
         version: '0.9.0',
-        servers: [{ id: 'main', name: 'Main', state: null }],
+        servers: [{ id: 'main', name: 'Main', state: null, permissions: 'ff' }],
         key: 'ab12 cd34 ef56 7890',
         pairingExpiresAt: null,
         createdAt: '2026-12-07T08:00:00Z',
         permissions: 'ff',
+        updateRequestedAt: null,
     };
 
     it('should accept its snapshot and its events', () => {
@@ -646,7 +647,13 @@ describe('the nodes topic', () => {
     it('should refuse a field out of the contract', () => {
         for (const data of [
             { nodes: [{ ...NODE, state: 'lost' }] },
-            { nodes: [{ ...NODE, servers: [{ id: 'main', name: 'Main', state: 'paused' }] }] },
+            {
+                nodes: [
+                    { ...NODE, servers: [{ id: 'main', name: 'Main', state: 'paused', permissions: 'ff' }] },
+                ],
+            },
+            { nodes: [{ ...NODE, servers: [{ id: 'main', name: 'Main', state: null }] }] },
+            { nodes: [{ ...NODE, updateRequestedAt: 'yesterday' }] },
             { nodes: [{ ...NODE, permissions: 255 }] },
             { nodes: [{ ...NODE, since: 'yesterday' }] },
             { nodes: NODE },

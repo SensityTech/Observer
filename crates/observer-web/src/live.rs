@@ -390,9 +390,10 @@ impl Connection {
     async fn recheck(&mut self) -> Result<(), End> {
         match self.state.accounts.recheck(&self.caller).await {
             Ok(Some(caller)) => {
-                let moved = caller.access.on(None) != self.caller.access.on(None);
+                let moved = caller.access != self.caller.access;
                 self.caller = caller;
-                // The list of nodes says what the account holds on each: it starts over.
+                // The list of nodes says what the account holds on each of their servers, which a
+                // role or an account limited to some of them changes too: it starts over.
                 if moved && self.followed.contains_key(&Topic::Nodes) {
                     self.unfollow(Topic::Nodes);
                     self.send(&ServerMessage::Resync { topic: Topic::Nodes })?;

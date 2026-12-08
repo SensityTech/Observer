@@ -524,3 +524,39 @@ async fn a_node_takes_the_hub_s_bans_whole_and_lifts_those_the_hub_no_longer_hol
     assert_eq!(back, ["AAAA-AAAA"]);
     assert!(node_ban(lab, "AAAA-AAAA").await.unwrap().lifted.is_none());
 }
+
+#[tokio::test]
+async fn a_node_that_leaves_its_hub_keeps_the_hub_s_bans_as_its_own() {
+    let hubside = hubside(false).await;
+    let nodeside = paired(&hubside, "paris").await;
+    nodeside
+        .node
+        .take_bans(vec![hub_ban("AAAA-AAAA", &"a".repeat(40), None)])
+        .await
+        .unwrap();
+    assert!(node_ban(&nodeside.lab, "AAAA-AAAA").await.unwrap().from_hub);
+
+    nodeside.node.unpair(Some(&nodeside.owner)).await.unwrap();
+
+    let kept = node_ban(&nodeside.lab, "AAAA-AAAA").await.unwrap();
+    assert!(!kept.from_hub);
+    assert!(kept.lifted.is_none());
+    let unpaired = nodeside.lab.entries(AuditAction::HubUnpaired).await;
+    assert_eq!(unpaired[0].details["bansKept"], serde_json::json!(1));
+}
+
+#[tokio::test]
+async fn a_ban_of_one_of_the_hub_s_own_servers_sends_its_nodes_nothing_again() {
+    let hubside = hubside(false).await;
+    ban_at(&hubside.lab, "AAAA-AAAA", None).await;
+    let (before, _) = hubside.hub.bans_for_nodes().await.unwrap();
+
+    ban_at(&hubside.lab, "BBBB-BBBB", Some("default")).await;
+    let (local, _) = hubside.hub.bans_for_nodes().await.unwrap();
+    ban_at(&hubside.lab, "CCCC-CCCC", None).await;
+    let (everywhere, sent) = hubside.hub.bans_for_nodes().await.unwrap();
+
+    assert_eq!(local, before);
+    assert_ne!(everywhere, before);
+    assert_eq!(sent.len(), 2);
+}
