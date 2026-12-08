@@ -145,8 +145,8 @@ export const auditDetail = (t: Messages, format: DetailFormat, key: string, valu
 });
 
 const pairs = (t: Messages, format: DetailFormat, details: Record<string, unknown>, snapshots = false) =>
-    Object.entries(details).map(
-        ([key, value]) => `${label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
+    Object.entries(details).map(([key, value]) =>
+        t.audit.pair(label(t, key, value, snapshots), word(t, format, key, value)),
     );
 
 /**

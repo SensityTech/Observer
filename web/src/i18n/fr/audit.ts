@@ -442,6 +442,7 @@ export const audit = section('audit', {
         followLatest: 'suivi du dernier build',
     },
     changed: 'modifié',
+    pair: (label, value) => `${label}\u00a0: ${value}`,
     argumentsSet: (names) => `définis ${names}`,
     argumentsRemoved: (names) => `retirés ${names}`,
     argumentsReordered: 'réordonnés',

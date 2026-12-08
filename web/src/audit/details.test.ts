@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { en } from '../i18n/en';
+import { fr } from '../i18n/fr';
+import { completed } from '../i18n/translation';
 import { formatBytes, formatNumber, formatTimestamp } from '../i18n/format';
 import { auditDetails } from './details';
 
@@ -37,6 +39,12 @@ describe('auditDetails', () => {
         ).toBe('Destination: Disk · Retention: (Copies kept: 14, Kept for: not set)');
         expect(auditDetails(en, format, { project: 'a1', garments: 3, category: '[clothes]' })).toBe(
             'Project: a1 · Garments: 3 · Category: [clothes]',
+        );
+    });
+
+    it('should set a French label apart from its value with a no-break space before the colon', () => {
+        expect(auditDetails(completed(en, fr), format, { project: 'a1', garments: 3 })).toBe(
+            'Projet : a1 · Vêtements : 3',
         );
     });
 

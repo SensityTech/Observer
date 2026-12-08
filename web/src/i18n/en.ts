@@ -8650,6 +8650,7 @@ export const en = {
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
+        pair: (label: string, value: string) => `${label}: ${value}`,
         argumentsSet: (names: string) => `set ${names}`,
         argumentsRemoved: (names: string) => `removed ${names}`,
         argumentsReordered: 'reordered',
