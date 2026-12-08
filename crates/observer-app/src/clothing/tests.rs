@@ -2400,6 +2400,55 @@ async fn a_take_over_reads_nothing_through_a_junction() {
     assert!(!store.has_blob(&observer_clothing::store::digest_of(b"a file of the host")));
 }
 
+/// A file another hard link leads to from outside the server folder, as FXServer's account could
+/// plant to a file of the host, is never kept; one the store holds already, as a deployed resource's
+/// files are, is.
+#[tokio::test]
+async fn a_take_over_keeps_no_file_linked_from_outside_the_server_folder() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let taken = lab.server().join("resources").join("[taken]").join("taken");
+    copy_folder(&lab.resource(), &taken);
+    let jbib = Path::new("stream/mp_m_freemode_01_mp_m_clothes/jbib");
+    let top = jbib.join("mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd");
+    fs::remove_file(taken.join(&top)).unwrap();
+    fs::hard_link(lab.resource().join(&top), taken.join(&top)).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("host.txt"), b"a file of the host").unwrap();
+    let planted = taken
+        .join(jbib)
+        .join("mp_m_freemode_01_mp_m_clothes^jbib_001_u.ydd");
+    fs::hard_link(outside.path().join("host.txt"), &planted).unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let request = || TakeOver {
+        path: "[taken]/taken".to_owned(),
+        single_pack: false,
+    };
+
+    let first = lab.clothing.take_over(&owner(), request()).await;
+
+    if cfg!(windows) {
+        let refused = first.unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::ClothingResourceUnreadable));
+        assert!(!store.has_blob(&observer_clothing::store::digest_of(b"a file of the host")));
+        fs::remove_file(&planted).unwrap();
+        let over = lab.clothing.take_over(&owner(), request()).await.unwrap();
+        let garments = over
+            .view
+            .project
+            .items
+            .iter()
+            .filter(|item| !item.is_dummy())
+            .count();
+        assert_eq!(garments, 1, "the top linked to the store's own file is kept");
+    } else {
+        // Unix lists no link, and FXServer runs there as Observer does.
+        first.unwrap();
+    }
+}
+
 /// A junction planted in place of the deployed resource's `stream/` is not where the store's lost
 /// files come back from.
 #[tokio::test]

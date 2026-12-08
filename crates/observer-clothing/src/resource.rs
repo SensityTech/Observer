@@ -113,11 +113,18 @@ impl ResourceFiles {
     /// A file of the resource, read whole. A file other hard links share is read: FXServer links
     /// each file it streams into its cache.
     pub fn read(&self, relative: &str) -> io::Result<Vec<u8>> {
+        self.read_linked(relative).map(|(bytes, _)| bytes)
+    }
+
+    /// [`Self::read`], and whether another hard link of the file lies outside the server folder, as
+    /// one planted to a file of the host would.
+    pub fn read_linked(&self, relative: &str) -> io::Result<(Vec<u8>, bool)> {
         let path = self.inside(relative).map_err(tree_io)?;
         let (mut file, _) = self.tree.open_file_shared(&path).map_err(tree_io)?;
+        let outside = self.tree.linked_from_outside(&file).map_err(tree_io)?;
         let mut bytes = Vec::new();
         file.read_to_end(&mut bytes)?;
-        Ok(bytes)
+        Ok((bytes, outside))
     }
 }
 
@@ -178,5 +185,32 @@ mod tests {
         assert!(through.files_below("stream").is_err());
         assert!(through.read("stream/male/a.ydd").is_err());
         assert!(ResourceFiles::open(&server, &dir.path().join("elsewhere")).is_err());
+    }
+
+    #[test]
+    fn a_file_linked_from_outside_the_server_folder_is_said_so() {
+        let dir = tempfile::tempdir().expect("made");
+        let server = dir.path().join("server");
+        let resource = server.join("resources").join("pack");
+        fs::create_dir_all(resource.join("stream")).expect("made");
+        fs::write(dir.path().join("host.txt"), "the host's").expect("written");
+        fs::hard_link(dir.path().join("host.txt"), resource.join("stream").join("a.ydd")).expect("linked");
+        fs::write(resource.join("stream").join("b.ydd"), "the pack's").expect("written");
+        fs::create_dir_all(server.join("cache")).expect("made");
+        fs::hard_link(
+            resource.join("stream").join("b.ydd"),
+            server.join("cache").join("b.ydd"),
+        )
+        .expect("linked");
+
+        let files = ResourceFiles::open(&server, &resource).expect("opened");
+
+        let (bytes, outside) = files.read_linked("stream/a.ydd").expect("read");
+        assert_eq!(bytes, b"the host's");
+        assert_eq!(outside, cfg!(windows), "Unix lists no link");
+        assert_eq!(
+            files.read_linked("stream/b.ydd").expect("read"),
+            (b"the pack's".to_vec(), false)
+        );
     }
 }

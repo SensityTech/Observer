@@ -1409,10 +1409,18 @@ struct StoreAssets<'a> {
     known: HashMap<String, (String, u64)>,
 }
 
-/// A file kept in the store, read once for its digest, its copy and its facts; with its size.
+/// A file kept in the store, read once for its digest, its copy and its facts; with its size. A file
+/// another hard link leads to from outside the server folder may be any of the host's, which the
+/// store would serve and a build copy back into the server folder: it is kept only when the store
+/// holds it already, as it does a resource a project deployed.
 fn keep(store: &Store, path: &str, source: &ResourceFiles) -> std::io::Result<(String, u64)> {
-    let bytes = source.read(path)?;
+    let (bytes, linked_outside) = source.read_linked(path)?;
     let digest = observer_clothing::store::digest_of(&bytes);
+    if linked_outside && !store.has_blob(&digest) {
+        return Err(std::io::Error::other(format!(
+            "{path} is linked from outside the server folder"
+        )));
+    }
     if !store.has_blob(&digest)
         && let Err(error) = store.add_bytes(&bytes)
         && !store.has_blob(&digest)
