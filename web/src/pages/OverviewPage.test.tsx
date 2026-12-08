@@ -310,6 +310,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

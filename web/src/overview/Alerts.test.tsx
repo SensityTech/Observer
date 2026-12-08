@@ -43,6 +43,8 @@ const card = async (alerts: Alert[], permissions = '1001') => {
                     isOwner: false,
                     permissions,
                     mustChangePassword: false,
+                    twoFactor: false,
+                    mustSetUpTwoFactor: false,
                     discord: false,
                 }}
             >

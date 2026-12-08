@@ -350,7 +350,11 @@ async fn a_discord_account_has_no_password_and_confirms_through_discord() {
     let browser = bench.sign_in(&ada()).await;
     let caller = bench.lab.caller(&browser).await;
 
-    let by_password = bench.lab.accounts.reauthenticate(&caller, String::new()).await;
+    let by_password = bench
+        .lab
+        .accounts
+        .reauthenticate(&caller, String::new(), None)
+        .await;
     assert_eq!(code(by_password), ErrorCode::DiscordAccount);
     let login = bench.lab.sign_in("ada.lovelace", "", &office()).await;
     assert_eq!(login.err(), Some(ErrorCode::InvalidCredentials));

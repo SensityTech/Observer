@@ -8561,6 +8561,12 @@ export const en = {
             hub_unpaired: 'Hub forgotten',
             hub_signature_refused: 'Hub refused: wrong key',
             node_settings_changed: "Hub's limits changed",
+            two_factor_enabled: 'Two-factor authentication turned on',
+            two_factor_disabled: 'Two-factor authentication turned off',
+            two_factor_reset: 'Two-factor authentication reset from the host',
+            recovery_codes_regenerated: 'Recovery codes renewed',
+            recovery_code_used: 'Recovery code used',
+            two_factor_requirement_changed: 'Two-factor requirement changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -10553,6 +10559,14 @@ export const en = {
         discord_wrong_address: (params) =>
             `Discord sign-in works at the panel’s own address: ${stringParam(params, 'address')}.`,
         discord_account: 'This account signs in with Discord and has no password here.',
+        two_factor_required: 'Enter the code from your authenticator app.',
+        invalid_two_factor_code:
+            'That code is not right, or was already used. Enter the code your app shows now, or an unused recovery code.',
+        two_factor_setup_required: 'Set up two-factor authentication before you go on.',
+        two_factor_already_enabled: 'Two-factor authentication is already on for your account.',
+        two_factor_not_enabled: 'Two-factor authentication is not on for your account.',
+        two_factor_enforced:
+            'The server owner asks every account with a password for two-factor authentication: it stays on.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',

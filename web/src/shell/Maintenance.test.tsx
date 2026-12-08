@@ -30,6 +30,8 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 const VIEWER = me('1');

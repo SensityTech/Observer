@@ -141,6 +141,8 @@ const page = async (
                         isOwner: true,
                         permissions,
                         mustChangePassword: false,
+                        twoFactor: false,
+                        mustSetUpTwoFactor: false,
                         discord: false,
                     }}
                 >

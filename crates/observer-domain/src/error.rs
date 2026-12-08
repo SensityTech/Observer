@@ -83,6 +83,20 @@ pub enum ErrorCode {
     DiscordWrongAddress,
     /// The account signs in with Discord: it has no password to enter, change or reset.
     DiscordAccount,
+    /// The password was right; the account also asks for a code from its authenticator app, or one
+    /// of its recovery codes.
+    TwoFactorRequired,
+    /// The code is not the authenticator app's for now, was already used, or is no recovery code
+    /// of the account's.
+    InvalidTwoFactorCode,
+    /// The owner asks every account with a password to set up two-factor authentication: the API
+    /// refuses everything but the account's own pages until it does.
+    TwoFactorSetupRequired,
+    TwoFactorAlreadyEnabled,
+    /// The account has no two-factor authentication on, or has not started setting it up.
+    TwoFactorNotEnabled,
+    /// The owner asks every account with a password for two-factor authentication: it stays on.
+    TwoFactorEnforced,
     /// The Discord user who confirmed is not the one this account belongs to.
     DiscordOtherAccount,
     /// Params: `links`, the ids that are not Discord ids.

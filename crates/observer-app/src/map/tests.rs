@@ -114,6 +114,8 @@ fn owner() -> Caller {
         permissions: Permissions::NONE,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: Client {
             ip: IpAddr::from([127, 0, 0, 1]),

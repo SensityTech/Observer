@@ -19,6 +19,7 @@ observer-link.workspace = true
 observer-platform.workspace = true
 observer-store.workspace = true
 observer-tools.workspace = true
+qrcodegen.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 semver.workspace = true
@@ -29,6 +30,7 @@ ssh-key.workspace = true
 thiserror.workspace = true
 tokio = { workspace = true, features = ["fs", "rt", "sync", "time"] }
 tokio-util = { workspace = true, features = ["rt"] }
+totp-rs.workspace = true
 tracing.workspace = true
 zip.workspace = true
 axum = { workspace = true, optional = true }

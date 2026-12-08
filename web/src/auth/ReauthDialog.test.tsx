@@ -16,6 +16,8 @@ const ADA: Me = {
     isOwner: false,
     permissions: '80',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: true,
 };
 

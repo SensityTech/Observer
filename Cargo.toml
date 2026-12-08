@@ -41,6 +41,7 @@ hmac = "0.13.0"
 jiff = { version = "0.2.38", features = ["serde"] }
 lzma-rust2 = { version = "0.25.0", default-features = false, features = ["std", "xz", "optimization"] }
 memchr = "2.8.3"
+qrcodegen = "1.8.0"
 # The clothing projects' output formats: templates with no loader, so none reaches a file.
 minijinja = { version = "2", default-features = false, features = ["builtins", "fuel", "json", "loop_controls", "serde"] }
 minidump = "0.27.0"
@@ -92,6 +93,9 @@ tokio-rusqlite = "0.8.0"
 tokio-tungstenite = "0.30.0"
 tokio-util = "0.7.20"
 toml = "1.1.8"
+# RFC 6238 codes for two-factor authentication, and the setup's otpauth link. No QR rendering, no
+# key generation: Observer draws the key and the QR code's modules itself.
+totp-rs = { version = "6.0.0", default-features = false, features = ["otpauth", "std"] }
 tower = "0.5.3"
 tower-http = { version = "0.7.1", features = ["catch-panic", "limit", "trace"] }
 tracing = "0.1.44"

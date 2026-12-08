@@ -25,6 +25,8 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: 'fffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

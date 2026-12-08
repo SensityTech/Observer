@@ -63,6 +63,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '7ffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 const VIEWER: Me = {
@@ -71,6 +73,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '20001',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 const READER: Me = {
@@ -79,6 +83,8 @@ const READER: Me = {
     isOwner: false,
     permissions: '60001',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

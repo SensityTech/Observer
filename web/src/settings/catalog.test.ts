@@ -10,6 +10,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Views the dashboard and manages users, and nothing else. */
@@ -19,6 +21,8 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: '81',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 const NOBODY: Me = {
@@ -27,6 +31,8 @@ const NOBODY: Me = {
     isOwner: false,
     permissions: '0',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 
