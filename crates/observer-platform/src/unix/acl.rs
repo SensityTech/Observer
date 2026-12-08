@@ -467,8 +467,14 @@ mod tests {
         let later = read(open_root(&inner.join("later.lua")).unwrap(), ACCESS)
             .unwrap()
             .unwrap();
+        // A list passed on keeps the entry whole; the new file's mode masks it.
+        let mask = later
+            .0
+            .iter()
+            .find(|entry| entry.tag == MASK)
+            .map_or(7, |entry| entry.perm);
         assert_eq!(
-            later.user(SOMEONE),
+            later.user(SOMEONE).map(|perm| perm & mask),
             Some(READ | WRITE),
             "passed on to a file made afterwards"
         );
