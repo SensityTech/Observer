@@ -47,6 +47,7 @@ export function FilesCard() {
             {mine.isError && <Notice tone="danger">{errorMessage(t, mine.error)}</Notice>}
             {mine.data && (
                 <div className="flex flex-col gap-4">
+                    {!mine.data.running && <Notice tone="neutral">{t.myAccount.files.off}</Notice>}
                     <CopyField label={t.myAccount.files.login} value={mine.data.login} />
                     <p className="text-body text-ink-2">
                         {mine.data.groups.length === 0
@@ -117,25 +118,27 @@ export function FilesCard() {
                         </div>
                     )}
                     {failure && <Notice tone="danger">{failure}</Notice>}
-                    <form
-                        className="flex flex-col gap-3"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            add.mutate();
-                        }}
-                    >
-                        <TextField
-                            label={t.myAccount.files.addKey}
-                            hint={t.myAccount.files.addKeyHint}
-                            spellCheck={false}
-                            autoComplete="off"
-                            value={key}
-                            onChange={(event) => setKey(event.target.value)}
-                        />
-                        <Button type="submit" tone="ink" className="self-start" pending={add.isPending}>
-                            {t.myAccount.files.add}
-                        </Button>
-                    </form>
+                    {mine.data.running && (
+                        <form
+                            className="flex flex-col gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                add.mutate();
+                            }}
+                        >
+                            <TextField
+                                label={t.myAccount.files.addKey}
+                                hint={t.myAccount.files.addKeyHint}
+                                spellCheck={false}
+                                autoComplete="off"
+                                value={key}
+                                onChange={(event) => setKey(event.target.value)}
+                            />
+                            <Button type="submit" tone="ink" className="self-start" pending={add.isPending}>
+                                {t.myAccount.files.add}
+                            </Button>
+                        </form>
+                    )}
                 </div>
             )}
         </Card>
