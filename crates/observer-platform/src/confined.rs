@@ -1045,6 +1045,24 @@ mod tests {
     }
 
     #[test]
+    fn a_file_linked_from_outside_is_told_apart_from_one_linked_inside() {
+        let (dir, root) = server();
+        let (_stream, _cached) = cached_stream_file(&root);
+        fs::hard_link(dir.path().join("secret.cfg"), root.join("innocent.txt")).unwrap();
+        let tree = ConfinedTree::open(&root).unwrap();
+        let outside = |at: &str| {
+            let (file, _) = tree.open_file_shared(&path(at)).unwrap();
+            tree.linked_from_outside(&file).unwrap()
+        };
+
+        assert!(!outside("resources/[maps]/harbour/fxmanifest.lua"));
+        assert!(!outside("resources/[maps]/harbour/stream/harbour.ytyp"));
+        assert!(!outside("cache/files/harbour/stream_cache/harbour.ytyp"));
+        // Unix lists no link, and FXServer runs there as Observer does.
+        assert_eq!(outside("innocent.txt"), cfg!(windows));
+    }
+
+    #[test]
     fn folders_are_made_moved_and_removed_only_when_empty() {
         let (_dir, root) = server();
         let tree = ConfinedTree::open(&root).unwrap();
