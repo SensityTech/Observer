@@ -27,16 +27,20 @@ const account = (...held: bigint[]): Me => ({
     discord: false,
 });
 
+/** The head on the statistics' own address, its view read from it as the page does. */
+function StatisticsAt() {
+    const search = parseStatisticsSearch(useSearch({ strict: false }));
+    return <StatisticsHead view={search.tab ?? 'timeline'} search={search} />;
+}
+
+const navigation = () => within(screen.getByRole('navigation', { name: en.statistics.tabs.label }));
+
 /** The head at the last of `entries`, each view on the route it lives on, as the panel has them. */
 const head = async (me: Me, ...entries: string[]) => {
     const root = createRootRoute({ component: Outlet });
-    const statistics = () => {
-        const search = parseStatisticsSearch(useSearch({ strict: false }));
-        return <StatisticsHead view={search.tab ?? 'timeline'} search={search} />;
-    };
     const router = createRouter({
         routeTree: root.addChildren([
-            createRoute({ getParentRoute: () => root, path: '/statistics', component: statistics }),
+            createRoute({ getParentRoute: () => root, path: '/statistics', component: StatisticsAt }),
             createRoute({
                 getParentRoute: () => root,
                 path: '/statistics/stability',
@@ -54,12 +58,11 @@ const head = async (me: Me, ...entries: string[]) => {
         </I18nProvider>,
     );
     await settle();
-    const nav = () => within(screen.getByRole('navigation', { name: en.statistics.tabs.label }));
     return {
-        nav: nav(),
+        nav: navigation(),
         router,
         open: async (name: string) => {
-            fireEvent.click(nav().getByRole('link', { name }));
+            fireEvent.click(navigation().getByRole('link', { name }));
             await settle();
         },
         back: async () => {
