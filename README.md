@@ -1827,6 +1827,17 @@ hold their licence wherever they were made. Lifting or editing a ban of every se
 of them, and a new one drops its player from every server they play on. The allowlist's approved
 players and the maintenance list belong to one server: a test server's list opens no other.
 
+Identifiers typed by hand that hold the licence of a player the server knows make that player's ban:
+it shows their name and a link to their profile, and their profile shows it. A server shows its own
+profile of the licence a ban holds, wherever the ban was made.
+
+Bans come over from txAdmin with its players. The import of txAdmin's players database, in the
+settings' Data category, writes its bans after its players unless you untick **Import txAdmin's bans
+too**, on every server or on the one it is made on. Ended and lifted bans come in as well, for each
+player's history. Each keeps the ID txAdmin gave it, which a banned player quotes in an appeal, and
+names the txAdmin account that made it. Importing the file again leaves the bans it brought as they
+are. Warnings stay out. The players connected where the bans hold are checked against them at once.
+
 Your resources hear of both through `observer:playerRefused` and `observer:playerBanned`, in the
 contract. With **Send txAdmin's events too**, each ban made while the server runs also raises
 `txAdmin:events:playerBanned`, whether or not the player is connected, and each ban lifted raises

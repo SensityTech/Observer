@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
+import type { BanScope } from './generated/BanScope';
 import type { Community } from './generated/Community';
 import type { OnlinePlayers } from './generated/OnlinePlayers';
 import type { PlayerPage } from './generated/PlayerPage';
@@ -85,8 +86,9 @@ export const importQuery = queryOptions({
     refetchInterval: (query) => (query.state.data?.state === 'writing' ? 2_000 : false),
 });
 
-export const startImport = (path: string) =>
-    send<PlayersImport>('POST', `${PATH()}/import`, { path } satisfies PlayersImportRequest);
+/** Imports the file's players, then its bans where `bans` says they hold, unless it is `null`. */
+export const startImport = (path: string, bans: BanScope | null) =>
+    send<PlayersImport>('POST', `${PATH()}/import`, { path, bans } satisfies PlayersImportRequest);
 
 /** The longest retention Observer takes, a hundred years: what "kept for good" stands for in the ranges. */
 export const MOST_DAYS = 36_500;

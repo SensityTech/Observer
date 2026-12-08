@@ -333,3 +333,52 @@ async fn templates_are_saved_with_the_settings_and_read_by_who_bans() {
         json!({ "templates": { "before": [], "after": offered.json() } })
     );
 }
+
+#[tokio::test]
+async fn a_ban_typed_with_a_known_licence_shows_the_profile_and_the_profile_shows_it() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let player = server.player_to_ban().await;
+
+    let banned = server
+        .call(
+            Method::POST,
+            BANS,
+            Some(&owner),
+            Some(json!({ "identifiers": [LICENSE], "reason": "Aimbot", "minutes": null })),
+        )
+        .await;
+    let stranger = server
+        .call(
+            Method::POST,
+            BANS,
+            Some(&owner),
+            Some(json!({
+                "identifiers": ["license:00000000000000000000000000000000000000bb"],
+                "reason": "Aimbot",
+                "minutes": null,
+            })),
+        )
+        .await;
+
+    assert_eq!(banned.status, StatusCode::CREATED, "{}", banned.text);
+    let ban = banned.json();
+    assert_eq!((&ban["player"], &ban["name"]), (&json!(player), &json!("kaito")));
+    assert_eq!(
+        (&stranger.json()["player"], &stranger.json()["name"]),
+        (&json!(null), &json!(null))
+    );
+    let shown = server
+        .call(
+            Method::GET,
+            &format!("/api/servers/default/players/{player}/bans"),
+            Some(&owner),
+            None,
+        )
+        .await
+        .json();
+    assert_eq!(shown[0]["code"], ban["code"]);
+    assert_eq!(shown.as_array().unwrap().len(), 1);
+    let entries = server.audited("player_banned").await;
+    assert_eq!(entries[1]["details"]["player"], json!(player));
+}

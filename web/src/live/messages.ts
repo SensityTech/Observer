@@ -274,6 +274,7 @@ const AUDIT_ACTIONS = {
     file_host_key_created: true,
     player_forgotten: true,
     players_imported: true,
+    bans_imported: true,
     players_retention_changed: true,
     player_banned: true,
     ban_lifted: true,

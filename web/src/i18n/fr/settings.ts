@@ -372,7 +372,7 @@ export const settings = section('settings', {
         },
         playersImport: {
             label: 'Importer depuis txAdmin',
-            about: 'Reprend le temps de jeu, les premières et dernières visites, les noms et les identifiants de la base des joueurs de txAdmin. Observer ne fait que lire le fichier\u202f; notes, bans, avertissements et whitelist restent dehors. Le réimporter ne change rien, et les joueurs oubliés le restent.',
+            about: 'Reprend le temps de jeu, les premières et dernières visites, les noms et les identifiants de la base des joueurs de txAdmin, puis ses bans si vous le demandez. Observer ne fait que lire le fichier\u202f; notes, avertissements et whitelist restent dehors. Le réimporter ne change rien, et les joueurs oubliés le restent.',
         },
         statisticsKept: {
             label: 'Statistiques',
