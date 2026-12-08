@@ -71,9 +71,14 @@ export const sameServers = (a: readonly string[] | null, b: readonly string[] | 
     return a.length === b.length && a.toSorted().every((id, index) => id === sorted[index]);
 };
 
+/** A server's name from its id; a removed server keeps its id. */
+export function useServerName() {
+    const servers = useQuery(serversQuery).data?.servers ?? [];
+    return (id: string) => servers.find((server) => server.id === id)?.name ?? id;
+}
+
 /** The servers' names, by id, to show a limited role or account by. */
 export function useServerNames() {
-    const servers = useQuery(serversQuery).data?.servers ?? [];
-    return (ids: readonly string[]) =>
-        ids.map((id) => servers.find((server) => server.id === id)?.name ?? id).join(', ');
+    const name = useServerName();
+    return (ids: readonly string[]) => ids.map(name).join(', ');
 }
