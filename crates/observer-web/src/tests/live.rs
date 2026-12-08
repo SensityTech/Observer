@@ -285,7 +285,8 @@ async fn every_topic_needs_its_permission_on_every_subscription() {
 
     let mut refused = server.socket(&nobody).await;
     let mut allowed = server.socket(&owner).await;
-    for topic in Topic::ALL {
+    // The hub's nodes are every account's, as `GET /nodes` is: this Observer is no hub.
+    for topic in Topic::ALL.into_iter().filter(|&topic| topic != Topic::Nodes) {
         let sub = json!({ "type": "sub", "topic": topic });
         send(&mut refused, sub.clone()).await;
         send(&mut allowed, sub).await;
@@ -297,6 +298,14 @@ async fn every_topic_needs_its_permission_on_every_subscription() {
         let snapshot = receive(&mut allowed).await;
         assert_eq!(snapshot["type"], "snapshot", "{topic:?}");
         assert_eq!(snapshot["topic"], json!(topic));
+    }
+    let nodes = json!({ "type": "sub", "topic": "nodes" });
+    for socket in [&mut refused, &mut allowed] {
+        send(socket, nodes.clone()).await;
+        assert_eq!(
+            receive(socket).await,
+            json!({ "type": "unsubscribed", "topic": "nodes", "reason": "disabled" })
+        );
     }
 }
 

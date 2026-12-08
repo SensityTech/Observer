@@ -768,6 +768,25 @@ export const en = {
         serverSwitch: 'Server',
         serverIdle: (name: string) => `${name} (not running)`,
         port: (port: string) => `port ${port}`,
+        nodeSwitch: 'Node',
+        thisObserver: 'This Observer',
+        nodeAway: (name: string, state: string) => `${name} (${state})`,
+        node: {
+            offline: (name: string) => `${name} is offline.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            offlineAbout:
+                'Its servers show as they were then, and nothing can be done on them until it is back.',
+            outdated: (name: string) => `${name} needs an update.`,
+            outdatedAbout: (version: string | null) =>
+                version === null
+                    ? "It runs another version of Observer than this hub's: nothing goes through until one of them is updated."
+                    : `It runs Observer ${version}, another version than this hub's: nothing goes through until one of them is updated.`,
+            unpaired: (name: string) => `${name} is not paired.`,
+            unpairedAbout:
+                'Nothing goes through until it pairs again, with the string Settings › Nodes shows.',
+            featureThere:
+                "On a node's server, this is turned on in the node's own panel, under Settings › Features.",
+        },
     },
     status: {
         label: 'Server status',
@@ -7061,6 +7080,14 @@ export const en = {
                 name: 'Servers',
                 about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
             },
+            nodes: {
+                name: 'Nodes',
+                about: 'The other Observers whose servers this hub shows. Each pairs once, with a string shown here, then opens its own link to the hub.',
+            },
+            node: {
+                name: 'Node',
+                about: 'This Observer as the node of a hub: the hub it pairs with, the link between them, and what the hub may do here.',
+            },
             data: {
                 name: 'Data kept',
                 about: 'What Observer records, and for how long: file changes, players and their sessions, statistics.',
@@ -7270,6 +7297,14 @@ export const en = {
             switchNode: {
                 label: 'Node',
                 about: "Lets the hub this Observer pairs with use its servers' API, over a link this Observer opens itself: no port to open here. The hub's users act within the permissions the hub gives them and what this node allows. Applies at Observer's next start; turned off, the link closes at once.",
+            },
+            nodeHostCode: {
+                label: 'Host code from the hub',
+                about: "Lets the hub's owner do here what only this Observer's owner may: the launch settings, the host's folders, the server tools, the crash dumps. Off, the hub is refused there, and each refusal goes in the audit log.",
+            },
+            nodeLoopbackPanel: {
+                label: 'This panel on this host only',
+                about: 'This panel answers browsers on this host only: from anywhere else, the hub is the way in. A browser on the host stays the way in while the hub is gone.',
             },
             switchServers: {
                 label: 'Several servers',
@@ -8199,6 +8234,104 @@ export const en = {
             nameMissing: 'Give the server a name.',
             addButton: 'Add',
             added: (name: string) => `${name} added. Set up its folder under Launch, then choose its build.`,
+        },
+        nodes: {
+            list: 'Nodes',
+            off: 'This Observer is no hub. Give observer.toml a [hub] section, turn the Hub feature on under Features, then restart Observer.',
+            loadFailed: 'The nodes could not be read.',
+            empty: 'No node yet. Add one below: the hub then shows the string to paste into it.',
+            states: {
+                pairing: 'Waiting to pair',
+                expired: 'String expired',
+                online: 'Online',
+                offline: 'Offline',
+                outdated: 'To update',
+            },
+            key: (key: string) => `key ${key}`,
+            onlineSince: (when: string) => `Online since ${when}.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            neverSeen: 'Not seen since it paired.',
+            runs: (version: string) => `Observer ${version}.`,
+            outdated: (version: string | null) =>
+                version === null
+                    ? 'Runs another version of Observer than this hub: update one of them.'
+                    : `Runs Observer ${version}, another version than this hub: update one of them.`,
+            waiting: (until: string) => `Its string works until ${until}.`,
+            expired: 'Its string expired unused: show a new one to pair it.',
+            servers: 'Servers',
+            lastServers: 'Servers, as last seen',
+            notRunning: 'not running',
+            serverState: (name: string, state: string) => `${name} · ${state}`,
+            newString: 'New pairing string',
+            remove: (name: string) => `Remove ${name}…`,
+            removeTitle: (name: string) => `Remove ${name}?`,
+            removeAbout:
+                'The hub forgets its key and closes its link: it can no longer connect, and the copies of its audit log kept here go. Its servers go on running on their host. To pair it again, add it anew.',
+            removeConfirm: 'Remove the node',
+            removed: 'Removed.',
+            add: 'Add a node',
+            name: 'Name',
+            id: 'ID',
+            idHint: "In the hub's addresses and in the audit log: it never changes.",
+            idRule: (max: number) =>
+                `Lowercase letters, digits and hyphens, ${max} at most, not first or last.`,
+            nameMissing: 'Give the node a name.',
+            addButton: 'Add',
+            pairing: {
+                title: (name: string) => `Pair ${name}`,
+                body: 'On the node, with its Node feature on, paste this string under Settings › Node. Or run observer node pair on its host, and paste it there.',
+                once: (until: string) =>
+                    `It is shown once, pairs once, and works until ${until}. Whoever holds it can pair as this node until then: pass it on as you would a password.`,
+                again: 'The node keeps its link until it pairs with this string; the key it brings then replaces the one before.',
+                label: 'Pairing string',
+                done: 'Done',
+            },
+        },
+        node: {
+            off: 'This Observer is no node. Turn the Node feature on under Features, then restart Observer.',
+            loadFailed: 'The link to the hub could not be read.',
+            pair: 'Pair with a hub',
+            pairing: 'Pairing string',
+            pairingHint:
+                "The hub's owner adds this Observer under Settings › Nodes, which shows the string once. It works once, for 30 minutes.",
+            pairButton: 'Pair',
+            pairingMissing: 'Paste the string the hub shows.',
+            paired: (url: string) => `Paired with ${url}.`,
+            hub: 'Hub',
+            link: 'Link',
+            links: {
+                connecting: 'Connecting',
+                online: 'Connected',
+                offline: 'Not connected',
+                outdated: 'Versions differ',
+                revoked: 'Refused by the hub',
+            },
+            since: (when: string) => `since ${when}`,
+            revokedAbout:
+                "The hub no longer knows this Observer's key: it was removed at the hub, or the key file was lost. Forget the hub, then pair again with a new string.",
+            outdatedAbout:
+                'Hub and node run different versions of Observer: nothing goes through until one of them is updated.',
+            address: 'Address',
+            nodeId: 'Known to the hub as',
+            hubKey: "Hub's key",
+            certificate: 'Certificate',
+            pinned: 'Pinned at pairing',
+            authorities: "Checked against the system's authorities",
+            pairedAt: 'Paired',
+            auditPending: 'Audit entries to send',
+            unpair: 'Forget the hub…',
+            unpairTitle: 'Forget the hub?',
+            unpairAbout:
+                "This Observer's key is erased and the link closes: the hub can no longer reach its servers. Pairing again takes a new string from the hub.",
+            unpairConfirm: 'Forget the hub',
+            unpaired: 'The hub is forgotten.',
+            limits: 'What the hub may do',
+            saved: 'Saved.',
+            discarded: 'Changes dropped.',
+            awayTitle: 'Keep this panel to its host?',
+            awayAbout:
+                'You reach this panel from another machine. Once this is saved, this browser loses it: the way in is then the hub, or a browser on the host.',
+            awayConfirm: 'Save',
         },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,

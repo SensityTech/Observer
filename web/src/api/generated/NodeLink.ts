@@ -3,6 +3,6 @@ import type { NodeHub } from "./NodeHub";
 import type { NodeSettings } from "./NodeSettings";
 
 /**
- * `GET /api/node`: this Observer as a node, and the hub it paired with.
+ * `GET /api/settings/node`: this Observer as a node, and the hub it paired with.
  */
 export type NodeLink = { hub: NodeHub | null, settings: NodeSettings, };

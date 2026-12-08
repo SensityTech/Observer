@@ -91,6 +91,25 @@ export const shell = section('shell', {
     serverSwitch: 'Serveur',
     serverIdle: (name) => `${name} (arrêté)`,
     port: (port) => `port ${port}`,
+    nodeSwitch: 'Nœud',
+    thisObserver: 'Cet Observer',
+    nodeAway: (name, state) => `${name} (${state})`,
+    node: {
+        offline: (name) => `${name} est hors ligne.`,
+        lastSeen: (when) => `Vu pour la dernière fois le ${when}.`,
+        offlineAbout:
+            'Ses serveurs s’affichent tels qu’ils étaient alors, et rien ne peut y être fait avant son retour.',
+        outdated: (name) => `${name} doit être mis à jour.`,
+        outdatedAbout: (version) =>
+            version === null
+                ? 'Il fait tourner une autre version d’Observer que ce hub\u00a0: rien ne passe avant que l’un des deux soit mis à jour.'
+                : `Il fait tourner Observer ${version}, une autre version que ce hub\u00a0: rien ne passe avant que l’un des deux soit mis à jour.`,
+        unpaired: (name) => `${name} n’est pas appairé.`,
+        unpairedAbout:
+            'Rien ne passe avant qu’il soit appairé de nouveau, avec la chaîne que montre Paramètres › Nœuds.',
+        featureThere:
+            'Sur le serveur d’un nœud, cela s’active dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
+    },
 });
 
 export const status = section('status', {

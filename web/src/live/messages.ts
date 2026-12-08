@@ -40,6 +40,8 @@ import type { LogPlayer } from '../api/generated/LogPlayer';
 import type { ClothingLive } from '../api/generated/clothing/ClothingLive';
 import type { LogsLive } from '../api/generated/LogsLive';
 import type { MapLive } from '../api/generated/MapLive';
+import type { NodeList } from '../api/generated/NodeList';
+import type { NodeState } from '../api/generated/NodeState';
 import type { NoticeKind } from '../api/generated/NoticeKind';
 import type { NoticeReason } from '../api/generated/NoticeReason';
 import type { Outcome } from '../api/generated/Outcome';
@@ -99,6 +101,7 @@ const TOPICS = {
     'server.logs.private': true,
     'server.logs.alerts': true,
     'server.clothing': true,
+    nodes: true,
 } satisfies Record<Topic, true>;
 
 const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true, nodeOffline: true } satisfies Record<
@@ -532,6 +535,14 @@ const oneOf =
         isText(value) && Object.hasOwn(values, value);
 
 const isTopic = oneOf<Topic>(TOPICS);
+
+const NODE_STATES = {
+    pairing: true,
+    expired: true,
+    online: true,
+    offline: true,
+    outdated: true,
+} satisfies Record<NodeState, true>;
 
 const isUnsubscribeReason = oneOf<UnsubscribeReason>(UNSUBSCRIBE_REASONS);
 
@@ -1272,6 +1283,31 @@ const isLogAlert = (value: unknown): value is LogAlert =>
 const isLogAlerts = (value: unknown): value is LogAlerts =>
     isRecord(value) && isListOf(isLogAlert)(value.alerts);
 
+const isNodeList = (value: unknown): value is NodeList =>
+    isRecord(value) &&
+    Array.isArray(value.nodes) &&
+    value.nodes.every(
+        (node) =>
+            isRecord(node) &&
+            isText(node.id) &&
+            isText(node.name) &&
+            oneOf<NodeState>(NODE_STATES)(node.state) &&
+            orNull(isTimestamp)(node.since) &&
+            orNull(isText)(node.version) &&
+            Array.isArray(node.servers) &&
+            node.servers.every(
+                (server) =>
+                    isRecord(server) &&
+                    isText(server.id) &&
+                    isText(server.name) &&
+                    orNull(oneOf<ServerState>(SERVER_STATES))(server.state),
+            ) &&
+            orNull(isText)(node.key) &&
+            orNull(isTimestamp)(node.pairingExpiresAt) &&
+            isTimestamp(node.createdAt) &&
+            isText(node.permissions),
+    );
+
 const isSnapshotData = (topic: Topic, data: unknown) => {
     if (!isRecord(data)) {
         return false;
@@ -1318,6 +1354,8 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'nodes':
+            return isNodeList(data);
     }
 };
 
@@ -1359,6 +1397,8 @@ const isEventData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'nodes':
+            return isNodeList(data);
     }
 };
 

@@ -30,6 +30,7 @@ import { Segmented } from '../components/Segmented';
 import { offBy } from '../debug/DebugFrame';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { useCurrentPlace } from '../servers/current';
 import { cn } from '../lib/cn';
 
 /** The clothing resources Observer keeps, each with its packs and where its resource stands. */
@@ -464,6 +465,8 @@ function Off({ locked }: { locked: boolean }) {
     const { t } = useI18n();
     const words = t.clothing.off;
     const me = useMe();
+    // A node's features are its own panel's: the switch here is this Observer's.
+    const onNode = useCurrentPlace().node !== null;
     const client = useQueryClient();
     const turn = useMutation({
         mutationFn: () => switchFeature('clothing', true),
@@ -482,6 +485,8 @@ function Off({ locked }: { locked: boolean }) {
                 <p className="text-small text-pretty text-ink-2">{words.about}</p>
                 {locked ? (
                     <Notice>{words.locked}</Notice>
+                ) : onNode ? (
+                    <Notice>{t.shell.node.featureThere}</Notice>
                 ) : me.isOwner ? (
                     <Button
                         tone="ink"

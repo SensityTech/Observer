@@ -7,6 +7,7 @@ import { meQuery, setupQuery } from './api/auth';
 import type { Me } from './api/generated/Me';
 import type { StoredLaunch } from './api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from './api/launch';
+import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
 import { en } from './i18n/en';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -112,8 +113,9 @@ const SAVED: StoredLaunch = {
 const panel = (path: string, cached: [readonly unknown[], unknown][]) => {
     window.history.replaceState(null, '', path);
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    // No server tells another set of permissions: each account holds what its own says.
+    // No server tells another set of permissions: each account holds what its own says. No hub.
     client.setQueryData(serversQuery.queryKey, { servers: [], several: false });
+    client.setQueryData(nodesQuery.queryKey, null);
     for (const [key, data] of cached) {
         client.setQueryData(key, data);
     }
@@ -290,7 +292,9 @@ describe('the panel router', () => {
             vi.fn(async (url: string) =>
                 url === '/api/servers'
                     ? Response.json({ servers: [], several: false })
-                    : Response.json({ sessionKey: 'key', me: OWNER }),
+                    : url === '/api/nodes'
+                      ? Response.json({ code: 'feature_disabled' }, { status: 404 })
+                      : Response.json({ sessionKey: 'key', me: OWNER }),
             ),
         );
         const { findByRole, getByLabelText, getByRole, router } = panel('/setup#TOKEN', [
