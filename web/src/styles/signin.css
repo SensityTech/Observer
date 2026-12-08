@@ -863,7 +863,8 @@
             display: none;
         }
         .signin-tick {
-            width: 300px;
+            min-width: 300px;
+            max-width: 420px;
         }
         /* 44px touch targets without moving the layout: the hit area grows around the small controls. */
         .signin-forgot::before {
