@@ -36,6 +36,8 @@ const me = (permissions: bigint): Me => ({
     isOwner: false,
     permissions: permissions.toString(16),
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 const READER = me(Permission.LogsView | Permission.PlayersView);

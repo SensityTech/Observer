@@ -46,6 +46,7 @@ mod tests;
 mod throttle;
 mod tickets;
 mod tools;
+mod two_factor;
 pub mod updates;
 mod users;
 mod views;
@@ -90,6 +91,8 @@ pub use setup::SetupToken;
 pub use statistics::Statistics;
 pub use supervision::{ConsoleLines, LinesMissed, Running, ServerPlace, Setup, Supervision};
 pub use tools::{ReportError, RunResult, Target, Tools, ToolsHook, ToolsSetup, outcome_text, report};
+#[cfg(any(test, feature = "test-support"))]
+pub use two_factor::code_at as two_factor_code;
 pub use updates::{Takeover, Updates, UpdatesSetup, UpdatesTask};
 pub use views::{Packet as ViewPacket, Viewer, Views, ViewsSetup};
 pub use watching::Watching;

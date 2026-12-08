@@ -50,6 +50,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '7fffffffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 // Bit 36, Clothing view: no change, no deployment.
@@ -59,6 +61,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '1000000000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

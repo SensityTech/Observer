@@ -37,6 +37,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Starts and stops the server, and no more. */

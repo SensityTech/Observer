@@ -81,6 +81,8 @@ const controls = async (
                         isOwner: false,
                         permissions,
                         mustChangePassword: false,
+                        twoFactor: false,
+                        mustSetUpTwoFactor: false,
                         discord: false,
                     }}
                 >

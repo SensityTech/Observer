@@ -114,7 +114,7 @@ export const settings = section('settings', {
         },
         account: {
             name: 'Mon compte',
-            about: 'Votre langue, votre mot de passe, où vous êtes connecté, et vos clés SSH.',
+            about: 'Votre langue, votre mot de passe, la double authentification, où vous êtes connecté, et vos clés SSH.',
         },
     },
     items: {
@@ -430,6 +430,10 @@ export const settings = section('settings', {
             label: 'Rôles',
             about: 'Des ensembles nommés de permissions, donnés aux comptes à la main ou par leurs rôles sur Discord.',
         },
+        twoFactorRequired: {
+            label: 'Exiger la double authentification',
+            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
+        },
         discordApplication: {
             label: 'ID de l’application',
             about: 'Sur le portail développeur de Discord, sous General Information.',
@@ -485,6 +489,10 @@ export const settings = section('settings', {
         password: {
             label: 'Mot de passe',
             about: 'Changez votre mot de passe. Vos autres sessions sont déconnectées.',
+        },
+        twoFactor: {
+            label: 'Double authentification',
+            about: 'Un code d’une application d’authentification après votre mot de passe, et des codes de secours pour un téléphone perdu.',
         },
         sessions: {
             label: 'Sessions',

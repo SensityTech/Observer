@@ -257,6 +257,15 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/account/files/keys",         Reauthenticated(P::NONE), files::add_key),
         route(M::DELETE, "/account/files/keys/{id}",    Session,      files::remove_key),
         route(M::DELETE, "/account/sessions/{id}",      Session,      account::revoke_session),
+        // Setting two-factor authentication up stays open to an account the owner asks to: it
+        // asks for the password in its body, as turning it off and new recovery codes do.
+        route(M::GET,    "/account/two-factor",         Account,      account::two_factor),
+        route(M::POST,   "/account/two-factor/setup",   Account,      account::start_two_factor),
+        route(M::POST,   "/account/two-factor/confirm", Account,      account::confirm_two_factor),
+        route(M::POST,   "/account/two-factor/recovery-codes", Session, account::recovery_codes),
+        route(M::POST,   "/account/two-factor/disable", Session,      account::disable_two_factor),
+        route(M::GET,    "/settings/two-factor",        Owner,        account::two_factor_settings),
+        route(M::PUT,    "/settings/two-factor",        ReauthenticatedOwner, account::change_two_factor_settings),
         route(M::GET,    "/permissions",                read_users,   users::catalog),
         route(M::GET,    "/users",                      read_users,   users::list),
         route(M::POST,   "/users",                      change_users, users::create),

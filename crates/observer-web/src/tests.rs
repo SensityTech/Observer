@@ -34,6 +34,7 @@ mod servers;
 mod settings;
 mod setup;
 mod tools;
+mod two_factor;
 mod updates;
 mod views;
 

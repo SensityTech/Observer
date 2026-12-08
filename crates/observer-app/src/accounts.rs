@@ -155,8 +155,15 @@ pub(crate) fn me(user: &UserRow) -> Me {
         permissions: access(user).on(None),
         must_change_password: user.must_change_password,
         discord: user.discord_id.is_some(),
+        two_factor: user.two_factor,
+        must_set_up_two_factor: must_set_up_two_factor(user),
         language: user.language,
     }
+}
+
+/// The owner asks for two-factor authentication and the account, which has a password, has none.
+pub(crate) fn must_set_up_two_factor(user: &UserRow) -> bool {
+    user.two_factor_required && !user.two_factor && user.discord_id.is_none()
 }
 
 pub(crate) fn user_view(user: &UserRow) -> User {
@@ -171,6 +178,7 @@ pub(crate) fn user_view(user: &UserRow) -> User {
         discord_roles: user.discord_roles.clone(),
         discord_id: user.discord_id.clone(),
         must_change_password: user.must_change_password,
+        two_factor: user.two_factor,
         version: user.version,
         created_at: user.created_at,
         last_login_at: user.last_login_at,

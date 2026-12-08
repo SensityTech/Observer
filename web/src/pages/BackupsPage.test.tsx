@@ -31,6 +31,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '3fffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** BACKUPS_VIEW alone. */
@@ -40,6 +42,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '80000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

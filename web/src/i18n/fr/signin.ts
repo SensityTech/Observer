@@ -105,6 +105,48 @@ export const login = section('login', {
     discordElsewhere: 'La connexion Discord fonctionne à l’adresse propre du panel.',
     discordOpen: (address) => `Ouvrir ${address}`,
     guard: 'Après 5 tentatives échouées en 15 minutes, ce nom d’utilisateur est suspendu depuis votre réseau, un peu plus longtemps à chaque fois, jusqu’à 15 minutes. Les tentatives échouées sont écrites dans le journal d’audit.',
+    second: {
+        eyebrow: 'Double authentification',
+        title: 'Encore une étape.',
+        tone: 'Votre mot de passe était le bon.',
+        lead: 'Votre compte demande un code de votre application d’authentification. Ouvrez-la et saisissez le code qu’elle affiche pour Observer.',
+        form: 'Saisissez votre code',
+        code: 'Code',
+        codeHint:
+            'Les 6 chiffres de votre application. Téléphone perdu ? Saisissez l’un de vos codes de secours.',
+        submit: 'Vérifier',
+        back: 'Utiliser un autre compte',
+    },
+});
+
+export const twoFactorRequired = section('twoFactorRequired', {
+    eyebrow: 'Double authentification',
+    title: 'Protégez votre compte.',
+    tone: 'Le propriétaire du serveur demande une seconde étape.',
+    lead: 'Ici, chaque compte à mot de passe a besoin de la double authentification. Configurez-la avec une application d’authentification sur votre téléphone pour ouvrir le panel.',
+    signOut: 'Me déconnecter',
+});
+
+export const twoFactorSetup = section('twoFactorSetup', {
+    title: 'Configurer la double authentification',
+    passwordBody:
+        'Il vous faut une application d’authentification sur votre téléphone, comme 2FAS, Aegis, Google Authenticator ou un gestionnaire de mots de passe. Saisissez votre mot de passe pour commencer.',
+    password: 'Mot de passe',
+    continue: 'Continuer',
+    scan: 'Scannez ce QR code avec votre application d’authentification.',
+    qr: 'QR code à scanner avec votre application d’authentification',
+    manual: 'Impossible de le scanner ? Saisissez plutôt cette clé dans l’application.',
+    key: 'Clé',
+    code: 'Code de l’application',
+    codeHint: 'Les 6 chiffres que l’application affiche maintenant pour Observer.',
+    verify: 'Activer',
+    codesTitle: 'Gardez vos codes de secours',
+    codesBody:
+        'Si vous perdez votre téléphone, chaque code vous connecte une fois à la place de l’application. Rangez-les en lieu sûr, loin de votre téléphone : ils ne sont plus affichés.',
+    codesLabel: 'Vos codes de secours',
+    copy: 'Copier les codes',
+    copied: 'Copiés',
+    saved: 'Je les ai gardés',
 });
 
 export const setup = section('setup', {
@@ -147,7 +189,12 @@ export const passwordChange = section('passwordChange', {
 export const reauth = section('reauth', {
     title: 'Confirmez votre mot de passe',
     body: 'Cette action demande de nouveau votre mot de passe. Une fois confirmé, il n’est plus demandé pendant 10 minutes.',
+    twoFactorTitle: 'Confirmez que c’est vous',
+    twoFactorBody:
+        'Cette action demande de nouveau votre mot de passe et un code de votre application d’authentification. Une fois confirmés, ils ne sont plus demandés pendant 10 minutes.',
     password: 'Mot de passe',
+    code: 'Code',
+    codeHint: 'De votre application d’authentification, ou l’un de vos codes de secours.',
     submit: 'Confirmer',
     discordTitle: 'Confirmez que c’est vous',
     discordBody:
