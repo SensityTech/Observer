@@ -1605,7 +1605,8 @@ owner may. The node's owner can keep from the hub what runs code on the host, ev
 owner may use: the launch settings, the host's folders, the server tools, the crash dumps. The hub's
 owner then gets `node_capped`, and the refusal is audited. The node can also answer its own panel on
 loopback only, so that from elsewhere the hub is the way in, and the host's own browser the way in
-when the hub is gone. Both are `PUT /api/settings/node`, with the password again.
+when the hub is gone. Both are under **Settings › Node** (`PUT /api/settings/node`), with the
+password again.
 
 **A hub that falls into the wrong hands commands its nodes**, within what each node allows: that is
 the design. Keep host code from the hub on any node whose owner is not the hub's, and give the hub's
