@@ -233,6 +233,7 @@ async fn run_until_stopped(
             own: own_paths.paths().to_vec(),
             servers: servers.clone(),
             features: features.clone(),
+            running: None,
         }),
         None => None,
     };
@@ -246,6 +247,7 @@ async fn run_until_stopped(
                 own: own_paths.paths().to_vec(),
                 servers: servers.clone(),
                 features: features.clone(),
+                running: None,
             };
             let (kept_out, artifacts) = (own_paths.paths().to_vec(), paths.artifacts.clone());
             let keeper = rights.clone();
@@ -470,7 +472,8 @@ async fn run_until_stopped(
     };
     // Before FXServer first starts, which writes in its server's folder as its own account.
     let following_rights = match rights {
-        Some(rights) => {
+        Some(mut rights) => {
+            rights.running = Some(runs.lines());
             if let Err(error) = rights.follow().await {
                 warn!("cannot give FXServer's account the server folders: {error:#}");
             }
