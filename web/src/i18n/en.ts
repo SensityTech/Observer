@@ -713,6 +713,7 @@ export const en = {
         yesterday: 'Yesterday',
         todayInline: 'today',
         yesterdayInline: 'yesterday',
+        labelled: (label: string, value: string) => `${label}: ${value}`,
     },
     nav: {
         label: 'Sidebar',
@@ -8935,6 +8936,7 @@ export const en = {
         },
         // A launch setting only the owner may read: the log says it changed, never what it holds.
         changed: 'changed',
+        pair: (label: string, value: string) => `${label}: ${value}`,
         argumentsSet: (names: string) => `set ${names}`,
         argumentsRemoved: (names: string) => `removed ${names}`,
         argumentsReordered: 'reordered',
@@ -9193,6 +9195,7 @@ export const en = {
             ids: 'Order',
             ticks: 'Ticks',
             fromArchive: 'From the build archive',
+            garmentSource: 'Taken from',
             retention: 'Retention',
             keepLast: 'Copies kept',
             keepDays: 'Kept for',
@@ -9246,6 +9249,11 @@ export const en = {
             oneOff: 'a single restart',
         },
         // Where the request to stop Observer came from.
+        garmentSources: {
+            upload: 'files sent from the panel',
+            drop: 'the drop folder',
+            packages: 'Vestium and DurtyClothTool files',
+        },
         stopSources: {
             window: 'the host window',
             console: "Observer's console",

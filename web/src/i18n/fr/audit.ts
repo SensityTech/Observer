@@ -123,6 +123,7 @@ export const logs = section('logs', {
         server_start_extended: 'a donné plus de temps au démarrage',
         server_stop_hold_skipped: 'a arrêté le serveur sans attendre',
     },
+    namesPlayer: ['player_banned', 'player_kicked', 'direct_message_sent'],
     fieldNames: {
         reason: 'Raison',
         message: 'Message',
@@ -449,6 +450,7 @@ export const audit = section('audit', {
         followLatest: 'suivi du dernier build',
     },
     changed: 'modifié',
+    pair: (label, value) => `${label}\u00a0: ${value}`,
     argumentsSet: (names) => `définis ${names}`,
     argumentsRemoved: (names) => `retirés ${names}`,
     argumentsReordered: 'réordonnés',
@@ -702,6 +704,7 @@ export const audit = section('audit', {
         ids: 'Ordre',
         ticks: 'Ticks',
         fromArchive: 'Depuis l’archive des builds',
+        garmentSource: 'Pris dans',
         retention: 'Conservation',
         keepLast: 'Copies gardées',
         keepDays: 'Gardées pendant',
@@ -750,6 +753,11 @@ export const audit = section('audit', {
     sources: {
         schedule: 'le planning',
         oneOff: 'un redémarrage ponctuel',
+    },
+    garmentSources: {
+        upload: 'fichiers envoyés depuis le panel',
+        drop: 'le dossier de dépôt',
+        packages: 'fichiers Vestium et DurtyClothTool',
     },
     stopSources: {
         window: 'la fenêtre de l’hôte',

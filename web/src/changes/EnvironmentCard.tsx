@@ -104,7 +104,10 @@ export function EnvironmentCard({ comparison }: { comparison: Comparison }) {
                     <ul className="flex flex-col gap-0.5">
                         {environment.settings.map((setting) => (
                             <li key={setting.setting}>
-                                {words.settingNames[setting.setting] ?? setting.setting}:{' '}
+                                {t.common.labelled(
+                                    words.settingNames[setting.setting] ?? setting.setting,
+                                    '',
+                                )}
                                 <span className="text-ink">
                                     {t.changes.fromTo(value(setting.from), value(setting.to))}
                                 </span>

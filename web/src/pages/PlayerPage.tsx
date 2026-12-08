@@ -262,7 +262,7 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
     }
     const rate = (value: number | null) => (value === null ? words.unknown : format.number(value, FIGURE));
     return (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
             <Tile
                 icon={Clock}
                 label={words.total}
@@ -522,7 +522,10 @@ function DropsCard({ profile }: { profile: PlayerProfile }) {
                 <Link
                     to="/statistics/stability"
                     search={{ range: '90d', profile: profile.id }}
-                    className={cn(buttonVariants({ tone: 'ghost', size: 'sm' }), 'md:-my-1.5')}
+                    className={cn(
+                        buttonVariants({ tone: 'ghost', size: 'sm' }),
+                        'md:-my-1.5 max-md:h-auto max-md:min-h-11 max-md:whitespace-normal max-md:leading-snug',
+                    )}
                 >
                     {t.drops.profileLog}
                     <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />

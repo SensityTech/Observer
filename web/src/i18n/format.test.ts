@@ -90,10 +90,10 @@ describe('formatBytes', () => {
 
 describe('formatBitRate', () => {
     it('should give bytes per second as bits in multiples of 1000', () => {
-        expect(formatBitRate('en', 1_500_000)).toBe('12 Mbit/s');
-        expect(formatBitRate('en', 2000)).toBe('16 kbit/s');
-        expect(formatBitRate('en', 50)).toBe('400 bit/s');
-        expect(formatBitRate('en', 1.25e9)).toBe('10 Gbit/s');
+        expect(formatBitRate('en', 1_500_000)).toBe('12 Mbit/s');
+        expect(formatBitRate('en', 2000)).toBe('16 kbit/s');
+        expect(formatBitRate('en', 50)).toBe('400 bit/s');
+        expect(formatBitRate('en', 1.25e9)).toBe('10 Gbit/s');
     });
 });
 
