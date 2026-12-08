@@ -3661,6 +3661,7 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        fromHub: 'From the hub, which alone lifts or changes it',
         scopeEvery: 'On every server',
         scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
@@ -6840,6 +6841,11 @@ export const en = {
         serversChoice: {
             reach: { every: 'Every server', some: 'Some servers' },
             choose: 'Choose at least one server.',
+            hubServers: 'This hub',
+            node: (node: string) => `Node ${node}`,
+            everyServerOf: (node: string) => `Every server of ${node}`,
+            everyServerOfHint: 'Servers this node adds later included',
+            onNode: (node: string, server: string) => `${server} on ${node}`,
         },
         onServers: (names: string) => `On ${names} only`,
         ownOnServers: (names: string) => `Own permissions on ${names} only`,
@@ -8359,6 +8365,16 @@ export const en = {
         loadMore: 'Load more',
         shown: (value: number) => `${count(value, { one: 'entry', other: 'entries' })} shown`,
         allShown: (value: number) => `All ${count(value, { one: 'entry', other: 'entries' })} shown`,
+        logOf: { here: 'This Observer', nodes: 'Nodes' },
+        logOfLabel: 'Whose audit log',
+        node: 'Node',
+        anyNode: 'Any node',
+        nodesGloss: 'What happened on each node, as the hub keeps it.',
+        nodesTimeNote:
+            'A node sends its entries while it is linked, and the ones it missed when it comes back.',
+        nodesCaption: "The nodes' audit entries, newest first",
+        nodesEmpty: 'No entry of a node matches these filters.',
+        nodesLoadFailed: "The nodes' audit log could not be loaded.",
         actions: {
             setup_completed: 'Setup completed',
             setup_link_created: 'Setup link created',
@@ -8561,6 +8577,9 @@ export const en = {
             hub_unpaired: 'Hub forgotten',
             hub_signature_refused: 'Hub refused: wrong key',
             node_settings_changed: "Hub's limits changed",
+            node_update_requested: 'Node asked to update',
+            node_update_refused: "Hub's update not run",
+            hub_bans_received: "Hub's bans taken",
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -10980,6 +10999,9 @@ export const en = {
             'The hub did not prove it is the one the pairing string names. Nothing was paired.',
         node_already_paired: 'This Observer is paired with a hub already. Forget it first.',
         node_not_paired: 'This Observer is not paired with a hub.',
+        node_up_to_date: (params) =>
+            `This node runs Observer ${stringParam(params, 'version')}, the hub's version or a newer one: there is nothing to ask it.`,
+        ban_from_hub: 'This ban came from the hub: lift or change it there.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

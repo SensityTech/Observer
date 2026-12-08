@@ -389,6 +389,9 @@ const AUDIT_ACTIONS = {
     hub_unpaired: true,
     hub_signature_refused: true,
     node_settings_changed: true,
+    node_update_requested: true,
+    node_update_refused: true,
+    hub_bans_received: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

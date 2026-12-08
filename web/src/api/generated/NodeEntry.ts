@@ -28,6 +28,11 @@ key: string | null,
  */
 pairingExpiresAt: string | null, createdAt: string, 
 /**
- * What the account that asked holds on its servers, implications included.
+ * What the account that asked holds on at least one of its servers, implications included;
+ * each server says what it holds there.
  */
-permissions: Permissions, };
+permissions: Permissions, 
+/**
+ * When the hub's owner asked it to run the hub's version, until it does.
+ */
+updateRequestedAt: string | null, };

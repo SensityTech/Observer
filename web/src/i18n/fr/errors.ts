@@ -753,6 +753,9 @@ export const errors = section('errors', {
         'Le hub n’a pas prouvé qu’il est celui que nomme la chaîne d’appairage. Rien n’a été appairé.',
     node_already_paired: 'Cet Observer est déjà appairé à un hub. Oubliez-le d’abord.',
     node_not_paired: 'Cet Observer n’est appairé à aucun hub.',
+    node_up_to_date: (params) =>
+        `Ce nœud fait tourner Observer ${stringParam(params, 'version')}, la version du hub ou une plus récente : il n’y a rien à lui demander.`,
+    ban_from_hub: 'Ce ban vient du hub : levez-le ou modifiez-le là-bas.',
     invalid_server_id: (params) =>
         `L’ID d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus\u00a0: lettres minuscules, chiffres et tirets, ni au début ni à la fin.`,
     invalid_server_name: (params) =>

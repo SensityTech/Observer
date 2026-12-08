@@ -137,6 +137,11 @@ export const users = section('users', {
     serversChoice: {
         reach: { every: 'Tous les serveurs', some: 'Certains serveurs' },
         choose: 'Choisissez au moins un serveur.',
+        hubServers: 'Ce hub',
+        node: (node) => `Nœud ${node}`,
+        everyServerOf: (node) => `Tous les serveurs de ${node}`,
+        everyServerOfHint: 'Y compris ceux que ce nœud ajoutera',
+        onNode: (node, server) => `${server} sur ${node}`,
     },
     onServers: (names) => `Sur ${names} seulement`,
     ownOnServers: (names) => `Ses propres permissions sur ${names} seulement`,

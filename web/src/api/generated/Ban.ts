@@ -32,4 +32,8 @@ refused: number,
 /**
  * Each change of its reason or its end since it was made, latest first.
  */
-edits: Array<BanEdit>, };
+edits: Array<BanEdit>, 
+/**
+ * It came from this Observer's hub, which alone lifts or changes it.
+ */
+fromHub: boolean, };
