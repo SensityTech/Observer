@@ -1836,7 +1836,11 @@ fn findings(
             .or_else(|| observer_clothing::facts::current(store, digest))
     })
     .into_iter()
-    .chain(over_budget(store, streamed))
+    .chain(
+        over_budget(store, streamed)
+            .into_iter()
+            .filter(|issue| !rules::left_out(project, issue)),
+    )
     .map(|issue| Finding {
         severity: rules::severity(&issue),
         issue,

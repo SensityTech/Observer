@@ -442,17 +442,26 @@ export function GarmentPanel({
                                 />
                             </Setting>
                         )}
-                        <Setting label={words.firstPerson}>
-                            <LinkedFileField
-                                item={item}
-                                file="firstPerson"
-                                readOnly={readOnly}
-                                onEdit={onEdit}
-                            />
-                        </Setting>
-                        <Setting label={words.physics}>
-                            <LinkedFileField item={item} file="physics" readOnly={readOnly} onEdit={onEdit} />
-                        </Setting>
+                        {!prop && (
+                            <>
+                                <Setting label={words.firstPerson}>
+                                    <LinkedFileField
+                                        item={item}
+                                        file="firstPerson"
+                                        readOnly={readOnly}
+                                        onEdit={onEdit}
+                                    />
+                                </Setting>
+                                <Setting label={words.physics}>
+                                    <LinkedFileField
+                                        item={item}
+                                        file="physics"
+                                        readOnly={readOnly}
+                                        onEdit={onEdit}
+                                    />
+                                </Setting>
+                            </>
+                        )}
                         {details !== null && details.length > 0 && <ModelDetails details={details} />}
                         {item.slot === 'feet' && (
                             <Setting label={words.heels}>
