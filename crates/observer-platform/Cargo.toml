@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# A link to a folder any account may make, for the tests of the crates above.
+test-support = []
+
 [dependencies]
 thiserror.workspace = true
 tokio = { workspace = true, features = ["sync", "time"] }
