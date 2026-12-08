@@ -311,6 +311,15 @@ export const clothingTools = piece<Clothing>()({
             packGone: 'Dans un pack qui n’existe plus',
         },
     },
+    outfit: {
+        title: 'Porté avec',
+        add: 'Porter avec…',
+        clear: 'Tout retirer',
+        remove: (name) => `Retirer ${name}`,
+        pickTitle: 'Porter un vêtement avec celui-ci',
+        pickAbout:
+            'L’aperçu le dessine avec chaque vêtement de ce genre que vous ouvrez, un par emplacement. Rien ne change dans la ressource.',
+    },
     picker: {
         search: 'Nom, numéro ou fichier',
         list: 'Vêtements à choisir',

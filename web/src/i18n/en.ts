@@ -10446,6 +10446,15 @@ export const en = {
                 packGone: 'In a pack that no longer exists',
             } satisfies Record<SetAsideReason | 'packGone', string>,
         },
+        outfit: {
+            title: 'Worn with',
+            add: 'Wear with…',
+            clear: 'Take all off',
+            remove: (garment: string) => `Take off ${garment}`,
+            pickTitle: 'Wear a garment with this one',
+            pickAbout:
+                'The preview draws it with each garment of this gender you open, one per slot. Nothing in the resource changes.',
+        },
         picker: {
             search: 'Name, number or file',
             list: 'Garments to pick from',

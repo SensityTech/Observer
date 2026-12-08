@@ -52,7 +52,8 @@ import { GarmentJournal } from './GarmentJournal';
 import { GarmentPicker } from './GarmentPicker';
 import { ModelTools } from './ModelTools';
 import { OptimiseDialog } from './OptimiseDialog';
-import { ClipPicker, PedToggle, usePedLayers } from './ped';
+import { OutfitRow, outfitLayers, outfitOf, useOutfit } from './outfit';
+import { PedControls, usePedLayers } from './ped';
 import { levelsOf } from './project';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
@@ -124,8 +125,10 @@ export function GarmentPanel({
     const setShown = onShow ?? setOwn;
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const [optimising, setOptimising] = useState<string[] | null>(null);
-    const ped = usePedLayers(item.gender, item.slot);
     const project = useContext(AssetsProject);
+    const outfit = outfitOf(useOutfit(project).ids, garments, item);
+    const ped = usePedLayers(item.gender, [item.slot, ...outfit.map((garment) => garment.slot)]);
+    const layers = [...ped.layers, ...outfitLayers(project, outfit, ped.gender, ped.clip)];
     const client = useQueryClient();
     const features = useClothingFeatures();
     const ytd = useMutation({
@@ -239,20 +242,15 @@ export function GarmentPanel({
                             <Preview3D
                                 key={item.asset}
                                 model={item.asset}
-                                layers={ped.layers}
+                                layers={layers}
                                 ped={ped.gender}
                                 clip={ped.clip}
                                 levels={levelsOf(details)}
                                 texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
                                 fallback={flat}
+                                lead={<PedControls ped={ped} />}
                             />
                         </Suspense>
-                    )}
-                    {!dummy && item.asset !== null && (ped.available || ped.missing) && (
-                        <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                            <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
-                            <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
-                        </span>
                     )}
                 </div>
             )}
@@ -275,6 +273,11 @@ export function GarmentPanel({
                         </button>
                     ))}
                 </fieldset>
+            )}
+            {!dummy && item.asset !== null && (
+                <div className="mx-3.5 mt-2">
+                    <OutfitRow item={item} garments={garments} positions={positions} />
+                </div>
             )}
             {(facts.length > 0 || !dummy) && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4.5 pt-2.5">
