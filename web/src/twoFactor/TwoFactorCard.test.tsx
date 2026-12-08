@@ -6,7 +6,7 @@ import type { Me } from '../api/generated/Me';
 import { saveSessionKey } from '../api/session';
 import { twoFactorQuery } from '../api/twoFactor';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { TwoFactorCard } from './TwoFactorCard';
 

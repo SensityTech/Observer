@@ -8,6 +8,7 @@ import { parseInline, plainText, type Block, type Inline } from '../lib/markdown
 import { Anchor } from './Anchor';
 import { CodeBlock } from './CodeBlock';
 import { filesAnchor } from './model';
+import '../i18n/en/docs';
 
 /** What the text of the documentation is read against. */
 export type Reading = {

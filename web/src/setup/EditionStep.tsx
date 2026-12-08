@@ -10,6 +10,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import '../i18n/en/serverSetup';
 
 /**
  * The game the server runs, which decides its server program and its builds. A server that runs

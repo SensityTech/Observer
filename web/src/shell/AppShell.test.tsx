@@ -16,7 +16,7 @@ import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
 import { ARTIFACTS } from '../artifacts/fixtures';
 import { formatPermissions } from '../auth/permissions';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';

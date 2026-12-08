@@ -30,6 +30,7 @@ import { useLinkState } from '../live/context';
 import { ImportDialog, InstallDialog, JobCard, UseDialog, type Outcome } from '../pages/ArtifactsPage';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import '../i18n/en/serverSetup';
 
 type Open =
     | { kind: 'install'; entry: CatalogEntry }

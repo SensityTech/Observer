@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ServerState } from '../api/generated/ServerState';
 import type { StartWarnings } from '../api/generated/StartWarnings';
 import type { ToolsView } from '../api/generated/ToolsView';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { ToolsPage } from './ToolsPage';
 import { ToolWarningsPage } from './ToolWarningsPage';

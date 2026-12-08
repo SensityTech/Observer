@@ -6,7 +6,7 @@ import { createHmac } from 'node:crypto';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { fromRail, PASSWORD } from './panel';
 
 const BASE32 = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ234567';

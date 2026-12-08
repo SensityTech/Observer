@@ -4,7 +4,7 @@ import type { ReactNode } from 'react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { Target } from '../api/moderation';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { AnnounceDialog, KickDialog, MessageDialog } from './dialogs';
 

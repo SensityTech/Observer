@@ -26,6 +26,7 @@ import { cn } from '../lib/cn';
 import { secondsSince, useNow } from '../lib/useNow';
 import { useVisit, ZoneNote } from '../players/words';
 import { useSchedule } from '../schedule/context';
+import '../i18n/en/allowlist';
 
 /** Refusals of what was typed, said under the search field rather than in place of the lists. */
 const SEARCH_REFUSALS = new Set(['address_search', 'invalid_search']);

@@ -18,7 +18,7 @@ import type { ApprovedPage } from '../api/generated/ApprovedPage';
 import type { Me } from '../api/generated/Me';
 import type { RequestPage } from '../api/generated/RequestPage';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';

@@ -6,7 +6,7 @@ import { readFile } from 'node:fs/promises';
 import { expect, test, type Page } from '@playwright/test';
 
 import type { KnowledgeFile } from '../src/api/generated/KnowledgeFile';
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { fromRail, passwordIfAsked } from './panel';
 
 const words = en.crashKnowledge;

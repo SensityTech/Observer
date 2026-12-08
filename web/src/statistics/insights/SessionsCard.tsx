@@ -9,6 +9,7 @@ import { formatDay } from '../../i18n/format';
 import { useI18n } from '../../i18n/I18nProvider';
 import { useSchedule } from '../../schedule/context';
 import { CardState, InsightCard } from './InsightCard';
+import '../../i18n/en/statistics';
 
 const WIDTH = 600;
 const HEIGHT = 230;

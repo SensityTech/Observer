@@ -7,6 +7,7 @@ import { lazyCode } from '../lib/lazyCode';
 import { ThreadsCard } from '../overview/ThreadsCard';
 import { Tiles } from '../overview/Tiles';
 import { TreeCard } from '../overview/TreeCard';
+import '../i18n/en/statistics';
 
 const TickChart = lazyCode(() => import('../charts/TickChart'));
 

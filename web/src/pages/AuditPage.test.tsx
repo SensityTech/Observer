@@ -7,7 +7,7 @@ import type { AuditEntry } from '../api/generated/AuditEntry';
 import type { ServerList } from '../api/generated/ServerList';
 import { nodesQuery } from '../api/nodes';
 import { serversQuery } from '../api/servers';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';

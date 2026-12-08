@@ -16,6 +16,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useServerNames } from '../servers/ServersChoice';
 import { ConfirmDialog } from './FileDialogs';
+import '../i18n/en/files';
 
 /** Who is logged in over SFTP now, what each moved, and closing one. */
 export function FileSessionsCard({ id }: { id: string }) {

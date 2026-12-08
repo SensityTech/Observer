@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeLink } from '../api/generated/NodeLink';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const node = en.settings.node;

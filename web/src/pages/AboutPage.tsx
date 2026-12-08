@@ -20,6 +20,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { UpdatesCard } from '../updates/UpdatesCard';
+import '../i18n/en/about';
 
 const ECOSYSTEMS: Ecosystem[] = ['crate', 'npm'];
 

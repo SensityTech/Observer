@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '../api/client';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { newServerInput, refusedFor } from './newServer';
 
 describe('newServerInput', () => {

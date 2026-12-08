@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { AllowlistSettings } from '../api/generated/AllowlistSettings';
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings, settle } from './fixtures';
 
 const PATH = '/api/servers/default/allowlist/settings';

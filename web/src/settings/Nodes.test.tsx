@@ -2,7 +2,7 @@ import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/re
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeEntry } from '../api/generated/NodeEntry';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const nodes = en.settings.nodes;

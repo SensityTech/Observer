@@ -8,6 +8,7 @@ import { MemoryCard } from './insights/MemoryCard';
 import { SessionsCard } from './insights/SessionsCard';
 import { StabilityCard } from './insights/StabilityCard';
 import { DEFAULT_INSIGHT_RANGE, INSIGHT_RANGES, type StatisticsSearch } from './search';
+import '../i18n/en/statistics';
 
 /** The analyses: frames, restart hours, memory run after run, sessions, stability and its causes. */
 export function InsightsTab({

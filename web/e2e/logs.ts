@@ -2,7 +2,7 @@
 // bridge report them, shown live, then narrowed to a channel, a search, a player and a period.
 import { expect, test, type Page } from '@playwright/test';
 
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { channelName } from '../src/logs/words';
 import { localMinute, serverId, typeIn } from './panel';
 

@@ -10,7 +10,7 @@ import type { ConvarCatalog } from '../api/generated/ConvarCatalog';
 import type { ExtraArgument } from '../api/generated/ExtraArgument';
 import type { StoredLaunch } from '../api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.launch.convars;

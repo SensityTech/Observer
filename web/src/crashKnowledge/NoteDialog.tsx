@@ -20,6 +20,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { PlayerName } from '../players/words';
 import { ConfidenceChip, NoteBody } from './NoteBody';
+import '../i18n/en/crashKnowledge';
 
 /**
  * An explanation, what the staff found on the crashes it explains, and, for a writer, a note of

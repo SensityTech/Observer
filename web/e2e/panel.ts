@@ -3,7 +3,7 @@
 import { expect, type Locator, type Page } from '@playwright/test';
 
 import type { OnlinePlayers } from '../src/api/generated/OnlinePlayers';
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 
 export const PASSWORD = 'e2e-owner-passphrase';
 

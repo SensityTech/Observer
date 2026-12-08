@@ -36,6 +36,7 @@ import { useResources, type Outcome } from '../resources/live';
 import { RESCAN, underWay } from '../resources/sent';
 import type { Order } from '../resources/words';
 import { useServerStatus } from '../server/context';
+import '../i18n/en/resources';
 
 const FOLDED_KEY = 'observer.resources.folded';
 const ORDER_KEY = 'observer.resources.order';

@@ -4,7 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { LogsSettings } from '../api/generated/LogsSettings';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.logs;

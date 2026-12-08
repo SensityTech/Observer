@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { en } from './en';
+import { en } from './english';
 import { cfxServerWords } from './program';
 
 describe('cfxServerWords', () => {

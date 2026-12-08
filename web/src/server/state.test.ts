@@ -4,7 +4,7 @@ import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import type { ServerStatus } from '../api/generated/ServerStatus';
 import { DEFAULT_LAUNCH } from '../api/launch';
 import { ARTIFACTS } from '../artifacts/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { blocked, buildFact, causeText, commandLine, hangAdvice, waitedFor } from './state';
 
 const status = (overrides: Partial<ServerStatus>): ServerStatus => ({

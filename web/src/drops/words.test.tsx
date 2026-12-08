@@ -1,7 +1,7 @@
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, describe, expect, it } from 'vitest';
 
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { FALLING, FEW, RISING, STEADY, SUMMARY, SUMMARY_DAY } from './fixtures';
 import { signedPercent, trendWindows, VerdictChip, verdictDetails, verdictText, verdictTone } from './words';

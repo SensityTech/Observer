@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { EntitiesSettings } from '../api/generated/EntitiesSettings';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.entities;

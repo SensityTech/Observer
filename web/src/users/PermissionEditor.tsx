@@ -8,6 +8,7 @@ import { Checkbox } from '../components/Checkbox';
 import { Chip } from '../components/Chip';
 import { useI18n } from '../i18n/I18nProvider';
 import type { Messages } from '../i18n/en';
+import '../i18n/en/users';
 
 type PermissionEditorProps = {
     catalog: PermissionInfo[];

@@ -4,7 +4,7 @@
 // signs in through the consent page and holds that role here.
 import { expect, test, type Page } from '@playwright/test';
 
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { fromRail, PASSWORD, passwordIfAsked } from './panel';
 
 /** What the fake Discord checks: `observer_app::discord::fake`. */

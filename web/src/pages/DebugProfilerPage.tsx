@@ -21,6 +21,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useNow } from '../lib/useNow';
+import '../i18n/en/debug';
 
 const LENGTHS = ['100', '200', '400', '600'] as const;
 type Length = (typeof LENGTHS)[number];

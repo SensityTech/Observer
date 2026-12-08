@@ -2,7 +2,7 @@ import { TickMarkType, type UTCTimestamp } from 'lightweight-charts';
 import { describe, expect, it } from 'vitest';
 
 import { markerWords } from '../charts/MarkerOverlay';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { bucketWords, instantWords, pointOf, stampOf, tickWords } from './times';
 
 // 2026-10-30 20:00 UTC: 21:00 in Paris, 05:00 the next day in Tokyo, whatever this machine's zone.

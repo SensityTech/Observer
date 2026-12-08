@@ -22,6 +22,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
 import { useDebounced } from '../lib/useDebounced';
 import { Findings } from '../setup/CfgStep';
+import '../i18n/en/cfg';
 
 /** How long the typing pauses before the text is read again. */
 const REVIEW_AFTER_MS = 350;

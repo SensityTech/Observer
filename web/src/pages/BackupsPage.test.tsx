@@ -9,7 +9,7 @@ import type { BackupsView } from '../api/generated/BackupsView';
 import type { DatabaseRestore } from '../api/generated/DatabaseRestore';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { BackupsPage } from './BackupsPage';
 

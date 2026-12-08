@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { fr } from '../i18n/fr';
 import { completed } from '../i18n/translation';
 import { formatBytes, formatNumber, formatTimestamp } from '../i18n/format';

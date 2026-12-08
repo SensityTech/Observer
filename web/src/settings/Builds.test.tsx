@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ArtifactsStatus } from '../api/generated/ArtifactsStatus';
 import { ArtifactsProvider } from '../artifacts/context';
 import { ARCHIVE, ARTIFACTS } from '../artifacts/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { openSettings, settle } from './fixtures';

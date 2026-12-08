@@ -34,6 +34,7 @@ import { Fact } from './Fact';
 import { cfgPasses, groupFindings, type Checked } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import '../i18n/en/serverSetup';
 
 /** Where FXServer's own message sends an owner for a key. */
 const PORTAL = 'https://portal.cfx.re/servers/registration-keys';

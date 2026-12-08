@@ -65,6 +65,7 @@ import {
     type LaneKey,
     type Row,
 } from './lanes';
+import '../i18n/en/statistics';
 
 /** Each lane's height, in pixels; a phone gives three quarters. */
 const HEIGHTS: Record<LaneKey, number> = {

@@ -15,7 +15,7 @@
         "import/no-unassigned-import": [
             "warn",
             {
-                "allow": ["**/*.css"]
+                "allow": ["**/*.css", "**/i18n/en/*"]
             }
         ]
     },

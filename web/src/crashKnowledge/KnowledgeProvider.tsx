@@ -16,6 +16,7 @@ import { cn } from '../lib/cn';
 import { ConfidenceChip } from './NoteBody';
 import { NoteDialog } from './NoteDialog';
 import { NoteEditor } from './NoteEditor';
+import '../i18n/en/crashKnowledge';
 
 type Open =
     | { kind: 'read'; note: CrashNote; player: DropPlayer | null }

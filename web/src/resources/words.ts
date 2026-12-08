@@ -4,6 +4,7 @@ import type { ResourceVerb } from '../api/resources';
 import type { Messages } from '../i18n/en';
 import { secondsSince } from '../lib/useNow';
 import { didNotStart } from './list';
+import '../i18n/en/resources';
 
 type Format = { duration: (seconds: number) => string };
 

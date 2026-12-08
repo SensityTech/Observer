@@ -12,6 +12,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import '../i18n/en/crashKnowledge';
 
 /** The most the panel reads of a file, as the server: past it, the server is not asked. */
 const MOST_BYTES = 1024 * 1024;

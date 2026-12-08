@@ -44,6 +44,7 @@ import { anchorOf } from './catalog';
 import { CategoryHead } from './Row';
 import { SftpAddress, sftpNotListening } from './SftpAddress';
 import { serverPath, useOnNode } from '../servers/current';
+import '../i18n/en/files';
 
 type Open =
     | { dialog: 'group'; group: FileGroup | null }

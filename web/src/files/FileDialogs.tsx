@@ -22,6 +22,7 @@ import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { serverPath } from '../servers/current';
+import '../i18n/en/files';
 
 type Close = { onClose: () => void };
 

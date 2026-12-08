@@ -6,7 +6,7 @@ import type { PlayersImport } from '../api/generated/PlayersImport';
 import { importQuery } from '../api/players';
 import { SETTINGS as CHANGES } from '../changes/fixtures';
 import { SETTINGS as DROPS } from '../drops/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { SETTINGS as PLAYERS } from '../players/fixtures';
 import { openSettings, settle } from './fixtures';
 

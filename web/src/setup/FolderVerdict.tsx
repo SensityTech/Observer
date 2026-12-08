@@ -4,6 +4,7 @@ import type { FolderReport } from '../api/generated/FolderReport';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { fold } from '../lib/fold';
+import '../i18n/en/serverSetup';
 
 /**
  * What the folder check found: what FXServer will run from the folder, or why it cannot and a

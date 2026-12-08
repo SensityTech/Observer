@@ -1,7 +1,7 @@
 import { cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings, settle } from './fixtures';
 
 const words = en.settings.bans;

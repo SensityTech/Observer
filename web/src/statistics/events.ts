@@ -1,6 +1,7 @@
 import type { EventLink } from '../api/generated/EventLink';
 import type { TimelineEvent } from '../api/generated/TimelineEvent';
 import type { Messages } from '../i18n/en';
+import '../i18n/en/statistics';
 
 /** How far around the cursor the panel looks for events: a quarter hour, or a 48th of the window. */
 export const AROUND = 15 * 60;

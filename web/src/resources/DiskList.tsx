@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { countDisk, DISK_FILTERS, groupDisk, isProblem, type DiskFilter, type DiskRow } from './disk';
 import { FolderCard } from './Folder';
+import '../i18n/en/resources';
 
 function DiskRowLine({ row }: { row: DiskRow }) {
     const { t } = useI18n();

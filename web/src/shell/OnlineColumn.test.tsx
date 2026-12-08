@@ -7,7 +7,7 @@ import type { Me } from '../api/generated/Me';
 import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { onlineQuery } from '../api/players';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { COLUMN_KEY, COLUMN_WIDE, OnlineColumn } from './OnlineColumn';
 

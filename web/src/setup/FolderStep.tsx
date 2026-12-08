@@ -32,6 +32,7 @@ import { crumbs, folderName } from './paths';
 import type { Checked } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import '../i18n/en/serverSetup';
 
 /**
  * The server folder: one of those Observer found on the host, a path typed with the host's folders

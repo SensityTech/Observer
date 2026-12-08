@@ -5,6 +5,7 @@ import { allows, useMe } from '../auth/me';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import type { StatisticsSearch, Tab } from './search';
+import '../i18n/en/statistics';
 
 const VIEW = 'px-3.5 py-2.5 text-ui transition-colors max-md:inline-flex max-md:h-11 max-md:items-center';
 const CURRENT = 'font-medium text-ink shadow-[inset_0_-2px_0_var(--ink)]';

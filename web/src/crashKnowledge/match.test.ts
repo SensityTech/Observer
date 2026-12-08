@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 
 import type { CrashMatch } from '../api/generated/CrashMatch';
 import type { CrashNote } from '../api/generated/CrashNote';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { describeMatch, noteMatches, safeLink } from './match';
 
 const nothing: CrashMatch = {

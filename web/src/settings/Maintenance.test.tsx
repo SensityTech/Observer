@@ -5,7 +5,7 @@ import type { MaintenancePass } from '../api/generated/MaintenancePass';
 import type { MaintenancePasses } from '../api/generated/MaintenancePasses';
 import type { MaintenanceSettings } from '../api/generated/MaintenanceSettings';
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings, settle } from './fixtures';
 
 const PATH = '/api/servers/default/maintenance';

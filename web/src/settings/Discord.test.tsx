@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { DiscordSettings } from '../api/generated/DiscordSettings';
 import type { User } from '../api/generated/User';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.discord;

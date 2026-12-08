@@ -3,6 +3,7 @@ import type { NumberChange } from '../api/generated/NumberChange';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { FILTERED, changedResources, isBusy } from './words';
+import '../i18n/en/serverSetup';
 
 type Fact = { label: string; figure: string; sub: string | null; same?: boolean };
 

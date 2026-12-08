@@ -30,6 +30,8 @@ import { DEFAULT_RANGE, RANGES } from '../drops/search';
 import { formatShare } from '../drops/words';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/crashKnowledge';
+import '../i18n/en/statistics';
 
 const CRUMB = 'font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline';
 

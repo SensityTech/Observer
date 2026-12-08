@@ -17,6 +17,7 @@ import {
     type FieldId,
     type Guided,
 } from './guided';
+import '../i18n/en/cfg';
 
 type FormProps = {
     outline: CfgOutline;

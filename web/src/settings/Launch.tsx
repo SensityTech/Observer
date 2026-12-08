@@ -41,6 +41,7 @@ import { anchorOf, type SettingId } from './catalog';
 import { CfgConflict, CfgOnly, ConvarFacts, ConvarNames, ConvarValues, useConvars } from './Convars';
 import { keyboardLeft, SettingsForm, useSection } from './Form';
 import { CategoryHead, SettingRow, SettingsGroup, type RowIds } from './Row';
+import '../i18n/en/serverSetup';
 
 /** An extra argument as the form edits it: the id keeps a row's fields when one above is removed. */
 type Row = { id: number; name: string; value: string };

@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { BackupDestination } from '../api/generated/BackupDestination';
 import type { BackupsView } from '../api/generated/BackupsView';
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.backups;

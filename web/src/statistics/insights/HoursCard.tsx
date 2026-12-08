@@ -10,6 +10,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { useSchedule } from '../../schedule/context';
 import { hourLabel, restartAdvice } from '../advice';
 import { CardState, InsightCard, Scale, shade, weekdays } from './InsightCard';
+import '../../i18n/en/statistics';
 
 const HOURS = Array.from({ length: 24 }, (_, hour) => hour);
 

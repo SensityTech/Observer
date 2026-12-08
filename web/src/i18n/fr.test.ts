@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
-import { en } from './en';
+import { en } from './english';
 import { fr } from './fr';
-import { LOCALES } from './locales';
+import { loadCatalog } from './catalog';
 import { completed, coverage } from './translation';
 
 /** How many messages each top-level section counts, the largest first: `clothing 412, tools 37`. */
@@ -46,8 +46,8 @@ describe('the French catalog', () => {
         expect(total).toBeGreaterThan(0);
     });
 
-    it('should read every message English has, in English where French lacks it', () => {
-        const french = LOCALES.fr.messages;
+    it('should read every message English has, in English where French lacks it', async () => {
+        const french = await loadCatalog('fr');
 
         expect(coverage(en, french)).toEqual({ missing: [], stale: [], mismatched: [] });
         expect(

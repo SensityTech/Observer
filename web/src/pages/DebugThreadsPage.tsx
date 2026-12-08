@@ -20,6 +20,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useWhen } from '../lib/useWhen';
 import { PHONE, useMedia } from '../lib/useMedia';
+import '../i18n/en/debug';
 
 const VIEWS = ['resources', 'places'] as const;
 type View = (typeof VIEWS)[number];

@@ -13,6 +13,7 @@ import { formatTimestamp } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
 import { eventWords, startOf } from './events';
 import { changeOver, timeOf, valuesOf, type LaneKey } from './lanes';
+import '../i18n/en/statistics';
 
 /** A change of players is told over this long before the cursor. */
 const CHANGE_SECONDS = 5 * 60;

@@ -3,7 +3,7 @@ import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ScheduleStatus } from '../api/generated/ScheduleStatus';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { ScheduleProvider } from '../schedule/context';

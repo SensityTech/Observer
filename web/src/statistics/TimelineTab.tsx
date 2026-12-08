@@ -44,6 +44,7 @@ import {
     type StatisticsSearch,
 } from './search';
 import type { TimelineChartProps } from './TimelineChart';
+import '../i18n/en/statistics';
 
 // The chart and lightweight-charts load with the tab, as the Overview's charts do.
 const TimelineChart = lazy(() =>

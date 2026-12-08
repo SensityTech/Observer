@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { BansSettings } from '../api/generated/BansSettings';
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings, settle } from './fixtures';
 
 const PATH = '/api/servers/default/bans/settings';

@@ -5,7 +5,7 @@ import type { FileAccesses } from '../api/generated/FileAccesses';
 import type { FileSettings } from '../api/generated/FileSettings';
 import type { ServiceAccess } from '../api/generated/ServiceAccess';
 import type { SftpListen } from '../api/generated/SftpListen';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { openSettings } from './fixtures';
 

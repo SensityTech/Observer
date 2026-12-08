@@ -7,7 +7,7 @@ import type { Me } from '../api/generated/Me';
 import type { NodeEntry } from '../api/generated/NodeEntry';
 import type { NodeList } from '../api/generated/NodeList';
 import type { ServerList } from '../api/generated/ServerList';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import {
     currentPlace,

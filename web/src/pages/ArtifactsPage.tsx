@@ -71,6 +71,7 @@ import { useSchedule } from '../schedule/context';
 import { useServerStatus } from '../server/context';
 import { isRunning } from '../server/state';
 import { MovedSettings } from '../settings/Moved';
+import '../i18n/en/serverSetup';
 
 /**
  * `focus`: the control it answers goes away with it, so the keyboard moves to the notice. `until`:

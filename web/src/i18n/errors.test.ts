@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import { ApiError } from '../api/client';
-import { en } from './en';
+import { en } from './english';
 import { errorMessage, problemMessage } from './errors';
 
 describe('errorMessage', () => {

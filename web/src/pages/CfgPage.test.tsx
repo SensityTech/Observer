@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { CfgDocument } from '../api/generated/CfgDocument';
 import type { CfgReview } from '../api/generated/CfgReview';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { CfgPage } from './CfgPage';
 

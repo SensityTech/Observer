@@ -9,6 +9,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { choosable, intoFolder, suggestionsOf, typedFolder, type Suggestion } from './paths';
+import '../i18n/en/serverSetup';
 
 /** How long typing pauses before the folder typed is listed. */
 const PAUSE_MS = 150;

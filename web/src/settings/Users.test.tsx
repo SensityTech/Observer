@@ -6,7 +6,7 @@ import type { PermissionInfo } from '../api/generated/PermissionInfo';
 import type { Role } from '../api/generated/Role';
 import type { ServerList } from '../api/generated/ServerList';
 import type { User } from '../api/generated/User';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { OWNER, openSettings } from './fixtures';
 
 const words = en.users.roles;

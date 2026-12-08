@@ -46,6 +46,7 @@ import { cn } from '../lib/cn';
 import { ZoneNote } from '../players/words';
 import { useSchedule } from '../schedule/context';
 import { MovedSettings } from '../settings/Moved';
+import '../i18n/en/crashKnowledge';
 
 /** Repeat crashers are counted over the last 7 days, whatever the range. */
 const REPEAT_DAYS = 7;

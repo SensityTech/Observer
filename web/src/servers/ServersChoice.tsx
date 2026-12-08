@@ -6,6 +6,7 @@ import { CheckRow } from '../components/CheckRow';
 import { FieldError } from '../components/Field';
 import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/users';
 
 /** Where permissions hold: every server, or the ones ticked. Shown once there is more than one. */
 export function ServersChoice({

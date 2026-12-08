@@ -5,7 +5,7 @@ import type { Feature } from '../api/generated/Feature';
 import type { FeatureList } from '../api/generated/FeatureList';
 import type { FeatureView } from '../api/generated/FeatureView';
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.features;

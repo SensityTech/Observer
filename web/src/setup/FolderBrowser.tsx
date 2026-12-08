@@ -16,6 +16,7 @@ import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { FolderVerdict } from './FolderVerdict';
 import { crumbs, folderName, intoFolder } from './paths';
+import '../i18n/en/serverSetup';
 
 /** Where a path is listed and checked from: without its last separator, but for a root's. */
 const settled = (path: string) => crumbs(path).at(-1)?.path ?? path;

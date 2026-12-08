@@ -13,7 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { ANALYST, SUMMARY_DAY } from '../drops/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { DropsTile } from './Tiles';
 

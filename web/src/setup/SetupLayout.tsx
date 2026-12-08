@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { Logo } from '../shell/Logo';
 import { SETUP_STEPS, type SetupStep } from './state';
 import { StepRail } from './StepRail';
+import '../i18n/en/serverSetup';
 
 /**
  * The setup on the whole screen: its head with the step and the way out, the steps down the side

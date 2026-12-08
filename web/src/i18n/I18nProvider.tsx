@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 
 import { I18nContext, type I18n } from './context';
 import {
@@ -13,7 +13,8 @@ import {
     formatPlayTime,
     formatTimestamp,
 } from './format';
-import { DEFAULT_LOCALE, LOCALES, isLocale, type Locale } from './locales';
+import { catalogOf, isLoaded, loadCatalog } from './catalog';
+import { DEFAULT_LOCALE, isLocale, type Locale } from './locales';
 
 export { useI18n } from './context';
 
@@ -28,8 +29,17 @@ const savedLocale = (): Locale => {
     }
 };
 
+/** Loads the language this browser last read the panel in, before the panel first shows. */
+export const loadSavedLocale = () => loadCatalog(savedLocale());
+
+const firstLocale = (): Locale => {
+    const saved = savedLocale();
+    return isLoaded(saved) ? saved : DEFAULT_LOCALE;
+};
+
 export function I18nProvider({ children }: { children: ReactNode }) {
-    const [locale, setLocaleState] = useState<Locale>(savedLocale);
+    const [locale, setLocaleState] = useState<Locale>(firstLocale);
+    const wanted = useRef(locale);
 
     useEffect(() => {
         document.documentElement.lang = locale;
@@ -38,9 +48,19 @@ export function I18nProvider({ children }: { children: ReactNode }) {
     const value = useMemo<I18n>(
         () => ({
             locale,
-            t: LOCALES[locale].messages,
+            t: catalogOf(locale),
             setLocale: (next) => {
-                setLocaleState(next);
+                // The panel keeps its language until the next one has loaded, and a language
+                // that loads late never overrides one picked since.
+                wanted.current = next;
+                void loadCatalog(next).then(
+                    () => {
+                        if (wanted.current === next) {
+                            setLocaleState(next);
+                        }
+                    },
+                    () => undefined,
+                );
                 try {
                     localStorage.setItem(STORAGE_KEY, next);
                 } catch {

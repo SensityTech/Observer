@@ -6,7 +6,7 @@ import { meQuery } from '../api/auth';
 import { send } from '../api/client';
 import type { Me } from '../api/generated/Me';
 import { saveSessionKey } from '../api/session';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { ReauthDialog } from './ReauthDialog';
 

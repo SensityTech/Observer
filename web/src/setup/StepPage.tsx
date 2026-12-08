@@ -3,6 +3,7 @@ import type { ReactNode, Ref } from 'react';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { SETUP_STEPS, type SetupStep } from './state';
+import '../i18n/en/serverSetup';
 
 /**
  * One step of the setup: its question as the page's title, what it is about, its content, and its

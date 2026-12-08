@@ -11,6 +11,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { useViewStream, type ViewPhase } from './useViewStream';
+import '../i18n/en/views';
 
 export type Watched = { netId: number; name: string };
 

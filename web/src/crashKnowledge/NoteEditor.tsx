@@ -16,6 +16,7 @@ import { TextArea } from '../components/TextArea';
 import { Dialog } from '../components/Dialog';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/crashKnowledge';
 
 type Kind = 'signature' | 'pattern';
 

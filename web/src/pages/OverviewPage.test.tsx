@@ -18,7 +18,7 @@ import { healthQuery } from '../api/health';
 import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
 import { MeContext } from '../auth/me';
 import { growthQuery, seriesQuery, threadsQuery } from '../api/metrics';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { formatClock } from '../i18n/format';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';

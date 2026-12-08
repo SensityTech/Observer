@@ -10,6 +10,7 @@ import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { useOnNode } from '../servers/current';
 import { ViewerDialog, type Watched } from './ViewerDialog';
+import '../i18n/en/views';
 
 /**
  * Whether the user may watch players now: their permission, and the feature running. Never on a

@@ -20,6 +20,7 @@ import { PHONE, useMedia } from '../lib/useMedia';
 import { useWhen } from '../lib/useWhen';
 import { useServerStatus } from '../server/context';
 import { ListingHelp, unreached } from '../server/ListingHelp';
+import '../i18n/en/findings';
 
 const SEVERITIES = ['error', 'warning', 'notice'] as const satisfies readonly FindingSeverity[];
 const SHOWS = ['all', ...SEVERITIES] as const;

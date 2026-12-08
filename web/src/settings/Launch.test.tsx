@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { StoredLaunch } from '../api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const items = en.settings.items;

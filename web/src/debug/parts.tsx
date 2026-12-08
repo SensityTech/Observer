@@ -5,6 +5,7 @@ import { inputClass } from '../components/Field';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useAtLeast } from '../lib/useAtLeast';
+import '../i18n/en/debug';
 
 /** The width from which a Debug table shows every column. */
 const ROOMY = 900;

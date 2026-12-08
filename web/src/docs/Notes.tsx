@@ -7,6 +7,7 @@ import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import { useI18n } from '../i18n/I18nProvider';
 import { anchorOf as settingAnchor } from '../settings/catalog';
+import '../i18n/en/docs';
 
 /**
  * The places of the contract the panel adds a word to, by their address on the page: where the

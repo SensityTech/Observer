@@ -9,7 +9,7 @@ import type { StoredLaunch } from './api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from './api/launch';
 import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
-import { en } from './i18n/en';
+import { en } from './i18n/english';
 import { I18nProvider } from './i18n/I18nProvider';
 import { createPanelRouter } from './router';
 import { currentServer, setCurrentServer } from './servers/current';

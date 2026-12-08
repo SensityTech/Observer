@@ -10,6 +10,7 @@ import { DebugFrame, useDebug } from '../debug/DebugFrame';
 import { Find, Share, Tile, Tiles, useNumbers, useResources, useRoomy } from '../debug/parts';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import '../i18n/en/debug';
 
 const VIEWS = ['keys', 'resources'] as const;
 type View = (typeof VIEWS)[number];

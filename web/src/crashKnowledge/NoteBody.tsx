@@ -4,6 +4,7 @@ import type { CrashNote } from '../api/generated/CrashNote';
 import { Chip } from '../components/Chip';
 import { useI18n } from '../i18n/I18nProvider';
 import { describeMatch, safeLink } from './match';
+import '../i18n/en/crashKnowledge';
 
 /** How sure the writer is, in a word: a guess reads as a warning. */
 export function ConfidenceChip({ note }: { note: CrashNote }) {

@@ -12,6 +12,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { DiffView } from './DiffView';
 import { escapeInvisible } from './invisible';
 import { FILE_CHIP } from './words';
+import '../i18n/en/serverSetup';
 
 const LAUNCH_ACTIONS = new Set<string>(['launch_settings_changed']);
 

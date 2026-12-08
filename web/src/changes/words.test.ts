@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ChangeCounts } from '../api/generated/ChangeCounts';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { RESTART } from './fixtures';
 import { countsWords } from './words';
 

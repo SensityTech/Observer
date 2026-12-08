@@ -42,6 +42,7 @@ import {
     type Checked,
     type SetupStep,
 } from '../setup/state';
+import '../i18n/en/serverSetup';
 
 /** The settings the setup keeps as saved, and does not show. */
 const ARGUMENT_FIELDS = new Set<LaunchField>(['extraArguments', 'argumentName', 'argumentValue']);

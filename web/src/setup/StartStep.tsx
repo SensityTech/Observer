@@ -16,6 +16,7 @@ import { startAction } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
 import { fold } from '../lib/fold';
+import '../i18n/en/serverSetup';
 
 /** What follows the save: a start, a restart, or nothing. */
 export type AfterSave = 'start' | 'restart' | null;

@@ -5,7 +5,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { UpdatesView } from '../api/generated/UpdatesView';
 import { updatesQuery } from '../api/updates';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { UpdatesCard } from './UpdatesCard';
 

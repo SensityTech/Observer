@@ -13,6 +13,7 @@ import { formatTimestamp } from '../../i18n/format';
 import { useI18n } from '../../i18n/I18nProvider';
 import { forecast, rowsOf } from '../lanes';
 import { CardState, InsightCard } from './InsightCard';
+import '../../i18n/en/statistics';
 
 const WIDTH = 600;
 const HEIGHT = 230;

@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ToolsView } from '../api/generated/ToolsView';
 import type { ToolView } from '../api/generated/ToolView';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.tools.settings;

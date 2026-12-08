@@ -16,6 +16,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useOnNode } from '../servers/current';
 import { cn } from '../lib/cn';
 import { useWhen } from '../lib/useWhen';
+import '../i18n/en/debug';
 
 export const WINDOWS = ['1m', '5m', '15m'] as const satisfies readonly DebugWindow[];
 

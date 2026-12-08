@@ -17,6 +17,7 @@ import { cn } from '../lib/cn';
 import type { SettingId } from './catalog';
 import { useSection } from './Form';
 import { SettingRow, SettingsGroup } from './Row';
+import '../i18n/en/buildArchive';
 
 type Outcome = { tone: 'success' | 'danger'; message: string };
 

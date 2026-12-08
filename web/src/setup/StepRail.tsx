@@ -3,6 +3,7 @@ import { Check } from 'lucide-react';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { SETUP_STEPS, type SetupStep } from './state';
+import '../i18n/en/serverSetup';
 
 /**
  * The setup's steps down the side: the current one raised, the passed ones ticked with what they

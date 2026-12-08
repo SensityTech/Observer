@@ -7,7 +7,7 @@ import { join } from 'node:path';
 
 import { expect, test, type Page } from '@playwright/test';
 
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { fromRail, localMinute, passwordIfAsked, restart } from './panel';
 
 const words = en.schedule;

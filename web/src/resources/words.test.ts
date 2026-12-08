@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { ResourceRow } from '../api/generated/ResourceRow';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { formatDuration } from '../i18n/format';
 import { changeLine, warningLines } from './words';
 

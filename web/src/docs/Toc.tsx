@@ -5,6 +5,7 @@ import { buttonVariants } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { Anchor } from './Anchor';
+import '../i18n/en/docs';
 
 export type TocItem = {
     key: string;

@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { CODE_NAME, fold } from '../lib/fold';
 import { useWhen } from '../lib/useWhen';
+import '../i18n/en/debug';
 
 const VIEWS = ['events', 'resources', 'players', 'refused'] as const;
 type View = (typeof VIEWS)[number];

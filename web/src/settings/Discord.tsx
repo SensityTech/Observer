@@ -25,6 +25,7 @@ import { Confirm } from '../users/UserDialogs';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, GroupNotice, SettingRow, SettingsGroup } from './Row';
 import type { SettingId } from './catalog';
+import '../i18n/en/users';
 
 const CALLBACK = '/api/auth/discord/callback';
 

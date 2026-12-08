@@ -8,7 +8,7 @@ import type { Me } from '../api/generated/Me';
 import type { OnlinePlayers } from '../api/generated/OnlinePlayers';
 import { onlineQuery } from '../api/players';
 import { integrationDocs } from '../docs/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { CommandPalette } from './CommandPalette';
 

@@ -9,6 +9,7 @@ import { Notice } from '../components/Notice';
 import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/users';
 
 /** The owner asks every account with a password for two-factor authentication, or stops asking. */
 export function RequirementCard({ id }: { id: string }) {

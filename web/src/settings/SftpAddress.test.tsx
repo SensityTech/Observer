@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { FeatureView } from '../api/generated/FeatureView';
 import type { Me } from '../api/generated/Me';
 import type { SftpListen } from '../api/generated/SftpListen';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 import { joinListen, splitListen } from './SftpAddress';
 

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { formatTimestamp } from '../i18n/format';
 import { markerWords } from './MarkerOverlay';
 import { bucketOf, clock, clusters, sides } from './markers';

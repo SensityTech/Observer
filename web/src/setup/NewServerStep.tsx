@@ -19,6 +19,7 @@ import { folderName } from './paths';
 import type { Checked } from './state';
 import { StepActions } from './StepActions';
 import { StepPage } from './StepPage';
+import '../i18n/en/serverSetup';
 
 /**
  * A server made from nothing: the folder Observer writes it in, checked as it is chosen, and the

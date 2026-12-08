@@ -8,7 +8,7 @@ import type { About } from '../api/generated/About';
 import type { Me } from '../api/generated/Me';
 import type { ThirdPartyLicences } from '../api/generated/ThirdPartyLicences';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { AboutPage } from './AboutPage';
 

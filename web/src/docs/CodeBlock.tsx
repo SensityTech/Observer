@@ -6,6 +6,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useCopy } from '../lib/useCopy';
 import { luaTokens, type LuaKind } from './lua';
+import '../i18n/en/docs';
 
 const INK: Record<LuaKind, string> = {
     comment: 'text-term-dim',

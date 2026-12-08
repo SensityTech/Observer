@@ -7,6 +7,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { useServerStatus } from '../server/context';
 import { ANCHORED } from './Cards';
 import { LaunchSettingsLink } from './Notes';
+import '../i18n/en/docs';
 
 /** Where the card stands on the page, for the contents and for links. */
 export const THIS_SERVER = 'this-server';

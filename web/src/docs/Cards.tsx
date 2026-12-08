@@ -12,6 +12,7 @@ import { CodeBlock } from './CodeBlock';
 import { filesAnchor, handlerOf, type DocEntry, type DocModel, type DocSection } from './model';
 import { SectionNote } from './Notes';
 import { DocTable, Prose, ReadingContext, Text } from './Prose';
+import '../i18n/en/docs';
 
 /**
  * A card a link leads to stops under what stays at the top of the screen: nothing, the phone's bar,

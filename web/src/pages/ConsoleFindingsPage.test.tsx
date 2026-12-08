@@ -4,7 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { ConsoleFinding } from '../api/generated/ConsoleFinding';
 import type { ConsoleFindings } from '../api/generated/ConsoleFindings';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { ConsoleFindingsPage } from './ConsoleFindingsPage';
 

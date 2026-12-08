@@ -1,7 +1,7 @@
 import { expect, test, type Locator, type Page } from '@playwright/test';
 
 import type { PlayerPage } from '../src/api/generated/PlayerPage';
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { clothingFlows } from './clothing';
 import { crashKnowledgeFlows } from './crashKnowledge';
 import { diagnosticsFlows } from './diagnostics';

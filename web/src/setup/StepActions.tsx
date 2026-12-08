@@ -3,6 +3,7 @@ import type { ReactNode } from 'react';
 
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/serverSetup';
 
 /**
  * A step's buttons in the bar at the foot of the screen: Back on the left, the step's own on the

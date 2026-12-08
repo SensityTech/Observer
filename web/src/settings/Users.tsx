@@ -41,6 +41,7 @@ import {
     RevokeSessionsDialog,
     TemporaryPasswordDialog,
 } from '../users/UserDialogs';
+import '../i18n/en/users';
 
 type Open =
     | { dialog: 'create' }

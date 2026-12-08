@@ -19,7 +19,7 @@ import { MeContext } from '../auth/me';
 import { integrationDocs } from '../docs/fixtures';
 import { buildDocs, fieldsOf, handlerOf } from '../docs/model';
 import { NOTED } from '../docs/Notes';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { PaletteContext } from '../shell/palette';
 import { DocsPage } from './DocsPage';

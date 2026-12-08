@@ -34,7 +34,7 @@ import {
 } from '../changes/fixtures';
 import { REFRESH_MS } from '../changes/live';
 import { changesSearch, resourceSearch } from '../changes/search';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';

@@ -14,6 +14,7 @@ import { useServerStatus } from '../server/context';
 import { HangAdvice } from '../server/HangAdvice';
 import { STATE_INK, STATE_LED, causeText } from '../server/state';
 import { LAUNCH_STEPS, checklist } from './state';
+import '../i18n/en/serverSetup';
 
 /**
  * The launch the setup asked for, on a page of its own, followed on `server.status` from the

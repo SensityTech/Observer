@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '../api/generated/Me';
 import type { StoredLaunch } from '../api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { search } from '../settings/catalog';
 import { openSettings, OWNER, settle } from '../settings/fixtures';
 

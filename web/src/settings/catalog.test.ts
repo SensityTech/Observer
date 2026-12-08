@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Me } from '../api/generated/Me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { APPLIES, CATEGORIES, firstCategory, search } from './catalog';
 
 const OWNER: Me = {

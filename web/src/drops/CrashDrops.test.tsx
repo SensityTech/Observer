@@ -14,7 +14,7 @@ import type { Crash } from '../api/generated/Crash';
 import type { Me } from '../api/generated/Me';
 import { MeContext } from '../auth/me';
 import { CRASH } from '../diagnostics/fixtures';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { CrashDrops } from './CrashDrops';
 import { ANALYST, OWNER } from './fixtures';

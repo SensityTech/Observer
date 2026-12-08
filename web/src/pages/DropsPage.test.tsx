@@ -29,7 +29,7 @@ import {
     UPTIME,
 } from '../drops/fixtures';
 import { parseDropsSearch } from '../drops/search';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { DropsPage } from './DropsPage';
 

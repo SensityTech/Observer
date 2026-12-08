@@ -6,6 +6,7 @@ import { Permission } from '../api/generated/Permission';
 import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/debug';
 
 export type Online = ReadonlyMap<number, OnlinePlayer>;
 

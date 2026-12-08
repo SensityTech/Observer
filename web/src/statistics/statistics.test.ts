@@ -7,7 +7,7 @@ import type { PlayerHours } from '../api/generated/PlayerHours';
 import type { ScheduleSettings } from '../api/generated/ScheduleSettings';
 import type { Timeline } from '../api/generated/Timeline';
 import type { TimelineEvent } from '../api/generated/TimelineEvent';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { formatBytes } from '../i18n/format';
 import { restartAdvice } from './advice';
 import { eventsAround, eventWords, linksIn, startOf } from './events';

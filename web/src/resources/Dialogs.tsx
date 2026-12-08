@@ -7,6 +7,7 @@ import { CheckRow } from '../components/CheckRow';
 import { Chip } from '../components/Chip';
 import { Dialog } from '../components/Dialog';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/resources';
 
 const mono = (name: string) => (
     <span key={name} className="font-mono text-ink [font-variant-ligatures:none]">

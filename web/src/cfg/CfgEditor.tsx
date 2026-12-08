@@ -8,6 +8,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { TOKEN_CLASS } from '../setup/CfgBrowser';
 import { lineTokens } from '../setup/cfgSyntax';
+import '../i18n/en/cfg';
 
 const LINE_HEIGHT = 20;
 const SECRET = /<<secret-\d+>>/gu;

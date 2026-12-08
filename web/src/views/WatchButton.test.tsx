@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Me } from '../api/generated/Me';
 import { Permission } from '../api/generated/Permission';
 import { MeContext } from '../auth/me';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { WatchButton } from './WatchButton';

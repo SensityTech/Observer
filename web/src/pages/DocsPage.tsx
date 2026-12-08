@@ -17,6 +17,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useServerStatus } from '../server/context';
 import { useOpenPalette } from '../shell/palette';
+import '../i18n/en/docs';
 
 /**
  * What Observer gives the server's resources, for whoever writes them: the integration contract as

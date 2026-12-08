@@ -9,7 +9,7 @@ import { meQuery } from './api/auth';
 import { AccountLanguage } from './i18n/AccountLanguage';
 import { ApiError, configureSession } from './api/client';
 import { openSocket, requestTicket } from './api/live';
-import { I18nProvider } from './i18n/I18nProvider';
+import { I18nProvider, loadSavedLocale } from './i18n/I18nProvider';
 import { LiveContext } from './live/context';
 import { Realtime } from './live/realtime';
 import { createPanelRouter } from './router';
@@ -49,15 +49,20 @@ if (root === null) {
     throw new Error('index.html has no #root element');
 }
 
-createRoot(root).render(
-    <StrictMode>
-        <I18nProvider>
-            <QueryClientProvider client={queryClient}>
-                <AccountLanguage />
-                <LiveContext value={live}>
-                    <RouterProvider router={router} />
-                </LiveContext>
-            </QueryClientProvider>
-        </I18nProvider>
-    </StrictMode>,
-);
+// A failed load leaves the panel in English.
+void loadSavedLocale()
+    .catch(() => undefined)
+    .then(() =>
+        createRoot(root).render(
+            <StrictMode>
+                <I18nProvider>
+                    <QueryClientProvider client={queryClient}>
+                        <AccountLanguage />
+                        <LiveContext value={live}>
+                            <RouterProvider router={router} />
+                        </LiveContext>
+                    </QueryClientProvider>
+                </I18nProvider>
+            </StrictMode>,
+        ),
+    );

@@ -16,6 +16,7 @@ import { useWhen } from '../lib/useWhen';
 import { costOf, type Cost, type Costs } from './costs';
 import { didNotStart, type Group } from './list';
 import { changeLine, warningLines, type Order } from './words';
+import '../i18n/en/resources';
 
 const LEDS = {
     started: 'led-ok',

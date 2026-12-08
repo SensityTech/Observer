@@ -18,7 +18,7 @@ import type { TrashEntry } from '../src/api/generated/clothing/TrashEntry';
 import type { UploadView } from '../src/api/generated/clothing/UploadView';
 import type { VersionInfo } from '../src/api/generated/clothing/VersionInfo';
 import type { VersionView } from '../src/api/generated/clothing/VersionView';
-import { en } from '../src/i18n/en';
+import { en } from '../src/i18n/english';
 import { api, inTurn, ok, restart } from './panel';
 
 const RESOURCE = 'e2e_clothes';

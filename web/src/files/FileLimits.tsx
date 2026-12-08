@@ -14,6 +14,7 @@ import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { MEGABIT_RATE, editedAmount, opened } from './FileDialogs';
 import { useI18n } from '../i18n/I18nProvider';
+import '../i18n/en/files';
 
 /** The panel's gigabyte, as Task Manager counts disk space. */
 const GIGABYTE = 1024 * 1024 * 1024;

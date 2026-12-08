@@ -12,6 +12,7 @@ import { useI18n } from '../../i18n/I18nProvider';
 import { cn } from '../../lib/cn';
 import { useSchedule } from '../../schedule/context';
 import { CardState, Scale, shade, weekdays } from './InsightCard';
+import '../../i18n/en/statistics';
 
 /** Monday 0 to Sunday 6, the day `instant` falls on in `zone`. */
 const weekday = (instant: number, zone: string) => {

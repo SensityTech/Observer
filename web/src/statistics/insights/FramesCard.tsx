@@ -10,6 +10,7 @@ import { formatTimestamp } from '../../i18n/format';
 import { useI18n } from '../../i18n/I18nProvider';
 import { cn } from '../../lib/cn';
 import { CardState, InsightCard } from './InsightCard';
+import '../../i18n/en/statistics';
 
 /** A p99 this much better or worse than before is worth a tone; under it, about the same. */
 const TELLING = 0.15;

@@ -11,7 +11,7 @@ import type { ToolRun } from '../api/generated/ToolRun';
 import type { ToolsView } from '../api/generated/ToolsView';
 import type { ToolView } from '../api/generated/ToolView';
 import { ReauthDialog } from '../auth/ReauthDialog';
-import { en } from '../i18n/en';
+import { en } from '../i18n/english';
 import { formatBytes, formatTimestamp } from '../i18n/format';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';

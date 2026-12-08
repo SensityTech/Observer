@@ -22,6 +22,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { sameServers, ServersChoice } from '../servers/ServersChoice';
 import { PermissionEditor } from './PermissionEditor';
+import '../i18n/en/users';
 
 type Close = { onClose: () => void };
 
