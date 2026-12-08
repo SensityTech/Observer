@@ -1106,8 +1106,8 @@ Five tools are listed:
 - **Enhanced readiness**, below: what will not pass as is on FiveM for GTAV Enhanced, and what to
   do.
 - **Heavy assets**: the streamed models and textures FXServer warned about as it last started their
-  resource, heaviest first, with the size it measured and whether it called them oversized.
-  Observer does not rewrite textures: the list is what to work from in a texture editor.
+  resource, heaviest first, with the size it measured and whether it called them oversized. The
+  texture dictionaries among them can be made lighter: see [Heavy textures](#heavy-textures).
 - **Missing files**: the files a manifest names that its resource does not hold, with the manifest
   and the line that name each.
 
@@ -1296,6 +1296,42 @@ use the **Tools** page.
 - **Folder order on Linux.** Windows lists folders in a set order, Linux in none: where a resource
   holds two stream files of the same name, which one FXServer sends may differ from the prediction.
   The report notes it, and such files are never changed.
+
+### Heavy textures
+
+On the **Heavy assets** page, the owner ticks the texture dictionaries (`.ytd`) to make lighter and
+picks the longest side a texture keeps: 4096, 2048, 1024 or 512 pixels. **Plan** reads each file
+FXServer named, where FXServer streams it from, and builds the file Observer would write: each
+texture over the side is halved until it fits, from the smaller level it already holds when it has
+one, in its own format, with its mips made again. The other textures keep their pixels. Nothing is
+written yet, and FXServer may run.
+
+The plan shows each file with its textures over the side and the memory it takes before and after,
+as its header declares it: the measure FXServer warns with. A file is left as it is, with the
+reason, when its textures already fit, when they are in a format Observer does not encode again
+(anything but BC1 to BC5 and the plain 8-bit formats), when its resource is escrowed or reached
+through a link, when it is laid out for GTAV Enhanced, or when the file Observer writes would not
+take less memory. That last case is real: the library Observer writes with lays its pages out less
+tightly than most tools, so a large dictionary that loses little can come out heavier. It is never
+written.
+
+**Write before the next start** stages the plan. Before FXServer next starts, unless it starts
+again after a crash, the same files are planned again: the plan is written if it is still the one
+staged, and dropped either way, the console saying which. Each file goes through the journal the
+other tools write through, its original kept under `data/tools/backups`, and shows under **Files
+changed** below the plan, where **Undo** puts the original back with FXServer stopped. A file made
+lighter twice is rebuilt from its original each time, so undoing the second pass gives back the
+first.
+
+**Limits.**
+
+- Only the texture dictionaries of FiveM for GTAV Legacy. On Enhanced, a plan is refused: the layout
+  of its textures has not been measured. Models (`.ydr`, `.ydd`, `.yft`) and the textures embedded
+  in them are not rewritten.
+- A texture made smaller is taken from its own smaller level or resampled, then compressed again:
+  players see it softer, as with any editor that drops a level.
+- Never checked in game: a dictionary Observer wrote reads back with the textures and sides planned,
+  through the same library, but no client has loaded one yet.
 
 ### Enhanced readiness
 
