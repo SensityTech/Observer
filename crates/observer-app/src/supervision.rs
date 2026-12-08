@@ -10,6 +10,8 @@ mod new_server;
 mod resources;
 mod setup;
 
+pub use findings::Unlisted;
+
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
@@ -152,6 +154,7 @@ struct Inner {
     takeover: Mutex<Option<oneshot::Sender<()>>>,
     /// What the console of the latest start showed that points at a fault.
     findings: Arc<Mutex<findings::Findings>>,
+    unlisted: watch::Receiver<Option<Unlisted>>,
 }
 
 /// The supervisor's task and those that follow it for the panel. Once the supervisor has stopped
@@ -377,9 +380,11 @@ impl Supervision {
             stop.clone(),
         ));
         let found = Arc::new(Mutex::new(findings::Findings::default()));
+        let (unlisted_tx, unlisted) = watch::channel(None);
         let following_findings = tokio::spawn(findings::follow(
             Arc::clone(&console),
             Arc::clone(&found),
+            unlisted_tx,
             stop.clone(),
         ));
 
@@ -405,6 +410,7 @@ impl Supervision {
                 folder_reads: Semaphore::new(FOLDER_READS),
                 takeover: Mutex::default(),
                 findings: found,
+                unlisted,
             }),
         };
         let running = Running {
@@ -845,6 +851,11 @@ impl Supervision {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .note_log_alert(generation, rule, resource, channel, at_ms);
+    }
+
+    /// What the latest start's console said of Cfx.re's server list, as it changes.
+    pub fn unlisted(&self) -> watch::Receiver<Option<Unlisted>> {
+        self.inner.unlisted.clone()
     }
 
     /// What the console of the latest start showed that points at a fault.

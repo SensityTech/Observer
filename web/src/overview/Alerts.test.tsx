@@ -1,8 +1,12 @@
-import { act, cleanup, render } from '@testing-library/react';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Alert } from '../api/generated/Alert';
+import type { ServerStatus } from '../api/generated/ServerStatus';
+import { ArtifactsProvider } from '../artifacts/context';
+import { ARTIFACTS } from '../artifacts/fixtures';
 import { MeContext } from '../auth/me';
 import { AlertsProvider } from '../diagnostics/alerts';
 import { CRASH_ALERT, HANG_ALERT, SHELL_ALERT } from '../diagnostics/fixtures';
@@ -10,6 +14,8 @@ import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
+import { ServerStatusProvider } from '../server/context';
+import { firewallRules } from '../server/ListingHelp';
 import { Alerts } from './Alerts';
 
 vi.mock('@tanstack/react-router', async (original) => ({
@@ -35,24 +41,30 @@ const card = async (alerts: Alert[], permissions = '1001') => {
         refetch: () => {},
     });
     const view = render(
-        <I18nProvider>
-            <MeContext
-                value={{
-                    id: 2,
-                    username: 'kenji',
-                    isOwner: false,
-                    permissions,
-                    mustChangePassword: false,
-                    discord: false,
-                }}
-            >
-                <LiveContext value={live}>
-                    <AlertsProvider>
-                        <Alerts />
-                    </AlertsProvider>
-                </LiveContext>
-            </MeContext>
-        </I18nProvider>,
+        <QueryClientProvider client={new QueryClient()}>
+            <I18nProvider>
+                <MeContext
+                    value={{
+                        id: 2,
+                        username: 'kenji',
+                        isOwner: false,
+                        permissions,
+                        mustChangePassword: false,
+                        discord: false,
+                    }}
+                >
+                    <LiveContext value={live}>
+                        <ServerStatusProvider>
+                            <ArtifactsProvider>
+                                <AlertsProvider>
+                                    <Alerts />
+                                </AlertsProvider>
+                            </ArtifactsProvider>
+                        </ServerStatusProvider>
+                    </LiveContext>
+                </MeContext>
+            </I18nProvider>
+        </QueryClientProvider>,
     );
     live.start();
     await settle();
@@ -68,8 +80,64 @@ const events = () =>
         [...item.querySelectorAll('p')].map((line) => line.textContent),
     );
 
+const STATUS: ServerStatus = {
+    state: 'online',
+    cause: null,
+    since: '2026-10-29T13:49:00Z',
+    startedAt: '2026-10-29T13:49:00Z',
+    generation: 3,
+    problems: [],
+    build: 37900,
+    players: null,
+    restartAt: null,
+    launch: 'ready',
+    name: null,
+    port: null,
+    start: null,
+    stopHolders: [],
+    stop: null,
+};
+
+const NOT_LISTED: Alert = {
+    key: 'listing:3',
+    kind: 'notListed',
+    at: '2026-10-29T13:50:00Z',
+    lastAt: '2026-10-29T14:05:30Z',
+    count: 32,
+    name: null,
+    parent: null,
+    crash: null,
+};
+
 describe('Alerts', () => {
     afterEach(cleanup);
+
+    it("should say the server list cannot reach the server, and fold what to check with Windows' rules for its port", async () => {
+        const { getByRole, live, say } = await card([NOT_LISTED]);
+        const [[sentence, meta]] = events() as [[string, string]];
+        expect(sentence).toBe(`${en.alerts.notListed}${en.alerts.unreachable}`);
+        expect(meta).toMatch(/· 32 times$/);
+        expect(document.body.textContent).not.toContain(en.alerts.listing.override);
+
+        fireEvent.click(getByRole('button', { name: en.alerts.listing.show }));
+        const help = within(document.querySelector('ol ol') as HTMLElement);
+        help.getByText(en.alerts.listing.firewall(null));
+        expect(document.querySelector('input')).toBeNull();
+
+        say({ type: 'snapshot', topic: 'server.status', data: { ...STATUS, port: 30120 } });
+        say({ type: 'snapshot', topic: 'server.artifacts', data: ARTIFACTS });
+        help.getByText(en.alerts.listing.firewall('30120'));
+        help.getByText(en.alerts.listing.router('30120'));
+        help.getByText(en.alerts.listing.override);
+        expect((getByRole('textbox', { name: en.alerts.listing.rule }) as HTMLInputElement).value).toBe(
+            firewallRules(30120),
+        );
+        expect(firewallRules(30120)).toBe(
+            'New-NetFirewallRule -DisplayName "Game server 30120 TCP" -Direction Inbound -Protocol TCP -LocalPort 30120 -Action Allow; ' +
+                'New-NetFirewallRule -DisplayName "Game server 30120 UDP" -Direction Inbound -Protocol UDP -LocalPort 30120 -Action Allow',
+        );
+        live.stop();
+    });
 
     it('should say what the tree started, how often, from what, and that it was left running', async () => {
         const { live } = await card([SHELL_ALERT]);

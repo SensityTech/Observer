@@ -8,7 +8,7 @@ import type { AlertKind } from "./AlertKind";
  */
 export type Alert = { 
 /**
- * `process:<id>` or `crash:<id>`.
+ * `process:<id>`, `crash:<id>` or `listing:<start>`.
  */
 key: string, kind: AlertKind, at: string, lastAt: string, count: number, 
 /**
