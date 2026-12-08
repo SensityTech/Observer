@@ -20,7 +20,18 @@ import { alerts, diagnostics, notify, schedule } from './schedule';
 import { settings } from './settings';
 import { serverSetup } from './setup';
 import { account, app, common, language, nav, online, palette, shell, status, theme } from './shell';
-import { forbidden, login, notFound, passwordChange, reauth, server, setup, signIn } from './signin';
+import {
+    forbidden,
+    login,
+    notFound,
+    passwordChange,
+    reauth,
+    server,
+    setup,
+    signIn,
+    twoFactorRequired,
+    twoFactorSetup,
+} from './signin';
 import { statistics } from './statistics';
 import { tools } from './tools';
 
@@ -75,6 +86,8 @@ export const fr = {
     login,
     setup,
     passwordChange,
+    twoFactorRequired,
+    twoFactorSetup,
     reauth,
     server,
     serverSetup,

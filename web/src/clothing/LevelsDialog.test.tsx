@@ -112,6 +112,36 @@ describe('LevelsDialog', () => {
         expect(asked[1]?.body).toEqual({ itemIds: ['feet_000'], change: { kind: 'generateLods' } });
     });
 
+    it('should say in words why a model was left as it was, with OpenRage’s own beside', async () => {
+        const preview: LevelsPreview = {
+            ...PREVIEW,
+            failed: [
+                {
+                    itemId: 'feet_000',
+                    asset: 'model-feet_000',
+                    cause: 'unreadable',
+                    reason: 'Invalid RSC7 magic',
+                },
+            ],
+        };
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => json(preview)),
+        );
+        const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+        client.setQueryData(clothingProjectQuery(PROJECT_ID).queryKey, VIEW);
+        render(
+            <QueryClientProvider client={client}>
+                <I18nProvider>
+                    <LevelsDialog project={PROJECT_ID} itemIds={['feet_000']} onClose={() => {}} />
+                </I18nProvider>
+            </QueryClientProvider>,
+        );
+
+        expect(await screen.findByText(/OpenRage does not read the file/)).toBeTruthy();
+        expect(screen.getByText('(Invalid RSC7 magic)')).toBeTruthy();
+    });
+
     it('should ask for one level again at the share of triangles picked', async () => {
         const asked: unknown[] = [];
         vi.stubGlobal(

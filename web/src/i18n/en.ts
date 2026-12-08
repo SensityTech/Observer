@@ -61,6 +61,7 @@ import type { Gender as ClothingGender } from '../api/generated/clothing/Gender'
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
 import type { TextureCompression } from '../api/generated/clothing/TextureCompression';
+import type { UnchangedCause } from '../api/generated/clothing/UnchangedCause';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
@@ -199,6 +200,10 @@ const EDIT_NAMES: Record<string, string> = {
     replaceTexture: 'a texture replaced',
     attachEnhanced: 'Gen9 files added',
     clearEnhanced: 'Gen9 files taken off',
+    attachFirstPerson: 'a first-person model added',
+    clearFirstPerson: 'a first-person model taken off',
+    attachPhysics: 'cloth physics added',
+    clearPhysics: 'cloth physics taken off',
     addPack: 'a new pack',
     updatePack: 'a pack’s settings',
     removePack: 'a pack removed',
@@ -2843,8 +2848,27 @@ export const en = {
         } as Record<number, string>,
         thread: (name: string) => `thread ${name}`,
         snapshot: 'dump taken before the kill',
+        notListed: 'Not listed',
+        unreachable:
+            "Cfx.re's server list cannot reach the server: players may not find it there, nor connect to it.",
         open: 'Open Diagnostics',
         needsPermission: 'Needs the View diagnostics permission',
+        listing: {
+            show: 'What to check',
+            firewall: (port: string | null) =>
+                port === null
+                    ? "Let the game port in, TCP and UDP, through this machine's firewall."
+                    : `Let port ${port} in, TCP and UDP, through this machine's firewall.`,
+            router: (port: string | null) =>
+                port === null
+                    ? 'Forward the game port, TCP and UDP, from the router or the host to this machine.'
+                    : `Forward port ${port}, TCP and UDP, from the router or the host to this machine.`,
+            override:
+                'If players reach the server at another address than the one it answers from, set sv_listingIpOverride to that address in the cfg.',
+            windows:
+                'On Windows, these rules let the port in. Run them in PowerShell opened as administrator:',
+            rule: 'Firewall rules',
+        },
     },
     diagnostics: {
         title: 'Diagnostics',
@@ -3302,6 +3326,8 @@ export const en = {
             bansThis: (server: string) => `The bans hold on ${server} alone.`,
             writingBans: (written: number, read: number) =>
                 `Writing ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}`,
+            stoppedBans: (at: string, written: number, read: number) =>
+                `The import of ${at} wrote its players, then stopped after ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}. Import the file again to finish: what was written stays, and a ban imported already is left as it is.`,
             bansFinished: (imported: number, known: number, invalid: number) =>
                 `Bans: ${count(imported, { one: 'new ban', other: 'new bans' })}, ${formatNumber('en', known)} imported already, ${formatNumber('en', invalid)} unreadable.`,
         },
@@ -3337,6 +3363,9 @@ export const en = {
         nobody: 'Nobody is on the map.',
         listHint:
             'A click centres the map on a player; Follow keeps it there. Trails are the places this page saw since it opened: Observer stores no position.',
+        area: 'Live map',
+        keys: 'With the map focused, the arrow keys move it, by a larger step with Shift; + and − zoom in and out; 0 or Home shows the whole map.',
+        cutting: 'Cutting the map image into tiles…',
         follow: 'Follow',
         following: 'Following',
         zoom: 'Zoom',
@@ -4112,8 +4141,8 @@ export const en = {
         exportFailed: 'The export could not be made.',
         loading: 'Reading the player drops',
         failed: 'The player drops could not be read. They are read again in 30 s.',
-        stillListed: (drops: number) =>
-            `FXServer's next player list still showed ${count(drops, { one: 'player', other: 'players' })} after their reported drop, under the same server id and licence: ${drops === 1 ? 'that drop' : 'those drops'} may not have happened. ${drops === 1 ? 'It counts' : 'They count'} in the rates as reported; the log marks ${drops === 1 ? 'it' : 'them'} Still listed.`,
+        stillListed: (drops: number, withLog: boolean) =>
+            `FXServer's next player list still showed ${count(drops, { one: 'player', other: 'players' })} after their reported drop, under the same server id and licence: ${drops === 1 ? 'that drop' : 'those drops'} may not have happened. ${drops === 1 ? 'It counts' : 'They count'} in the rates as reported${withLog ? `; the log marks ${drops === 1 ? 'it' : 'them'} Still listed` : ''}.`,
         coverage: (closed: number, sessions: number, share: string, missed: number, lost: number) =>
             `Observer closed ${formatNumber('en', closed)} of ${count(sessions, { one: 'session', other: 'sessions' })} itself (${share}): ${formatNumber('en', missed)} left FXServer's player list without a drop, ${formatNumber('en', lost)} were still open when Observer stopped. How they ended is not known, so they stay out of the rates and the breakdown.`,
         categories: {
@@ -6158,6 +6187,45 @@ export const en = {
         discordElsewhere: 'Discord sign-in works at the panel’s own address.',
         discordOpen: (address: string) => `Open ${address}`,
         guard: 'After 5 failed attempts in 15 minutes, this username is paused from your network, for longer each time, up to 15 minutes. Failed attempts are written to the audit log.',
+        second: {
+            eyebrow: 'Two-factor authentication',
+            title: 'One more step.',
+            tone: 'Your password was right.',
+            lead: 'Your account asks for a code from your authenticator app. Open it and enter the code it shows for Observer.',
+            form: 'Enter your code',
+            code: 'Code',
+            codeHint: 'The 6 digits from your app. Lost your phone? Enter one of your recovery codes.',
+            submit: 'Verify',
+            back: 'Use another account',
+        },
+    },
+    twoFactorRequired: {
+        eyebrow: 'Two-factor authentication',
+        title: 'Protect your account.',
+        tone: 'The server owner asks for a second step.',
+        lead: 'Every account with a password needs two-factor authentication here. Set it up with an authenticator app on your phone to open the panel.',
+        signOut: 'Sign out instead',
+    },
+    twoFactorSetup: {
+        title: 'Set up two-factor authentication',
+        passwordBody:
+            'You need an authenticator app on your phone, such as 2FAS, Aegis, Google Authenticator or a password manager. Enter your password to begin.',
+        password: 'Password',
+        continue: 'Continue',
+        scan: 'Scan this QR code with your authenticator app.',
+        qr: 'QR code to scan with your authenticator app',
+        manual: 'Cannot scan it? Enter this key in the app instead.',
+        key: 'Key',
+        code: 'Code from the app',
+        codeHint: 'The 6 digits the app now shows for Observer.',
+        verify: 'Turn on',
+        codesTitle: 'Save your recovery codes',
+        codesBody:
+            'If you lose your phone, each code signs you in once in place of the app. Keep them somewhere safe, away from your phone: they are not shown again.',
+        codesLabel: 'Your recovery codes',
+        copy: 'Copy the codes',
+        copied: 'Copied',
+        saved: 'I have saved them',
     },
     setup: {
         eyebrow: 'First run',
@@ -6197,7 +6265,12 @@ export const en = {
     reauth: {
         title: 'Confirm your password',
         body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        twoFactorTitle: 'Confirm it’s you',
+        twoFactorBody:
+            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
         password: 'Password',
+        code: 'Code',
+        codeHint: 'From your authenticator app, or one of your recovery codes.',
         submit: 'Confirm',
         discordTitle: 'Confirm it’s you',
         discordBody:
@@ -6838,6 +6911,16 @@ export const en = {
         owner: 'Owner',
         you: 'You',
         temporary: 'Temporary password',
+        twoFactorChip: 'Two-factor',
+        twoFactor: {
+            title: 'Two-factor authentication',
+            require: 'Require it for every account with a password',
+            about: 'An account without it can only set it up, from its own page, until it does. Accounts that sign in with Discord are not asked: Discord checks who they are.',
+            ownerFirst: 'Turn it on for your own account first, in My account.',
+            on: 'Every account with a password now needs two-factor authentication.',
+            off: 'Accounts no longer need two-factor authentication.',
+            loadFailed: 'The requirement could not be loaded.',
+        },
         allPermissions: 'Every permission',
         permissionCount: (value: number) =>
             value === 0 ? 'No permission' : count(value, { one: 'permission', other: 'permissions' }),
@@ -6990,6 +7073,34 @@ export const en = {
             submit: 'Change the password',
             changed: 'Password changed. Your other sessions were signed out.',
         },
+        twoFactor: {
+            title: 'Two-factor authentication',
+            on: 'On',
+            off: 'Off',
+            aboutOff:
+                'After your password, Observer asks for a code from an authenticator app on your phone. Someone who learns your password still cannot sign in.',
+            aboutOn: (date: string) =>
+                `On since ${date}. Each sign-in, and each time the panel asks for your password again, takes a code from your authenticator app.`,
+            required: 'The server owner asks every account with a password for it: it stays on.',
+            codesLeft: (left: number) =>
+                left === 1 ? '1 recovery code left.' : `${left} recovery codes left.`,
+            codesLow: 'Few recovery codes are left: make new ones before you run out.',
+            setUp: 'Set up',
+            newCodes: 'New recovery codes',
+            turnOff: 'Turn off',
+            discord:
+                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings.',
+            loadFailed: 'Two-factor authentication could not be loaded.',
+            turnedOn: 'Two-factor authentication is on.',
+            turnedOff: 'Two-factor authentication is off.',
+            renewed: 'New recovery codes are ready. The old ones no longer work.',
+            turnOffTitle: 'Turn off two-factor authentication',
+            turnOffBody: 'Your password alone will sign you in again. Enter it to confirm.',
+            newCodesTitle: 'Make new recovery codes',
+            newCodesBody: 'Your current recovery codes stop working. Enter your password to confirm.',
+            newCodesSubmit: 'Make new codes',
+            password: 'Password',
+        },
         sessions: {
             title: 'Sessions',
             meta: 'Where your account is signed in.',
@@ -7115,7 +7226,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your language, your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, two-factor authentication, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -7431,6 +7542,10 @@ export const en = {
                 label: 'Roles',
                 about: 'Named sets of permissions, given to accounts by hand or through their roles on Discord.',
             },
+            twoFactorRequired: {
+                label: 'Require two-factor authentication',
+                about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
+            },
             discordApplication: {
                 label: 'Application ID',
                 about: 'On Discord’s developer portal, under General Information.',
@@ -7486,6 +7601,10 @@ export const en = {
             password: {
                 label: 'Password',
                 about: 'Change your password. Your other sessions are signed out.',
+            },
+            twoFactor: {
+                label: 'Two-factor authentication',
+                about: 'A code from an authenticator app after your password, and recovery codes for a lost phone.',
             },
             sessions: {
                 label: 'Sessions',
@@ -7561,7 +7680,7 @@ export const en = {
             },
             clothingTextureBudget: {
                 label: 'Texture dictionaries at most',
-                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+                about: 'A finding warns when the resources together stream more, from 100 to 155,500: the game’s TxdStore pool, 105,500 under FiveM Legacy and up to 50,000 more by the cfg, is shared with vehicles and maps. Empty warns about nothing.',
             },
             clothingStreamBudget: {
                 label: 'Megabytes streamed at most',
@@ -7783,6 +7902,14 @@ export const en = {
             standsAt: (name: string, x: string, y: string) => `${name} at ${x}, ${y}`,
             onImage: (x: string, y: string) => `On the image: ${x}, ${y} px`,
             notClicked: 'Not placed on the image yet',
+            tiles: {
+                cutting: 'Being cut into tiles, once, so that the map loads only what it shows…',
+                ready: (zooms: number) =>
+                    `Cut into tiles over ${count(zooms, { one: 'zoom', other: 'zooms' })}: the map loads only what it shows, down to the image's own pixels.`,
+                tooLarge:
+                    'Too large to cut as a JPEG or a WebP: the map loads it whole. Saved as a PNG, it is cut whatever its size.',
+                failed: 'It could not be cut into tiles: the map loads it whole.',
+            },
             apply: 'Place the image',
             tooClose: 'The two spots are too close together: pick spots far apart, across the map.',
             noOneOnline:
@@ -8713,6 +8840,12 @@ export const en = {
             hub_unpaired: 'Hub forgotten',
             hub_signature_refused: 'Hub refused: wrong key',
             node_settings_changed: "Hub's limits changed",
+            two_factor_enabled: 'Two-factor authentication turned on',
+            two_factor_disabled: 'Two-factor authentication turned off',
+            two_factor_reset: 'Two-factor authentication reset from the host',
+            recovery_codes_regenerated: 'Recovery codes renewed',
+            recovery_code_used: 'Recovery code used',
+            two_factor_requirement_changed: 'Two-factor requirement changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9590,6 +9723,10 @@ export const en = {
                 title: 'Streaming budget passed',
                 about: 'All clothing resources together stream more megabytes than the settings allow.',
             },
+            'txd-store-pool': {
+                title: 'Texture pool not grown',
+                about: 'Each .ytd takes a place in the game’s TxdStore pool, which the game, the vehicles and the maps fill too. When clothing streams more than the cfg adds to the pool, players can crash with “TxdStore Pool Full” as they join.',
+            },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
@@ -9818,7 +9955,9 @@ export const en = {
             ymtNote: (build: number | null) =>
                 build === null ? 'Per gender' : `Per gender, game build ${build}`,
             dictionaries: 'Texture dictionaries',
-            shared: 'Shared with vehicles and interiors',
+            shared: 'Shared with vehicles and maps',
+            pool: (base: string, increase: string) => `TxdStore pool: ${base}, plus ${increase} from the cfg`,
+            poolUnmeasured: (increase: string) => `The cfg adds ${increase} to the TxdStore pool`,
             largest: 'Largest dictionary',
             gen9: 'Gen9 files',
             gen9Missing: (missing: number) =>
@@ -9860,6 +9999,14 @@ export const en = {
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+            txdStore: (dictionaries: number, increase: number) =>
+                increase === 0
+                    ? `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg does not grow the pool.`
+                    : `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg grows the pool by ${formatNumber('en', increase)}.`,
+            txdStoreLine: 'Add this line to the cfg, then restart the server:',
+            txdStoreCopy: 'Copy the line',
+            txdStoreMax: (left: number) =>
+                `FiveM takes no larger increase: ${count(left, { one: 'dictionary', other: 'dictionaries' })} still use the game’s own room. Take garments out, or keep their textures in fewer files.`,
         },
         importPage: {
             crumb: 'Import',
@@ -10320,6 +10467,14 @@ export const en = {
             firstPerson: 'First person',
             physics: 'Physics',
             none: 'None',
+            linkedAdd: 'Add…',
+            linkedReplace: 'Replace…',
+            linkedRemove: (file: string) => `Take off the ${file.toLowerCase()} file`,
+            linkedAbout: {
+                firstPerson:
+                    'A .ydd laid out for Legacy, the _1 model drawn in first-person view and under a mask.',
+                physics: 'A .yld, the cloth physics.',
+            },
             heels: 'Heel height',
             hair: 'Hair under it',
             hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
@@ -10548,6 +10703,18 @@ export const en = {
             open: 'Optimise…',
             openTexture: 'Optimise this texture…',
         },
+        unchanged: {
+            unreadable: 'OpenRage does not read the file',
+            unwritable: 'OpenRage does not write the model again',
+            nothingToDo: 'Nothing to change',
+            noTexture: 'No embedded texture of that name',
+            noLevel: 'No level of detail could be made',
+            keyedAlike: 'Its embedded textures share a code, and which one each shader binds is not known',
+            empty: 'The dictionary holds no texture',
+            enhanced: 'The dictionary is laid out for Enhanced',
+            resize: 'The image could not be resized',
+            store: 'Observer could not read or keep the file',
+        } satisfies Record<UnchangedCause, string>,
         rules: {
             title: 'Checks left out',
             about: 'A check turned off, or let pass for some garments, no longer shows among the findings. Errors are never left out: the game breaks on them.',
@@ -10692,6 +10859,15 @@ export const en = {
                 packGone: 'In a pack that no longer exists',
             } satisfies Record<SetAsideReason | 'packGone', string>,
         },
+        outfit: {
+            title: 'Worn with',
+            add: 'Wear with…',
+            clear: 'Take all off',
+            remove: (garment: string) => `Take off ${garment}`,
+            pickTitle: 'Wear a garment with this one',
+            pickAbout:
+                'The preview draws it with each garment of this gender you open, one per slot. Nothing in the resource changes.',
+        },
         picker: {
             search: 'Name, number or file',
             list: 'Garments to pick from',
@@ -10823,6 +10999,14 @@ export const en = {
         discord_wrong_address: (params) =>
             `Discord sign-in works at the panel’s own address: ${stringParam(params, 'address')}.`,
         discord_account: 'This account signs in with Discord and has no password here.',
+        two_factor_required: 'Enter the code from your authenticator app.',
+        invalid_two_factor_code:
+            'That code is not right, or was already used. Enter the code your app shows now, or an unused recovery code.',
+        two_factor_setup_required: 'Set up two-factor authentication before you go on.',
+        two_factor_already_enabled: 'Two-factor authentication is already on for your account.',
+        two_factor_not_enabled: 'Two-factor authentication is not on for your account.',
+        two_factor_enforced:
+            'The server owner asks every account with a password for two-factor authentication: it stays on.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
@@ -11191,6 +11375,8 @@ export const en = {
                 notAPed:
                     'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
                 notClips: 'These files hold no .ycd clip dictionary Observer reads.',
+                notLinked:
+                    'Send one file: a .ydd laid out for Legacy for the first-person model, or a .yld for the physics.',
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',

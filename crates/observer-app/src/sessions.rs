@@ -15,6 +15,7 @@ use tokio::sync::watch;
 
 use crate::accounts::{self, Accounts, clear_failures, existing};
 use crate::audit::Record;
+use crate::two_factor::{self, Redeemed};
 use crate::{Error, passwords, secrets, throttle};
 
 /// A session ends after this long without a request.
@@ -53,7 +54,7 @@ impl Client {
 #[derive(Debug, Clone)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "four facts about one caller, each read apart: no state machine hides in them"
+    reason = "six facts about one caller, each read apart: no state machine hides in them"
 )]
 pub struct Caller {
     pub session_id: i64,
@@ -65,6 +66,11 @@ pub struct Caller {
     pub must_change_password: bool,
     /// The account signs in with Discord and has no password.
     pub discord: bool,
+    /// The account asks for a code from an authenticator app after its password.
+    pub two_factor: bool,
+    /// The owner asks for two-factor authentication and the account has none yet: it may use its
+    /// own pages only.
+    pub must_set_up_two_factor: bool,
     pub reauthenticated_at: Option<Timestamp>,
     pub client: Client,
     /// The server of the route the request went through, which what it does is audited against.
@@ -86,6 +92,8 @@ impl Caller {
             permissions: access.on(None),
             must_change_password: user.must_change_password,
             discord: user.discord_id.is_some(),
+            two_factor: user.two_factor,
+            must_set_up_two_factor: accounts::must_set_up_two_factor(user),
             reauthenticated_at: session.reauthenticated_at,
             client,
             server: None,
@@ -128,6 +136,8 @@ impl Caller {
             permissions: access.on(None),
             must_change_password: false,
             discord: false,
+            two_factor: false,
+            must_set_up_two_factor: false,
             reauthenticated_at,
             client,
             server: None,
@@ -208,7 +218,15 @@ pub(crate) fn open(
 }
 
 impl Accounts {
-    pub async fn login(&self, username: &str, password: String, client: &Client) -> Result<SignedIn, Error> {
+    /// Signs in with a password and, for an account with two-factor authentication on, `code`: the
+    /// authenticator app's or a recovery code. A wrong code counts as a wrong password does.
+    pub async fn login(
+        &self,
+        username: &str,
+        password: String,
+        code: Option<&str>,
+        client: &Client,
+    ) -> Result<SignedIn, Error> {
         // Bounds the throttle's key; the audit log only ever names existing accounts.
         let username: String = username.chars().take(64).collect();
         let network = throttle::network(client.ip);
@@ -245,13 +263,19 @@ impl Accounts {
             self.record_failure(&username, &network).await?;
             return Err(ErrorCode::TemporaryPasswordExpired.into());
         }
+        if user.two_factor && code.is_none() {
+            // The password was right: asking for the code is no failure.
+            attempt.succeeded();
+            return Err(ErrorCode::TwoFactorRequired.into());
+        }
         let rehash = if verdict.outdated {
             Some(self.passwords.hash(password).await?)
         } else {
             None
         };
 
-        let (client, from) = (client.clone(), network.clone());
+        let (client, from, name) = (client.clone(), network.clone(), username.clone());
+        let code = code.map(str::to_owned);
         let signed_in = self
             .db
             .write(move |tx| -> Result<_, Error> {
@@ -262,20 +286,47 @@ impl Accounts {
                         current.password_hash == user.password_hash && current.auth_epoch == user.auth_epoch
                     })
                     .ok_or(ErrorCode::InvalidCredentials)?;
-                clear_failures(tx, &username, &from, now)?;
+                let second = match (user.two_factor, code.as_deref()) {
+                    (false, _) => None,
+                    (true, None) => return Ok(Err(ErrorCode::TwoFactorRequired)),
+                    (true, Some(code)) => match two_factor::redeem(tx, user.id, code, now)? {
+                        Some(redeemed) => Some(redeemed),
+                        None => return Ok(Err(ErrorCode::InvalidTwoFactorCode)),
+                    },
+                };
+                clear_failures(tx, &name, &from, now)?;
                 if let Some(hash) = rehash {
                     user.password_hash = hash;
                 }
                 user.last_login_at = Some(now);
                 users::update(tx, &user)?;
                 let signed_in = open(tx, &user, &client, now)?;
+                let mut details = json!({ "sessionId": signed_in.session_id });
+                if let Some(redeemed) = second {
+                    details["secondFactor"] = json!(redeemed.name());
+                }
                 Record::signed_in(&user, &client, AuditAction::LoginSucceeded)
                     .target(&user.username)
-                    .details(json!({ "sessionId": signed_in.session_id }))
+                    .details(details)
                     .write(tx, now)?;
-                Ok(signed_in)
+                if let Some(Redeemed::Recovery { left }) = second {
+                    Record::signed_in(&user, &client, AuditAction::RecoveryCodeUsed)
+                        .target(&user.username)
+                        .details(json!({ "left": left }))
+                        .write(tx, now)?;
+                }
+                Ok(Ok(signed_in))
             })
             .await?;
+        let signed_in = match signed_in {
+            Ok(signed_in) => signed_in,
+            Err(refusal) => {
+                if refusal == ErrorCode::InvalidTwoFactorCode {
+                    self.record_failure(&username, &network).await?;
+                }
+                return Err(refusal.into());
+            }
+        };
         attempt.succeeded();
         self.attempts.signed_in(&signed_in.me.username, &network);
         Ok(signed_in)
@@ -437,23 +488,62 @@ impl Accounts {
         }
     }
 
-    pub async fn reauthenticate(&self, caller: &Caller, password: String) -> Result<(), Error> {
+    /// Confirms who the caller is: their password and, with two-factor authentication on, `code`,
+    /// checked and throttled as at a sign-in.
+    pub async fn reauthenticate(
+        &self,
+        caller: &Caller,
+        password: String,
+        code: Option<&str>,
+    ) -> Result<(), Error> {
+        if caller.two_factor && code.is_none() {
+            return Err(ErrorCode::TwoFactorRequired.into());
+        }
         self.confirm_password(caller, password, AuditAction::Reauthenticated)
             .await?;
+        let attempt = if caller.two_factor {
+            Some(self.attempts.reserve(caller.client.ip, true)?)
+        } else {
+            None
+        };
         let record = Record::by(caller, AuditAction::Reauthenticated).target(&caller.username);
-        let (session_id, username) = (caller.session_id, caller.username.clone());
+        let used = Record::by(caller, AuditAction::RecoveryCodeUsed).target(&caller.username);
+        let (session_id, user_id, username) = (caller.session_id, caller.user_id, caller.username.clone());
         let network = throttle::network(caller.client.ip);
+        let code = code.map(str::to_owned);
         let now = self.clock.now();
-        self.db
-            .write(move |tx| {
+        let confirmed = self
+            .db
+            .write(move |tx| -> Result<_, Error> {
+                let second = match code.as_deref() {
+                    Some(code) if existing(tx, user_id)?.two_factor => {
+                        match two_factor::redeem(tx, user_id, code, now)? {
+                            Some(redeemed) => Some(redeemed),
+                            None => return Ok(false),
+                        }
+                    }
+                    _ => None,
+                };
                 clear_failures(tx, &username, &network, now)?;
                 let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
                 session.reauthenticated_at = Some(now);
                 sessions::update(tx, &session)?;
                 record.write(tx, now)?;
-                Ok(())
+                if let Some(Redeemed::Recovery { left }) = second {
+                    used.details(json!({ "left": left })).write(tx, now)?;
+                }
+                Ok(true)
             })
-            .await
+            .await?;
+        if !confirmed {
+            self.record_confirmation_failure(caller, AuditAction::Reauthenticated)
+                .await?;
+            return Err(ErrorCode::InvalidTwoFactorCode.into());
+        }
+        if let Some(attempt) = attempt {
+            attempt.succeeded();
+        }
+        Ok(())
     }
 
     pub async fn logout(&self, caller: &Caller) -> Result<(), Error> {
@@ -578,7 +668,7 @@ impl Accounts {
 
     /// Checks the caller's password, throttled like a login. A wrong one is audited as a failed
     /// `attempted`, in the caller's name: they are signed in, not anonymous.
-    async fn confirm_password(
+    pub(crate) async fn confirm_password(
         &self,
         caller: &Caller,
         password: String,
@@ -601,24 +691,35 @@ impl Accounts {
             return Err(ErrorCode::Unauthenticated.into());
         }
         if !self.passwords.verify(password, hash, true).await?.matches {
-            let record = Record::by(caller, attempted)
-                .target(&caller.username)
-                .outcome(Outcome::Failure);
-            let username = caller.username.clone();
-            let now = self.clock.now();
-            self.db
-                .write(move |tx| -> Result<_, Error> {
-                    let row = login_failures::get(tx, &username, &network)?;
-                    let row = throttle::record_confirmation_failure(row, &username, &network, now);
-                    login_failures::save(tx, &row)?;
-                    record.write(tx, now)?;
-                    Ok(())
-                })
-                .await?;
+            self.record_confirmation_failure(caller, attempted).await?;
             return Err(ErrorCode::WrongPassword.into());
         }
         attempt.succeeded();
         Ok(())
+    }
+
+    /// Counts a wrong password or code from a signed-in caller toward their locks, and audits it as
+    /// a failed `attempted` in their name.
+    async fn record_confirmation_failure(
+        &self,
+        caller: &Caller,
+        attempted: AuditAction,
+    ) -> Result<(), Error> {
+        let record = Record::by(caller, attempted)
+            .target(&caller.username)
+            .outcome(Outcome::Failure);
+        let username = caller.username.clone();
+        let network = throttle::network(caller.client.ip);
+        let now = self.clock.now();
+        self.db
+            .write(move |tx| -> Result<_, Error> {
+                let row = login_failures::get(tx, &username, &network)?;
+                let row = throttle::record_confirmation_failure(row, &username, &network, now);
+                login_failures::save(tx, &row)?;
+                record.write(tx, now)?;
+                Ok(())
+            })
+            .await
     }
 
     /// Refuses an attempt on a locked pair. The refusal counts among the pair's anonymous failures

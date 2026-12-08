@@ -213,7 +213,7 @@ function ClothingForm({ stored }: { stored: Settings }) {
 const RANGES = {
     keepVersions: [5, 10_000],
     keepTrashDays: [1, 3650],
-    textureDictionaryBudget: [100, 95_500],
+    textureDictionaryBudget: [100, 155_500],
     streamBudgetMb: [10, 100_000],
 } as const;
 

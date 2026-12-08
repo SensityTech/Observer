@@ -380,6 +380,20 @@ pub(crate) async fn attach_enhanced(
     ))
 }
 
+/// Gives a garment the first-person model or the cloth physics an upload holds.
+pub(crate) async fn attach_linked(
+    Server(state): Server,
+    Extension(caller): Extension<Caller>,
+    Params((id, item, upload)): Params<(String, String, String)>,
+) -> Result<Json<ClothingProjectView>, Failure> {
+    Ok(Json(
+        state
+            .clothing()?
+            .attach_linked(&caller, &id, &item, &upload)
+            .await?,
+    ))
+}
+
 /// Gives a garment the texture dictionaries of an upload, or replaces one of its textures.
 pub(crate) async fn attach_textures(
     Server(state): Server,

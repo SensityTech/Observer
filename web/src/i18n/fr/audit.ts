@@ -372,6 +372,12 @@ export const audit = section('audit', {
         hub_unpaired: 'Hub oublié',
         hub_signature_refused: 'Hub refusé : mauvaise clé',
         node_settings_changed: 'Limites du hub modifiées',
+        two_factor_enabled: 'Double authentification activée',
+        two_factor_disabled: 'Double authentification désactivée',
+        two_factor_reset: 'Double authentification réinitialisée depuis l’hôte',
+        recovery_codes_regenerated: 'Codes de secours renouvelés',
+        recovery_code_used: 'Code de secours utilisé',
+        two_factor_requirement_changed: 'Exigence de double authentification modifiée',
     },
     outcomes: {
         success: 'Réussite',

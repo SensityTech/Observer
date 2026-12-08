@@ -48,6 +48,9 @@ pub enum UploadRefusal {
     NotAPed,
     /// Files sent as the clips the ped plays that hold no `.ycd` that reads.
     NotClips,
+    /// A file sent as a garment's first-person model or physics that is not one `.ydd` laid out
+    /// for Legacy, or one `.yld`.
+    NotLinked,
 }
 
 impl UploadRefusal {
@@ -64,6 +67,7 @@ impl UploadRefusal {
             Self::NotAPackage => "notAPackage",
             Self::NotAPed => "notAPed",
             Self::NotClips => "notClips",
+            Self::NotLinked => "notLinked",
         }
     }
 }

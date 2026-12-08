@@ -46,6 +46,7 @@ const MAX_HOSTNAME_CHARS: usize = 128;
 const MAX_WORD_CHARS: usize = 64;
 /// The most convar settings one scan lists, and the longest name it keeps.
 const MAX_CONVARS: usize = 1000;
+const MAX_POOL_INCREASES: usize = 256;
 const MAX_CONVAR_NAME_CHARS: usize = 255;
 /// Entries of the build's `system_resources` read.
 const MAX_SYSTEM_RESOURCES: usize = 200;
@@ -139,6 +140,28 @@ pub struct Scan {
     /// Whether `convars` holds every setting: false when a file FXServer may run was left unread,
     /// or past `MAX_CONVARS`.
     pub convars_complete: bool,
+    /// Every `increase_pool_size` with a pool and a whole number, in the order FXServer runs them.
+    pub pool_increases: Vec<PoolIncrease>,
+}
+
+/// An `increase_pool_size` as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolIncrease {
+    /// As written: FXServer keys the pools by their exact name.
+    pub pool: String,
+    pub increase: u32,
+}
+
+impl Scan {
+    /// What the chain adds to `pool`, as FXServer keeps it (`InitConnectMethod.cpp`): the last
+    /// increase within `limit`, since one past it is refused and leaves the one before; 0 when none.
+    pub fn pool_increase(&self, pool: &str, limit: u32) -> u32 {
+        self.pool_increases
+            .iter()
+            .rev()
+            .find(|written| written.pool == pool && written.increase <= limit)
+            .map_or(0, |written| written.increase)
+    }
 }
 
 /// The value of `mysql_connection_string`. It holds the database's password, so it prints as
@@ -225,10 +248,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         root: fs::canonicalize(data).ok(),
         context,
         resources,
-        system: context
-            .system_resources
-            .as_deref()
-            .map_or_else(|| shipped(context.edition.program()), system_resources),
+        system: system_names(context),
         files: Vec::new(),
         read: HashSet::new(),
         looked_up: 0,
@@ -254,6 +274,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         database: None,
         convars: Vec::new(),
         convars_cut: false,
+        pool_increases: Vec::new(),
     };
     if let Ok(resolved) = fs::canonicalize(data.join(cfg_file)) {
         scanner.read.insert(resolved);
@@ -346,6 +367,7 @@ struct Scanner<'a> {
     convars: Vec<CfgConvar>,
     /// A setting was left out, past `MAX_CONVARS`.
     convars_cut: bool,
+    pool_increases: Vec<PoolIncrease>,
 }
 
 impl Scanner<'_> {
@@ -396,6 +418,16 @@ impl Scanner<'_> {
             ("endpoint_add_tcp", _) => self.endpoint(place, EndpointProtocol::Tcp, args),
             ("endpoint_add_udp", _) => self.endpoint(place, EndpointProtocol::Udp, args),
             ("exec", Some(target)) => self.exec(place, target, depth),
+            ("increase_pool_size", Some(pool)) => {
+                if let Some(increase) = args.get(1).and_then(|value| value.parse::<u32>().ok())
+                    && self.pool_increases.len() < MAX_POOL_INCREASES
+                {
+                    self.pool_increases.push(PoolIncrease {
+                        pool: pool.to_owned(),
+                        increase,
+                    });
+                }
+            }
             (plus, _) if PLUS_COMMANDS.contains(&plus) => {
                 let params = FindingParams {
                     name: Some(plus.to_owned()),
@@ -833,6 +865,7 @@ impl Scanner<'_> {
             database: self.database,
             convars_complete: !self.unchecked && !self.convars_cut,
             convars: self.convars,
+            pool_increases: self.pool_increases,
         }
     }
 
@@ -996,8 +1029,17 @@ impl Scanner<'_> {
     }
 }
 
+/// The system resources a scan with `context` counts as there, in lower case: the selected build's,
+/// or without one those every measured build of the edition's program holds.
+pub(crate) fn system_names(context: &Context) -> HashSet<String> {
+    context
+        .system_resources
+        .as_deref()
+        .map_or_else(|| shipped(context.edition.program()), system_resources)
+}
+
 /// The names of a build's system resources, in lower case.
-pub(crate) fn system_resources(folder: &Path) -> HashSet<String> {
+fn system_resources(folder: &Path) -> HashSet<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return HashSet::new();
     };
@@ -1378,6 +1420,31 @@ mod tests {
         );
         // `exec @…` is never read: it may set the game.
         assert_eq!(mismatches(Edition::Redm, "exec @cfg/game.cfg\n"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_pool_keeps_the_last_increase_fxserver_takes_from_every_file_the_chain_runs() {
+        let folder = Folder::new();
+        folder.file(
+            "pools.cfg",
+            "increase_pool_size \"TxdStore\" 60000
+increase_pool_size TxdStore 32000
+",
+        );
+        let scan = folder.scan(&format!(
+            "{QUIET}increase_pool_size \"TxdStore\" 6000
+             increase_pool_size \"txdstore\" 9000
+             increase_pool_size \"CMoveObject\" 15
+             increase_pool_size \"TxdStore\" lots
+             exec pools.cfg
+"
+        ));
+
+        assert_eq!(scan.pool_increases.len(), 5);
+        assert_eq!(scan.pool_increase("TxdStore", 50_000), 32_000);
+        assert_eq!(scan.pool_increase("TxdStore", 20_000), 6_000);
+        assert_eq!(scan.pool_increase("CMoveObject", 600), 15);
+        assert_eq!(scan.pool_increase("Object", 2_000), 0);
     }
 
     #[test]

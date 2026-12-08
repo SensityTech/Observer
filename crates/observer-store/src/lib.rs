@@ -39,6 +39,7 @@ pub mod setup_tokens;
 mod side;
 mod time;
 pub mod tools;
+pub mod two_factor;
 pub mod users;
 
 pub use backup::{BackupKind, restore as restore_backup};

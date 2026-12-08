@@ -39,6 +39,11 @@ pub struct LoginRequest {
     /// are the same either way.
     #[serde(default)]
     pub remember: bool,
+    /// The code of the account's authenticator app, or one of its recovery codes, for an account
+    /// with two-factor authentication on. Without it, the right password gets `two_factor_required`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub code: Option<String>,
 }
 
 /// The answer to a login or a completed setup, next to the session cookie.
@@ -54,6 +59,10 @@ pub struct LoginResponse {
 
 /// `GET /api/auth/me`: the signed-in user.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "facts about one account the panel reads apart: no state machine hides in them"
+)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Me {
@@ -68,6 +77,11 @@ pub struct Me {
     /// The account signs in with Discord and has no password: it confirms who it is through
     /// Discord where others enter their password again.
     pub discord: bool,
+    /// The account asks for a code from an authenticator app after its password.
+    pub two_factor: bool,
+    /// The owner asks every account with a password for two-factor authentication and this one
+    /// has none yet: until it sets it up, the API refuses everything but its own pages.
+    pub must_set_up_two_factor: bool,
     /// The language the account reads the panel in; `None` until it picks one, when the panel
     /// keeps the browser's choice.
     #[ts(optional = nullable)]
@@ -113,6 +127,78 @@ pub struct LanguageRequest {
 #[ts(export)]
 pub struct ReauthRequest {
     pub password: String,
+    /// As for `LoginRequest::code`.
+    #[serde(default)]
+    #[ts(optional)]
+    pub code: Option<String>,
+}
+
+/// `GET /api/account/two-factor`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TwoFactorStatus {
+    pub enabled: bool,
+    pub enabled_at: Option<Timestamp>,
+    /// The owner asks every account with a password for it.
+    pub required: bool,
+    pub recovery_codes_left: u32,
+}
+
+/// `POST /api/account/two-factor/setup`, `/recovery-codes` and `/disable`: each asks for the
+/// password again.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TwoFactorPasswordRequest {
+    pub password: String,
+}
+
+/// The key a new authenticator app takes, shown once: as a QR code and as text. Nothing is on
+/// until a first code confirms it.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TwoFactorSetup {
+    /// The key in base32, as an app asks for it when it is typed.
+    pub secret: String,
+    /// The `otpauth://` link the QR code holds.
+    pub uri: String,
+    pub qr: QrCode,
+}
+
+/// A QR code as an SVG path over a square of `size` modules, its quiet zone not included.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct QrCode {
+    pub size: u32,
+    pub path: String,
+}
+
+/// `POST /api/account/two-factor/confirm`.
+#[derive(Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct TwoFactorConfirmRequest {
+    pub code: String,
+}
+
+/// Recovery codes, shown once: each signs in once in place of the app's code.
+#[derive(Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct RecoveryCodes {
+    pub codes: Vec<String>,
+}
+
+/// `GET` and `PUT /api/settings/two-factor`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct TwoFactorSettings {
+    /// Every account with a password must set up two-factor authentication. Accounts that sign in
+    /// with Discord are not asked: Discord checks who they are.
+    pub required: bool,
 }
 
 /// `POST /api/account/password`.
@@ -161,6 +247,8 @@ pub struct User {
     /// The Discord user an account made by a Discord sign-in belongs to. It has no password.
     pub discord_id: Option<String>,
     pub must_change_password: bool,
+    /// The account asks for a code from an authenticator app after its password.
+    pub two_factor: bool,
     /// Sent back with an edit, which fails with `conflict` if the account changed in between.
     pub version: i64,
     pub created_at: Timestamp,

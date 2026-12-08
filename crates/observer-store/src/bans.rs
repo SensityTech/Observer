@@ -347,7 +347,8 @@ pub struct BanQuery {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BanMatch {
     All,
-    Code(String),
+    /// A ban's code, or the same text as [`BanMatch::Text`] reads it.
+    CodeOrText(String, String),
     /// The start of a name, or words anywhere in the reason.
     Text(String),
     License(String),
@@ -379,19 +380,15 @@ pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, Stor
     });
     match &query.search {
         BanMatch::All => {}
-        BanMatch::Code(code) => {
+        BanMatch::CodeOrText(code, text) => {
             values.push(Box::new(code.clone()));
-            let _ = write!(sql, " AND b.code = ?{}", values.len());
+            let code = values.len();
+            let text = text_matches(&mut values, text);
+            let _ = write!(sql, " AND (b.code = ?{code} OR {text})");
         }
         BanMatch::Text(text) => {
-            values.push(Box::new(format!("{}%", like_escaped(text))));
-            values.push(Box::new(format!("%{}%", like_escaped(text))));
-            let (start, anywhere) = (values.len() - 1, values.len());
-            let _ = write!(
-                sql,
-                " AND (coalesce(b.name, profile.name) LIKE ?{start} ESCAPE '\\'
-                     OR b.reason LIKE ?{anywhere} ESCAPE '\\')"
-            );
+            let text = text_matches(&mut values, text);
+            let _ = write!(sql, " AND ({text})");
         }
         BanMatch::License(license) => {
             values.push(Box::new(license.clone()));
@@ -417,6 +414,17 @@ pub fn page(conn: &Connection, query: &BanQuery) -> Result<Vec<(Ban, i64)>, Stor
     let now = query.now;
     let rows = statement.query_map(params_from_iter(values), |row| ban(row, now))?;
     edited(conn, rows.collect::<Result<_, _>>()?)
+}
+
+/// The condition a text search puts on a ban, its values pushed: the start of its name or of its
+/// profile's, or words anywhere in its reason.
+fn text_matches(values: &mut Vec<Box<dyn ToSql>>, text: &str) -> String {
+    values.push(Box::new(format!("{}%", like_escaped(text))));
+    values.push(Box::new(format!("%{}%", like_escaped(text))));
+    let (start, anywhere) = (values.len() - 1, values.len());
+    format!(
+        "coalesce(b.name, profile.name) LIKE ?{start} ESCAPE '\\' OR b.reason LIKE ?{anywhere} ESCAPE '\\'"
+    )
 }
 
 /// Over the bans the server sees.
@@ -780,7 +788,11 @@ mod tests {
         let ended = page(&conn, &query(BanFilter::Ended, BanMatch::All, None)).unwrap();
         let by_code = page(
             &conn,
-            &query(BanFilter::All, BanMatch::Code("BBBB-BBBB".into()), None),
+            &query(
+                BanFilter::All,
+                BanMatch::CodeOrText("BBBB-BBBB".into(), "BBBB-BBBB".into()),
+                None,
+            ),
         )
         .unwrap();
         let by_reason = page(
@@ -1230,6 +1242,35 @@ mod tests {
         };
         assert_eq!(found("test", "kaito_r"), 1);
         assert_eq!(found("default", "kaito_r"), 0);
+    }
+
+    #[test]
+    fn a_search_shaped_like_a_code_finds_the_code_and_the_names_it_also_reads_as() {
+        let mut conn = memory();
+        write(&mut conn, "GAME-R123", None, &[token(1)]);
+        write(&mut conn, "AAAA-AAAA", None, &[token(2)]);
+        conn.execute("UPDATE ban SET name = 'Gamer123' WHERE code = 'AAAA-AAAA'", [])
+            .unwrap();
+        let found = |code: &str, text: &str| -> Vec<String> {
+            page(
+                &conn,
+                &BanQuery {
+                    server: "default".to_owned(),
+                    filter: BanFilter::All,
+                    search: BanMatch::CodeOrText(code.to_owned(), text.to_owned()),
+                    after: None,
+                    limit: 10,
+                    now: at("2026-11-10T00:00:00Z"),
+                },
+            )
+            .unwrap()
+            .into_iter()
+            .map(|(ban, _)| ban.code)
+            .collect()
+        };
+
+        assert_eq!(found("GAME-R123", "Gamer123"), ["AAAA-AAAA", "GAME-R123"]);
+        assert_eq!(found("GAME-R124", "Gamer124"), Vec::<String>::new());
     }
 
     #[test]

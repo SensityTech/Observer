@@ -22,6 +22,8 @@ export const OWNER: Me = {
     isOwner: true,
     permissions: 'fffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

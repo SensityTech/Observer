@@ -40,6 +40,7 @@ use self::processes::{
     FXSERVER, Run, alert_note, audit_details, file_name, masked_command_line, records_full_note,
 };
 use crate::audit::Record;
+use crate::supervision::Unlisted;
 use crate::{Caller, Clock, Error, Supervision};
 
 /// Who the console names for the diagnostics' notes.
@@ -119,6 +120,7 @@ impl Diagnostics {
     async fn prepare(setup: DiagnosticsSetup) -> Result<(Self, Driver, Buses), Error> {
         let supervisor = setup.supervision.supervisor().clone();
         let buses = Buses {
+            unlisted: setup.supervision.unlisted(),
             processes: supervisor.processes(),
             events: supervisor.events(),
         };
@@ -148,7 +150,8 @@ impl Diagnostics {
             .read(move |conn| store::crashes_pending(conn, &server, now))
             .await?;
         let destinations = Destinations::restored(seen);
-        let first = build_alerts(&setup.db, setup.supervision.server_id(), now).await?;
+        let unlisted = *setup.supervision.unlisted().borrow();
+        let first = build_alerts(&setup.db, setup.supervision.server_id(), now, unlisted).await?;
         let (alerts_tx, alerts) = watch::channel(first);
         let inner = Arc::new(Inner {
             server: setup.supervision.server_id(),
@@ -171,6 +174,7 @@ impl Diagnostics {
             destinations,
             builds: HashMap::new(),
             analyses: JoinSet::new(),
+            unlisted,
         };
         for crash in pending {
             if let Some(file) = crashes::readable(&crash.files) {
@@ -390,6 +394,7 @@ fn crash_folder(folder: &Path, data_dir: &Path, limits: DumpLimits) -> CrashFold
 struct Buses {
     processes: broadcast::Receiver<TreeEvent>,
     events: broadcast::Receiver<Event>,
+    unlisted: watch::Receiver<Option<Unlisted>>,
 }
 
 struct Driver {
@@ -405,6 +410,8 @@ struct Driver {
     /// The build each run reported.
     builds: HashMap<u32, u32>,
     analyses: JoinSet<(i64, Result<Analysis, AnalysisError>)>,
+    /// What the latest start said of the server list, which the alerts tell.
+    unlisted: Option<Unlisted>,
 }
 
 impl Driver {
@@ -416,6 +423,7 @@ impl Driver {
         let Buses {
             mut processes,
             mut events,
+            mut unlisted,
         } = buses;
         let mut status = self.supervision.supervisor().status();
         let mut sockets = tokio::time::interval(SOCKETS_EVERY);
@@ -451,6 +459,13 @@ impl Driver {
                     if let Ok((id, result)) = analysed {
                         self.analysed(id, result).await;
                     }
+                }
+                changed = unlisted.changed() => {
+                    if changed.is_err() {
+                        return;
+                    }
+                    self.unlisted = *unlisted.borrow_and_update();
+                    self.refresh_alerts().await;
                 }
                 _ = sockets.tick() => self.look().await,
                 _ = upkeep.tick() => self.upkeep().await,
@@ -988,7 +1003,7 @@ impl Driver {
     }
 
     async fn refresh_alerts(&mut self) {
-        match build_alerts(&self.inner.db, self.server(), self.now()).await {
+        match build_alerts(&self.inner.db, self.server(), self.now(), self.unlisted).await {
             Ok(list) => {
                 self.alerts.send_if_modified(|current| {
                     let changed = *current != list;
@@ -1032,7 +1047,12 @@ fn records_full(details: Value, server: &str) -> Record {
         .details(details)
 }
 
-async fn build_alerts(db: &Database, server: Arc<str>, now: Timestamp) -> Result<AlertList, Error> {
+async fn build_alerts(
+    db: &Database,
+    server: Arc<str>,
+    now: Timestamp,
+    unlisted: Option<Unlisted>,
+) -> Result<AlertList, Error> {
     let since = now - ALERT_WINDOW;
     let (shells, crashes) = db
         .read(move |conn| {
@@ -1042,12 +1062,17 @@ async fn build_alerts(db: &Database, server: Arc<str>, now: Timestamp) -> Result
             ))
         })
         .await?;
-    Ok(alerts(&shells, &crashes, since))
+    Ok(alerts(&shells, &crashes, unlisted, since))
 }
 
-/// The alert list: shells and crashes of the window, newest first, at most 10. It names files,
-/// never paths, command lines or addresses.
-fn alerts(shells: &[TreeProcess], crashes: &[Crash], since: Timestamp) -> AlertList {
+/// The alert list: shells, crashes and the server list's failures of the window, newest first, at
+/// most 10. It names files, never paths, command lines or addresses.
+fn alerts(
+    shells: &[TreeProcess],
+    crashes: &[Crash],
+    unlisted: Option<Unlisted>,
+    since: Timestamp,
+) -> AlertList {
     let mut alerts: Vec<Alert> = shells
         .iter()
         .map(|process| Alert {
@@ -1061,10 +1086,27 @@ fn alerts(shells: &[TreeProcess], crashes: &[Crash], since: Timestamp) -> AlertL
             crash: None,
         })
         .chain(crashes.iter().map(crash_alert))
+        .chain(unlisted.map(listing_alert).filter(|alert| alert.last_at >= since))
         .collect();
     alerts.sort_by_key(|alert| std::cmp::Reverse(alert.last_at));
     alerts.truncate(MAX_ALERTS);
     AlertList { alerts, since }
+}
+
+/// The server list's failures to reach the server, which the console of the start tells without
+/// the address it tried.
+fn listing_alert(unlisted: Unlisted) -> Alert {
+    let at = |ms: i64| Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
+    Alert {
+        key: format!("listing:{}", unlisted.generation),
+        kind: AlertKind::NotListed,
+        at: at(unlisted.first_ms),
+        last_at: at(unlisted.last_ms),
+        count: u32::try_from(unlisted.count).unwrap_or(u32::MAX),
+        name: None,
+        parent: None,
+        crash: None,
+    }
 }
 
 fn crash_alert(crash: &Crash) -> Alert {

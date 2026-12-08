@@ -37,7 +37,7 @@ use crate::entities::{EntityReport, EntityReportKind};
 use crate::exit;
 use crate::health::{self, HangCause, Health, HealthLimits, PlayerList, Players, Probe, Problem, Verdict};
 use crate::hook;
-use crate::launch::{self, ServerLaunch};
+use crate::launch::{self, Neighbours, ServerLaunch};
 use crate::layout::{Flavour, Layout};
 use crate::logs::LogReport;
 use crate::perf::TickReport;
@@ -204,6 +204,9 @@ pub struct Settings {
     pub run_as: Option<Arc<observer_platform::RunAs>>,
     /// The resources the other servers of this Observer drew names for, which may share the build.
     pub bridges: bridge::Bridges,
+    /// The endpoints the other servers of this Observer add, which each launch's cfg is checked
+    /// against; `None` checks against none.
+    pub neighbours: Option<Arc<dyn Neighbours>>,
 }
 
 impl Settings {
@@ -226,6 +229,7 @@ impl Settings {
             #[cfg(any(windows, target_os = "linux"))]
             run_as: None,
             bridges: bridge::Bridges::default(),
+            neighbours: None,
         }
     }
 }
@@ -2752,7 +2756,11 @@ impl Actor {
         // starts go without the resource.
         let views = server.settings.edition != Edition::Redm
             && self.settings.views.as_ref().is_some_and(Switch::asked);
-        let prepared = prepare(server.clone(), self.settings.flavour, views).await?;
+        let others = match &self.settings.neighbours {
+            Some(neighbours) => neighbours.endpoints().await,
+            None => Vec::new(),
+        };
+        let prepared = prepare(server.clone(), self.settings.flavour, views, others).await?;
         Ok((server, prepared))
     }
 
@@ -3293,6 +3301,7 @@ async fn prepare(
     server: ServerLaunch,
     flavour: Flavour,
     views: bool,
+    others: Vec<cfg::OtherEndpoint>,
 ) -> Result<launch::Prepared, SpawnError> {
     let draw = || {
         bridge::draw_name().map_err(|error| {
@@ -3304,10 +3313,11 @@ async fn prepare(
     };
     let bridge = draw()?;
     let view = if views { Some(draw()?) } else { None };
-    let prepared = tokio::task::spawn_blocking(move || launch::prepare(&server, flavour, &bridge))
-        .await
-        .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?
-        .map_err(SpawnError::from)?;
+    let prepared =
+        tokio::task::spawn_blocking(move || launch::prepare_among(&server, flavour, &bridge, others))
+            .await
+            .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?
+            .map_err(SpawnError::from)?;
     Ok(match view {
         Some(view) => prepared.with_view(&view),
         None => prepared,

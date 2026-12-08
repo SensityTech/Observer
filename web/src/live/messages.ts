@@ -393,6 +393,12 @@ const AUDIT_ACTIONS = {
     hub_unpaired: true,
     hub_signature_refused: true,
     node_settings_changed: true,
+    two_factor_enabled: true,
+    two_factor_disabled: true,
+    two_factor_reset: true,
+    recovery_codes_regenerated: true,
+    recovery_code_used: true,
+    two_factor_requirement_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;
@@ -871,7 +877,10 @@ const THREAD_RUNS = {
 
 const SYSCALL_GROUPS = { lock: true, io: true, wait: true, sleep: true } satisfies Record<SyscallGroup, true>;
 
-const ALERT_KINDS = { shell: true, crash: true, hang: true } satisfies Record<AlertKind, true>;
+const ALERT_KINDS = { shell: true, crash: true, hang: true, notListed: true } satisfies Record<
+    AlertKind,
+    true
+>;
 
 const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';
 

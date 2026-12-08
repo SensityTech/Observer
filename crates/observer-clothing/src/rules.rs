@@ -68,7 +68,8 @@ pub fn severity(issue: &Issue) -> Severity {
         | Issue::EmbeddedInvalidName { .. }
         | Issue::EmbeddedIllegalSymbols { .. }
         | Issue::TextureDictionariesOverBudget { .. }
-        | Issue::StreamOverBudget { .. } => Severity::Warning,
+        | Issue::StreamOverBudget { .. }
+        | Issue::TxdStorePool { .. } => Severity::Warning,
         Issue::TextureBiggerThanNeeded { .. }
         | Issue::TextureBc2 { .. }
         | Issue::TextureUncompressed { .. }

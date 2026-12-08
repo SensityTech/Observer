@@ -1,4 +1,4 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { en } from '../i18n/en';
@@ -25,6 +25,12 @@ const outside = (style: CSSStyleDeclaration) =>
     parseFloat(style.left) > 800 ||
     parseFloat(style.top) < 0 ||
     parseFloat(style.top) > 600;
+
+/** Where the first player's mark stands in the box. */
+const markAt = () => {
+    const style = screen.getByRole('button', { name: DOTS[0]!.label }).parentElement!.style;
+    return { left: parseFloat(style.left), top: parseFloat(style.top) };
+};
 
 const draw = (props: Partial<Parameters<typeof MapCanvas>[0]> = {}) => {
     const onSelect = vi.fn();
@@ -164,5 +170,96 @@ describe('MapCanvas', () => {
 
         expect(screen.getByText(/ m$/).textContent).not.toBe(scaleBefore);
         expect(screen.getAllByText('0').length).toBeGreaterThan(0);
+    });
+
+    it('should move from the keyboard once focused, farther with Shift, and zoom and show the whole map', async () => {
+        draw({ tiles: 'atlas' });
+        await act(async () => {});
+        const map = screen.getByRole('application', { name: en.map.area });
+        const start = markAt();
+
+        expect(map.tabIndex).toBe(0);
+        expect(map.getAttribute('aria-describedby')).toBe(screen.getByText(en.map.keys).id);
+        fireEvent.keyDown(map, { key: 'ArrowRight' });
+        expect(markAt().left).toBeCloseTo(start.left - 80, 5);
+        fireEvent.keyDown(map, { key: 'ArrowUp', shiftKey: true });
+        expect(markAt().top).toBeCloseTo(start.top + 320, 5);
+
+        const scale = screen.getByText(/ m$/).textContent;
+        fireEvent.keyDown(map, { key: '+' });
+        expect(screen.getByText(/ m$/).textContent).not.toBe(scale);
+        fireEvent.keyDown(map, { key: '-' });
+        fireEvent.keyDown(map, { key: '-' });
+        fireEvent.keyDown(map, { key: 'Home' });
+        // The whole map, 2048 by 3072 at its base zoom, framed in the 800 by 600 box.
+        const whole = markAt();
+        fireEvent.keyDown(map, { key: '0' });
+        expect(markAt()).toEqual(whole);
+        fireEvent.keyDown(map, { key: 'ArrowLeft' });
+        expect(markAt().left).toBeCloseTo(whole.left + 80, 5);
+
+        // From a player's mark too: the keyboard reaches the marks inside the map.
+        fireEvent.keyDown(screen.getByRole('button', { name: DOTS[0]!.label }), { key: 'ArrowDown' });
+        expect(markAt().top).toBeCloseTo(whole.top - 80, 5);
+    });
+
+    it('should leave the keys of a field over the map, and those with Ctrl, to them', async () => {
+        draw({ children: <input aria-label="Find" /> });
+        await act(async () => {});
+        const start = markAt();
+
+        const typed = fireEvent.keyDown(screen.getByRole('textbox', { name: 'Find' }), { key: 'ArrowLeft' });
+        const pageZoom = fireEvent.keyDown(screen.getByRole('application'), { key: '-', ctrlKey: true });
+        fireEvent.keyDown(screen.getByRole('button', { name: en.map.zoomIn }), { key: 'ArrowLeft' });
+
+        expect(markAt()).toEqual(start);
+        expect(typed).toBe(true);
+        expect(pageZoom).toBe(true);
+    });
+
+    it('should draw the owner’s image from its tiles when it was cut, the coarse ones under', async () => {
+        const fetched: string[] = [];
+        vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+            fetched.push(String(input));
+            return new Response(new Blob(['tile'], { type: 'image/jpeg' }));
+        });
+        let made = 0;
+        vi.stubGlobal(
+            'URL',
+            class extends URL {
+                static override createObjectURL() {
+                    made += 1;
+                    return `blob:tile-${made}`;
+                }
+                static override revokeObjectURL() {}
+            },
+        );
+        draw({
+            image: {
+                width: 2000,
+                height: 1000,
+                version: '1a2b',
+                url: null,
+                tiles: {
+                    width: 2000,
+                    height: 1000,
+                    base: 3,
+                    deepest: 3,
+                    tile: 256,
+                    cut: true,
+                    url: (zoom, x, y) => `/tiles/${zoom}/${x}/${y}`,
+                },
+            },
+            bounds: { west: -1000, east: 1000, south: -500, north: 500 },
+            dots: [],
+        });
+        await waitFor(() => expect(document.querySelectorAll('img').length).toBeGreaterThan(1));
+
+        // The whole image framed in 800 by 600 is about a third of its size: zoom 2 of 3.
+        expect(fetched[0]).toContain('/tiles/0/0/0');
+        expect(fetched.some((path) => path.includes('/tiles/2/'))).toBe(true);
+        expect(fetched.some((path) => path.includes('/tiles/3/'))).toBe(false);
+        expect(document.querySelector('img')!.getAttribute('src')).toMatch(/^blob:tile-/);
+        vi.restoreAllMocks();
     });
 });

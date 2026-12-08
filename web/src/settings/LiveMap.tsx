@@ -1,5 +1,5 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Check, ChevronDown, Image as ImageIcon, Trash2 } from 'lucide-react';
+import { Check, ChevronDown, Grid3x3, Image as ImageIcon, Trash2 } from 'lucide-react';
 import { useState, type MouseEvent } from 'react';
 
 import type { MapBounds } from '../api/generated/MapBounds';
@@ -7,6 +7,7 @@ import type { MapImage } from '../api/generated/MapImage';
 import type { MapImagery } from '../api/generated/MapImagery';
 import type { MapPlayer } from '../api/generated/MapPlayer';
 import type { MapSettings } from '../api/generated/MapSettings';
+import type { MapTiles } from '../api/generated/MapTiles';
 import type { MapView } from '../api/generated/MapView';
 import { Permission } from '../api/generated/Permission';
 import { CADENCES, mapQuery, removeMapImage, saveMapSettings, setMapImage, useMapImage } from '../api/map';
@@ -176,7 +177,9 @@ function MapForm({ view }: { view: MapView }) {
                         )}
                     </SettingRow>
                 </fieldset>
-                <SettingRow id="mapImage">{() => <ImageRow image={view.image} />}</SettingRow>
+                <SettingRow id="mapImage">
+                    {() => <ImageRow image={view.image} tiles={view.tiles} />}
+                </SettingRow>
                 <fieldset disabled={!canManage} className="contents">
                     <SettingRow id="mapBounds" changed={canManage && changed.includes('mapBounds')}>
                         {(ids) => (
@@ -243,8 +246,8 @@ function MapForm({ view }: { view: MapView }) {
     );
 }
 
-/** The image kept, and the owner's way to give another from a path on the host. */
-function ImageRow({ image }: { image: MapImage | null }) {
+/** The image kept and how far its cut into tiles is, and the owner's way to give another from a path on the host. */
+function ImageRow({ image, tiles }: { image: MapImage | null; tiles: MapTiles | null }) {
     const { t, format } = useI18n();
     const words = t.settings.map;
     const me = useMe();
@@ -287,6 +290,19 @@ function ImageRow({ image }: { image: MapImage | null }) {
                           visit(image.addedAt),
                       )}
             </p>
+            {tiles !== null && (
+                <p className="flex items-start gap-2 text-small text-ink-3">
+                    <Grid3x3
+                        size={16}
+                        strokeWidth={1.5}
+                        className="mt-px flex-none text-ink-3"
+                        aria-hidden="true"
+                    />
+                    {tiles.state === 'ready'
+                        ? words.tiles.ready(tiles.deepest + 1)
+                        : words.tiles[tiles.state]}
+                </p>
+            )}
             {me.isOwner && (
                 <div className="flex flex-col gap-2">
                     <TextField

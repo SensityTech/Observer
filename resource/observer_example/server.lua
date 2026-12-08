@@ -67,11 +67,12 @@ CreateThread(function()
             log('the stop is not held: ' .. tostring(refused))
         end
     end
-    -- The state came with contract 11. Until the server is online the bridge holds none, and
-    -- observer:stateChanged brings it: read it once here for a resource started later.
+    -- The state came with contract 11. Until the server is online the bridge holds none, its
+    -- exports answer false and 'unknown', and observer:stateChanged brings it: read it once here
+    -- for a resource started later.
     if type(version) == 'number' and version >= 11 then
-        local server, unknown = exports[bridge]:getServerState()
-        if unknown then
+        local server = exports[bridge]:getServerState()
+        if not server then
             log('the state comes once the server is online')
             return
         end

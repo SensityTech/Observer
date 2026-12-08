@@ -73,6 +73,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** A moderator who views the dashboard and nothing else. */
@@ -82,6 +84,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '1',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** An analyst who views the drops and nothing else. */
@@ -91,6 +95,8 @@ const ANALYST: Me = {
     isOwner: false,
     permissions: (1n << 16n).toString(16),
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** An account that holds no permission: its own settings are all it opens. */
@@ -100,6 +106,8 @@ const NOBODY: Me = {
     isOwner: false,
     permissions: '0',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

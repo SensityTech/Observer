@@ -98,6 +98,16 @@ export const users = section('users', {
     owner: 'Propriétaire',
     you: 'Vous',
     temporary: 'Mot de passe temporaire',
+    twoFactorChip: 'Double authentification',
+    twoFactor: {
+        title: 'Double authentification',
+        require: 'L’exiger de chaque compte à mot de passe',
+        about: 'Un compte qui ne l’a pas ne peut que la configurer, depuis sa propre page, tant qu’il ne l’a pas fait. Les comptes qui se connectent avec Discord ne sont pas concernés : Discord vérifie qui ils sont.',
+        ownerFirst: 'Activez-la d’abord pour votre propre compte, dans Mon compte.',
+        on: 'Chaque compte à mot de passe a désormais besoin de la double authentification.',
+        off: 'Les comptes n’ont plus besoin de la double authentification.',
+        loadFailed: 'L’exigence n’a pas pu être chargée.',
+    },
     allPermissions: 'Toutes les permissions',
     permissionCount: (value) =>
         value === 0 ? 'Aucune permission' : count(value, { one: 'permission', other: 'permissions' }),
@@ -250,6 +260,37 @@ export const myAccount = section('myAccount', {
         confirm: 'Confirmer le nouveau mot de passe',
         submit: 'Changer le mot de passe',
         changed: 'Mot de passe changé. Vos autres sessions ont été déconnectées.',
+    },
+    twoFactor: {
+        title: 'Double authentification',
+        on: 'Activée',
+        off: 'Désactivée',
+        aboutOff:
+            'Après votre mot de passe, Observer demande un code d’une application d’authentification sur votre téléphone. Qui apprend votre mot de passe ne peut toujours pas se connecter.',
+        aboutOn: (date) =>
+            `Activée depuis le ${date}. Chaque connexion, et chaque fois que le panel redemande votre mot de passe, demande un code de votre application d’authentification.`,
+        required: 'Le propriétaire du serveur l’exige de chaque compte à mot de passe : elle reste activée.',
+        codesLeft: (left) =>
+            left === 1
+                ? 'Il reste 1 code de secours.'
+                : `Il reste ${count(left, { one: 'code', other: 'codes' })} de secours.`,
+        codesLow: 'Il reste peu de codes de secours : créez-en de nouveaux avant d’en manquer.',
+        setUp: 'Configurer',
+        newCodes: 'Nouveaux codes de secours',
+        turnOff: 'Désactiver',
+        discord:
+            'Vous vous connectez avec Discord, qui vérifie qui vous êtes. Activez la double authentification dans les réglages de Discord.',
+        loadFailed: 'La double authentification n’a pas pu être chargée.',
+        turnedOn: 'La double authentification est activée.',
+        turnedOff: 'La double authentification est désactivée.',
+        renewed: 'Les nouveaux codes de secours sont prêts. Les anciens ne fonctionnent plus.',
+        turnOffTitle: 'Désactiver la double authentification',
+        turnOffBody: 'Votre mot de passe seul vous connectera de nouveau. Saisissez-le pour confirmer.',
+        newCodesTitle: 'Créer de nouveaux codes de secours',
+        newCodesBody:
+            'Vos codes de secours actuels cessent de fonctionner. Saisissez votre mot de passe pour confirmer.',
+        newCodesSubmit: 'Créer les codes',
+        password: 'Mot de passe',
     },
     sessions: {
         title: 'Sessions',

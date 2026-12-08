@@ -3,4 +3,8 @@
 /**
  * `POST /api/auth/reauth`.
  */
-export type ReauthRequest = { password: string, };
+export type ReauthRequest = { password: string, 
+/**
+ * As for `LoginRequest::code`.
+ */
+code?: string, };
