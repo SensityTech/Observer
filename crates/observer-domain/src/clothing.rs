@@ -1959,6 +1959,33 @@ pub struct EmbeddedReplace {
     pub name: String,
 }
 
+/// Why a model or a texture is left as it was, which the panel says in the reader's language.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum UnchangedCause {
+    /// OpenRage does not read the file.
+    Unreadable,
+    /// OpenRage does not write the model again.
+    Unwritable,
+    /// There is nothing to change.
+    NothingToDo,
+    /// The model carries no embedded texture of the name asked for.
+    NoTexture,
+    /// No level of detail is made.
+    NoLevel,
+    /// Several embedded textures hold one code, and which one a shader binds is not known.
+    KeyedAlike,
+    /// The dictionary holds no texture.
+    Empty,
+    /// The dictionary is laid out for Enhanced.
+    Enhanced,
+    /// The image could not be resized.
+    Resize,
+    /// Observer's store could not read or keep the file.
+    Store,
+}
+
 /// A model left as it was, and why: `or-io` does not read it, or will not write it again.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -1966,6 +1993,8 @@ pub struct EmbeddedReplace {
 pub struct ModelNotCleaned {
     pub item_id: String,
     pub asset: String,
+    pub cause: UnchangedCause,
+    /// OpenRage's or the store's own words, in English: a detail beside the cause.
     pub reason: String,
 }
 
@@ -1993,6 +2022,8 @@ pub struct ModelsCleaned {
 pub struct TextureNotOptimised {
     pub item_id: String,
     pub texture_id: String,
+    pub cause: UnchangedCause,
+    /// OpenRage's or the store's own words, in English: a detail beside the cause.
     pub reason: String,
 }
 

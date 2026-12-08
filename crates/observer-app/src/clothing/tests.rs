@@ -1299,6 +1299,14 @@ async fn an_image_comes_in_as_a_texture_and_the_optimiser_remakes_it() {
         2,
         "the two textures of the fixture are no .ytd"
     );
+    assert!(
+        broken
+            .failed
+            .iter()
+            .all(|failed| failed.cause == observer_domain::clothing::UnchangedCause::Unreadable),
+        "{:?}",
+        broken.failed
+    );
 }
 
 #[tokio::test]
@@ -1629,6 +1637,14 @@ async fn a_model_or_io_cannot_read_is_named_and_left_as_it_was() {
         .unwrap();
     assert_eq!((cleaned.models, cleaned.textures), (0, 0));
     assert_eq!(cleaned.failed.len(), 2, "the model and its first-person one");
+    assert!(
+        cleaned
+            .failed
+            .iter()
+            .all(|failed| failed.cause == observer_domain::clothing::UnchangedCause::Unreadable),
+        "{:?}",
+        cleaned.failed
+    );
     assert_eq!(
         cleaned.view.revision, head.revision,
         "no version for nothing done"

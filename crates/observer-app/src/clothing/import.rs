@@ -693,7 +693,7 @@ impl Clothing {
         request: observer_domain::clothing::TexturesOptimise,
     ) -> Result<observer_domain::clothing::TexturesOptimised, Error> {
         use observer_clothing::facts::{self, FileKind};
-        use observer_domain::clothing::TextureNotOptimised;
+        use observer_domain::clothing::{TextureNotOptimised, UnchangedCause};
         let _writer = self.inner.writer.lock().await;
         let (record, mut project) = self.head(id).await?;
         if request
@@ -705,7 +705,7 @@ impl Clothing {
         }
         let (project, optimised, before, after, failed) = self
             .blocking(move |store| {
-                let mut remade: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+                let mut remade: BTreeMap<String, Result<String, (UnchangedCause, String)>> = BTreeMap::new();
                 let (mut optimised, mut before, mut after) = (0, 0_u64, 0_u64);
                 let mut failed = Vec::new();
                 for item in project
@@ -722,13 +722,16 @@ impl Clothing {
                         let outcome = remade
                             .entry(digest.clone())
                             .or_insert_with(|| {
-                                let bytes = store.read_blob(&digest).map_err(|error| error.to_string())?;
+                                let kept = |error: observer_clothing::store::StoreError| {
+                                    (UnchangedCause::Store, error.to_string())
+                                };
+                                let bytes = store.read_blob(&digest).map_err(kept)?;
                                 let (out, _) =
                                     observer_clothing::textures::optimise_ytd(&bytes, &request.options)
-                                        .map_err(|error| error.to_string())?;
+                                        .map_err(|error| (error.cause(), error.to_string()))?;
                                 before += bytes.len() as u64;
                                 after += out.len() as u64;
-                                let made = store.add_bytes(&out).map_err(|error| error.to_string())?;
+                                let made = store.add_bytes(&out).map_err(kept)?;
                                 let _ = store.put_facts(&made, &facts::read(FileKind::Textures, &out));
                                 Ok(made)
                             })
@@ -738,9 +741,10 @@ impl Clothing {
                                 texture.asset = Some(made);
                                 optimised += 1;
                             }
-                            Err(reason) => failed.push(TextureNotOptimised {
+                            Err((cause, reason)) => failed.push(TextureNotOptimised {
                                 item_id: item.id.clone(),
                                 texture_id: texture.id.clone(),
+                                cause,
                                 reason,
                             }),
                         }
@@ -942,6 +946,7 @@ impl Clothing {
                     Err(error) => preview.failed.push(ModelNotCleaned {
                         item_id,
                         asset,
+                        cause: error.cause(),
                         reason: error.to_string(),
                     }),
                 }
@@ -1065,6 +1070,7 @@ impl Clothing {
                                 failed.push(ModelNotCleaned {
                                     item_id: item.id.clone(),
                                     asset: digest.clone(),
+                                    cause: error.cause(),
                                     reason: error.to_string(),
                                 });
                             }
