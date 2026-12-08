@@ -74,7 +74,8 @@ pub use entities::{Entities, EntitiesSetup, EntitiesTask};
 pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
 pub use files::{
-    CommitGate, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, Login, Site, file_group,
+    CommitGate, Counts, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, LiveSession, Login,
+    Opened, Rate, Site, file_group,
 };
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};

@@ -518,7 +518,17 @@ export const errors = section('errors', {
             ? 'Un nom de pipeline fait de 1 à 32 lettres minuscules, chiffres et tirets.'
             : params.field === 'networks'
               ? 'Chaque réseau est une adresse ou un bloc comme 192.0.2.0/24.'
-              : 'Une clé de pipeline dure de 1 à 365 jours.',
+              : params.field === 'rate'
+                ? 'Un débit vaut au moins 1 octet par seconde, ou aucun.'
+                : params.field === 'budget'
+                  ? 'Un budget quotidien vaut au moins 1 octet, ou aucun.'
+                  : 'Une clé de pipeline dure de 1 à 365 jours.',
+    invalid_file_settings: (params) =>
+        params.field === 'maxRate'
+            ? 'Le débit partagé des envois vaut au moins 1 octet par seconde et 10 Go/s au plus, ou aucun.'
+            : params.field === 'maxPending'
+              ? `Connexions pas encore identifiées : de 1 à ${String(params.max)}.`
+              : `Par réseau : de 1 à ${String(params.max)}, pas plus qu’en tout.`,
     too_many_keys: (params) =>
         typeof params.max === 'number' ? `Un accès a ${params.max} clés au plus.` : 'Trop de clés.',
     player_not_found: 'Ce joueur n’est plus enregistré\u00a0: il a été oublié, ou son profil a expiré.',

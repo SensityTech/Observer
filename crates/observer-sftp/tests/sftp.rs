@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use observer_app::{Accounts, Clock, Features, FeaturesSetup, FileChangeKind, Files, PasswordCost};
+use observer_app::{Accounts, Clock, Features, FeaturesSetup, FileChangeKind, Files, PasswordCost, Servers};
 use observer_domain::audit::AuditAction;
 use observer_domain::edition::Edition;
 use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
@@ -31,6 +31,7 @@ struct Lab {
     serving: tokio::task::JoinHandle<std::io::Result<()>>,
     key: Arc<PrivateKey>,
     files: Files,
+    servers: Servers,
     linus: i64,
 }
 
@@ -159,7 +160,8 @@ impl Lab {
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
             .unwrap();
-        let mut files = Files::new(db.clone(), clock.clone(), accounts);
+        let servers = Servers::new(db.clone(), clock.clone());
+        let mut files = Files::new(db.clone(), clock.clone(), accounts).with_servers(servers.clone());
         if first_only {
             let features = Features::load(FeaturesSetup {
                 db: db.clone(),
@@ -200,6 +202,7 @@ impl Lab {
             serving,
             key: Arc::new(key),
             files,
+            servers,
             linus,
         }
     }
@@ -1120,5 +1123,330 @@ async fn only_the_files_the_cfg_chain_runs_are_refused_and_the_chain_is_read_aga
             .is_err(),
         "a chain not known whole refuses every cfg"
     );
+    lab.close().await;
+}
+
+/// The owner, as the panel's routes hand them to the service.
+fn owner() -> observer_app::Caller {
+    observer_app::Caller {
+        session_id: 0,
+        user_id: 0,
+        username: "ada".to_owned(),
+        is_owner: true,
+        permissions: Permissions::NONE,
+        must_change_password: false,
+        discord: false,
+        reauthenticated_at: None,
+        client: observer_app::Client {
+            ip: "127.0.0.1".parse().unwrap(),
+            user_agent: None,
+        },
+        server: None,
+        access: observer_domain::access::Access::default(),
+        hub: false,
+    }
+}
+
+impl Lab {
+    /// A pipeline holding the first server's group, from loopback, and its private key.
+    async fn pipeline(&self) -> (observer_domain::files::ServiceAccess, Arc<PrivateKey>) {
+        let group = self.files.groups("default").await.unwrap().remove(0);
+        let created = self
+            .files
+            .create_service(
+                &owner(),
+                observer_domain::files::CreateServiceRequest {
+                    name: "deploy".to_owned(),
+                    groups: vec![group.row.id],
+                    networks: vec!["127.0.0.0/8".to_owned()],
+                    expires_in_days: None,
+                },
+            )
+            .await
+            .unwrap();
+        let key = Arc::new(PrivateKey::from_openssh(&created.private_key).unwrap());
+        (created.access, key)
+    }
+
+    /// Saves `pipeline` with `change` applied to its settings, as the owner.
+    async fn change_pipeline(
+        &self,
+        pipeline: &observer_domain::files::ServiceAccess,
+        change: impl FnOnce(&mut observer_domain::files::ServiceChange),
+    ) -> observer_domain::files::ServiceAccess {
+        let mut saved = observer_domain::files::ServiceChange {
+            enabled: pipeline.enabled,
+            groups: pipeline.groups.iter().map(|group| group.id).collect(),
+            networks: pipeline.networks.clone(),
+            expires_at: None,
+            max_rate: pipeline.max_rate,
+            daily_budget: pipeline.daily_budget,
+            version: pipeline.version,
+        };
+        change(&mut saved);
+        self.files
+            .update_service(&owner(), pipeline.id, saved)
+            .await
+            .unwrap()
+    }
+
+    async fn change_settings(&self, change: impl FnOnce(&mut observer_domain::files::FileSettingsChange)) {
+        let current = self.files.load_settings().await.unwrap();
+        let mut saved = observer_domain::files::FileSettingsChange {
+            max_rate: current.max_rate,
+            disk_floor: current.disk_floor,
+            max_pending: current.max_pending,
+            max_pending_per_network: current.max_pending_per_network,
+            version: current.version,
+        };
+        change(&mut saved);
+        self.files.change_settings(&owner(), saved).await.unwrap();
+    }
+}
+
+/// Whether `sftp` stops answering within a second.
+async fn ends_soon(sftp: &SftpSession) -> bool {
+    for _ in 0..50 {
+        if sftp
+            .read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+        {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_turned_over_pipeline_key_logs_in_and_the_old_one_no_longer_does() {
+    let lab = Lab::new().await;
+    let (pipeline, old) = lab.pipeline().await;
+    let before = lab.connect("+deploy", Arc::clone(&old)).await.unwrap();
+
+    let turned = lab
+        .files
+        .rotate_service_key(
+            &owner(),
+            pipeline.id,
+            observer_domain::files::RotateKeyRequest {
+                expires_in_days: None,
+            },
+        )
+        .await
+        .unwrap();
+    let new = Arc::new(PrivateKey::from_openssh(&turned.private_key).unwrap());
+
+    assert!(ends_soon(&before).await, "the session of the old key still reads");
+    assert!(lab.connect("+deploy", old).await.is_none());
+    let after = lab.connect("+deploy", new).await.unwrap();
+    assert!(
+        after
+            .read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_live_session_shows_what_it_read_and_ends_when_a_manager_closes_it() {
+    let lab = Lab::new().await;
+    let sftp = lab.connect_linus().await;
+    let manifest = sftp
+        .read("/resources/[maps]/harbour/fxmanifest.lua")
+        .await
+        .unwrap();
+
+    let live = lab.files.sessions();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].login, "linus");
+    assert_eq!(live[0].servers, ["default"]);
+    assert_eq!(live[0].read.files, 1);
+    assert_eq!(live[0].read.bytes, manifest.len() as u64);
+
+    lab.files.close_session(&owner(), live[0].id).await.unwrap();
+    assert!(ends_soon(&sftp).await, "the closed session still reads");
+    for _ in 0..50 {
+        if lab.entries(AuditAction::FileSessionClosed).await == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let closed: String = lab
+        .db
+        .read(|conn| {
+            conn.query_row(
+                "SELECT details FROM audit_log WHERE action = 'file_session_closed'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+        .await
+        .unwrap();
+    let closed: serde_json::Value = serde_json::from_str(&closed).unwrap();
+    assert_eq!(closed["read"]["bytes"], manifest.len());
+    assert_eq!(lab.entries(AuditAction::FileSessionOpened).await, 1);
+    assert_eq!(lab.entries(AuditAction::FileSessionDisconnected).await, 1);
+    assert_eq!(lab.files.sessions(), []);
+    assert!(
+        lab.connect("linus", Arc::clone(&lab.key)).await.is_some(),
+        "it may log in again"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_session_ends_at_once_when_a_server_it_reaches_is_removed() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    let sftp = lab.connect_linus().await;
+    assert_eq!(names(&sftp, "/").await, ["default", "test"]);
+
+    lab.servers.remove(&owner(), "test").await.unwrap();
+
+    let mut ended = false;
+    for _ in 0..50 {
+        if sftp
+            .read("/default/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+        {
+            ended = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        ended,
+        "the session reached the removed server's folder for another 15 s"
+    );
+    assert_eq!(names(&lab.connect_linus().await, "/").await, ["resources"]);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_past_the_daily_budget_fails_and_the_next_is_refused() {
+    let lab = Lab::new().await;
+    let (pipeline, key) = lab.pipeline().await;
+    lab.change_pipeline(&pipeline, |change| change.daily_budget = Some(1_000))
+        .await;
+    let sftp = lab.connect("+deploy", key).await.unwrap();
+
+    let mut small = sftp.create("/resources/[maps]/harbour/a.ytd").await.unwrap();
+    small.write_all(&[1; 600]).await.unwrap();
+    small.shutdown().await.unwrap();
+    drop(small);
+    let mut large = sftp.create("/resources/[maps]/harbour/b.ytd").await.unwrap();
+    let _ = large.write_all(&[2; 600]).await;
+    let _ = large.shutdown().await;
+    drop(large);
+
+    let harbour = lab.root.join("resources/[maps]/harbour");
+    assert_eq!(std::fs::read(harbour.join("a.ytd")).unwrap().len(), 600);
+    assert!(
+        !harbour.join("b.ytd").exists(),
+        "1,200 bytes of 1,000 were committed"
+    );
+    assert!(sftp.create("/resources/[maps]/harbour/c.ytd").await.is_err());
+    assert_eq!(lab.files.accesses().await.unwrap().services[0].budget_used, 1_200);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_access_rate_holds_its_reads_back_and_the_shared_rate_its_uploads() {
+    let lab = Lab::new().await;
+    std::fs::write(lab.root.join("resources/big.bin"), vec![0u8; 900_000]).unwrap();
+    let (pipeline, key) = lab.pipeline().await;
+    lab.change_pipeline(&pipeline, |change| change.max_rate = Some(300_000))
+        .await;
+    let sftp = lab.connect("+deploy", key).await.unwrap();
+    let started = std::time::Instant::now();
+    let read = sftp.read("/resources/big.bin").await.unwrap();
+    let reading = started.elapsed();
+    assert_eq!(read.len(), 900_000);
+    assert!(
+        reading >= std::time::Duration::from_millis(1_500),
+        "900 kB at 300 kB/s took {reading:?}"
+    );
+
+    lab.change_settings(|change| change.max_rate = Some(300_000))
+        .await;
+    let linus = lab.connect_linus().await;
+    let started = std::time::Instant::now();
+    let mut upload = linus.create("/resources/upload.bin").await.unwrap();
+    upload.write_all(&vec![3u8; 900_000]).await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    let uploading = started.elapsed();
+    assert!(
+        uploading >= std::time::Duration::from_millis(1_500),
+        "900 kB at 300 kB/s took {uploading:?}"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_that_would_leave_less_than_the_disk_floor_is_refused_audited() {
+    let lab = Lab::new().await;
+    lab.change_settings(|change| change.disk_floor = u64::MAX / 2)
+        .await;
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.create("/resources/[maps]/harbour/client.lua").await.is_err());
+    assert!(!lab.root.join("resources/[maps]/harbour/client.lua").exists());
+    let reason: String = lab
+        .db
+        .read(|conn| {
+            conn.query_row(
+                "SELECT details ->> 'reason' FROM audit_log WHERE action = 'file_refused'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+        .await
+        .unwrap();
+    assert_eq!(reason, "diskFloor");
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn connections_past_the_caps_before_login_are_closed_as_they_come() {
+    use tokio::io::AsyncReadExt;
+
+    let lab = Lab::new().await;
+    lab.change_settings(|change| {
+        change.max_pending = 2;
+        change.max_pending_per_network = 1;
+    })
+    .await;
+    let banner = |mut stream: tokio::net::TcpStream| async move {
+        let mut first = [0u8; 4];
+        let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut first))
+            .await
+            .unwrap()
+            .unwrap_or(0);
+        (read, first, stream)
+    };
+
+    let waiting = tokio::net::TcpStream::connect(lab.address).await.unwrap();
+    let (read, first, waiting) = banner(waiting).await;
+    assert_eq!((read, &first), (4, b"SSH-"));
+    let (read, _, _) = banner(tokio::net::TcpStream::connect(lab.address).await.unwrap()).await;
+    assert_eq!(
+        read, 0,
+        "a second connection from the network that has not logged in yet is closed"
+    );
+
+    drop(waiting);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let (read, first, _) = banner(tokio::net::TcpStream::connect(lab.address).await.unwrap()).await;
+    assert_eq!((read, &first), (4, b"SSH-"));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let logged_in = lab.connect_linus().await;
+    drop(logged_in);
     lab.close().await;
 }

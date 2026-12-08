@@ -983,11 +983,30 @@ In the panel, under **Files**:
   sftp -b deploy.txt -P 40126 -i deploy.key -o StrictHostKeyChecking=yes +deploy-main@panel.example.com
   ```
 
+  A pipeline is edited in place: switched off, its groups, its allowed networks, its key's end, a rate
+  for each of its sessions and a daily upload budget (UTC days). Taking from it is for anyone who
+  manages file access; giving it more (on again, a group, a wider network, a higher cap, a later end)
+  is the owner's. **New key** makes a new pair, shows its private key once and revokes the old one at
+  once; **Revoke the key** leaves the pipeline without a key until it gets a new one.
+
 Groups belong to a server: each reaches that server's folder. A login whose groups are all on one
 server lands in its folder; with groups on several, its root holds a folder per server, named by the
 server's id (`/default/resources/…`, `/test/resources/…`), each under the rules of its own groups,
 and a file never moves from one to another. While the `servers` feature is off, only the first
 server's folder is served.
+
+**Live sessions** lists who is logged in now, from which address, on which servers, and the files and
+bytes each read and wrote; closing one ends its transfers (an unfinished upload is thrown away), and
+it may log in again until its access is taken away. Each session's opening and end are in the audit
+log, the end with what it read and wrote. **Transfer limits**, the owner's, apply at once: the upload
+rate every session shares (50 MB/s by default), the free space an upload must leave on the server
+folder's disk (2 GiB), and the connections that have not logged in yet, 64 at once and 8 from one
+network (an IPv4 address or an IPv6 /64): one more is closed as it comes, and each has a minute to log
+in. A session ends at once when a server it reaches is removed or its folder moves.
+
+While SFTP is off, its routes refuse except what revokes a leaked key: each person still removes their
+own keys under **My account**, and a manager of file access still revokes a pipeline's key or deletes
+the pipeline. No port opens for it.
 
 Whatever the groups say, no one reaches the files the server's cfg runs: the cfg of the launch
 settings and every file its `exec` lines reach, there or not yet, whatever their extension. They hold

@@ -774,9 +774,155 @@ pub struct ServiceAccess {
     pub networks: Vec<String>,
     pub groups: Vec<FileGroup>,
     pub keys: Vec<AccessKey>,
+    /// Bytes per second each of its sessions reads and writes at most; `None` for no cap but the
+    /// shared one.
+    pub max_rate: Option<u64>,
+    /// Bytes it uploads per UTC day at most; `None` for no budget.
+    pub daily_budget: Option<u64>,
+    /// Bytes it uploaded since midnight UTC.
+    pub budget_used: u64,
     pub last_login_at: Option<jiff::Timestamp>,
     pub last_login_ip: Option<String>,
     pub version: i64,
+}
+
+/// `PATCH /api/files/services/{id}`: a pipeline's settings, all of them, at the version they were
+/// read at. Only the owner gives more than the pipeline had; any manager of file access takes away.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ServiceChange {
+    pub enabled: bool,
+    pub groups: Vec<i64>,
+    pub networks: Vec<String>,
+    /// When its key stops working, 365 days from now at most; `None` leaves the key as it is.
+    #[serde(default)]
+    #[ts(optional)]
+    pub expires_at: Option<jiff::Timestamp>,
+    #[serde(default)]
+    pub max_rate: Option<u64>,
+    #[serde(default)]
+    pub daily_budget: Option<u64>,
+    pub version: i64,
+}
+
+/// `POST /api/files/services/{id}/key`: a new key pair for a pipeline, its old keys revoked.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct RotateKeyRequest {
+    /// The new key's life in days: 90 by default, 365 at most.
+    #[serde(default)]
+    #[ts(optional)]
+    pub expires_in_days: Option<u32>,
+}
+
+/// What a live SFTP session moved so far.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct Transfer {
+    pub files: u64,
+    pub bytes: u64,
+}
+
+/// `GET /api/files/sessions`: an SFTP session logged in now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FileSession {
+    pub id: u64,
+    /// The username, or `+name` for a pipeline.
+    pub login: String,
+    pub pipeline: bool,
+    pub ip: String,
+    /// The servers whose folders it reaches, by id.
+    pub servers: Vec<String>,
+    pub opened_at: jiff::Timestamp,
+    /// Files opened for reading, and the bytes read from them.
+    pub read: Transfer,
+    /// Uploads committed, and the bytes written.
+    pub written: Transfer,
+}
+
+/// `GET /api/files/settings`, and the answer to a change: what every SFTP session shares.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct FileSettings {
+    /// Bytes per second all uploads share; `None` for no cap.
+    pub max_rate: Option<u64>,
+    /// The free space an upload leaves on the server folder's volume, in bytes: a write that
+    /// would go below it fails.
+    pub disk_floor: u64,
+    /// Connections that have not logged in yet, at once; one more is closed as it comes.
+    pub max_pending: u32,
+    /// The same, from one network: an IPv4 address, an IPv6 /64.
+    pub max_pending_per_network: u32,
+    pub version: i64,
+}
+
+impl FileSettings {
+    pub const MAX_PENDING: u32 = 1024;
+}
+
+impl Default for FileSettings {
+    fn default() -> Self {
+        Self {
+            max_rate: Some(50_000_000),
+            disk_floor: 2 * 1024 * 1024 * 1024,
+            max_pending: 64,
+            max_pending_per_network: 8,
+            version: 1,
+        }
+    }
+}
+
+/// `PUT /api/files/settings`, at the version they were read at.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct FileSettingsChange {
+    pub max_rate: Option<u64>,
+    pub disk_floor: u64,
+    pub max_pending: u32,
+    pub max_pending_per_network: u32,
+    pub version: i64,
+}
+
+/// Whether every address `after` allows, `before` allowed too: an empty list allows any.
+pub fn networks_narrow(before: &[String], after: &[String]) -> bool {
+    if before.is_empty() {
+        return true;
+    }
+    !after.is_empty()
+        && after.iter().all(|block| {
+            let (address, length) = block
+                .split_once('/')
+                .map_or((block.as_str(), None), |(address, length)| {
+                    (address, length.parse::<u32>().ok())
+                });
+            let Ok(ip) = address.parse::<IpAddr>() else {
+                return false;
+            };
+            let length = length.unwrap_or(if ip.is_ipv4() { 32 } else { 128 });
+            before.iter().any(|outer| {
+                let outer_length = outer
+                    .split_once('/')
+                    .and_then(|(_, length)| length.parse::<u32>().ok())
+                    .unwrap_or(if ip.is_ipv4() { 32 } else { 128 });
+                outer_length <= length && network_allows(std::slice::from_ref(outer), ip)
+            })
+        })
+}
+
+/// Whether a cap goes no higher: `None` is none.
+pub fn cap_narrows(before: Option<u64>, after: Option<u64>) -> bool {
+    match (before, after) {
+        (None, _) => true,
+        (Some(_), None) => false,
+        (Some(before), Some(after)) => after <= before,
+    }
 }
 
 /// An account and the groups it holds, for the People view.
@@ -856,6 +1002,8 @@ pub struct MyFileAccess {
     /// The folders at the root of a login whose groups are on several servers, one per server,
     /// named by its id; empty when they are on one, whose folder is the root.
     pub folders: Vec<String>,
+    /// Whether SFTP runs: while it does not, keys are only removed.
+    pub running: bool,
 }
 
 /// A public key to register: one line of an OpenSSH `.pub` file.

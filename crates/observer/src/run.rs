@@ -173,8 +173,9 @@ async fn run_until_stopped(
     let audit = AuditLog::new(db.clone(), clock.clone());
     let servers = Servers::new(db.clone(), clock.clone());
     let instance_id = db.instance_id().await?;
-    let files =
-        observer_app::Files::new(db.clone(), clock.clone(), accounts.clone()).with_features(features.clone());
+    let files = observer_app::Files::new(db.clone(), clock.clone(), accounts.clone())
+        .with_features(features.clone())
+        .with_servers(servers.clone());
     // Observer's own folders and files, which neither SFTP nor the tools reach.
     let own_paths = OwnPaths::new(&paths.root, &config.path);
     // Before the servers, whose builds are installed from it once Cfx.re no longer offers them,

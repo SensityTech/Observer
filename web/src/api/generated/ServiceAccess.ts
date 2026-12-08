@@ -9,4 +9,17 @@ export type ServiceAccess = { id: number,
 /**
  * The pipeline's name; it logs in as `+name`.
  */
-name: string, enabled: boolean, networks: Array<string>, groups: Array<FileGroup>, keys: Array<AccessKey>, lastLoginAt: string | null, lastLoginIp: string | null, version: number, };
+name: string, enabled: boolean, networks: Array<string>, groups: Array<FileGroup>, keys: Array<AccessKey>, 
+/**
+ * Bytes per second each of its sessions reads and writes at most; `None` for no cap but the
+ * shared one.
+ */
+maxRate: number | null, 
+/**
+ * Bytes it uploads per UTC day at most; `None` for no budget.
+ */
+dailyBudget: number | null, 
+/**
+ * Bytes it uploaded since midnight UTC.
+ */
+budgetUsed: number, lastLoginAt: string | null, lastLoginIp: string | null, version: number, };

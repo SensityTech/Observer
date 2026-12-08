@@ -476,11 +476,18 @@ impl Feature {
         }
     }
 
-    /// Routes under its paths that answer while it is off, to say so without an error.
-    pub const fn open_routes(self) -> &'static [&'static str] {
+    /// Routes under its paths that answer while it is off, by method and path: to say so without
+    /// an error, and for SFTP to revoke a leaked key, which opens no port and runs no task.
+    pub const fn open_routes(self) -> &'static [(&'static str, &'static str)] {
         match self {
-            Self::Debug => &["/servers/{server}/debug/status"],
-            Self::Sftp => &["/account/files"],
+            Self::Debug => &[("GET", "/servers/{server}/debug/status")],
+            Self::Sftp => &[
+                ("GET", "/account/files"),
+                ("DELETE", "/account/files/keys/{id}"),
+                ("GET", "/files/accesses"),
+                ("DELETE", "/files/services/{id}"),
+                ("DELETE", "/files/services/{id}/key"),
+            ],
             _ => &[],
         }
     }
@@ -512,10 +519,10 @@ impl Feature {
         }
     }
 
-    /// The feature an API route belongs to, from its path relative to `/api`.
-    pub fn of_route(path: &str) -> Option<Self> {
+    /// The feature an API route belongs to, from its method and its path relative to `/api`.
+    pub fn of_route(method: &str, path: &str) -> Option<Self> {
         Self::ALL.into_iter().find(|feature| {
-            !feature.open_routes().contains(&path)
+            !feature.open_routes().contains(&(method, path))
                 && feature.routes().iter().any(|prefix| {
                     path.strip_prefix(prefix)
                         .is_some_and(|rest| rest.is_empty() || rest.starts_with('/'))
@@ -652,33 +659,66 @@ mod tests {
 
     #[test]
     fn a_route_belongs_to_the_feature_whose_prefix_it_extends_by_whole_segments() {
-        assert_eq!(Feature::of_route("/servers/{server}/tools"), Some(Feature::Tools));
         assert_eq!(
-            Feature::of_route("/servers/{server}/tools/duplicate-archetypes/fix"),
+            Feature::of_route("GET", "/servers/{server}/tools"),
             Some(Feature::Tools)
         );
-        assert_eq!(Feature::of_route("/account/files/keys/{id}"), Some(Feature::Sftp));
         assert_eq!(
-            Feature::of_route("/servers/{server}/drops/log.csv"),
+            Feature::of_route("GET", "/servers/{server}/tools/duplicate-archetypes/fix"),
+            Some(Feature::Tools)
+        );
+        assert_eq!(
+            Feature::of_route("GET", "/account/files/keys/{id}"),
+            Some(Feature::Sftp)
+        );
+        assert_eq!(
+            Feature::of_route("GET", "/servers/{server}/drops/log.csv"),
             Some(Feature::Drops)
         );
-        assert_eq!(Feature::of_route("/servers/{server}/toolsets"), None);
+        assert_eq!(Feature::of_route("GET", "/servers/{server}/toolsets"), None);
         assert_eq!(
-            Feature::of_route("/servers/{server}/debug/threads"),
+            Feature::of_route("GET", "/servers/{server}/debug/threads"),
             Some(Feature::Debug)
         );
         assert_eq!(
-            Feature::of_route("/servers/{server}/debug/status"),
+            Feature::of_route("GET", "/servers/{server}/debug/status"),
             None,
             "it says Debug is off"
         );
-        assert_eq!(Feature::of_route("/account/sessions"), None);
-        assert_eq!(Feature::of_route("/servers/{server}/launch"), None);
+        assert_eq!(Feature::of_route("GET", "/account/sessions"), None);
+        assert_eq!(Feature::of_route("GET", "/servers/{server}/launch"), None);
         assert_eq!(
-            Feature::of_route("/servers/{server}/backups/restore"),
+            Feature::of_route("GET", "/servers/{server}/backups/restore"),
             Some(Feature::Restore)
         );
-        assert_eq!(Feature::of_route("/servers/{server}/backups/runs"), None);
+        assert_eq!(Feature::of_route("GET", "/servers/{server}/backups/runs"), None);
+    }
+
+    #[test]
+    fn while_sftp_is_off_a_key_is_still_revoked_and_nothing_else_answers() {
+        for (method, path) in [
+            ("GET", "/account/files"),
+            ("DELETE", "/account/files/keys/{id}"),
+            ("GET", "/files/accesses"),
+            ("DELETE", "/files/services/{id}"),
+            ("DELETE", "/files/services/{id}/key"),
+        ] {
+            assert_eq!(Feature::of_route(method, path), None, "{method} {path}");
+        }
+        for (method, path) in [
+            ("POST", "/account/files/keys"),
+            ("PATCH", "/files/services/{id}"),
+            ("POST", "/files/services/{id}/key"),
+            ("GET", "/files/sessions"),
+            ("DELETE", "/files/sessions/{id}"),
+            ("PUT", "/files/settings"),
+        ] {
+            assert_eq!(
+                Feature::of_route(method, path),
+                Some(Feature::Sftp),
+                "{method} {path}"
+            );
+        }
     }
 
     #[test]

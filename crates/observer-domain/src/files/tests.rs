@@ -598,3 +598,44 @@ fn a_chain_known_whole_refuses_the_files_it_runs_and_no_other_cfg() {
     assert!(built_in_refusal(&path("configs/old.cfg"), &[], &partial));
     assert!(!built_in_refusal(&path("configs/old.lua"), &[], &partial));
 }
+
+#[test]
+fn allowed_networks_narrow_only_when_every_new_block_sits_inside_an_old_one() {
+    let blocks = |list: &[&str]| list.iter().map(|&block| block.to_owned()).collect::<Vec<_>>();
+    assert!(networks_narrow(&[], &blocks(&["192.0.2.0/24"])));
+    assert!(networks_narrow(&[], &[]));
+    assert!(
+        !networks_narrow(&blocks(&["192.0.2.0/24"]), &[]),
+        "none is anywhere"
+    );
+    assert!(networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.2.128/25", "192.0.2.7"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.0.0/16"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["198.51.100.0/24"])
+    ));
+    assert!(networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["2001:db8:1::/48"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["192.0.2.1"])
+    ));
+}
+
+#[test]
+fn a_cap_narrows_when_it_appears_or_goes_down() {
+    assert!(cap_narrows(None, Some(10)));
+    assert!(cap_narrows(None, None));
+    assert!(cap_narrows(Some(10), Some(10)));
+    assert!(cap_narrows(Some(10), Some(5)));
+    assert!(!cap_narrows(Some(10), Some(11)));
+    assert!(!cap_narrows(Some(10), None));
+}
