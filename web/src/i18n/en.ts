@@ -3306,7 +3306,7 @@ export const en = {
             'A click centres the map on a player; Follow keeps it there. Trails are the places this page saw since it opened: Observer stores no position.',
         area: 'Live map',
         keys: 'With the map focused, the arrow keys move it, by a larger step with Shift; + and − zoom in and out; 0 or Home shows the whole map.',
-        cutting: 'The map image is being cut into tiles, once: it shows in a few seconds.',
+        cutting: 'Cutting the map image into tiles…',
         follow: 'Follow',
         following: 'Following',
         zoom: 'Zoom',

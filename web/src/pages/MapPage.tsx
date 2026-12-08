@@ -493,7 +493,7 @@ export function MapPage() {
                         {imageNote !== null && (
                             <div
                                 data-overlay
-                                className="absolute top-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-box border border-line bg-surface px-3 py-1.5 text-meta text-ink-2 shadow-pop"
+                                className="absolute top-3 left-1/2 flex w-max max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-box border border-line bg-surface px-3 py-1.5 text-meta text-ink-2 shadow-pop"
                             >
                                 <ImageIcon
                                     size={14}

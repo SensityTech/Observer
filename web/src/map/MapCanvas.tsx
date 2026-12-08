@@ -414,7 +414,7 @@ export function MapCanvas({
             className={cn(
                 // Clipped, not hidden: a hidden box still scrolls to a focused mark that lies out of view,
                 // which drags the map from under its controls.
-                'relative cursor-grab touch-none overflow-clip bg-surface-2 select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent active:cursor-grabbing',
+                'group/map relative cursor-grab touch-none overflow-clip bg-surface-2 select-none focus-visible:outline-none active:cursor-grabbing',
                 className,
             )}
             style={tiles === null ? undefined : { backgroundColor: SEA[tiles] }}
@@ -567,6 +567,11 @@ export function MapCanvas({
                 </Button>
             </fieldset>
             {children}
+            {/* The focus ring, over the tiles that would cover an outline. */}
+            <span
+                aria-hidden="true"
+                className="pointer-events-none absolute inset-0 hidden ring-2 ring-accent ring-inset group-focus-visible/map:block"
+            />
         </div>
     );
 }
