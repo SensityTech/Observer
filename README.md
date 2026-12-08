@@ -104,8 +104,8 @@ server events, and your own resources decide what to do with them.
 
 ### Run it your way
 
-- **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
-  action.
+- **Accounts and audit.** An owner and sub-users with fine-grained permissions, two-factor
+  authentication that the owner can require, and an audit log of every action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
@@ -210,7 +210,30 @@ From the host, even while Observer runs:
 observer user list                    # accounts, roles and permissions
 observer user reset-password <name>   # a temporary password, and the account's sessions end; the owner too
 observer user unlock <name>           # lift the login locks on an account
+observer user reset-two-factor <name> # two-factor authentication off, for a lost phone; the owner too
 ```
+
+### Two-factor authentication
+
+An account with a password turns it on in **My account › Two-factor authentication**: its password
+again, then the QR code to scan in an authenticator app (2FAS, Aegis, Google Authenticator, a password
+manager), or the key to type, and a first code from the app. The codes follow RFC 6238: 6 digits, a new
+one every 30 seconds, SHA-1.
+
+- Ten recovery codes are shown once, when it is turned on. Each signs in once in place of the app's
+  code. **New recovery codes** makes ten more and the old ones stop working.
+- Signing in then asks for a code after the password, and so does the panel each time it asks for the
+  password again. A code works once: the same code is refused a second time, even within its 30 seconds.
+  A wrong code counts as a wrong password for the login locks.
+- Turning it off asks for the password again.
+- The owner can require it in **Settings › Users and permissions**, once it is on for their own
+  account. An account with a password and without it can then only set it up, from the page the panel
+  opens on, and the API refuses everything else until it does.
+- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
+  turn on two-factor authentication in Discord itself.
+- A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
+  host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
+  it works for the owner too. Each change, and each recovery code used, is in the audit log.
 
 ## The server setup page
 
@@ -579,9 +602,11 @@ its configuration, or change its executable:
   [clothing](#clothing) writes or reads there: the deployments, which prepare, put in place and put
   back a resource; the take-over of a resource, and the list of the resources it offers; the store's
   repair from the deployed resource; and the drop folder. A junction met on the way stops the step and
-  leaves everything as it was, and a take-over reads no file behind one. A clothing resource's files are
-  copied into the server folder in this mode, never linked to Observer's own, which the account may not
-  read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  leaves everything as it was, and a take-over reads no file behind one. Nor does a take-over keep a
+  file that another hard link leads to from outside the server folder, unless the store holds that file
+  already: such a link may name any file of the host, which the panel would then serve. A clothing
+  resource's files are copied into the server folder in this mode, never linked to Observer's own,
+  which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
@@ -677,7 +702,7 @@ data/
 │   ├── .staging/          downloads and trial extractions in progress
 │   └── .trash/            removed builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
-├── map/                   the live map's image, as the owner gave it
+├── map/                   the live map's image, as the owner gave it, and the tiles it is cut into
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
 ├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
 ├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
@@ -753,6 +778,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
 | `observer user unlock <name>` | Lift the login locks on an account, from every network. |
+| `observer user reset-two-factor <name>` | Turn off an account's two-factor authentication, end its sessions and lift its login locks. |
 | `observer node pair` | Pair this Observer with a hub: paste the hub's pairing string on standard input. See [Nodes and a hub](#nodes-and-a-hub). |
 | `observer node unpair` | Forget the hub and this node's key. |
 | `observer artifacts list` | This platform's builds with channel, dates and support. `--platform windows\|linux`, `--branch <name>` for a test branch, `--all` for old builds only the support policy names. |
@@ -1970,11 +1996,19 @@ elsewhere than Observer; the two other choices load nothing from outside.
 
 **My image** is for another map, a custom island or RedM's for one: the owner gives the path of an image
 on the host they have the right to use, PNG, JPEG or WebP, up to 16,384 pixels a side and 64 MB.
-Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map. To
-place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
+Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map.
+Once, in the background, it cuts the image into tiles of 256 pixels at every zoom down to the image's
+own pixels, kept beside it: the map then loads only the tiles it shows, whatever the image's size. A
+PNG is read a few rows at a time, so any size is cut in a few tens of megabytes; a JPEG or a WebP is
+decoded whole, so one too large to fit 256 MB that way is not cut, and the map loads it whole, as the
+settings say. One image is cut at a time, whichever server it is for. To place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
 click where you stand, or type the game coordinates of the image's four edges. **Grid** draws a grid of
 game coordinates, which also stands in for an image not placed yet and for tiles Rockstar's servers did
 not send.
+
+The map moves from the keyboard too: once it has the focus, the arrow keys move it, by a larger step
+with Shift, `+` and `-` zoom in and out at its centre, and `0` or Home shows the whole map. Keys typed
+in a field, and those held with Ctrl, Alt or ⌘, stay theirs.
 
 Positions come from the bridge, which reads them from OneSync: without OneSync there are none. The
 server sends them every 1, 2 or 5 seconds, only while someone has the page open, and stops within 30
@@ -2204,6 +2238,9 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
   own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
   `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
   database included, and so take the owner account. Run only resources you trust.
+- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
+  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+  `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
   Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.

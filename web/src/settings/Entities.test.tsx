@@ -16,6 +16,8 @@ const READER: Me = {
     isOwner: false,
     permissions: Permission.SettingsView.toString(16),
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

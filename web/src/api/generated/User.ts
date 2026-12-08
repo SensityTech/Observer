@@ -30,6 +30,10 @@ discordRoles: Array<number>,
  */
 discordId: string | null, mustChangePassword: boolean, 
 /**
+ * The account asks for a code from an authenticator app after its password.
+ */
+twoFactor: boolean, 
+/**
  * Sent back with an edit, which fails with `conflict` if the account changed in between.
  */
 version: number, createdAt: string, lastLoginAt: string | null, };

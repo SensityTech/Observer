@@ -55,6 +55,11 @@ fn row(user: &User) -> [String; 4] {
         (false, false) => "user",
         (false, true) => "user, temporary password",
     };
+    let role = if user.two_factor {
+        format!("{role}, two-factor")
+    } else {
+        role.to_owned()
+    };
     let permissions = if user.is_owner {
         "all".to_owned()
     } else if user.permissions == Permissions::NONE {
@@ -70,7 +75,7 @@ fn row(user: &User) -> [String; 4] {
         || "never".to_owned(),
         |at| at.strftime("%Y-%m-%d %H:%M UTC").to_string(),
     );
-    [user.username.clone(), role.to_owned(), login, permissions]
+    [user.username.clone(), role, login, permissions]
 }
 
 /// `observer user reset-password`: a temporary password, shown here once.
@@ -95,6 +100,21 @@ pub async fn unlock(config: &Config, name: &str) -> anyhow::Result<()> {
         0 => println!("{name} was not locked out; any failed attempts were cleared"),
         1 => println!("{name} is unlocked on the one network that was locked out"),
         networks => println!("{name} is unlocked on the {networks} networks that were locked out"),
+    }
+    Ok(())
+}
+
+/// `observer user reset-two-factor`: for an account whose authenticator app is lost.
+pub async fn reset_two_factor(config: &Config, name: &str) -> anyhow::Result<()> {
+    let (db, accounts) = open(config).await?;
+    let result = accounts.reset_two_factor_from_cli(name).await;
+    db.close().await?;
+
+    if result.map_err(|error| unknown_user(error, name))? {
+        println!("Two-factor authentication is off for {name}, whose sessions have ended.");
+        println!("{name} signs in with their password alone, and sets it up again from My account.");
+    } else {
+        println!("{name} had no two-factor authentication on; nothing changed");
     }
     Ok(())
 }

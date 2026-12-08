@@ -16,6 +16,8 @@ const account = (...held: bigint[]): Me => ({
     isOwner: false,
     permissions: held.reduce((mask, permission) => mask | permission, 0n).toString(16),
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 

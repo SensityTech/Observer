@@ -381,6 +381,14 @@ export const errors = section('errors', {
     discord_wrong_address: (params) =>
         `La connexion Discord fonctionne à l’adresse propre du panel\u00a0: ${stringParam(params, 'address')}.`,
     discord_account: 'Ce compte se connecte avec Discord et n’a pas de mot de passe ici.',
+    two_factor_required: 'Saisissez le code de votre application d’authentification.',
+    invalid_two_factor_code:
+        'Ce code n’est pas le bon, ou a déjà servi. Saisissez le code que votre application affiche maintenant, ou un code de secours inutilisé.',
+    two_factor_setup_required: 'Configurez la double authentification avant de continuer.',
+    two_factor_already_enabled: 'La double authentification est déjà activée pour votre compte.',
+    two_factor_not_enabled: 'La double authentification n’est pas activée pour votre compte.',
+    two_factor_enforced:
+        'Le propriétaire du serveur exige la double authentification de chaque compte à mot de passe : elle reste activée.',
     discord_other_account: 'Ce compte Discord n’est pas celui auquel ce compte appartient.',
     invalid_discord_links: 'Certains de ces éléments ne sont pas des ID de rôle Discord.',
     invalid_launch_settings: 'Certains réglages sont à corriger. Chacun dit pourquoi sous son champ.',
@@ -718,6 +726,8 @@ export const errors = section('errors', {
             notAPed:
                 'Ces fichiers ne sont pas le ped freemode\u00a0: son .yft, dont le squelette doit se lire, vient avec ses parties du corps.',
             notClips: 'Ces fichiers ne contiennent aucun dictionnaire de clips .ycd qu’Observer lise.',
+            notLinked:
+                'Envoyez un seul fichier\u00a0: un .ydd au format Legacy pour le modèle première personne, ou un .yld pour la physique.',
         })[stringParam(params, 'reason')] ??
         'Ces fichiers ont été refusés\u00a0: un fichier fait 64 Mo au plus, et un zip ne doit contenir aucun chemin hors de lui.',
     clothing_nothing_to_roll_back: 'Aucune ressource n’est gardée d’avant le dernier déploiement.',

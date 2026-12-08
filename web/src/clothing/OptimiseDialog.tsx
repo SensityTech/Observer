@@ -15,6 +15,7 @@ import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { Unchanged } from './Unchanged';
 
 const COMPRESSIONS = ['automatic', 'keep', 'bc1', 'bc3'] as const satisfies readonly TextureCompression[];
 const SIZES = [null, 4096, 2048, 1024, 512] as const;
@@ -156,7 +157,8 @@ export function OptimiseDialog({
                                 <ul className="list-disc pl-5">
                                     {done.failed.slice(0, 8).map((failure) => (
                                         <li key={`${failure.itemId}-${failure.textureId}`}>
-                                            {labelOf(failure.itemId)}: {failure.reason}
+                                            {labelOf(failure.itemId)}:{' '}
+                                            <Unchanged cause={failure.cause} reason={failure.reason} />
                                         </li>
                                     ))}
                                 </ul>

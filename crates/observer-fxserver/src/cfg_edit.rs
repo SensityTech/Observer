@@ -208,11 +208,7 @@ pub fn check(
     context: &Context,
 ) -> CfgReview {
     let scan = cfg::scan(data, cfg_file, real, resources, context);
-    let system = context
-        .system_resources
-        .as_deref()
-        .map(cfg::system_resources)
-        .unwrap_or_default();
+    let system = cfg::system_names(context);
     let holds = |name: &str| resources.holds(name) || system.contains(&name.to_ascii_lowercase());
     CfgReview {
         outline: outline(shown, holds),
@@ -403,6 +399,10 @@ fn commented_resource(line: &str) -> Option<String> {
 
 #[cfg(test)]
 mod tests {
+    use observer_domain::edition::Edition;
+    use observer_domain::launch::OneSync;
+    use observer_domain::server_data::FindingKind;
+
     use super::*;
 
     const CFG: &str = "endpoint_add_tcp \"0.0.0.0:30120\"\r\nendpoint_add_udp \"0.0.0.0:30120\"\r\n\
@@ -594,6 +594,58 @@ mod tests {
             ],
             "a comment that only reads like a command names nothing the folder holds"
         );
+    }
+
+    #[test]
+    fn the_outline_and_the_findings_count_the_same_system_resources_before_a_build_is_chosen() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = "endpoint_add_tcp \"0.0.0.0:30140\"
+endpoint_add_udp \"0.0.0.0:30140\"
+            sv_licenseKey cfxk_ObserverLabFixture_k3y
+ensure chat
+ensure yarn
+ensure gone
+";
+        std::fs::write(dir.path().join("server.cfg"), text).unwrap();
+        let review = |edition| {
+            let context = Context {
+                panel: None,
+                others: Vec::new(),
+                edition,
+                onesync: OneSync::On,
+                probe_ports: false,
+                system_resources: None,
+                follow_outside: false,
+                convars: None,
+                arguments: Vec::new(),
+            };
+            let review = check(
+                dir.path(),
+                "server.cfg",
+                text,
+                text,
+                &Resources::default(),
+                &context,
+            );
+            let missing: Vec<&str> = review
+                .outline
+                .resources
+                .iter()
+                .filter(|resource| resource.missing)
+                .map(|resource| resource.name.as_str())
+                .collect();
+            let found: Vec<&str> = review
+                .findings
+                .iter()
+                .filter(|finding| finding.kind == FindingKind::ResourceMissing)
+                .filter_map(|finding| finding.params.name.as_deref())
+                .collect();
+            assert_eq!(missing, found, "{edition:?}");
+            missing.into_iter().map(str::to_owned).collect::<Vec<_>>()
+        };
+
+        assert_eq!(review(Edition::FivemLegacy), ["gone"]);
+        assert_eq!(review(Edition::FivemEnhanced), ["yarn", "gone"]);
     }
 
     #[test]

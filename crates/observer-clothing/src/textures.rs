@@ -5,7 +5,7 @@
 use std::path::Path;
 
 use image::imageops::FilterType;
-use observer_domain::clothing::{TextureCompression, TextureFacts, TextureOptimise};
+use observer_domain::clothing::{TextureCompression, TextureFacts, TextureOptimise, UnchangedCause};
 use or_io::authoring::texture_import::{self, SourceFormat};
 use or_io::authoring::{TextureBuildOptions, automatic_format, is_encodable};
 use or_io::codec::texture::{GrcTextureFormat, RgbaImage, TextureSource, decode_level};
@@ -28,6 +28,17 @@ pub enum TextureError {
     OrIo(#[from] or_io::Error),
     #[error("the image could not be resized")]
     Resize,
+}
+
+impl TextureError {
+    pub fn cause(&self) -> UnchangedCause {
+        match self {
+            Self::NotAnImage(_) | Self::OrIo(_) => UnchangedCause::Unreadable,
+            Self::Empty => UnchangedCause::Empty,
+            Self::Enhanced => UnchangedCause::Enhanced,
+            Self::Resize => UnchangedCause::Resize,
+        }
+    }
 }
 
 /// Whether `name` is an image `image_to_ytd` reads.

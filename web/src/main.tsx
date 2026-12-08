@@ -39,7 +39,7 @@ configureSession({
         queryClient.setQueryData(meQuery.queryKey, null);
         void router.invalidate();
     },
-    passwordChangeRequired: () => {
+    stepRequired: () => {
         void queryClient.invalidateQueries({ queryKey: meQuery.queryKey }).then(() => router.invalidate());
     },
 });

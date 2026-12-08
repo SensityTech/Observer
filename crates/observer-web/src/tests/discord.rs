@@ -7,7 +7,7 @@ use axum::http::{HeaderValue, Method, Request, StatusCode, header};
 use observer_app::discord::fake::{BOT_TOKEN, CLIENT_ID, CLIENT_SECRET, FakeUser, GUILD};
 use serde_json::{Value, json};
 
-use super::{Server, Session};
+use super::{OWNER_PASSWORD, Server, Session};
 
 const PANEL: &str = "https://observer.test:40125";
 const MODERATOR: &str = "300";
@@ -202,4 +202,47 @@ async fn the_discord_settings_are_the_owners_and_never_show_a_secret() {
         .await;
     assert_eq!(removed.status, StatusCode::NO_CONTENT);
     assert_eq!(server.get("/api/auth/discord").await.json()["enabled"], false);
+}
+
+#[tokio::test]
+async fn a_discord_account_is_never_asked_for_two_factor_authentication() {
+    let server = Server::behind_proxy().await;
+    let owner = server.owner().await;
+    server.with_discord(&owner).await;
+    server.enroll(&owner, OWNER_PASSWORD).await;
+    let required = server
+        .call(
+            Method::PUT,
+            "/api/settings/two-factor",
+            Some(&owner),
+            Some(json!({ "required": true })),
+        )
+        .await;
+    assert_eq!(required.status, StatusCode::NO_CONTENT, "{}", required.text);
+    let grace = FakeUser::new("500000000000000002", "grace.hopper");
+    server.discord.set_member(&grace, Some(&[MODERATOR]));
+
+    let (binding, location) = through_discord(&server, &grace, None).await;
+    let finished = server.send(finish(&binding, &location)).await;
+    assert_eq!(finished.status, StatusCode::OK, "{}", finished.text);
+    let session = finished.session();
+
+    assert_eq!(finished.json()["me"]["mustSetUpTwoFactor"], false);
+    let sessions = server
+        .call(Method::GET, "/api/account/sessions", Some(&session), None)
+        .await;
+    assert_eq!(sessions.status, StatusCode::OK, "{}", sessions.text);
+    let status = server
+        .call(Method::GET, "/api/account/two-factor", Some(&session), None)
+        .await;
+    assert_eq!(status.json()["required"], false);
+    let setup = server
+        .call(
+            Method::POST,
+            "/api/account/two-factor/setup",
+            Some(&session),
+            Some(json!({ "password": "" })),
+        )
+        .await;
+    assert_eq!(setup.code(), "discord_account");
 }

@@ -26,7 +26,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use crate::config::{Config, DataPaths};
-use crate::fxserver_rights::{self, overlaps, same};
+use crate::fxserver_rights::{self, Given, overlaps, same};
 use crate::server_run::ServerLine;
 use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 use crate::{lock, run, update};
@@ -157,6 +157,9 @@ struct Plan {
     grants: Vec<Grant>,
     /// Each server's folder, as its launch settings name it: none before the panel's setup.
     servers: Vec<PathBuf>,
+    /// The folders launch settings name that are not there: left out, so that the install does
+    /// not stop halfway once the installed service is gone.
+    missing: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -168,8 +171,10 @@ struct Grant {
 impl Plan {
     async fn for_config(config: &Config, fxserver: Option<&str>) -> anyhow::Result<Self> {
         let program = std::env::current_exe().context("cannot tell where this executable is")?;
-        let servers = server_folders(config).await?;
-        Self::new(&program, config, &servers, fxserver)
+        let (servers, missing) = present(server_folders(config).await?);
+        let mut plan = Self::new(&program, config, &servers, fxserver)?;
+        plan.missing = missing;
+        Ok(plan)
     }
 
     fn new(
@@ -226,6 +231,7 @@ impl Plan {
             fxserver: fxserver.map(str::to_owned),
             grants,
             servers,
+            missing: Vec::new(),
         })
     }
 
@@ -308,6 +314,18 @@ impl Plan {
             let _ = writeln!(
                 text,
                 "the {NAME} service installed now is stopped, FXServer first, and replaced"
+            );
+        }
+        for folder in &self.missing {
+            let _ = writeln!(
+                text,
+                "note: {} is not there; once it is, {}",
+                folder.display(),
+                if self.fxserver.is_some() {
+                    "the running service gives it"
+                } else {
+                    "run `observer service install` again"
+                }
             );
         }
         if self.servers.is_empty() {
@@ -437,7 +455,7 @@ fn valid_account_name(name: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
 }
 
-/// The folder of each server whose launch settings the setup saved.
+/// The folder of each server whose launch settings the setup saved, each once.
 async fn server_folders(config: &Config) -> anyhow::Result<Vec<PathBuf>> {
     let paths = config.paths();
     if !paths.database.exists() {
@@ -446,9 +464,20 @@ async fn server_folders(config: &Config) -> anyhow::Result<Vec<PathBuf>> {
     let db = Database::open_existing(&paths.database, &paths.backups)
         .await
         .with_context(|| format!("cannot open {}", paths.database.display()))?;
-    let folders = fxserver_rights::server_folders(&Servers::new(db.clone(), Clock::system()), true).await;
+    let given = fxserver_rights::server_folders(&Servers::new(db.clone(), Clock::system()), true).await;
     db.close().await?;
-    folders
+    let mut folders: Vec<PathBuf> = Vec::new();
+    for given in given? {
+        if !folders.iter().any(|listed| same(listed, &given.folder)) {
+            folders.push(given.folder);
+        }
+    }
+    Ok(folders)
+}
+
+/// The folders that are there, then those that are not.
+fn present(folders: Vec<PathBuf>) -> (Vec<PathBuf>, Vec<PathBuf>) {
+    folders.into_iter().partition(|folder| folder.is_dir())
 }
 
 /// `observer service install`.
@@ -588,7 +617,15 @@ fn set_up(plan: &Plan) -> anyhow::Result<()> {
         }
     }
     let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
-    fxserver_rights::write_record(&record, &plan.servers)
+    let given: Vec<Given> = plan
+        .servers
+        .iter()
+        .map(|folder| Given {
+            server: String::new(),
+            folder: folder.clone(),
+        })
+        .collect();
+    fxserver_rights::write_record(&record, &given)
         .with_context(|| format!("cannot write {}", record.display()))?;
     observer_platform::register_event_source(NAME, &plan.program)
         .context("cannot register Observer in the Application event log")?;
@@ -624,9 +661,9 @@ pub async fn uninstall(args: &UninstallArgs) -> anyhow::Result<()> {
                 println!("take {grantee}'s rights on {}", grant.folder.display());
             }
             let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
-            for folder in fxserver_rights::read_record(&record).unwrap_or_default() {
-                if !plan.grants.iter().any(|grant| same(&grant.folder, &folder)) {
-                    println!("take {grantee}'s rights on {}", folder.display());
+            for given in fxserver_rights::read_record(&record).unwrap_or_default() {
+                if !plan.grants.iter().any(|grant| same(&grant.folder, &given.folder)) {
+                    println!("take {grantee}'s rights on {}", given.folder.display());
                 }
             }
             if let Some(name) = &plan.fxserver {
@@ -680,9 +717,9 @@ fn revoke(plan: &Plan, sid: &Sid) {
     let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
     let given = fxserver_rights::read_record(&record).unwrap_or_default();
     let mut folders: Vec<&Path> = plan.grants.iter().map(|grant| grant.folder.as_path()).collect();
-    for folder in &given {
-        if !folders.iter().any(|listed| same(listed, folder)) {
-            folders.push(folder);
+    for given in &given {
+        if !folders.iter().any(|listed| same(listed, &given.folder)) {
+            folders.push(&given.folder);
         }
     }
     for folder in folders {
@@ -1073,6 +1110,25 @@ mod tests {
             described.contains("is given the folder of each server the panel adds"),
             "{described}"
         );
+    }
+
+    #[test]
+    fn a_server_folder_that_is_not_there_is_left_out_and_said() {
+        let there = tempfile::tempdir().unwrap();
+        let gone = there.path().join("gone");
+
+        let (servers, missing) = present(vec![there.path().to_path_buf(), gone.clone()]);
+        assert_eq!(servers, [there.path().to_path_buf()]);
+        assert_eq!(missing, std::slice::from_ref(&gone));
+
+        let mut plan = separate(&there.path().to_string_lossy());
+        plan.missing = missing;
+        let described = plan.describe(false);
+        assert!(
+            described.contains(&format!("{} is not there", gone.display())),
+            "{described}"
+        );
+        assert!(described.contains("the running service gives it"), "{described}");
     }
 
     #[test]

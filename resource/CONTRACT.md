@@ -213,8 +213,11 @@ never listed. The event carries no file's contents, no address and no key.
   crashes first: the run ends anyway.
 - `observer:maintenance` says how things stand: the latest one of a run tells whether maintenance is
   on. A run that hears none started with maintenance off.
-- `observer:stateChanged` comes once the server is online, then at each change, and the bridge's
-  exports always give the latest: see [Server state](#server-state).
+- `observer:stateChanged` comes once the server is online, then at each change: see
+  [Server state](#server-state). Observer tells the bridge a fraction of a second after a change,
+  so an event of the same change, such as `observer:restartRescheduled`, may come while the exports
+  still give the state before it: in its handler, read the event's own fields. The bridge takes
+  `observer:shuttingDown` and `observer:maintenance` into the state before it raises them.
 - `observer:filesChanged` comes a few seconds after the changes it tells. One that would go out
   while the server is stopped or still starting is never raised, nor kept for later.
 
@@ -228,8 +231,8 @@ when they read it.
 ```lua
 local bridge = GetConvar('observer_bridge', '')
 
-local server, unknown = exports[bridge]:getServerState()
-if not unknown then
+local server = exports[bridge]:getServerState()
+if server then -- false until Observer has told the bridge
     local restart = exports[bridge]:getNextRestart()
     local maintenance = exports[bridge]:getMaintenance()
     local allowlist = exports[bridge]:getAllowlist()
@@ -251,9 +254,11 @@ end)
 | `getMaintenance()` | Maintenance mode, as `maintenance` below. |
 | `getAllowlist()` | The allowlist, as `allowlist` below. |
 
-- Until Observer has told the bridge, as the server starts, each export returns nil and `'unknown'`.
-  A resource the cfg starts reads nothing yet: the first `observer:stateChanged` brings the state,
-  once the server is online. One started later reads it at once.
+- Until Observer has told the bridge, as the server starts, each export returns `false` and
+  `'unknown'`, as the bridge's other exports refuse: `getNextRestart()` returns nil only when no
+  restart is planned. A resource the cfg starts reads nothing yet: the first
+  `observer:stateChanged` brings the state, once the server is online. One started later reads it
+  at once.
 - Each call returns a table of its own: change it as you like.
 - Should someone stop or restart the bridge itself, the new one holds nothing until Observer tells it
   again, which it does as soon as the bridge is ready.
@@ -262,7 +267,7 @@ end)
 
 | Field | Type | Meaning |
 |---|---|---|
-| `state` | string | `online`; `degraded` when Observer sees the server answer badly, `problems` saying how; `stopping` from `observer:shuttingDown` on. |
+| `state` | string | `online`; `degraded` when Observer sees the server answer badly, `problems` saying how; `stopping` from `observer:shuttingDown` on, its handlers included. |
 | `since` | integer | When the server took that state. |
 | `startedAt` | integer | When this run of FXServer was started. |
 | `problems` | array, or nil | While `degraded`: `httpLate` (FXServer's HTTP endpoint answers late, or not at all), `heartbeatLate` (the bridge's heartbeat is late: the main thread is slow), `mainThreadStalled` (the main thread made no tick between two reads), `probeUnauthorized` (FXServer refuses Observer's reads: something changed their credentials) or `watchdogBark` (FXServer's watchdog reported a stuck thread). |
@@ -298,8 +303,9 @@ for it: `observer:restartSkipped` then says so, and `nextRestart` moves to the n
 ### `observer:stateChanged`
 
 Raised by the bridge when the state it keeps moved: when Observer first tells it, once the server is
-online, then whenever a part of it changes, and when `observer:shuttingDown` makes the server
-`stopping`. It carries the whole state, as the exports give it.
+online, then whenever a part of it changes. It comes right after `observer:shuttingDown`, which makes
+the server `stopping`, and right after an `observer:maintenance` that changed maintenance. It
+carries the whole state, as the exports give it.
 
 | Field | Type | Meaning |
 |---|---|---|

@@ -9,8 +9,8 @@ use observer_clothing::store::Store;
 use observer_clothing::{edit, rules};
 use observer_domain::audit::AuditAction;
 use observer_domain::clothing::{
-    ClothingProjectView, Gender, ImportAnalysis, ImportApply, Item, ItemKind, Pack, PackMode, Placement,
-    Project, Resolution, SetAsideReason, Skin, TextureKind, TextureRef, VersionCause,
+    ClothingProjectView, Gender, ImportAnalysis, ImportApply, Item, ItemKind, LinkedFile, Pack, PackMode,
+    Placement, Project, Resolution, SetAsideReason, Skin, TextureKind, TextureRef, VersionCause,
 };
 use serde_json::json;
 
@@ -429,6 +429,96 @@ impl Clothing {
     }
 }
 
+impl Clothing {
+    /// Gives a garment the one file of an upload as its first-person model, a `.ydd` laid out for
+    /// Legacy, or as its cloth physics, a `.yld`: in place of the one it had.
+    pub async fn attach_linked(
+        &self,
+        caller: &Caller,
+        id: &str,
+        item_id: &str,
+        upload_id: &str,
+    ) -> Result<ClothingProjectView, Error> {
+        let _writer = self.inner.writer.lock().await;
+        let (record, mut project) = self.head(id).await?;
+        let Some(index) = project
+            .items
+            .iter()
+            .position(|item| item.id == item_id && !item.is_dummy() && item.asset.is_some())
+        else {
+            return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
+        };
+        let upload_id = upload_id.to_owned();
+        let (file, digest) = self
+            .blocking(move |store| {
+                let upload = Self::upload(store, &upload_id)?;
+                let refused =
+                    || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotLinked));
+                let [(path, digest)] = upload.files.iter().collect::<Vec<_>>()[..] else {
+                    return Err(refused());
+                };
+                let extension = path
+                    .rsplit_once('.')
+                    .map(|(_, extension)| extension.to_ascii_lowercase());
+                let file = match extension.as_deref() {
+                    Some("ydd")
+                        if matches!(
+                            store.facts(digest),
+                            Some(observer_domain::clothing::AssetFacts::Model { enhanced: false, .. })
+                        ) =>
+                    {
+                        LinkedFile::FirstPerson
+                    }
+                    Some("yld") if is_resource(&store.blob_path(digest).map_err(super::store_error)?) => {
+                        LinkedFile::Physics
+                    }
+                    _ => return Err(refused()),
+                };
+                let digest = digest.clone();
+                uploads::Uploads::of(store)
+                    .remove(&upload_id)
+                    .map_err(uploads::to_error)?;
+                Ok((file, digest))
+            })
+            .await?;
+        let item = &mut project.items[index];
+        match file {
+            LinkedFile::FirstPerson => item.first_person = Some(digest),
+            LinkedFile::Physics => item.physics = Some(digest),
+        }
+        let resource = project.resource.clone();
+        let cause = VersionCause::Edited {
+            edit: match file {
+                LinkedFile::FirstPerson => "attachFirstPerson",
+                LinkedFile::Physics => "attachPhysics",
+            }
+            .to_owned(),
+            count: 1,
+        };
+        let record = self
+            .commit(caller, project, cause, Vec::new(), record.head)
+            .await?;
+        self.audit(
+            Record::by(caller, AuditAction::ClothingProjectEdited)
+                .target(resource)
+                .details(
+                    json!({ "project": id, "version": record.head, "attachLinked": item_id, "file": file }),
+                ),
+        )
+        .await?;
+        self.view(id).await
+    }
+}
+
+/// Whether the file at `path` starts as every resource the game streams does, with `RSC7`.
+fn is_resource(path: &std::path::Path) -> bool {
+    use std::io::Read as _;
+    let mut magic = [0_u8; 4];
+    std::fs::File::open(path)
+        .and_then(|mut file| file.read_exact(&mut magic))
+        .is_ok_and(|()| &magic == b"RSC7")
+}
+
 /// A file of the upload that is neither a model nor a texture nor physics.
 fn is_other_digest(upload: &Upload, digest: &str) -> bool {
     upload
@@ -693,7 +783,7 @@ impl Clothing {
         request: observer_domain::clothing::TexturesOptimise,
     ) -> Result<observer_domain::clothing::TexturesOptimised, Error> {
         use observer_clothing::facts::{self, FileKind};
-        use observer_domain::clothing::TextureNotOptimised;
+        use observer_domain::clothing::{TextureNotOptimised, UnchangedCause};
         let _writer = self.inner.writer.lock().await;
         let (record, mut project) = self.head(id).await?;
         if request
@@ -705,7 +795,7 @@ impl Clothing {
         }
         let (project, optimised, before, after, failed) = self
             .blocking(move |store| {
-                let mut remade: BTreeMap<String, Result<String, String>> = BTreeMap::new();
+                let mut remade: BTreeMap<String, Result<String, (UnchangedCause, String)>> = BTreeMap::new();
                 let (mut optimised, mut before, mut after) = (0, 0_u64, 0_u64);
                 let mut failed = Vec::new();
                 for item in project
@@ -722,13 +812,16 @@ impl Clothing {
                         let outcome = remade
                             .entry(digest.clone())
                             .or_insert_with(|| {
-                                let bytes = store.read_blob(&digest).map_err(|error| error.to_string())?;
+                                let kept = |error: observer_clothing::store::StoreError| {
+                                    (UnchangedCause::Store, error.to_string())
+                                };
+                                let bytes = store.read_blob(&digest).map_err(kept)?;
                                 let (out, _) =
                                     observer_clothing::textures::optimise_ytd(&bytes, &request.options)
-                                        .map_err(|error| error.to_string())?;
+                                        .map_err(|error| (error.cause(), error.to_string()))?;
                                 before += bytes.len() as u64;
                                 after += out.len() as u64;
-                                let made = store.add_bytes(&out).map_err(|error| error.to_string())?;
+                                let made = store.add_bytes(&out).map_err(kept)?;
                                 let _ = store.put_facts(&made, &facts::read(FileKind::Textures, &out));
                                 Ok(made)
                             })
@@ -738,9 +831,10 @@ impl Clothing {
                                 texture.asset = Some(made);
                                 optimised += 1;
                             }
-                            Err(reason) => failed.push(TextureNotOptimised {
+                            Err((cause, reason)) => failed.push(TextureNotOptimised {
                                 item_id: item.id.clone(),
                                 texture_id: texture.id.clone(),
+                                cause,
                                 reason,
                             }),
                         }
@@ -942,6 +1036,7 @@ impl Clothing {
                     Err(error) => preview.failed.push(ModelNotCleaned {
                         item_id,
                         asset,
+                        cause: error.cause(),
                         reason: error.to_string(),
                     }),
                 }
@@ -1065,6 +1160,7 @@ impl Clothing {
                                 failed.push(ModelNotCleaned {
                                     item_id: item.id.clone(),
                                     asset: digest.clone(),
+                                    cause: error.cause(),
                                     reason: error.to_string(),
                                 });
                             }

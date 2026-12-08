@@ -16,9 +16,11 @@ use std::time::{Duration, Instant};
 use common::{Port, Ports};
 use observer_domain::edition::Edition;
 use observer_domain::launch::{ExtraArgument, LaunchSettings, OneSync};
+use observer_domain::server_data::{EndpointProtocol, FindingKind};
+use observer_fxserver::cfg::OtherEndpoint;
 use observer_fxserver::console::{ConsoleHub, plain};
 use observer_fxserver::health::HealthLimits;
-use observer_fxserver::launch::ServerLaunch;
+use observer_fxserver::launch::{Neighbours, NeighboursFuture, ServerLaunch};
 use observer_fxserver::pre_launch::{PreLaunch, PreLaunchFuture, PreLaunchRequest, TOOLS};
 use observer_fxserver::recovery::RecoveryPolicy;
 use observer_fxserver::stdin::UserCommand;
@@ -429,15 +431,51 @@ ensure ghost
         .seen
         .iter()
         .filter_map(|kind| match kind {
-            EventKind::CfgWarning { finding, .. }
-                if finding.kind == observer_domain::server_data::FindingKind::ResourceMissing =>
-            {
+            EventKind::CfgWarning { finding, .. } if finding.kind == FindingKind::ResourceMissing => {
                 finding.params.name.clone()
             }
             _ => None,
         })
         .collect();
     assert_eq!(missing, ["ghost"], "{:#?}", lab.seen);
+    lab.shut_down(false).await;
+}
+
+/// The endpoints another server adds, as the test sets them.
+#[derive(Debug, Default)]
+struct Others(Mutex<Vec<OtherEndpoint>>);
+
+impl Neighbours for Others {
+    fn endpoints(&self) -> NeighboursFuture<'_> {
+        Box::pin(async move { self.0.lock().unwrap().clone() })
+    }
+}
+
+#[tokio::test]
+async fn a_launch_warns_of_an_endpoint_another_server_adds_and_starts_all_the_same() {
+    let work = Work::new([]);
+    let others = Arc::new(Others::default());
+    let given = Arc::clone(&others) as Arc<dyn Neighbours>;
+    let mut lab = Lab::tuned(&work, move |settings| settings.neighbours = Some(given)).await;
+    *others.0.lock().unwrap() = vec![OtherEndpoint {
+        protocol: EndpointProtocol::Tcp,
+        address: SocketAddr::from(([127, 0, 0, 1], lab.port.number)),
+        server: "Lab two".to_owned(),
+    }];
+
+    lab.supervisor.start("test").await.unwrap();
+    let warning = lab
+        .event(|kind| matches!(kind, EventKind::CfgWarning { .. }))
+        .await;
+    lab.state(State::Online).await;
+
+    match warning {
+        EventKind::CfgWarning { finding, .. } => {
+            assert_eq!(finding.kind, FindingKind::EndpointOnOtherServer);
+            assert_eq!(finding.params.server.as_deref(), Some("Lab two"));
+        }
+        _ => unreachable!(),
+    }
     lab.shut_down(false).await;
 }
 

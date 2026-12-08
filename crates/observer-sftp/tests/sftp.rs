@@ -427,6 +427,8 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
         permissions: Permissions::NONE,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),
@@ -470,6 +472,8 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
         permissions: Permissions::NONE,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),

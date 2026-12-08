@@ -166,8 +166,27 @@ export const alerts = section('alerts', {
     signal: (value) => `signal ${value}`,
     thread: (name) => `thread ${name}`,
     snapshot: 'dump pris avant l’arrêt forcé',
+    notListed: 'Absent de la liste',
+    unreachable:
+        'La liste des serveurs de Cfx.re n’atteint pas le serveur : les joueurs risquent de ne pas l’y trouver, ni de s’y connecter.',
     open: 'Ouvrir les diagnostics',
     needsPermission: 'Demande la permission Voir les diagnostics',
+    listing: {
+        show: 'Que vérifier',
+        firewall: (port) =>
+            port === null
+                ? 'Laissez entrer le port de jeu, en TCP et en UDP, dans le pare-feu de cette machine.'
+                : `Laissez entrer le port ${port}, en TCP et en UDP, dans le pare-feu de cette machine.`,
+        router: (port) =>
+            port === null
+                ? 'Redirigez le port de jeu, en TCP et en UDP, du routeur ou de l’hébergeur vers cette machine.'
+                : `Redirigez le port ${port}, en TCP et en UDP, du routeur ou de l’hébergeur vers cette machine.`,
+        override:
+            'Si les joueurs atteignent le serveur à une autre adresse que celle d’où il répond, donnez cette adresse à sv_listingIpOverride dans le cfg.',
+        windows:
+            'Sous Windows, ces règles laissent entrer le port. Lancez-les dans PowerShell ouvert en administrateur :',
+        rule: 'Règles du pare-feu',
+    },
 });
 
 export const diagnostics = section('diagnostics', {

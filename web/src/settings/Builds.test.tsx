@@ -41,6 +41,8 @@ const page = async (permissions: string, isOwner = false) => {
             isOwner,
             permissions,
             mustChangePassword: false,
+            twoFactor: false,
+            mustSetUpTwoFactor: false,
             discord: false,
         },
         around: (content: ReactNode) => (

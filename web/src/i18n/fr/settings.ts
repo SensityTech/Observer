@@ -114,7 +114,7 @@ export const settings = section('settings', {
         },
         account: {
             name: 'Mon compte',
-            about: 'Votre langue, votre mot de passe, où vous êtes connecté, et vos clés SSH.',
+            about: 'Votre langue, votre mot de passe, la double authentification, où vous êtes connecté, et vos clés SSH.',
         },
     },
     items: {
@@ -430,6 +430,10 @@ export const settings = section('settings', {
             label: 'Rôles',
             about: 'Des ensembles nommés de permissions, donnés aux comptes à la main ou par leurs rôles sur Discord.',
         },
+        twoFactorRequired: {
+            label: 'Exiger la double authentification',
+            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
+        },
         discordApplication: {
             label: 'ID de l’application',
             about: 'Sur le portail développeur de Discord, sous General Information.',
@@ -485,6 +489,10 @@ export const settings = section('settings', {
         password: {
             label: 'Mot de passe',
             about: 'Changez votre mot de passe. Vos autres sessions sont déconnectées.',
+        },
+        twoFactor: {
+            label: 'Double authentification',
+            about: 'Un code d’une application d’authentification après votre mot de passe, et des codes de secours pour un téléphone perdu.',
         },
         sessions: {
             label: 'Sessions',
@@ -560,7 +568,7 @@ export const settings = section('settings', {
         },
         clothingTextureBudget: {
             label: 'Dictionnaires de textures au plus',
-            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 95 500\u00a0: le pool de 95 500 du jeu est partagé avec les véhicules et les intérieurs. Vide n’avertit de rien.',
+            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 155 500\u00a0: le pool TxdStore du jeu, 105 500 sous FiveM Legacy et jusqu’à 50 000 de plus par le cfg, est partagé avec les véhicules et les cartes. Vide n’avertit de rien.',
         },
         clothingStreamBudget: {
             label: 'Mégaoctets streamés au plus',
@@ -780,6 +788,15 @@ export const settings = section('settings', {
         standsAt: (name, x, y) => `${name} en ${x}, ${y}`,
         onImage: (x, y) => `Sur l’image\u00a0: ${x}, ${y} px`,
         notClicked: 'Pas encore placé sur l’image',
+        tiles: {
+            cutting:
+                'Découpage en tuiles, une seule fois, pour que la carte ne charge que ce qu’elle montre…',
+            ready: (zooms) =>
+                `Découpée en tuiles sur ${count(zooms, { one: 'niveau de zoom', other: 'niveaux de zoom' })}\u00a0: la carte ne charge que ce qu’elle montre, jusqu’aux pixels de l’image.`,
+            tooLarge:
+                'Trop grande pour être découpée en JPEG ou en WebP\u00a0: la carte la charge entière. Enregistrée en PNG, elle est découpée quelle que soit sa taille.',
+            failed: 'Elle n’a pas pu être découpée en tuiles\u00a0: la carte la charge entière.',
+        },
         apply: 'Placer l’image',
         tooClose:
             'Les deux endroits sont trop proches\u00a0: choisissez des endroits éloignés, d’un bout à l’autre de la carte.',
