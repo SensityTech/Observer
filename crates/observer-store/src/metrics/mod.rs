@@ -35,6 +35,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../../migrations/metrics/0005_ticks.sql")),
     M::up(include_str!("../../migrations/metrics/0006_start_times.sql")),
     M::up(include_str!("../../migrations/metrics/0007_quarter_rollups.sql")),
+    M::up(include_str!("../../migrations/metrics/0008_still_listed.sql")),
 ];
 
 const SHAPE: Shape = Shape {

@@ -937,3 +937,38 @@ fn the_hours_of_a_day_chart_start_on_the_zones_own_hours() {
     }
     assert_eq!(buckets(DropsRange::Day, NOW_MS, &TimeZone::UTC)[23], NOW_MS);
 }
+
+#[tokio::test]
+async fn a_drop_the_next_list_contradicted_counts_in_the_coverage_before_and_after_its_hour_rolls_up() {
+    let mut lab = Lab::new().await;
+    let run = lab.run(1, NOW_MS - DAY_MS, None, 3095).await;
+    lab.play(run, NOW_MS - 3 * HOUR_MS, HOUR_MS, DropCategory::Quit, None, None)
+        .await;
+    lab.play(run, NOW_MS - 3 * HOUR_MS, HOUR_MS, DropCategory::Quit, None, None)
+        .await;
+    lab.metrics
+        .write(|tx| sessions::still_listed(tx, 1))
+        .await
+        .unwrap();
+    let coverage = async |lab: &Lab| {
+        lab.read(|conn| summary(conn, DropsRange::Day, now(), &TimeZone::UTC, 0))
+            .await
+            .summary
+            .coverage
+    };
+
+    assert_eq!(coverage(&lab).await.still_listed, 1);
+    let hours = lab.read(|conn| stored::pending_hours(conn, NOW_MS)).await;
+    lab.metrics
+        .write(move |tx| -> Result<(), StoreError> {
+            for hour in hours {
+                stored::roll_up(tx, hour, NOW_MS)?;
+            }
+            sessions::expire(tx, NOW_MS)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let after = coverage(&lab).await;
+    assert_eq!((after.sessions, after.still_listed), (2, 1));
+}

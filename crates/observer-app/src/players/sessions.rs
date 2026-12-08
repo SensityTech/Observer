@@ -113,6 +113,8 @@ pub(super) enum SessionWrite {
     /// A session Observer closed itself takes the drop FXServer reported after: its end and
     /// length stay, as its play time was credited with them.
     Reclassify(Closure),
+    /// FXServer's next player list still showed the player of this reported drop.
+    StillListed(i64),
 }
 
 /// What was dropped or doubted, counted rather than logged.
@@ -126,6 +128,8 @@ pub(super) struct Counts {
     pub(super) untracked: usize,
     /// Labels for a net id without a session.
     pub(super) unmatched_labels: usize,
+    /// Reported drops whose player FXServer's next list still showed.
+    pub(super) still_listed: usize,
 }
 
 struct Run {
@@ -138,6 +142,9 @@ struct Run {
     early_drops: HashMap<u32, Instant>,
     /// Sessions Observer closed itself, for the drop that may come late, with their licence.
     closed_by_observer: HashMap<u32, (i64, Instant, Option<String>)>,
+    /// Reported drops of a player with a licence, until a player list settled after them says
+    /// whether the player is gone.
+    reported: HashMap<u32, (i64, Instant, String)>,
     /// Sessions of licences forgotten during the run: what comes for them keeps no text.
     forgotten: HashSet<i64>,
     /// When each net id's last session ended: a list asked before cannot reopen it.
@@ -219,6 +226,7 @@ impl Sessions {
             roster: None,
             early_drops: HashMap::new(),
             closed_by_observer: HashMap::new(),
+            reported: HashMap::new(),
             forgotten: HashSet::new(),
             ended_at: HashMap::new(),
             untracked: HashMap::new(),
@@ -334,6 +342,7 @@ impl Sessions {
             return;
         }
         run.closed_by_observer.remove(&joined.net_id);
+        run.reported.remove(&joined.net_id);
         run.untracked.remove(&joined.net_id);
         if let Some(stale) = run.open.remove(&joined.net_id) {
             // Net ids come back: a join on one still open means its drop was lost.
@@ -436,6 +445,10 @@ impl Sessions {
 
         if let Some(open) = run.open.remove(&dropped.net_id) {
             run.ended_at.insert(dropped.net_id, report.received);
+            if let Some(license) = license_of(&open.identity) {
+                run.reported
+                    .insert(dropped.net_id, (open.id, report.received, license));
+            }
             closure.id = open.id;
             if run.forgotten.contains(&open.id) {
                 blank(&mut closure);
@@ -576,6 +589,22 @@ impl Sessions {
             .retain(|_, dropped| at.duration_since(*dropped) < EARLY_DROP);
         run.closed_by_observer
             .retain(|_, (_, closed, _)| at.duration_since(*closed) < LATE_DROP);
+        let shown: HashMap<u32, _> = list.shown.iter().map(|listed| (listed.id, listed)).collect();
+        // The first list asked after a reported drop settled: the same licence under the same net
+        // id means the player never left.
+        let mut still_listed = Vec::new();
+        run.reported.retain(|net_id, (session, reported, license)| {
+            if at < *reported + LIST_LAG {
+                return at.duration_since(*reported) < LATE_DROP;
+            }
+            if shown
+                .get(net_id)
+                .is_some_and(|listed| listed_license(listed) == Some(license.as_str()))
+            {
+                still_listed.push(*session);
+            }
+            false
+        });
         // The last page of a roster may never come: then the list follows players again.
         let given_up = run
             .roster
@@ -583,7 +612,6 @@ impl Sessions {
             .is_some();
         run.ended_at
             .retain(|_, ended| at.duration_since(*ended) < LIST_LAG * 2);
-        let shown: HashMap<u32, _> = list.shown.iter().map(|listed| (listed.id, listed)).collect();
         let pings: HashMap<u32, Option<u32>> = list.players.iter().copied().collect();
         let mut gone = Vec::new();
         let mut unconfirmed = 0;
@@ -638,6 +666,10 @@ impl Sessions {
             self.confirm(net_id);
         }
         self.counts.unconfirmed += unconfirmed;
+        self.counts.still_listed += still_listed.len();
+        self.writes
+            .sessions
+            .extend(still_listed.into_iter().map(SessionWrite::StillListed));
         self.counts.rosters_given_up += usize::from(given_up);
         for net_id in gone {
             if let Some(open) = self.run.as_mut().and_then(|run| run.open.remove(&net_id)) {
@@ -849,11 +881,15 @@ fn held_by_another(identity: &Identity, listed: &Listed) -> bool {
     let Identity::Confirmed { license, .. } = identity else {
         return false;
     };
+    listed_license(listed).is_some_and(|listed| listed != license)
+}
+
+fn listed_license(listed: &Listed) -> Option<&str> {
     listed
         .identifiers
         .iter()
         .find(|identifier| identifier.starts_with("license:"))
-        .is_some_and(|listed| listed != license)
+        .map(String::as_str)
 }
 #[cfg(test)]
 mod tests;

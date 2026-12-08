@@ -668,6 +668,7 @@ impl Drops {
                     generation: row.generation,
                     synthesized: row.synthesized,
                     incident: row.incident.is_some(),
+                    still_listed: row.still_listed,
                 }
             })
             .collect())

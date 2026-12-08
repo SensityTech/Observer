@@ -4080,6 +4080,8 @@ export const en = {
         exportFailed: 'The export could not be made.',
         loading: 'Reading the player drops',
         failed: 'The player drops could not be read. They are read again in 30 s.',
+        stillListed: (drops: number) =>
+            `FXServer's next player list still showed ${count(drops, { one: 'player', other: 'players' })} after their reported drop, under the same server id and licence: ${drops === 1 ? 'that drop' : 'those drops'} may not have happened. ${drops === 1 ? 'It counts' : 'They count'} in the rates as reported; the log marks ${drops === 1 ? 'it' : 'them'} Still listed.`,
         coverage: (closed: number, sessions: number, share: string, missed: number, lost: number) =>
             `Observer closed ${formatNumber('en', closed)} of ${count(sessions, { one: 'session', other: 'sessions' })} itself (${share}): ${formatNumber('en', missed)} left FXServer's player list without a drop, ${formatNumber('en', lost)} were still open when Observer stopped. How they ended is not known, so they stay out of the rates and the breakdown.`,
         categories: {
@@ -4417,6 +4419,7 @@ export const en = {
             inGame: 'In game',
             byResource: (resource: ReactNode): ReactNode => ['by ', resource],
             closedByObserver: 'Closed by Observer',
+            stillListed: 'Still listed',
             duringIncident: 'During an incident',
             runValue: (run: number) => `Run ${run}`,
             filterRun: (run: number) => `Show run ${run} only`,

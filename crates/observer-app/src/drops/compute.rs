@@ -433,6 +433,7 @@ pub(super) fn summary(
                 sessions: shown.sessions,
                 missed: unclosed(DropKind::Missed),
                 lost: unclosed(DropKind::Lost),
+                still_listed: shown.groups().iter().map(|group| group.still_listed).sum(),
             },
             kept_from: at(reads.kept_from_ms, now),
         },

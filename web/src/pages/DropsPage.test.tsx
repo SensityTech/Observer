@@ -188,6 +188,8 @@ describe('DropsPage', () => {
         expect(timeouts.getByRole('button', { name: 'Falling −20%' })).not.toBeNull();
         // 82 of 1,520 sessions closed by Observer: more than 5%, said once.
         expect(screen.getByText(en.drops.coverage(82, 1_520, '5.4%', 70, 12))).not.toBeNull();
+        // 3 reported drops FXServer's next list contradicted, said whatever their share.
+        expect(screen.getByText(en.drops.stillListed(3))).not.toBeNull();
     });
 
     it('should keep the log, the reason groups and the names from a statistics viewer', async () => {
@@ -350,6 +352,8 @@ describe('DropsPage', () => {
         expect(within(rows[2]!).getByText(en.drops.log.noPlayer)).not.toBeNull();
         // A reason a resource wrote stays text.
         expect(within(rows[1]!).getByText(LOG.rows[1]!.reason!)).not.toBeNull();
+        expect(within(rows[1]!).getByText(en.drops.log.stillListed)).not.toBeNull();
+        expect(within(rows[0]!).queryByText(en.drops.log.stillListed)).toBeNull();
     });
 
     it('should narrow the log to the signature of a row', async () => {

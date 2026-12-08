@@ -348,6 +348,8 @@ pub struct Group {
     /// Of the drops, those whose phase FXServer could tell, and those of a player still loading.
     pub phased: i64,
     pub loading: i64,
+    /// Of the drops, those FXServer's next player list contradicted.
+    pub still_listed: i64,
 }
 
 impl Group {
@@ -393,6 +395,7 @@ impl Counts {
             known.incidents += group.incidents;
             known.phased += group.phased;
             known.loading += group.loading;
+            known.still_listed += group.still_listed;
         } else {
             self.index.insert(key, self.groups.len());
             self.groups.push(group);
@@ -423,7 +426,7 @@ pub fn live(conn: &Connection, from_ms: i64, to_ms: i64, now_ms: i64) -> Result<
                 CASE category WHEN 'crash' THEN coalesce(signature, 0) WHEN 'kick' THEN coalesce(resource, 0)
                     ELSE 0 END AS subject,
                 count(*), count(incident), count(*) FILTER (WHERE incident_first = 1),
-                count(phase), count(*) FILTER (WHERE phase = 'loading')
+                count(phase), count(*) FILTER (WHERE phase = 'loading'), count(*) FILTER (WHERE still_listed = 1)
          FROM player_session WHERE ended_ms >= ?1 AND ended_ms < ?2
          GROUP BY category, coalesce(kind, ''), subject",
     )?;
@@ -467,6 +470,7 @@ fn group(row: &Row<'_>) -> rusqlite::Result<Group> {
         incidents: row.get(5)?,
         phased: row.get(6)?,
         loading: row.get(7)?,
+        still_listed: row.get(8)?,
     })
 }
 
@@ -516,8 +520,8 @@ pub fn roll_up(tx: &Transaction<'_>, hour: i64, now_ms: i64) -> Result<(), Store
         for group in counts.groups() {
             tx.execute(
                 "INSERT INTO drop_15m (quarter, category, kind, subject, drops, incident_drops, incidents, phased,
-                     loading)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                     loading, still_listed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 params![
                     quarter,
                     group.category.as_str(),
@@ -528,6 +532,7 @@ pub fn roll_up(tx: &Transaction<'_>, hour: i64, now_ms: i64) -> Result<(), Store
                     group.incidents,
                     group.phased,
                     group.loading,
+                    group.still_listed,
                 ],
             )?;
         }
@@ -561,7 +566,7 @@ pub fn quarterly(
     {
         let mut statement = conn.prepare_cached(
             "SELECT d.quarter, d.category, d.kind, d.subject, d.drops, d.incident_drops, d.incidents, d.phased,
-                 d.loading
+                 d.loading, d.still_listed
              FROM drop_15m d JOIN drop_rolled r ON r.hour = d.quarter - d.quarter % 3600
              WHERE d.quarter >= ?1 AND d.quarter < ?2",
         )?;
@@ -579,6 +584,7 @@ pub fn quarterly(
                 incidents: row.get(6)?,
                 phased: row.get(7)?,
                 loading: row.get(8)?,
+                still_listed: row.get(9)?,
             });
         }
     }
@@ -1020,6 +1026,7 @@ pub struct LogRow {
     pub player: Option<[u8; 16]>,
     pub synthesized: bool,
     pub incident: Option<i64>,
+    pub still_listed: bool,
 }
 
 pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogRow>, StoreError> {
@@ -1028,7 +1035,7 @@ pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogR
     }
     let mut sql = String::from(
         "SELECT s.id, s.ended_ms, s.length_ms, s.category, s.kind, r.name, s.signature, s.reason_text, s.phase,
-                s.run, sr.generation, s.player, s.synthesized, s.incident
+                s.run, sr.generation, s.player, s.synthesized, s.incident, s.still_listed
          FROM player_session s JOIN server_run sr ON sr.id = s.run LEFT JOIN resource_name r ON r.id = s.resource
          WHERE s.ended_ms IS NOT NULL AND s.ended_ms >= ? AND s.ended_ms < ?",
     );
@@ -1084,6 +1091,7 @@ pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogR
             player: row.get(11)?,
             synthesized: row.get(12)?,
             incident: row.get(13)?,
+            still_listed: row.get(14)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)
