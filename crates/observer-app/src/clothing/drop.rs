@@ -306,9 +306,13 @@ impl Clothing {
                 let Some(taking) = read_taking(store) else {
                     return Ok(None);
                 };
-                forget_taking(store);
                 let ours = taking.folder == folder && taking.project == project;
-                Ok((ours && imported_since(store, &taking.project, taking.latest)).then_some(taking))
+                if ours && imported_since(store, &taking.project, taking.latest) {
+                    // Forgotten once its files are filed away, should Observer stop again first.
+                    return Ok(Some(taking));
+                }
+                forget_taking(store);
+                Ok(None)
             })
             .await
             .ok()
