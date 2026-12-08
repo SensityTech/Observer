@@ -33,9 +33,12 @@ const words = en.myAccount.twoFactor;
 const setup = en.twoFactorSetup;
 const second = en.login.second;
 
+/** The account menu closes when the account reads anew: opened again until its item is there. */
 const signOut = async (page: Page) => {
-    await page.getByRole('button', { name: en.account.menu('ada') }).click();
-    await page.getByRole('menuitem', { name: en.account.signOut }).click();
+    await expect(async () => {
+        await page.getByRole('button', { name: en.account.menu('ada') }).click();
+        await page.getByRole('menuitem', { name: en.account.signOut }).click({ timeout: 2_000 });
+    }).toPass();
     await expect(page.getByRole('button', { name: en.login.submit, exact: true })).toBeVisible();
 };
 
@@ -121,6 +124,7 @@ export const twoFactorFlows = (page: () => Page) => {
         await dialog.getByLabel(words.password, { exact: true }).fill(PASSWORD);
         await dialog.getByRole('button', { name: words.turnOff, exact: true }).click();
         await expect(at.getByText(words.turnedOff)).toBeVisible();
+        await expect(at.getByText(words.aboutOff)).toBeVisible();
 
         await fromRail(at, en.nav.overview);
         await signOut(at);
