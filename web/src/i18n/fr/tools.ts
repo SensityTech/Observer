@@ -258,7 +258,7 @@ export const tools = section('tools', {
             count: (files) => count(files, { one: 'fichier lourd', other: 'fichiers lourds' }),
             onlyOversized: 'Trop gros uniquement',
             oversized: 'Trop gros',
-            size: (mib) => `${mib} Mio`,
+            size: (mib) => `${mib}\u00a0Mio`,
             memory: { physical: 'Physique', virtual: 'Virtuelle' },
             next: 'Observer allège les dictionnaires de textures (.ytd), sur FiveM pour GTAV Legacy\u00a0: cochez-les ci-dessus. Les modèles (.ydr, .ydd, .yft) ne sont pas réécrits\u00a0; un modèle s’allège dans un outil de modélisation.',
         },
