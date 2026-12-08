@@ -239,7 +239,7 @@ async fn session(state: &AppState, node: &Node, opened: Opened, stop: &Cancellat
         requests: HashMap::new(),
         bodies: HashMap::new(),
         subs: HashMap::new(),
-        bans: Vec::new(),
+        bans: HubBans::default(),
     };
     let mut pairings = node.pairings();
     pairings.borrow_and_update();
@@ -310,8 +310,35 @@ struct Work {
     requests: HashMap<u64, AbortHandle>,
     bodies: HashMap<u64, mpsc::Sender<Bytes>>,
     subs: HashMap<u64, AbortHandle>,
-    /// The hub's bans as their batches come, until the last.
-    bans: Vec<HubBan>,
+    bans: HubBans,
+}
+
+/// The hub's bans as their batches come, until the last, which makes them whole.
+#[derive(Default)]
+struct HubBans {
+    held: Vec<HubBan>,
+    /// More than a node keeps came: this sending is left out whole, since a part of it taken as
+    /// the whole would lift the rest.
+    too_many: bool,
+}
+
+impl HubBans {
+    /// Every ban the hub holds, once the last batch came and none was left out.
+    fn add(&mut self, batch: Vec<HubBan>, last: bool) -> Option<Vec<HubBan>> {
+        if !self.too_many && self.held.len() + batch.len() > MAX_HUB_BANS {
+            warn!("the hub sends more bans than a node keeps: they are left out");
+            self.too_many = true;
+            self.held.clear();
+        }
+        if !self.too_many {
+            self.held.extend(batch);
+        }
+        if !last {
+            return None;
+        }
+        let held = std::mem::take(&mut self.held);
+        (!std::mem::take(&mut self.too_many)).then_some(held)
+    }
 }
 
 impl Work {
@@ -381,14 +408,7 @@ impl Work {
                 }
             }
             ToNode::Bans { bans, last } => {
-                if self.bans.len() + bans.len() > MAX_HUB_BANS {
-                    warn!("the hub sends more bans than a node keeps: they are left out");
-                    self.bans.clear();
-                    return;
-                }
-                self.bans.extend(bans);
-                if last {
-                    let bans = std::mem::take(&mut self.bans);
+                if let Some(bans) = self.bans.add(bans, last) {
                     let (state, node) = (self.state.clone(), self.node.clone());
                     self.tasks
                         .spawn(async move { take_bans(&state, &node, bans).await });
@@ -698,6 +718,36 @@ mod tests {
             assert!(wait >= Duration::from_secs(base), "{attempt}: {wait:?}");
             assert!(wait < Duration::from_secs(base + 1), "{attempt}: {wait:?}");
         }
+    }
+
+    fn hub_ban(code: &str) -> HubBan {
+        HubBan {
+            code: code.to_owned(),
+            name: None,
+            license: None,
+            reason: "Aimbot".to_owned(),
+            by: "ada".to_owned(),
+            created_at: jiff::Timestamp::UNIX_EPOCH,
+            ends_at: None,
+            held: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_hub_s_bans_are_taken_whole_at_their_last_batch_or_not_at_all() {
+        let mut bans = HubBans::default();
+
+        assert_eq!(bans.add(vec![hub_ban("AAAA-AAAA")], false), None);
+        let whole = bans.add(vec![hub_ban("BBBB-BBBB")], true).unwrap();
+        assert_eq!(whole.len(), 2);
+
+        let many = vec![hub_ban("CCCC-CCCC"); MAX_HUB_BANS];
+        assert_eq!(bans.add(many, false), None);
+        assert_eq!(bans.add(vec![hub_ban("DDDD-DDDD")], false), None);
+        assert_eq!(bans.add(vec![hub_ban("EEEE-EEEE")], true), None);
+
+        let next = bans.add(vec![hub_ban("FFFF-FFFF")], true).unwrap();
+        assert_eq!(next.len(), 1);
     }
 
     #[test]
