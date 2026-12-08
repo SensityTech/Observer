@@ -35,6 +35,10 @@ export const map = section('map', {
     nobody: 'Personne n’est sur la carte.',
     listHint:
         'Un clic centre la carte sur un joueur\u202f; Suivre l’y garde. Les traces sont les endroits que cette page a vus depuis son ouverture\u00a0: Observer ne stocke aucune position.',
+    area: 'Carte en direct',
+    keys: 'Carte sélectionnée, les flèches la déplacent, d’un plus grand pas avec Maj\u202f; + et − zooment et dézooment\u202f; 0 ou Début montre toute la carte.',
+    cutting:
+        'L’image de la carte est découpée en tuiles, une seule fois\u00a0: elle s’affiche dans quelques secondes.',
     follow: 'Suivre',
     following: 'Suivi',
     zoom: 'Zoom',

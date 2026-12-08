@@ -1,12 +1,23 @@
 import { Maximize, Minus, Plus } from 'lucide-react';
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
+import {
+    useCallback,
+    useEffect,
+    useId,
+    useLayoutEffect,
+    useRef,
+    useState,
+    type KeyboardEvent,
+    type ReactNode,
+} from 'react';
 
 import type { MapBounds } from '../api/generated/MapBounds';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { GRID_BOUNDS, niceStep, toFraction, type Tier } from './geometry';
-import { SEA, TILES_BOUNDS, TILES_WORLD, tilesIn, type TileStyle } from './tiles';
+import { ImageTiles } from './ImageTiles';
+import { isMapKey, mapKey } from './keys';
+import { SEA, TILES_BOUNDS, TILES_WORLD, tilesIn, type Pyramid, type TileStyle } from './tiles';
 
 /** A player as the map draws them: where, in which colour, and what a reader hears. */
 export type Dot = { id: number; x: number; y: number; tier: Tier; name: string; label: string };
@@ -53,9 +64,20 @@ const GRID_WIDTH = 1000;
 
 type View = { scale: number; x: number; y: number };
 
+/** The owner's image: its size in pixels, and its tiles once cut, or else the whole image. */
+export type MapImageShown = {
+    width: number;
+    height: number;
+    version: string;
+    tiles: Pyramid | null;
+    /** A `blob:` address of the whole image, drawn when it has no tiles. */
+    url: string | null;
+};
+
 /**
  * The map: Rockstar's own as tiles, the owner's image placed in the game, or a grid of game
- * coordinates, dragged and zoomed, with a mark for each player that keeps its size whatever the zoom.
+ * coordinates, dragged and zoomed with the pointer or the keyboard, with a mark for each player
+ * that keeps its size whatever the zoom.
  */
 export function MapCanvas({
     tiles = null,
@@ -79,8 +101,8 @@ export function MapCanvas({
     tiles?: TileStyle | null;
     /** Rockstar's servers did not send the map. */
     onTilesFailed?: () => void;
-    /** A `blob:` address and the image's size in pixels, or null for the grid. */
-    image: { url: string; width: number; height: number } | null;
+    /** The owner's image, or null for the grid. */
+    image: MapImageShown | null;
     /** Where the image's edges lie in the game; null draws the grid. */
     bounds: MapBounds | null;
     dots: Dot[];
@@ -106,8 +128,10 @@ export function MapCanvas({
     const { t } = useI18n();
     const words = t.map;
     const box = useRef<HTMLDivElement>(null);
+    const keysId = useId();
     const [size, setSize] = useState({ width: 0, height: 0 });
-    const placed = tiles === null && image !== null && bounds !== null;
+    const placed =
+        tiles === null && image !== null && bounds !== null && (image.tiles !== null || image.url !== null);
     const area = tiles !== null ? TILES_BOUNDS : placed ? bounds : GRID_BOUNDS;
     const world =
         tiles !== null
@@ -190,7 +214,7 @@ export function MapCanvas({
     // The first view shows every player, or the whole map; another map under them starts over, but
     // another style of the same one.
     const framedFor = useRef<string | null>(null);
-    const base = tiles !== null ? 'tiles' : placed ? image.url : 'grid';
+    const base = tiles !== null ? 'tiles' : placed ? image.version : 'grid';
     useEffect(() => {
         if (size.width > 0 && framedFor.current !== base) {
             framedFor.current = base;
@@ -226,6 +250,12 @@ export function MapCanvas({
         const opposite = place({ x: frame.east, y: frame.south });
         setView(fitting(corner.x, corner.y, opposite.x, opposite.y));
     }, [frame]);
+
+    const whole = () => {
+        if (size.width > 0) {
+            setView(framing(0, 0, world.width, world.height));
+        }
+    };
 
     const zoom = (factor: number, at = { x: size.width / 2, y: size.height / 2 }) =>
         setView((current) => {
@@ -331,6 +361,23 @@ export function MapCanvas({
         };
     }, []);
 
+    const onKey = (event: KeyboardEvent<HTMLDivElement>) => {
+        const action = isMapKey(event) ? mapKey(event.key, event.shiftKey) : null;
+        if (action === null) {
+            return;
+        }
+        event.preventDefault();
+        if (action.kind === 'move') {
+            setView((current) =>
+                current === null ? current : { ...current, x: current.x + action.x, y: current.y + action.y },
+            );
+        } else if (action.kind === 'zoom') {
+            zoom(action.closer ? STEP : 1 / STEP);
+        } else {
+            whole();
+        }
+    };
+
     const shown = view ?? { scale: 0, x: 0, y: 0 };
     const screen = (dot: { x: number; y: number }) => {
         const point = worldOf(dot);
@@ -356,16 +403,26 @@ export function MapCanvas({
     }, [view, size.width, size.height, area, world.width, world.height]);
 
     return (
+        // oxlint-disable-next-line jsx-a11y/no-noninteractive-element-interactions -- its arrows move the map, as a screen reader hands them to an application
         <div
             ref={box}
+            role="application"
+            // oxlint-disable-next-line jsx-a11y/no-noninteractive-tabindex -- the keyboard moves the map once it can focus it
+            tabIndex={0}
+            aria-label={words.area}
+            aria-describedby={keysId}
             className={cn(
                 // Clipped, not hidden: a hidden box still scrolls to a focused mark that lies out of view,
                 // which drags the map from under its controls.
-                'relative cursor-grab touch-none overflow-clip bg-surface-2 select-none active:cursor-grabbing',
+                'relative cursor-grab touch-none overflow-clip bg-surface-2 select-none focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-accent active:cursor-grabbing',
                 className,
             )}
             style={tiles === null ? undefined : { backgroundColor: SEA[tiles] }}
+            onKeyDown={onKey}
         >
+            <p id={keysId} className="sr-only">
+                {words.keys}
+            </p>
             {view !== null && tiles !== null && (
                 <Tiles style={tiles} view={view} size={size} onFailed={onTilesFailed} />
             )}
@@ -379,7 +436,7 @@ export function MapCanvas({
                         transform: `translate(${view.x}px, ${view.y}px) scale(${view.scale})`,
                     }}
                 >
-                    {placed ? (
+                    {placed && image.url !== null && image.tiles === null ? (
                         <img
                             src={image.url}
                             alt=""
@@ -390,6 +447,9 @@ export function MapCanvas({
                         <div className="size-full bg-bg-subtle" />
                     )}
                 </div>
+            )}
+            {view !== null && placed && image.tiles !== null && (
+                <ImageTiles key={image.version} pyramid={image.tiles} view={view} size={size} />
             )}
             {view !== null && tiles === null && !placed && (
                 <Grid view={view} world={world} area={area} size={size} />
@@ -433,6 +493,7 @@ export function MapCanvas({
                         <div key={dot.id} className="absolute" style={{ left, top }}>
                             <button
                                 type="button"
+                                data-mark
                                 aria-label={dot.label}
                                 aria-pressed={isSelected}
                                 className="absolute grid size-6 -translate-1/2 cursor-pointer place-items-center rounded-full focus-visible:outline-2 focus-visible:outline-accent max-md:size-10"
@@ -530,7 +591,7 @@ function Tiles({
         <div aria-hidden="true" className="pointer-events-none absolute inset-0">
             {[under, ...over].map((tile) => (
                 <img
-                    key={tile.key}
+                    key={`${style}/${tile.key}`}
                     src={tile.url}
                     alt=""
                     draggable={false}

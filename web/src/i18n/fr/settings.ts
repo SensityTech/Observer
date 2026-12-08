@@ -764,6 +764,15 @@ export const settings = section('settings', {
         standsAt: (name, x, y) => `${name} en ${x}, ${y}`,
         onImage: (x, y) => `Sur l’image\u00a0: ${x}, ${y} px`,
         notClicked: 'Pas encore placé sur l’image',
+        tiles: {
+            cutting:
+                'Découpage en tuiles, une seule fois, pour que la carte ne charge que ce qu’elle montre…',
+            ready: (zooms) =>
+                `Découpée en tuiles sur ${count(zooms, { one: 'niveau de zoom', other: 'niveaux de zoom' })}\u00a0: la carte ne charge que ce qu’elle montre, jusqu’aux pixels de l’image.`,
+            tooLarge:
+                'Trop grande pour être découpée en JPEG ou en WebP\u00a0: la carte la charge entière. Enregistrée en PNG, elle est découpée quelle que soit sa taille.',
+            failed: 'Elle n’a pas pu être découpée en tuiles\u00a0: la carte la charge entière.',
+        },
         apply: 'Placer l’image',
         tooClose:
             'Les deux endroits sont trop proches\u00a0: choisissez des endroits éloignés, d’un bout à l’autre de la carte.',

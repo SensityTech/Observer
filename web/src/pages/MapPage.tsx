@@ -41,7 +41,8 @@ import { WIDE, useMedia } from '../lib/useMedia';
 import { useNow } from '../lib/useNow';
 import { useTopic } from '../live/context';
 import { tierOf, type Tier } from '../map/geometry';
-import { MapCanvas, TIER_MARK, type Dot } from '../map/MapCanvas';
+import { imagePyramid } from '../map/ImageTiles';
+import { MapCanvas, TIER_MARK, type Dot, type MapImageShown } from '../map/MapCanvas';
 import type { MapSearch } from '../map/search';
 import { KickDialog, MessageDialog } from '../moderation/dialogs';
 import { TILE_STYLES, isTileStyle, type TileStyle } from '../map/tiles';
@@ -107,7 +108,6 @@ export function MapPage() {
     const beside = useMedia(WIDE);
     const settings = view.data?.settings ?? DEFAULTS;
     const image = view.data?.image ?? null;
-    const imageUrl = useMapImage(image?.version ?? null);
     const [selected, setSelected] = useState<number | null>(null);
     const [names, setNames] = useState(false);
     const [trailing, setTrailing] = useState(false);
@@ -144,6 +144,10 @@ export function MapPage() {
     // Rockstar's map is the owner's choice; which of its styles shows is each viewer's.
     const imagery = isTileStyle(settings.imagery) ? (style ?? settings.imagery) : settings.imagery;
     const tiles = isTileStyle(imagery) && unsent !== imagery ? imagery : null;
+    // The image's tiles once cut; the image whole only when it cannot be.
+    const cut = view.data?.tiles ?? null;
+    const whole = imagery === 'image' && (cut?.state === 'tooLarge' || cut?.state === 'failed');
+    const imageUrl = useMapImage(whole && image !== null ? image.version : null);
     const pings = new Map(online.data?.players.map((player) => [player.netId, player.ping]));
     const wanted = find.trim().toLowerCase();
     const listed = players
@@ -159,10 +163,29 @@ export function MapPage() {
     // Following keeps the map on the selected player: each new position is a new ask to show them.
     const followed = following && chosen !== null ? chosen.netId : null;
     const followFocus = followed === null ? null : { id: followed, at: Date.parse(live?.at ?? '') || 0 };
-    const placedImage =
-        imagery === 'image' && image !== null && imageUrl !== null && settings.bounds !== null
-            ? { url: imageUrl, width: image.width, height: image.height }
+    const placedImage: MapImageShown | null =
+        imagery === 'image' &&
+        image !== null &&
+        settings.bounds !== null &&
+        (cut?.state === 'ready' || imageUrl !== null)
+            ? {
+                  width: image.width,
+                  height: image.height,
+                  version: image.version,
+                  tiles: cut?.state === 'ready' ? imagePyramid(image, cut) : null,
+                  url: imageUrl,
+              }
             : null;
+    const imageNote =
+        imagery !== 'image' || placedImage !== null || !view.isSuccess
+            ? null
+            : image === null
+              ? 'none'
+              : settings.bounds === null
+                ? 'unplaced'
+                : cut?.state === 'cutting'
+                  ? 'cutting'
+                  : null;
     const running = status !== null && ['starting', 'online', 'degraded', 'hung'].includes(status.state);
     const canBan = allows(me, Permission.PlayersBan);
     const canKick = allows(me, Permission.PlayersKick);
@@ -467,7 +490,7 @@ export function MapPage() {
                                 </Button>
                             </output>
                         )}
-                        {imagery === 'image' && placedImage === null && view.isSuccess && (
+                        {imageNote !== null && (
                             <div
                                 data-overlay
                                 className="absolute top-3 left-1/2 flex max-w-[calc(100%-1.5rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-x-2 gap-y-1 rounded-box border border-line bg-surface px-3 py-1.5 text-meta text-ink-2 shadow-pop"
@@ -478,14 +501,18 @@ export function MapPage() {
                                     className="flex-none"
                                     aria-hidden="true"
                                 />
-                                {image === null ? words.noImage : words.notCalibrated}
-                                {me.isOwner && (
+                                {imageNote === 'none'
+                                    ? words.noImage
+                                    : imageNote === 'unplaced'
+                                      ? words.notCalibrated
+                                      : words.cutting}
+                                {me.isOwner && imageNote !== 'cutting' && (
                                     <Link
                                         to="/settings/$category"
                                         params={{ category: 'map' }}
                                         className="font-medium text-accent-ink underline-offset-2 hover:underline"
                                     >
-                                        {image === null ? words.addImage : words.placeImage}
+                                        {imageNote === 'none' ? words.addImage : words.placeImage}
                                     </Link>
                                 )}
                             </div>
@@ -584,7 +611,10 @@ export function MapPage() {
                             })}
                         </ul>
                     )}
-                    <p className="border-t border-line p-4 text-small text-ink-3">{words.listHint}</p>
+                    <div className="flex flex-col gap-2 border-t border-line p-4 text-small text-ink-3">
+                        <p>{words.listHint}</p>
+                        <p>{words.keys}</p>
+                    </div>
                 </aside>
             </div>
             {deleting !== null && layer.live?.run != null && layer.limits !== null && (
