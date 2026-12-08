@@ -235,6 +235,19 @@ pub fn grant(folder: &Path, sid: &Sid, right: FolderRight) -> io::Result<()> {
     change(folder, sid, access, mode)
 }
 
+/// Whether `sid` holds the right on the folder itself, set there rather than inherited.
+pub fn holds(folder: &Path, sid: &Sid, right: FolderRight) -> io::Result<bool> {
+    let (access, mode) = right.entry();
+    let allows = mode == GRANT_ACCESS;
+    Ok(entries(folder)?.iter().any(|entry| {
+        entry.sid == *sid
+            && !entry.inherited
+            && !entry.inherit_only
+            && entry.allows == allows
+            && entry.mask & access == access
+    }))
+}
+
 /// Takes from `sid` every right set on the folder itself; what it inherits stays.
 pub fn revoke(folder: &Path, sid: &Sid) -> io::Result<()> {
     change(folder, sid, 0, REVOKE_ACCESS)
@@ -474,6 +487,28 @@ mod tests {
 
         revoke(folder.path(), &users).unwrap();
         assert_eq!(explicit(folder.path(), &users), Vec::new());
+    }
+
+    #[test]
+    fn a_right_is_held_once_granted_and_no_longer_once_revoked() {
+        let folder = tempfile::tempdir().unwrap();
+        let inside = folder.path().join("inside");
+        std::fs::create_dir(&inside).unwrap();
+        let users = Sid::parse(USERS).unwrap();
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
+
+        grant(folder.path(), &users, FolderRight::ReadExecute).unwrap();
+        assert!(holds(folder.path(), &users, FolderRight::ReadExecute).unwrap());
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
+        grant(folder.path(), &users, FolderRight::Modify).unwrap();
+        assert!(holds(folder.path(), &users, FolderRight::Modify).unwrap());
+        assert!(
+            !holds(&inside, &users, FolderRight::Modify).unwrap(),
+            "inherited, not set on the folder inside"
+        );
+
+        revoke(folder.path(), &users).unwrap();
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
     }
 
     #[test]
