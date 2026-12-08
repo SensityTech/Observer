@@ -703,6 +703,7 @@ mod tests {
             system_resources: None,
             follow_outside: false,
             convars: None,
+            arguments: Vec::new(),
         };
         let scan = cfg::scan(dir.path(), "server.cfg", cfg_text, &resources, &context);
         (scan, resources)

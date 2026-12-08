@@ -1,4 +1,4 @@
-import { useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
     Check,
@@ -12,7 +12,7 @@ import {
 } from 'lucide-react';
 import { useEffect, useRef, useState, type ReactNode, type Ref } from 'react';
 
-import { catalogQuery } from '../api/artifacts';
+import { catalogQuery, neverRan, selectBuild } from '../api/artifacts';
 import { ApiError } from '../api/client';
 import { prerequisitesQuery } from '../api/serverSetup';
 import type { BuildPlatform } from '../api/generated/BuildPlatform';
@@ -23,6 +23,7 @@ import { supportTone } from '../artifacts/support';
 import { Button, buttonVariants } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { Notice } from '../components/Notice';
+import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useLinkState } from '../live/context';
@@ -89,6 +90,22 @@ export function BuildStep({
 
     // A catalog of the program before the move lists builds of no use to this one.
     const builds = catalog.data?.program === program ? catalog.data.builds : [];
+    const direct = useMutation({
+        mutationFn: (build: number) =>
+            selectBuild({ build, apply: 'nextStart', confirmKvpRollback: false, allowEndOfLife: false }),
+        onSuccess: (_, build) => done(t.artifacts.use.done.nextStart(String(build))),
+        onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
+    });
+    // Before FXServer ever ran, there is no restart to time: the build is taken at once. One past its
+    // end of life still asks, as the FXServer builds page does.
+    const use = (build: number) => {
+        const endOfLife = builds.find((entry) => entry.build === build)?.support === 'endOfLife';
+        if (status !== null && neverRan(status) && !endOfLife) {
+            direct.mutate(build);
+        } else {
+            setOpen({ kind: 'use', build });
+        }
+    };
     const recommended = builds.find((entry) => entry.recommended) ?? null;
     const latest = builds.find((entry) => entry.latest) ?? null;
     // Cfx.re recommends no cfx-server build: the one it lists is its latest.
@@ -231,7 +248,7 @@ export function BuildStep({
                                     job={shownJob}
                                     startsNext={selected === shownJob.build && status.pending === null}
                                     onOutcome={setOutcome}
-                                    onUse={(build) => setOpen({ kind: 'use', build })}
+                                    onUse={use}
                                     onRetry={(build) => {
                                         const entry = builds.find((each) => each.build === build);
                                         if (entry !== undefined) {
@@ -259,9 +276,11 @@ export function BuildStep({
                                             <li key={build.build} className="flex flex-col">
                                                 <Button
                                                     size="sm"
-                                                    onClick={() =>
-                                                        setOpen({ kind: 'use', build: build.build })
+                                                    pending={
+                                                        direct.isPending && direct.variables === build.build
                                                     }
+                                                    disabled={direct.isPending}
+                                                    onClick={() => use(build.build)}
                                                 >
                                                     {words.use(String(build.build))}
                                                 </Button>

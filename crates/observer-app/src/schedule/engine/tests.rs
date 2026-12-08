@@ -19,6 +19,8 @@ fn fixed(zone: &str, times: &[&str]) -> Settings {
         version: Some(1),
         zone: TimeZone::get(zone).unwrap(),
         zone_name: zone.to_owned(),
+        memory_settled: MEMORY_SETTLED,
+        memory_lead: MEMORY_LEAD,
     }
 }
 
@@ -1851,6 +1853,25 @@ fn a_run_gets_one_memory_restart_which_staff_may_cancel() {
         planned(&next_run),
         [(ts("2026-10-28T10:09:00Z"), ts("2026-10-28T10:19:00Z"))]
     );
+}
+
+#[test]
+fn shorter_memory_timings_settle_a_run_and_bring_its_restart_as_soon_as_they_say() {
+    let mut settings = memory_rule(8192);
+    settings.memory_settled = SignedDuration::from_secs(20);
+    settings.memory_lead = SignedDuration::from_secs(20);
+    let mut sim = Sim::running(settings, "2026-10-28T09:00:00Z", "2026-10-28T09:00:00Z");
+
+    let young = samples(&mut sim, "2026-10-28T09:00:00Z", 15, 9 * GIB);
+    let settled = samples(&mut sim, "2026-10-28T09:00:20Z", 60, 9 * GIB);
+
+    assert_eq!(planned(&young), []);
+    assert_eq!(
+        planned(&settled),
+        [(ts("2026-10-28T09:01:20Z"), ts("2026-10-28T09:01:40Z"))]
+    );
+    let log = sim.run_until("2026-10-28T09:01:40Z");
+    assert_eq!(restarts(&log), [ts("2026-10-28T09:01:40Z")]);
 }
 
 #[test]

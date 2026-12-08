@@ -69,7 +69,7 @@ describe('CrashDrops', () => {
 
         expect(screen.getByText(en.drops.crash.dropped(54))).not.toBeNull();
         expect(screen.getByRole('link', { name: en.drops.crash.showInLog }).getAttribute('href')).toBe(
-            `/drops?range=${rangeCovering(CRASH.at, Date.now())}&run=40`,
+            `/statistics/stability?range=${rangeCovering(CRASH.at, Date.now())}&run=40`,
         );
         expect(fetch).toHaveBeenCalledWith(
             `/api/servers/default/drops/crash?started=${encodeURIComponent(CRASH.runStarted!)}&generation=4`,

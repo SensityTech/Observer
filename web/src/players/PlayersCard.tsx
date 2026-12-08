@@ -6,7 +6,7 @@ import { ApiError } from '../api/client';
 import { Permission } from '../api/generated/Permission';
 import type { PlayerSort } from '../api/generated/PlayerSort';
 import type { PlayerSummary } from '../api/generated/PlayerSummary';
-import { playersQuery, shortLicence, totalOf } from '../api/players';
+import { playersQuery, sessionsOf, shortLicence, totalOf } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
@@ -268,7 +268,7 @@ function PlayerRow({ player, zone }: { player: PlayerSummary; zone: string }) {
                 )}
             </td>
             <td className={number}>{format.playTime(player.recentMs + player.inProgressMs)}</td>
-            <td className={number}>{format.number(player.sessions)}</td>
+            <td className={number}>{format.number(sessionsOf(player))}</td>
             <td className={cn(table.td, table.mono)}>
                 <Visit instant={player.firstSeen} zone={zone} />
             </td>
@@ -309,7 +309,7 @@ function PlayerItem({ player, zone }: { player: PlayerSummary; zone: string }) {
             <dl className="grid grid-cols-2 gap-x-4 gap-y-1 text-small">
                 <Figure term={sorts.playTime}>{format.playTime(totalOf(player))}</Figure>
                 <Figure term={sorts.recent}>{format.playTime(player.recentMs + player.inProgressMs)}</Figure>
-                <Figure term={sorts.sessions}>{format.number(player.sessions)}</Figure>
+                <Figure term={sorts.sessions}>{format.number(sessionsOf(player))}</Figure>
                 <Figure term={sorts.lastSeen}>
                     <span className="font-mono">{zoneDate(player.lastSeen, zone)}</span>
                 </Figure>

@@ -135,6 +135,8 @@ function EditionCard({
                 className="sr-only"
                 checked={selected}
                 onChange={onPick}
+                // A radio already checked fires no change: clicking it is a choice all the same.
+                onClick={selected ? onPick : undefined}
             />
             <span className="flex w-full items-start gap-3">
                 <span className="flex min-w-0 flex-1 flex-col gap-0.5">

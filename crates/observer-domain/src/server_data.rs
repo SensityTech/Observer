@@ -579,10 +579,15 @@ pub struct CfgFinding {
     /// endpoints.
     pub severity: Severity,
     /// Relative to the data folder with `/`: the line's file, or the cfg for what the whole chain
-    /// lacks.
+    /// lacks. Empty for an extra argument.
     pub file: String,
     pub line: Option<u32>,
     pub params: FindingParams,
+    /// The extra argument of the launch settings it is about, counted from 1: FXServer sets each
+    /// before it runs the cfg.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub argument: Option<u32>,
 }
 
 /// Only names Observer knows and the cfg's own words that hold no secret.
@@ -896,6 +901,7 @@ mod tests {
                 address: Some("0.0.0.0:40125".to_owned()),
                 ..FindingParams::default()
             },
+            argument: None,
         };
         let facts = CfgFacts {
             game: Some(Game::Rdr3),

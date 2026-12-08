@@ -438,6 +438,7 @@ fn facts(data: &Path, cfg_file: &str, resources: &Resources) -> Option<Facts> {
         system_resources: None,
         follow_outside: false,
         convars: None,
+        arguments: Vec::new(),
     };
     let scan = cfg::scan(data, cfg_file, &text, resources, &context);
     Some(Facts {

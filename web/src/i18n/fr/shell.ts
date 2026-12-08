@@ -62,7 +62,6 @@ export const nav = section('nav', {
     entities: 'Entités',
     allowlist: 'Liste blanche',
     waitingCount: (value) => count(value, { one: 'demande en attente', other: 'demandes en attente' }),
-    drops: 'Déconnexions',
     changes: 'Fichiers modifiés',
     tools: 'Outils',
     cfg: 'server.cfg',

@@ -490,6 +490,80 @@ fn a_player_who_just_dropped_is_not_opened_again_from_a_list_asked_before() {
     assert_eq!(opens(&bench.sessions.take_writes()), Vec::<&NewSession>::new());
 }
 
+fn still_listed(writes: &Writes) -> Vec<i64> {
+    writes
+        .sessions
+        .iter()
+        .filter_map(|write| match write {
+            SessionWrite::StillListed(id) => Some(*id),
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn a_reported_drop_the_next_list_contradicts_with_the_same_licence_is_marked_still_listed() {
+    let mut bench = Bench::new();
+    bench.join(10, 4, LICENSE, "Ada");
+    bench.list(12, &[(4, LICENSE, "Ada")]);
+    bench.drop(20, 4, Some(20_000), 2, "Exiting");
+    let id = closes(&bench.sessions.take_writes())[0].0.id;
+
+    // Asked before the drop settled: it says nothing yet.
+    bench.list(21, &[(4, LICENSE, "Ada")]);
+    assert_eq!(still_listed(&bench.sessions.take_writes()), Vec::<i64>::new());
+    bench.list(24, &[(4, LICENSE, "Ada")]);
+    bench.list(30, &[(4, LICENSE, "Ada")]);
+
+    assert_eq!(still_listed(&bench.sessions.take_writes()), [id]);
+    assert_eq!(bench.sessions.counts.still_listed, 1);
+}
+
+#[test]
+fn a_drop_whose_net_id_the_next_list_gives_another_licence_or_nobody_stands() {
+    let mut bench = Bench::new();
+    bench.join(10, 4, LICENSE, "Ada");
+    bench.join(10, 5, OTHER, "Bob");
+    bench.list(12, &[(4, LICENSE, "Ada"), (5, OTHER, "Bob")]);
+    bench.drop(20, 4, Some(20_000), 2, "Exiting");
+    bench.drop(20, 5, Some(20_000), 2, "Exiting");
+    bench.sessions.take_writes();
+
+    bench.list(24, &[(4, OTHER, "Bob")]);
+    bench.list(30, &[(4, LICENSE, "Ada"), (5, OTHER, "Bob")]);
+
+    assert_eq!(still_listed(&bench.sessions.take_writes()), Vec::<i64>::new());
+    assert_eq!(bench.sessions.counts.still_listed, 0);
+}
+
+#[test]
+fn a_licence_forgotten_before_the_next_list_is_not_looked_for_in_it() {
+    let mut bench = Bench::new();
+    bench.join(10, 4, LICENSE, "Ada");
+    bench.list(12, &[(4, LICENSE, "Ada")]);
+    bench.drop(20, 4, Some(20_000), 2, "Exiting");
+    bench.sessions.forget(LICENSE);
+    bench.sessions.take_writes();
+
+    bench.list(24, &[(4, LICENSE, "Ada")]);
+
+    assert_eq!(still_listed(&bench.sessions.take_writes()), Vec::<i64>::new());
+}
+
+#[test]
+fn a_player_who_joins_again_under_the_same_net_id_did_leave() {
+    let mut bench = Bench::new();
+    bench.join(10, 4, LICENSE, "Ada");
+    bench.list(12, &[(4, LICENSE, "Ada")]);
+    bench.drop(20, 4, Some(20_000), 2, "Exiting");
+    bench.join(21, 4, LICENSE, "Ada");
+    bench.sessions.take_writes();
+
+    bench.list(25, &[(4, LICENSE, "Ada")]);
+
+    assert_eq!(still_listed(&bench.sessions.take_writes()), Vec::<i64>::new());
+}
+
 #[test]
 fn the_roster_opens_listed_players_and_closes_sessions_it_no_longer_shows() {
     let mut bench = Bench::new();

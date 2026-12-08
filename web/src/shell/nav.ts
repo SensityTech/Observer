@@ -26,7 +26,6 @@ import {
     SquareTerminal,
     Stethoscope,
     Timer,
-    Unplug,
     Wrench,
     type LucideIcon,
 } from 'lucide-react';
@@ -58,7 +57,6 @@ export type NavEntry = {
         | '/bans'
         | '/allowlist'
         | '/changes'
-        | '/drops'
         | '/docs'
         | '/entities'
         | '/settings'
@@ -82,7 +80,7 @@ export type NavEntry = {
     waiting?: boolean;
     /**
      * Stays current on the pages under it, as a player's profile is under the players and a resource
-     * under the changes, and whatever its address holds, as the drops' filters.
+     * under the changes, and whatever its address holds, as the statistics' views.
      */
     nested?: boolean;
 };
@@ -149,10 +147,15 @@ export const navSections = (t: Messages) => ({
         },
     ] satisfies NavEntry[],
     insights: [
-        { to: '/statistics', label: t.nav.statistics, icon: ChartLine, access: Permission.DashboardView },
+        {
+            to: '/statistics',
+            label: t.nav.statistics,
+            icon: ChartLine,
+            access: [Permission.DashboardView, Permission.DropsView],
+            nested: true,
+        },
         { to: '/starts', label: t.nav.starts, icon: Rocket, access: Permission.DashboardView },
         { to: '/findings', label: t.nav.findings, icon: ScanSearch, access: Permission.ConsoleView },
-        { to: '/drops', label: t.nav.drops, icon: Unplug, access: Permission.DropsView, nested: true },
         {
             to: '/entities',
             label: t.nav.entities,
