@@ -498,6 +498,7 @@ impl Feature {
                 Topic::ServerLogAlerts,
             ],
             Self::Clothing => &[Topic::ServerClothing],
+            Self::Hub => &[Topic::Nodes],
             Self::Sftp
             | Self::Tools
             | Self::Drops
@@ -507,7 +508,6 @@ impl Feature {
             | Self::Restore
             | Self::CrashKnowledge
             | Self::Servers
-            | Self::Hub
             | Self::Node => &[],
         }
     }
