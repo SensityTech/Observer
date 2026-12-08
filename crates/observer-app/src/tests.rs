@@ -1,7 +1,7 @@
 //! The services end to end, over a real database in a temporary directory.
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::accounts::Language;
+use observer_domain::accounts::{Language, TwoFactorSettings};
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome, StopSource};
 use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
@@ -1604,6 +1604,38 @@ async fn a_websocket_ticket_does_not_open_before_a_temporary_password_is_replace
         lab.redeem(&ticket, &grace).await.err(),
         Some(ErrorCode::PasswordChangeRequired)
     );
+}
+
+#[tokio::test]
+async fn an_account_the_owner_now_asks_for_two_factor_keeps_no_socket_and_opens_none() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let grace = lab.user(&owner, "grace", P::CONSOLE_VIEW).await;
+    let admin = lab.caller(&owner).await;
+    let setup = lab
+        .accounts
+        .start_two_factor(&admin, OWNER_PASSWORD.to_owned())
+        .await
+        .unwrap();
+    let first = crate::two_factor::code_at(&setup.secret, lab.clock.now());
+    lab.accounts.confirm_two_factor(&admin, &first).await.unwrap();
+    let watching = lab.caller(&grace).await;
+    let ticket = lab.accounts.issue_ticket(&watching).unwrap();
+    let mut changes = lab.accounts.session_changes();
+    changes.mark_unchanged();
+
+    lab.accounts
+        .set_two_factor_settings(&admin, TwoFactorSettings { required: true })
+        .await
+        .unwrap();
+
+    assert!(changes.has_changed().unwrap());
+    assert!(lab.accounts.recheck(&watching).await.unwrap().is_none());
+    assert_eq!(
+        lab.redeem(&ticket, &grace).await.err(),
+        Some(ErrorCode::TwoFactorSetupRequired)
+    );
+    assert!(lab.accounts.recheck(&admin).await.unwrap().is_some());
 }
 
 #[tokio::test]

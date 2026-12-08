@@ -366,8 +366,9 @@ impl Accounts {
     }
 
     /// The caller as their session stands now, or `None` once it has ended: signed out, expired,
-    /// revoked, or its user's password or permissions changed. Unlike a request, this does not
-    /// count as activity: a socket left open alone does not keep a session alive.
+    /// revoked, or its user's password or permissions changed; or once the owner asks the account to
+    /// set up two-factor authentication first. Unlike a request, this does not count as activity:
+    /// a socket left open alone does not keep a session alive.
     pub async fn recheck(&self, caller: &Caller) -> Result<Option<Caller>, Error> {
         let (session_id, client) = (caller.session_id, caller.client.clone());
         let now = self.clock.now();
@@ -377,7 +378,10 @@ impl Accounts {
                     return Ok(None);
                 };
                 let user = live_user(conn, &session, now)?;
-                Ok(user.map(|user| Caller::new(&session, &user, client)))
+                // A socket is no way around what the owner now asks of the account first.
+                Ok(user
+                    .map(|user| Caller::new(&session, &user, client))
+                    .filter(|caller| !caller.must_set_up_two_factor))
             })
             .await
     }
