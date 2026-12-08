@@ -335,14 +335,21 @@ impl russh::server::Handler for Connection {
                     let refused: Vec<PathBuf> = refused
                         .iter()
                         .cloned()
-                        .chain(site.others.iter().map(PathBuf::from))
+                        .chain(site.others.iter().map(|other| PathBuf::from(&other.root)))
                         .collect();
                     let refused = observer_app::paths_inside(root, &refused);
-                    let chain = ExecutedCache::new(root.to_path_buf(), site.cfg_file.clone());
+                    let chains = std::iter::once((root.to_path_buf(), site.cfg_file.clone()))
+                        .chain(
+                            site.others
+                                .iter()
+                                .map(|other| (PathBuf::from(&other.root), other.cfg_file.clone())),
+                        )
+                        .map(|(data, cfg_file)| Mutex::new(ExecutedCache::new(data, cfg_file)))
+                        .collect();
                     Ok(handler::Reached {
                         tree: Arc::new(tree),
                         refused,
-                        chain: Arc::new(Mutex::new(chain)),
+                        chains: Arc::new(chains),
                         executed: Executed::unknown(),
                         site,
                     })

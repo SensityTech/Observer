@@ -42,9 +42,10 @@ pub(crate) struct Reached {
     /// Observer's own folders and files, and the other servers' folders, that lie inside the
     /// server folder, as paths below its root.
     pub(crate) refused: Vec<Vec<String>>,
-    /// The files the server's cfg chain runs, read again once one of them changes.
-    pub(crate) chain: Arc<Mutex<ExecutedCache>>,
-    /// The chain as the request being answered found it.
+    /// The cfg chains of this server and of every other one, each read again once one of its files
+    /// changes: another server's chain may run a file in this folder, which they may share.
+    pub(crate) chains: Arc<Vec<Mutex<ExecutedCache>>>,
+    /// What those chains run in this folder, as the request being answered found it.
     pub(crate) executed: Executed,
 }
 
@@ -288,12 +289,24 @@ impl Sftp {
         handle
     }
 
-    /// Reads which files the server's cfg chain runs, again only when one of them changed, before
-    /// a request's rights are checked. Unread, every `.cfg` is refused.
+    /// Reads which files the cfg chains run in this folder, again only when one of their files
+    /// changed, before a request's rights are checked. Unread, every `.cfg` is refused, as it is
+    /// while any chain is not known whole.
     async fn fresh(&mut self, at: usize) {
-        let chain = Arc::clone(&self.reached[at].chain);
+        let chains = Arc::clone(&self.reached[at].chains);
+        let root = PathBuf::from(&self.reached[at].site.root);
         let read = tokio::task::spawn_blocking(move || {
-            chain.lock().unwrap_or_else(PoisonError::into_inner).current()
+            let mut paths = Vec::new();
+            let mut whole = true;
+            for chain in chains.iter() {
+                let executed = chain
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .current(&root);
+                whole &= executed.is_whole();
+                paths.extend_from_slice(executed.paths());
+            }
+            Executed::new(paths, whole)
         })
         .await;
         self.reached[at].executed = read.unwrap_or_else(|_| Executed::unknown());

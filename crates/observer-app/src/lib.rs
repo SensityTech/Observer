@@ -76,7 +76,7 @@ pub use error::Error;
 pub use features::{Features, FeaturesSetup, Switched};
 pub use files::{
     CommitGate, Counts, FileChange, FileChangeKind, Files, FolderChange, Grant, Group, LiveSession, Login,
-    Opened, Rate, Site, file_group,
+    Opened, OtherSite, Rate, Site, file_group,
 };
 pub use logs::{Followed, LogFollower, Logs, LogsSetup, LogsTask};
 pub use map::{ImageKind, LiveMap, MapSetup, MapTask};

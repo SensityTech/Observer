@@ -100,10 +100,17 @@ pub struct Site {
     pub root: String,
     /// The cfg FXServer is launched with, relative to `root`: where its exec chain starts.
     pub cfg_file: String,
-    /// The data folders of the other servers, which no session reaches through this one's, even
-    /// when one lies inside it.
-    pub others: Vec<String>,
+    /// The other servers, sorted: no session reaches the folder of one through this one's, even when
+    /// it lies inside, nor a file its cfg chain runs, even when they share a folder.
+    pub others: Vec<OtherSite>,
     pub groups: Vec<(i64, Vec<Rule>)>,
+}
+
+/// Another server's data folder and the cfg it is launched with.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct OtherSite {
+    pub root: String,
+    pub cfg_file: String,
 }
 
 #[derive(Clone)]
@@ -1271,7 +1278,11 @@ fn sites(conn: &Connection, groups: &[FileGroupRow], several: bool) -> Result<Ve
     let mut folders = Vec::new();
     for server in &servers {
         if let Some(launch) = launch::get(conn, &server.id)? {
-            folders.push((server.id.clone(), launch.settings.data_path));
+            let other = OtherSite {
+                root: launch.settings.data_path,
+                cfg_file: launch.settings.cfg_file,
+            };
+            folders.push((server.id.clone(), other));
         }
     }
     let mut sites = Vec::new();
@@ -1290,11 +1301,13 @@ fn sites(conn: &Connection, groups: &[FileGroupRow], several: bool) -> Result<Ve
         let Some(launch) = launch::get(conn, &server.id)? else {
             continue;
         };
-        let others = folders
+        let mut others: Vec<OtherSite> = folders
             .iter()
             .filter(|(id, _)| *id != server.id)
-            .map(|(_, folder)| folder.clone())
+            .map(|(_, other)| other.clone())
             .collect();
+        // So that the panel's order of the servers changes no session's grant.
+        others.sort();
         sites.push(Site {
             server: server.id,
             root: launch.settings.data_path,

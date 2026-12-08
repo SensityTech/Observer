@@ -1028,6 +1028,52 @@ async fn a_folder_never_moves_from_one_servers_folder_to_anothers() {
     lab.close().await;
 }
 
+impl Lab {
+    /// Gives the second server the first server's folder, launched with `cfg_file`.
+    async fn share_first_folder(&self, cfg_file: &str) {
+        let mut shared = stored(self.root.to_string_lossy().into_owned());
+        shared.settings.cfg_file = cfg_file.to_owned();
+        self.db
+            .write(move |tx| launch::save(tx, "test", &shared, jiff::Timestamp::now()))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_files_another_servers_cfg_chain_runs_are_refused_in_a_folder_they_share() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    lab.share_first_folder("test.cfg").await;
+    write(
+        &lab.root.join("server.cfg"),
+        "exec configs/db.cfg
+",
+    );
+    write(
+        &lab.root.join("configs/db.cfg"),
+        "set mysql_connection_string secret",
+    );
+    write(
+        &lab.root.join("test.cfg"),
+        "sv_licenseKey secret
+",
+    );
+    write(&lab.root.join("notes.cfg"), "-- notes");
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.read("/test/test.cfg").await.is_err(), "its own chain");
+    assert!(sftp.read("/test/server.cfg").await.is_err(), "the first server's");
+    assert!(sftp.read("/test/configs/db.cfg").await.is_err());
+    assert!(sftp.create("/test/configs/db.cfg").await.is_err());
+    assert_eq!(
+        sftp.read("/test/notes.cfg").await.unwrap(),
+        b"-- notes",
+        "a cfg no chain runs"
+    );
+    lab.close().await;
+}
+
 #[tokio::test]
 async fn another_servers_folder_inside_this_one_is_never_reached_nor_moved_through_it() {
     let lab = Lab::new().await;
