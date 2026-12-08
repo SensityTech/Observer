@@ -12,10 +12,10 @@ use observer_app::{
     BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, BuildArchive, BuildCatalog, Changes,
     ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup,
     DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files,
-    LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
-    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace,
-    Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views,
-    ViewsSetup, updates,
+    LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OtherServers,
+    OwnPaths, PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask,
+    ServerPlace, Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup,
+    Views, ViewsSetup, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -160,6 +160,10 @@ impl ServerRun {
                 let switches = features.clone();
                 settings.views = Some(Switch::new(move || switches.runs(Feature::Views)));
                 settings.bridges = bridges.clone();
+                let switches = features.clone();
+                settings.neighbours = Some(Arc::new(OtherServers::new(servers.clone(), id, move || {
+                    switches.runs(Feature::Servers)
+                })));
                 // A hung server's snapshot is the diagnostics' to read.
                 if !diagnosing_at_start {
                     settings.hang_snapshot = None;

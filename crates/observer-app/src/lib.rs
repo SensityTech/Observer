@@ -84,7 +84,7 @@ pub use servers::Servers;
 pub use sessions::{Caller, Client, SignedIn};
 pub use setup::SetupToken;
 pub use statistics::Statistics;
-pub use supervision::{ConsoleLines, LinesMissed, Running, ServerPlace, Setup, Supervision};
+pub use supervision::{ConsoleLines, LinesMissed, OtherServers, Running, ServerPlace, Setup, Supervision};
 pub use tools::{ReportError, RunResult, Target, Tools, ToolsHook, ToolsSetup, outcome_text, report};
 pub use updates::{Takeover, Updates, UpdatesSetup, UpdatesTask};
 pub use views::{Packet as ViewPacket, Viewer, Views, ViewsSetup};
