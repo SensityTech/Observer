@@ -43,6 +43,11 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{Format, Removal};
 
 pub use backups::{BackupError, Backups, DEFAULT_RESERVE};
+
+/// The largest file a fix reads, and so the largest backup it reads back: a streamed `.ytyp` holds
+/// kilobytes, a model-info file at most a few hundred, a texture dictionary rarely more than a
+/// hundred megabytes.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub use run::{apply, heal, reconcile, undo};
 
 /// A run of a tool, as the store numbers it.

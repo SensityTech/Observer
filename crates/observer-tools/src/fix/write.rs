@@ -11,14 +11,11 @@ use observer_platform::{FileId, RelativePath, TreeError};
 use sha2::{Digest, Sha256};
 
 use super::{
-    Backups, CloseReason, Error, Failure, Journal, Outcome, Pending, RecordId, Recorded, RunId, ServerFolder,
-    Skip,
+    Backups, CloseReason, Error, Failure, Journal, MAX_FILE_BYTES, Outcome, Pending, RecordId, Recorded,
+    RunId, ServerFolder, Skip,
 };
 use crate::edit::{Format, Taken};
 
-/// The largest file read: a streamed `.ytyp` holds kilobytes, a model-info file at most a few
-/// hundred, and a texture dictionary rarely more than a hundred megabytes.
-const MAX_BYTES: u64 = 256 * 1024 * 1024;
 /// What a backup's sidecar takes, at most, beside the backup.
 const SIDECAR_BYTES: u64 = 64 * 1024;
 
@@ -62,13 +59,13 @@ pub(super) struct Seen {
 pub(super) fn read(folder: &ServerFolder, at: &RelativePath) -> Result<(Vec<u8>, Seen), TreeError> {
     let (file, id) = folder.tree().open_file_shared(at)?;
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
+    file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(TreeError::Io)?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(TreeError::Io(io::Error::other(format!(
             "larger than {} MiB",
-            MAX_BYTES >> 20
+            MAX_FILE_BYTES >> 20
         ))));
     }
     let seen = Seen {

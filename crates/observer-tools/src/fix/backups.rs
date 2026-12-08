@@ -18,8 +18,6 @@ use sha2::{Digest, Sha256};
 /// What a run leaves free on each volume it writes to, by default: the database and the server
 /// itself need room too.
 pub const DEFAULT_RESERVE: u64 = 64 * 1024 * 1024;
-/// The largest backup read back: a `.ytyp` holds kilobytes, a model-info file at most a few hundred.
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// Antivirus scanners and indexers hold freshly written files for a moment on Windows, which makes a
 /// rename or a removal fail; the same call a little later succeeds.
 const BUSY_DELAYS_MS: [u64; 5] = [50, 100, 200, 400, 800];
@@ -128,7 +126,7 @@ impl Backups {
         let mut bytes = Vec::new();
         match File::open(&path) {
             Ok(file) => file
-                .take(MAX_BYTES + 1)
+                .take(super::MAX_FILE_BYTES + 1)
                 .read_to_end(&mut bytes)
                 .map_err(|source| io_error(&path, source))?,
             Err(error) if error.kind() == io::ErrorKind::NotFound => return Err(BackupError::Missing(name)),
@@ -364,6 +362,17 @@ mod tests {
 
         backups.put(b"original", "C:/server", "a.ytyp").unwrap();
         assert_eq!(backups.get(&sha256).unwrap(), b"original");
+    }
+
+    #[test]
+    fn a_backup_as_large_as_a_file_a_fix_reads_is_kept_and_read_back_whole() {
+        let (_dir, backups) = backups();
+        // Past the 64 MiB a `.ytyp` or a model-info file never reaches, as a texture dictionary does.
+        let original: Vec<u8> = (0..65 * 1024 * 1024).map(|at: u32| at.to_le_bytes()[1]).collect();
+
+        let sha256 = backups.put(&original, "C:/server", "pier.ytd").unwrap();
+
+        assert_eq!(backups.get(&sha256).unwrap(), original);
     }
 
     #[test]
