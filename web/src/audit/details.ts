@@ -144,6 +144,9 @@ const changedSettings = ({
             .map((key) => [key, { before: before[key], after: after[key] }]),
     );
 
+/** Actions whose `name` is the name a server or a node was given, not a process's program. */
+const CALLED = new Set<string>(['server_added', 'server_removed', 'node_added']);
+
 /** Launch settings the log only says changed. */
 const HIDDEN = new Set<string>(['buildPath', 'dataPath', 'cfgFile']);
 
@@ -163,6 +166,7 @@ export const auditDetails = (
         format,
         isWholeChange(details, action) ? changedSettings(details) : details,
         action === 'change_contents_viewed',
+        action !== undefined && CALLED.has(action),
     ).join(' · ');
 
 /** One detail of an entry, its name and its value, as the audit log words them. */
@@ -171,9 +175,16 @@ export const auditDetail = (t: Messages, format: DetailFormat, key: string, valu
     value: word(t, format, key, value),
 });
 
-const pairs = (t: Messages, format: DetailFormat, details: Record<string, unknown>, snapshots = false) =>
+const pairs = (
+    t: Messages,
+    format: DetailFormat,
+    details: Record<string, unknown>,
+    snapshots = false,
+    called = false,
+) =>
     Object.entries(details).map(
-        ([key, value]) => `${label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
+        ([key, value]) =>
+            `${called && key === 'name' ? t.audit.detail.called : label(t, key, value, snapshots)}: ${word(t, format, key, value)}`,
     );
 
 /**
@@ -422,6 +433,12 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     }
     if (key === 'trigger' && has(t.tools.archetypes.triggers, value)) {
         return t.tools.archetypes.triggers[value];
+    }
+    if (key === 'program' && has(t.audit.programs, value)) {
+        return t.audit.programs[value];
+    }
+    if (key === 'kind' && has(t.audit.archiveKinds, value)) {
+        return t.audit.archiveKinds[value];
     }
     if (key === 'gender' && has(t.clothing.genders, value)) {
         return t.clothing.genders[value];

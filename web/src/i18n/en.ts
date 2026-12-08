@@ -8862,7 +8862,10 @@ export const en = {
             gender: 'Ped',
             parts: 'Parts',
             files: 'Files',
-            program: 'Game',
+            program: 'Program',
+            sha256: 'SHA-256',
+            // The name a server or a node was given, where `name` would read as a process's program.
+            called: 'Name',
             pinned: 'Pinned',
             budgetGib: 'Archive size limit',
             copy: 'Copy',
@@ -8909,6 +8912,14 @@ export const en = {
         methods: { discord: 'Discord' },
         // Who keeps a feature as it is.
         locks: { host: 'the host' },
+        // Which server program a build of the archive runs.
+        programs: { fxServer: 'FXServer', cfxServer: 'cfx-server' } satisfies Record<ServerProgram, string>,
+        // Where a build the archive keeps came from.
+        archiveKinds: {
+            download: 'downloaded from Cfx.re',
+            import: 'imported',
+            copy: 'copied from an installed build',
+        } satisfies Record<ArchiveJobKind, string>,
         // What an SFTP group's rules let it do, as the Code group needs the owner.
         reaches: { read: 'read only', assets: 'write assets', code: 'write code' },
         rules: (value: number) => count(value, { one: 'rule', other: 'rules' }),

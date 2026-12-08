@@ -60,8 +60,14 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { run: 1234, trigger: 'cli', count: 3, port: 30120 })).toBe(
             'Run: 1234 · Started by: The command line · Count: 3 · Port: 30120',
         );
-        expect(auditDetails(en, format, { program: 'fivem', budgetGib: 20, gender: 'female' })).toBe(
-            'Game: fivem · Archive size limit: 20 GiB · Ped: Female',
+        expect(
+            auditDetails(en, format, { program: 'cfxServer', kind: 'copy', budgetGib: 20, gender: 'female' }),
+        ).toBe(
+            'Program: cfx-server · Kind: copied from an installed build · Archive size limit: 20 GiB · Ped: Female',
+        );
+        expect(auditDetails(en, format, { name: 'Test server' }, 'server_added')).toBe('Name: Test server');
+        expect(auditDetails(en, format, { name: 'FXServer.exe' }, 'tree_process_started')).toBe(
+            'Program: FXServer.exe',
         );
     });
 
