@@ -535,11 +535,13 @@ its configuration, or change its executable:
   writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
   folder or `observer.toml`.
 - Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
-  follow, Observer reaches that folder without following any link or junction where it writes there:
-  the [clothing](#clothing) deployments, which prepare, put in place and put back a resource, and the
-  drop folder. A junction met on the way stops the step and leaves everything as it was. A clothing
-  resource's files are copied into the server folder in this mode, never linked to Observer's own, which
-  the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  follow, Observer reaches that folder without following any link or junction wherever
+  [clothing](#clothing) writes or reads there: the deployments, which prepare, put in place and put
+  back a resource; the take-over of a resource, and the list of the resources it offers; the store's
+  repair from the deployed resource; and the drop folder. A junction met on the way stops the step and
+  leaves everything as it was, and a take-over reads no file behind one. A clothing resource's files are
+  copied into the server folder in this mode, never linked to Observer's own, which the account may not
+  read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
@@ -1055,7 +1057,9 @@ is in the audit log.
   does, with the same file names, the same YMT values and the same metas, and prepares it beside the
   server's resource. Before the next start of FXServer, two renames swap it in, and the resource it
   replaces is kept whole. If FXServer then says it could not start the resource, the one before goes
-  back at the start after; **Roll back** asks for that by hand.
+  back at the start after; **Roll back** asks for that by hand. A start that comes during a long change
+  of the projects, such as a take-over or a check of the store, waits for it 15 seconds at most: the
+  build then goes in place at the start after, while a resource that must go back always waits.
 - **What the resource exposes.** The generated resource carries `observer_clothing.lua`, which
   exports `GetHiddenIndexes()`, `GetDump()` and `GetCollections()` on the server and on the clients:
   `exports['<resource>']:GetHiddenIndexes()` returns the places a clothing shop must not offer, keyed
