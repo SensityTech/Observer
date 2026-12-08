@@ -21,9 +21,23 @@ fn tree_io(error: TreeError) -> io::Error {
     }
 }
 
-/// Every regular file below `folder`, by its path from it, `/` separated, in byte order. A link, a
-/// junction or a reparse point is neither followed nor listed.
-pub fn files_below(tree: &ConfinedTree, folder: &RelativePath) -> Result<Vec<String>, TreeError> {
+/// What a listing does with a reparse point that is not a link, such as a deduplicated or a cloud
+/// file, which a confined tree never reads.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ReparsePoints {
+    /// Leaves it out, as a count may.
+    Skip,
+    /// Refuses the whole listing (`ReparsePoint`), so that nothing goes missing without a word.
+    Refuse,
+}
+
+/// Every regular file below `folder`, by its path from it, `/` separated, in byte order. A link or a
+/// junction is neither followed nor listed.
+pub fn files_below(
+    tree: &ConfinedTree,
+    folder: &RelativePath,
+    reparse_points: ReparsePoints,
+) -> Result<Vec<String>, TreeError> {
     let mut found = Vec::new();
     let mut pending = vec![(folder.clone(), String::new())];
     while let Some((at, prefix)) = pending.pop() {
@@ -40,6 +54,9 @@ pub fn files_below(tree: &ConfinedTree, folder: &RelativePath) -> Result<Vec<Str
                     pending.push((inner, relative));
                 }
                 EntryKind::File => found.push(relative),
+                EntryKind::ReparsePoint if reparse_points == ReparsePoints::Refuse => {
+                    return Err(TreeError::ReparsePoint);
+                }
                 EntryKind::ReparsePoint => {}
             }
         }
@@ -97,7 +114,7 @@ impl ResourceFiles {
     pub fn files_below(&self, relative: &str) -> io::Result<Vec<String>> {
         let folder = self.inside(relative).map_err(tree_io)?;
         let prefix = relative.trim_matches('/');
-        Ok(files_below(&self.tree, &folder)
+        Ok(files_below(&self.tree, &folder, ReparsePoints::Refuse)
             .map_err(tree_io)?
             .into_iter()
             .map(|path| {

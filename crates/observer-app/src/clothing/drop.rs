@@ -360,7 +360,8 @@ impl Clothing {
         };
         let noted = self
             .blocking(move |store| {
-                let latest = store.record(&taking.project).map_err(store_error)?.latest;
+                // A project gone takes the batch all the same: its import refuses it, with its reason.
+                let latest = store.record(&taking.project).map_or(0, |record| record.latest);
                 let bytes = serde_json::to_vec(&Taking { latest, ..taking }).unwrap_or_default();
                 observer_clothing::store::write_atomic(&taking_path(store), &bytes).map_err(store_error)
             })
