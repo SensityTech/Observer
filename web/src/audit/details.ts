@@ -19,6 +19,7 @@ const IDS = new Set<string>([
     'crash',
     'serverId',
     'roleId',
+    'holders',
     'copy',
     'run',
     'safetyRun',
@@ -66,6 +67,8 @@ const LISTS = new Set<string>([
     'filters',
     'discordRoles',
     'roles',
+    'holders',
+    'signedOut',
 ]);
 const NESTED = new Set<string>(['scheduled', 'dropped']);
 /** The schedule's settings counted in minutes. */

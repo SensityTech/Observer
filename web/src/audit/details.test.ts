@@ -47,6 +47,9 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { enabled: true, lock: 'host' })).toBe(
             'On: yes · Locked by: the host',
         );
+        expect(auditDetails(en, format, { holders: [3, 1042], signedOut: ['ada', 'kenji'] })).toBe(
+            'Holders: 3, 1042 · Accounts signed out: ada, kenji',
+        );
         expect(
             auditDetails(en, format, {
                 rules: [{ effect: 'allow' }, { effect: 'deny' }],
