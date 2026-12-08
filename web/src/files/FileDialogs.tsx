@@ -281,12 +281,33 @@ const localDate = (at: string) => {
     const date = new Date(at);
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
-/** A number typed in `unit`, in bytes; empty is none. */
-export const typedAmount = (typed: string, unit: number) =>
-    typed.trim() === '' ? null : Math.round(Number(typed) * unit);
+/**
+ * A number typed in `unit`, in bytes: `null` when the field is empty, `undefined` when it holds no
+ * number above zero (or no number at all, with `orZero`). A decimal comma reads as a point.
+ */
+export const typedAmount = (typed: string, unit: number, orZero = false): number | null | undefined => {
+    const text = typed.trim().replace(',', '.');
+    if (text === '') {
+        return null;
+    }
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0 || (value === 0 && !orZero)) {
+        return undefined;
+    }
+    return Math.round(value * unit);
+};
 /** Bytes in `unit`, as a field shows them, to two decimals; none is empty. */
 export const amountText = (bytes: number | null, unit: number) =>
     bytes === null ? '' : String(Math.round((bytes / unit) * 100) / 100);
+/** What a field opened with: the stored bytes, and the rounded text it showed for them. */
+export type Opened = { text: string; bytes: number | null };
+export const opened = (bytes: number | null, unit: number): Opened => ({
+    text: amountText(bytes, unit),
+    bytes,
+});
+/** The bytes a field holds: the stored ones while its text is still what it opened with, so that the rounding never moves a value nobody edited. */
+export const editedAmount = (typed: string, from: Opened, unit: number, orZero = false) =>
+    typed === from.text ? from.bytes : typedAmount(typed, unit, orZero);
 
 /**
  * A pipeline's settings, all of them saved at once. The server decides whether the change takes
@@ -303,14 +324,23 @@ export function PipelineDialog({
     const [enabled, setEnabled] = useState(service.enabled);
     const [networks, setNetworks] = useState(service.networks.join(', '));
     const [endsOn, setEndsOn] = useState(ends === null ? '' : localDate(ends));
-    const [rate, setRate] = useState(amountText(service.maxRate, MEGABIT_RATE));
-    const [budget, setBudget] = useState(amountText(service.dailyBudget, MEGABYTE));
+    const shownRate = opened(service.maxRate, MEGABIT_RATE);
+    const shownBudget = opened(service.dailyBudget, MEGABYTE);
+    const [rate, setRate] = useState(shownRate.text);
+    const [budget, setBudget] = useState(shownBudget.text);
+    const [unreadable, setUnreadable] = useState({ rate: false, budget: false });
     const [chosen, setChosen] = useState<number[]>(service.groups.map((group) => group.id));
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
     const submit = async () => {
         if (pending) {
+            return;
+        }
+        const maxRate = editedAmount(rate, shownRate, MEGABIT_RATE);
+        const dailyBudget = editedAmount(budget, shownBudget, MEGABYTE);
+        setUnreadable({ rate: maxRate === undefined, budget: dailyBudget === undefined });
+        if (maxRate === undefined || dailyBudget === undefined) {
             return;
         }
         setPending(true);
@@ -323,8 +353,8 @@ export function PipelineDialog({
                 .split(/[\s,]+/)
                 .map((network) => network.trim())
                 .filter((network) => network !== ''),
-            maxRate: typedAmount(rate, MEGABIT_RATE),
-            dailyBudget: typedAmount(budget, MEGABYTE),
+            maxRate,
+            dailyBudget,
             version: service.version,
             ...(moved ? { expiresAt: new Date(`${endsOn}T23:59:59`).toISOString() } : {}),
         };
@@ -377,12 +407,14 @@ export function PipelineDialog({
             <TextField
                 label={t.files.service.rate}
                 hint={t.files.service.rateHint}
+                error={unreadable.rate ? t.files.amountInvalid : undefined}
                 inputMode="decimal"
                 value={rate}
                 onChange={(event) => setRate(event.target.value)}
             />
             <TextField
                 label={t.files.service.budget}
+                error={unreadable.budget ? t.files.amountInvalid : undefined}
                 hint={
                     <>
                         {t.files.service.budgetHint}{' '}

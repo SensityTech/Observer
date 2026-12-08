@@ -12,11 +12,14 @@ import { Card } from '../components/Card';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
-import { MEGABIT_RATE, amountText, typedAmount } from './FileDialogs';
+import { MEGABIT_RATE, editedAmount, opened } from './FileDialogs';
 import { useI18n } from '../i18n/I18nProvider';
 
 /** The panel's gigabyte, as Task Manager counts disk space. */
 const GIGABYTE = 1024 * 1024 * 1024;
+
+/** A whole number of 1 or more as typed, or `undefined`. */
+const whole = (typed: string) => (/^[1-9]\d*$/.test(typed.trim()) ? Number(typed.trim()) : undefined);
 
 /** What every SFTP session shares: the owner changes it, whoever manages file access reads it. */
 export function FileLimitsCard({ id }: { id: string }) {
@@ -35,8 +38,16 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
     const words = t.files.limits;
     const me = useMe();
     const queryClient = useQueryClient();
-    const [rate, setRate] = useState(amountText(settings.maxRate, MEGABIT_RATE));
-    const [floor, setFloor] = useState(amountText(settings.diskFloor, GIGABYTE));
+    const shownRate = opened(settings.maxRate, MEGABIT_RATE);
+    const shownFloor = opened(settings.diskFloor, GIGABYTE);
+    const [rate, setRate] = useState(shownRate.text);
+    const [floor, setFloor] = useState(shownFloor.text);
+    const [unreadable, setUnreadable] = useState({
+        rate: false,
+        floor: false,
+        pending: false,
+        perNetwork: false,
+    });
     const [pending, setPending] = useState(String(settings.maxPending));
     const [perNetwork, setPerNetwork] = useState(String(settings.maxPendingPerNetwork));
     const [failure, setFailure] = useState<string | null>(null);
@@ -48,14 +59,33 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
         if (saving) {
             return;
         }
+        const maxRate = editedAmount(rate, shownRate, MEGABIT_RATE);
+        const diskFloor = editedAmount(floor, shownFloor, GIGABYTE, true);
+        const maxPending = whole(pending);
+        const maxPendingPerNetwork = whole(perNetwork);
+        setUnreadable({
+            rate: maxRate === undefined,
+            floor: diskFloor === undefined || diskFloor === null,
+            pending: maxPending === undefined,
+            perNetwork: maxPendingPerNetwork === undefined,
+        });
+        if (
+            maxRate === undefined ||
+            diskFloor === undefined ||
+            diskFloor === null ||
+            maxPending === undefined ||
+            maxPendingPerNetwork === undefined
+        ) {
+            return;
+        }
         setSaving(true);
         setFailure(null);
         setSaved(false);
         const change: FileSettingsChange = {
-            maxRate: typedAmount(rate, MEGABIT_RATE),
-            diskFloor: typedAmount(floor, GIGABYTE) ?? 0,
-            maxPending: Number(pending),
-            maxPendingPerNetwork: Number(perNetwork),
+            maxRate,
+            diskFloor,
+            maxPending,
+            maxPendingPerNetwork,
             version: settings.version,
         };
         try {
@@ -84,6 +114,7 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                 <TextField
                     label={words.rate}
                     hint={words.rateHint}
+                    error={unreadable.rate ? t.files.amountInvalid : undefined}
                     inputMode="decimal"
                     readOnly={readOnly}
                     value={rate}
@@ -92,6 +123,7 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                 <TextField
                     label={words.floor}
                     hint={words.floorHint}
+                    error={unreadable.floor ? t.files.amountInvalid : undefined}
                     inputMode="decimal"
                     readOnly={readOnly}
                     value={floor}
@@ -100,6 +132,7 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                 <TextField
                     label={words.pending}
                     hint={words.pendingHint}
+                    error={unreadable.pending ? t.files.countInvalid : undefined}
                     inputMode="numeric"
                     readOnly={readOnly}
                     value={pending}
@@ -108,6 +141,7 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
                 <TextField
                     label={words.perNetwork}
                     hint={words.perNetworkHint}
+                    error={unreadable.perNetwork ? t.files.countInvalid : undefined}
                     inputMode="numeric"
                     readOnly={readOnly}
                     value={perNetwork}

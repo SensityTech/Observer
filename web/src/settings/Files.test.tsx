@@ -2,6 +2,7 @@ import { cleanup, fireEvent } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import type { FileAccesses } from '../api/generated/FileAccesses';
+import type { FileSettings } from '../api/generated/FileSettings';
 import type { ServiceAccess } from '../api/generated/ServiceAccess';
 import type { SftpListen } from '../api/generated/SftpListen';
 import { en } from '../i18n/en';
@@ -35,8 +36,16 @@ const DEPLOY: ServiceAccess = {
     version: 3,
 };
 
+const SETTINGS: FileSettings = {
+    maxRate: 50_000_000,
+    diskFloor: 2 * 1024 * 1024 * 1024,
+    maxPending: 64,
+    maxPendingPerNetwork: 8,
+    version: 1,
+};
+
 /** The File access page, SFTP closed or open, and every route it asks answering as SFTP would. */
-const serve = (open: boolean) => {
+const serve = (open: boolean, saved: unknown[] = []) => {
     const sent: string[] = [];
     const listen: SftpListen = {
         listen: '0.0.0.0:40126',
@@ -62,6 +71,13 @@ const serve = (open: boolean) => {
             }
             if (route === 'DELETE /files/services/4/key') {
                 return new Response(null, { status: 204 });
+            }
+            if (route === 'GET /files/settings') {
+                return Response.json(SETTINGS);
+            }
+            if (route === 'PUT /files/settings') {
+                saved.push(JSON.parse(String(init.body)));
+                return Response.json({ ...SETTINGS, version: 2 });
             }
             if (route === 'GET /servers/default/files/groups' || route === 'GET /files/sessions') {
                 return Response.json([]);
@@ -112,5 +128,28 @@ describe('File access', () => {
         expect(await findByRole('heading', { name: words.sessions.title })).not.toBeNull();
         expect(await findByText(words.sessions.none)).not.toBeNull();
         expect(await findByRole('heading', { name: words.limits.title })).not.toBeNull();
+    });
+
+    it('should read a decimal comma, and send nothing when a limit holds no number', async () => {
+        const saved: unknown[] = [];
+        serve(true, saved);
+        const { findByLabelText, getByRole, findByText } = await openSettings('/settings/files');
+        const rate = await findByLabelText(words.limits.rate);
+
+        fireEvent.change(rate, { target: { value: 'fast' } });
+        fireEvent.click(getByRole('button', { name: words.limits.save }));
+        expect(await findByText(words.amountInvalid)).not.toBeNull();
+        expect(saved).toEqual([]);
+
+        fireEvent.change(rate, { target: { value: '2,5' } });
+        fireEvent.click(getByRole('button', { name: words.limits.save }));
+        await vi.waitFor(() => expect(saved).toHaveLength(1));
+        expect(saved[0]).toEqual({
+            maxRate: 312_500,
+            diskFloor: SETTINGS.diskFloor,
+            maxPending: 64,
+            maxPendingPerNetwork: 8,
+            version: 1,
+        });
     });
 });
