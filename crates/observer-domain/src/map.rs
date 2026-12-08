@@ -1,6 +1,6 @@
 //! The live map: where connected players stand, as the server sees them, drawn over Rockstar's map
-//! of GTA V, which each browser loads from Rockstar's servers, or over an image the owner adds.
-//! Observer ships and keeps no map of its own: GTA V's belongs to Rockstar Games.
+//! of GTA V, which each browser loads from Rockstar's servers, or over an image the owner adds,
+//! which Observer cuts into tiles. Observer ships and keeps no map of its own: GTA V's belongs to Rockstar Games.
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
@@ -111,6 +111,26 @@ pub struct MapImage {
     pub version: String,
 }
 
+/// The side of a tile of the owner's image, in pixels.
+pub const TILE_SIDE: u32 = 256;
+
+/// The owner's image cut into tiles, once, so that the map loads only the part it shows.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(tag = "state", rename_all = "camelCase", rename_all_fields = "camelCase")]
+#[ts(export)]
+pub enum MapTiles {
+    /// Being cut, after the image is added or Observer starts without its tiles.
+    Cutting,
+    /// Zoom 0 is the whole image in one tile; each zoom after it doubles, up to `deepest`, the
+    /// image at its own size. A tile at the right or bottom edge is narrower.
+    Ready { deepest: u8, size: u32 },
+    /// A JPEG or a WebP too large to decode within the memory Observer allows a cut: the map
+    /// loads the image whole. A PNG of any size is cut.
+    TooLarge,
+    /// The image could not be cut: the map loads it whole.
+    Failed,
+}
+
 /// `GET /api/servers/default/players/map`.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -118,6 +138,17 @@ pub struct MapImage {
 pub struct MapView {
     pub settings: MapSettings,
     pub image: Option<MapImage>,
+    /// `None` without an image.
+    pub tiles: Option<MapTiles>,
+}
+
+/// `GET /api/servers/default/players/map/tiles/{zoom}/{x}/{y}?v=<version>`: the version of the
+/// image the tile is cut from, under which the browser keeps it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct MapTileQuery {
+    pub v: String,
 }
 
 /// `PUT /api/servers/default/players/map/image`: a file on the host, which Observer copies into its
