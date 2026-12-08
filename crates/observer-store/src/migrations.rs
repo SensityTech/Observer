@@ -280,8 +280,12 @@ mod tests {
              VALUES ('default', 'duplicateArchetypes', 'panel', 'fix', '2026-12-01T09:00:00.000Z')",
         )
         .unwrap();
-        conn.execute_batch(&change("ytyp", "resources/props/stream/camp.ytyp")).unwrap();
-        assert!(conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd")).is_err());
+        conn.execute_batch(&change("ytyp", "resources/props/stream/camp.ytyp"))
+            .unwrap();
+        assert!(
+            conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd"))
+                .is_err()
+        );
 
         to_latest(&mut conn, &migrations).unwrap();
 
@@ -292,10 +296,18 @@ mod tests {
             .unwrap();
         assert_eq!(
             kept,
-            (1, "resources/props/stream/camp.ytyp".to_owned(), "ytyp".to_owned())
+            (
+                1,
+                "resources/props/stream/camp.ytyp".to_owned(),
+                "ytyp".to_owned()
+            )
         );
-        conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd")).unwrap();
-        assert!(conn.execute_batch(&change("ydr", "resources/maps/stream/dock.ydr")).is_err());
+        conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd"))
+            .unwrap();
+        assert!(
+            conn.execute_batch(&change("ydr", "resources/maps/stream/dock.ydr"))
+                .is_err()
+        );
         let next: i64 = conn
             .query_row("SELECT max(id) FROM tool_changes", [], |row| row.get(0))
             .unwrap();
