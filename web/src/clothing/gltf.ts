@@ -27,6 +27,12 @@ export const imagesThroughElements = (parser: GLTFParser) => {
     return { name: 'observer_images_through_elements' };
 };
 
+/** What each load gives, in order: one that fails is left out instead of failing the others. */
+export const allThatLoad = async <T>(loads: readonly Promise<T>[]): Promise<T[]> =>
+    (await Promise.allSettled(loads)).flatMap((result) =>
+        result.status === 'fulfilled' ? [result.value] : [],
+    );
+
 /** A parsed glTF readied for the stage: GTA keeps ambient occlusion and wind in the vertex colours, not a tint. */
 export const readModel = async (bytes: ArrayBuffer) => {
     const gltf = await new GLTFLoader().register(imagesThroughElements).parseAsync(bytes, '');
