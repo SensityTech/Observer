@@ -2720,3 +2720,38 @@ async fn a_roll_back_asked_behind_a_long_change_goes_back_at_the_next_start() {
     let lines = start.await.unwrap();
     assert!(lines[0].contains("went back"), "{lines:?}");
 }
+
+/// The drop folder's project deleted, what is dropped there is refused with its reason, once.
+#[tokio::test]
+async fn files_dropped_for_a_deleted_project_are_filed_away_as_refused() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    lab.clothing.delete(&owner(), &id).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let file = drop.join("male").join("jbib_001_u.ydd");
+    fs::create_dir_all(file.parent().unwrap()).unwrap();
+    fs::write(&file, b"another model").unwrap();
+    fs::File::options()
+        .write(true)
+        .open(&file)
+        .unwrap()
+        .set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(120))
+        .unwrap();
+
+    lab.clothing.take_drops().await;
+
+    assert!(!file.exists(), "the file is filed away");
+    let refused: Vec<_> = fs::read_dir(drop.join("refused")).unwrap().flatten().collect();
+    assert_eq!(refused.len(), 1);
+    assert!(refused[0].path().join("reason.txt").is_file());
+    assert!(refused[0].path().join("male").join("jbib_001_u.ydd").is_file());
+}
