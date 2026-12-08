@@ -73,6 +73,9 @@ struct Inner {
     /// The map's own stop, which ends a cut too.
     stop: CancellationToken,
     cutting: Mutex<Cutting>,
+    /// Held while the cut is made to follow the image stored: two changes then follow in the order
+    /// they were stored, whatever order their requests come back in.
+    following: tokio::sync::Mutex<()>,
 }
 
 /// The cut of the image kept: its version, how far it is, what stops it and the task that runs it.
@@ -155,6 +158,7 @@ impl LiveMap {
                 watchers: Watchers::new(),
                 stop: stop.clone(),
                 cutting: Mutex::new(Cutting::default()),
+                following: tokio::sync::Mutex::new(()),
             }),
         };
         let task = tokio::spawn(map.clone().run(stop.clone(), reports));
@@ -321,6 +325,13 @@ impl LiveMap {
                 Ok((stored::settings(conn, &server)?, stored::image(conn, &server)?))
             })
             .await?;
+        // A change whose request ended between storing the image and following it leaves the cut
+        // behind: the view brings it back rather than tell of a cut that never comes.
+        if !self.cuts(image.as_ref().map(|(image, _)| image.version.as_str()))
+            && let Ok(_following) = self.inner.following.try_lock()
+        {
+            self.follow_held().await;
+        }
         let tiles = image.as_ref().map(|(image, _)| self.tiles_of(&image.version));
         Ok(MapView {
             settings,
@@ -397,7 +408,7 @@ impl LiveMap {
                 Ok(previous)
             })
             .await?;
-        self.cut(image.version.clone(), file.clone());
+        self.follow().await;
         if let Some((old, old_file)) = previous.filter(|(_, old)| *old != file) {
             let _ = std::fs::remove_file(self.inner.folder.join(old_file));
             self.forget_tiles(&old.version).await;
@@ -419,7 +430,7 @@ impl LiveMap {
                 Ok(previous)
             })
             .await?;
-        self.end_cut().await;
+        self.follow().await;
         let _ = std::fs::remove_file(self.inner.folder.join(previous.1));
         self.forget_tiles(&previous.0.version).await;
         Ok(())
@@ -476,6 +487,7 @@ impl LiveMap {
     /// At start: the image kept is cut unless its tiles are there, and the folders of other
     /// versions, left by a stop in the middle of a change, go.
     async fn resume_cut(&self) {
+        let _following = self.inner.following.lock().await;
         let server = self.server();
         let image = match self.inner.db.read(move |conn| stored::image(conn, &server)).await {
             Ok(image) => image,
@@ -489,9 +501,36 @@ impl LiveMap {
             .map(|(image, _)| format!("tiles-{}", image.version));
         let folder = self.inner.folder.clone();
         let _ = tokio::task::spawn_blocking(move || clear_tiles(&folder, keep.as_deref())).await;
-        if let Some((image, file)) = image {
-            self.cut(image.version, file);
+        self.follow_held().await;
+    }
+
+    /// Makes the cut follow the image stored: the image read under the lock is the latest stored,
+    /// so the last change to follow leaves the cut of the image that stays.
+    async fn follow(&self) {
+        let _following = self.inner.following.lock().await;
+        self.follow_held().await;
+    }
+
+    async fn follow_held(&self) {
+        let server = self.server();
+        let stored = match self.inner.db.read(move |conn| stored::image(conn, &server)).await {
+            Ok(stored) => stored,
+            Err(error) => {
+                warn!(%error, "the map image could not be read to cut it into tiles");
+                return;
+            }
+        };
+        match stored {
+            Some((image, file)) if !self.cuts(Some(&image.version)) => self.cut(image.version, file),
+            None if !self.cuts(None) => self.end_cut().await,
+            _ => {}
         }
+    }
+
+    /// Whether the cut is that of the image of `version`, or none without an image.
+    fn cuts(&self, version: Option<&str>) -> bool {
+        let cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+        cutting.version.as_deref() == version
     }
 
     /// Cuts the image of `version` in the background, stopping the cut of any other.
@@ -515,9 +554,19 @@ impl LiveMap {
                     Tiled::Failed
                 }
             };
-            let mut cutting = map.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
-            if cutting.version.as_deref() == Some(version.as_str()) {
-                cutting.tiles = Some(tiled);
+            let replaced = {
+                let mut cutting = map.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+                if cutting.version.as_deref() == Some(version.as_str()) {
+                    cutting.tiles = Some(tiled);
+                }
+                cutting
+                    .version
+                    .as_ref()
+                    .is_some_and(|current| *current != version)
+            };
+            // Another image took its place while it was cut: its tiles would stay until a restart.
+            if replaced && matches!(tiled, Tiled::Ready(_)) {
+                map.forget_tiles(&version).await;
             }
         }));
     }
@@ -561,7 +610,7 @@ impl LiveMap {
     }
 }
 
-/// Removes the tiles of every image but `keep`, finished or not.
+/// Removes the tiles of every image but `keep`, finished or not; those of `keep` may be under way.
 fn clear_tiles(folder: &Path, keep: Option<&str>) {
     let Ok(entries) = std::fs::read_dir(folder) else {
         return;
@@ -571,7 +620,11 @@ fn clear_tiles(folder: &Path, keep: Option<&str>) {
         let Some(name) = name.to_str() else {
             continue;
         };
-        if name.starts_with("tiles-") && Some(name) != keep && entry.path().is_dir() {
+        let kept = keep.is_some_and(|keep| {
+            name.strip_prefix(keep)
+                .is_some_and(|rest| ["", ".partial"].contains(&rest))
+        });
+        if name.starts_with("tiles-") && !kept && entry.path().is_dir() {
             let _ = std::fs::remove_dir_all(entry.path());
         }
     }

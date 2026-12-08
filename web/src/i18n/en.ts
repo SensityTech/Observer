@@ -7910,7 +7910,7 @@ export const en = {
                 ready: (zooms: number) =>
                     `Cut into tiles over ${count(zooms, { one: 'zoom', other: 'zooms' })}: the map loads only what it shows, down to the image's own pixels.`,
                 tooLarge:
-                    'Too large to cut as a JPEG or a WebP: the map loads it whole. Saved as a PNG, it is cut whatever its size.',
+                    'Too large to cut as a JPEG, a WebP or an interlaced PNG: the map loads it whole. Saved as a PNG without interlacing, it is cut whatever its size.',
                 failed: 'It could not be cut into tiles: the map loads it whole.',
             },
             apply: 'Place the image',
