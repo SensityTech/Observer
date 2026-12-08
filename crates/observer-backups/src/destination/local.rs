@@ -4,7 +4,7 @@
 
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufReader, BufWriter, Read, Write};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -133,39 +133,6 @@ pub async fn test(folder: &Path) -> Result<(), Failure> {
     .map_err(io::Error::other)?
 }
 
-/// Whether `folder` is `outer` or lies under it, once both are resolved as far as they exist:
-/// links and `..` cannot hide a folder inside another.
-pub fn inside(folder: &Path, outer: &Path) -> bool {
-    let (folder, outer) = (resolved(folder), resolved(outer));
-    let same = |a: &Component<'_>, b: &Component<'_>| {
-        if cfg!(windows) {
-            a.as_os_str().eq_ignore_ascii_case(b.as_os_str())
-        } else {
-            a == b
-        }
-    };
-    let (folder, outer): (Vec<_>, Vec<_>) = (folder.components().collect(), outer.components().collect());
-    folder.len() >= outer.len() && outer.iter().zip(&folder).all(|(a, b)| same(a, b))
-}
-
-/// The path with its longest existing start canonicalised and the rest added as written.
-fn resolved(path: &Path) -> PathBuf {
-    let mut rest = Vec::new();
-    let mut current = path;
-    loop {
-        if let Ok(found) = fs::canonicalize(current) {
-            return rest.into_iter().rev().fold(found, |path, part| path.join(part));
-        }
-        match (current.parent(), current.file_name()) {
-            (Some(parent), Some(name)) => {
-                rest.push(name.to_owned());
-                current = parent;
-            }
-            _ => return path.to_path_buf(),
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -229,25 +196,5 @@ mod tests {
         delete(&file.to_string_lossy()).await.unwrap();
 
         assert!(!file.exists());
-    }
-
-    #[test]
-    fn a_folder_under_another_is_inside_it_even_before_it_exists() {
-        let dir = tempfile::tempdir().unwrap();
-        let server = dir.path().join("server-data");
-        fs::create_dir(&server).unwrap();
-
-        assert!(inside(&server.join("resources").join("dumps"), &server));
-        assert!(inside(&server, &server));
-        assert!(inside(
-            &dir.path()
-                .join("server-data")
-                .join("..")
-                .join("server-data")
-                .join("x"),
-            &server
-        ));
-        assert!(!inside(&dir.path().join("server-data-backups"), &server));
-        assert!(!inside(dir.path(), &server));
     }
 }
