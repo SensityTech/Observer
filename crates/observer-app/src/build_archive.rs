@@ -7,7 +7,7 @@
 mod plan;
 
 use std::collections::{HashMap, VecDeque};
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
@@ -1368,38 +1368,15 @@ fn changes(before: &ArchiveSettings, after: &ArchiveSettings) -> Value {
     Value::Object(changed)
 }
 
-/// Whether `folder` lies inside one of `own`, or holds one, by their paths as written: a folder
-/// that does not exist yet is compared too.
+/// Whether `folder` lies inside one of `own`, or holds one, each resolved as far as it exists: a
+/// folder that does not exist yet is compared too, whatever spelling leads to it.
 fn overlaps(folder: &Path, own: &[PathBuf]) -> bool {
-    let folder = parts(folder);
     own.iter()
-        .map(|path| parts(path))
-        .any(|own| !own.is_empty() && (folder.starts_with(&own) || own.starts_with(&folder)))
+        .any(|own| observer_platform::inside(folder, own) || observer_platform::inside(own, folder))
 }
 
 fn same(one: &Path, other: &Path) -> bool {
-    parts(one) == parts(other)
-}
-
-/// A path's components, resolved as far as it exists, in lower case on Windows, where the file
-/// system ignores case.
-fn parts(path: &Path) -> Vec<String> {
-    let resolved = std::fs::canonicalize(path)
-        .or_else(|_| std::path::absolute(path))
-        .unwrap_or_else(|_| path.to_path_buf());
-    resolved
-        .components()
-        .filter(|component| !matches!(component, Component::CurDir))
-        .map(|component| {
-            let text = component.as_os_str().to_string_lossy();
-            let text = text.trim_start_matches(r"\\?\");
-            if cfg!(windows) {
-                text.to_lowercase()
-            } else {
-                text.to_owned()
-            }
-        })
-        .collect()
+    observer_platform::below(one, other).is_some_and(|rest| rest.is_empty())
 }
 
 fn placeholder() -> ArchiveStatus {

@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use jiff::{SignedDuration, Timestamp};
 use observer_backups::Failure;
 use observer_backups::archive::Written;
-use observer_backups::destination::{self, Upload, local};
+use observer_backups::destination::{self, Upload};
 use observer_backups::dump::{self, Client, DumpRequest};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::backups::{
@@ -258,7 +258,7 @@ impl Job {
             return Ok(None);
         };
         let (folder, server) = (PathBuf::from(folder), server.clone());
-        let inside = blocking(move || local::inside(&folder, &server)).await?;
+        let inside = blocking(move || observer_platform::inside(&folder, &server)).await?;
         Ok(inside.then(|| Failure::new(BackupError::InsideServerFolder)))
     }
 
