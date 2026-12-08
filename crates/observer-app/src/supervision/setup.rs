@@ -273,8 +273,9 @@ pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> Stri
         FindingKind::NoEndpoint => "adds no endpoint: players cannot connect".to_owned(),
         FindingKind::EndpointInvalid => format!("adds {endpoint}, which is not one ip:port address"),
         FindingKind::EndpointOnPanel => format!("adds {endpoint} on the panel's port"),
+        // The console's readers may hold no right on the other server: it goes unnamed.
         FindingKind::EndpointOnOtherServer => {
-            format!("adds {endpoint}, which server {} adds too", text(&params.server))
+            format!("adds {endpoint}, which another server of this Observer adds too")
         }
         FindingKind::EndpointUnpaired => {
             format!("adds {endpoint} without its {twin} twin: players cannot connect")
@@ -683,6 +684,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_launch_reads_the_other_servers_endpoints_only_while_several_servers_run() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use observer_fxserver::launch::Neighbours;
+
+        let lab = Lab::new().await;
+        let added = ServerAdd {
+            id: "test".to_owned(),
+            name: "Test".to_owned(),
+        };
+        lab.servers.add(&lab.owner, added).await.unwrap();
+        let test = lab.server("test", &endpoints(&free_address()));
+        lab.servers
+            .change_launch_settings(&lab.owner, "test", settings(&test), None)
+            .await
+            .unwrap();
+        let several = Arc::new(AtomicBool::new(false));
+        let switch = Arc::clone(&several);
+        let others = crate::OtherServers::new(lab.servers.clone(), Servers::DEFAULT, move || {
+            switch.load(Ordering::Relaxed)
+        });
+
+        let off = others.endpoints().await;
+        several.store(true, Ordering::Relaxed);
+        let on = others.endpoints().await;
+
+        assert!(off.is_empty(), "{off:?}");
+        let named: Vec<_> = on.iter().map(|other| other.server.as_str()).collect();
+        assert_eq!(named, ["Test", "Test"]);
+    }
+
+    #[tokio::test]
     async fn a_port_another_program_holds_is_reported_while_fxserver_is_stopped() {
         let lab = Lab::new().await;
         let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -824,6 +858,23 @@ mod tests {
         assert_eq!(
             console_note(&missing, ServerProgram::CfxServer),
             "server.cfg sets no licence key: cfx-server stops at start"
+        );
+        let shared = CfgFinding {
+            kind: FindingKind::EndpointOnOtherServer,
+            severity: FindingKind::EndpointOnOtherServer.severity(),
+            file: "server.cfg".to_owned(),
+            line: Some(1),
+            params: FindingParams {
+                protocol: Some(EndpointProtocol::Tcp),
+                address: Some("0.0.0.0:30120".to_owned()),
+                server: Some("Staff test".to_owned()),
+                ..FindingParams::default()
+            },
+            argument: None,
+        };
+        assert_eq!(
+            console_note(&shared, ServerProgram::FxServer),
+            "server.cfg:1 adds TCP endpoint 0.0.0.0:30120, which another server of this Observer adds too"
         );
         let argument = CfgFinding {
             kind: FindingKind::MaxClientsNeedOneSync,

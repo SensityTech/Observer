@@ -117,6 +117,10 @@ pub enum State {
     CrashLoop,
 }
 
+/// How long a launch waits for the other servers' endpoints: their folders may sit on a share that
+/// stopped answering, and the supervisor answers nothing meanwhile.
+const NEIGHBOURS_WAIT: Duration = Duration::from_secs(2);
+
 /// A switch of the owner's read at each spawn: whether the start counts what its resources send
 /// and receive, or has the player views' resource.
 #[derive(Clone)]
@@ -2757,7 +2761,12 @@ impl Actor {
         let views = server.settings.edition != Edition::Redm
             && self.settings.views.as_ref().is_some_and(Switch::asked);
         let others = match &self.settings.neighbours {
-            Some(neighbours) => neighbours.endpoints().await,
+            Some(neighbours) => tokio::time::timeout(NEIGHBOURS_WAIT, neighbours.endpoints())
+                .await
+                .unwrap_or_else(|_| {
+                    warn!("the other servers' endpoints were not read in time: the launch goes on unchecked");
+                    Vec::new()
+                }),
             None => Vec::new(),
         };
         let prepared = prepare(server.clone(), self.settings.flavour, views, others).await?;
