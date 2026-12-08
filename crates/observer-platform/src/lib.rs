@@ -3,13 +3,17 @@
 //! around it; and for installing builds, the free space of a volume and the signature check of
 //! FXServer.exe, the processes a build runs, files opened where they were listed, and folders held
 //! while they are swept; for the statistics, what the tree, Observer and the host use; for the
-//! diagnostics, the processes the tree starts, the sockets they hold and a picture of a hung server.
+//! diagnostics, the processes the tree starts, the sockets they hold and a picture of a hung server;
+//! and where a path leads once links and short names resolve, for the folders Observer keeps clear of.
 //! The only crate allowed to use `unsafe` outside test tools.
 #![allow(unsafe_code)]
 
 mod confined;
+mod paths;
 mod sockets;
 mod stream;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod tree;
 #[cfg(unix)]
 mod unix;
@@ -26,6 +30,7 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 pub use confined::{Entry, EntryKind, FileId, InvalidName, RelativePath, TreeError};
+pub use paths::{below, inside};
 pub use sockets::{Listener, Protocol, Socket, SocketState, sockets, tcp_listeners};
 pub use stream::{Output, Stdin};
 pub use tree::{ProcessInfo, TreeChange, TreeChanges};
