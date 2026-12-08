@@ -29,6 +29,10 @@ fn grantee(account: &Grantee) -> &Grantee {
     account
 }
 #[cfg(target_os = "linux")]
+#[expect(
+    clippy::trivially_copy_pass_by_ref,
+    reason = "the same call reads a SID by reference on Windows"
+)]
 fn grantee(account: &Grantee) -> Grantee {
     *account
 }
@@ -289,12 +293,12 @@ impl FolderRights {
                 Ok(true) => {}
                 Ok(false) => match acl::grant(dir, self.grantee, FolderRight::Traverse) {
                     Ok(()) => {
-                        info!(folder = %dir.display(), "{account} may pass through this folder, and nothing else")
+                        info!(folder = %dir.display(), "{account} may pass through this folder, and nothing else");
                     }
                     Err(error) => warn!(folder = %dir.display(), %error, "cannot let {account} pass through"),
                 },
                 Err(error) => {
-                    warn!(folder = %dir.display(), %error, "cannot tell whether {account} passes through")
+                    warn!(folder = %dir.display(), %error, "cannot tell whether {account} passes through");
                 }
             }
         }
