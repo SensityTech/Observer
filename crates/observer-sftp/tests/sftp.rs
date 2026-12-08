@@ -334,7 +334,10 @@ async fn every_commit_and_nothing_refused_is_told_to_the_server_s_resources() {
     .await
     .unwrap();
     sftp.create_dir("/resources/[maps]/pier").await.unwrap();
-    sftp.remove_dir("/resources/[maps]/pier").await.unwrap();
+    sftp.rename("/resources/[maps]/pier", "/resources/[maps]/dock")
+        .await
+        .unwrap();
+    sftp.remove_dir("/resources/[maps]/dock").await.unwrap();
     sftp.remove_file("/resources/[maps]/harbour/main.lua")
         .await
         .unwrap();
@@ -370,7 +373,12 @@ async fn every_commit_and_nothing_refused_is_told_to_the_server_s_resources() {
                 Some(path("resources/[maps]/harbour/main.lua")),
             ),
             (FileChangeKind::FolderCreated, path("resources/[maps]/pier"), None),
-            (FileChangeKind::FolderRemoved, path("resources/[maps]/pier"), None),
+            (
+                FileChangeKind::FolderMoved,
+                path("resources/[maps]/pier"),
+                Some(path("resources/[maps]/dock")),
+            ),
+            (FileChangeKind::FolderRemoved, path("resources/[maps]/dock"), None),
             (
                 FileChangeKind::Deleted,
                 path("resources/[maps]/harbour/main.lua"),

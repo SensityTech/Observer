@@ -246,17 +246,8 @@ impl Sftp {
         }
     }
 
-    /// Tells the server's resources, a few seconds later, of a change committed under its folder.
     fn changed(&self, at: usize, kind: FileChangeKind, path: &[String], to: Option<&[String]>) {
-        self.files.file_changed(
-            &self.reached[at].site.server,
-            &self.grant.login,
-            FolderChange {
-                kind,
-                path: path.to_vec(),
-                to: to.map(<[String]>::to_vec),
-            },
-        );
+        self.recorder(at).changed(kind, path, to);
     }
 
     async fn blocking<T: Send + 'static>(
@@ -566,6 +557,7 @@ impl Sftp {
                 recorder
                     .record(AuditAction::FolderRenamed, Outcome::Success, &source, details)
                     .await;
+                recorder.changed(FileChangeKind::FolderMoved, &source, Some(&target));
             }
             drop(session);
             moved
@@ -605,6 +597,19 @@ impl Recorder {
         {
             tracing::error!(%error, "an SFTP audit entry could not be written");
         }
+    }
+
+    /// Tells the server's resources, a few seconds later, of a change committed under its folder.
+    fn changed(&self, kind: FileChangeKind, path: &[String], to: Option<&[String]>) {
+        self.files.file_changed(
+            &self.server,
+            &self.grant.login,
+            FolderChange {
+                kind,
+                path: path.to_vec(),
+                to: to.map(<[String]>::to_vec),
+            },
+        );
     }
 }
 
