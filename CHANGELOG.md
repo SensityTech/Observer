@@ -23,6 +23,8 @@ with update checks on is offered this one on the About page.
 - `observer fxserver` and `observer tools` take `--server <id>`; without it they work on the first server.
 ![A node's server, chosen in the hub's rail](.github/screenshots/node-server.png)
 ![A node's link to its hub](.github/screenshots/node-settings.png)
+![The hub's nodes](.github/screenshots/settings-nodes.png)
+![The nodes' audit logs, as the hub keeps them](.github/screenshots/audit-nodes.png)
 
 ![The Servers settings](.github/screenshots/settings-servers.png)
 
@@ -41,6 +43,8 @@ with update checks on is offered this one on the About page.
 - **The console completes on Tab** FXServer's commands, convars and the resources' names.
 
 ![The FXServer builds page and its archive](.github/screenshots/builds.png)
+![The Restarts page](.github/screenshots/restarts.png)
+![Restart rules in the settings](.github/screenshots/settings-restarts.png)
 
 ### Players and bans
 
@@ -53,6 +57,9 @@ with update checks on is offered this one on the About page.
 ![A player's profile](.github/screenshots/player-profile.png)
 ![The Bans page](.github/screenshots/bans.png)
 ![The live map](.github/screenshots/map.png)
+![Bans imported from txAdmin](.github/screenshots/bans-txadmin.png)
+![The txAdmin import](.github/screenshots/txadmin-import.png)
+![A player's view](.github/screenshots/player-view.png)
 
 ### Logs
 
@@ -74,6 +81,7 @@ with update checks on is offered this one on the About page.
 ![Starts side by side](.github/screenshots/starts.png)
 ![Statistics, Stability](.github/screenshots/stability.png)
 ![Statistics, Measures](.github/screenshots/statistics-measures.png)
+![The drop log in Stability](.github/screenshots/drops-stability.png)
 
 ### Clothing
 
@@ -93,10 +101,12 @@ with update checks on is offered this one on the About page.
 
 ![Enhanced readiness](.github/screenshots/readiness.png)
 ![Heavy assets and lighter textures](.github/screenshots/heavy-assets.png)
+![A texture plan staged for the next start](.github/screenshots/heavy-textures.png)
 
 ### SFTP
 
 ![File access in the settings](.github/screenshots/settings-files.png)
+![Pipelines and live SFTP sessions](.github/screenshots/settings-files-sessions.png)
 
 - **A folder per server.** Each server's folder is served to the groups on it; a login whose groups are on several servers sees a folder per server at its root, which My account names.
 - **Pipelines and sessions.** A pipeline can be edited and given a new key, and a key revoked even while SFTP is off. Settings list the live sessions and close one, and set the transfer rates, the budgets per session, the disk floor and the connections allowed before a login.
@@ -118,6 +128,8 @@ with update checks on is offered this one on the About page.
 
 ![Users, roles and where they hold](.github/screenshots/users.png)
 ![My account and two-factor authentication](.github/screenshots/two-factor.png)
+![Signing in with two-factor authentication](.github/screenshots/sign-in-two-factor.png)
+![Discord sign-in in the settings](.github/screenshots/settings-discord.png)
 
 ### Panel and French
 
@@ -143,7 +155,7 @@ with update checks on is offered this one on the About page.
 
 ### More screenshots
 
-The other pages: [audit log](.github/screenshots/audit.png), [server.cfg](.github/screenshots/cfg.png), [console](.github/screenshots/console.png), [crash knowledge](.github/screenshots/crash-knowledge.png), [Debug threads](.github/screenshots/debug-threads.png), [Documentation](.github/screenshots/docs.png), [players](.github/screenshots/players.png), [players on a phone](.github/screenshots/players-phone.png), [resources](.github/screenshots/resources.png), [build settings](.github/screenshots/settings-builds.png), [features](.github/screenshots/settings-features.png), [server setup](.github/screenshots/setup.png), [Statistics timeline](.github/screenshots/statistics.png), [a second server](.github/screenshots/test-server.png), [server tools](.github/screenshots/tools.png).
+The other pages: [maintenance mode](.github/screenshots/maintenance.png), [its settings](.github/screenshots/settings-maintenance.png), [allowlist](.github/screenshots/allowlist.png), [entities](.github/screenshots/entities.png), [audit log](.github/screenshots/audit.png), [server.cfg](.github/screenshots/cfg.png), [console](.github/screenshots/console.png), [crash knowledge](.github/screenshots/crash-knowledge.png), [Debug threads](.github/screenshots/debug-threads.png), [Documentation](.github/screenshots/docs.png), [players](.github/screenshots/players.png), [players on a phone](.github/screenshots/players-phone.png), [resources](.github/screenshots/resources.png), [build settings](.github/screenshots/settings-builds.png), [features](.github/screenshots/settings-features.png), [server setup](.github/screenshots/setup.png), [Statistics timeline](.github/screenshots/statistics.png), [a second server](.github/screenshots/test-server.png), [server tools](.github/screenshots/tools.png).
 
 ### Upgrading from 0.1.0-rc.6
 
