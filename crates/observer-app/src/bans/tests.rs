@@ -142,6 +142,8 @@ fn staff(permissions: Permissions) -> Caller {
         permissions,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: Client {
             ip: IpAddr::from([127, 0, 0, 1]),
@@ -872,4 +874,102 @@ async fn a_ban_of_every_server_refuses_on_each_and_one_of_this_server_on_its_own
     assert_eq!(still.1.ban, only_here.code);
     default_task.close().await;
     test_task.close().await;
+}
+
+#[tokio::test]
+async fn a_ban_from_the_hub_is_lifted_or_changed_at_the_hub_alone() {
+    let lab = Lab::new().await;
+    let (bans, task) = lab.bans();
+    let now = lab.clock.now();
+    let hub_ban = observer_domain::bans::HubBan {
+        code: "HHHH-HHHH".to_owned(),
+        name: None,
+        license: None,
+        reason: "Aimbot".to_owned(),
+        by: "ada".to_owned(),
+        created_at: now,
+        ends_at: None,
+        held: vec![("license".to_owned(), "a".repeat(40))],
+    };
+    lab.db
+        .write(move |tx| {
+            observer_store::nodes::set_hub(
+                tx,
+                &observer_store::nodes::HubRow {
+                    url: "wss://hub.example.com:40131".to_owned(),
+                    node_id: "paris".to_owned(),
+                    hub_key: [1; 32],
+                    certificate: None,
+                    node_key: [2; 32],
+                    paired_at: now,
+                    audit_acked: 0,
+                },
+            )?;
+            stored::take_from_hub(tx, &[hub_ban], now)
+        })
+        .await
+        .unwrap();
+    let caller = staff(Permissions::BANS_LIFT | Permissions::BANS_EDIT);
+
+    let lift = bans
+        .lift(&caller, "HHHH-HHHH", LiftRequest { reason: None })
+        .await
+        .unwrap_err();
+    let edit = bans
+        .edit(
+            &caller,
+            "HHHH-HHHH",
+            BanEditRequest {
+                reason: Some("Other".to_owned()),
+                ends: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused(lift).code, ErrorCode::BanFromHub);
+    assert_eq!(refused(edit).code, ErrorCode::BanFromHub);
+    let kept = bans.by_code("HHHH-HHHH").await.unwrap();
+    assert!(kept.from_hub);
+    assert_eq!(kept.state, BanState::Active);
+
+    // A hub this Observer no longer has lifts nothing: the ban is its own staff's.
+    lab.db
+        .write(|tx| observer_store::nodes::clear_hub(tx))
+        .await
+        .unwrap();
+    bans.lift(&caller, "HHHH-HHHH", LiftRequest { reason: None })
+        .await
+        .unwrap();
+    assert_eq!(bans.by_code("HHHH-HHHH").await.unwrap().state, BanState::Lifted);
+    task.close().await;
+}
+
+#[tokio::test]
+async fn bans_imported_while_the_server_is_stopped_refuse_no_one_from_its_last_run() {
+    let lab = Lab::new().await;
+    let (bans, task) = lab.bans();
+    // Still listed: the server crashed, and no drop came.
+    bans.connected().players.insert(3, showing(&[KAITO], &[]));
+    let imported = BanRecord {
+        id: "B1AB-7XQ2".to_owned(),
+        license: Some(KAITO.to_owned()),
+        held: vec![(stored::LICENSE.to_owned(), KAITO["license:".len()..].to_owned())],
+        name: Some("kaito".to_owned()),
+        reason: "Aimbot".to_owned(),
+        by: "tabarra".to_owned(),
+        at: lab.clock.now(),
+        ends_at: None,
+        lifted: None,
+    };
+    lab.db
+        .write(move |tx| write_imported(tx, "default", None, &[imported]))
+        .await
+        .unwrap();
+
+    bans.recheck().await;
+
+    assert_eq!(bans.by_code("B1AB-7XQ2").await.unwrap().refused, 0);
+    assert_eq!(bans.connected_players(), None);
+    task.close().await;
 }

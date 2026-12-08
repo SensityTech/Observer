@@ -22,6 +22,12 @@ const MANIFESTS: [&str; 2] = ["fxmanifest.lua", "__resource.lua"];
 const MAX_MANIFEST: u64 = 256 * 1024;
 const MAX_PACKAGES: usize = 2000;
 
+/// Whether FXServer looks for a resource in a folder of `resources` or of a category named
+/// `name`, which is no category itself; Observer's uploads under way are no resource either.
+pub fn is_resource_folder(name: &str) -> bool {
+    !NOT_RESOURCES.contains(&name.to_ascii_lowercase().as_str()) && !name.starts_with(UPLOAD_PREFIX)
+}
+
 /// One entry of a resource as the listing saw it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Entry {
@@ -283,7 +289,7 @@ impl Walk<'_> {
                         let chain = chain.iter().cloned().chain(really).collect();
                         queue.push_back((entry.path(), child, chain, depth + 1));
                     }
-                } else if !NOT_RESOURCES.contains(&lower.as_str()) && !name.starts_with(UPLOAD_PREFIX) {
+                } else if is_resource_folder(&name) {
                     if self.listing.resources.len() >= self.limits.resources {
                         self.listing.shortened = Some(Shortened::Resources);
                         return Ok(());

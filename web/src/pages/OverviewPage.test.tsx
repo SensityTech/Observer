@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
+import { act, cleanup, render, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -22,10 +22,12 @@ import { en } from '../i18n/en';
 import { formatClock } from '../i18n/format';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
+import { LiveMetricsProvider } from '../metrics/live';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { DAY } from '../overview/Summary';
 import { TILE_SERIES } from '../overview/Tiles';
 import { ServerStatusProvider } from '../server/context';
+import { MeasuresTab } from '../statistics/MeasuresTab';
 import { OverviewPage } from './OverviewPage';
 
 // The state card links to other pages; no router runs here.
@@ -34,16 +36,19 @@ vi.mock('@tanstack/react-router', () => ({
         to,
         params,
         hash,
+        search,
         children,
         className,
     }: {
         to: string;
         params?: Record<string, string>;
         hash?: string;
+        search?: Record<string, string>;
         children: ReactNode;
         className?: string;
     }) => {
-        const path = to.replace(/\$(\w+)/g, (_, name: string) => params?.[name] ?? '');
+        const named = to.replace(/\$(\w+)/g, (_, name: string) => params?.[name] ?? '');
+        const path = search === undefined ? named : `${named}?${new URLSearchParams(search).toString()}`;
         return (
             <a href={hash === undefined ? path : `${path}#${hash}`} className={className}>
                 {children}
@@ -190,7 +195,7 @@ const day = (): MetricsSeries => ({
 
 /**
  * The page with Observer's health, the last hour and the last day already read, and a socket the
- * test speaks for; its Details open, as most tests read the measures there.
+ * test speaks for; Statistics' measures beside it, as most tests read them there.
  */
 const page = async (
     lastHour: MetricsSeries = hour(),
@@ -199,7 +204,7 @@ const page = async (
         started = null,
         threads = null,
         me = null,
-        details = true,
+        measures = true,
         backups = null,
     }: {
         growth?: RunGrowth | null;
@@ -207,7 +212,8 @@ const page = async (
         threads?: ThreadShares | null;
         /** Signed in, with the server's state followed: the state card shows it. */
         me?: Me | null;
-        details?: boolean;
+        /** Statistics' measures beside the page, as the tiles and cards it no longer holds read. */
+        measures?: boolean;
         backups?: BackupsView | null;
     } = {},
 ) => {
@@ -254,14 +260,17 @@ const page = async (
                             </ServerStatusProvider>
                         </MeContext>
                     )}
+                    {measures && (
+                        <LiveMetricsProvider>
+                            <section aria-label={en.statistics.tabs.measures}>
+                                <MeasuresTab />
+                            </section>
+                        </LiveMetricsProvider>
+                    )}
                 </LiveContext>
             </I18nProvider>
         </QueryClientProvider>,
     );
-    // Opened before the link is up, so that its tiles follow their topics from the first snapshot.
-    if (details) {
-        fireEvent.click(view.getByRole('button', { name: new RegExp(`^${en.overview.details}`) }));
-    }
     live.start();
     await settle();
     const say = (message: unknown) => act(() => socket?.message(JSON.stringify(message)));
@@ -274,20 +283,20 @@ const page = async (
     return { ...view, client, live, say, drop: () => act(() => socket?.close(1006)) };
 };
 
-const DETAILS = `section[aria-label="${en.overview.details}"]`;
+const MEASURES = `section[aria-label="${en.statistics.tabs.measures}"]`;
 
-/** The figure of a tile under Details, with its unit, as it reads. */
+/** The figure of a tile of the measures, with its unit, as it reads. */
 const figure = (label: string) =>
-    document.querySelector(`${DETAILS} section[aria-label="${label}"] p`)?.textContent;
+    document.querySelector(`${MEASURES} section[aria-label="${label}"] p`)?.textContent;
 
 /** One of the four figures above the chart: its value with its unit, then its line. */
 const summary = (label: string) =>
     [...document.querySelectorAll(`section[aria-label="${label}"]`)]
-        .filter((section) => section.closest(DETAILS) === null)
+        .filter((section) => section.closest(MEASURES) === null)
         .flatMap((section) => [...section.querySelectorAll('p')].map((line) => line.textContent));
 
 const tile = (label: string) => {
-    const section = document.querySelector<HTMLElement>(`${DETAILS} section[aria-label="${label}"]`);
+    const section = document.querySelector<HTMLElement>(`${MEASURES} section[aria-label="${label}"]`);
     if (section === null) {
         throw new Error(`no ${label} tile`);
     }
@@ -310,6 +319,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 
@@ -844,7 +855,7 @@ describe('OverviewPage', () => {
             },
             handles: null,
         };
-        const { say, live } = await page(hour(), { growth, details: false });
+        const { say, live } = await page(hour(), { growth, measures: false });
         say({ type: 'snapshot', topic: 'metrics.live', data: { latest: SAMPLE } });
 
         expect(summary(en.overview.tiles.players)).toEqual([
@@ -861,7 +872,7 @@ describe('OverviewPage', () => {
     });
 
     it("should take the players' peak from the day, unless the latest sample beats it", async () => {
-        const { say, live } = await page(hour(), { details: false });
+        const { say, live } = await page(hour(), { measures: false });
         say({
             type: 'snapshot',
             topic: 'metrics.live',
@@ -891,7 +902,7 @@ describe('OverviewPage', () => {
             },
             handles: null,
         };
-        const { say, live } = await page(hour(), { growth, details: false });
+        const { say, live } = await page(hour(), { growth, measures: false });
         say({ type: 'snapshot', topic: 'metrics.live', data: { latest: SAMPLE } });
 
         const memory = document.querySelector(`section[aria-label="${en.overview.tiles.memory}"]`);
@@ -900,26 +911,19 @@ describe('OverviewPage', () => {
         live.stop();
     });
 
-    it('should keep every measure folded under Details, and read them only once it opens', async () => {
-        const { getByRole, queryByRole, client, live } = await page(hour(), { details: false });
-        const read = () =>
-            client.getQueryCache().find({ queryKey: threadsQuery.queryKey })?.getObserversCount();
+    it('should leave every measure to Statistics, with a link to them at the foot of the page', async () => {
+        const { getByRole, queryByText, client, live } = await page(hour(), { measures: false });
 
-        const folded = queryByRole('region', { name: en.overview.details });
-        const readFolded = read();
-        fireEvent.click(getByRole('button', { name: new RegExp(`^${en.overview.details}`) }));
-
-        expect(folded).toBeNull();
-        expect(readFolded).toBe(0);
-        expect(
-            within(getByRole('region', { name: en.overview.details })).getByText(en.tiles.tick.label),
-        ).not.toBeNull();
-        expect(read()).toBe(1);
+        expect(queryByText(en.tiles.tick.label)).toBeNull();
+        expect(client.getQueryCache().find({ queryKey: threadsQuery.queryKey })?.getObserversCount()).toBe(0);
+        expect(getByRole('link', { name: en.overview.measures }).getAttribute('href')).toBe(
+            '/statistics?tab=measures',
+        );
         live.stop();
     });
 
     it("should list the day's earlier runs in Recent, a crash with how long it took to come back", async () => {
-        const { live } = await page(hour(), { details: false });
+        const { live } = await page(hour(), { measures: false });
 
         const recent = card(en.overview.recent.title);
         expect(recent.getByText(en.overview.recent.crash)).not.toBeNull();
@@ -932,7 +936,7 @@ describe('OverviewPage', () => {
             'fetch',
             vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
         );
-        const { say, live, getByRole } = await page(hour(), { me: OWNER, details: false });
+        const { say, live, getByRole } = await page(hour(), { me: OWNER, measures: false });
         const title = () => getByRole('heading', { level: 1 }).textContent;
         const unknown = title();
         const online = {
@@ -990,7 +994,7 @@ describe('OverviewPage', () => {
         } as unknown as BackupsView;
         const { live } = await page(hour(), {
             me: { ...OWNER, permissions: 'fffff' },
-            details: false,
+            measures: false,
             backups,
         });
 

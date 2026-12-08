@@ -3,18 +3,29 @@
 //! Observer did not mean to give it; what is left here is the file system and the command line
 //! itself.
 
+use std::fmt;
 use std::fs::File;
 use std::io::{self, Read};
 use std::net::SocketAddr;
 use std::path::{Path, PathBuf};
+use std::pin::Pin;
 
 use observer_domain::launch::{self as rules, LaunchIssue, LaunchProblem, LaunchSettings, Platform};
 use observer_domain::server::SpawnFailure;
 use observer_domain::server_data::{CfgFinding, Severity};
 use observer_platform::Launch;
 
+use crate::cfg::OtherEndpoint;
 use crate::layout::{Flavour, Layout};
 use crate::{bridge, cfg, server_data, start};
+
+/// The endpoints the cfgs of the other servers of this Observer add, read for each launch: a cfg
+/// may have changed since its settings were saved.
+pub trait Neighbours: Send + Sync + fmt::Debug {
+    fn endpoints(&self) -> NeighboursFuture<'_>;
+}
+
+pub type NeighboursFuture<'a> = Pin<Box<dyn Future<Output = Vec<OtherEndpoint>> + Send + 'a>>;
 
 /// What a spawn starts: a build folder, and how FXServer runs from it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -113,6 +124,18 @@ fn describe(issues: &[LaunchIssue]) -> String {
 /// it stands (`OptionTokenizer.h`, `ServerInstance.cpp`): a convar the cfg sets too keeps the cfg's
 /// value, Observer's own included. `bridge` is the name drawn for this start.
 pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<Prepared, LaunchError> {
+    prepare_among(launch, flavour, bridge, Vec::new())
+}
+
+/// [`prepare`] for a server among `others`, the endpoints the other servers' cfgs add: one this
+/// cfg adds too is a warning of the launch. The launch goes on: FXServer refuses a port taken, and
+/// Observer waits for it, without keeping a server down for a cfg it does not run.
+pub fn prepare_among(
+    launch: &ServerLaunch,
+    flavour: Flavour,
+    bridge: &str,
+    others: Vec<OtherEndpoint>,
+) -> Result<Prepared, LaunchError> {
     let platform = match flavour {
         Flavour::Windows => Platform::Windows,
         Flavour::Linux => Platform::Unix,
@@ -183,12 +206,13 @@ pub fn prepare(launch: &ServerLaunch, flavour: Flavour, bridge: &str) -> Result<
     let context = cfg::Context {
         edition: settings.edition,
         panel: None,
-        others: Vec::new(),
+        others,
         onesync: settings.onesync,
         probe_ports: false,
         system_resources: Some(layout.system_resources()),
         follow_outside: true,
         convars: None,
+        arguments: settings.extra_arguments.clone(),
     };
     let resources = server_data::walk(&data);
     let scan = cfg::scan(&data, &settings.cfg_file, &text, &resources, &context);
@@ -248,7 +272,7 @@ mod tests {
 
     use observer_domain::edition::Edition;
     use observer_domain::launch::{ExtraArgument, LaunchField, LaunchProblem, OneSync};
-    use observer_domain::server_data::FindingKind;
+    use observer_domain::server_data::{EndpointProtocol, FindingKind};
     use tempfile::TempDir;
 
     use super::*;
@@ -526,6 +550,66 @@ mod tests {
                 .warnings
                 .iter()
                 .all(|finding| finding.severity == Severity::Warning)
+        );
+    }
+
+    #[test]
+    fn the_extra_arguments_count_in_the_cfgs_warnings_as_set_before_it() {
+        let fixture = Fixture::new(QUIET);
+        let redm = |extra_arguments| LaunchSettings {
+            edition: Edition::Redm,
+            extra_arguments,
+            ..fixture.settings()
+        };
+        let kinds = |settings| {
+            prepare(&with(&fixture, settings), Flavour::HOST, BRIDGE)
+                .unwrap()
+                .warnings
+                .iter()
+                .map(|finding| (finding.kind, finding.argument))
+                .collect::<Vec<_>>()
+        };
+
+        assert_eq!(kinds(redm(Vec::new())), [(FindingKind::GameMismatch, None)]);
+        let gamename = ExtraArgument {
+            name: "gamename".to_owned(),
+            value: "rdr3".to_owned(),
+        };
+        assert_eq!(kinds(redm(vec![gamename])), []);
+        let players = ExtraArgument {
+            name: "sv_maxclients".to_owned(),
+            value: "64".to_owned(),
+        };
+        assert_eq!(
+            kinds(redm(vec![players])),
+            [
+                (FindingKind::MaxClientsNeedOneSync, Some(1)),
+                (FindingKind::GameMismatch, None)
+            ]
+        );
+    }
+
+    #[test]
+    fn an_endpoint_another_server_adds_is_a_warning_of_the_launch_which_goes_on() {
+        let fixture = Fixture::new(QUIET);
+        let others = vec![OtherEndpoint {
+            protocol: EndpointProtocol::Udp,
+            address: "0.0.0.0:30140".parse().unwrap(),
+            server: "Lab two".to_owned(),
+        }];
+
+        let alone = prepare(&fixture.launch(), Flavour::HOST, BRIDGE).unwrap();
+        let among = prepare_among(&fixture.launch(), Flavour::HOST, BRIDGE, others).unwrap();
+
+        assert_eq!(alone.warnings, []);
+        let warnings: Vec<_> = among
+            .warnings
+            .iter()
+            .map(|finding| (finding.kind, finding.line, finding.params.server.as_deref()))
+            .collect();
+        assert_eq!(
+            warnings,
+            [(FindingKind::EndpointOnOtherServer, Some(2), Some("Lab two"))]
         );
     }
 

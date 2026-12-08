@@ -21,6 +21,15 @@ mustChangePassword: boolean,
  */
 discord: boolean, 
 /**
+ * The account asks for a code from an authenticator app after its password.
+ */
+twoFactor: boolean, 
+/**
+ * The owner asks every account with a password for two-factor authentication and this one
+ * has none yet: until it sets it up, the API refuses everything but its own pages.
+ */
+mustSetUpTwoFactor: boolean, 
+/**
  * The language the account reads the panel in; `None` until it picks one, when the panel
  * keeps the browser's choice.
  */

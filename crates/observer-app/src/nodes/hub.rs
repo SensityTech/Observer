@@ -8,13 +8,16 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::access::{Access, node_server};
 use observer_domain::audit::{AuditAction, Outcome as AuditOutcome};
+use observer_domain::bans::HubBan;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::live::Topic;
 use observer_domain::nodes::{
-    MAX_ID_CHARS, MAX_NAME_CHARS, NodeAdd, NodeEntry, NodeList, NodePairing, NodeServer, NodeState,
-    PAIRING_MINUTES, valid_id, valid_name,
+    MAX_ID_CHARS, MAX_NAME_CHARS, NodeAdd, NodeAuditFilter, NodeAuditPage, NodeEntry, NodeList, NodePairing,
+    NodeServer, NodeState, PAIRING_MINUTES, valid_id, valid_name,
 };
+use observer_domain::permissions::Permissions;
 use observer_link::handshake::{
     self, Challenge, Exchange, LIMIT, Opening, Outcome, Proof, Purpose, Refusal, Side, pairing_subject,
 };
@@ -22,13 +25,13 @@ use observer_link::keys::{Identity, PublicKey};
 use observer_link::pairing::{HubUrl, Pairing};
 use observer_link::socket::{Acceptor, Socket};
 use observer_link::tls::HubCertificate;
-use observer_link::wire::{CHUNK_BYTES, Request, Response, ToHub, ToNode, Who};
+use observer_link::wire::{BANS_BATCH, CHUNK_BYTES, Request, Response, ToHub, ToNode, Who};
 use observer_link::{decode, decode_vec, encode, sha256};
 use observer_store::servers::Taken;
-use observer_store::{Database, nodes};
+use observer_store::{Database, bans, nodes};
 use serde_json::{Value, json};
-use tokio::sync::{mpsc, watch};
-use tokio::time::{Instant, interval_at, sleep, timeout};
+use tokio::sync::{Mutex as AsyncMutex, mpsc, watch};
+use tokio::time::{Instant, interval, interval_at, sleep, timeout};
 use tokio_util::sync::CancellationToken;
 use tracing::{debug, info, warn};
 
@@ -38,6 +41,8 @@ use crate::{Caller, Client, Clock, Error};
 
 /// Frames waiting for one node. A node that lets this many pile up has stopped reading.
 const OUTGOING_FRAMES: usize = 256;
+/// Frames of the hub's bans waiting for room on a node's link.
+const BAN_FRAMES: usize = 2;
 const PING_EVERY: Duration = Duration::from_secs(20);
 /// A node that sends nothing for this long, not even a pong, is gone.
 const SILENCE_LIMIT: Duration = Duration::from_secs(60);
@@ -49,12 +54,16 @@ const PIECE_LIMIT: Duration = Duration::from_secs(60);
 const HANDOFF_LIMIT: Duration = Duration::from_secs(5);
 /// Messages of one subscription waiting for the panel's socket.
 const LIVE_BACKLOG: usize = 256;
+/// How often the hub looks whether its bans changed, for its nodes.
+const BANS_EVERY: Duration = Duration::from_secs(5);
 /// How long a node's nonce is remembered, so that an opening is never replayed.
 const NONCE_MEMORY: SignedDuration = SignedDuration::from_mins(10);
 const NONCES_KEPT: usize = 4096;
 const MAX_VERSION_CHARS: usize = 64;
 /// More servers than one host could run: a node that says more is not believed past them.
 const MAX_SERVERS: usize = 256;
+const AUDIT_PAGE: u32 = 50;
+const MAX_AUDIT_PAGE: u32 = 200;
 /// A node whose signature fails is audited at most this often.
 const REFUSAL_AUDIT_EVERY: SignedDuration = SignedDuration::from_mins(1);
 
@@ -91,7 +100,12 @@ struct Inner {
     changes: watch::Sender<u64>,
     next_id: AtomicU64,
     stop: CancellationToken,
+    /// The bans the hub holds on every server, as last read, and what they were read at.
+    bans: AsyncMutex<Option<(BansMarker, Arc<Vec<HubBan>>)>>,
 }
+
+/// What changes as a ban is made, changed or lifted.
+type BansMarker = (i64, i64, i64);
 
 /// A node through its handshake.
 struct Proven {
@@ -105,6 +119,9 @@ struct Link {
     node: String,
     connected_at: Timestamp,
     outgoing: mpsc::Sender<ToNode>,
+    /// The hub's bans, which go out only while `outgoing` holds nothing: a long list never holds
+    /// up a request, a cancel or an unsubscription.
+    bans: mpsc::Sender<ToNode>,
     pending: Mutex<HashMap<u64, mpsc::Sender<Piece>>>,
     subs: Mutex<HashMap<u64, mpsc::Sender<Value>>>,
     servers: Mutex<Vec<NodeServer>>,
@@ -191,7 +208,7 @@ impl Drop for Pending {
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
         if !self.finished {
-            let _ = self.link.outgoing.try_send(ToNode::Cancel { id: self.id });
+            send_soon(&self.link.outgoing, ToNode::Cancel { id: self.id });
         }
     }
 }
@@ -222,7 +239,7 @@ impl Drop for Subscription {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .remove(&self.id);
-        let _ = self.link.outgoing.try_send(ToNode::Unsubscribe { id: self.id });
+        send_soon(&self.link.outgoing, ToNode::Unsubscribe { id: self.id });
     }
 }
 
@@ -251,6 +268,7 @@ impl Hub {
                 changes: watch::Sender::new(0),
                 next_id: AtomicU64::new(1),
                 stop: CancellationToken::new(),
+                bans: AsyncMutex::new(None),
             }),
         })
     }
@@ -286,23 +304,27 @@ impl Hub {
         self.inner.changes.send_modify(|count| *count += 1);
     }
 
+    /// The nodes, each server with what the caller holds on it. The owner and whoever manages the
+    /// accounts see every node and server; anyone else those where they hold something.
     pub async fn list(&self, caller: &Caller) -> Result<NodeList, Error> {
         let rows = self.inner.db.read(nodes::list).await?;
         let now = self.inner.clock.now();
-        let permissions = caller.access.on(None);
+        let sees_all = caller.is_owner || caller.access.on(None).contains(Permissions::USERS_MANAGE);
         let nodes = rows
             .into_iter()
-            .map(|row| self.entry(row, now, permissions))
+            .map(|row| self.entry(row, now, &caller.access))
+            .filter_map(|mut entry| {
+                if sees_all {
+                    return Some(entry);
+                }
+                entry.servers.retain(|server| !server.permissions.is_empty());
+                (!entry.servers.is_empty()).then_some(entry)
+            })
             .collect();
         Ok(NodeList { nodes })
     }
 
-    fn entry(
-        &self,
-        row: nodes::NodeRow,
-        now: Timestamp,
-        permissions: observer_domain::permissions::Permissions,
-    ) -> NodeEntry {
+    fn entry(&self, row: nodes::NodeRow, now: Timestamp, access: &Access) -> NodeEntry {
         let link = self.links().get(&row.id).cloned();
         let (state, since) = match (&row.public_key, &link) {
             (None, _) => match row.pairing_expires_at {
@@ -320,7 +342,7 @@ impl Hub {
             }
             (Some(_), None) => (NodeState::Offline, row.last_seen_at),
         };
-        let servers = match &link {
+        let mut servers: Vec<NodeServer> = match &link {
             Some(link) => link
                 .servers
                 .lock()
@@ -328,6 +350,12 @@ impl Hub {
                 .clone(),
             None => serde_json::from_str(&row.servers).unwrap_or_default(),
         };
+        for server in &mut servers {
+            server.permissions = access.on(Some(&node_server(&row.id, &server.id)));
+        }
+        let permissions = servers
+            .iter()
+            .fold(Permissions::NONE, |held, server| held | server.permissions);
         NodeEntry {
             key: row.public_key.map(|key| PublicKey::from_bytes(key).fingerprint()),
             pairing_expires_at: row.pairing_expires_at.filter(|_| row.public_key.is_none()),
@@ -339,6 +367,7 @@ impl Hub {
             servers,
             created_at: row.created_at,
             permissions,
+            update_requested_at: row.update_requested_at,
         }
     }
 
@@ -381,7 +410,7 @@ impl Hub {
         self.changed();
         Ok(NodePairing {
             pairing: self.pairing(url, &new.id, code),
-            node: self.entry(row, now, caller.access.on(None)),
+            node: self.entry(row, now, &caller.access),
             expires_at,
         })
     }
@@ -415,7 +444,7 @@ impl Hub {
         self.changed();
         Ok(NodePairing {
             pairing: self.pairing(url, id, code),
-            node: self.entry(row, now, caller.access.on(None)),
+            node: self.entry(row, now, &caller.access),
             expires_at,
         })
     }
@@ -440,6 +469,40 @@ impl Hub {
         }
         self.changed();
         Ok(())
+    }
+
+    /// Asks an outdated node to run the hub's version: the node hears it at its next attempt to
+    /// connect, and updates itself if its owner lets the hub run code on its host.
+    pub async fn request_update(&self, caller: &Caller, id: &str) -> Result<NodeEntry, Error> {
+        let node = id.to_owned();
+        let row = self
+            .inner
+            .db
+            .read(move |conn| nodes::get(conn, &node))
+            .await?
+            .filter(|row| row.public_key.is_some())
+            .ok_or_else(|| Error::from(ErrorCode::NodeNotFound))?;
+        if !behind(row.version.as_deref(), &self.inner.version) {
+            return Err(ApiError::new(ErrorCode::NodeUpToDate)
+                .with("version", row.version.unwrap_or_default())
+                .into());
+        }
+        let now = self.inner.clock.now();
+        let record = Record::by(caller, AuditAction::NodeUpdateRequested)
+            .target(id)
+            .details(json!({ "version": self.inner.version, "from": row.version }));
+        let (node, by) = (id.to_owned(), caller.username.clone());
+        let row = self
+            .inner
+            .db
+            .write(move |tx| -> Result<_, Error> {
+                nodes::request_update(tx, &node, Some((now, &by)))?;
+                record.write(tx, now)?;
+                nodes::get(tx, &node)?.ok_or_else(|| Error::from(ErrorCode::NodeNotFound))
+            })
+            .await?;
+        self.changed();
+        Ok(self.entry(row, now, &caller.access))
     }
 
     fn url(&self, reached_as: Option<&str>) -> Result<HubUrl, Error> {
@@ -633,16 +696,27 @@ impl Hub {
         let (said, _) = inventory(version, Vec::new());
         let id = row.id.clone();
         let kept = said.clone();
+        let current = said == self.inner.version;
         self.inner
             .db
-            .write(move |tx| nodes::seen(tx, &id, now, Some(&kept), None))
+            .write(move |tx| -> Result<_, Error> {
+                nodes::seen(tx, &id, now, Some(&kept), None)?;
+                // The version the hub asked for is here: the request is met.
+                if current {
+                    nodes::request_update(tx, &id, None)?;
+                }
+                Ok(())
+            })
             .await?;
-        if said != self.inner.version {
+        if !current {
             self.changed();
             refuse(
                 socket,
                 Refusal::Version {
                     expected: self.inner.version.clone(),
+                    update: row
+                        .update_requested_by
+                        .filter(|_| row.update_requested_at.is_some()),
                 },
             )
             .await?;
@@ -712,10 +786,12 @@ impl Hub {
     async fn run(&self, socket: Socket, proven: Proven) {
         let (mut sender, mut receiver) = socket.numbered::<ToHub, ToNode>();
         let (outgoing, mut queue) = mpsc::channel(OUTGOING_FRAMES);
+        let (bans, mut ban_queue) = mpsc::channel(BAN_FRAMES);
         let link = Arc::new(Link {
             node: proven.node,
             connected_at: proven.at,
             outgoing,
+            bans,
             pending: Mutex::default(),
             subs: Mutex::default(),
             servers: Mutex::new(proven.servers),
@@ -727,18 +803,21 @@ impl Hub {
         }
         info!(node = %link.node, "a node connected");
         self.changed();
+        tokio::spawn(self.clone().send_bans(Arc::clone(&link)));
 
         let closed = link.closed.clone();
         let writer = tokio::spawn(async move {
             let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
             loop {
                 let sent = tokio::select! {
+                    biased;
                     () = closed.cancelled() => break,
                     message = queue.recv() => match message {
                         Some(message) => sender.send(message).await,
                         None => break,
                     },
                     _ = ping.tick() => sender.ping().await,
+                    Some(message) = ban_queue.recv() => sender.send(message).await,
                 };
                 if sent.is_err() {
                     closed.cancel();
@@ -824,7 +903,7 @@ impl Hub {
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&id);
-                    let _ = link.outgoing.try_send(ToNode::Cancel { id });
+                    send_soon(&link.outgoing, ToNode::Cancel { id });
                 }
             }
             ToHub::Live { sub, message } => {
@@ -834,15 +913,15 @@ impl Hub {
                     .unwrap_or_else(PoisonError::into_inner)
                     .get(&sub)
                     .cloned();
-                // A panel that reads slower than the node sends loses the topic, which it starts over.
-                if let Some(target) = target
-                    && target.try_send(message).is_err()
-                {
+                // A panel that reads slower than the node sends loses the topic, which it starts over;
+                // a topic no one here follows any more is ended at the node.
+                let delivered = target.is_some_and(|target| target.try_send(message).is_ok());
+                if !delivered {
                     link.subs
                         .lock()
                         .unwrap_or_else(PoisonError::into_inner)
                         .remove(&sub);
-                    let _ = link.outgoing.try_send(ToNode::Unsubscribe { id: sub });
+                    send_soon(&link.outgoing, ToNode::Unsubscribe { id: sub });
                 }
             }
             ToHub::Inventory { version, servers } => {
@@ -884,6 +963,61 @@ impl Hub {
             }
         }
         Ok(())
+    }
+
+    /// Sends a node the bans the hub holds on every server as it connects, and again at each
+    /// change, until its link closes: a node that was away takes them all as it comes back.
+    async fn send_bans(self, link: Arc<Link>) {
+        let mut sent: Option<BansMarker> = None;
+        let mut every = interval(BANS_EVERY);
+        loop {
+            tokio::select! {
+                () = link.closed.cancelled() => return,
+                _ = every.tick() => {}
+            }
+            let (marker, bans) = match self.bans_for_nodes().await {
+                Ok(read) => read,
+                Err(error) => {
+                    warn!(%error, "the bans for the nodes could not be read");
+                    continue;
+                }
+            };
+            if sent == Some(marker) {
+                continue;
+            }
+            let batches: Vec<&[HubBan]> = if bans.is_empty() {
+                vec![&[]]
+            } else {
+                bans.chunks(BANS_BATCH).collect()
+            };
+            let count = batches.len();
+            for (index, batch) in batches.into_iter().enumerate() {
+                let frame = ToNode::Bans {
+                    bans: batch.to_vec(),
+                    last: index + 1 == count,
+                };
+                if link.bans.send(frame).await.is_err() {
+                    return;
+                }
+            }
+            sent = Some(marker);
+        }
+    }
+
+    /// The bans the hub holds on every server, read again only once one was made, changed or
+    /// lifted.
+    pub(super) async fn bans_for_nodes(&self) -> Result<(BansMarker, Arc<Vec<HubBan>>), Error> {
+        let mut cached = self.inner.bans.lock().await;
+        let marker = self.inner.db.read(bans::hub_marker).await?;
+        if let Some((read_at, bans)) = cached.as_ref()
+            && *read_at == marker
+        {
+            return Ok((marker, Arc::clone(bans)));
+        }
+        let now = self.inner.clock.now();
+        let bans = Arc::new(self.inner.db.read(move |conn| bans::for_nodes(conn, now)).await?);
+        *cached = Some((marker, Arc::clone(&bans)));
+        Ok((marker, bans))
     }
 
     /// The link of a node that can take requests now, or why not.
@@ -1010,11 +1144,38 @@ impl Hub {
         Ok(subscription)
     }
 
+    /// A page of every node's audit log as the hub keeps it, latest first. The limit defaults to
+    /// 50 and is capped at 200, as for this Observer's own.
+    pub async fn audit(&self, filter: NodeAuditFilter) -> Result<NodeAuditPage, Error> {
+        let limit = filter.limit.unwrap_or(AUDIT_PAGE).clamp(1, MAX_AUDIT_PAGE);
+        let mut entries = self
+            .inner
+            .db
+            .read(move |conn| nodes::audit_page(conn, &filter, filter.before, limit + 1))
+            .await?;
+        let next = if entries.len() > limit as usize {
+            entries.truncate(limit as usize);
+            entries.last().map(|entry| entry.id)
+        } else {
+            None
+        };
+        Ok(NodeAuditPage { entries, next })
+    }
+
     /// How long the hub waits before it lets a stopping link go.
     pub async fn closed(&self) {
         while !self.links().is_empty() {
             sleep(Duration::from_millis(50)).await;
         }
+    }
+}
+
+/// Whether a node that last said `node` runs an older version than the hub's `hub`. A version
+/// either side cannot read is never behind: an update could not tell where it goes.
+fn behind(node: Option<&str>, hub: &str) -> bool {
+    match (node.map(semver::Version::parse), semver::Version::parse(hub)) {
+        (Some(Ok(node)), Ok(hub)) => node < hub,
+        _ => false,
     }
 }
 
@@ -1030,8 +1191,23 @@ fn inventory(version: &str, servers: Vec<NodeServer>) -> (String, Vec<NodeServer
         .into_iter()
         .filter(|server| observer_domain::servers::valid_id(&server.id) && valid_name(&server.name))
         .take(MAX_SERVERS)
+        .map(|server| NodeServer {
+            permissions: Permissions::NONE,
+            ..server
+        })
         .collect();
     (version, servers)
+}
+
+/// Queues a frame for a node at once, or, while its queue is full, as soon as there is room: a
+/// cancel or an unsubscription that never reached the node would leave it working for no one.
+fn send_soon(outgoing: &mpsc::Sender<ToNode>, frame: ToNode) {
+    if let Err(mpsc::error::TrySendError::Full(frame)) = outgoing.try_send(frame)
+        && let Ok(runtime) = tokio::runtime::Handle::try_current()
+    {
+        let outgoing = outgoing.clone();
+        runtime.spawn(async move { outgoing.send(frame).await });
+    }
 }
 
 fn pending(link: &Link, id: u64) -> Option<mpsc::Sender<Piece>> {
@@ -1084,6 +1260,7 @@ mod tests {
             id: id.to_owned(),
             name: name.to_owned(),
             state: None,
+            permissions: Permissions::NONE,
         }
     }
 
@@ -1100,6 +1277,28 @@ mod tests {
 
         assert_eq!(version, "1.0.0script");
         assert_eq!(kept, [server("default", "Main")]);
+    }
+
+    #[tokio::test]
+    async fn a_cancel_on_a_full_queue_still_reaches_the_node_once_there_is_room() {
+        let (outgoing, mut queue) = mpsc::channel(1);
+        outgoing.send(ToNode::AuditAck { seq: 1 }).await.unwrap();
+
+        send_soon(&outgoing, ToNode::Cancel { id: 7 });
+
+        assert_eq!(queue.recv().await, Some(ToNode::AuditAck { seq: 1 }));
+        let next = timeout(Duration::from_secs(5), queue.recv()).await.unwrap();
+        assert_eq!(next, Some(ToNode::Cancel { id: 7 }));
+    }
+
+    #[test]
+    fn only_a_node_on_an_older_version_can_be_asked_to_update() {
+        assert!(behind(Some("0.4.0"), "0.5.0"));
+        assert!(behind(Some("0.5.0-rc.6"), "0.5.0-rc.7"));
+        assert!(!behind(Some("0.5.0"), "0.5.0"));
+        assert!(!behind(Some("0.6.0"), "0.5.0"));
+        assert!(!behind(Some("dev"), "0.5.0"));
+        assert!(!behind(None, "0.5.0"));
     }
 
     #[test]

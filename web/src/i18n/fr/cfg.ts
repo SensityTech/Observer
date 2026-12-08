@@ -186,8 +186,7 @@ export const overview = section('overview', {
         backOnline: (after) => `de retour après ${after}`,
         nothing: 'Rien sur les dernières 24 heures.',
     },
-    details: 'Détails',
-    detailsHint: 'Toutes les mesures de FXServer, de l’hôte et d’Observer.',
+    measures: 'Toutes les mesures de FXServer, de l’hôte et d’Observer',
     start: {
         title: (started) => `${count(started, { one: 'ressource démarrée', other: 'ressources démarrées' })}`,
         ofPlanned: (planned) => `sur les ${number(planned)} que lance le cfg`,

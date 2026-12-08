@@ -36,6 +36,7 @@ import {
     type DropsSearch,
 } from '../drops/search';
 import { SignaturesCard } from '../drops/SignaturesCard';
+import { StatisticsHead } from '../statistics/StatisticsHead';
 import { UptimeCard } from '../drops/UptimeCard';
 import { formatShare, keptSince, trendWindows } from '../drops/words';
 import { errorMessage } from '../i18n/errors';
@@ -67,7 +68,7 @@ const chartRate = (summary: DropsSummary | undefined, category: ChartCategory) =
 };
 
 /**
- * How players' sessions end: rates per 100 player-hours and whether they changed, the chart, the
+ * Statistics' stability view, how players' sessions end: rates per 100 player-hours and whether they changed, the chart, the
  * categories, crash signatures, kicking resources, what changed on the server, and the log itself for
  * who sees players. The range, the chart and the log's filters live in the address.
  */
@@ -100,7 +101,7 @@ export function DropsPage() {
             : trendWindows(t, locale, summary.data);
 
     const go = (next: DropsSearch, replace: boolean) =>
-        navigate({ to: '/drops', search: next, replace, resetScroll: false });
+        navigate({ to: '/statistics/stability', search: next, replace, resetScroll: false });
     // A card's link narrows the log, then takes the keyboard there, which scrolls to it.
     const showInLog = (filters: Omit<DropsSearch, 'range' | 'chart'>) =>
         void go(withFilters(search, filters), false).then(() => logTitle.current?.focus());
@@ -117,36 +118,31 @@ export function DropsPage() {
 
     return (
         <KnowledgeProvider range={range}>
-            <div className="flex flex-col gap-5 max-md:gap-4">
-                <div className="page-head">
-                    <h1 className="page-title">
-                        {t.drops.title} <span className="gloss">{t.drops.gloss}</span>
-                    </h1>
-                    <div className="flex flex-wrap items-center gap-3 max-md:w-full">
+            <div className="flex flex-col gap-4">
+                <StatisticsHead view="stability" />
+                <div className="flex flex-wrap items-center gap-3">
+                    <Segmented
+                        label={t.drops.range}
+                        choices={RANGES}
+                        value={range}
+                        words={t.drops.ranges}
+                        onChange={(choice) =>
+                            void go({ ...search, range: choice === DEFAULT_RANGE ? undefined : choice }, true)
+                        }
+                    />
+                    <Button
+                        icon={Download}
+                        pending={rates.isPending}
+                        disabled={summary.data === undefined}
+                        className="max-md:flex-1"
+                        onClick={() => summary.data !== undefined && rates.mutate(summary.data)}
+                    >
+                        {t.drops.exportRates}
+                    </Button>
+                    <KnowledgeLink />
+                    <span className="md:ml-auto">
                         <ZoneNote zone={zone} />
-                        <Segmented
-                            label={t.drops.range}
-                            choices={RANGES}
-                            value={range}
-                            words={t.drops.ranges}
-                            onChange={(choice) =>
-                                void go(
-                                    { ...search, range: choice === DEFAULT_RANGE ? undefined : choice },
-                                    true,
-                                )
-                            }
-                        />
-                        <Button
-                            icon={Download}
-                            pending={rates.isPending}
-                            disabled={summary.data === undefined}
-                            className="max-md:flex-1"
-                            onClick={() => summary.data !== undefined && rates.mutate(summary.data)}
-                        >
-                            {t.drops.exportRates}
-                        </Button>
-                        <KnowledgeLink />
-                    </div>
+                    </span>
                 </div>
                 {rates.isError && (
                     <Notice tone="danger">
@@ -172,6 +168,9 @@ export function DropsPage() {
                             )}
                         </Notice>
                     )}
+                {coverage !== undefined && coverage.stillListed > 0 && (
+                    <Notice live={false}>{t.drops.stillListed(coverage.stillListed, withLog)}</Notice>
+                )}
                 <div aria-busy={stale} className={cn('transition-opacity', stale && 'opacity-50')}>
                     {summary.data === undefined ? (
                         summary.isPending && (
@@ -284,7 +283,7 @@ function KnowledgeLink() {
         return null;
     }
     return (
-        <Link to="/drops/knowledge" className={cn(buttonVariants({}), 'max-md:flex-1')}>
+        <Link to="/statistics/stability/knowledge" className={cn(buttonVariants({}), 'max-md:flex-1')}>
             <BookOpen size={16} strokeWidth={1.5} aria-hidden="true" />
             {t.crashKnowledge.open}
         </Link>

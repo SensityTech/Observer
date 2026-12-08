@@ -52,6 +52,8 @@ const page = async (isOwner: boolean, snapshot: DiagnosticsSnapshot = SNAPSHOT, 
                         isOwner,
                         permissions: permissions ?? (isOwner ? '1fff' : '1000'),
                         mustChangePassword: false,
+                        twoFactor: false,
+                        mustSetUpTwoFactor: false,
                         discord: false,
                     }}
                 >

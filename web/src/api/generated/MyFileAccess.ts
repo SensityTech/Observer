@@ -14,4 +14,8 @@ login: string, keys: Array<AccessKey>, groups: Array<FileGroup>,
  * The folders at the root of a login whose groups are on several servers, one per server,
  * named by its id; empty when they are on one, whose folder is the root.
  */
-folders: Array<string>, };
+folders: Array<string>, 
+/**
+ * Whether SFTP runs: while it does not, keys are only removed.
+ */
+running: boolean, };

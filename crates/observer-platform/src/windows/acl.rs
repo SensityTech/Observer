@@ -9,11 +9,11 @@ use std::{io, ptr};
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_INSUFFICIENT_BUFFER, HANDLE, LocalFree};
 use windows_sys::Win32::Security::Authorization::{
     ACCESS_MODE, ConvertSidToStringSidW, ConvertStringSidToSidW, DENY_ACCESS, EXPLICIT_ACCESS_W,
-    GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, REVOKE_ACCESS, SE_FILE_OBJECT,
-    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    GRANT_ACCESS, GetNamedSecurityInfoW, NO_MULTIPLE_TRUSTEE, SE_FILE_OBJECT, SetEntriesInAclW,
+    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::{
-    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, GetAce, GetLengthSid,
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, DACL_SECURITY_INFORMATION, DeleteAce, GetAce, GetLengthSid,
     GetTokenInformation, INHERIT_ONLY_ACE, INHERITED_ACE, IsValidSid, LookupAccountNameW, LookupAccountSidW,
     NO_INHERITANCE, OWNER_SECURITY_INFORMATION, PSECURITY_DESCRIPTOR, PSID, SID_NAME_USE,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_QUERY, TOKEN_USER, TokenUser,
@@ -235,9 +235,60 @@ pub fn grant(folder: &Path, sid: &Sid, right: FolderRight) -> io::Result<()> {
     change(folder, sid, access, mode)
 }
 
-/// Takes from `sid` every right set on the folder itself; what it inherits stays.
+/// Whether `sid` holds the right on the folder itself, set there rather than inherited.
+pub fn holds(folder: &Path, sid: &Sid, right: FolderRight) -> io::Result<bool> {
+    let (access, mode) = right.entry();
+    let allows = mode == GRANT_ACCESS;
+    Ok(entries(folder)?.iter().any(|entry| {
+        entry.sid == *sid
+            && !entry.inherited
+            && !entry.inherit_only
+            && entry.allows == allows
+            && entry.mask & access == access
+    }))
+}
+
+/// Takes from `sid` every entry set on the folder itself, a denial too; what it inherits stays.
 pub fn revoke(folder: &Path, sid: &Sid) -> io::Result<()> {
-    change(folder, sid, 0, REVOKE_ACCESS)
+    let path = wide_path(folder)?;
+    let current = Descriptor::read(&path, DACL_SECURITY_INFORMATION)?;
+    // REVOKE_ACCESS takes the allowing entries alone: each entry goes by its index, the last first.
+    let own: Vec<u32> = current
+        .indexed_entries()
+        .into_iter()
+        .filter(|(_, entry)| &entry.sid == sid && !entry.inherited)
+        .map(|(index, _)| index)
+        .collect();
+    if own.is_empty() {
+        return Ok(());
+    }
+    for index in own.into_iter().rev() {
+        // SAFETY: the list was read with the descriptor, which owns it and outlives the call;
+        // `index` is one of its entries, and removing a later one first leaves it in place.
+        check(unsafe { DeleteAce(current.dacl, index) })?;
+    }
+    set_list(&path, current.dacl)
+}
+
+/// Puts `list` on the file at `path`. Inherited entries are worked out again from the parent, and
+/// the change reaches everything below a folder.
+fn set_list(path: &[u16], list: *mut ACL) -> io::Result<()> {
+    // SAFETY: the path is NUL-terminated and the caller's list valid.
+    let set = unsafe {
+        SetNamedSecurityInfoW(
+            path.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            ptr::null_mut(),
+            ptr::null_mut(),
+            list,
+            ptr::null(),
+        )
+    };
+    if set != 0 {
+        return Err(io::Error::from_raw_os_error(set.cast_signed()));
+    }
+    Ok(())
 }
 
 fn change(folder: &Path, sid: &Sid, access: u32, mode: ACCESS_MODE) -> io::Result<()> {
@@ -266,25 +317,10 @@ fn change(folder: &Path, sid: &Sid, access: u32, mode: ACCESS_MODE) -> io::Resul
     if merged != 0 {
         return Err(io::Error::from_raw_os_error(merged.cast_signed()));
     }
-    // SAFETY: the path is NUL-terminated and the list valid. Inherited entries are worked out
-    // again from the parent, and the change reaches everything below the folder.
-    let set = unsafe {
-        SetNamedSecurityInfoW(
-            path.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            ptr::null_mut(),
-            ptr::null_mut(),
-            updated,
-            ptr::null(),
-        )
-    };
+    let set = set_list(&path, updated);
     // SAFETY: allocated by SetEntriesInAclW, freed once.
     unsafe { LocalFree(updated.cast()) };
-    if set != 0 {
-        return Err(io::Error::from_raw_os_error(set.cast_signed()));
-    }
-    Ok(())
+    set
 }
 
 /// An entry of a file's or folder's list of rights.
@@ -361,6 +397,14 @@ impl Descriptor {
     }
 
     fn entries(&self) -> Vec<Entry> {
+        self.indexed_entries()
+            .into_iter()
+            .map(|(_, entry)| entry)
+            .collect()
+    }
+
+    /// The entries that allow or deny, each with its index in the list.
+    fn indexed_entries(&self) -> Vec<(u32, Entry)> {
         if self.dacl.is_null() {
             return Vec::new();
         }
@@ -383,13 +427,16 @@ impl Descriptor {
             // SAFETY: an entry of either type holds its mask and its SID where the layout says.
             let (mask, sid) = unsafe { ((*ace).Mask, Sid::copy((&raw mut (*ace).SidStart).cast())) };
             let flags = u32::from(header.AceFlags);
-            entries.push(Entry {
-                sid,
-                allows: header.AceType == ALLOWED,
-                mask,
-                inherited: flags & INHERITED_ACE != 0,
-                inherit_only: flags & INHERIT_ONLY_ACE != 0,
-            });
+            entries.push((
+                index,
+                Entry {
+                    sid,
+                    allows: header.AceType == ALLOWED,
+                    mask,
+                    inherited: flags & INHERITED_ACE != 0,
+                    inherit_only: flags & INHERIT_ONLY_ACE != 0,
+                },
+            ));
         }
         entries
     }
@@ -477,7 +524,31 @@ mod tests {
     }
 
     #[test]
-    fn a_denial_is_set_as_its_own_entry() {
+    fn a_right_is_held_once_granted_and_no_longer_once_revoked() {
+        let folder = tempfile::tempdir().unwrap();
+        let inside = folder.path().join("inside");
+        std::fs::create_dir(&inside).unwrap();
+        let users = Sid::parse(USERS).unwrap();
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
+
+        grant(folder.path(), &users, FolderRight::ReadExecute).unwrap();
+        assert!(holds(folder.path(), &users, FolderRight::ReadExecute).unwrap());
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
+        grant(folder.path(), &users, FolderRight::Modify).unwrap();
+        assert!(holds(folder.path(), &users, FolderRight::Modify).unwrap());
+        assert!(
+            !holds(&inside, &users, FolderRight::Modify).unwrap(),
+            "inherited, not set on the folder inside"
+        );
+
+        revoke(folder.path(), &users).unwrap();
+        assert!(!holds(folder.path(), &users, FolderRight::Modify).unwrap());
+    }
+
+    // The denials below reach the test's own account, a member of Users: until they are taken back,
+    // the test's folder cannot be removed.
+    #[test]
+    fn a_denial_is_set_as_its_own_entry_and_taken_back() {
         let folder = tempfile::tempdir().unwrap();
         let users = Sid::parse(USERS).unwrap();
 
@@ -487,6 +558,8 @@ mod tests {
         assert_eq!(denied.len(), 1, "{denied:?}");
         assert!(!denied[0].allows);
         revoke(folder.path(), &users).unwrap();
+        assert_eq!(explicit(folder.path(), &users), Vec::new());
+        folder.close().unwrap();
     }
 
     #[test]
@@ -502,6 +575,9 @@ mod tests {
         assert_eq!(denied.len(), 1, "{denied:?}");
         assert!(!denied[0].allows);
         assert_eq!(explicit(folder.path(), &users), Vec::new());
+        revoke(&file, &users).unwrap();
+        assert_eq!(explicit(&file, &users), Vec::new());
+        folder.close().unwrap();
     }
 
     #[test]

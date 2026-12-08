@@ -83,6 +83,20 @@ pub enum ErrorCode {
     DiscordWrongAddress,
     /// The account signs in with Discord: it has no password to enter, change or reset.
     DiscordAccount,
+    /// The password was right; the account also asks for a code from its authenticator app, or one
+    /// of its recovery codes.
+    TwoFactorRequired,
+    /// The code is not the authenticator app's for now, was already used, or is no recovery code
+    /// of the account's.
+    InvalidTwoFactorCode,
+    /// The owner asks every account with a password to set up two-factor authentication: the API
+    /// refuses everything but the account's own pages until it does.
+    TwoFactorSetupRequired,
+    TwoFactorAlreadyEnabled,
+    /// The account has no two-factor authentication on, or has not started setting it up.
+    TwoFactorNotEnabled,
+    /// The owner asks every account with a password for two-factor authentication: it stays on.
+    TwoFactorEnforced,
     /// The Discord user who confirmed is not the one this account belongs to.
     DiscordOtherAccount,
     /// Params: `links`, the ids that are not Discord ids.
@@ -214,8 +228,12 @@ pub enum ErrorCode {
     KeyInUse,
     /// Params: `max`, the most keys an access holds.
     TooManyKeys,
-    /// A pipeline's settings are unusable. Params: `field`, `name`, `networks` or `expiry`.
+    /// A pipeline's settings are unusable. Params: `field`, `name`, `networks`, `expiry`, `rate`
+    /// or `budget`.
     InvalidAccess,
+    /// The Files settings are out of range. Params: `field`, `maxRate`, `maxPending` or
+    /// `maxPendingPerNetwork`; `max`, the most it takes.
+    InvalidFileSettings,
     /// No player has this id: never seen, forgotten, or past the profiles' retention.
     PlayerNotFound,
     /// A players search never takes an address: the panel must not tell which licences used an
@@ -315,6 +333,9 @@ pub enum ErrorCode {
     ServerNotStopped,
     /// The tool does not run on this server. Params: `game`, the game the cfg sets (`rdr3`).
     ToolNotAvailable,
+    /// Observer does not rewrite the textures of this edition yet: their layout is not measured.
+    /// Params: `edition`, the launch settings' (`fivemEnhanced`).
+    TexturesNotMeasured,
     /// The route belongs to a feature that does not run. Params: `feature`, a `Feature`; `held`,
     /// a `FeatureHold`, when something keeps it off whatever the owner chooses.
     FeatureDisabled,
@@ -388,9 +409,6 @@ pub enum ErrorCode {
     ClothingUploadRefused,
     /// Nothing to put back: no resource is kept from before the latest deployment.
     ClothingNothingToRollBack,
-    /// FXServer runs as an account of its own, which may change the server folder: Observer, the
-    /// system, puts no clothing resource in place there nor back.
-    ClothingDeployUnavailable,
     /// Clothing settings out of their bounds.
     InvalidClothingSettings,
     /// Nothing to download: the project has no build, or the settings turned exports off.
@@ -450,6 +468,11 @@ pub enum ErrorCode {
     NodeAlreadyPaired,
     /// This Observer is not paired with a hub.
     NodeNotPaired,
+    /// The node runs the hub's version already, or a newer one: there is nothing to ask it.
+    /// Params: `version`, the node's.
+    NodeUpToDate,
+    /// The ban came from the hub, which lifts or changes it: this Observer cannot.
+    BanFromHub,
 }
 
 /// The body of every error response.

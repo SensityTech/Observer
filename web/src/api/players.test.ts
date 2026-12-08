@@ -110,6 +110,7 @@ const job = (state: PlayersImport['state']): PlayersImport => ({
     updated: 0,
     forgotten: 0,
     invalid: 0,
+    bans: null,
 });
 
 describe('importQuery', () => {

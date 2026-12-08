@@ -19,6 +19,7 @@ import { channelName } from '../logs/words';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useWhen } from '../lib/useWhen';
 import { useServerStatus } from '../server/context';
+import { ListingHelp, unreached } from '../server/ListingHelp';
 
 const SEVERITIES = ['error', 'warning', 'notice'] as const satisfies readonly FindingSeverity[];
 const SHOWS = ['all', ...SEVERITIES] as const;
@@ -273,6 +274,7 @@ function Row({ finding, open, onOpen }: { finding: ConsoleFinding; open: boolean
                 </div>
             )}
             <p className="text-meta text-pretty text-ink-3">{rule.about}</p>
+            {finding.rule === 'listingUnreachable' && unreached(finding.detail) && <ListingHelp />}
             {channel !== null ? (
                 <Link
                     to="/logs"

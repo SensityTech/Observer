@@ -4,6 +4,7 @@ use std::time::Duration;
 
 use jiff::SignedDuration;
 use observer_domain::audit::AuditAction;
+use observer_domain::bans::HubBan;
 use observer_domain::error::ErrorCode;
 use observer_domain::nodes::{HubLinkState, NodeAdd, NodePair, NodeState};
 use observer_link::handshake::{Challenge, Exchange, LIMIT, Opening, Outcome, Proof, Purpose, Refusal, Side};
@@ -326,4 +327,236 @@ async fn unpairing_forgets_the_hub_and_the_key() {
     assert!(!key.exists());
     assert!(nodeside.node.open().await.unwrap().is_none());
     assert!(audited(&nodeside.lab, AuditAction::HubUnpaired).await);
+}
+
+#[tokio::test]
+async fn an_outdated_node_hears_the_hub_ask_for_its_version_once_the_hub_proved_its_key() {
+    let hubside = hubside(false).await;
+    let nodeside = new_node("0.9.0").await;
+    nodeside.pair(hubside.pairing("paris").await).await.unwrap();
+    assert!(nodeside.node.open().await.is_err());
+    assert!(nodeside.node.take_update().is_none());
+
+    let asked = hubside.hub.request_update(&hubside.owner, "paris").await.unwrap();
+    let refused = nodeside.node.open().await.err().unwrap();
+
+    assert!(asked.update_requested_at.is_some());
+    assert_eq!(refused.code(), Some(ErrorCode::NodeOutdated));
+    let update = nodeside.node.take_update().unwrap();
+    assert_eq!(update.version, VERSION);
+    assert_eq!(update.by, hubside.owner.username);
+    assert!(nodeside.node.take_update().is_none());
+    assert!(audited(&hubside.lab, AuditAction::NodeUpdateRequested).await);
+}
+
+#[tokio::test]
+async fn the_request_holds_until_the_node_connects_with_the_hub_s_version() {
+    let hubside = hubside(false).await;
+    let nodeside = new_node("0.9.0").await;
+    nodeside.pair(hubside.pairing("paris").await).await.unwrap();
+    assert!(nodeside.node.open().await.is_err());
+    hubside.hub.request_update(&hubside.owner, "paris").await.unwrap();
+
+    let updated = Node::load(NodeSetup {
+        db: nodeside.lab.db.clone(),
+        clock: nodeside.lab.clock.clone(),
+        data_dir: nodeside.lab.dir.path().to_path_buf(),
+        version: VERSION.to_owned(),
+    })
+    .await
+    .unwrap();
+    let opened = updated.open().await.unwrap();
+
+    assert!(opened.is_some());
+    let list = hubside.hub.list(&hubside.owner).await.unwrap();
+    assert_eq!(list.nodes[0].update_requested_at, None);
+}
+
+#[tokio::test]
+async fn only_a_node_behind_the_hub_can_be_asked_to_update() {
+    let hubside = hubside(false).await;
+    let newer = new_node("1.1.0").await;
+    newer.pair(hubside.pairing("paris").await).await.unwrap();
+    assert!(newer.node.open().await.is_err());
+    let current = paired(&hubside, "lyon").await;
+    drop(current.node.open().await.unwrap());
+
+    for node in ["paris", "lyon"] {
+        let refused = hubside
+            .hub
+            .request_update(&hubside.owner, node)
+            .await
+            .err()
+            .unwrap();
+        assert_eq!(refused.code(), Some(ErrorCode::NodeUpToDate), "{node}");
+    }
+    let unknown = hubside
+        .hub
+        .request_update(&hubside.owner, "nowhere")
+        .await
+        .err()
+        .unwrap();
+    assert_eq!(unknown.code(), Some(ErrorCode::NodeNotFound));
+}
+
+fn hub_ban(code: &str, license: &str, ends_at: Option<jiff::Timestamp>) -> HubBan {
+    HubBan {
+        code: code.to_owned(),
+        name: Some("kaito".to_owned()),
+        license: Some(format!("license:{license}")),
+        reason: "Aimbot".to_owned(),
+        by: "ada".to_owned(),
+        created_at: "2026-12-08T01:00:00Z".parse().unwrap(),
+        ends_at,
+        held: vec![("license".to_owned(), license.to_owned())],
+    }
+}
+
+async fn ban_at(lab: &Lab, code: &'static str, server: Option<&'static str>) {
+    let at = lab.clock.now();
+    lab.db
+        .write(move |tx| {
+            observer_store::bans::insert(
+                tx,
+                &observer_store::bans::NewBan {
+                    code,
+                    server,
+                    player: None,
+                    name: None,
+                    license: None,
+                    reason: "Aimbot",
+                    by_user: None,
+                    by_name: "ada",
+                    at,
+                    ends_at: None,
+                    held: &[("license".to_owned(), "a".repeat(40))],
+                    txadmin_id: None,
+                    lifted: None,
+                },
+            )
+        })
+        .await
+        .unwrap();
+}
+
+async fn node_ban(lab: &Lab, code: &'static str) -> Option<observer_domain::bans::Ban> {
+    let now = lab.clock.now();
+    lab.db
+        .read(move |conn| observer_store::bans::by_code(conn, "default", code, now))
+        .await
+        .unwrap()
+}
+
+#[tokio::test]
+async fn the_hub_sends_the_bans_it_holds_on_every_server_and_none_of_another_hub_s() {
+    let hubside = hubside(false).await;
+    ban_at(&hubside.lab, "AAAA-AAAA", None).await;
+    ban_at(&hubside.lab, "BBBB-BBBB", Some("default")).await;
+    let taken = Node::load(NodeSetup {
+        db: hubside.lab.db.clone(),
+        clock: hubside.lab.clock.clone(),
+        data_dir: hubside.lab.dir.path().to_path_buf(),
+        version: VERSION.to_owned(),
+    })
+    .await
+    .unwrap();
+    taken
+        .take_bans(vec![hub_ban("CCCC-CCCC", &"c".repeat(40), None)])
+        .await
+        .unwrap();
+
+    let (_, sent) = hubside.hub.bans_for_nodes().await.unwrap();
+
+    let codes: Vec<&str> = sent.iter().map(|ban| ban.code.as_str()).collect();
+    assert_eq!(codes, ["AAAA-AAAA"]);
+    assert_eq!(sent[0].held, [("license".to_owned(), "a".repeat(40))]);
+}
+
+#[tokio::test]
+async fn a_node_takes_the_hub_s_bans_whole_and_lifts_those_the_hub_no_longer_holds() {
+    let nodeside = new_node(VERSION).await;
+    let lab = &nodeside.lab;
+    ban_at(lab, "LLLL-LLLL", None).await;
+    let later: jiff::Timestamp = "2027-01-01T00:00:00Z".parse().unwrap();
+
+    let added = nodeside
+        .node
+        .take_bans(vec![
+            hub_ban("AAAA-AAAA", &"a".repeat(40), None),
+            hub_ban("LLLL-LLLL", &"b".repeat(40), None),
+            hub_ban("not a code", &"c".repeat(40), None),
+        ])
+        .await
+        .unwrap();
+    assert_eq!(added, ["AAAA-AAAA"]);
+    let kept = node_ban(lab, "AAAA-AAAA").await.unwrap();
+    assert!(kept.from_hub);
+    assert_eq!(kept.server, None);
+    assert_eq!(kept.by, "hub:ada");
+    assert!(!node_ban(lab, "LLLL-LLLL").await.unwrap().from_hub);
+    assert!(audited(lab, AuditAction::HubBansReceived).await);
+
+    let again = nodeside
+        .node
+        .take_bans(vec![hub_ban("AAAA-AAAA", &"a".repeat(40), None)])
+        .await
+        .unwrap();
+    assert_eq!(again, Vec::<String>::new());
+    let changed = nodeside
+        .node
+        .take_bans(vec![hub_ban("AAAA-AAAA", &"a".repeat(40), Some(later))])
+        .await
+        .unwrap();
+    assert_eq!(changed, ["AAAA-AAAA"]);
+    assert_eq!(node_ban(lab, "AAAA-AAAA").await.unwrap().ends_at, Some(later));
+
+    nodeside.node.take_bans(Vec::new()).await.unwrap();
+
+    let lifted = node_ban(lab, "AAAA-AAAA").await.unwrap();
+    assert_eq!(lifted.lifted.map(|lift| lift.by).as_deref(), Some("hub"));
+    assert!(node_ban(lab, "LLLL-LLLL").await.unwrap().lifted.is_none());
+
+    let back = nodeside
+        .node
+        .take_bans(vec![hub_ban("AAAA-AAAA", &"a".repeat(40), Some(later))])
+        .await
+        .unwrap();
+    assert_eq!(back, ["AAAA-AAAA"]);
+    assert!(node_ban(lab, "AAAA-AAAA").await.unwrap().lifted.is_none());
+}
+
+#[tokio::test]
+async fn a_node_that_leaves_its_hub_keeps_the_hub_s_bans_as_its_own() {
+    let hubside = hubside(false).await;
+    let nodeside = paired(&hubside, "paris").await;
+    nodeside
+        .node
+        .take_bans(vec![hub_ban("AAAA-AAAA", &"a".repeat(40), None)])
+        .await
+        .unwrap();
+    assert!(node_ban(&nodeside.lab, "AAAA-AAAA").await.unwrap().from_hub);
+
+    nodeside.node.unpair(Some(&nodeside.owner)).await.unwrap();
+
+    let kept = node_ban(&nodeside.lab, "AAAA-AAAA").await.unwrap();
+    assert!(!kept.from_hub);
+    assert!(kept.lifted.is_none());
+    let unpaired = nodeside.lab.entries(AuditAction::HubUnpaired).await;
+    assert_eq!(unpaired[0].details["bansKept"], serde_json::json!(1));
+}
+
+#[tokio::test]
+async fn a_ban_of_one_of_the_hub_s_own_servers_sends_its_nodes_nothing_again() {
+    let hubside = hubside(false).await;
+    ban_at(&hubside.lab, "AAAA-AAAA", None).await;
+    let (before, _) = hubside.hub.bans_for_nodes().await.unwrap();
+
+    ban_at(&hubside.lab, "BBBB-BBBB", Some("default")).await;
+    let (local, _) = hubside.hub.bans_for_nodes().await.unwrap();
+    ban_at(&hubside.lab, "CCCC-CCCC", None).await;
+    let (everywhere, sent) = hubside.hub.bans_for_nodes().await.unwrap();
+
+    assert_eq!(local, before);
+    assert_ne!(everywhere, before);
+    assert_eq!(sent.len(), 2);
 }

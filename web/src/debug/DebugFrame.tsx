@@ -13,6 +13,7 @@ import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { useOnNode } from '../servers/current';
 import { cn } from '../lib/cn';
 import { useWhen } from '../lib/useWhen';
 
@@ -199,6 +200,8 @@ export function Off({ locked, profiler = false }: { locked: boolean; profiler?: 
     const { t } = useI18n();
     const words = profiler ? { ...t.debug.off, ...t.debug.profiler.off } : t.debug.off;
     const me = useMe();
+    // A node's features are its own panel's: the switch here is this Observer's.
+    const onNode = useOnNode();
     const turn = useSwitch();
     return (
         <div className="grid items-start gap-4 lg:grid-cols-[minmax(0,26rem)_minmax(0,1fr)]">
@@ -207,6 +210,8 @@ export function Off({ locked, profiler = false }: { locked: boolean; profiler?: 
                 <p className="text-small text-pretty text-ink-2">{words.about}</p>
                 {locked ? (
                     <Notice>{words.locked}</Notice>
+                ) : onNode ? (
+                    <Notice>{t.shell.node.featureThere}</Notice>
                 ) : me.isOwner ? (
                     <Button
                         tone="ink"
@@ -284,8 +289,12 @@ function TurnOff() {
     const { t } = useI18n();
     const me = useMe();
     const turn = useSwitch();
+    const onNode = useOnNode();
     if (!me.isOwner) {
         return null;
+    }
+    if (onNode) {
+        return <Notice>{t.shell.node.featureThere}</Notice>;
     }
     return (
         <>

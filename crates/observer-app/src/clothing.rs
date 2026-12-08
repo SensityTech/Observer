@@ -25,13 +25,14 @@ mod tests;
 mod uploads;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
 
 use jiff::Timestamp;
 use observer_clothing::build::{self, Extras};
 use observer_clothing::reopen::{self, Assets};
+use observer_clothing::resource::ResourceFiles;
 use observer_clothing::store::{Record as StoredRecord, Store, StoreError as ClothingStoreError};
 use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
@@ -39,8 +40,10 @@ use observer_domain::clothing::{
     AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectDelta, ClothingProjectSummary,
     ClothingProjectView, ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding,
     FindingCounts, History, Issue, Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions,
-    ResourceCandidate, SetAsideReason, Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
+    ResourceCandidate, SetAsideReason, Severity, TXD_STORE_MAX_INCREASE, TXD_STORE_POOL, TakeOver, TakenOver,
+    TrashEntry, TxdStore, VersionCause, VersionInfo, txd_store_increase_for,
 };
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
 use tokio::sync::{Mutex, Notify, watch};
@@ -105,10 +108,14 @@ struct Inner {
     own_paths: OwnPaths,
     fxserver_apart: bool,
     writer: Mutex<()>,
+    /// Roll backs asked and waiting for the writer, which the deployment before a spawn waits for.
+    rolling_back: AtomicUsize,
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
     stopping: AtomicBool,
     live: watch::Sender<observer_domain::clothing::ClothingLive>,
+    /// The `TxdStore` pool as the cfg last read grows it, and when it was read.
+    pool: SyncMutex<Option<(std::time::Instant, Pool)>>,
 }
 
 fn store_error(error: ClothingStoreError) -> Error {
@@ -151,6 +158,25 @@ fn ids() -> impl FnMut() -> String {
     }
 }
 
+/// One more of what waits, for as long as it lives.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn count(waiting: &'a AtomicUsize) -> Self {
+        waiting.fetch_add(1, Ordering::SeqCst);
+        Self(waiting)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Who a version Observer made itself is by: a name no account may take.
+const BY_OBSERVER: &str = "observer";
+
 fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }
@@ -173,10 +199,12 @@ impl Clothing {
                 own_paths: setup.own_paths,
                 fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
+                rolling_back: AtomicUsize::new(0),
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
                 stopping: AtomicBool::new(false),
                 live: watch::Sender::new(observer_domain::clothing::ClothingLive::default()),
+                pool: SyncMutex::new(None),
             }),
         })
         .inspect(Self::publish)
@@ -277,10 +305,11 @@ impl Clothing {
 
     pub async fn overview(&self) -> Result<ClothingOverview, Error> {
         let builds = self.builds();
+        let pool = self.pool().await;
         let mut projects = self
             .blocking(move |store| {
                 let mut summaries = Vec::new();
-                let streamed = streamed(store);
+                let streamed = streamed(store, pool);
                 for id in store.project_ids().map_err(store_error)? {
                     let Ok((record, project)) = store.head(&id) else {
                         continue;
@@ -305,11 +334,46 @@ impl Clothing {
     pub async fn view(&self, id: &str) -> Result<ClothingProjectView, Error> {
         let id = id.to_owned();
         let build = self.builds().remove(&id);
+        let pool = self.pool().await;
         self.blocking(move |store| {
             let (record, project) = store.head(&id).map_err(store_error)?;
-            Ok(view(store, &record, project, build.as_ref()))
+            Ok(view(store, &record, project, build.as_ref(), pool))
         })
         .await
+    }
+
+    /// The `TxdStore` pool as the server's cfg grows it: read again at most every few seconds, and
+    /// grown by nothing when the cfg cannot be read.
+    async fn pool(&self) -> Pool {
+        const FRESH: std::time::Duration = std::time::Duration::from_secs(5);
+        if let Some((at, pool)) = *self.inner.pool.lock().unwrap_or_else(PoisonError::into_inner)
+            && at.elapsed() < FRESH
+        {
+            return pool;
+        }
+        let launch = self
+            .inner
+            .servers
+            .launch_settings(&self.server())
+            .await
+            .ok()
+            .flatten();
+        let pool = match launch {
+            None => Pool::default(),
+            Some(launch) => {
+                let settings = launch.settings;
+                let base = (settings.edition == Edition::FivemLegacy).then_some(TXD_STORE_POOL);
+                let increase = tokio::task::spawn_blocking(move || txd_store_increase(&settings))
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0);
+                Pool { increase, base }
+            }
+        };
+        *self.inner.pool.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((std::time::Instant::now(), pool));
+        pool
     }
 
     /// A new project with no pack yet: the first import or the first pack added makes one.
@@ -429,7 +493,7 @@ impl Clothing {
             .into_iter()
             .map(|project| files::joined(&project.category, &project.resource))
             .collect();
-        self.blocking(move |_| Ok(files::candidates(&server.join("resources"), &managed)))
+        self.blocking(move |_| Ok(files::candidates(&server, &managed)))
             .await
     }
 
@@ -440,11 +504,16 @@ impl Clothing {
         let (category, resource) = files::split_resource_path(&request.path)
             .ok_or_else(|| ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"))?;
         let folder = files::resource_folder(&server, &category, &resource);
-        if !folder.join("stream").is_dir() {
-            return Err(ApiError::new(ErrorCode::ClothingResourceUnreadable)
-                .with("reason", "noStream")
-                .into());
-        }
+        let no_stream =
+            || Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"));
+        let source = self
+            .blocking(move |_| {
+                Ok(ResourceFiles::open(&server, &folder)
+                    .ok()
+                    .filter(|source| source.is_folder("stream")))
+            })
+            .await?
+            .ok_or_else(no_stream)?;
         let _writer = self.inner.writer.lock().await;
         self.refuse_taken(&resource, &category, None).await?;
         let now = self.inner.clock.now();
@@ -456,11 +525,11 @@ impl Clothing {
                 let mut assets = StoreAssets {
                     store,
                     files: HashMap::new(),
-                    known: kept_at_once(store, &folder.join("stream")),
+                    known: kept_at_once(store, &source),
                 };
                 let mut next_id = ids();
                 let mut reopened = reopen::reopen(
-                    &folder,
+                    &source,
                     &named,
                     ProjectOptions::default(),
                     &mut assets,
@@ -491,7 +560,7 @@ impl Clothing {
                     )
                     .map_err(store_error)?;
                 // What the server holds now is what the first deployment compares with.
-                files::remember_deployed(store, &reopened.project.id, &folder, &assets.files)?;
+                files::remember_deployed(store, &reopened.project.id, &assets.files)?;
                 let (mut record, project) = store.head(&reopened.project.id).map_err(store_error)?;
                 record.placed = Some(files::joined(&project.category, &project.resource));
                 store.save_record(&record).map_err(store_error)?;
@@ -602,7 +671,7 @@ impl Clothing {
         removed_after: u32,
     ) -> Result<StoredRecord, Error> {
         let now = self.inner.clock.now();
-        let by = caller.map_or_else(|| "observer".to_owned(), |caller| caller.username.clone());
+        let by = caller.map_or_else(|| BY_OBSERVER.to_owned(), |caller| caller.username.clone());
         let record = self
             .blocking(move |store| {
                 let trash = removed
@@ -860,6 +929,7 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        let _asked = Waiting::count(&self.inner.rolling_back);
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
@@ -1027,8 +1097,11 @@ impl Clothing {
                         let Ok((_, project)) = store.head(&id) else {
                             continue;
                         };
-                        if let Some(manifest) = files::deployed_manifest(store, &id) {
-                            elsewhere.push((files::places(server, &project).resource, manifest));
+                        if let Some(manifest) = files::deployed_manifest(store, &id)
+                            && let Ok(source) =
+                                ResourceFiles::open(server, &files::places(server, &project).resource)
+                        {
+                            elsewhere.push((source, manifest));
                         }
                     }
                 }
@@ -1074,11 +1147,9 @@ impl Clothing {
                 .drop_folder
                 .is_none_or(|before| before.path != drop.path);
             if moved && let Ok(server) = self.server_folder().await {
-                let folder = server.join(&drop.path);
+                let asked = drop.clone();
                 let holds = self
-                    .blocking(move |_| {
-                        Ok(std::fs::read_dir(folder).is_ok_and(|mut entries| entries.next().is_some()))
-                    })
+                    .blocking(move |_| Ok(drop::holds_anything(&server, &asked)))
                     .await?;
                 if holds {
                     return Err(drop_refused());
@@ -1390,19 +1461,27 @@ fn removed_garments(before: &Project, after: &Project) -> Vec<Item> {
         .collect()
 }
 
-/// The project's files, kept in the store as the take-over reads them, with the path each came
-/// from.
+/// The project's files, kept in the store as the take-over reads them, by their path in the
+/// resource, with their digest and size.
 struct StoreAssets<'a> {
     store: &'a Store,
-    files: HashMap<String, String>,
-    /// The files already kept, by their path, with their digest.
-    known: HashMap<PathBuf, String>,
+    files: HashMap<String, (String, u64)>,
+    /// The files already kept, by their path in the resource, with their digest and size.
+    known: HashMap<String, (String, u64)>,
 }
 
-/// A file kept in the store, read once for its digest, its copy and its facts.
-fn keep(store: &Store, path: &Path) -> std::io::Result<String> {
-    let bytes = std::fs::read(path)?;
+/// A file kept in the store, read once for its digest, its copy and its facts; with its size. A file
+/// another hard link leads to from outside the server folder may be any of the host's, which the
+/// store would serve and a build copy back into the server folder: it is kept only when the store
+/// holds it already, as it does a resource a project deployed.
+fn keep(store: &Store, path: &str, source: &ResourceFiles) -> std::io::Result<(String, u64)> {
+    let (bytes, linked_outside) = source.read_linked(path)?;
     let digest = observer_clothing::store::digest_of(&bytes);
+    if linked_outside && !store.has_blob(&digest) {
+        return Err(std::io::Error::other(format!(
+            "{path} is linked from outside the server folder"
+        )));
+    }
     if !store.has_blob(&digest)
         && let Err(error) = store.add_bytes(&bytes)
         && !store.has_blob(&digest)
@@ -1410,43 +1489,32 @@ fn keep(store: &Store, path: &Path) -> std::io::Result<String> {
         return Err(std::io::Error::other(error.to_string()));
     }
     if store.facts(&digest).is_none() {
-        let kind = observer_clothing::facts::FileKind::of_name(&path.to_string_lossy());
+        let kind = observer_clothing::facts::FileKind::of_name(path);
         let _ = store.put_facts(&digest, &observer_clothing::facts::read(kind, &bytes));
     }
-    Ok(digest)
+    Ok((digest, u64::try_from(bytes.len()).unwrap_or(u64::MAX)))
 }
 
-/// Every file under `folder` kept in the store on several threads, by its path; a file that does
-/// not read is left to be read again, and refused, where the take-over names it.
-fn kept_at_once(store: &Store, folder: &Path) -> HashMap<PathBuf, String> {
-    fn walk(folder: &Path, found: &mut Vec<PathBuf>) {
-        for entry in std::fs::read_dir(folder).into_iter().flatten().flatten() {
-            let path = entry.path();
-            if observer_clothing::work::is_folder(&entry) {
-                walk(&path, found);
-            } else {
-                found.push(path);
-            }
-        }
-    }
-    let mut paths = Vec::new();
-    walk(folder, &mut paths);
-    let digests = observer_clothing::work::each(&paths, |path| keep(store, path).ok());
+/// Every file of the resource's `stream/` kept in the store on several threads, by its path; a
+/// file that does not read is left to be read again, and refused, where the take-over names it.
+fn kept_at_once(store: &Store, source: &ResourceFiles) -> HashMap<String, (String, u64)> {
+    let paths = source.files_below("stream").unwrap_or_default();
+    let kept = observer_clothing::work::each(&paths, |path| keep(store, path, source).ok());
     paths
         .into_iter()
-        .zip(digests)
-        .filter_map(|(path, digest)| Some((path, digest?)))
+        .zip(kept)
+        .filter_map(|(path, kept)| Some((path, kept?)))
         .collect()
 }
 
 impl Assets for StoreAssets<'_> {
-    fn add(&mut self, path: &Path) -> std::io::Result<String> {
-        let digest = match self.known.get(path) {
-            Some(digest) => digest.clone(),
-            None => keep(self.store, path)?,
+    fn add(&mut self, path: &str, source: &ResourceFiles) -> std::io::Result<String> {
+        let kept = match self.known.get(path) {
+            Some(kept) => kept.clone(),
+            None => keep(self.store, path, source)?,
         };
-        self.files
-            .insert(path.to_string_lossy().into_owned(), digest.clone());
+        let digest = kept.0.clone();
+        self.files.insert(path.to_owned(), kept);
         Ok(digest)
     }
 }
@@ -1630,22 +1698,74 @@ fn delta(before: &Project, view: ClothingProjectView) -> ClothingProjectDelta {
     }
 }
 
-/// What every project streams together: texture dictionaries and bytes.
+/// The game's `TxdStore` pool as the server's cfg grows it.
 #[derive(Debug, Clone, Copy, Default)]
-struct Streamed {
-    dictionaries: u32,
-    bytes: u64,
+struct Pool {
+    increase: u32,
+    base: Option<u32>,
 }
 
-/// What every project streams, when the settings set a budget for it.
-fn streamed(store: &Store) -> Option<Streamed> {
-    let settings = store.settings();
-    if settings.texture_dictionary_budget.is_none() && settings.stream_budget_mb.is_none() {
-        return None;
-    }
-    let mut total = Streamed::default();
+/// What the cfg the server runs adds to the `TxdStore` pool, the files it `exec`s included; none
+/// when it cannot be read.
+fn txd_store_increase(settings: &observer_domain::launch::LaunchSettings) -> Option<u32> {
+    use observer_fxserver::{cfg, server_data};
+    let data = PathBuf::from(&settings.data_path);
+    let text = cfg::read(&data.join(&settings.cfg_file)).ok()?;
+    let resources = server_data::walk(&data);
+    let context = cfg::Context {
+        panel: None,
+        others: Vec::new(),
+        edition: settings.edition,
+        onesync: settings.onesync,
+        probe_ports: false,
+        system_resources: None,
+        follow_outside: true,
+        convars: None,
+        arguments: Vec::new(),
+    };
+    Some(
+        cfg::scan(&data, &settings.cfg_file, &text, &resources, &context)
+            .pool_increase("TxdStore", TXD_STORE_MAX_INCREASE),
+    )
+}
+
+/// What every project streams together: texture dictionaries, and bytes when the settings set a
+/// budget for them.
+#[derive(Debug, Clone, Copy, Default)]
+struct Streamed {
+    txd_store: TxdStore,
+    bytes: Option<u64>,
+}
+
+/// The `.ytd` files a project streams: one per texture of each garment it builds.
+fn dictionaries(project: &Project) -> impl Iterator<Item = (&Item, &String)> {
+    project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        .flat_map(|item| {
+            item.textures
+                .iter()
+                .filter_map(move |texture| texture.asset.as_ref().map(|asset| (item, asset)))
+        })
+}
+
+fn streamed(store: &Store, pool: Pool) -> Streamed {
+    let weigh = store.settings().stream_budget_mb.is_some();
+    let mut total = Streamed {
+        txd_store: TxdStore {
+            clothing: 0,
+            increase: pool.increase,
+            base: pool.base,
+        },
+        bytes: weigh.then_some(0),
+    };
     for id in store.project_ids().unwrap_or_default() {
         let Ok((_, project)) = store.head(&id) else {
+            continue;
+        };
+        total.txd_store.clothing += count(dictionaries(&project).count());
+        let Some(bytes) = total.bytes.as_mut() else {
             continue;
         };
         for item in project
@@ -1653,48 +1773,52 @@ fn streamed(store: &Store) -> Option<Streamed> {
             .iter()
             .filter(|item| !item.is_dummy() && item.set_aside.is_none())
         {
-            let textures: Vec<&String> = item
-                .textures
-                .iter()
-                .filter_map(|texture| texture.asset.as_ref())
-                .collect();
-            total.dictionaries += count(textures.len());
             let files = item
                 .asset
                 .iter()
                 .chain(item.first_person.iter())
                 .chain(item.alternates.iter())
                 .chain(item.physics.iter())
-                .chain(textures);
-            total.bytes += files
+                .chain(item.textures.iter().filter_map(|texture| texture.asset.as_ref()));
+            *bytes += files
                 .filter_map(|digest| store.blob_path(digest).ok())
                 .filter_map(|path| std::fs::metadata(path).ok())
                 .map(|metadata| metadata.len())
                 .sum::<u64>();
         }
     }
-    Some(total)
+    total
 }
 
-/// The budgets of the settings that every project together passes.
-fn over_budget(store: &Store, streamed: Option<Streamed>) -> Vec<Issue> {
-    let Some(streamed) = streamed else {
-        return Vec::new();
-    };
+/// The budgets of the settings that every project together passes, and the pool the cfg leaves
+/// the game when clothing streams more than it adds.
+fn over_budget(store: &Store, streamed: Streamed) -> Vec<Issue> {
     let settings = store.settings();
-    let megabytes = u32::try_from(streamed.bytes / (1024 * 1024)).unwrap_or(u32::MAX);
+    let txd_store = streamed.txd_store;
     let mut issues = Vec::new();
     if let Some(budget) = settings
         .texture_dictionary_budget
-        .filter(|budget| streamed.dictionaries > *budget)
+        .filter(|budget| txd_store.clothing > *budget)
     {
         issues.push(Issue::TextureDictionariesOverBudget {
-            count: streamed.dictionaries,
+            count: txd_store.clothing,
             budget,
         });
     }
-    if let Some(budget) = settings.stream_budget_mb.filter(|budget| megabytes > *budget) {
+    let megabytes = streamed
+        .bytes
+        .map(|bytes| u32::try_from(bytes / (1024 * 1024)).unwrap_or(u32::MAX));
+    if let (Some(budget), Some(megabytes)) = (settings.stream_budget_mb, megabytes)
+        && megabytes > budget
+    {
         issues.push(Issue::StreamOverBudget { megabytes, budget });
+    }
+    if txd_store.clothing > txd_store.increase {
+        issues.push(Issue::TxdStorePool {
+            dictionaries: txd_store.clothing,
+            increase: txd_store.increase,
+            suggested: txd_store_increase_for(txd_store.clothing),
+        });
     }
     issues
 }
@@ -1703,7 +1827,7 @@ fn findings(
     project: &Project,
     facts: &BTreeMap<String, AssetFacts>,
     store: &Store,
-    streamed: Option<Streamed>,
+    streamed: Streamed,
 ) -> Vec<Finding> {
     rules::check(project, &|digest| {
         facts
@@ -1712,7 +1836,11 @@ fn findings(
             .or_else(|| observer_clothing::facts::current(store, digest))
     })
     .into_iter()
-    .chain(over_budget(store, streamed))
+    .chain(
+        over_budget(store, streamed)
+            .into_iter()
+            .filter(|issue| !rules::left_out(project, issue)),
+    )
     .map(|issue| Finding {
         severity: rules::severity(&issue),
         issue,
@@ -1793,7 +1921,7 @@ fn summary(
     project: &Project,
     build: Option<&Build>,
     deployments: &[Deployment],
-    streamed: Option<Streamed>,
+    streamed: Streamed,
 ) -> ClothingProjectSummary {
     let garments: Vec<&Item> = project
         .items
@@ -1867,32 +1995,26 @@ fn summary(
     }
 }
 
-fn budgets(store: &Store, project: &Project, facts: &BTreeMap<String, AssetFacts>) -> Budgets {
-    let mut dictionaries = 0;
+fn budgets(project: &Project, facts: &BTreeMap<String, AssetFacts>, txd_store: TxdStore) -> Budgets {
+    let mut texture_dictionaries = 0;
     let mut largest: Option<LargestFile> = None;
-    for item in project
-        .items
-        .iter()
-        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
-    {
-        for asset in item.textures.iter().filter_map(|texture| texture.asset.as_ref()) {
-            dictionaries += 1;
-            let bytes = facts.get(asset).map_or(0, AssetFacts::size);
-            if largest.as_ref().is_none_or(|known| bytes > known.bytes) {
-                largest = Some(LargestFile {
-                    item_id: item.id.clone(),
-                    asset: asset.clone(),
-                    bytes,
-                });
-            }
+    for (item, asset) in dictionaries(project) {
+        texture_dictionaries += 1;
+        let bytes = facts.get(asset).map_or(0, AssetFacts::size);
+        if largest.as_ref().is_none_or(|known| bytes > known.bytes) {
+            largest = Some(LargestFile {
+                item_id: item.id.clone(),
+                asset: asset.clone(),
+                bytes,
+            });
         }
     }
-    let _ = store;
     Budgets {
         slots: rules::slot_uses(project),
         ymt: rules::ymt_budget(project),
-        texture_dictionaries: dictionaries,
+        texture_dictionaries,
         largest_texture_file: largest,
+        txd_store,
     }
 }
 
@@ -1901,6 +2023,7 @@ fn view(
     record: &StoredRecord,
     project: Project,
     build: Option<&Build>,
+    pool: Pool,
 ) -> ClothingProjectView {
     let deployments = files::deployments(store, &project.id);
     let positions = places::positions(&project.items, &project.packs);
@@ -1945,11 +2068,12 @@ fn view(
             .last()
             .and_then(|next| store.cause(&project.id, *next)),
     };
+    let streamed = streamed(store, pool);
     ClothingProjectView {
         revision: record.head,
         positions,
-        budgets: budgets(store, &project, &facts),
-        findings: findings(&project, &facts, store, streamed(store)),
+        budgets: budgets(&project, &facts, streamed.txd_store),
+        findings: findings(&project, &facts, store, streamed),
         state: state(record, build, &deployments),
         history,
         changed,

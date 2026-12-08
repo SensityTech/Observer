@@ -439,6 +439,38 @@ fn the_list_sorts_by_play_time_and_pages_by_key() {
 }
 
 #[test]
+fn the_sessions_sort_counts_a_session_under_way_as_the_list_shows_it() {
+    let mut conn = memory();
+    let license = |n: u8| format!("license:{}", format!("{n:02x}").repeat(20));
+    let playing = see(&mut conn, &license(1), "Playing", &[], "2026-10-31T10:00:00Z").0;
+    let away = see(&mut conn, &license(2), "Away", &[], "2026-10-31T10:00:00Z").0;
+    for (player, key) in [(playing, 1), (playing, 2), (away, 3), (away, 4)] {
+        credit_session(&mut conn, player, key, 1000, &[("2026-10-31", 1000)]);
+    }
+    let tx = conn.transaction().unwrap();
+    open_credit(&tx, "default", [5; 16], playing, at("2026-10-31T11:00:00Z"), 5).unwrap();
+    tx.commit().unwrap();
+    let query = |after| PlayerQuery {
+        server: "default".to_owned(),
+        filter: PlayerFilter::All,
+        sort: PlayerSort::Sessions,
+        recent_from: "2026-10-02".to_owned(),
+        after,
+        limit: 1,
+    };
+
+    let first = page(&conn, &query(None)).unwrap();
+    let second = page(&conn, &query(first.last().map(|(row, key)| (*key, row.id)))).unwrap();
+
+    let listed: Vec<(&str, i64, i64)> = first
+        .iter()
+        .chain(&second)
+        .map(|(row, key)| (row.name.as_str(), row.sessions, *key))
+        .collect();
+    assert_eq!(listed, [("Playing", 2, 3), ("Away", 2, 2)]);
+}
+
+#[test]
 fn a_name_search_matches_the_start_of_a_name_literally() {
     let mut conn = memory();
     see(&mut conn, ADA, "Ada_99", &[], "2026-10-31T10:00:00Z");

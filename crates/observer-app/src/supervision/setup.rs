@@ -201,6 +201,10 @@ impl Supervision {
                 Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
             });
         let others = self.inner.servers.other_endpoints(self.server()).await?;
+        // The setup keeps the extra arguments saved, which FXServer sets before the cfg runs.
+        let arguments = stored
+            .map(|stored| stored.settings.extra_arguments)
+            .unwrap_or_default();
         Ok(Context {
             edition,
             panel: Some(self.inner.panel),
@@ -210,6 +214,7 @@ impl Supervision {
             system_resources,
             follow_outside: false,
             convars: None,
+            arguments,
         })
     }
 }
@@ -248,9 +253,10 @@ pub(super) async fn blocking<T: Send + 'static>(
 )]
 pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> String {
     let program = program.name();
-    let at = match finding.line {
-        Some(line) => format!("{}:{line}", finding.file),
-        None => finding.file.clone(),
+    let at = match (finding.argument, finding.line) {
+        (Some(argument), _) => format!("Extra argument {argument} of the launch settings"),
+        (None, Some(line)) => format!("{}:{line}", finding.file),
+        (None, None) => finding.file.clone(),
     };
     let params = &finding.params;
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
@@ -267,8 +273,9 @@ pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> Stri
         FindingKind::NoEndpoint => "adds no endpoint: players cannot connect".to_owned(),
         FindingKind::EndpointInvalid => format!("adds {endpoint}, which is not one ip:port address"),
         FindingKind::EndpointOnPanel => format!("adds {endpoint} on the panel's port"),
+        // The console's readers may hold no right on the other server: it goes unnamed.
         FindingKind::EndpointOnOtherServer => {
-            format!("adds {endpoint}, which server {} adds too", text(&params.server))
+            format!("adds {endpoint}, which another server of this Observer adds too")
         }
         FindingKind::EndpointUnpaired => {
             format!("adds {endpoint} without its {twin} twin: players cannot connect")
@@ -677,6 +684,39 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_launch_reads_the_other_servers_endpoints_only_while_several_servers_run() {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use observer_fxserver::launch::Neighbours;
+
+        let lab = Lab::new().await;
+        let added = ServerAdd {
+            id: "test".to_owned(),
+            name: "Test".to_owned(),
+        };
+        lab.servers.add(&lab.owner, added).await.unwrap();
+        let test = lab.server("test", &endpoints(&free_address()));
+        lab.servers
+            .change_launch_settings(&lab.owner, "test", settings(&test), None)
+            .await
+            .unwrap();
+        let several = Arc::new(AtomicBool::new(false));
+        let switch = Arc::clone(&several);
+        let others = crate::OtherServers::new(lab.servers.clone(), Servers::DEFAULT, move || {
+            switch.load(Ordering::Relaxed)
+        });
+
+        let off = others.endpoints().await;
+        several.store(true, Ordering::Relaxed);
+        let on = others.endpoints().await;
+
+        assert!(off.is_empty(), "{off:?}");
+        let named: Vec<_> = on.iter().map(|other| other.server.as_str()).collect();
+        assert_eq!(named, ["Test", "Test"]);
+    }
+
+    #[tokio::test]
     async fn a_port_another_program_holds_is_reported_while_fxserver_is_stopped() {
         let lab = Lab::new().await;
         let held = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
@@ -703,6 +743,38 @@ mod tests {
             ))
         );
         assert!(saved.is_ok(), "a busy port only warns");
+    }
+
+    #[tokio::test]
+    async fn the_saved_extra_arguments_count_in_the_setups_checks_before_the_cfg() {
+        let lab = Lab::new().await;
+        let live = lab.server("live", &endpoints(&free_address()));
+        let mut saved = settings(&live);
+        saved.extra_arguments.push(ExtraArgument {
+            name: "sv_maxclients".to_owned(),
+            value: "64".to_owned(),
+        });
+        lab.servers
+            .change_launch_settings(&lab.owner, Servers::DEFAULT, saved, None)
+            .await
+            .unwrap();
+        let check = CfgCheck {
+            edition: Edition::FivemLegacy,
+            data_path: live,
+            cfg_file: "server.cfg".to_owned(),
+            onesync: OneSync::Off,
+        };
+
+        let report = lab.supervision.check_cfg(check).await.unwrap();
+
+        let found: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::MaxClientsNeedOneSync)
+            .map(|finding| (finding.file.as_str(), finding.line, finding.argument))
+            .collect();
+        assert_eq!(found, [("", None, Some(1))]);
+        assert_eq!(report.facts.unwrap().max_clients, Some(64));
     }
 
     #[tokio::test]
@@ -754,6 +826,7 @@ mod tests {
                     file: "server.cfg".to_owned(),
                     line,
                     params,
+                    argument: None,
                 },
                 ServerProgram::FxServer,
             )
@@ -780,10 +853,43 @@ mod tests {
             file: "server.cfg".to_owned(),
             line: None,
             params: FindingParams::default(),
+            argument: None,
         };
         assert_eq!(
             console_note(&missing, ServerProgram::CfxServer),
             "server.cfg sets no licence key: cfx-server stops at start"
+        );
+        let shared = CfgFinding {
+            kind: FindingKind::EndpointOnOtherServer,
+            severity: FindingKind::EndpointOnOtherServer.severity(),
+            file: "server.cfg".to_owned(),
+            line: Some(1),
+            params: FindingParams {
+                protocol: Some(EndpointProtocol::Tcp),
+                address: Some("0.0.0.0:30120".to_owned()),
+                server: Some("Staff test".to_owned()),
+                ..FindingParams::default()
+            },
+            argument: None,
+        };
+        assert_eq!(
+            console_note(&shared, ServerProgram::FxServer),
+            "server.cfg:1 adds TCP endpoint 0.0.0.0:30120, which another server of this Observer adds too"
+        );
+        let argument = CfgFinding {
+            kind: FindingKind::MaxClientsNeedOneSync,
+            severity: FindingKind::MaxClientsNeedOneSync.severity(),
+            file: String::new(),
+            line: None,
+            params: FindingParams {
+                count: Some(64),
+                ..FindingParams::default()
+            },
+            argument: Some(2),
+        };
+        assert_eq!(
+            console_note(&argument, ServerProgram::FxServer),
+            "Extra argument 2 of the launch settings allows 64 players, which needs OneSync on"
         );
         assert_eq!(
             note(

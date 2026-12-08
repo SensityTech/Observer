@@ -80,6 +80,8 @@ export type SettingId =
     | 'switchServers'
     | 'switchHub'
     | 'switchNode'
+    | 'nodeHostCode'
+    | 'nodeLoopbackPanel'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -118,8 +120,12 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'fileSessions'
+    | 'fileLimits'
     | 'language'
     | 'password'
+    | 'twoFactor'
+    | 'twoFactorRequired'
     | 'sessions'
     | 'sshKeys'
     | 'clothingExports'
@@ -150,6 +156,8 @@ export type CategoryId =
     | 'logs'
     | 'features'
     | 'servers'
+    | 'nodes'
+    | 'node'
     | 'data'
     | 'tools'
     | 'panel'
@@ -167,8 +175,11 @@ export type Category = {
     id: CategoryId;
     group: CategoryGroup;
     access: Access;
-    /** In the order the category shows them; a setting without `applies` is read or acted on, not saved. */
-    settings: { id: SettingId; applies?: Applies }[];
+    /**
+     * In the order the category shows them; a setting without `applies` is read or acted on, not saved.
+     * One marked `owner` shows to the owner alone, in a category others may open.
+     */
+    settings: { id: SettingId; applies?: Applies; owner?: true }[];
 };
 
 export const CATEGORIES: readonly Category[] = [
@@ -378,6 +389,21 @@ export const CATEGORIES: readonly Category[] = [
         settings: [],
     },
     {
+        id: 'nodes',
+        group: 'observer',
+        access: 'owner',
+        settings: [],
+    },
+    {
+        id: 'node',
+        group: 'observer',
+        access: 'owner',
+        settings: [
+            { id: 'nodeHostCode', applies: 'now' },
+            { id: 'nodeLoopbackPanel', applies: 'now' },
+        ],
+    },
+    {
         id: 'panel',
         group: 'observer',
         access: 'owner',
@@ -391,7 +417,7 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }, { id: 'roles' }],
+        settings: [{ id: 'accounts' }, { id: 'roles' }, { id: 'twoFactorRequired', owner: true }],
     },
     {
         id: 'discord',
@@ -417,6 +443,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'fileGroups' },
             { id: 'filePeople' },
             { id: 'filePipelines' },
+            { id: 'fileSessions' },
+            { id: 'fileLimits', applies: 'now' },
         ],
     },
     {
@@ -426,6 +454,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'language' },
             { id: 'password' },
+            { id: 'twoFactor' },
             { id: 'sessions' },
             { id: 'sshKeys' },
             { id: 'notifications', applies: 'now' },
@@ -498,6 +527,7 @@ export const search = (t: Messages, me: Me, query: string): Match[] => {
     }
     return CATEGORIES.filter((category) => opens(me, category)).flatMap((category) =>
         category.settings
+            .filter(({ owner }) => owner !== true || me.isOwner)
             .filter(({ id }) => {
                 const { label, about } = t.settings.items[id];
                 const text = folded(`${label} ${about} ${t.settings.categories[category.id].name}`);

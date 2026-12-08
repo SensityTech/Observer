@@ -5,6 +5,10 @@ edition.workspace = true
 rust-version.workspace = true
 publish.workspace = true
 
+[features]
+# The texture dictionaries other crates' tests build.
+test-support = []
+
 [dependencies]
 flate2.workspace = true
 glam.workspace = true

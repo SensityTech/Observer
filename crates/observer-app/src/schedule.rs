@@ -6,8 +6,8 @@ mod engine;
 use std::sync::Arc;
 use std::time::Duration;
 
-use jiff::Timestamp;
 use jiff::tz::TimeZone;
+use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::metrics::{LiveSample, Series};
@@ -48,12 +48,18 @@ pub struct ScheduleTimings {
     /// clock while restarts are wall-clock instants: waking often absorbs a clock that jumps and a
     /// host that slept.
     pub longest_sleep: Duration,
+    /// How long a run is up before its memory may restart it.
+    pub memory_settled: Duration,
+    /// How far ahead the restart the memory asks for comes.
+    pub memory_lead: Duration,
 }
 
 impl Default for ScheduleTimings {
     fn default() -> Self {
         Self {
             longest_sleep: Duration::from_secs(30),
+            memory_settled: engine::MEMORY_SETTLED.unsigned_abs(),
+            memory_lead: engine::MEMORY_LEAD.unsigned_abs(),
         }
     }
 }
@@ -108,7 +114,7 @@ impl Schedule {
                 Ok::<_, Error>((schedule::settings(conn, &server)?, schedule::plan(conn, &server)?))
             })
             .await?;
-        let settings = resolve(stored);
+        let settings = resolve(stored, &timings);
         let state = State::restored(plan);
         let now = setup.clock.now();
         let (status_tx, status) = watch::channel(engine::status(&state, &settings, now));
@@ -331,7 +337,7 @@ impl Driver {
             settings,
             version: self.settings.version.map_or(1, |version| version + 1),
         };
-        let next = resolve(Some(stored));
+        let next = resolve(Some(stored), &self.timings);
         let by = caller.username.clone();
         self.apply(Input::Settings { by }, Some(caller), Some(next)).await
     }
@@ -505,7 +511,7 @@ fn whole_bytes(bytes: f64) -> u64 {
 
 /// The settings in force, with the zone they name, or the host's. A host zone without an IANA
 /// name, as some Linux containers have, falls back to UTC.
-fn resolve(stored: Option<StoredSchedule>) -> Settings {
+fn resolve(stored: Option<StoredSchedule>, timings: &ScheduleTimings) -> Settings {
     let (stored, version) = match stored {
         Some(stored) => (stored.settings, Some(stored.version)),
         None => (ScheduleSettings::default(), None),
@@ -530,11 +536,14 @@ fn resolve(stored: Option<StoredSchedule>) -> Settings {
         }
     });
     info!(zone = %zone_name, "schedule time zone");
+    let signed = |duration: Duration| SignedDuration::try_from(duration).unwrap_or(SignedDuration::MAX);
     Settings {
         stored,
         version,
         zone,
         zone_name,
+        memory_settled: signed(timings.memory_settled),
+        memory_lead: signed(timings.memory_lead),
     }
 }
 

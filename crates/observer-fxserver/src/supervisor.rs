@@ -37,7 +37,7 @@ use crate::entities::{EntityReport, EntityReportKind};
 use crate::exit;
 use crate::health::{self, HangCause, Health, HealthLimits, PlayerList, Players, Probe, Problem, Verdict};
 use crate::hook;
-use crate::launch::{self, ServerLaunch};
+use crate::launch::{self, Neighbours, ServerLaunch};
 use crate::layout::{Flavour, Layout};
 use crate::logs::LogReport;
 use crate::perf::TickReport;
@@ -116,6 +116,10 @@ pub enum State {
     /// Automatic restarts are off until someone starts the server.
     CrashLoop,
 }
+
+/// How long a launch waits for the other servers' endpoints: their folders may sit on a share that
+/// stopped answering, and the supervisor answers nothing meanwhile.
+const NEIGHBOURS_WAIT: Duration = Duration::from_secs(2);
 
 /// A switch of the owner's read at each spawn: whether the start counts what its resources send
 /// and receive, or has the player views' resource.
@@ -199,11 +203,14 @@ pub struct Settings {
     pub counting: Option<Switch>,
     /// Whether a start has the player views' resource; `None` never does.
     pub views: Option<Switch>,
-    /// The account FXServer runs as, logged on; `None` runs it as Observer's.
-    #[cfg(windows)]
-    pub run_as: Option<Arc<observer_platform::account::Logon>>,
+    /// The account FXServer runs as; `None` runs it as Observer's.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub run_as: Option<Arc<observer_platform::RunAs>>,
     /// The resources the other servers of this Observer drew names for, which may share the build.
     pub bridges: bridge::Bridges,
+    /// The endpoints the other servers of this Observer add, which each launch's cfg is checked
+    /// against; `None` checks against none.
+    pub neighbours: Option<Arc<dyn Neighbours>>,
 }
 
 impl Settings {
@@ -223,9 +230,10 @@ impl Settings {
             pre_launch_limit: pre_launch::DEFAULT_LIMIT,
             counting: None,
             views: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             run_as: None,
             bridges: bridge::Bridges::default(),
+            neighbours: None,
         }
     }
 }
@@ -357,6 +365,9 @@ pub enum EventKind {
         waited_ms: u64,
         end: HoldEnd,
     },
+    /// The bridge is ready, once the cfg has run: at each start of FXServer, and again whenever
+    /// someone starts the bridge anew, which then holds nothing it was told before.
+    BridgeReady,
 }
 
 /// How the wait for the resources that held a stop ended.
@@ -2432,9 +2443,12 @@ impl Actor {
             return;
         };
         let event = match Report::from_trace(&trace.kind, &run.bridge) {
-            Some(Report::Ready { .. } | Report::Heartbeat) => {
+            Some(report @ (Report::Ready { .. } | Report::Heartbeat)) => {
                 run.health.heartbeat(Instant::now());
                 run.bridge_ready = true;
+                if matches!(report, Report::Ready { .. }) {
+                    self.emit(EventKind::BridgeReady);
+                }
                 return;
             }
             Some(Report::Holds {
@@ -2746,7 +2760,16 @@ impl Actor {
         // starts go without the resource.
         let views = server.settings.edition != Edition::Redm
             && self.settings.views.as_ref().is_some_and(Switch::asked);
-        let prepared = prepare(server.clone(), self.settings.flavour, views).await?;
+        let others = match &self.settings.neighbours {
+            Some(neighbours) => tokio::time::timeout(NEIGHBOURS_WAIT, neighbours.endpoints())
+                .await
+                .unwrap_or_else(|_| {
+                    warn!("the other servers' endpoints were not read in time: the launch goes on unchecked");
+                    Vec::new()
+                }),
+            None => Vec::new(),
+        };
+        let prepared = prepare(server.clone(), self.settings.flavour, views, others).await?;
         Ok((server, prepared))
     }
 
@@ -2760,19 +2783,19 @@ impl Actor {
 
     /// FXServer's process, as Observer's account or the one it was given.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "linux")),
         expect(
             clippy::unused_self,
-            reason = "only Windows runs FXServer as an account of its own"
+            reason = "only Windows and Linux run FXServer as an account of its own"
         )
     )]
     fn start_process(&self, launch: &Launch) -> Result<observer_platform::Spawned, SpawnError> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let spawned = match &self.settings.run_as {
             Some(account) => observer_platform::spawn_as(launch, account),
             None => observer_platform::spawn(launch),
         };
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let spawned = observer_platform::spawn(launch);
         spawned.map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))
     }
@@ -3287,6 +3310,7 @@ async fn prepare(
     server: ServerLaunch,
     flavour: Flavour,
     views: bool,
+    others: Vec<cfg::OtherEndpoint>,
 ) -> Result<launch::Prepared, SpawnError> {
     let draw = || {
         bridge::draw_name().map_err(|error| {
@@ -3298,10 +3322,11 @@ async fn prepare(
     };
     let bridge = draw()?;
     let view = if views { Some(draw()?) } else { None };
-    let prepared = tokio::task::spawn_blocking(move || launch::prepare(&server, flavour, &bridge))
-        .await
-        .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?
-        .map_err(SpawnError::from)?;
+    let prepared =
+        tokio::task::spawn_blocking(move || launch::prepare_among(&server, flavour, &bridge, others))
+            .await
+            .map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))?
+            .map_err(SpawnError::from)?;
     Ok(match view {
         Some(view) => prepared.with_view(&view),
         None => prepared,

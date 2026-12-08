@@ -74,7 +74,7 @@ export function ThreadsCard() {
                                         <span
                                             className={cn(
                                                 table.mono,
-                                                'whitespace-normal [overflow-wrap:anywhere]',
+                                                'whitespace-normal [overflow-wrap:break-word]',
                                             )}
                                         >
                                             {row.name === '' ? t.threads.unnamed : row.name}

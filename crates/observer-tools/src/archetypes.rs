@@ -34,7 +34,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use observer_domain::files::built_in_refusal;
+use observer_domain::files::{Executed, built_in_refusal};
 use observer_domain::tools::{
     ArchetypeCopy, ArchetypeCounts, ArchetypeGroup, ArchetypeReport, ArchetypeType, Contest, CopySource,
     Difference, Differences, EscrowPolicy, FileProblem, GroupAction, LeaveReason, MAX_GROUPS,
@@ -46,7 +46,7 @@ use observer_gamefiles::model_info::{self, ModelInfoFile, ModelItem};
 use observer_gamefiles::ytyp::{self, Archetype, ArchetypeKind, MapTypes};
 use sha2::{Digest, Sha256};
 
-use crate::edit::{Edit, Format, Keeper, Removal};
+use crate::edit::{Edit, Format, Keeper, Removal, Taken};
 use crate::resources::{Error, ServerIndex, StreamRef};
 use read::{Loaded, Want};
 
@@ -219,10 +219,11 @@ fn keeper_gone(
     edited_path: &str,
     removal: &Removal,
 ) -> Option<KeeperGone> {
+    // A texture's levels: nothing stands in for them, and nothing can go.
+    let keeper = removal.keeper()?;
     if !index.supported() {
         return Some(KeeperGone::NotLoaded);
     }
-    let keeper = &removal.keeper;
     let bytes = match read::read_bytes(&index.folder().join(&keeper.path)) {
         Ok(bytes) => bytes,
         Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Some(KeeperGone::Missing),
@@ -271,6 +272,7 @@ fn keeper_gone(
             };
             Want::ModelInfo(data_file.kind)
         }
+        Format::Ytd => return Some(KeeperGone::NotLoaded),
     };
     let sha256: [u8; 32] = Sha256::digest(&bytes).into();
     if sha256 == keeper.sha256 {
@@ -718,7 +720,7 @@ impl Decider<'_> {
         } else if source.linked || self.index.resources()[source.resource].linked {
             Some(NotWritable::Linked)
         } else if !source.path.starts_with("resources/")
-            || built_in_refusal(&components, self.index.refused())
+            || built_in_refusal(&components, self.index.refused(), &Executed::unknown())
         {
             Some(NotWritable::Refused)
         } else if std::fs::metadata(self.index.folder().join(&source.path))
@@ -738,12 +740,12 @@ impl Decider<'_> {
         Removal {
             index: self.sources[copy.source].position(copy.entry),
             hash,
-            keeper: Keeper {
+            taken: Taken::Entry(Keeper {
                 path: kept.path.clone(),
                 format: kept.format(),
                 index: kept.position(keeper.entry),
                 sha256: kept.sha256,
-            },
+            }),
         }
     }
 }

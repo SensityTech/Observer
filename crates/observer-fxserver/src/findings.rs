@@ -14,6 +14,16 @@ use observer_domain::findings::ConsoleRule;
 use crate::console::stamped;
 use crate::supervisor::CFX_SERVER_CHANNEL;
 
+/// How Cfx.re's server list says it could not reach the server from outside, as the user's
+/// cfx-server logged it on 2026-12-04. Its other errors, such as `Couldn't resolve host`, are this
+/// host's own way out.
+const UNREACHED: &str = "Cfx failed to reach the server";
+
+/// Whether a `ListingUnreachable` finding's detail says the server list could not reach the server.
+pub fn unreached(detail: &str) -> bool {
+    detail.starts_with(UNREACHED)
+}
+
 /// Of a line kept as the finding's example, and of the parts taken out of it.
 const MAX_TEXT: usize = 300;
 const MAX_PART: usize = 160;

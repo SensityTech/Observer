@@ -102,3 +102,85 @@ fn sides_are_capped_rounded_and_kept_to_whole_blocks() {
 fn what_is_not_a_dictionary_is_refused() {
     assert!(optimise_ytd(b"not a ytd", &TextureOptimise::default()).is_err());
 }
+
+fn dictionary(textures: &[(&str, u32, u32, u8)]) -> Vec<u8> {
+    let mut dictionary = PgDictionary::<GrcTexture>::default();
+    for &(name, width, height, alpha) in textures {
+        let image = decode_image("t.png", &png(width, height, alpha)).unwrap();
+        let mut texture = GrcTexture {
+            name: name.to_owned(),
+            ..GrcTexture::default()
+        };
+        encode(&mut texture, &image, automatic_format(&image), true).unwrap();
+        dictionary.insert(texture);
+    }
+    dictionary.to_bytes().unwrap()
+}
+
+fn named<'a>(weighed: &'a [Weighed], name: &str) -> &'a Weighed {
+    weighed.iter().find(|texture| texture.name == name).unwrap()
+}
+
+#[test]
+fn a_dictionary_is_weighed_texture_by_texture() {
+    let ytd = dictionary(&[("wall", 256, 128, 255), ("glass", 32, 32, 128)]);
+
+    let weighed = weigh_ytd(&ytd).unwrap();
+
+    assert_eq!(weighed.len(), 2);
+    let wall = named(&weighed, "wall");
+    assert_eq!((wall.width, wall.height, wall.mips), (256, 128, 6));
+    assert_eq!(wall.format, "DXT1");
+    assert!(wall.reducible);
+    assert_eq!(wall.hash, or_io::hash::string_hash_str("wall"));
+    assert_eq!(named(&weighed, "glass").format, "DXT5");
+}
+
+#[test]
+fn a_texture_is_halved_its_format_kept_its_mips_made_again_and_the_others_left_as_they_were() {
+    let ytd = dictionary(&[("wall", 256, 128, 255), ("glass", 32, 32, 128)]);
+    let before = weigh_ytd(&ytd).unwrap();
+    let wall = named(&before, "wall");
+
+    let smaller = reduce_ytd(&ytd, &[(wall.index, 2)]).unwrap();
+
+    let after = weigh_ytd(&smaller).unwrap();
+    let reduced = named(&after, "wall");
+    assert_eq!((reduced.width, reduced.height, reduced.mips), (64, 32, 4));
+    assert_eq!(reduced.format, "DXT1");
+    assert_eq!((reduced.index, reduced.hash), (wall.index, wall.hash));
+    assert!(reduced.bytes < wall.bytes);
+    assert_eq!(named(&after, "glass"), named(&before, "glass"));
+    let listing = Listing::from_bytes(&smaller).unwrap();
+    let glass = |listing: &Listing| {
+        listing
+            .textures()
+            .into_iter()
+            .find(|texture| texture.name == "glass")
+            .map(|texture| texture.pixels.payload().to_vec())
+    };
+    assert_eq!(glass(&listing), glass(&Listing::from_bytes(&ytd).unwrap()));
+}
+
+#[test]
+fn a_reduction_of_nothing_or_of_a_texture_the_dictionary_lacks_is_told_apart() {
+    let ytd = dictionary(&[("wall", 64, 64, 255)]);
+
+    assert_eq!(
+        weigh_ytd(&reduce_ytd(&ytd, &[(0, 0)]).unwrap()).unwrap(),
+        weigh_ytd(&ytd).unwrap()
+    );
+    assert!(matches!(
+        reduce_ytd(&ytd, &[(3, 1)]),
+        Err(TextureError::NoTexture(3))
+    ));
+    assert!(weigh_ytd(b"not a ytd").is_err());
+}
+
+#[test]
+fn sides_halved_stay_whole_blocks() {
+    assert_eq!(reduced_sides(4096, 2048, 2), (1024, 512));
+    assert_eq!(reduced_sides(1000, 600, 1), (500, 300));
+    assert_eq!(reduced_sides(750, 8, 1), (372, 4));
+    assert_eq!(reduced_sides(16, 16, 6), (4, 4));
+}

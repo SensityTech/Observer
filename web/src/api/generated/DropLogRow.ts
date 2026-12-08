@@ -22,4 +22,8 @@ reason: string | null, lengthMs: number | null, loading: boolean | null, run: nu
 /**
  * Closed by Observer rather than reported.
  */
-synthesized: boolean, incident: boolean, };
+synthesized: boolean, incident: boolean, 
+/**
+ * FXServer's next player list still showed the player after this reported drop.
+ */
+stillListed: boolean, };

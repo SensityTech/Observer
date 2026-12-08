@@ -3,10 +3,12 @@ import { createContext, use, useMemo } from 'react';
 
 import { meQuery } from '../api/auth';
 import type { Me } from '../api/generated/Me';
+import type { NodeList } from '../api/generated/NodeList';
 import { Permission } from '../api/generated/Permission';
 import type { ServerList } from '../api/generated/ServerList';
+import { nodesQuery } from '../api/nodes';
 import { serversQuery } from '../api/servers';
-import { useCurrentServer } from '../servers/current';
+import { useCurrentPlace, type Place } from '../servers/current';
 import { holds, parsePermissions } from './permissions';
 
 /** The signed-in user, provided by the panel's shell to every page under it. */
@@ -21,20 +23,46 @@ export const useMe = () => {
 };
 
 /**
- * The account as the server shown sees it: what it holds there, a role limited to other servers
- * giving nothing. Until the list of servers says, what it holds everywhere.
+ * The account as the place shown sees it: what it holds on that server, a role limited to other
+ * servers giving nothing, or what the hub vouches for on a node's. Until the list says, what it
+ * holds everywhere.
  */
-export const shownOn = (me: Me, servers: ServerList | undefined, server: string): Me => {
-    const held = servers?.servers.find((each) => each.id === server)?.permissions;
+export const shownOn = (
+    me: Me,
+    place: Place,
+    servers: ServerList | undefined,
+    nodes: NodeList | null | undefined,
+): Me => {
+    const held =
+        place.node === null
+            ? servers?.servers.find((each) => each.id === place.server)?.permissions
+            : nodes?.nodes
+                  .find((each) => each.id === place.node)
+                  ?.servers.find((each) => each.id === place.server)?.permissions;
     return held === undefined ? me : { ...me, permissions: held };
 };
 
-/** The signed-in account on the server shown, or null and undefined as its query has it. */
+/** The signed-in account on the place shown, or null and undefined as its query has it. */
 export const useShownAccount = () => {
     const { data: account } = useQuery(meQuery);
     const servers = useQuery({ ...serversQuery, enabled: Boolean(account) }).data;
-    const server = useCurrentServer();
-    return useMemo(() => (account ? shownOn(account, servers, server) : account), [account, servers, server]);
+    const place = useCurrentPlace();
+    const nodes = useQuery({ ...nodesQuery, enabled: Boolean(account) && place.node !== null }).data;
+    return useMemo(
+        () => (account ? shownOn(account, place, servers, nodes) : account),
+        [account, place, servers, nodes],
+    );
+};
+
+/**
+ * The page the account must go through before any other, as the API refuses the rest: a new
+ * password, then two-factor authentication when the owner asks for it.
+ */
+export const pendingStep = (me: Me) => {
+    if (me.mustChangePassword) {
+        return '/password';
+    }
+    return me.mustSetUpTwoFactor ? '/two-factor' : null;
 };
 
 /** Whether the user holds a permission. The owner's set holds them all. */

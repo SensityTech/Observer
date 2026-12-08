@@ -68,7 +68,8 @@ pub fn severity(issue: &Issue) -> Severity {
         | Issue::EmbeddedInvalidName { .. }
         | Issue::EmbeddedIllegalSymbols { .. }
         | Issue::TextureDictionariesOverBudget { .. }
-        | Issue::StreamOverBudget { .. } => Severity::Warning,
+        | Issue::StreamOverBudget { .. }
+        | Issue::TxdStorePool { .. } => Severity::Warning,
         Issue::TextureBiggerThanNeeded { .. }
         | Issue::TextureBc2 { .. }
         | Issue::TextureUncompressed { .. }
@@ -705,7 +706,8 @@ pub fn check(project: &Project, facts: &dyn Fn(&str) -> Option<AssetFacts>) -> V
 }
 
 /// A finding the project turned off, or let pass for its garment; never an error.
-fn left_out(project: &Project, issue: &Issue) -> bool {
+/// Whether the project turned the issue's check off, or waived it for its garment: never an error.
+pub fn left_out(project: &Project, issue: &Issue) -> bool {
     let settings = &project.rules;
     if severity(issue) == Severity::Error || (settings.disabled.is_empty() && settings.waivers.is_empty()) {
         return false;

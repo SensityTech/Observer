@@ -30,6 +30,7 @@ const ADA: User = {
     discordRoles: [],
     discordId: '500000000000000001',
     mustChangePassword: false,
+    twoFactor: false,
     version: 1,
     createdAt: '2026-12-01T10:00:00Z',
     lastLoginAt: null,

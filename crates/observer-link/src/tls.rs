@@ -3,8 +3,7 @@
 //! behind the owner's own HTTPS proxy. Either way the Ed25519 handshake that follows proves who
 //! answers, so a certificate that changes never lets another hub through.
 
-use std::fs::{self, OpenOptions};
-use std::io::{self, Write};
+use std::fs;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -14,7 +13,7 @@ use rustls::pki_types::{CertificateDer, PrivateKeyDer, PrivatePkcs8KeyDer, Serve
 use rustls::{ClientConfig, DigitallySignedStruct, ServerConfig, SignatureScheme};
 use rustls_platform_verifier::BuilderVerifierExt;
 
-use crate::{LinkError, same, sha256};
+use crate::{LinkError, keys, same, sha256};
 
 const CERTIFICATE_FILE: &str = "certificate.der";
 const KEY_FILE: &str = "certificate-key.der";
@@ -32,7 +31,10 @@ impl HubCertificate {
     pub fn load_or_create(folder: &Path) -> Result<Self, LinkError> {
         let certificate_file = folder.join(CERTIFICATE_FILE);
         let key_file = folder.join(KEY_FILE);
-        match (read(&certificate_file)?, read(&key_file)?) {
+        match (
+            keys::read_private(&certificate_file)?,
+            keys::read_private(&key_file)?,
+        ) {
             (Some(certificate), Some(key)) => Ok(Self {
                 certificate: CertificateDer::from(certificate),
                 key,
@@ -40,8 +42,8 @@ impl HubCertificate {
             (None, None) => {
                 let drawn = Self::draw()?;
                 fs::create_dir_all(folder)?;
-                write_new(&key_file, &drawn.key)?;
-                write_new(&certificate_file, &drawn.certificate)?;
+                keys::write_private(&key_file, &drawn.key)?;
+                keys::write_private(&certificate_file, &drawn.certificate)?;
                 Ok(drawn)
             }
             _ => Err(LinkError::Certificate(format!(
@@ -149,25 +151,6 @@ impl ServerCertVerifier for Pinned {
     }
 }
 
-fn read(file: &Path) -> Result<Option<Vec<u8>>, LinkError> {
-    match fs::read(file) {
-        Ok(bytes) => Ok(Some(bytes)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error.into()),
-    }
-}
-
-fn write_new(file: &Path, bytes: &[u8]) -> Result<(), LinkError> {
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-    let mut written = options.open(file)?;
-    written.write_all(bytes)?;
-    written.sync_all()?;
-    Ok(())
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -181,6 +164,20 @@ mod tests {
 
         assert_eq!(drawn.fingerprint(), kept.fingerprint());
         drawn.server_config().unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn the_certificate_s_key_is_readable_by_its_owner_alone() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        HubCertificate::load_or_create(folder.path()).unwrap();
+
+        let mode = fs::metadata(folder.path().join(KEY_FILE))
+            .unwrap()
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o600);
     }
 
     #[test]

@@ -226,7 +226,7 @@ fn attachment(name: &str, body: String) -> Response {
         .into_response()
 }
 
-const LOG_HEADER: &str = "at,player_id,license,name,category,kind,resource,signature,reason,length_ms,loading,run,generation,closed_by_observer\r\n";
+const LOG_HEADER: &str = "at,player_id,license,name,category,kind,resource,signature,reason,length_ms,loading,run,generation,closed_by_observer,still_listed\r\n";
 
 /// Names are chosen by players and reasons written by resources: every cell goes through the
 /// spreadsheet guard.
@@ -249,6 +249,7 @@ fn log_csv(rows: &[DropLogRow]) -> String {
             row.run.to_string(),
             row.generation.to_string(),
             row.synthesized.to_string(),
+            row.still_listed.to_string(),
         ]));
     }
     text
@@ -317,6 +318,7 @@ mod tests {
             generation: 2,
             synthesized: false,
             incident: false,
+            still_listed: false,
         };
 
         let csv = log_csv(&[row]);

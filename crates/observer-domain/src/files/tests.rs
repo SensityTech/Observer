@@ -537,20 +537,105 @@ fn a_deny_on_a_folder_covers_everything_inside_it() {
 }
 
 #[test]
-fn built_in_refusals_take_every_cfg_the_cache_and_observers_own_folders() {
+fn built_in_refusals_take_every_cfg_of_an_unknown_chain_the_cache_and_observers_own_folders() {
     let observer = vec![path("observer/data")];
-    assert!(built_in_refusal(&path("server.cfg"), &observer));
+    let unknown = Executed::unknown();
+    assert!(built_in_refusal(&path("server.cfg"), &observer, &unknown));
     assert!(built_in_refusal(
         &path("resources/vmenu/config/permissions.CFG"),
-        &observer
+        &observer,
+        &unknown
     ));
-    assert!(built_in_refusal(&path("cache/files/x"), &observer));
+    assert!(built_in_refusal(&path("cache/files/x"), &observer, &unknown));
     assert!(built_in_refusal(
         &path("Observer/Data/observer.sqlite3"),
-        &observer
+        &observer,
+        &unknown
     ));
-    assert!(built_in_refusal(&path("resources/.git/config"), &observer));
-    assert!(!built_in_refusal(&path("resources/cache/x.lua"), &observer));
-    assert!(!built_in_refusal(&path("observer/readme.txt"), &observer));
-    assert!(!built_in_refusal(&path("resources/config.lua"), &observer));
+    assert!(built_in_refusal(
+        &path("resources/.git/config"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("resources/cache/x.lua"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("observer/readme.txt"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("resources/config.lua"),
+        &observer,
+        &unknown
+    ));
+}
+
+#[test]
+fn a_chain_known_whole_refuses_the_files_it_runs_and_no_other_cfg() {
+    let executed = Executed::new(
+        vec![
+            path("server.cfg"),
+            path("configs/permissions.cfg"),
+            path("configs/keys.txt"),
+        ],
+        true,
+    );
+    let refused = |at: &str| built_in_refusal(&path(at), &[], &executed);
+
+    assert!(refused("server.cfg"));
+    assert!(refused("Configs/PERMISSIONS.cfg"), "compared without case");
+    assert!(refused("configs/keys.txt"), "whatever its extension");
+    assert!(!refused("resources/vmenu/config/permissions.cfg"));
+    assert!(!refused("configs/old.cfg"));
+    assert!(!refused("configs"), "the folder that holds one is not refused");
+
+    let partial = Executed::new(vec![path("configs/keys.txt")], false);
+    assert!(built_in_refusal(&path("configs/keys.txt"), &[], &partial));
+    assert!(built_in_refusal(&path("configs/old.cfg"), &[], &partial));
+    assert!(!built_in_refusal(&path("configs/old.lua"), &[], &partial));
+}
+
+#[test]
+fn allowed_networks_narrow_only_when_every_new_block_sits_inside_an_old_one() {
+    let blocks = |list: &[&str]| list.iter().map(|&block| block.to_owned()).collect::<Vec<_>>();
+    assert!(networks_narrow(&[], &blocks(&["192.0.2.0/24"])));
+    assert!(networks_narrow(&[], &[]));
+    assert!(
+        !networks_narrow(&blocks(&["192.0.2.0/24"]), &[]),
+        "none is anywhere"
+    );
+    assert!(networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.2.128/25", "192.0.2.7"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.0.0/16"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["198.51.100.0/24"])
+    ));
+    assert!(networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["2001:db8:1::/48"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["192.0.2.1"])
+    ));
+}
+
+#[test]
+fn a_cap_narrows_when_it_appears_or_goes_down() {
+    assert!(cap_narrows(None, Some(10)));
+    assert!(cap_narrows(None, None));
+    assert!(cap_narrows(Some(10), Some(10)));
+    assert!(cap_narrows(Some(10), Some(5)));
+    assert!(!cap_narrows(Some(10), Some(11)));
+    assert!(!cap_narrows(Some(10), None));
 }

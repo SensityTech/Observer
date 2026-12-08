@@ -110,6 +110,17 @@ pub fn segment_size(flags: u32) -> u64 {
     (0x200 << bits(0, 0xF)) * pages
 }
 
+/// What a resource takes in memory once loaded, as its header gives it: its system (virtual)
+/// segment and its graphics (physical) one, which FXServer weighs as it starts a resource. `None`
+/// for a file that is not a resource.
+pub fn memory(bytes: &[u8]) -> Option<(u64, u64)> {
+    if sniff(bytes) != FileKind::Rsc7 {
+        return None;
+    }
+    let word = |at: usize| Some(u32::from_le_bytes(bytes.get(at..at + 4)?.try_into().ok()?));
+    Some((segment_size(word(8)?), segment_size(word(12)?)))
+}
+
 /// The system segment's length and the payload's, checked against [`MAX_PAYLOAD`].
 fn sizes(system_flags: u32, graphics_flags: u32) -> Result<(usize, usize), Error> {
     // Each segment is below 2^37 bytes, so the sum cannot overflow.

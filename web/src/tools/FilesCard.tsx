@@ -37,8 +37,9 @@ const runsOf = (open: ToolChange[]) => {
 };
 
 /**
- * The files the tool changed and still holds open, each with the copies taken out and the backup of
- * the file as it was, undone by file, by run or all at once; then those closed recently. An undo by
+ * The files the tool changed and still holds open, each with the copies taken out (or, for the
+ * texture optimiser, the textures halved) and the backup of the file as it was, undone by file, by
+ * run or all at once; then those closed recently. An undo by
  * file or by run works in the folder the change was made in, all at once in the launch settings'
  * folder; a change whose folder is gone or replaced is listed without an undo.
  */
@@ -62,7 +63,8 @@ export function FilesCard({
     onUndo: (scope: ToolUndoScope) => void;
 }) {
     const { t, format } = useI18n();
-    const words = t.tools.changes;
+    const words =
+        view.tool === 'heavyTextures' ? { ...t.tools.changes, ...t.tools.changes.textures } : t.tools.changes;
     const id = useId();
     const { open, closed } = view;
     const elsewhere = new Set(view.elsewhere);
@@ -245,7 +247,7 @@ export function FilesCard({
     );
 }
 
-/** The copies a file holds without, each with the copy that stands in for it. */
+/** The copies a file holds without, each with the copy that stands in for it, or the textures halved. */
 function Removals({ change }: { change: ToolChange }) {
     const { t } = useI18n();
     const words = t.tools.changes;
@@ -256,14 +258,16 @@ function Removals({ change }: { change: ToolChange }) {
         <div className="flex flex-col gap-1">
             <ul className="flex flex-col gap-1">
                 {shown.map((removal) => (
-                    <li key={removal.index} className="flex flex-col">
+                    <li key={`${removal.index} ${removal.run}`} className="flex flex-col">
                         <span className="font-mono text-small text-ink">
                             #{removal.index} {removal.name ?? hashText(removal.hash)}
                         </span>
                         <span className="font-mono text-meta text-ink-3 [overflow-wrap:anywhere]">
-                            {removal.keeper.path === change.path
-                                ? words.keptHere(removal.keeper.index)
-                                : words.keptIn(removal.keeper.path, removal.keeper.index)}
+                            {removal.keeper === null
+                                ? words.halved(removal.levels)
+                                : removal.keeper.path === change.path
+                                  ? words.keptHere(removal.keeper.index)
+                                  : words.keptIn(removal.keeper.path, removal.keeper.index)}
                         </span>
                     </li>
                 ))}

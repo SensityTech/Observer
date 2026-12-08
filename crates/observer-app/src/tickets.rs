@@ -88,6 +88,9 @@ impl Accounts {
         if caller.must_change_password {
             return Err(ErrorCode::PasswordChangeRequired.into());
         }
+        if caller.must_set_up_two_factor {
+            return Err(ErrorCode::TwoFactorSetupRequired.into());
+        }
         Ok(caller)
     }
 }

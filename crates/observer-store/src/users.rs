@@ -9,6 +9,10 @@ use crate::time::Utc;
 
 /// An account as stored. The password hash never leaves the services.
 #[derive(Debug, Clone, PartialEq, Eq)]
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "columns of one row, each read apart: no state machine hides in them"
+)]
 pub struct UserRow {
     pub id: i64,
     pub username: String,
@@ -37,6 +41,10 @@ pub struct UserRow {
     pub discord_id: Option<String>,
     /// Read only: `set_language` writes it.
     pub language: Option<Language>,
+    /// Two-factor authentication is on. Read only: `two_factor` writes it.
+    pub two_factor: bool,
+    /// The owner asks every account with a password for two-factor authentication. Read only.
+    pub two_factor_required: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -61,7 +69,7 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
     (SELECT group_concat(hex(permissions) || ':' || CASE WHEN every_server THEN '*' ELSE \
         coalesce((SELECT group_concat(server_id, '+') FROM role_servers WHERE role_id = roles.id), '') \
         END) FROM roles WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
-    discord_id, language, every_server,     (SELECT group_concat(server_id) FROM (SELECT server_id FROM user_servers         WHERE user_id = users.id ORDER BY server_id))";
+    discord_id, language, every_server,     (SELECT group_concat(server_id) FROM (SELECT server_id FROM user_servers         WHERE user_id = users.id ORDER BY server_id)),     EXISTS (SELECT 1 FROM user_two_factor WHERE user_id = users.id AND enabled_at IS NOT NULL),     EXISTS (SELECT 1 FROM settings WHERE key = 'two_factor_required' AND value = 'true')";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -203,6 +211,8 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
             .get::<_, Option<String>>(15)?
             .as_deref()
             .and_then(Language::from_name),
+        two_factor: row.get(18)?,
+        two_factor_required: row.get(19)?,
     })
 }
 

@@ -15,6 +15,7 @@ use tokio::sync::watch;
 
 use crate::accounts::{self, Accounts, clear_failures, existing};
 use crate::audit::Record;
+use crate::two_factor::{self, Redeemed};
 use crate::{Error, passwords, secrets, throttle};
 
 /// A session ends after this long without a request.
@@ -53,7 +54,7 @@ impl Client {
 #[derive(Debug, Clone)]
 #[expect(
     clippy::struct_excessive_bools,
-    reason = "four facts about one caller, each read apart: no state machine hides in them"
+    reason = "six facts about one caller, each read apart: no state machine hides in them"
 )]
 pub struct Caller {
     pub session_id: i64,
@@ -65,6 +66,11 @@ pub struct Caller {
     pub must_change_password: bool,
     /// The account signs in with Discord and has no password.
     pub discord: bool,
+    /// The account asks for a code from an authenticator app after its password.
+    pub two_factor: bool,
+    /// The owner asks for two-factor authentication and the account has none yet: it may use its
+    /// own pages only.
+    pub must_set_up_two_factor: bool,
     pub reauthenticated_at: Option<Timestamp>,
     pub client: Client,
     /// The server of the route the request went through, which what it does is audited against.
@@ -86,6 +92,8 @@ impl Caller {
             permissions: access.on(None),
             must_change_password: user.must_change_password,
             discord: user.discord_id.is_some(),
+            two_factor: user.two_factor,
+            must_set_up_two_factor: accounts::must_set_up_two_factor(user),
             reauthenticated_at: session.reauthenticated_at,
             client,
             server: None,
@@ -94,14 +102,16 @@ impl Caller {
         }
     }
 
-    /// A user of this Observer's hub, as the hub vouches for them: what they hold on this node's
-    /// servers, and the owner's rights only when the node lets its hub run code on its host. No
-    /// session of this Observer stands behind them.
+    /// A user of this Observer's hub, as the hub vouches for them: what they hold on `server`
+    /// alone, which the hub works out for each server of each node, and the owner's rights only
+    /// when the node lets its hub run code on its host. No session of this Observer stands behind
+    /// them.
     pub fn relayed(
         user_id: i64,
         name: &str,
         owner: bool,
         permissions: Permissions,
+        server: Option<&str>,
         reauthenticated_at: Option<Timestamp>,
         client: Client,
     ) -> Self {
@@ -109,7 +119,7 @@ impl Caller {
             is_owner: owner,
             own: Grant {
                 permissions: (permissions & Permissions::all()).closed(),
-                servers: None,
+                servers: Some(server.map(str::to_owned).into_iter().collect()),
             },
             roles: Vec::new(),
         };
@@ -128,6 +138,8 @@ impl Caller {
             permissions: access.on(None),
             must_change_password: false,
             discord: false,
+            two_factor: false,
+            must_set_up_two_factor: false,
             reauthenticated_at,
             client,
             server: None,
@@ -208,7 +220,15 @@ pub(crate) fn open(
 }
 
 impl Accounts {
-    pub async fn login(&self, username: &str, password: String, client: &Client) -> Result<SignedIn, Error> {
+    /// Signs in with a password and, for an account with two-factor authentication on, `code`: the
+    /// authenticator app's or a recovery code. A wrong code counts as a wrong password does.
+    pub async fn login(
+        &self,
+        username: &str,
+        password: String,
+        code: Option<&str>,
+        client: &Client,
+    ) -> Result<SignedIn, Error> {
         // Bounds the throttle's key; the audit log only ever names existing accounts.
         let username: String = username.chars().take(64).collect();
         let network = throttle::network(client.ip);
@@ -245,13 +265,19 @@ impl Accounts {
             self.record_failure(&username, &network).await?;
             return Err(ErrorCode::TemporaryPasswordExpired.into());
         }
+        if user.two_factor && code.is_none() {
+            // The password was right: asking for the code is no failure.
+            attempt.succeeded();
+            return Err(ErrorCode::TwoFactorRequired.into());
+        }
         let rehash = if verdict.outdated {
             Some(self.passwords.hash(password).await?)
         } else {
             None
         };
 
-        let (client, from) = (client.clone(), network.clone());
+        let (client, from, name) = (client.clone(), network.clone(), username.clone());
+        let code = code.map(str::to_owned);
         let signed_in = self
             .db
             .write(move |tx| -> Result<_, Error> {
@@ -262,20 +288,47 @@ impl Accounts {
                         current.password_hash == user.password_hash && current.auth_epoch == user.auth_epoch
                     })
                     .ok_or(ErrorCode::InvalidCredentials)?;
-                clear_failures(tx, &username, &from, now)?;
+                let second = match (user.two_factor, code.as_deref()) {
+                    (false, _) => None,
+                    (true, None) => return Ok(Err(ErrorCode::TwoFactorRequired)),
+                    (true, Some(code)) => match two_factor::redeem(tx, user.id, code, now)? {
+                        Some(redeemed) => Some(redeemed),
+                        None => return Ok(Err(ErrorCode::InvalidTwoFactorCode)),
+                    },
+                };
+                clear_failures(tx, &name, &from, now)?;
                 if let Some(hash) = rehash {
                     user.password_hash = hash;
                 }
                 user.last_login_at = Some(now);
                 users::update(tx, &user)?;
                 let signed_in = open(tx, &user, &client, now)?;
+                let mut details = json!({ "sessionId": signed_in.session_id });
+                if let Some(redeemed) = second {
+                    details["secondFactor"] = json!(redeemed.name());
+                }
                 Record::signed_in(&user, &client, AuditAction::LoginSucceeded)
                     .target(&user.username)
-                    .details(json!({ "sessionId": signed_in.session_id }))
+                    .details(details)
                     .write(tx, now)?;
-                Ok(signed_in)
+                if let Some(Redeemed::Recovery { left }) = second {
+                    Record::signed_in(&user, &client, AuditAction::RecoveryCodeUsed)
+                        .target(&user.username)
+                        .details(json!({ "left": left }))
+                        .write(tx, now)?;
+                }
+                Ok(Ok(signed_in))
             })
             .await?;
+        let signed_in = match signed_in {
+            Ok(signed_in) => signed_in,
+            Err(refusal) => {
+                if refusal == ErrorCode::InvalidTwoFactorCode {
+                    self.record_failure(&username, &network).await?;
+                }
+                return Err(refusal.into());
+            }
+        };
         attempt.succeeded();
         self.attempts.signed_in(&signed_in.me.username, &network);
         Ok(signed_in)
@@ -315,8 +368,9 @@ impl Accounts {
     }
 
     /// The caller as their session stands now, or `None` once it has ended: signed out, expired,
-    /// revoked, or its user's password or permissions changed. Unlike a request, this does not
-    /// count as activity: a socket left open alone does not keep a session alive.
+    /// revoked, or its user's password or permissions changed; or once the owner asks the account to
+    /// set up two-factor authentication first. Unlike a request, this does not count as activity:
+    /// a socket left open alone does not keep a session alive.
     pub async fn recheck(&self, caller: &Caller) -> Result<Option<Caller>, Error> {
         let (session_id, client) = (caller.session_id, caller.client.clone());
         let now = self.clock.now();
@@ -326,7 +380,10 @@ impl Accounts {
                     return Ok(None);
                 };
                 let user = live_user(conn, &session, now)?;
-                Ok(user.map(|user| Caller::new(&session, &user, client)))
+                // A socket is no way around what the owner now asks of the account first.
+                Ok(user
+                    .map(|user| Caller::new(&session, &user, client))
+                    .filter(|caller| !caller.must_set_up_two_factor))
             })
             .await
     }
@@ -437,23 +494,40 @@ impl Accounts {
         }
     }
 
-    pub async fn reauthenticate(&self, caller: &Caller, password: String) -> Result<(), Error> {
+    /// Confirms who the caller is: their password and, with two-factor authentication on, `code`,
+    /// checked and throttled as at a sign-in.
+    pub async fn reauthenticate(
+        &self,
+        caller: &Caller,
+        password: String,
+        code: Option<&str>,
+    ) -> Result<(), Error> {
+        if caller.two_factor && code.is_none() {
+            return Err(ErrorCode::TwoFactorRequired.into());
+        }
         self.confirm_password(caller, password, AuditAction::Reauthenticated)
             .await?;
         let record = Record::by(caller, AuditAction::Reauthenticated).target(&caller.username);
         let (session_id, username) = (caller.session_id, caller.username.clone());
         let network = throttle::network(caller.client.ip);
         let now = self.clock.now();
-        self.db
-            .write(move |tx| {
-                clear_failures(tx, &username, &network, now)?;
-                let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
-                session.reauthenticated_at = Some(now);
-                sessions::update(tx, &session)?;
-                record.write(tx, now)?;
-                Ok(())
-            })
-            .await
+        let confirm = move |tx: &Connection| -> Result<(), Error> {
+            clear_failures(tx, &username, &network, now)?;
+            let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
+            session.reauthenticated_at = Some(now);
+            sessions::update(tx, &session)?;
+            record.write(tx, now)?;
+            Ok(())
+        };
+        match code {
+            Some(code) if caller.two_factor => {
+                self.with_second_factor(caller, code, AuditAction::Reauthenticated, move |tx, _| {
+                    confirm(tx)
+                })
+                .await
+            }
+            _ => self.db.write(move |tx| confirm(tx)).await,
+        }
     }
 
     pub async fn logout(&self, caller: &Caller) -> Result<(), Error> {
@@ -472,7 +546,7 @@ impl Accounts {
     }
 
     /// Changes the caller's own password. Every other session of theirs ends; this one stays, and
-    /// counts as just re-authenticated.
+    /// counts as just re-authenticated unless the account also asks for a code.
     pub async fn change_password(&self, caller: &Caller, current: String, next: String) -> Result<(), Error> {
         passwords::check_new(&next)?;
         if next == current {
@@ -497,7 +571,10 @@ impl Accounts {
 
                 let mut session = sessions::get(tx, session_id)?.ok_or(ErrorCode::Unauthenticated)?;
                 session.auth_epoch = user.auth_epoch;
-                session.reauthenticated_at = Some(now);
+                // The password alone never stands for the code such an account also asks for.
+                if !user.two_factor {
+                    session.reauthenticated_at = Some(now);
+                }
                 sessions::update(tx, &session)?;
                 sessions::delete_for_user(tx, user_id, Some(session_id))?;
                 record.write(tx, now)?;
@@ -578,7 +655,7 @@ impl Accounts {
 
     /// Checks the caller's password, throttled like a login. A wrong one is audited as a failed
     /// `attempted`, in the caller's name: they are signed in, not anonymous.
-    async fn confirm_password(
+    pub(crate) async fn confirm_password(
         &self,
         caller: &Caller,
         password: String,
@@ -601,24 +678,35 @@ impl Accounts {
             return Err(ErrorCode::Unauthenticated.into());
         }
         if !self.passwords.verify(password, hash, true).await?.matches {
-            let record = Record::by(caller, attempted)
-                .target(&caller.username)
-                .outcome(Outcome::Failure);
-            let username = caller.username.clone();
-            let now = self.clock.now();
-            self.db
-                .write(move |tx| -> Result<_, Error> {
-                    let row = login_failures::get(tx, &username, &network)?;
-                    let row = throttle::record_confirmation_failure(row, &username, &network, now);
-                    login_failures::save(tx, &row)?;
-                    record.write(tx, now)?;
-                    Ok(())
-                })
-                .await?;
+            self.record_confirmation_failure(caller, attempted).await?;
             return Err(ErrorCode::WrongPassword.into());
         }
         attempt.succeeded();
         Ok(())
+    }
+
+    /// Counts a wrong password or code from a signed-in caller toward their locks, and audits it as
+    /// a failed `attempted` in their name.
+    pub(crate) async fn record_confirmation_failure(
+        &self,
+        caller: &Caller,
+        attempted: AuditAction,
+    ) -> Result<(), Error> {
+        let record = Record::by(caller, attempted)
+            .target(&caller.username)
+            .outcome(Outcome::Failure);
+        let username = caller.username.clone();
+        let network = throttle::network(caller.client.ip);
+        let now = self.clock.now();
+        self.db
+            .write(move |tx| -> Result<_, Error> {
+                let row = login_failures::get(tx, &username, &network)?;
+                let row = throttle::record_confirmation_failure(row, &username, &network, now);
+                login_failures::save(tx, &row)?;
+                record.write(tx, now)?;
+                Ok(())
+            })
+            .await
     }
 
     /// Refuses an attempt on a locked pair. The refusal counts among the pair's anonymous failures

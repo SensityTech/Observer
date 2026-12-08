@@ -12,6 +12,7 @@ use observer_domain::findings::{
 use observer_fxserver::console::{ConsoleHub, ConsoleLine, LineKind, plain};
 use observer_fxserver::findings::{self, Hit};
 use tokio::sync::broadcast::error::RecvError;
+use tokio::sync::watch;
 use tokio_util::sync::CancellationToken;
 
 /// The findings kept apart; past it the rest are counted as cut.
@@ -26,6 +27,16 @@ struct Entry {
     first_ms: i64,
     last_ms: i64,
     line: String,
+}
+
+/// What the console of a start said of Cfx.re's server list: it could not reach the server, which
+/// FXServer says at each heartbeat but the first, and never says once it can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Unlisted {
+    pub generation: u32,
+    pub first_ms: i64,
+    pub last_ms: i64,
+    pub count: u64,
 }
 
 /// The findings of one start.
@@ -116,6 +127,21 @@ impl Findings {
         self.add(hit, at_ms, "");
     }
 
+    /// Only while the latest such line says the list could not reach the server: a failure of this
+    /// host to reach the list calls for nothing on the way in.
+    fn unlisted(&self) -> Option<Unlisted> {
+        let entry = self
+            .entries
+            .get(&(ConsoleRule::ListingUnreachable, None, None))
+            .filter(|entry| entry.detail.as_deref().is_some_and(findings::unreached))?;
+        Some(Unlisted {
+            generation: self.generation,
+            first_ms: entry.first_ms,
+            last_ms: entry.last_ms,
+            count: entry.count,
+        })
+    }
+
     pub(crate) fn snapshot(&self) -> ConsoleFindings {
         let at = |ms: i64| Timestamp::from_millisecond(ms).unwrap_or(Timestamp::UNIX_EPOCH);
         let mut findings: Vec<ConsoleFinding> = self
@@ -188,10 +214,12 @@ impl Findings {
     }
 }
 
-/// Reads every console line until `stop`.
+/// Reads every console line until `stop`, and tells `unlisted` what the start says of the server
+/// list.
 pub(crate) async fn follow(
     console: Arc<ConsoleHub>,
     findings: Arc<Mutex<Findings>>,
+    unlisted: watch::Sender<Option<Unlisted>>,
     stop: CancellationToken,
 ) {
     let mut lines = console.follow();
@@ -200,16 +228,20 @@ pub(crate) async fn follow(
             () = stop.cancelled() => return,
             line = lines.recv() => line,
         };
-        match line {
-            Ok(line) => findings
-                .lock()
-                .unwrap_or_else(PoisonError::into_inner)
-                .take(&line),
-            Err(RecvError::Lagged(_)) => {
-                findings.lock().unwrap_or_else(PoisonError::into_inner).truncated = true;
+        let now = {
+            let mut findings = findings.lock().unwrap_or_else(PoisonError::into_inner);
+            match line {
+                Ok(line) => findings.take(&line),
+                Err(RecvError::Lagged(_)) => findings.truncated = true,
+                Err(RecvError::Closed) => return,
             }
-            Err(RecvError::Closed) => return,
-        }
+            findings.unlisted()
+        };
+        unlisted.send_if_modified(|current| {
+            let changed = *current != now;
+            *current = now;
+            changed
+        });
     }
 }
 
@@ -232,6 +264,36 @@ mod tests {
     }
 
     const T: i64 = 1_765_000_000_000;
+
+    #[test]
+    fn the_server_is_unlisted_only_while_the_list_says_it_could_not_reach_it() {
+        let mut findings = Findings::default();
+        let listing =
+            |error: &str| format!("[ citizen-server-impl] Server list query returned an error: {error}");
+
+        findings.take(&line(
+            1,
+            T,
+            LineKind::Stdout,
+            &listing("Couldn't resolve host name"),
+        ));
+        let outbound = findings.unlisted();
+        findings.take(&line(
+            1,
+            T + 30_000,
+            LineKind::Stdout,
+            &listing(
+                "Cfx failed to reach the server at 203.0.113.10:30120 - check if the sv_listingIpOverride",
+            ),
+        ));
+        let inbound = findings.unlisted();
+
+        assert_eq!(outbound, None);
+        assert_eq!(
+            inbound.map(|unlisted| (unlisted.generation, unlisted.count, unlisted.last_ms)),
+            Some((1, 2, T + 30_000))
+        );
+    }
 
     #[test]
     fn the_lines_of_a_start_are_counted_by_rule_resource_and_subject_errors_first() {

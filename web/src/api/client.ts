@@ -18,13 +18,14 @@ type SessionHooks = {
     /** Asks for the password again; true once the API accepted it. */
     reauthenticate: () => Promise<boolean>;
     ended: () => void;
-    passwordChangeRequired: () => void;
+    /** The account must change its password, or set up two-factor authentication, first. */
+    stepRequired: () => void;
 };
 
 const hooks: SessionHooks = {
     reauthenticate: async () => false,
     ended: () => {},
-    passwordChangeRequired: () => {},
+    stepRequired: () => {},
 };
 
 export const configureSession = (next: Partial<SessionHooks>) => {
@@ -81,8 +82,8 @@ export const request = async (
         if (error.code === 'unauthenticated') {
             clearSessionKey();
             hooks.ended();
-        } else if (error.code === 'password_change_required') {
-            hooks.passwordChangeRequired();
+        } else if (error.code === 'password_change_required' || error.code === 'two_factor_setup_required') {
+            hooks.stepRequired();
         }
         throw error;
     }

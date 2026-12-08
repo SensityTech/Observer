@@ -1,19 +1,21 @@
 //! The live map: the positions the bridge reports while a panel watches, joined with who is
-//! connected, and the image the owner added. Positions stay in memory: nothing of them is written.
+//! connected, and the image the owner added, cut into tiles beside it. Positions stay in memory:
+//! nothing of them is written.
 
 mod image;
+mod tiles;
 
 use std::collections::HashMap;
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
 use jiff::Timestamp;
 use observer_domain::audit::AuditAction;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::map::{
-    MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, MapImage, MapLive, MapPlayer, MapSettings, MapView,
+    MAX_IMAGE_BYTES, MAX_IMAGE_SIDE, MapImage, MapLive, MapPlayer, MapSettings, MapTiles, MapView, TILE_SIDE,
 };
 use observer_fxserver::bridge::BridgeAction;
 use observer_fxserver::players::{PlayerReport, PlayerReportKind, Position};
@@ -22,13 +24,14 @@ use observer_store::Database;
 use observer_store::map as stored;
 use serde_json::json;
 use tokio::sync::broadcast::error::RecvError;
-use tokio::sync::{broadcast, watch};
+use tokio::sync::{Semaphore, broadcast, watch};
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 pub use self::image::ImageKind;
 use self::image::image_size;
+use self::tiles::{CutError, Pyramid};
 use crate::audit::Record;
 use crate::host_file::{HostFileProblem, open_local};
 use crate::secrets::{hex, random};
@@ -40,6 +43,9 @@ const LEASE: Duration = Duration::from_secs(30);
 const RENEW_EVERY: Duration = Duration::from_secs(10);
 /// The folder of the data folder the image is kept in.
 const FOLDER: &str = "map";
+/// One image cut at a time in the whole process, whichever server it is for: what a cut holds in
+/// memory is then all a cut holds.
+static CUTS: Semaphore = Semaphore::const_new(1);
 
 pub struct MapSetup {
     pub db: Database,
@@ -64,6 +70,43 @@ struct Inner {
     folder: PathBuf,
     live: watch::Sender<MapLive>,
     watchers: Watchers,
+    /// The map's own stop, which ends a cut too.
+    stop: CancellationToken,
+    cutting: Mutex<Cutting>,
+    /// Held while the cut is made to follow the image stored: two changes then follow in the order
+    /// they were stored, whatever order their requests come back in.
+    following: tokio::sync::Mutex<()>,
+}
+
+/// The cut of the image kept: its version, how far it is, what stops it and the task that runs it.
+#[derive(Default)]
+struct Cutting {
+    version: Option<String>,
+    tiles: Option<Tiled>,
+    stop: CancellationToken,
+    task: Option<JoinHandle<()>>,
+}
+
+#[derive(Debug, Clone, Copy)]
+enum Tiled {
+    Cutting,
+    Ready(Pyramid),
+    TooLarge,
+    Failed,
+}
+
+impl Tiled {
+    fn shown(self) -> MapTiles {
+        match self {
+            Self::Cutting => MapTiles::Cutting,
+            Self::Ready(pyramid) => MapTiles::Ready {
+                deepest: pyramid.deepest,
+                size: TILE_SIDE,
+            },
+            Self::TooLarge => MapTiles::TooLarge,
+            Self::Failed => MapTiles::Failed,
+        }
+    }
 }
 
 pub struct MapTask {
@@ -97,6 +140,7 @@ impl LiveMap {
     pub fn start(setup: MapSetup) -> (Self, MapTask) {
         let supervisor = setup.supervision.supervisor().clone();
         let reports = supervisor.player_reports();
+        let stop = CancellationToken::new();
         let map = Self {
             inner: Arc::new(Inner {
                 server: setup.supervision.server_id(),
@@ -112,9 +156,11 @@ impl LiveMap {
                     onesync: true,
                 }),
                 watchers: Watchers::new(),
+                stop: stop.clone(),
+                cutting: Mutex::new(Cutting::default()),
+                following: tokio::sync::Mutex::new(()),
             }),
         };
-        let stop = CancellationToken::new();
         let task = tokio::spawn(map.clone().run(stop.clone(), reports));
         (map, MapTask { stop, task })
     }
@@ -129,13 +175,17 @@ impl LiveMap {
     }
 
     async fn run(self, stop: CancellationToken, mut reports: broadcast::Receiver<PlayerReport>) {
+        self.resume_cut().await;
         let mut watchers = self.inner.watchers.subscribe();
         let mut renew = tokio::time::interval(RENEW_EVERY);
         let mut gathering = Gathering::default();
         let mut watched = false;
         loop {
             tokio::select! {
-                () = stop.cancelled() => return,
+                () = stop.cancelled() => {
+                    self.end_cut().await;
+                    return;
+                }
                 Ok(()) = watchers.changed() => {
                     let now_watched = *watchers.borrow_and_update() > 0;
                     if now_watched != watched {
@@ -275,9 +325,18 @@ impl LiveMap {
                 Ok((stored::settings(conn, &server)?, stored::image(conn, &server)?))
             })
             .await?;
+        // A change whose request ended between storing the image and following it leaves the cut
+        // behind: the view brings it back rather than tell of a cut that never comes.
+        if !self.cuts(image.as_ref().map(|(image, _)| image.version.as_str()))
+            && let Ok(_following) = self.inner.following.try_lock()
+        {
+            self.follow_held().await;
+        }
+        let tiles = image.as_ref().map(|(image, _)| self.tiles_of(&image.version));
         Ok(MapView {
             settings,
             image: image.map(|(image, _)| image),
+            tiles,
         })
     }
 
@@ -349,8 +408,10 @@ impl LiveMap {
                 Ok(previous)
             })
             .await?;
-        if let Some((_, old)) = previous.filter(|(_, old)| *old != file) {
-            let _ = std::fs::remove_file(self.inner.folder.join(old));
+        self.follow().await;
+        if let Some((old, old_file)) = previous.filter(|(_, old)| *old != file) {
+            let _ = std::fs::remove_file(self.inner.folder.join(old_file));
+            self.forget_tiles(&old.version).await;
         }
         Ok(image)
     }
@@ -369,7 +430,9 @@ impl LiveMap {
                 Ok(previous)
             })
             .await?;
+        self.follow().await;
         let _ = std::fs::remove_file(self.inner.folder.join(previous.1));
+        self.forget_tiles(&previous.0.version).await;
         Ok(())
     }
 
@@ -384,6 +447,186 @@ impl LiveMap {
             .ok_or(ErrorCode::NoMapImage)?;
         let kind = ImageKind::from_file(&file).ok_or(ErrorCode::NoMapImage)?;
         Ok((self.inner.folder.join(file), kind))
+    }
+
+    /// A tile of the image of `version` and its type, once that image is cut; any other tile is
+    /// `not_found`.
+    pub fn tile_file(
+        &self,
+        version: &str,
+        zoom: u8,
+        x: u32,
+        y: u32,
+    ) -> Result<(PathBuf, &'static str), Error> {
+        let cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(Tiled::Ready(pyramid)) = cutting
+            .tiles
+            .filter(|_| cutting.version.as_deref() == Some(version))
+        else {
+            return Err(ErrorCode::NotFound.into());
+        };
+        let file = pyramid
+            .tile(&self.tiles_folder(version), zoom, x, y)
+            .ok_or(ErrorCode::NotFound)?;
+        Ok((file, pyramid.content_type()))
+    }
+
+    fn tiles_folder(&self, version: &str) -> PathBuf {
+        self.inner.folder.join(format!("tiles-{version}"))
+    }
+
+    fn tiles_of(&self, version: &str) -> MapTiles {
+        let cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+        match cutting.tiles {
+            Some(tiles) if cutting.version.as_deref() == Some(version) => tiles.shown(),
+            // Kept, but its cut is not yet under way: Observer has just started.
+            _ => MapTiles::Cutting,
+        }
+    }
+
+    /// At start: the image kept is cut unless its tiles are there, and the folders of other
+    /// versions, left by a stop in the middle of a change, go.
+    async fn resume_cut(&self) {
+        let _following = self.inner.following.lock().await;
+        let server = self.server();
+        let image = match self.inner.db.read(move |conn| stored::image(conn, &server)).await {
+            Ok(image) => image,
+            Err(error) => {
+                warn!(%error, "the map image could not be read to cut it into tiles");
+                return;
+            }
+        };
+        let keep = image
+            .as_ref()
+            .map(|(image, _)| format!("tiles-{}", image.version));
+        let folder = self.inner.folder.clone();
+        let _ = tokio::task::spawn_blocking(move || clear_tiles(&folder, keep.as_deref())).await;
+        self.follow_held().await;
+    }
+
+    /// Makes the cut follow the image stored: the image read under the lock is the latest stored,
+    /// so the last change to follow leaves the cut of the image that stays.
+    async fn follow(&self) {
+        let _following = self.inner.following.lock().await;
+        self.follow_held().await;
+    }
+
+    async fn follow_held(&self) {
+        let server = self.server();
+        let stored = match self.inner.db.read(move |conn| stored::image(conn, &server)).await {
+            Ok(stored) => stored,
+            Err(error) => {
+                warn!(%error, "the map image could not be read to cut it into tiles");
+                return;
+            }
+        };
+        match stored {
+            Some((image, file)) if !self.cuts(Some(&image.version)) => self.cut(image.version, file),
+            None if !self.cuts(None) => self.end_cut().await,
+            _ => {}
+        }
+    }
+
+    /// Whether the cut is that of the image of `version`, or none without an image.
+    fn cuts(&self, version: Option<&str>) -> bool {
+        let cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+        cutting.version.as_deref() == version
+    }
+
+    /// Cuts the image of `version` in the background, stopping the cut of any other.
+    fn cut(&self, version: String, file: String) {
+        let stop = self.inner.stop.child_token();
+        let mut cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+        cutting.stop.cancel();
+        cutting.version = Some(version.clone());
+        cutting.tiles = Some(Tiled::Cutting);
+        cutting.stop = stop.clone();
+        let map = self.clone();
+        cutting.task = Some(tokio::spawn(async move {
+            let image = map.inner.folder.join(file);
+            let folder = map.tiles_folder(&version);
+            let tiled = match map.cut_now(image, folder, stop).await {
+                Ok(pyramid) => Tiled::Ready(pyramid),
+                Err(CutError::Stopped) => return,
+                Err(CutError::TooLarge) => Tiled::TooLarge,
+                Err(error) => {
+                    warn!(%error, "the map image could not be cut into tiles");
+                    Tiled::Failed
+                }
+            };
+            let replaced = {
+                let mut cutting = map.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+                if cutting.version.as_deref() == Some(version.as_str()) {
+                    cutting.tiles = Some(tiled);
+                }
+                cutting
+                    .version
+                    .as_ref()
+                    .is_some_and(|current| *current != version)
+            };
+            // Another image took its place while it was cut: its tiles would stay until a restart.
+            if replaced && matches!(tiled, Tiled::Ready(_)) {
+                map.forget_tiles(&version).await;
+            }
+        }));
+    }
+
+    async fn cut_now(
+        &self,
+        image: PathBuf,
+        folder: PathBuf,
+        stop: CancellationToken,
+    ) -> Result<Pyramid, CutError> {
+        let done = folder.clone();
+        if let Ok(Some(pyramid)) = tokio::task::spawn_blocking(move || tiles::read(&done)).await {
+            return Ok(pyramid);
+        }
+        let _permit = tokio::select! {
+            permit = CUTS.acquire() => permit.map_err(|_| CutError::Stopped)?,
+            () = stop.cancelled() => return Err(CutError::Stopped),
+        };
+        tokio::task::spawn_blocking(move || tiles::cut(&image, &folder, &stop))
+            .await
+            .map_err(|error| CutError::Unreadable(error.to_string()))?
+    }
+
+    /// Stops the cut under way, and waits for it.
+    async fn end_cut(&self) {
+        let task = {
+            let mut cutting = self.inner.cutting.lock().unwrap_or_else(PoisonError::into_inner);
+            cutting.stop.cancel();
+            cutting.version = None;
+            cutting.tiles = None;
+            cutting.task.take()
+        };
+        if let Some(task) = task {
+            let _ = task.await;
+        }
+    }
+
+    async fn forget_tiles(&self, version: &str) {
+        let folder = self.tiles_folder(version);
+        let _ = tokio::task::spawn_blocking(move || std::fs::remove_dir_all(folder)).await;
+    }
+}
+
+/// Removes the tiles of every image but `keep`, finished or not; those of `keep` may be under way.
+fn clear_tiles(folder: &Path, keep: Option<&str>) {
+    let Ok(entries) = std::fs::read_dir(folder) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else {
+            continue;
+        };
+        let kept = keep.is_some_and(|keep| {
+            name.strip_prefix(keep)
+                .is_some_and(|rest| ["", ".partial"].contains(&rest))
+        });
+        if name.starts_with("tiles-") && !kept && entry.path().is_dir() {
+            let _ = std::fs::remove_dir_all(entry.path());
+        }
     }
 }
 

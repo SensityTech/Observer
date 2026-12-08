@@ -49,8 +49,11 @@ pub struct NodeEntry {
     /// While a pairing string waits to be used.
     pub pairing_expires_at: Option<Timestamp>,
     pub created_at: Timestamp,
-    /// What the account that asked holds on its servers, implications included.
+    /// What the account that asked holds on at least one of its servers, implications included;
+    /// each server says what it holds there.
     pub permissions: Permissions,
+    /// When the hub's owner asked it to run the hub's version, until it does.
+    pub update_requested_at: Option<Timestamp>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -77,6 +80,10 @@ pub struct NodeServer {
     pub name: String,
     /// What its FXServer does; null while its services do not run.
     pub state: Option<ServerState>,
+    /// What the hub's account that asked holds on it, implications included. What a node says of
+    /// it is never read: the hub works it out from its own roles and accounts.
+    #[serde(default)]
+    pub permissions: Permissions,
 }
 
 /// `POST /api/nodes`.
@@ -98,7 +105,7 @@ pub struct NodePairing {
     pub expires_at: Timestamp,
 }
 
-/// `GET /api/node`: this Observer as a node, and the hub it paired with.
+/// `GET /api/settings/node`: this Observer as a node, and the hub it paired with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct NodeLink {
@@ -162,10 +169,72 @@ impl Default for NodeSettings {
     }
 }
 
-/// `POST /api/node/pair`.
+/// `POST /api/settings/node/pair`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct NodePair {
     pub pairing: String,
+}
+
+/// One entry of a node's audit log, as the hub keeps it: what the node wrote, whatever actions
+/// the hub's own version knows.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct NodeAuditEntry {
+    /// The copy's place at the hub, which pages go by.
+    pub id: i64,
+    pub node: String,
+    /// The entry's id at the node.
+    pub seq: i64,
+    pub at: Timestamp,
+    pub actor_kind: String,
+    pub actor_id: Option<i64>,
+    pub actor_name: Option<String>,
+    pub ip: Option<String>,
+    pub user_agent: Option<String>,
+    pub action: String,
+    pub target: Option<String>,
+    pub outcome: String,
+    #[ts(type = "Record<string, unknown>")]
+    pub details: serde_json::Value,
+    /// The node's server the entry is about; null for the node's Observer itself.
+    pub server: Option<String>,
+    pub received_at: Timestamp,
+}
+
+/// `GET /api/audit/nodes`: latest first.
+#[derive(Debug, Clone, PartialEq, Serialize, TS)]
+#[ts(export)]
+pub struct NodeAuditPage {
+    pub entries: Vec<NodeAuditEntry>,
+    /// The `before` of the next page, or null on the last one.
+    pub next: Option<i64>,
+}
+
+/// The query of `GET /api/audit/nodes`. `from` is inclusive, `to` exclusive.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export, optional_fields)]
+pub struct NodeAuditFilter {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub node: Option<String>,
+    /// The entries about this server of the node only.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub server: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub actor: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub action: Option<crate::audit::AuditAction>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub outcome: Option<crate::audit::Outcome>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub from: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<Timestamp>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub before: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub limit: Option<u32>,
 }

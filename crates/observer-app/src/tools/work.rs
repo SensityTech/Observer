@@ -12,7 +12,9 @@ use std::time::Instant;
 
 use observer_domain::edition::Edition;
 use observer_domain::server_data::Game;
-use observer_domain::tools::{ArchetypeReport, GroupAction, ToolRunOutcome, ToolRunSummary, ToolSettings};
+use observer_domain::tools::{
+    ArchetypeReport, GroupAction, TextureReport, ToolRunOutcome, ToolRunSummary, ToolSettings,
+};
 use observer_fxserver::cfg::Scan;
 use observer_tools::archetypes::{self, Analysis};
 use observer_tools::edit::plan_digest;
@@ -188,6 +190,7 @@ pub(super) struct Finished {
     pub summary: ToolRunSummary,
     pub plan: Option<[u8; 32]>,
     pub report: Option<ArchetypeReport>,
+    pub textures: Option<TextureReport>,
     /// The files a heal gave entries back to.
     pub healed: Vec<FileResult>,
     /// The files the plan was applied to, or not.
@@ -198,6 +201,8 @@ pub(super) struct Finished {
     pub reconciled: Vec<FileResult>,
     /// The fix confirmed another plan than the fresh one: nothing was applied.
     pub plan_changed: bool,
+    /// What it wrote leaves the staged plan alone: the run drops the one it read itself.
+    pub keeps_staged: bool,
 }
 
 impl Finished {
@@ -224,17 +229,17 @@ impl Finished {
         written(&self.undone)
     }
 
-    fn fail(&mut self, problem: String) {
+    pub(super) fn fail(&mut self, problem: String) {
         self.outcome = Some(ToolRunOutcome::Failed);
         self.summary.problem = Some(problem);
     }
 
-    fn cancelled(&mut self) {
+    pub(super) fn cancelled(&mut self) {
         self.outcome.get_or_insert(ToolRunOutcome::Cancelled);
     }
 
     /// Takes in what a heal, an apply or an undo did.
-    fn took(&mut self, report: &Report) {
+    pub(super) fn took(&mut self, report: &Report) {
         self.reconciled.extend(report.reconciled.iter().cloned());
         if report.cancelled {
             self.cancelled();
@@ -414,7 +419,7 @@ fn open_now(job: &mut Job) -> Option<u32> {
 }
 
 /// The files a heal, an apply or an undo wrote.
-fn written(files: &[FileResult]) -> Vec<String> {
+pub(super) fn written(files: &[FileResult]) -> Vec<String> {
     files
         .iter()
         .filter(|file| {
@@ -430,6 +435,6 @@ fn written(files: &[FileResult]) -> Vec<String> {
         .collect()
 }
 
-fn count(value: usize) -> u32 {
+pub(super) fn count(value: usize) -> u32 {
     u32::try_from(value).unwrap_or(u32::MAX)
 }

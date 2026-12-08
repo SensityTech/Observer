@@ -15,7 +15,7 @@ import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useVisit } from '../players/words';
 import { EditDialog, LiftDialog } from './dialogs';
-import { BanEdits, BanStateChip, minutesOf, useBanScope } from './words';
+import { BanEdits, BanStateChip, madeBy, minutesOf, useBanScope } from './words';
 
 /** The bans of a profile: the one in force said at the top, every one listed below. */
 export function PlayerBans({ player, zone }: { player: number; zone: string }) {
@@ -33,8 +33,16 @@ export function PlayerBans({ player, zone }: { player: number; zone: string }) {
                 <ActiveBan
                     ban={active}
                     zone={zone}
-                    onEdit={allows(me, Permission.BansEdit) ? () => setEditing(active) : undefined}
-                    onLift={allows(me, Permission.BansLift) ? () => setLifting(active) : undefined}
+                    onEdit={
+                        allows(me, Permission.BansEdit) && !active.fromHub
+                            ? () => setEditing(active)
+                            : undefined
+                    }
+                    onLift={
+                        allows(me, Permission.BansLift) && !active.fromHub
+                            ? () => setLifting(active)
+                            : undefined
+                    }
                 />
             )}
             <BansCard bans={bans.data} zone={zone} />
@@ -86,9 +94,12 @@ function ActiveBan({
                               )}
                     </strong>
                     <span className="text-ink-2 [overflow-wrap:anywhere]">{ban.reason}</span>
-                    <span className="text-ink-3">{words.madeBy(ban.by, visit(ban.createdAt), ban.code)}</span>
+                    <span className="text-ink-3">
+                        {words.madeBy(madeBy(t, ban), visit(ban.createdAt), ban.code)}
+                    </span>
                     <span className="text-ink-3">{t.bans.refused(ban.refused)}</span>
                     {scopes !== null && <span className="text-ink-3">{scopes.of(ban)}</span>}
+                    {ban.fromHub && <span className="text-ink-3">{t.bans.fromHub}</span>}
                 </span>
                 {(onEdit !== undefined || onLift !== undefined) && (
                     <span className="flex flex-wrap gap-2">
@@ -147,7 +158,7 @@ function BansCard({ bans, zone }: { bans: Ban[]; zone: string }) {
                                 <td className={cn(table.td, 'align-top')}>
                                     <span className="font-mono text-small text-ink">{ban.code}</span>
                                     <div className={table.sub}>
-                                        {ban.by} · {visit(ban.createdAt)}
+                                        {madeBy(t, ban)} · {visit(ban.createdAt)}
                                     </div>
                                 </td>
                                 <td className={cn(table.td, 'max-w-96 align-top [overflow-wrap:anywhere]')}>
@@ -185,7 +196,7 @@ function BansCard({ bans, zone }: { bans: Ban[]; zone: string }) {
                         <p className="text-ui text-ink-2 [overflow-wrap:anywhere]">{ban.reason}</p>
                         <BanEdits ban={ban} zone={zone} />
                         <p className="text-meta text-ink-3">
-                            {words.lengthOf(minutesOf(ban))} · {ban.by} · {visit(ban.createdAt)}
+                            {words.lengthOf(minutesOf(ban))} · {madeBy(t, ban)} · {visit(ban.createdAt)}
                             {scopes !== null && ` · ${scopes.of(ban)}`}
                         </p>
                     </li>

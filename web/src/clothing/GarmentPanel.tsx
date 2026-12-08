@@ -10,11 +10,19 @@ import {
     Shirt,
     Sparkles,
     Trash2,
+    Upload,
     X,
 } from 'lucide-react';
-import { lazy, Suspense, useContext, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useRef, useState, type ReactNode } from 'react';
 
-import { assetUrl, attachTextures, clothingProjectQuery, saveAssetFile, saveVestfile } from '../api/clothing';
+import {
+    assetUrl,
+    attachLinked,
+    attachTextures,
+    clothingProjectQuery,
+    saveAssetFile,
+    saveVestfile,
+} from '../api/clothing';
 import type { AudioFamily } from '../api/generated/clothing/AudioFamily';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
@@ -23,6 +31,7 @@ import type { Edit } from '../api/generated/clothing/Edit';
 import type { Gender } from '../api/generated/clothing/Gender';
 import type { HairSwitch } from '../api/generated/clothing/HairSwitch';
 import type { Item } from '../api/generated/clothing/Item';
+import type { LinkedFile } from '../api/generated/clothing/LinkedFile';
 import type { Pack } from '../api/generated/clothing/Pack';
 import type { Skin } from '../api/generated/clothing/Skin';
 import type { Slot } from '../api/generated/clothing/Slot';
@@ -43,7 +52,8 @@ import { GarmentJournal } from './GarmentJournal';
 import { GarmentPicker } from './GarmentPicker';
 import { ModelTools } from './ModelTools';
 import { OptimiseDialog } from './OptimiseDialog';
-import { ClipPicker, PedToggle, usePedLayers } from './ped';
+import { OutfitRow, outfitLayers, outfitOf, useOutfit } from './outfit';
+import { PedControls, usePedLayers } from './ped';
 import { levelsOf } from './project';
 import { isProp, SLOTS } from './model';
 import { letterOf, TextureList, type ListedTexture } from './TextureList';
@@ -115,8 +125,10 @@ export function GarmentPanel({
     const setShown = onShow ?? setOwn;
     const [giving, setGiving] = useState<{ textureId: string; copy: boolean } | null>(null);
     const [optimising, setOptimising] = useState<string[] | null>(null);
-    const ped = usePedLayers(item.gender, item.slot);
     const project = useContext(AssetsProject);
+    const outfit = outfitOf(useOutfit(project).ids, garments, item);
+    const ped = usePedLayers(item.gender, [item.slot, ...outfit.map((garment) => garment.slot)]);
+    const layers = [...ped.layers, ...outfitLayers(project, outfit, ped.gender, ped.clip)];
     const client = useQueryClient();
     const features = useClothingFeatures();
     const ytd = useMutation({
@@ -230,20 +242,15 @@ export function GarmentPanel({
                             <Preview3D
                                 key={item.asset}
                                 model={item.asset}
-                                layers={ped.layers}
+                                layers={layers}
                                 ped={ped.gender}
                                 clip={ped.clip}
                                 levels={levelsOf(details)}
                                 texture={textures.find((texture) => texture.id === shown)?.thumb ?? null}
                                 fallback={flat}
+                                lead={<PedControls ped={ped} />}
                             />
                         </Suspense>
-                    )}
-                    {!dummy && item.asset !== null && (ped.available || ped.missing) && (
-                        <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                            <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
-                            <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
-                        </span>
                     )}
                 </div>
             )}
@@ -266,6 +273,11 @@ export function GarmentPanel({
                         </button>
                     ))}
                 </fieldset>
+            )}
+            {!dummy && item.asset !== null && (
+                <div className="mx-3.5 mt-2">
+                    <OutfitRow item={item} garments={garments} positions={positions} />
+                </div>
             )}
             {(facts.length > 0 || !dummy) && (
                 <div className="flex flex-wrap items-center gap-x-3 gap-y-1 px-4.5 pt-2.5">
@@ -430,12 +442,26 @@ export function GarmentPanel({
                                 />
                             </Setting>
                         )}
-                        <Setting label={words.firstPerson}>
-                            <FileName value={item.firstPerson} none={words.none} />
-                        </Setting>
-                        <Setting label={words.physics}>
-                            <FileName value={item.physics} none={words.none} />
-                        </Setting>
+                        {!prop && (
+                            <>
+                                <Setting label={words.firstPerson}>
+                                    <LinkedFileField
+                                        item={item}
+                                        file="firstPerson"
+                                        readOnly={readOnly}
+                                        onEdit={onEdit}
+                                    />
+                                </Setting>
+                                <Setting label={words.physics}>
+                                    <LinkedFileField
+                                        item={item}
+                                        file="physics"
+                                        readOnly={readOnly}
+                                        onEdit={onEdit}
+                                    />
+                                </Setting>
+                            </>
+                        )}
                         {details !== null && details.length > 0 && <ModelDetails details={details} />}
                         {item.slot === 'feet' && (
                             <Setting label={words.heels}>
@@ -833,6 +859,86 @@ function ModelDetails({ details }: { details: readonly DrawableFacts[] }) {
 }
 
 /** A file by its digest, cut short; a name, with `whole`, in full. */
+/**
+ * A file that goes with the garment's model, sent alone from here: a new one takes the place of the
+ * one before, and taking it off is an edit Ctrl Z brings back.
+ */
+function LinkedFileField({
+    item,
+    file,
+    readOnly,
+    onEdit,
+}: {
+    item: Item;
+    file: LinkedFile;
+    readOnly: boolean;
+    onEdit: (edits: Edit[]) => void;
+}) {
+    const { t } = useI18n();
+    const words = t.clothing.panel;
+    const project = useContext(AssetsProject);
+    const client = useQueryClient();
+    const input = useRef<HTMLInputElement>(null);
+    const value = file === 'firstPerson' ? item.firstPerson : item.physics;
+    const name = file === 'firstPerson' ? words.firstPerson : words.physics;
+    const attach = useMutation({
+        mutationFn: async (picked: File) => {
+            const upload = await send([{ file: picked, path: picked.name }], () => {});
+            return attachLinked(project ?? '', item.id, upload);
+        },
+        onSuccess: (view) => client.setQueryData(clothingProjectQuery(view.project.id).queryKey, view),
+    });
+    return (
+        <>
+            <FileName value={value} none={words.none} />
+            {!readOnly && (
+                <>
+                    <Button
+                        size="sm"
+                        tone="ghost"
+                        icon={Upload}
+                        title={words.linkedAbout[file]}
+                        pending={attach.isPending}
+                        onClick={() => input.current?.click()}
+                    >
+                        {value === null ? words.linkedAdd : words.linkedReplace}
+                    </Button>
+                    {value !== null && (
+                        <Button
+                            size="icon-sm"
+                            tone="ghost"
+                            icon={Trash2}
+                            aria-label={words.linkedRemove(name)}
+                            title={words.linkedRemove(name)}
+                            onClick={() => onEdit([{ kind: 'clearLinked', itemId: item.id, file }])}
+                        />
+                    )}
+                    <input
+                        ref={input}
+                        type="file"
+                        accept={file === 'firstPerson' ? '.ydd' : '.yld'}
+                        aria-label={`${name}: ${value === null ? words.linkedAdd : words.linkedReplace}`}
+                        className="sr-only"
+                        tabIndex={-1}
+                        onChange={(event) => {
+                            const picked = event.currentTarget.files?.[0];
+                            event.currentTarget.value = '';
+                            if (picked !== undefined) {
+                                attach.mutate(picked);
+                            }
+                        }}
+                    />
+                </>
+            )}
+            {attach.isError && (
+                <span className="basis-full">
+                    <Notice tone="danger">{errorMessage(t, attach.error)}</Notice>
+                </span>
+            )}
+        </>
+    );
+}
+
 function FileName({ value, none, whole = false }: { value: string | null; none: string; whole?: boolean }) {
     return value === null ? (
         <span className="text-small text-ink-3">{none}</span>

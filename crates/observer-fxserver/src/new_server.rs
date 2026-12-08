@@ -492,6 +492,7 @@ mod tests {
                 system_resources: Some(system.clone()),
                 follow_outside: false,
                 convars: None,
+                arguments: Vec::new(),
             };
 
             let kinds = |report: &observer_domain::server_data::CfgReport| -> Vec<FindingKind> {

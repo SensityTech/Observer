@@ -60,8 +60,7 @@ use crate::{live, security};
 pub(crate) const RELAY: &str = "/nodes/{node}/servers/{server}/{*rest}";
 
 pub(crate) struct Route {
-    /// The handler already routes it; the tests that walk the table read it here.
-    #[cfg_attr(not(test), expect(dead_code))]
+    /// The handler already routes it; the feature gate and the tests that walk the table read it.
     pub method: Method,
     /// Relative to `/api`.
     pub path: &'static str,
@@ -257,6 +256,16 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/account/files/keys",         Reauthenticated(P::NONE), files::add_key),
         route(M::DELETE, "/account/files/keys/{id}",    Session,      files::remove_key),
         route(M::DELETE, "/account/sessions/{id}",      Session,      account::revoke_session),
+        // Setting two-factor authentication up stays open to an account the owner asks to: it
+        // asks for the password in its body. Turning it off and new recovery codes ask for the
+        // password and a code: the password alone never stands for the phone.
+        route(M::GET,    "/account/two-factor",         Account,      account::two_factor),
+        route(M::POST,   "/account/two-factor/setup",   Account,      account::start_two_factor),
+        route(M::POST,   "/account/two-factor/confirm", Account,      account::confirm_two_factor),
+        route(M::POST,   "/account/two-factor/recovery-codes", Session, account::recovery_codes),
+        route(M::POST,   "/account/two-factor/disable", Session,      account::disable_two_factor),
+        route(M::GET,    "/settings/two-factor",        Owner,        account::two_factor_settings),
+        route(M::PUT,    "/settings/two-factor",        ReauthenticatedOwner, account::change_two_factor_settings),
         route(M::GET,    "/permissions",                read_users,   users::catalog),
         route(M::GET,    "/users",                      read_users,   users::list),
         route(M::POST,   "/users",                      change_users, users::create),
@@ -270,6 +279,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::DELETE, "/roles/{id}",                 change_users, users::delete_role),
         route(M::GET,    "/audit",                      read_audit,   audit::page),
         route(M::GET,    "/audit/export.csv",           read_audit,   audit::export),
+        route(M::GET,    "/audit/nodes",                read_audit,   nodes::audit),
         route(M::GET,    "/servers/{server}/files/groups",      read_files,   files::groups),
         route(M::POST,   "/servers/{server}/files/groups",      edit_launch,  files::create_group),
         route(M::PUT,    "/servers/{server}/files/groups/{id}", edit_launch,  files::update_group),
@@ -277,7 +287,20 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/files/accesses/users/{id}",         change_files, files::set_user_groups),
         route(M::GET,    "/files/accesses",                    read_files,   files::accesses),
         route(M::POST,   "/files/services",                    edit_launch,  files::create_service),
+        // Taking from a pipeline is any manager's; giving it more, a new key included, the
+        // owner's, which the service checks on what changes. Its keys are revoked even while SFTP
+        // is off.
+        route(M::PATCH,  "/files/services/{id}",               change_files, files::update_service),
         route(M::DELETE, "/files/services/{id}",               change_files, files::delete_service),
+        route(M::POST,   "/files/services/{id}/key",           edit_launch,  files::rotate_service_key),
+        route(M::DELETE, "/files/services/{id}/key",           change_files, files::revoke_service_key),
+        // Who is logged in over SFTP now, and ending one of them: a manager of file access's.
+        route(M::GET,    "/files/sessions",                    read_files,   files::sessions),
+        route(M::DELETE, "/files/sessions/{id}",               change_files, files::close_session),
+        // What every session shares: the upload rate, the disk floor, the connections before
+        // login. The owner's, as the groups are.
+        route(M::GET,    "/files/settings",                    read_files,   files::settings),
+        route(M::PUT,    "/files/settings",                    edit_launch,  files::change_settings),
         // Every account sees which servers there are, to choose one in the panel. A server more
         // is code run on the host, as launch settings are: the owner's, with the password again.
         route(M::GET,    "/servers",                     Session,      servers::list),
@@ -292,6 +315,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/nodes",                       ReauthenticatedOwner, nodes::add),
         route(M::POST,   "/nodes/{node}/pairing",        ReauthenticatedOwner, nodes::renew),
         route(M::DELETE, "/nodes/{node}",                ReauthenticatedOwner, nodes::remove),
+        route(M::POST,   "/nodes/{node}/update",         ReauthenticatedOwner, nodes::request_update),
         route(M::GET,    RELAY,                          Session,      nodes::relay),
         route(M::POST,   RELAY,                          Session,      nodes::relay),
         route(M::PUT,    RELAY,                          Session,      nodes::relay),
@@ -379,12 +403,14 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/servers/{server}/players/settings",  erase,   players::change_settings),
         route(M::GET,    "/servers/{server}/players/import",    Owner,   players::import_status),
         route(M::POST,   "/servers/{server}/players/import",    erase,   players::import),
-        route(M::GET,    "/servers/{server}/players/map",           map,        map::view),
-        route(M::PUT,    "/servers/{server}/players/map/settings",  change_map, map::change_settings),
-        route(M::GET,    "/servers/{server}/players/map/image",     map,        map::image),
-        route(M::PUT,    "/servers/{server}/players/map/image",     map_image,  map::set_image),
-        route(M::DELETE, "/servers/{server}/players/map/image",     map_image,  map::remove_image),
+        route(M::GET,    "/servers/{server}/players/map",                      map,        map::view),
+        route(M::PUT,    "/servers/{server}/players/map/settings",             change_map, map::change_settings),
+        route(M::GET,    "/servers/{server}/players/map/image",                map,        map::image),
+        route(M::GET,    "/servers/{server}/players/map/tiles/{zoom}/{x}/{y}", map,        map::tile),
+        route(M::PUT,    "/servers/{server}/players/map/image",                map_image,  map::set_image),
+        route(M::DELETE, "/servers/{server}/players/map/image",                map_image,  map::remove_image),
         route(M::GET,    "/servers/{server}/views",             watch,                  views::list),
+        route(M::GET,    "/servers/{server}/views/status",      watch,                  views::status),
         route(M::GET,    "/servers/{server}/views/{id}",        watch_player,           views::watch),
         route(M::GET,    "/servers/{server}/entities",          entities,               entities::page),
         route(M::GET,    "/servers/{server}/entities/map",      entities,               entities::map),
@@ -445,6 +471,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/servers/{server}/clothing/{id}/assets/{digest}/texture.png", read_clothing,   clothing::texture),
         route(M::GET,    "/servers/{server}/clothing/{id}/assets/{digest}/thumb.png",   read_clothing,   clothing::thumbnail),
         route(M::POST,   "/servers/{server}/clothing/{id}/items/{item}/enhanced/{upload}", change_clothing, clothing::attach_enhanced),
+        route(M::POST,   "/servers/{server}/clothing/{id}/items/{item}/linked/{upload}",   change_clothing, clothing::attach_linked),
         route(M::POST,   "/servers/{server}/clothing/{id}/items/{item}/textures/{upload}", change_clothing, clothing::attach_textures),
         route(M::GET,    "/servers/{server}/clothing/{id}/assets/{digest}/file",        read_clothing,   clothing::asset_file),
         route(M::GET,    "/servers/{server}/clothing/{id}/items/{item}/vestfile",       read_clothing,   clothing::export_vestfile),
@@ -527,6 +554,10 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/{server}/tools/duplicate-archetypes/stage",        change_tools, tools::stage),
         route(M::DELETE, "/servers/{server}/tools/duplicate-archetypes/stage",        change_tools, tools::unstage),
         route(M::PUT,    "/servers/{server}/tools/duplicate-archetypes/settings",     change_tools, tools::change_settings),
+        route(M::POST,   "/servers/{server}/tools/heavy-textures/plan",               read_tools,   tools::plan_textures),
+        route(M::POST,   "/servers/{server}/tools/heavy-textures/stage",              change_tools, tools::stage_textures),
+        route(M::DELETE, "/servers/{server}/tools/heavy-textures/stage",              change_tools, tools::unstage_textures),
+        route(M::POST,   "/servers/{server}/tools/heavy-textures/undo",               change_tools, tools::undo_textures),
         route(M::GET,    "/settings/observer",                       read_bootstrap, settings::observer),
         route(M::GET,    "/features",           read_features,   features::list),
         route(M::PUT,    "/features/{feature}", switch_features, features::switch),
@@ -603,7 +634,7 @@ fn add(router: Router<AppState>, route: Route, state: &AppState) -> Router<AppSt
         state: state.clone(),
         gate: route.gate,
         path: route.path,
-        feature: Feature::of_route(route.path),
+        feature: Feature::of_route(route.method.as_str(), route.path),
     };
     let handler = route
         .handler

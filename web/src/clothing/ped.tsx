@@ -16,10 +16,10 @@ import type { PreviewLayer } from './Preview3D';
 const NONE: readonly PreviewLayer[] = [];
 
 /**
- * The freemode ped a garment is drawn on, once the settings allow it and the owner sent its files:
- * the body wears its first part of each slot, but the garment's own, which the garment replaces.
+ * The freemode ped garments are drawn on, once the settings allow it and the owner sent its files:
+ * the body wears its first part of each slot, but in the garments' own slots, which they take.
  */
-export function usePedLayers(gender: Gender, slot: Slot) {
+export function usePedLayers(gender: Gender, slots: readonly Slot[]) {
     const settings = useQuery(clothingSettingsQuery);
     const allowed = settings.data?.pedPreview === true;
     const ped = useQuery({ ...pedQuery(gender), enabled: allowed });
@@ -30,7 +30,7 @@ export function usePedLayers(gender: Gender, slot: Slot) {
     const on = available && features.isOn('ped');
     const firsts = new Map<Slot, number>();
     for (const part of ped.data?.parts ?? []) {
-        if (part.slot !== slot && (firsts.get(part.slot) ?? Infinity) > part.number) {
+        if (!slots.includes(part.slot) && (firsts.get(part.slot) ?? Infinity) > part.number) {
             firsts.set(part.slot, part.number);
         }
     }
@@ -77,11 +77,11 @@ export function PedToggle({
                 to="/settings/$category"
                 params={{ category: 'clothing' }}
                 className={cn(
-                    'inline-flex h-8 items-center gap-1.5 rounded-sm border border-dashed border-line-strong bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2.5 text-small text-ink-2 backdrop-blur-sm hover:text-ink',
+                    'inline-flex min-h-8 items-center gap-1.5 rounded-sm border border-dashed py-1 border-line-strong bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2.5 text-small text-ink-2 backdrop-blur-sm hover:text-ink',
                     className,
                 )}
             >
-                <PersonStanding size={16} aria-hidden="true" />
+                <PersonStanding size={16} aria-hidden="true" className="flex-none" />
                 {t.clothing.preview.noPed}
             </Link>
         );
@@ -101,6 +101,19 @@ export function PedToggle({
             <PersonStanding size={16} aria-hidden="true" />
             {t.clothing.preview.onPed}
         </button>
+    );
+}
+
+/** The ped's switch and the clip it plays, when the settings allow the ped; nothing otherwise. */
+export function PedControls({ ped }: { ped: ReturnType<typeof usePedLayers> }) {
+    if (!ped.available && !ped.missing) {
+        return null;
+    }
+    return (
+        <>
+            <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
+            <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
+        </>
     );
 }
 

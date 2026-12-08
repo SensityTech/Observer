@@ -55,6 +55,9 @@ server events, and your own resources decide what to do with them.
 - **Three editions.** The setup picks FiveM Legacy, FiveM for GTAV Enhanced or RedM, finds a server
   folder or writes a new one, and checks the cfg and the build for that edition. **Enhanced readiness**
   lists, resource by resource, what a Legacy server must change to run on Enhanced.
+- **Several servers.** One Observer can run more than one game server on its host, each with its own
+  folder, FXServer, schedule and records, picked at the top of the panel's rail. Off until the owner
+  turns it on.
 - **Windows service.** Observer starts with Windows, whether or not anyone signs in, and can run FXServer
   as an account of its own.
 
@@ -106,8 +109,8 @@ server events, and your own resources decide what to do with them.
 
 ### Run it your way
 
-- **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
-  action.
+- **Accounts and audit.** An owner and sub-users with fine-grained permissions, two-factor
+  authentication that the owner can require, and an audit log of every action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
@@ -212,7 +215,31 @@ From the host, even while Observer runs:
 observer user list                    # accounts, roles and permissions
 observer user reset-password <name>   # a temporary password, and the account's sessions end; the owner too
 observer user unlock <name>           # lift the login locks on an account
+observer user reset-two-factor <name> # two-factor authentication off, for a lost phone; the owner too
 ```
+
+### Two-factor authentication
+
+An account with a password turns it on in **My account › Two-factor authentication**: its password
+again, then the QR code to scan in an authenticator app (2FAS, Aegis, Google Authenticator, a password
+manager), or the key to type, and a first code from the app. The codes follow RFC 6238: 6 digits, a new
+one every 30 seconds, SHA-1.
+
+- Ten recovery codes are shown once, when it is turned on. Each signs in once in place of the app's
+  code. **New recovery codes** makes ten more and the old ones stop working.
+- Signing in then asks for a code after the password, and so does the panel each time it asks for the
+  password again. A code works once: the same code is refused a second time, even within its 30 seconds.
+  A wrong code counts as a wrong password for the login locks.
+- Turning it off, and **New recovery codes**, ask for the password and a code again: the password
+  alone never stands for the phone.
+- The owner can require it in **Settings › Users and permissions**, once it is on for their own
+  account. An account with a password and without it can then only set it up, from the page the panel
+  opens on, and the API refuses everything else until it does.
+- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
+  turn on two-factor authentication in Discord itself.
+- A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
+  host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
+  it works for the owner too. Each change, and each recovery code used, is in the audit log.
 
 ## The server setup page
 
@@ -439,10 +466,15 @@ What Observer does differently for Enhanced, from Cfx.re's
 - The [Enhanced readiness](#enhanced-readiness) report says what in a server's resources and cfg
   will not pass as is, before the move or after it.
 
-What was checked on a real cfx-server, read from its files on 2026-12-06: the layout of its Windows
-archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg. Not
-verified on a running cfx-server yet: its console as Observer reads it, its HTTP endpoints, how it
-stops and with what exit code, and a start from a server folder apart from its build.
+What was checked on a real cfx-server, build 180 on Windows, on 2026-12-06: the layout of its
+archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg; then,
+run by Observer from a server folder apart from its build, its console as Observer reads it, the
+start of the bridge, `/info.json`, `/dynamic.json` and `/players.json`, and a graceful stop, which
+ends with exit code 0. A start refused for a missing licence key ends with 0 too, and Observer reads
+it as a refused licence, not as a crash. cfx-server writes its `cache`, `crashes`, `logs` and
+`local-database` folders in the server folder, never in its build. Not verified yet: `/perf/`, which
+hang detection reads, a player connecting, and so the bridge's actions on a player and the player
+drops, a crash or a hang of cfx-server, and anything on Linux.
 
 ## systemd
 
@@ -473,6 +505,34 @@ The unit:
 
 Printed as root, it warns that Observer and FXServer would run as root.
 
+### FXServer as an account of its own under systemd
+
+`sudo observer service print-unit --fxserver-account [<name>]` prints a unit that runs FXServer as a local
+account apart from Observer, `observer-fxserver` unless named. A resource then can no longer read
+Observer's database or its configuration, or change its executable:
+
+- the account comes first, made by `useradd` as the command prints it: a system account with a home of
+  its own under `/var/lib/` and no shell, which no one logs in as;
+- Observer runs as root, with only the powers it needs (`CapabilityBoundingSet=`): to start FXServer as
+  that account, with its home and its name in `HOME`, `USER` and `LOGNAME`; to stop it and read its
+  processes; and to reach and set the rights of the files of both. Its files are its own (`UMask=0077`);
+- at each start, Observer keeps the account out of its data folder, `observer.toml`, its executable and a
+  build archive kept elsewhere, by POSIX access lists, and lets it change the builds' folder,
+  `data/artifacts/`, where FXServer runs from. It refuses to start from an executable, or a folder of
+  it, that an account other than root may change: keep Observer in a folder only root can change, such
+  as `/opt/observer`;
+- the account may change the folder of each server the panel names, and loses it once no server names it,
+  as on [Windows](#fxserver-as-an-account-of-its-own). A folder above one of them that would keep the
+  account out lets it pass through, and nothing more. A server folder that is one of Observer's folders,
+  lies inside one or holds one is never given;
+- as on Windows, Observer reaches the server folder without following any link where it writes there,
+  and copies a clothing resource's files rather than linking them to its own.
+
+The file system must keep access lists, as ext4, XFS and btrfs do. A file moved into a server folder keeps
+the access list it had, as `mv` keeps it: copy it in, or upload it over SFTP.
+
+Not verified on a real Linux install yet.
+
 ```sh
 systemctl status observer      # Status: "FXServer online · 12 / 64 players"
 journalctl -u observer -f      # the log, without colour codes
@@ -497,7 +557,7 @@ The service:
   signing out no longer stops FXServer;
 - runs as `NT SERVICE\Observer`, an account Windows manages, with no password and few rights. The
   install lets it change the executable's folder (where an update writes), the data folder and the
-  server folder, and read the configuration's folder. FXServer runs as the same account;
+  folder of each server, and read the configuration's folder. FXServer runs as the same account;
 - counts as started once the panel answers, whatever FXServer does;
 - on a stop (`net stop Observer`, the Services window, `observer service uninstall`), stops FXServer
   gracefully, as Ctrl+C does; while resources hold the stop, it asks Windows for the time they take;
@@ -511,9 +571,11 @@ The service has no window either. `observer.exe`, started in a session while the
 panel and keeps an icon in the notification area that opens it again; **Close this icon** leaves the
 service running.
 
-The install gives the account the server folder the launch settings name. Installed before the server
-setup, or once the panel names another folder, run `observer service install` again: it stops the
-service, FXServer first, and installs it again with the rights it needs.
+The install gives the account the folder of each server whose launch settings name one. Installed before
+the server setup, or once the panel adds a server or names another folder, run `observer service install`
+again: it stops the service, FXServer first, and installs it again with the rights it needs, and takes
+back those on a folder no server names any longer. With FXServer as an account of its own, the service
+follows the panel by itself.
 
 ```powershell
 observer service status               # whether it runs, as which account, where it logs
@@ -536,19 +598,26 @@ its configuration, or change its executable:
   network, and the sign-in screen leaves it out.
 - Observer runs as LocalSystem, with only the privileges it needs to start FXServer as that account,
   with the account's own profile and variables.
-- The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
-  writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
-  folder or `observer.toml`.
+- The account may change the builds' folder, `data\artifacts\`, where FXServer writes its crash dumps
+  and TLS files, and the folder of each server. While the service runs, it is given the folder of a
+  server the panel adds or names another folder for, within a minute, and loses one no server names any
+  longer; the folders given are kept in `data\fxserver-folders.txt`, which `uninstall` reads to take them
+  back. It may not reach the rest of the data folder, the executable's folder or `observer.toml`.
 - Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
-  follow, Observer reaches that folder without following any link or junction where it writes there:
-  the [clothing](#clothing) deployments, which prepare, put in place and put back a resource, and the
-  drop folder. A junction met on the way stops the step and leaves everything as it was. A clothing
-  resource's files are copied into the server folder in this mode, never linked to Observer's own, which
-  the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  follow, Observer reaches that folder without following any link or junction wherever
+  [clothing](#clothing) writes or reads there: the deployments, which prepare, put in place and put
+  back a resource; the take-over of a resource, and the list of the resources it offers; the store's
+  repair from the deployed resource; and the drop folder. A junction met on the way stops the step and
+  leaves everything as it was, and a take-over reads no file behind one. Nor does a take-over keep a
+  file that another hard link leads to from outside the server folder, unless the store holds that file
+  already: such a link may name any file of the host, which the panel would then serve. A clothing
+  resource's files are copied into the server folder in this mode, never linked to Observer's own,
+  which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
-  one of Observer's own.
+  one of Observer's own, lies inside one or holds one; while the service runs, such a folder is never
+  given, and the log says why.
 
 `observer service uninstall` deletes the account, with its profile. An account of that name Observer
 did not create is never used.
@@ -639,7 +708,7 @@ data/
 │   ├── .staging/          downloads and trial extractions in progress
 │   └── .trash/            removed builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
-├── map/                   the live map's image, as the owner gave it
+├── map/                   the live map's image, as the owner gave it, and the tiles it is cut into
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
 ├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
 ├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
@@ -647,6 +716,12 @@ data/
 │                          (last.json), and while one restarts Observer, handover.json
 ├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
 │                          trash, builds and deployments (projects/<id>/), deleted ones (trash/)
+├── servers/<id>/          each server past the first: its own metrics, changes and logs databases,
+│                          console logs, crash dumps, tools' backups and clothing projects
+├── servers/.removed/      the folders of removed servers, set aside as <id>-<UTC time>
+├── hub/                   a hub's key and the certificate of its nodes' port
+├── node/node-key          a node's key, outside the database and its backups
+├── fxserver-folders.txt   the server folders FXServer's own account was given, when it runs apart
 └── fxserver.pid           Linux: the running FXServer, which the next start ends if Observer died
 ```
 
@@ -704,11 +779,12 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 
 | Command | |
 |---|---|
-| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. |
+| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. `--fxserver-account <name>` on Linux, as root: FXServer runs as that local account, see [FXServer as an account of its own under systemd](#fxserver-as-an-account-of-its-own-under-systemd). |
 | `observer setup-link` | A new link that creates the owner, while no account exists. |
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
 | `observer user unlock <name>` | Lift the login locks on an account, from every network. |
+| `observer user reset-two-factor <name>` | Turn off an account's two-factor authentication, end its sessions and lift its login locks. |
 | `observer node pair` | Pair this Observer with a hub: paste the hub's pairing string on standard input. See [Nodes and a hub](#nodes-and-a-hub). |
 | `observer node unpair` | Forget the hub and this node's key. |
 | `observer artifacts list` | This platform's builds with channel, dates and support. `--platform windows\|linux`, `--branch <name>` for a test branch, `--all` for old builds only the support policy names. |
@@ -719,7 +795,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer service install` | Windows: install the service and start it, from an elevated terminal. `--fxserver-account [<name>]`, `--no-start`, `--dry-run`. See [Windows service](#windows-service). |
 | `observer service uninstall` | Windows: stop FXServer gracefully, then remove the service and its rights. `--dry-run`. |
 | `observer service status` | Windows: whether the service runs, as which account, and where it logs. |
-| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). |
+| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). `--fxserver-account [<name>]`, printed with sudo. |
 | `observer tools run duplicate-archetypes` | Find duplicate archetypes and print the report. `--fix` while Observer is stopped, `--json`, `--data <folder>`, `--cfg <file>` or `--all-resources`. Exits with 2 while duplicates are left, 1 on an error. See [Server tools](#server-tools). |
 | `observer tools undo duplicate-archetypes` | Put back what fixes took out, while Observer is stopped: `--run <id>` or `--all`, and `--data <folder>`. |
 | `observer tools readiness` | Report what will not pass as is on FiveM for GTAV Enhanced: `--json`, `--data <folder>`, `--cfg <file>`. Reads only. Exits with 2 while something blocks, 1 on an error. See [Enhanced readiness](#enhanced-readiness). |
@@ -866,8 +942,8 @@ log records each save and each version put back with the number of lines added a
 their text.
 
 The page edits a plain UTF-8 file of at most 512 KiB. It refuses a link, a read-only file, a file in
-another encoding, which a save would damage, and the files the cfg runs with `exec`: those are edited on the host or
-over SFTP, and the checks still read them.
+another encoding, which a save would damage, and the files the cfg runs with `exec`: those are edited on the host,
+and the checks still read them.
 
 ## Resources
 
@@ -975,17 +1051,53 @@ In the panel, under **Files**:
   sftp -b deploy.txt -P 40126 -i deploy.key -o StrictHostKeyChecking=yes +deploy-main@panel.example.com
   ```
 
+  A pipeline is edited in place: switched off, its groups, its allowed networks, its key's end, a rate
+  for each of its sessions and a daily upload budget (UTC days). Taking from it is for anyone who
+  manages file access; giving it more (on again, a group, a wider network, a higher cap, a later end)
+  is the owner's. **New key** makes a new pair, shows its private key once and revokes the old one at
+  once; **Revoke the key** leaves the pipeline without a key until it gets a new one.
+
 Groups belong to a server: each reaches that server's folder. A login whose groups are all on one
 server lands in its folder; with groups on several, its root holds a folder per server, named by the
 server's id (`/default/resources/…`, `/test/resources/…`), each under the rules of its own groups,
 and a file never moves from one to another. While the `servers` feature is off, only the first
 server's folder is served.
 
-Whatever the groups say, no one reaches the cfg files (`*.cfg`, which hold the licence key and the
-database string), `cache/`, Observer's own folders and `observer.toml`, `.git`, `.env` files and key
-files. Every change is in the audit log; uploads are written to a temporary file and swapped in only
-when complete, so FXServer never reads half a file. Observer never restarts a resource after an
-upload: restart it on the [Resources](#resources) page, or let your own resource react.
+**Live sessions** lists who is logged in now, from which address, on which servers, and the files and
+bytes each read and wrote; closing one ends its transfers (an unfinished upload is thrown away), and
+it may log in again until its access is taken away. Each session's opening and end are in the audit
+log, the end with what it read and wrote. **Transfer limits**, the owner's, apply at once: the upload
+rate every session shares (50 MB/s by default), the free space an upload must leave on the server
+folder's disk (2 GiB), and the connections that have not logged in yet, 64 at once and 8 from one
+network (an IPv4 address or an IPv6 /64): one more is closed as it comes, and each has a minute to log
+in. A session ends at once when a server it reaches is removed or its folder moves.
+
+While SFTP is off, its routes refuse except what revokes a leaked key: each person still removes their
+own keys under **My account**, and a manager of file access still revokes a pipeline's key or deletes
+the pipeline. No port opens for it.
+
+Whatever the groups say, no one reaches the files the server's cfg runs: the cfg of the launch
+settings and every file its `exec` lines reach, there or not yet, whatever their extension. They hold
+the licence key and the database string, and run with every right on the console. Observer reads that
+chain again as soon as one of its files changes, and an upload that would land on one of them is
+refused when it ends. While part of the chain cannot be read (an `exec @resource/…`, a file over 1 MiB,
+a chain too deep or too long, a path on another host), every `*.cfg` file is refused; any other `.cfg`
+file is an ordinary file. Nor does anyone reach `cache/`, Observer's own folders and `observer.toml`,
+the folder of another server lying inside this one, `.git`, `.env` files and key files. Every change is
+in the audit log; uploads are written to a temporary file and swapped in only when complete, so
+FXServer never reads half a file. Observer never restarts a resource after an upload: restart it on the
+[Resources](#resources) page, or let your own resource react to `observer:filesChanged`, which tells the
+server's resources what each login changed, a few seconds of it at a time
+([contract 11](resource/CONTRACT.md#observerfileschanged)).
+
+A folder renames or moves with everything in it, within one server's folder. Observer first walks it
+while no upload, folder change or tool write lands: each entry below must be renamable where it is and
+creatable where it goes, under no deny rule at either path, gaining no right there, and none of the
+files refused above. A link, a junction or a mount point inside refuses the move, and so does a folder
+of more than 10,000 entries; Windows also refuses it while a file inside is open, by FXServer or by an
+upload under way. A folder never moves into itself or over another entry. The audit log has one entry
+for the move, with the number of entries it carried, and **File changes** credits whoever moved it for
+every file below.
 
 ## What changed since the last start
 
@@ -1060,7 +1172,9 @@ is in the audit log.
   does, with the same file names, the same YMT values and the same metas, and prepares it beside the
   server's resource. Before the next start of FXServer, two renames swap it in, and the resource it
   replaces is kept whole. If FXServer then says it could not start the resource, the one before goes
-  back at the start after; **Roll back** asks for that by hand.
+  back at the start after; **Roll back** asks for that by hand. A start that comes during a long change
+  of the projects, such as a take-over or a check of the store, waits for it 15 seconds at most: the
+  build then goes in place at the start after, while a resource that must go back always waits.
 - **What the resource exposes.** The generated resource carries `observer_clothing.lua`, which
   exports `GetHiddenIndexes()`, `GetDump()` and `GetCollections()` on the server and on the clients:
   `exports['<resource>']:GetHiddenIndexes()` returns the places a clothing shop must not offer, keyed
@@ -1111,8 +1225,8 @@ Five tools are listed:
 - **Enhanced readiness**, below: what will not pass as is on FiveM for GTAV Enhanced, and what to
   do.
 - **Heavy assets**: the streamed models and textures FXServer warned about as it last started their
-  resource, heaviest first, with the size it measured and whether it called them oversized.
-  Observer does not rewrite textures: the list is what to work from in a texture editor.
+  resource, heaviest first, with the size it measured and whether it called them oversized. The
+  texture dictionaries among them can be made lighter: see [Heavy textures](#heavy-textures).
 - **Missing files**: the files a manifest names that its resource does not hold, with the manifest
   and the line that name each.
 
@@ -1302,6 +1416,44 @@ use the **Tools** page.
   holds two stream files of the same name, which one FXServer sends may differ from the prediction.
   The report notes it, and such files are never changed.
 
+### Heavy textures
+
+On the **Heavy assets** page, the owner ticks the texture dictionaries (`.ytd`) to make lighter and
+picks the longest side a texture keeps: 4096, 2048, 1024 or 512 pixels. **Plan** reads each file
+FXServer named, where FXServer streams it from, and builds the file Observer would write: each
+texture over the side is halved until it fits, from the smaller level it already holds when it has
+one, in its own format, with its mips made again. The other textures keep their pixels. Nothing is
+written yet, and FXServer may run.
+
+The plan shows each file with its textures over the side and the memory it takes before and after,
+as its header declares it: the measure FXServer warns with. A file is left as it is, with the
+reason, when its textures already fit, when they are in a format Observer does not encode again
+(anything but BC1 to BC5 and the plain 8-bit formats), when its resource is escrowed or reached
+through a link, when it is laid out for GTAV Enhanced, or when the file Observer writes would not
+take less memory. That last case is real: the library Observer writes with lays its pages out less
+tightly than most tools, so a large dictionary that loses little can come out heavier. It is never
+written.
+
+**Write before the next start** stages the plan. Before FXServer next starts, unless it starts
+again after a crash, the files it writes are planned again, without being built, since the work
+before a start has a time limit: the plan is written if it is still the one staged, and dropped once
+read either way, the console saying which. A start stopped before it tried the first file leaves the
+plan staged for the next one. Each file goes through the journal the other tools write through, its
+original kept under `data/tools/backups`, and shows under **Files changed** below the plan, where
+**Undo** puts the original back with FXServer stopped. A file made lighter twice is rebuilt from its
+original each time, so undoing the second pass gives back the first. Before each start, a file that
+someone else replaced or removed since leaves that list, and its backup is kept 30 days more.
+
+**Limits.**
+
+- Only the texture dictionaries of FiveM for GTAV Legacy. On Enhanced, a plan is refused: the layout
+  of its textures has not been measured. Models (`.ydr`, `.ydd`, `.yft`) and the textures embedded
+  in them are not rewritten.
+- A texture made smaller is taken from its own smaller level or resampled, then compressed again:
+  players see it softer, as with any editor that drops a level.
+- Never checked in game: a dictionary Observer wrote reads back with the textures and sides planned,
+  through the same library, but no client has loaded one yet.
+
 ### Enhanced readiness
 
 Before a server moves to [FiveM for GTAV Enhanced](#fivem-for-gtav-enhanced), its owner wants to
@@ -1440,18 +1592,19 @@ host is known are the owner's.
 
 ## Crash knowledge
 
-The Player drops page groups players' crashes into signatures, such as
-`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
-causes it, what the player can do and what the server can do, and notes what they found on a player's
-crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
-staff and other communities wrote.
+Statistics' Stability view, where the player drops are, groups players' crashes into signatures,
+such as `hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff
+writes what causes it, what the player can do and what the server can do, and notes what they found
+on a player's crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it
+shows text the staff and other communities wrote.
 
 - **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
   signature, and each must match: its form, code name, module (without the game build), game build, a
   range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
   narrowest explanation comes first.
 - **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
-  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  crashes the base explains, counted over every signature of the range and not only those the card
+  lists, and beside each crash in the drop log. The Crash knowledge page lists
   every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
 - **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
   only who sees players sees the name. Forgetting the player deletes their findings.
@@ -1503,6 +1656,49 @@ The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
 `links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
 `confirmed`. A newer `version` is refused, not guessed at.
 
+## Several servers on one host
+
+One Observer can run more than one game server, each with its own server folder, FXServer, launch
+settings, schedule, builds choice, backup settings and records. It is the `servers` feature, which
+starts off: off, Observer runs its first server alone, as before there could be others.
+
+Once the owner turns it on, **Settings › Servers** adds a server by its name and an id. The id,
+lowercase letters, digits and hyphens, 32 at most, names the server in the panel's addresses and in
+the data folder, and never changes. A server added starts at once, without a restart of Observer: set
+up its folder under Launch, then choose its build, as for the first. From two servers on, a picker at
+the top of the rail chooses the server the panel shows; the API serves each server's routes under
+`/api/servers/<id>/`. The same page renames the servers, puts them in order, and removes one whose
+FXServer is stopped. The first server, `default`, cannot be removed. Only the owner manages the
+servers, with the password again, and each change is in the audit log.
+
+What each server keeps apart:
+
+- **Its files.** The first server keeps the data folder itself; each other one has
+  `data/servers/<id>/`, with its own statistics, file changes and log channels, its console logs, crash
+  dumps, tools' backups and clothing projects. A removed server's folder is set aside under
+  `data/servers/.removed/`, and its server folder is left as it is. The servers share the builds in
+  `data/artifacts/`: a build another server runs, waits for or keeps as its healthy one is not deleted
+  under it.
+- **Its ports.** The setup and the Server page refuse a cfg that adds an endpoint another server's cfg
+  adds.
+- **Its players.** Each server has its own player profiles, its allowlist and its maintenance list. A
+  ban holds on every server unless the ban dialog limits it to one: see [Bans](#bans).
+- **Its permissions.** A role, and an account's own permissions, can hold on some servers only.
+  Managing accounts, the audit log and file access are Observer's own and cannot be limited to a
+  server.
+- **Its history.** Each audit entry says which server it is about, and the Audit page filters by
+  server. A server's log channels hold its own entries and Observer's, never another server's.
+- **Its files over SFTP:** see [File access over SFTP](#file-access-over-sftp).
+
+The `fxserver` and `tools` commands take `--server <id>` (see [Command line](#command-line)). The
+status window and systemd's status line give a line per server, and an update brings back every server
+that ran before it. Turning the feature off stops nothing under its players: the other servers keep
+running until Observer starts again, and from then on the first one runs alone. What the others
+recorded stays, and they start again once the feature is back on.
+
+Several servers have run under Observer's test double of FXServer only: two real FXServers on one
+host, sharing one build, have not been tried yet.
+
 ## Nodes and a hub
 
 A hub shows the servers of other Observers, its nodes, in its own panel. Each node is a whole
@@ -1521,17 +1717,17 @@ url = "wss://hub.example.com:40131"
 
 Then the owner turns the hub feature on, and restarts Observer.
 
-**Pairing.** In the hub's panel, the owner adds a node with an id and a name, with the password
-again. The hub shows a pairing string once: the hub's address, a code good for one use and 30
-minutes, the hub's public key and the SHA-256 of its certificate. On the node, with the node feature
-on, the owner pastes the string under Settings, with the password again, or runs `observer node pair`
-and pastes it on standard input; the string never goes on a command line, where every user of the
-host can read it. The node draws an Ed25519 key of its own, kept in `data/node/node-key`, outside the
-database and so outside its backups, and the hub keeps the public half. Removing the node at the hub,
-or unpairing at the node, ends the pairing for good; a new string, which the hub shows again for the
-same node, pairs again. The command line works while Observer runs: a running node takes a pairing,
-or an unpairing, within half a minute. A node whose database was restored without its key file has to
-pair again.
+**Pairing.** In the hub's panel, under **Settings › Nodes**, the owner adds a node with an id and a
+name, with the password again. The hub shows a pairing string once: the hub's address, a code good
+for one use and 30 minutes, the hub's public key and the SHA-256 of its certificate. On the node,
+with the node feature on, the owner pastes the string under **Settings › Node**, with the password
+again, or runs `observer node pair` and pastes it on standard input; the string never goes on a
+command line, where every user of the host can read it. The node draws an Ed25519 key of its own,
+kept in `data/node/node-key`, outside the database and so outside its backups, and the hub keeps the
+public half. Removing the node at the hub, or unpairing at the node, ends the pairing for good; a
+new string, which the hub shows again for the same node, pairs again. The command line works while
+Observer runs: a running node takes a pairing, or an unpairing, within half a minute. A node whose
+database was restored without its key file has to pair again.
 
 **The link.** The node opens the connection itself, to `/api/nodes/connect` on the hub's port: no
 port opens on the game hosts. At every connection, each side sends a random nonce, and each signs
@@ -1540,32 +1736,67 @@ the hub's audit log, and a nonce seen before is refused. No password and no toke
 link drops, the node tries again after 1 second, then 2, 4 and so on up to a minute, plus up to a
 second drawn at random.
 
-**What the hub's users do on a node.** A request of the hub's panel for a node's server goes to the
-node, which answers it through its own API, behind the route's own permission check, with what the
-hub's account holds there and whether it entered its password lately. The node's audit log names the
-account `hub:<name>`, and the node copies its audit log to the hub, which keeps it. Only the routes of
-a server go through: the node's accounts, roles, features and settings stay in its own panel. The
-live topics of a node's servers follow the same way. A request body stops at 1 MiB, the clothing
-uploads at 64 MiB.
+**What the hub's users do on a node.** Once a node has paired, the top of the hub's rail chooses a
+node, then one of its servers, and every page of the panel shows that server. A request of the hub's
+panel for a node's server goes to the node, which answers it through its own API, behind the route's
+own permission check, with what the hub's account holds on that server and whether it entered its password
+lately. The node's audit log names the account `hub:<name>`, and the node copies its audit log to
+the hub, which keeps it. Only the routes of a server go through: the node's accounts, roles,
+features and settings stay in its own panel. The live topics of a node's servers follow the same
+way. A request body stops at 1 MiB, the clothing uploads at 64 MiB.
+
+**What lives at the hub.** The people who come through the hub have accounts and roles at the hub,
+signed in as anywhere else, with Discord if the hub uses it. Where their permissions hold is the
+same choice as for this Observer's own servers, with each node's servers in the list: a role or an
+account can hold on `paris/default` alone, on every server of a node, `paris/*`, servers the node
+adds later included, or everywhere. The hub works out what an account holds on the server a request
+names and tells the node that much, and the node checks it again route by route. An account limited
+to some servers sees only the nodes and servers where it holds something; the owner, and whoever
+manages the accounts, see them all. A node's own accounts stay for its own panel. Removing a node
+takes its servers out of every list, which never widens a role or an account to every server.
+
+- **Every node's audit log**, as each node copies it, reads at the hub under Audit, Nodes
+  (`GET /api/audit/nodes`, with `AUDIT_VIEW`), by node, server, action, outcome, user and time. A node
+  away sends what it missed when it comes back.
+- **Bans.** A ban the hub holds on every server holds on every node too: each node takes the hub's
+  bans as it connects, and again within seconds of any change, and drops the players already in that
+  a new one refuses. A ban the hub lifts is lifted on its nodes; a node that was away takes all of it
+  as it comes back. A node's staff cannot lift or change a ban from the hub, which says so
+  (`ban_from_hub`): that is done at the hub. A ban the hub limits to one of its own servers stays
+  there, and a ban made on a node, through the hub or not, stays the node's, on the servers it names.
+- **Updates.** Once the hub runs a newer version, its owner can ask an outdated node to run it, with
+  the password again (`POST /api/nodes/{node}/update`). The node hears it as it next tries to connect,
+  and installs that release as its own Updates page would, now, if its owner lets the hub run code on
+  the host and the release is the latest GitHub has; otherwise its audit log says why it did not
+  (`node_update_refused`). The request holds until the node connects with the hub's version.
 
 **What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
 owner may. The node's owner can keep from the hub what runs code on the host, every route only the
-owner may use: the launch settings, the host's folders, the server tools, the crash dumps. The hub's
+owner may use: the launch settings, the host's folders, the server tools, the crash dumps, and the
+updates the hub asks for. The hub's
 owner then gets `node_capped`, and the refusal is audited. The node can also answer its own panel on
 loopback only, so that from elsewhere the hub is the way in, and the host's own browser the way in
-when the hub is gone. Both are `PUT /api/settings/node`, with the password again.
+when the hub is gone. Both are under **Settings › Node** (`PUT /api/settings/node`), with the
+password again.
 
 **A hub that falls into the wrong hands commands its nodes**, within what each node allows: that is
-the design. Keep host code from the hub on any node whose owner is not the hub's, and give the hub's
-accounts only what they need. A node never gives its hub a password, a session, a backup's
+the design. With host code allowed, that is everything the node's owner can do from the panel:
+change how FXServer starts and with which build, read and write the host's folders the server uses,
+run the server tools, and have the node install the latest Observer release. With host code kept
+back, it is what the hub's accounts may do on each server: the console, players, bans and the rest
+of a server's pages, never a route only an owner may use. Either way it bans on every node, since
+the hub's bans hold there, and it cannot install anything but a release signed with Observer's
+release key. Keep host code from the hub on any node whose owner is not the hub's, and give the
+hub's accounts only what they need. A node never gives its hub a password, a session, a backup's
 credentials, a setup link or a private key: its API does not give them to its own panel either. A
 node that falls into the wrong hands reaches no further than its own answers: the hub serves them as
 JSON, text, images or downloads, never as a page or a script, keeps only the servers whose ids can go
 in a path, and passes on only the live messages of the topics it asked for.
 
-**When a node is unreachable,** the hub shows it offline since it was last seen, with its servers'
-last known states, and refuses every action on it. The node goes on alone: supervision, the schedule,
-backups and bans run as before, and its audit log reaches the hub once it is back.
+**When a node is unreachable,** the hub shows it offline since it was last seen, under Settings ›
+Nodes with its servers' last known states and above every page of its servers, and refuses every
+action on it. The node goes on alone: supervision, the schedule, backups and bans run as before, and
+its audit log reaches the hub once it is back.
 
 **TLS on the hub's port.** Observer serves no TLS on its panel; the hub's port is the one exception.
 The first time, the hub draws a certificate of its own, kept in `data/hub/` beside its key, and the
@@ -1581,9 +1812,10 @@ File access over SFTP (`sftp`), file changes (`changes`), the server tools (`too
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
 clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
-(`restore`), the crash knowledge (`crashKnowledge`), the [hub and the node](#nodes-and-a-hub) (`hub`,
-`node`) can each be turned off; Debug, the player views, the restores, the crash knowledge, the hub
-and the node start off. A feature that is off runs none of its code: Observer does not open its port, start
+(`restore`), the crash knowledge (`crashKnowledge`), [several servers](#several-servers-on-one-host)
+(`servers`), the [hub and the node](#nodes-and-a-hub) (`hub`, `node`) can each be turned off; Debug,
+the player views, the restores, the crash knowledge, several servers, the hub and the node start off.
+A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1594,11 +1826,13 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
 
 - **Off applies at once.** By the time the API answers, the port is closed, the SFTP sessions have
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
-  off too: they are drawn from the players' sessions and from the runs the statistics record.
-- **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
+  off too: they are drawn from the players' sessions and from the runs the statistics record. Several
+  servers is the exception: the servers past the first keep running until Observer starts again,
+  rather than stop under their players.
+- **On applies at the next start of Observer,** which restarts FXServer, with these exceptions: the
   server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
-  at once, the restores are offered at once, and the crash knowledge, which runs no task, answers at
-  once.
+  at once, the restores are offered at once, the crash knowledge, which runs no task, answers at
+  once, and with several servers on, each server starts as it is added.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
@@ -1704,6 +1938,12 @@ and finds players by them. Who a player is stays their licence: a label never li
 Your resources can write to the panel's log channels through the bridge's `log` export, in place of
 the channels of a Discord server fed by webhooks: see [Logs](#logs).
 
+Your resources can read what Observer knows of the server at any time, through the bridge's
+`getServerState`, `getNextRestart`, `getMaintenance` and `getAllowlist` exports: whether the server is
+online, when it restarts next and why, whether maintenance mode and the allowlist are on. Observer tells
+the bridge once the server is online and at each change, and the bridge raises `observer:stateChanged`
+([contract 11](resource/CONTRACT.md#server-state)).
+
 Resources written for txAdmin keep working with **Send txAdmin's events too**, in the launch settings
 and the setup's last step: from the next start of FXServer, the bridge also raises txAdmin's events,
 such as `txAdmin:events:scheduledRestart`, `txAdmin:events:serverShuttingDown` and
@@ -1748,6 +1988,17 @@ the bans of every server and its own, each saying where it holds, and its profil
 hold their licence wherever they were made. Lifting or editing a ban of every server changes it on all
 of them, and a new one drops its player from every server they play on. The allowlist's approved
 players and the maintenance list belong to one server: a test server's list opens no other.
+
+Identifiers typed by hand that hold the licence of a player the server knows make that player's ban:
+it shows their name and a link to their profile, and their profile shows it. A server shows its own
+profile of the licence a ban holds, wherever the ban was made.
+
+Bans come over from txAdmin with its players. The import of txAdmin's players database, in the
+settings' Data category, writes its bans after its players unless you untick **Import txAdmin's bans
+too**, on every server or on the one it is made on. Ended and lifted bans come in as well, for each
+player's history. Each keeps the ID txAdmin gave it, which a banned player quotes in an appeal, and
+names the txAdmin account that made it. Importing the file again leaves the bans it brought as they
+are. Warnings stay out. The players connected where the bans hold are checked against them at once.
 
 Your resources hear of both through `observer:playerRefused` and `observer:playerBanned`, in the
 contract. With **Send txAdmin's events too**, each ban made while the server runs also raises
@@ -1855,11 +2106,20 @@ elsewhere than Observer; the two other choices load nothing from outside.
 
 **My image** is for another map, a custom island or RedM's for one: the owner gives the path of an image
 on the host they have the right to use, PNG, JPEG or WebP, up to 16,384 pixels a side and 64 MB.
-Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map. To
-place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
-click where you stand, or type the game coordinates of the image's four edges. **Grid** draws a grid of
-game coordinates, which also stands in for an image not placed yet and for tiles Rockstar's servers did
-not send.
+Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map.
+Once, in the background, it cuts the image into tiles of 256 pixels at every zoom down to the image's
+own pixels, kept beside it: the map then loads only the tiles it shows, whatever the image's size. A
+PNG without interlacing is read a few rows at a time, so any size is cut in a few tens of megabytes; a
+JPEG, a WebP or an interlaced PNG is decoded whole, so one too large to fit 256 MB that way is not cut,
+and the map loads it whole, as the settings say. One image is cut at a time, whichever server it is
+for. To place it in the game, stand at two spots you know on the image, far apart, pick yourself in
+the list and click where you stand, or type the game coordinates of the image's four edges. **Grid**
+draws a grid of game coordinates, which also stands in for an image not placed yet and for tiles
+Rockstar's servers did not send.
+
+The map moves from the keyboard too: once it has the focus, the arrow keys move it, by a larger step
+with Shift, `+` and `-` zoom in and out at its centre, and `0` or Home shows the whole map. Keys typed
+in a field, and those held with Ctrl, Alt or ⌘, stay theirs.
 
 Positions come from the bridge, which reads them from OneSync: without OneSync there are none. The
 server sends them every 1, 2 or 5 seconds, only while someone has the page open, and stops within 30
@@ -2085,16 +2345,20 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 
 ## Known limits
 
-- **One operating system account for Observer and FXServer,** unless the Windows service runs FXServer
-  as an account of its own ([Windows service](#windows-service)). Otherwise any resource FXServer runs
-  can read and change Observer's files, the database included, and so take the owner account. Run only
-  resources you trust.
+- **One operating system account for Observer and FXServer,** unless FXServer runs as an account of its
+  own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
+  `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
+  database included, and so take the owner account. Run only resources you trust.
+- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
+  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+  `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
   Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.
-- **The Windows service's account reaches only the folders the install names:** once the panel names
-  another server folder, install the service again. The service has no window: `observer.exe` opens the
-  panel instead.
+- **The Windows service's own account reaches only the folders the install names:** once the panel adds a
+  server or names another server folder, install the service again, unless FXServer runs as an account
+  of its own, whose rights follow the panel. The service has no window: `observer.exe` opens the panel
+  instead.
 - **The status window's memory.** Once opened, the window keeps its graphics memory until Observer exits,
   even after it is closed. `--no-window` avoids it.
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on
@@ -2103,9 +2367,11 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Two languages, in the panel only.** The panel and the status window are in English and French; the
   command line and the logs are in English. A text added after the translation shows in English until
   it is translated.
-- **SFTP: folders are not renamed or moved,** files are; every `*.cfg` file is refused until Observer
-  reads which ones the server executes; a file FXServer holds open on Windows cannot be replaced until
-  it lets go of it.
+- **SFTP:** the cfg files refused are those the launch cfg's `exec` chain reaches; a file run later,
+  from the console or by a resource, is an ordinary file, and while part of the chain cannot be read
+  every `*.cfg` file is refused. A folder move walks 10,000 entries at most and refuses any link inside.
+  On Windows, a file FXServer holds open cannot be replaced until it lets go of it, nor a folder holding
+  one moved.
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
   Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; a restore keeps the tables made since

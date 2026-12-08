@@ -19,7 +19,7 @@ import {
     Upload,
     type LucideIcon,
 } from 'lucide-react';
-import { lazy, Suspense, useRef, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useContext, useRef, useState, type ReactNode } from 'react';
 
 import type { ClothingProjectView } from '../api/generated/clothing/ClothingProjectView';
 import type { AudioPreset } from '../api/generated/clothing/AudioPreset';
@@ -33,7 +33,8 @@ import { useClothingFeatures } from '../clothing/features';
 import { GarmentPanel } from '../clothing/GarmentPanel';
 import { LevelsDialog } from '../clothing/LevelsDialog';
 import { OptimiseDialog } from '../clothing/OptimiseDialog';
-import { ClipPicker, PedToggle, usePedLayers } from '../clothing/ped';
+import { outfitLayers, outfitOf, useOutfit } from '../clothing/outfit';
+import { PedControls, usePedLayers } from '../clothing/ped';
 import { GarmentRows, type RowGarment, type RowGroup } from '../clothing/GarmentRows';
 import { useShortcuts } from '../clothing/keys';
 import { GARMENT_SORTS, groupBySlot, sortGarments, type GarmentSort } from '../clothing/model';
@@ -559,7 +560,9 @@ function PreviewOf({
     const { t, locale } = useI18n();
     const look = lookOf(view, t, locale)(item);
     const worn = look.textures.find((one) => one.id === texture) ?? look.textures[0];
-    const ped = usePedLayers(item.gender, item.slot);
+    const project = useContext(AssetsProject);
+    const outfit = outfitOf(useOutfit(project).ids, view.project.items, item);
+    const ped = usePedLayers(item.gender, [item.slot, ...outfit.map((garment) => garment.slot)]);
     const flat = (
         <span className="absolute inset-0 grid place-items-center">
             {look.thumb === null ? (
@@ -584,19 +587,14 @@ function PreviewOf({
                     key={item.asset}
                     model={item.asset}
                     texture={worn?.thumb ?? null}
-                    layers={ped.layers}
+                    layers={[...ped.layers, ...outfitLayers(project, outfit, ped.gender, ped.clip)]}
                     ped={ped.gender}
                     clip={ped.clip}
                     levels={levelsOf(look.details)}
                     fallback={flat}
+                    lead={<PedControls ped={ped} />}
                 />
             </Suspense>
-            {(ped.available || ped.missing) && (
-                <span className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5">
-                    <PedToggle on={ped.on} missing={ped.missing} onToggle={ped.toggle} />
-                    <ClipPicker clips={ped.clips} clip={ped.clip} onPick={ped.pick} />
-                </span>
-            )}
         </>
     );
 }

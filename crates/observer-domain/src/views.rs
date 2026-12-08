@@ -29,6 +29,14 @@ pub struct PlayerViews {
     pub limits: PlayerViewLimits,
 }
 
+/// `GET /api/servers/default/views/status`: whether the views run, answered while they are off so
+/// that the panel offers to watch a player only when it can.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[ts(export)]
+pub struct PlayerViewsStatus {
+    pub running: bool,
+}
+
 /// A player whose view is under way, and who watches it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]

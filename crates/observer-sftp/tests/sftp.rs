@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use observer_app::{Accounts, Clock, Features, FeaturesSetup, Files, PasswordCost};
+use observer_app::{Accounts, Clock, Features, FeaturesSetup, FileChangeKind, Files, PasswordCost, Servers};
 use observer_domain::audit::AuditAction;
 use observer_domain::edition::Edition;
 use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
@@ -31,6 +31,7 @@ struct Lab {
     serving: tokio::task::JoinHandle<std::io::Result<()>>,
     key: Arc<PrivateKey>,
     files: Files,
+    servers: Servers,
     linus: i64,
 }
 
@@ -57,6 +58,26 @@ fn rule(effect: Effect, folder: &str, names: &[&str], rights: Rights) -> Rule {
         names: names.iter().map(|name| (*name).to_owned()).collect(),
         rights,
         max_file_size: Some(1_000_000),
+    }
+}
+
+/// Launch settings that run `server.cfg` in `data_path`.
+fn stored(data_path: String) -> StoredLaunch {
+    StoredLaunch {
+        settings: LaunchSettings {
+            edition: Edition::FivemLegacy,
+            data_path,
+            cfg_file: "server.cfg".to_owned(),
+            onesync: OneSync::On,
+            auto_start: false,
+            txadmin_events: false,
+            extra_arguments: Vec::new(),
+            hang_detection: true,
+            hang_timeout_seconds: 360,
+            stop_hold_seconds: 60,
+        },
+        version: 1,
+        legacy_build_path: None,
     }
 }
 
@@ -105,27 +126,7 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
                 last_used_ip: None,
             },
         )?;
-        launch::save(
-            tx,
-            "default",
-            &StoredLaunch {
-                settings: LaunchSettings {
-                    edition: Edition::FivemLegacy,
-                    data_path,
-                    cfg_file: "server.cfg".to_owned(),
-                    onesync: OneSync::On,
-                    auto_start: false,
-                    txadmin_events: false,
-                    extra_arguments: Vec::new(),
-                    hang_detection: true,
-                    hang_timeout_seconds: 360,
-                    stop_hold_seconds: 60,
-                },
-                version: 1,
-                legacy_build_path: None,
-            },
-            now,
-        )?;
+        launch::save(tx, "default", &stored(data_path), now)?;
         Ok::<_, StoreError>(user)
     })
     .await
@@ -159,7 +160,8 @@ impl Lab {
         let accounts = Accounts::new(db.clone(), clock.clone(), PasswordCost::TEST)
             .await
             .unwrap();
-        let mut files = Files::new(db.clone(), clock.clone(), accounts);
+        let servers = Servers::new(db.clone(), clock.clone());
+        let mut files = Files::new(db.clone(), clock.clone(), accounts).with_servers(servers.clone());
         if first_only {
             let features = Features::load(FeaturesSetup {
                 db: db.clone(),
@@ -200,6 +202,7 @@ impl Lab {
             serving,
             key: Arc::new(key),
             files,
+            servers,
             linus,
         }
     }
@@ -318,6 +321,77 @@ async fn a_key_login_reads_writes_and_renames_within_its_rules_and_nothing_else(
 }
 
 #[tokio::test]
+async fn every_commit_and_nothing_refused_is_told_to_the_server_s_resources() {
+    let lab = Lab::new().await;
+    let mut changes = lab.files.file_changes();
+    let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
+
+    let mut upload = sftp.create("/resources/[maps]/harbour/client.lua").await.unwrap();
+    upload.write_all(b"Citizen.Wait(0)").await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    sftp.rename(
+        "/resources/[maps]/harbour/client.lua",
+        "/resources/[maps]/harbour/main.lua",
+    )
+    .await
+    .unwrap();
+    sftp.create_dir("/resources/[maps]/pier").await.unwrap();
+    sftp.rename("/resources/[maps]/pier", "/resources/[maps]/dock")
+        .await
+        .unwrap();
+    sftp.remove_dir("/resources/[maps]/dock").await.unwrap();
+    sftp.remove_file("/resources/[maps]/harbour/main.lua")
+        .await
+        .unwrap();
+    assert!(sftp.create("/server.cfg").await.is_err());
+    assert!(
+        sftp.remove_file("/resources/[maps]/harbour/gone.lua")
+            .await
+            .is_err()
+    );
+    drop(sftp);
+    lab.close().await;
+
+    let path = |path: &str| path.split('/').map(str::to_owned).collect::<Vec<_>>();
+    let mut told = Vec::new();
+    while let Ok(change) = changes.try_recv() {
+        assert_eq!(
+            (change.server.as_str(), change.login.as_str()),
+            ("default", "linus")
+        );
+        told.push((change.change.kind, change.change.path, change.change.to));
+    }
+    assert_eq!(
+        told,
+        [
+            (
+                FileChangeKind::Written,
+                path("resources/[maps]/harbour/client.lua"),
+                None
+            ),
+            (
+                FileChangeKind::Renamed,
+                path("resources/[maps]/harbour/client.lua"),
+                Some(path("resources/[maps]/harbour/main.lua")),
+            ),
+            (FileChangeKind::FolderCreated, path("resources/[maps]/pier"), None),
+            (
+                FileChangeKind::FolderMoved,
+                path("resources/[maps]/pier"),
+                Some(path("resources/[maps]/dock")),
+            ),
+            (FileChangeKind::FolderRemoved, path("resources/[maps]/dock"), None),
+            (
+                FileChangeKind::Deleted,
+                path("resources/[maps]/harbour/main.lua"),
+                None
+            ),
+        ]
+    );
+}
+
+#[tokio::test]
 async fn a_stopped_server_returns_once_its_sessions_ended_and_their_uploads_are_gone() {
     let lab = Lab::new().await;
     let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
@@ -364,6 +438,8 @@ async fn a_session_ends_as_soon_as_its_groups_are_taken_away() {
         permissions: Permissions::NONE,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),
@@ -407,6 +483,8 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
         permissions: Permissions::NONE,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: observer_app::Client {
             ip: "127.0.0.1".parse().unwrap(),
@@ -461,7 +539,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
 }
 
 #[tokio::test]
-async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put() {
+async fn a_refused_write_never_replaces_the_file_and_a_denied_cfg_is_never_made() {
     let lab = Lab::new().await;
     let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
     let manifest = lab.root.join("resources/[maps]/harbour/fxmanifest.lua");
@@ -484,8 +562,6 @@ async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put()
             .await
             .is_err()
     );
-    assert!(sftp.rename("/resources/[maps]", "/resources/maps").await.is_err());
-    assert!(lab.root.join("resources/[maps]/harbour").exists());
     let left: Vec<_> = std::fs::read_dir(lab.root.join("resources/[maps]/harbour"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -517,27 +593,7 @@ impl Lab {
                     .collect();
                 held.push(group);
                 file_store::set_access_groups(tx, access.id, &held)?;
-                launch::save(
-                    tx,
-                    "test",
-                    &StoredLaunch {
-                        settings: LaunchSettings {
-                            edition: Edition::FivemLegacy,
-                            data_path,
-                            cfg_file: "server.cfg".to_owned(),
-                            onesync: OneSync::On,
-                            auto_start: false,
-                            txadmin_events: false,
-                            extra_arguments: Vec::new(),
-                            hang_detection: true,
-                            hang_timeout_seconds: 360,
-                            stop_hold_seconds: 60,
-                        },
-                        version: 1,
-                        legacy_build_path: None,
-                    },
-                    now,
-                )?;
+                launch::save(tx, "test", &stored(data_path), now)?;
                 Ok::<_, StoreError>(())
             })
             .await
@@ -767,4 +823,740 @@ async fn an_upload_cut_short_in_a_servers_folder_is_recorded_for_it_and_removed_
     assert_eq!(in_test, 1);
     assert_eq!(temporary(), 0, "the session took its upload away as it ended");
     assert!(!test_root.join("big.bin").exists());
+}
+
+impl Lab {
+    /// The details of each entry of `action`, oldest first.
+    async fn details_of(&self, action: AuditAction) -> Vec<serde_json::Value> {
+        let action = action.as_str();
+        self.db
+            .read(move |conn| {
+                let mut statement =
+                    conn.prepare("SELECT target, details FROM audit_log WHERE action = ?1 ORDER BY id")?;
+                let rows = statement.query_map([action], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(StoreError::from)
+            })
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(target, details)| {
+                let mut details: serde_json::Value = serde_json::from_str(&details).unwrap();
+                details["target"] = target.into();
+                details
+            })
+            .collect()
+    }
+
+    /// Moves the second server's folder to `inside`, below the first server's.
+    async fn nest_second_server(&self, inside: &str) -> std::path::PathBuf {
+        let root = self.root.join(inside);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("readme.txt"), "nested").unwrap();
+        let data_path = root.to_string_lossy().into_owned();
+        self.db
+            .write(move |tx| launch::save(tx, "test", &stored(data_path), jiff::Timestamp::now()))
+            .await
+            .unwrap();
+        root
+    }
+}
+
+fn write(path: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[cfg(windows)]
+fn link_folder(link: &std::path::Path, target: &std::path::Path) {
+    // A junction needs no administrator, unlike a symbolic link.
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[cfg(unix)]
+fn link_folder(link: &std::path::Path, target: &std::path::Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[tokio::test]
+async fn a_folder_moves_with_everything_in_it_once_and_is_audited_with_its_count() {
+    let lab = Lab::new().await;
+    write(&lab.root.join("resources/[maps]/harbour/stream/dock.ytd"), "ytd");
+    write(&lab.root.join("resources/[maps]/harbour/client.lua"), "-- client");
+    let sftp = lab.connect_linus().await;
+
+    sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+        .await
+        .unwrap();
+    sftp.rename("/resources/[maps]", "/resources/maps").await.unwrap();
+
+    assert!(!lab.root.join("resources/[maps]").exists());
+    assert_eq!(
+        std::fs::read_to_string(lab.root.join("resources/maps/port/stream/dock.ytd")).unwrap(),
+        "ytd"
+    );
+    assert_eq!(
+        names(&sftp, "/resources/maps/port").await.len(),
+        3,
+        "{:?}",
+        names(&sftp, "/resources/maps/port").await
+    );
+    assert!(
+        sftp.rename("/resources/maps", "/resources/maps/port/maps")
+            .await
+            .is_err(),
+        "never into itself"
+    );
+    write(&lab.root.join("resources/taken/readme.txt"), "taken");
+    assert!(
+        sftp.rename("/resources/maps", "/resources/taken").await.is_err(),
+        "never over another entry"
+    );
+    let moves = lab.details_of(AuditAction::FolderRenamed).await;
+    assert_eq!(moves.len(), 2);
+    assert_eq!(moves[0]["target"], "/resources/[maps]/harbour");
+    assert_eq!(moves[0]["to"], "/resources/[maps]/port");
+    assert_eq!(moves[0]["entries"], 4);
+    assert_eq!(moves[1]["entries"], 5);
+    assert_eq!(lab.entries(AuditAction::FileRenamed).await, 0);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_holding_an_entry_refused_at_either_path_never_moves() {
+    let lab = Lab::new().await;
+    let harbour = lab.root.join("resources/[maps]/harbour");
+    let sftp = lab.connect_linus().await;
+    let unmoved = |label: &str| {
+        assert!(harbour.join("fxmanifest.lua").exists(), "{label}");
+        assert!(!lab.root.join("resources/[maps]/port").exists(), "{label}");
+    };
+
+    write(&harbour.join(".git/config"), "[remote]");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a name refused anywhere");
+    std::fs::remove_dir_all(harbour.join(".git")).unwrap();
+
+    write(&harbour.join("old.cfg"), "sv_hostname old");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a file a deny rule covers");
+    std::fs::remove_file(harbour.join("old.cfg")).unwrap();
+
+    write(
+        &lab.root.join("server.cfg"),
+        "exec resources/[maps]/port/keys.txt\n",
+    );
+    write(&harbour.join("keys.txt"), "set mysql_connection_string x");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a file the cfg chain would run at the path it goes to");
+    std::fs::remove_file(harbour.join("keys.txt")).unwrap();
+
+    sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+        .await
+        .unwrap();
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 1);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_planted_junction_refuses_the_move_of_every_folder_that_holds_it() {
+    let lab = Lab::new().await;
+    let outside = lab.root.with_file_name("outside");
+    write(&outside.join("secret.cfg"), "rcon_password hunter2");
+    // Joined one name at a time: `mklink` reads a `/` as the start of an option.
+    let planted = ["resources", "[maps]", "harbour", "planted"]
+        .iter()
+        .fold(lab.root.clone(), |path, name| path.join(name));
+    link_folder(&planted, &outside);
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(
+        names(&sftp, "/resources/[maps]/harbour").await,
+        ["fxmanifest.lua"]
+    );
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    assert!(sftp.rename("/resources/[maps]", "/resources/maps").await.is_err());
+    assert!(lab.root.join("resources/[maps]/harbour/fxmanifest.lua").exists());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("secret.cfg")).unwrap(),
+        "rcon_password hunter2"
+    );
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 0);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_never_moves_from_one_servers_folder_to_anothers() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    write(&test_root.join("staging/client.lua"), "-- staging");
+    let sftp = lab.connect_linus().await;
+
+    let moved = sftp.rename("/test/staging", "/default/resources/staging").await;
+    let back = sftp.rename("/default/resources/[maps]", "/test/maps").await;
+
+    assert!(moved.is_err());
+    assert!(back.is_err());
+    assert!(test_root.join("staging/client.lua").exists());
+    assert!(lab.root.join("resources/[maps]/harbour").exists());
+    assert!(!test_root.join("maps").exists());
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 0);
+    lab.close().await;
+}
+
+impl Lab {
+    /// Gives the second server the first server's folder, launched with `cfg_file`.
+    async fn share_first_folder(&self, cfg_file: &str) {
+        let mut shared = stored(self.root.to_string_lossy().into_owned());
+        shared.settings.cfg_file = cfg_file.to_owned();
+        self.db
+            .write(move |tx| launch::save(tx, "test", &shared, jiff::Timestamp::now()))
+            .await
+            .unwrap();
+    }
+}
+
+#[tokio::test]
+async fn the_files_another_servers_cfg_chain_runs_are_refused_in_a_folder_they_share() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    lab.share_first_folder("test.cfg").await;
+    write(
+        &lab.root.join("server.cfg"),
+        "exec configs/db.cfg
+",
+    );
+    write(
+        &lab.root.join("configs/db.cfg"),
+        "set mysql_connection_string secret",
+    );
+    write(
+        &lab.root.join("test.cfg"),
+        "sv_licenseKey secret
+",
+    );
+    write(&lab.root.join("notes.cfg"), "-- notes");
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.read("/test/test.cfg").await.is_err(), "its own chain");
+    assert!(sftp.read("/test/server.cfg").await.is_err(), "the first server's");
+    assert!(sftp.read("/test/configs/db.cfg").await.is_err());
+    assert!(sftp.create("/test/configs/db.cfg").await.is_err());
+    assert_eq!(
+        sftp.read("/test/notes.cfg").await.unwrap(),
+        b"-- notes",
+        "a cfg no chain runs"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn another_servers_folder_inside_this_one_is_never_reached_nor_moved_through_it() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    lab.nest_second_server("resources/[maps]/harbour/nested").await;
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(
+        names(&sftp, "/default/resources/[maps]/harbour").await,
+        ["fxmanifest.lua"]
+    );
+    assert!(
+        sftp.read("/default/resources/[maps]/harbour/nested/readme.txt")
+            .await
+            .is_err()
+    );
+    assert_eq!(sftp.read("/test/readme.txt").await.unwrap(), b"nested");
+    assert!(
+        sftp.rename(
+            "/default/resources/[maps]/harbour",
+            "/default/resources/[maps]/port"
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        lab.root
+            .join("resources/[maps]/harbour/nested/readme.txt")
+            .exists()
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn only_the_files_the_cfg_chain_runs_are_refused_and_the_chain_is_read_again_when_it_changes() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\n",
+    );
+    write(
+        &test_root.join("configs/perms.cfg"),
+        "add_ace group.admin command allow",
+    );
+    write(&test_root.join("resources/vmenu/config/permissions.cfg"), "vmenu");
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.read("/test/server.cfg").await.is_err());
+    assert!(sftp.read("/test/configs/perms.cfg").await.is_err());
+    assert!(
+        sftp.create("/test/missing.cfg").await.is_err(),
+        "run though missing"
+    );
+    assert_eq!(
+        sftp.read("/test/resources/vmenu/config/permissions.cfg")
+            .await
+            .unwrap(),
+        b"vmenu",
+        "a cfg the chain never runs is an ordinary file"
+    );
+    let mut upload = sftp.create("/test/notes.cfg").await.unwrap();
+    upload.write_all(b"-- notes").await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    assert_eq!(
+        names(&sftp, "/test").await.len(),
+        4,
+        "{:?}",
+        names(&sftp, "/test").await
+    );
+    assert!(!names(&sftp, "/test").await.contains(&"server.cfg".to_owned()));
+
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\nexec notes.cfg\n",
+    );
+    assert!(
+        sftp.read("/test/notes.cfg").await.is_err(),
+        "run since the owner's edit"
+    );
+
+    let mut late = sftp.create("/test/late.cfg").await.unwrap();
+    late.write_all(b"rcon_password hunter2").await.unwrap();
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\nexec notes.cfg\nexec late.cfg\n",
+    );
+    assert!(late.shutdown().await.is_err(), "run before the upload ended");
+    drop(late);
+    assert!(!test_root.join("late.cfg").exists());
+
+    write(&test_root.join("server.cfg"), "exec @chat/extra.cfg\n");
+    assert!(
+        sftp.read("/test/resources/vmenu/config/permissions.cfg")
+            .await
+            .is_err(),
+        "a chain not known whole refuses every cfg"
+    );
+    lab.close().await;
+}
+
+/// The owner, as the panel's routes hand them to the service.
+fn owner() -> observer_app::Caller {
+    observer_app::Caller {
+        session_id: 0,
+        user_id: 0,
+        username: "ada".to_owned(),
+        is_owner: true,
+        permissions: Permissions::NONE,
+        must_change_password: false,
+        discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
+        reauthenticated_at: None,
+        client: observer_app::Client {
+            ip: "127.0.0.1".parse().unwrap(),
+            user_agent: None,
+        },
+        server: None,
+        access: observer_domain::access::Access::default(),
+        hub: false,
+    }
+}
+
+impl Lab {
+    /// A pipeline holding the first server's group, from loopback, and its private key.
+    async fn pipeline(&self) -> (observer_domain::files::ServiceAccess, Arc<PrivateKey>) {
+        let group = self.files.groups("default").await.unwrap().remove(0);
+        let created = self
+            .files
+            .create_service(
+                &owner(),
+                observer_domain::files::CreateServiceRequest {
+                    name: "deploy".to_owned(),
+                    groups: vec![group.row.id],
+                    networks: vec!["127.0.0.0/8".to_owned()],
+                    expires_in_days: None,
+                },
+            )
+            .await
+            .unwrap();
+        let key = Arc::new(PrivateKey::from_openssh(&created.private_key).unwrap());
+        (created.access, key)
+    }
+
+    /// Saves `pipeline` with `change` applied to its settings, as the owner.
+    async fn change_pipeline(
+        &self,
+        pipeline: &observer_domain::files::ServiceAccess,
+        change: impl FnOnce(&mut observer_domain::files::ServiceChange),
+    ) -> observer_domain::files::ServiceAccess {
+        let mut saved = observer_domain::files::ServiceChange {
+            enabled: pipeline.enabled,
+            groups: pipeline.groups.iter().map(|group| group.id).collect(),
+            networks: pipeline.networks.clone(),
+            expires_at: None,
+            max_rate: pipeline.max_rate,
+            daily_budget: pipeline.daily_budget,
+            version: pipeline.version,
+        };
+        change(&mut saved);
+        self.files
+            .update_service(&owner(), pipeline.id, saved)
+            .await
+            .unwrap()
+    }
+
+    async fn change_settings(&self, change: impl FnOnce(&mut observer_domain::files::FileSettingsChange)) {
+        let current = self.files.load_settings().await.unwrap();
+        let mut saved = observer_domain::files::FileSettingsChange {
+            max_rate: current.max_rate,
+            disk_floor: current.disk_floor,
+            max_pending: current.max_pending,
+            max_pending_per_network: current.max_pending_per_network,
+            version: current.version,
+        };
+        change(&mut saved);
+        self.files.change_settings(&owner(), saved).await.unwrap();
+    }
+}
+
+/// Whether `sftp` stops answering within a second.
+async fn ends_soon(sftp: &SftpSession) -> bool {
+    for _ in 0..50 {
+        if sftp
+            .read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+        {
+            return true;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    false
+}
+
+#[tokio::test]
+async fn a_turned_over_pipeline_key_logs_in_and_the_old_one_no_longer_does() {
+    let lab = Lab::new().await;
+    let (pipeline, old) = lab.pipeline().await;
+    let before = lab.connect("+deploy", Arc::clone(&old)).await.unwrap();
+
+    let turned = lab
+        .files
+        .rotate_service_key(
+            &owner(),
+            pipeline.id,
+            observer_domain::files::RotateKeyRequest {
+                expires_in_days: None,
+            },
+        )
+        .await
+        .unwrap();
+    let new = Arc::new(PrivateKey::from_openssh(&turned.private_key).unwrap());
+
+    assert!(ends_soon(&before).await, "the session of the old key still reads");
+    assert!(lab.connect("+deploy", old).await.is_none());
+    let after = lab.connect("+deploy", new).await.unwrap();
+    assert!(
+        after
+            .read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_live_session_shows_what_it_read_and_ends_when_a_manager_closes_it() {
+    let lab = Lab::new().await;
+    let sftp = lab.connect_linus().await;
+    let manifest = sftp
+        .read("/resources/[maps]/harbour/fxmanifest.lua")
+        .await
+        .unwrap();
+
+    let live = lab.files.sessions();
+    assert_eq!(live.len(), 1);
+    assert_eq!(live[0].login, "linus");
+    assert_eq!(live[0].servers, ["default"]);
+    assert_eq!(live[0].read.files, 1);
+    assert_eq!(live[0].read.bytes, manifest.len() as u64);
+
+    lab.files.close_session(&owner(), live[0].id).await.unwrap();
+    assert!(ends_soon(&sftp).await, "the closed session still reads");
+    for _ in 0..50 {
+        if lab.entries(AuditAction::FileSessionClosed).await == 1 {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    let closed: String = lab
+        .db
+        .read(|conn| {
+            conn.query_row(
+                "SELECT details FROM audit_log WHERE action = 'file_session_closed'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+        .await
+        .unwrap();
+    let closed: serde_json::Value = serde_json::from_str(&closed).unwrap();
+    assert_eq!(closed["read"]["bytes"], manifest.len());
+    assert_eq!(lab.entries(AuditAction::FileSessionOpened).await, 1);
+    assert_eq!(lab.entries(AuditAction::FileSessionDisconnected).await, 1);
+    assert_eq!(lab.files.sessions(), []);
+    assert!(
+        lab.connect("linus", Arc::clone(&lab.key)).await.is_some(),
+        "it may log in again"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_session_ends_at_once_when_a_server_it_reaches_is_removed() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    let sftp = lab.connect_linus().await;
+    assert_eq!(names(&sftp, "/").await, ["default", "test"]);
+
+    lab.servers.remove(&owner(), "test").await.unwrap();
+
+    let mut ended = false;
+    for _ in 0..50 {
+        if sftp
+            .read("/default/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+        {
+            ended = true;
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(20)).await;
+    }
+    assert!(
+        ended,
+        "the session reached the removed server's folder for another 15 s"
+    );
+    assert_eq!(names(&lab.connect_linus().await, "/").await, ["resources"]);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_past_the_daily_budget_fails_and_the_next_is_refused() {
+    let lab = Lab::new().await;
+    let (pipeline, key) = lab.pipeline().await;
+    lab.change_pipeline(&pipeline, |change| change.daily_budget = Some(1_000))
+        .await;
+    let sftp = lab.connect("+deploy", key).await.unwrap();
+
+    let mut small = sftp.create("/resources/[maps]/harbour/a.ytd").await.unwrap();
+    small.write_all(&[1; 600]).await.unwrap();
+    small.shutdown().await.unwrap();
+    drop(small);
+    let mut large = sftp.create("/resources/[maps]/harbour/b.ytd").await.unwrap();
+    let _ = large.write_all(&[2; 600]).await;
+    let _ = large.shutdown().await;
+    drop(large);
+
+    let harbour = lab.root.join("resources/[maps]/harbour");
+    assert_eq!(std::fs::read(harbour.join("a.ytd")).unwrap().len(), 600);
+    assert!(
+        !harbour.join("b.ytd").exists(),
+        "1,200 bytes of 1,000 were committed"
+    );
+    assert!(sftp.create("/resources/[maps]/harbour/c.ytd").await.is_err());
+    assert_eq!(lab.files.accesses().await.unwrap().services[0].budget_used, 1_200);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_access_rate_holds_its_reads_back_and_the_shared_rate_its_uploads() {
+    let lab = Lab::new().await;
+    std::fs::write(lab.root.join("resources/big.bin"), vec![0u8; 900_000]).unwrap();
+    let (pipeline, key) = lab.pipeline().await;
+    lab.change_pipeline(&pipeline, |change| change.max_rate = Some(300_000))
+        .await;
+    let sftp = lab.connect("+deploy", key).await.unwrap();
+    let started = std::time::Instant::now();
+    let read = sftp.read("/resources/big.bin").await.unwrap();
+    let reading = started.elapsed();
+    assert_eq!(read.len(), 900_000);
+    assert!(
+        reading >= std::time::Duration::from_millis(1_500),
+        "900 kB at 300 kB/s took {reading:?}"
+    );
+
+    lab.change_settings(|change| change.max_rate = Some(300_000))
+        .await;
+    let linus = lab.connect_linus().await;
+    let started = std::time::Instant::now();
+    let mut upload = linus.create("/resources/upload.bin").await.unwrap();
+    upload.write_all(&vec![3u8; 900_000]).await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    let uploading = started.elapsed();
+    assert!(
+        uploading >= std::time::Duration::from_millis(1_500),
+        "900 kB at 300 kB/s took {uploading:?}"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_that_would_leave_less_than_the_disk_floor_is_refused_audited() {
+    let lab = Lab::new().await;
+    lab.change_settings(|change| change.disk_floor = u64::MAX / 2)
+        .await;
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.create("/resources/[maps]/harbour/client.lua").await.is_err());
+    assert!(!lab.root.join("resources/[maps]/harbour/client.lua").exists());
+    let reason: String = lab
+        .db
+        .read(|conn| {
+            conn.query_row(
+                "SELECT details ->> 'reason' FROM audit_log WHERE action = 'file_refused'",
+                [],
+                |row| row.get(0),
+            )
+            .map_err(StoreError::from)
+        })
+        .await
+        .unwrap();
+    assert_eq!(reason, "diskFloor");
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn connections_past_the_caps_before_login_are_closed_as_they_come() {
+    use tokio::io::AsyncReadExt;
+
+    let lab = Lab::new().await;
+    lab.change_settings(|change| {
+        change.max_pending = 2;
+        change.max_pending_per_network = 1;
+    })
+    .await;
+    let banner = |mut stream: tokio::net::TcpStream| async move {
+        let mut first = [0u8; 4];
+        let read = tokio::time::timeout(std::time::Duration::from_secs(5), stream.read(&mut first))
+            .await
+            .unwrap()
+            .unwrap_or(0);
+        (read, first, stream)
+    };
+
+    let waiting = tokio::net::TcpStream::connect(lab.address).await.unwrap();
+    let (read, first, waiting) = banner(waiting).await;
+    assert_eq!((read, &first), (4, b"SSH-"));
+    let (read, _, _) = banner(tokio::net::TcpStream::connect(lab.address).await.unwrap()).await;
+    assert_eq!(
+        read, 0,
+        "a second connection from the network that has not logged in yet is closed"
+    );
+
+    drop(waiting);
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let (read, first, _) = banner(tokio::net::TcpStream::connect(lab.address).await.unwrap()).await;
+    assert_eq!((read, &first), (4, b"SSH-"));
+    tokio::time::sleep(std::time::Duration::from_millis(100)).await;
+    let logged_in = lab.connect_linus().await;
+    drop(logged_in);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn idle_connections_filling_the_port_make_room_for_a_login_from_another_network() {
+    use tokio::io::AsyncReadExt;
+
+    let lab = Lab::new().await;
+    lab.change_settings(|change| {
+        change.max_pending = 2;
+        change.max_pending_per_network = 2;
+    })
+    .await;
+    // Another network than the login's: Windows and Linux answer on all of 127.0.0.0/8.
+    let idle = || async {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.2:0".parse().unwrap()).unwrap();
+        let mut stream = socket.connect(lab.address).await.unwrap();
+        let mut banner = [0u8; 4];
+        stream.read_exact(&mut banner).await.unwrap();
+        assert_eq!(&banner, b"SSH-");
+        stream
+    };
+    let mut oldest = idle().await;
+    let _newest = idle().await;
+
+    let sftp = lab.connect_linus().await;
+
+    assert!(
+        sftp.read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), oldest.read_to_end(&mut rest)).await;
+    assert!(
+        closed.is_ok(),
+        "the oldest idle connection was not closed to make room"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_grown_in_one_request_below_the_disk_floor_fails() {
+    let lab = Lab::new().await;
+    lab.change_settings(|change| change.disk_floor = 0).await;
+    let sftp = lab.connect_linus().await;
+    let upload = sftp.create("/resources/[maps]/harbour/client.lua").await.unwrap();
+    lab.change_settings(|change| change.disk_floor = u64::MAX / 2)
+        .await;
+
+    let mut grown = russh_sftp::client::fs::Metadata::empty();
+    grown.size = Some(500_000);
+    let refused = upload.set_metadata(grown).await;
+
+    assert!(refused.is_err(), "the upload grew below the disk floor");
+    drop(upload);
+    assert!(!lab.root.join("resources/[maps]/harbour/client.lua").exists());
+    lab.close().await;
 }

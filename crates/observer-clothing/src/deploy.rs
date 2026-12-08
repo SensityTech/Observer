@@ -17,7 +17,7 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use observer_platform::{ConfinedTree, EntryKind, Folder, RelativePath, TreeError};
+use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TreeError};
 
 use crate::build::Manifest;
 
@@ -124,12 +124,10 @@ impl Places {
 
     /// `path`, one of the places, below the server folder.
     fn relative(&self, path: &Path) -> Result<RelativePath, DeployError> {
-        let escaped = || DeployError::Tree {
+        crate::resource::below(&self.server, path).ok_or_else(|| DeployError::Tree {
             path: path.display().to_string(),
             source: TreeError::Escaped,
-        };
-        let rest = path.strip_prefix(&self.server).map_err(|_| escaped())?;
-        RelativePath::new(rest.iter().map(|part| part.to_string_lossy().into_owned())).map_err(|_| escaped())
+        })
     }
 }
 
@@ -446,15 +444,23 @@ pub fn landed(places: &Places, manifest: &Manifest) -> bool {
     let Ok(resource) = places.relative(&places.resource) else {
         return false;
     };
+    // Each folder is listed rather than each file looked up: a file a swap put in place is often a
+    // hard link to the deployed one, which a lookup on Unix refuses.
+    let mut listed: BTreeMap<Vec<String>, Vec<Entry>> = BTreeMap::new();
     manifest.files.iter().all(|(relative, (_, size))| {
         let Some((parts, name)) = split(relative) else {
             return false;
         };
-        below(&resource, &parts)
-            .ok()
-            .and_then(|folder| folder.join(&name).ok())
-            .and_then(|path| tree.entry(&path).ok())
-            .is_some_and(|entry| entry.kind == EntryKind::File && entry.size == *size)
+        let entries = listed.entry(parts).or_insert_with_key(|parts| {
+            below(&resource, parts)
+                .ok()
+                .and_then(|folder| tree.open_folder(&folder).ok())
+                .and_then(|folder| tree.list(&folder).ok())
+                .unwrap_or_default()
+        });
+        entries
+            .iter()
+            .any(|entry| entry.name == name && entry.kind == EntryKind::File && entry.size == *size)
     })
 }
 
@@ -485,7 +491,11 @@ pub fn write_record(places: &Places, bytes: &[u8]) -> Result<(), DeployError> {
     let mut temporary = tree
         .create_temporary(&folder, &temporary_name)
         .map_err(tree_error(&path))?;
-    if let Err(error) = temporary.file().write_all(bytes) {
+    if let Err(error) = temporary
+        .file()
+        .write_all(bytes)
+        .and_then(|()| temporary.file().sync_all())
+    {
         let _ = tree.discard(&folder, temporary);
         return Err(DeployError::Tree {
             path: path.to_string(),

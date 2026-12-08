@@ -11,6 +11,7 @@ use super::live::receive;
 use super::{HOST, ORIGIN, Reply, Server, Session};
 
 const VIEWS: &str = "/api/servers/default/views";
+const STATUS: &str = "/api/servers/default/views/status";
 const PLAYERS_VIEW: &str = "4000";
 const PLAYERS_WATCH: &str = "8000004000";
 
@@ -98,6 +99,23 @@ async fn watching_a_player_takes_its_own_permission_and_a_ticket() {
         stopped,
         json!({ "type": "refused", "error": { "code": "server_not_running", "params": {} } })
     );
+}
+
+#[tokio::test]
+async fn the_views_say_whether_they_run_to_who_may_watch_even_while_they_are_off() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "grace", PLAYERS_VIEW).await;
+
+    let off = server.call(Method::GET, STATUS, Some(&owner), None).await;
+    let refused = server.call(Method::GET, STATUS, Some(&viewer), None).await;
+    server.turn_views(&owner, true).await;
+    let on = server.call(Method::GET, STATUS, Some(&owner), None).await;
+
+    assert_eq!(off.status, StatusCode::OK, "{}", off.text);
+    assert_eq!(off.json(), json!({ "running": false }));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(on.json(), json!({ "running": true }));
 }
 
 #[tokio::test]

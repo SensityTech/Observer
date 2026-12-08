@@ -124,7 +124,8 @@
 //!
 //! The bridge's `observer_cmd <hex>` prints the event it decodes, which the real bridge does not, so
 //! that tests can see it arrive; a refusal prints the message as JSON after `refused`, and a kick
-//! after `kicked` and the player's id, which the real bridge shows the player instead. A convar
+//! after `kicked` and the player's id, which the real bridge shows the player instead. A state it is
+//! told prints `observer:stateChanged` when a part of it moved, as the real bridge raises it. A convar
 //! typed alone gets the first line FXServer prints for it, ` "name" is "value"`; unknown commands
 //! get FXServer's `No such command <name>.`
 
@@ -356,6 +357,8 @@ struct Fake {
     holds: BTreeSet<String>,
     /// Once the bridge raised `observer:shuttingDown`: when each holder releases the stop by itself.
     stopping: Option<Vec<(Instant, String)>>,
+    /// The state Observer told the bridge last.
+    state: Option<serde_json::Value>,
     quit_at: Option<Instant>,
     profiler: profiler::Profiler,
     /// `fake_log_rate`: when the next page of lines is due, and how many were written.
@@ -513,6 +516,7 @@ fn main() {
             started: Vec::new(),
             holds: BTreeSet::new(),
             stopping: None,
+            state: None,
             quit_at: None,
             profiler: profiler::Profiler::default(),
             flood: (None, 0),
@@ -1611,6 +1615,7 @@ impl Fake {
                 console::script(&bridge, &format!("txAdmin:events:{event} {}", payload["event"]));
             }
             Some("serverName") => self.server_name(payload["name"].as_str()),
+            Some("state") => self.take_state(&bridge, payload.clone()),
             Some(_) => {}
             None => {
                 // A message for a player who left, or whose id another player holds now.
@@ -1619,6 +1624,8 @@ impl Fake {
                 {
                     return;
                 }
+                let maintained =
+                    command["event"].as_str() == Some("maintenance") && self.take_maintenance(payload);
                 console::script(
                     &bridge,
                     &format!(
@@ -1627,11 +1634,78 @@ impl Fake {
                         payload
                     ),
                 );
+                if maintained {
+                    self.state_changed(&bridge, "maintenance");
+                }
                 if command["event"].as_str() == Some("shuttingDown") {
                     self.shutting_down();
+                    self.state_stopping(&bridge);
                 }
             }
         }
+    }
+
+    /// Keeps the state Observer tells, and raises `observer:stateChanged` with the parts that moved,
+    /// as the bridge's `takeState`. Once the stop began the server stays stopping.
+    fn take_state(&mut self, bridge: &str, mut state: serde_json::Value) {
+        const PARTS: [&str; 4] = ["server", "nextRestart", "maintenance", "allowlist"];
+        if let Some(kept) = self.state.as_ref().filter(|_| self.stopping.is_some()) {
+            state["server"] = kept["server"].clone();
+        }
+        let changed: Vec<&str> = PARTS
+            .into_iter()
+            .filter(|part| {
+                self.state
+                    .as_ref()
+                    .is_none_or(|kept| kept.get(part) != state.get(part))
+            })
+            .collect();
+        self.state = Some(state.clone());
+        if !changed.is_empty() {
+            state["changed"] = json!(changed);
+            console::script(bridge, &format!("observer:stateChanged {state}"));
+        }
+    }
+
+    fn state_stopping(&mut self, bridge: &str) {
+        let Some(state) = &mut self.state else {
+            return;
+        };
+        if state["server"]["state"] == "stopping" {
+            return;
+        }
+        state["server"]["state"] = json!("stopping");
+        self.state_changed(bridge, "server");
+    }
+
+    /// Takes `observer:maintenance` into the state before it is raised, as the bridge's
+    /// `stateMaintenance`: whether the state moved.
+    fn take_maintenance(&mut self, event: &serde_json::Value) -> bool {
+        let Some(state) = &mut self.state else {
+            return false;
+        };
+        let Some(on) = event["on"].as_bool() else {
+            return false;
+        };
+        let maintenance = if on {
+            json!({ "on": true, "at": event["at"], "by": event["by"] })
+        } else {
+            json!({ "on": false })
+        };
+        if state["maintenance"] == maintenance {
+            return false;
+        }
+        state["maintenance"] = maintenance;
+        true
+    }
+
+    fn state_changed(&self, bridge: &str, part: &str) {
+        let Some(state) = &self.state else {
+            return;
+        };
+        let mut raised = state.clone();
+        raised["changed"] = json!([part]);
+        console::script(bridge, &format!("observer:stateChanged {raised}"));
     }
 
     /// The connected player Observer named by id and licence, as the bridge's `named` reads them:

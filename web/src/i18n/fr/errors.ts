@@ -381,6 +381,14 @@ export const errors = section('errors', {
     discord_wrong_address: (params) =>
         `La connexion Discord fonctionne à l’adresse propre du panel\u00a0: ${stringParam(params, 'address')}.`,
     discord_account: 'Ce compte se connecte avec Discord et n’a pas de mot de passe ici.',
+    two_factor_required: 'Saisissez le code de votre application d’authentification.',
+    invalid_two_factor_code:
+        'Ce code n’est pas le bon, ou a déjà servi. Saisissez le code que votre application affiche maintenant, ou un code de secours inutilisé.',
+    two_factor_setup_required: 'Configurez la double authentification avant de continuer.',
+    two_factor_already_enabled: 'La double authentification est déjà activée pour votre compte.',
+    two_factor_not_enabled: 'La double authentification n’est pas activée pour votre compte.',
+    two_factor_enforced:
+        'Le propriétaire du serveur exige la double authentification de chaque compte à mot de passe : elle reste activée.',
     discord_other_account: 'Ce compte Discord n’est pas celui auquel ce compte appartient.',
     invalid_discord_links: 'Certains de ces éléments ne sont pas des ID de rôle Discord.',
     invalid_launch_settings: 'Certains réglages sont à corriger. Chacun dit pourquoi sous son champ.',
@@ -518,7 +526,17 @@ export const errors = section('errors', {
             ? 'Un nom de pipeline fait de 1 à 32 lettres minuscules, chiffres et tirets.'
             : params.field === 'networks'
               ? 'Chaque réseau est une adresse ou un bloc comme 192.0.2.0/24.'
-              : 'Une clé de pipeline dure de 1 à 365 jours.',
+              : params.field === 'rate'
+                ? 'Un débit vaut au moins 1 octet par seconde, ou aucun.'
+                : params.field === 'budget'
+                  ? 'Un budget quotidien vaut au moins 1 octet, ou aucun.'
+                  : 'Une clé de pipeline dure de 1 à 365 jours.',
+    invalid_file_settings: (params) =>
+        params.field === 'maxRate'
+            ? 'Le débit partagé des envois vaut au moins 1 octet par seconde et 10 Go/s au plus, ou aucun.'
+            : params.field === 'maxPending'
+              ? `Connexions pas encore identifiées : de 1 à ${String(params.max)}.`
+              : `Par réseau : de 1 à ${String(params.max)}, pas plus qu’en tout.`,
     too_many_keys: (params) =>
         typeof params.max === 'number' ? `Un accès a ${params.max} clés au plus.` : 'Trop de clés.',
     player_not_found: 'Ce joueur n’est plus enregistré\u00a0: il a été oublié, ou son profil a expiré.',
@@ -635,6 +653,8 @@ export const errors = section('errors', {
         'Arrêtez d’abord FXServer\u00a0: les outils ne modifient des fichiers que lorsqu’il est arrêté.',
     tool_not_available:
         'Cet outil ne fonctionne que sur les serveurs GTA V\u00a0: ce serveur fait tourner RedM.',
+    textures_not_measured:
+        'Observer ne réécrit pas encore les textures de FiveM pour GTAV Enhanced\u00a0: leur organisation n’est pas mesurée.',
     feature_disabled: (params) => {
         const key = stringParam(params, 'feature');
         const name = featureName(key);
@@ -718,11 +738,11 @@ export const errors = section('errors', {
             notAPed:
                 'Ces fichiers ne sont pas le ped freemode\u00a0: son .yft, dont le squelette doit se lire, vient avec ses parties du corps.',
             notClips: 'Ces fichiers ne contiennent aucun dictionnaire de clips .ycd qu’Observer lise.',
+            notLinked:
+                'Envoyez un seul fichier\u00a0: un .ydd au format Legacy pour le modèle première personne, ou un .yld pour la physique.',
         })[stringParam(params, 'reason')] ??
         'Ces fichiers ont été refusés\u00a0: un fichier fait 64 Mo au plus, et un zip ne doit contenir aucun chemin hors de lui.',
     clothing_nothing_to_roll_back: 'Aucune ressource n’est gardée d’avant le dernier déploiement.',
-    clothing_deploy_unavailable:
-        'FXServer tourne sous un compte à lui, qui peut modifier le dossier du serveur\u00a0: tant que c’est le cas, Observer ne met aucune ressource de vêtements en place ni ne la remet. Voir le README.',
     clothing_ped_unavailable:
         'Les vêtements ne sont pas dessinés sur le ped\u00a0: activez-le dans les réglages des vêtements, et envoyez les fichiers du ped depuis votre jeu.',
     clothing_not_exportable:
@@ -753,6 +773,9 @@ export const errors = section('errors', {
         'Le hub n’a pas prouvé qu’il est celui que nomme la chaîne d’appairage. Rien n’a été appairé.',
     node_already_paired: 'Cet Observer est déjà appairé à un hub. Oubliez-le d’abord.',
     node_not_paired: 'Cet Observer n’est appairé à aucun hub.',
+    node_up_to_date: (params) =>
+        `Ce nœud fait tourner Observer ${stringParam(params, 'version')}, la version du hub ou une plus récente : il n’y a rien à lui demander.`,
+    ban_from_hub: 'Ce ban vient du hub : levez-le ou modifiez-le là-bas.',
     invalid_server_id: (params) =>
         `L’ID d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus\u00a0: lettres minuscules, chiffres et tirets, ni au début ni à la fin.`,
     invalid_server_name: (params) =>

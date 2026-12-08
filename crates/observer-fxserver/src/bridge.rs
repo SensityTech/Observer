@@ -14,6 +14,7 @@ use observer_domain::schedule::RestartSource;
 use serde::{Deserialize, Serialize, Serializer};
 use serde_json::Value;
 
+use crate::health::Problem;
 use crate::layout::Layout;
 use crate::resources::Reported;
 use crate::stdin::{MAX_BRIDGE_JSON, safe};
@@ -36,7 +37,7 @@ pub(crate) const REPORT_TYPE: &str = "observer";
 
 /// The version of the server events the bridge raises; it must match `CONTRACT_VERSION` in
 /// `server.lua`.
-pub const CONTRACT_VERSION: u32 = 10;
+pub const CONTRACT_VERSION: u32 = 11;
 
 /// The most resources that can hold a stop at once; it must match `HOLDS_MAX` in `server.lua`.
 pub const MAX_HOLDERS: usize = 64;
@@ -233,6 +234,293 @@ pub enum BridgeEvent {
     /// Maintenance mode was turned on or off, and again at each start while it is on. `at` is
     /// when it was turned on, or off.
     Maintenance { on: bool, at: i64, by: String },
+    /// What one login changed in the server folder over SFTP, a few seconds of it at a time.
+    FilesChanged {
+        /// The server's id in Observer.
+        server: String,
+        by: String,
+        /// The first change told, and the last.
+        since: i64,
+        at: i64,
+        /// The resource folders a change reached, by name, sorted.
+        resources: Vec<String>,
+        changes: Vec<ChangedPath>,
+        counts: ChangeCounts,
+        /// Paths and resources left out because they could not be told safely.
+        skipped: u32,
+        /// Changes or resources left out to keep the event within what the console takes.
+        truncated: bool,
+    },
+}
+
+/// What a commit over SFTP did to a path of the server folder.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum FileChangeKind {
+    /// A file uploaded, new or in place of the one there.
+    Written,
+    /// A file renamed or moved, to `to`.
+    Renamed,
+    Deleted,
+    FolderCreated,
+    FolderRemoved,
+    /// A folder renamed or moved, with all it holds, to `to`.
+    FolderMoved,
+}
+
+impl FileChangeKind {
+    fn folder(self) -> bool {
+        matches!(
+            self,
+            Self::FolderCreated | Self::FolderRemoved | Self::FolderMoved
+        )
+    }
+}
+
+/// One change of `observer:filesChanged`: paths below the server folder, with `/`.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct ChangedPath {
+    pub path: String,
+    pub change: FileChangeKind,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+}
+
+/// Every change of a batch, listed or not.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ChangeCounts {
+    pub written: u32,
+    pub renamed: u32,
+    pub deleted: u32,
+    pub folder_created: u32,
+    pub folder_removed: u32,
+    pub folder_moved: u32,
+}
+
+impl ChangeCounts {
+    fn count(&mut self, kind: FileChangeKind) {
+        let count = match kind {
+            FileChangeKind::Written => &mut self.written,
+            FileChangeKind::Renamed => &mut self.renamed,
+            FileChangeKind::Deleted => &mut self.deleted,
+            FileChangeKind::FolderCreated => &mut self.folder_created,
+            FileChangeKind::FolderRemoved => &mut self.folder_removed,
+            FileChangeKind::FolderMoved => &mut self.folder_moved,
+        };
+        *count = count.saturating_add(1);
+    }
+}
+
+/// What `observer:filesChanged` says before its paths are listed.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FilesHead {
+    pub server: String,
+    pub by: String,
+    pub since: i64,
+    pub at: i64,
+}
+
+/// A change of the server folder, as the SFTP server committed it: paths by their folders below
+/// the server folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FolderChange {
+    pub kind: FileChangeKind,
+    pub path: Vec<String>,
+    pub to: Option<Vec<String>>,
+}
+
+/// The longest path `observer:filesChanged` lists, in characters.
+const MAX_PATH_CHARS: usize = 256;
+
+/// A path as `observer:filesChanged` tells it, `/` between its folders; `None` for one that holds
+/// a control, bidirectional or invisible character, which a resource could print as it is, or
+/// that passes [`MAX_PATH_CHARS`].
+fn told_path(path: &[String]) -> Option<String> {
+    let text = path.join("/");
+    let fits = !text.is_empty() && text.chars().count() <= MAX_PATH_CHARS;
+    (fits && !text.chars().any(observer_domain::players::hidden)).then_some(text)
+}
+
+/// The resource a path of the server folder lies in, as FXServer reads `resources`
+/// (`ServerResourceList.cpp`): a folder named `[x]` is a category, any other a resource. `folder`
+/// when the path itself is a folder; a file directly in `resources` or a category is no
+/// resource's.
+pub fn resource_of(path: &[String], folder: bool) -> Option<&str> {
+    let (root, below) = path.split_first()?;
+    let resources = if cfg!(windows) {
+        root.eq_ignore_ascii_case(RESOURCES_FOLDER)
+    } else {
+        root == RESOURCES_FOLDER
+    };
+    if !resources {
+        return None;
+    }
+    let at = below
+        .iter()
+        .position(|name| !(name.starts_with('[') && name.ends_with(']')))?;
+    let name = below[at].as_str();
+    let inside = at + 1 < below.len() || folder;
+    (inside && crate::changes::is_resource_folder(name)).then_some(name)
+}
+
+const RESOURCES_FOLDER: &str = "resources";
+
+/// `observer:filesChanged` for one batch, with as many of its changes as fit the console's line,
+/// in the order given, after every resource they reached. A resource's name outside
+/// `[A-Za-z0-9_.-]{1,64}` and a path [`told_path`] refuses are counted in `skipped`, never sent.
+/// The encoded event is measured, never a count of entries.
+pub fn files_changed(head: &FilesHead, changes: &[FolderChange]) -> BridgeEvent {
+    let mut counts = ChangeCounts::default();
+    let mut skipped = 0;
+    let mut resources: Vec<String> = Vec::new();
+    let mut listed: Vec<ChangedPath> = Vec::new();
+    for change in changes {
+        counts.count(change.kind);
+        for path in std::iter::once(&change.path).chain(change.to.as_ref()) {
+            match resource_of(path, change.kind.folder()) {
+                Some(name) if !safe(name, 64, b"_.-") => skipped += 1,
+                Some(name) if !resources.iter().any(|known| known == name) => resources.push(name.to_owned()),
+                _ => {}
+            }
+        }
+        let path = told_path(&change.path);
+        let to = change.to.as_deref().map(told_path);
+        match (path, to) {
+            (Some(path), None) => listed.push(ChangedPath {
+                path,
+                change: change.kind,
+                to: None,
+            }),
+            (Some(path), Some(Some(to))) => listed.push(ChangedPath {
+                path,
+                change: change.kind,
+                to: Some(to),
+            }),
+            _ => skipped += 1,
+        }
+    }
+    resources.sort();
+    listed.dedup();
+    let event = |kept_resources: usize, kept: usize| BridgeEvent::FilesChanged {
+        server: head.server.clone(),
+        by: head.by.clone(),
+        since: head.since,
+        at: head.at,
+        resources: resources[..kept_resources].to_vec(),
+        changes: listed[..kept].to_vec(),
+        counts,
+        skipped,
+        truncated: kept_resources < resources.len() || kept < listed.len(),
+    };
+    let fits = |kept_resources: usize, kept: usize| {
+        serde_json::to_vec(&event(kept_resources, kept)).is_ok_and(|json| json.len() <= MAX_BRIDGE_JSON)
+    };
+    let kept_resources = longest(resources.len(), |kept| fits(kept, 0));
+    let kept = longest(listed.len(), |kept| fits(kept_resources, kept));
+    event(kept_resources, kept)
+}
+
+/// The longest of `0..=len` that `fits`, for a test that only fails past some length.
+fn longest(len: usize, fits: impl Fn(usize) -> bool) -> usize {
+    let (mut low, mut high) = (0, len);
+    while low < high {
+        let middle = (low + high).div_ceil(2);
+        if fits(middle) {
+            low = middle;
+        } else {
+            high = middle - 1;
+        }
+    }
+    low
+}
+
+/// What Observer tells the bridge of the server, which the bridge keeps for the server's resources
+/// to read: once the server is online, and at each change, never asked for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ContractState {
+    pub server: ServerHealth,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub next_restart: Option<UpcomingRestart>,
+    pub maintenance: MaintenanceState,
+    pub allowlist: AllowlistState,
+}
+
+/// The server as Observer sees it. The bridge says `stopping` itself, from `observer:shuttingDown`
+/// on: Observer tells a stopping server nothing more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ServerHealth {
+    pub state: HealthState,
+    /// When it took that state.
+    pub since: i64,
+    /// When this run of FXServer was started.
+    pub started_at: i64,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub problems: Vec<HealthProblem>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HealthState {
+    Online,
+    Degraded,
+}
+
+/// Why a server is degraded, under the contract's own names.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub enum HealthProblem {
+    HttpLate,
+    HeartbeatLate,
+    MainThreadStalled,
+    ProbeUnauthorized,
+    WatchdogBark,
+}
+
+impl From<Problem> for HealthProblem {
+    fn from(problem: Problem) -> Self {
+        match problem {
+            Problem::HttpLate => Self::HttpLate,
+            Problem::HeartbeatLate => Self::HeartbeatLate,
+            Problem::MainThreadStalled => Self::MainThreadStalled,
+            Problem::ProbeUnauthorized => Self::ProbeUnauthorized,
+            Problem::WatchdogBark => Self::WatchdogBark,
+        }
+    }
+}
+
+/// The restart that comes next, as the schedule has it now.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct UpcomingRestart {
+    pub at: i64,
+    pub reason: RestartSource,
+    /// The minutes before `at` at which `observer:restartScheduled` goes out, largest first.
+    pub warnings: Vec<u32>,
+    /// Who planned the single restart, or delayed the schedule's.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+    /// The schedule's own time for a restart someone delayed.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub delayed_from: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MaintenanceState {
+    pub on: bool,
+    /// When it was turned on; absent while it is off.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub at: Option<i64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub by: Option<String>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
+pub struct AllowlistState {
+    pub on: bool,
 }
 
 /// A number before and after.
@@ -366,6 +654,7 @@ impl BridgeEvent {
             Self::Announcement { .. } => "announcement",
             Self::DirectMessage { .. } => "directMessage",
             Self::Maintenance { .. } => "maintenance",
+            Self::FilesChanged { .. } => "filesChanged",
         }
     }
 
@@ -453,6 +742,9 @@ pub enum BridgeAction {
         #[serde(skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
+    /// Tells the bridge the server's state as Observer sees it, whole, which it keeps for the
+    /// server's resources to read, and raises `observer:stateChanged` for when it moved.
+    State(ContractState),
 }
 
 /// What a refused player reads, and the `observer:playerRefused` the bridge raises for it.
@@ -653,6 +945,7 @@ impl BridgeAction {
             Self::Banned { .. } => "banned",
             Self::Lifted { .. } => "lifted",
             Self::ServerName { .. } => "serverName",
+            Self::State(_) => "state",
         }
     }
 
@@ -751,6 +1044,7 @@ impl BridgeAction {
                 Self::Verdict { refusal: None, .. }
                 | Self::Positions { .. }
                 | Self::ServerName { .. }
+                | Self::State(_)
                 | Self::Entities { .. }
                 | Self::DeleteEntities { .. } => return self,
                 Self::Verdict {
@@ -879,7 +1173,7 @@ mod tests {
     const CONTRACT: &str = include_str!("../../../resource/CONTRACT.md");
     const EXAMPLE: &str = include_str!("../../../resource/observer_example/server.lua");
 
-    fn every_event() -> [BridgeEvent; 8] {
+    fn every_event() -> [BridgeEvent; 9] {
         [
             BridgeEvent::RestartScheduled {
                 at: 0,
@@ -934,6 +1228,17 @@ mod tests {
                 on: true,
                 at: 0,
                 by: String::new(),
+            },
+            BridgeEvent::FilesChanged {
+                server: String::new(),
+                by: String::new(),
+                since: 0,
+                at: 0,
+                resources: Vec::new(),
+                changes: Vec::new(),
+                counts: ChangeCounts::default(),
+                skipped: 0,
+                truncated: false,
             },
         ]
     }
@@ -1322,7 +1627,7 @@ mod tests {
         }
     }
 
-    fn every_action() -> [BridgeAction; 9] {
+    fn every_action() -> [BridgeAction; 10] {
         [
             BridgeAction::Verdict {
                 request: 7,
@@ -1365,7 +1670,352 @@ mod tests {
             BridgeAction::ServerName {
                 name: Some("Aperture RP | maintenance".to_owned()),
             },
+            BridgeAction::State(contract_state()),
         ]
+    }
+
+    fn contract_state() -> ContractState {
+        ContractState {
+            server: ServerHealth {
+                state: HealthState::Degraded,
+                since: 1_793_000_300_000,
+                started_at: 1_793_000_000_000,
+                problems: vec![HealthProblem::HttpLate],
+            },
+            next_restart: Some(UpcomingRestart {
+                at: 1_793_010_000_000,
+                reason: RestartSource::OneOff,
+                warnings: vec![15, 5, 1],
+                by: Some("alice".to_owned()),
+                delayed_from: Some(1_793_009_000_000),
+            }),
+            maintenance: MaintenanceState {
+                on: true,
+                at: Some(1_793_000_100_000),
+                by: Some("bob".to_owned()),
+            },
+            allowlist: AllowlistState { on: true },
+        }
+    }
+
+    #[test]
+    fn the_state_travels_whole_under_the_contract_s_names() {
+        assert_eq!(
+            decode(&BridgeAction::State(contract_state()).encode()),
+            json!({
+                "action": "state",
+                "payload": {
+                    "server": {
+                        "state": "degraded",
+                        "since": 1_793_000_300_000_i64,
+                        "startedAt": 1_793_000_000_000_i64,
+                        "problems": ["httpLate"]
+                    },
+                    "nextRestart": {
+                        "at": 1_793_010_000_000_i64,
+                        "reason": "oneOff",
+                        "warnings": [15, 5, 1],
+                        "by": "alice",
+                        "delayedFrom": 1_793_009_000_000_i64
+                    },
+                    "maintenance": { "on": true, "at": 1_793_000_100_000_i64, "by": "bob" },
+                    "allowlist": { "on": true }
+                }
+            })
+        );
+        let quiet = ContractState {
+            server: ServerHealth {
+                state: HealthState::Online,
+                problems: Vec::new(),
+                ..contract_state().server
+            },
+            next_restart: None,
+            maintenance: MaintenanceState {
+                on: false,
+                at: None,
+                by: None,
+            },
+            allowlist: AllowlistState { on: false },
+        };
+        assert_eq!(
+            decode(&BridgeAction::State(quiet).encode())["payload"],
+            json!({
+                "server": { "state": "online", "since": 1_793_000_300_000_i64, "startedAt": 1_793_000_000_000_i64 },
+                "maintenance": { "on": false },
+                "allowlist": { "on": false }
+            })
+        );
+    }
+
+    #[test]
+    fn the_largest_state_fits_the_console_line() {
+        let name = "n".repeat(64);
+        let largest = BridgeAction::State(ContractState {
+            server: ServerHealth {
+                problems: vec![
+                    HealthProblem::HttpLate,
+                    HealthProblem::HeartbeatLate,
+                    HealthProblem::MainThreadStalled,
+                    HealthProblem::ProbeUnauthorized,
+                    HealthProblem::WatchdogBark,
+                ],
+                ..contract_state().server
+            },
+            next_restart: Some(UpcomingRestart {
+                warnings: vec![u32::MAX; observer_domain::schedule::MAX_WARNINGS],
+                by: Some(name.clone()),
+                ..contract_state().next_restart.unwrap()
+            }),
+            maintenance: MaintenanceState {
+                by: Some(name),
+                ..contract_state().maintenance
+            },
+            allowlist: AllowlistState { on: true },
+        });
+
+        assert!(crate::stdin::allowed(&format!(
+            "observer_cmd {}",
+            largest.encode()
+        )));
+        assert_eq!(largest.clone().fitted(), largest);
+    }
+
+    /// The section of CONTRACT.md under `heading`, to the next of its level.
+    fn section(heading: &str) -> &'static str {
+        let start = CONTRACT
+            .find(heading)
+            .unwrap_or_else(|| panic!("CONTRACT.md has no section {heading}"));
+        let section = &CONTRACT[start..];
+        &section[..section[1..].find("\n## ").map_or(section.len(), |end| end + 1)]
+    }
+
+    #[test]
+    fn the_contract_gives_every_field_of_the_state_and_every_problem() {
+        let section = section("## Server state");
+        let wire = serde_json::to_value(contract_state()).unwrap();
+        for (part, fields) in wire.as_object().unwrap() {
+            assert!(section.contains(&format!("`{part}`")), "{part}");
+            for field in fields.as_object().unwrap().keys() {
+                assert!(section.contains(&format!("| `{field}` |")), "{part}.{field}");
+            }
+        }
+        for field in ["secondsRemaining", "changed"] {
+            assert!(section.contains(&format!("| `{field}` |")), "{field}");
+        }
+        for problem in [
+            HealthProblem::HttpLate,
+            HealthProblem::HeartbeatLate,
+            HealthProblem::MainThreadStalled,
+            HealthProblem::ProbeUnauthorized,
+            HealthProblem::WatchdogBark,
+        ] {
+            let name = serde_json::to_value(problem).unwrap();
+            assert!(
+                section.contains(&format!("`{}`", name.as_str().unwrap())),
+                "{problem:?}"
+            );
+        }
+        for state in ["online", "degraded", "stopping"] {
+            assert!(section.contains(&format!("`{state}`")), "{state}");
+        }
+        let lua = FILES[1].1;
+        assert!(lua.contains("TriggerEvent('observer:stateChanged', "));
+        assert!(EXAMPLE.contains("AddEventHandler('observer:stateChanged'"));
+        assert!(section.contains("### `observer:stateChanged`"));
+    }
+
+    #[test]
+    fn an_unknown_state_reaches_resources_as_false_and_why() {
+        let lua = FILES[1].1;
+        let start = lua
+            .find("local function statePart(name)")
+            .expect("the bridge reads its state");
+        let body = &lua[start..];
+        let body = &body[..body
+            .find(
+                "
+end
+",
+            )
+            .expect("statePart ends")];
+
+        assert!(body.contains("return false, 'unknown'"));
+        // Another resource gets the answer packed as an array without holes: nil and why reach it
+        // as nothing at all.
+        assert!(!body.contains("return nil, '"), "{body}");
+        let section = section("## Server state");
+        assert!(section.contains("returns `false` and"), "{section}");
+        assert!(section.contains("`'unknown'`"), "{section}");
+        assert!(EXAMPLE.contains("if not server then"));
+    }
+
+    #[test]
+    fn the_bridge_takes_a_stop_and_maintenance_into_the_state_before_it_raises_them() {
+        let lua = FILES[1].1;
+        let start = lua
+            .find("RegisterCommand('observer_cmd'")
+            .expect("the bridge takes Observer's commands");
+        let command = &lua[start..];
+        let raised = command
+            .find("TriggerEvent('observer:' .. command.event")
+            .expect("it raises the events");
+
+        for taken in ["stateStopping()", "stateMaintenance(command.payload)"] {
+            let at = command
+                .find(taken)
+                .unwrap_or_else(|| panic!("{taken} is not called"));
+            assert!(at < raised, "{taken} comes after the event");
+        }
+        let told = command
+            .find("stateChanged(moved)")
+            .expect("observer:stateChanged follows");
+        assert!(told > raised);
+    }
+
+    fn changed(kind: FileChangeKind, path: &str, to: Option<&str>) -> FolderChange {
+        let split = |path: &str| path.split('/').map(str::to_owned).collect::<Vec<_>>();
+        FolderChange {
+            kind,
+            path: split(path),
+            to: to.map(split),
+        }
+    }
+
+    fn files_head() -> FilesHead {
+        FilesHead {
+            server: "default".to_owned(),
+            by: "+deploy".to_owned(),
+            since: 1_793_000_000_000,
+            at: 1_793_000_004_000,
+        }
+    }
+
+    #[test]
+    fn a_batch_of_changes_names_the_resources_it_reached_and_lists_its_paths() {
+        let event = files_changed(
+            &files_head(),
+            &[
+                changed(
+                    FileChangeKind::Written,
+                    "resources/[ox]/ox_inventory/client.lua",
+                    None,
+                ),
+                changed(
+                    FileChangeKind::Written,
+                    "resources/[ox]/ox_inventory/client.lua",
+                    None,
+                ),
+                changed(FileChangeKind::Written, "server.cfg", None),
+                changed(
+                    FileChangeKind::Renamed,
+                    "resources/old.lua",
+                    Some("resources/[maps]/harbour/old.lua"),
+                ),
+                changed(FileChangeKind::FolderCreated, "resources/[cars]", None),
+                changed(FileChangeKind::FolderCreated, "resources/[cars]/zentorno", None),
+                changed(FileChangeKind::Deleted, "resources/bad;quit/x.lua", None),
+                changed(FileChangeKind::Deleted, "resources/spoof\u{202e}gol.txt/a", None),
+            ],
+        );
+
+        assert_eq!(
+            decode(&event.encode()),
+            json!({
+                "event": "filesChanged",
+                "payload": {
+                    "server": "default",
+                    "by": "+deploy",
+                    "since": 1_793_000_000_000_i64,
+                    "at": 1_793_000_004_000_i64,
+                    "resources": ["harbour", "ox_inventory", "zentorno"],
+                    "changes": [
+                        { "path": "resources/[ox]/ox_inventory/client.lua", "change": "written" },
+                        { "path": "server.cfg", "change": "written" },
+                        {
+                            "path": "resources/old.lua",
+                            "change": "renamed",
+                            "to": "resources/[maps]/harbour/old.lua"
+                        },
+                        { "path": "resources/[cars]", "change": "folderCreated" },
+                        { "path": "resources/[cars]/zentorno", "change": "folderCreated" },
+                        { "path": "resources/bad;quit/x.lua", "change": "deleted" }
+                    ],
+                    "counts": {
+                        "written": 3, "renamed": 1, "deleted": 2,
+                        "folderCreated": 2, "folderRemoved": 0, "folderMoved": 0
+                    },
+                    "skipped": 3,
+                    "truncated": false
+                }
+            })
+        );
+    }
+
+    #[test]
+    fn a_large_batch_stays_within_what_the_console_takes_resources_first() {
+        let many: Vec<FolderChange> = (0..400)
+            .map(|index| {
+                changed(
+                    FileChangeKind::Written,
+                    &format!("resources/[pack]/{index:0>40}/stream/{index:0>60}.ytd"),
+                    None,
+                )
+            })
+            .collect();
+
+        let event = files_changed(&files_head(), &many);
+
+        let BridgeEvent::FilesChanged {
+            resources,
+            changes,
+            counts,
+            truncated,
+            ..
+        } = &event
+        else {
+            panic!("not filesChanged");
+        };
+        assert!(*truncated);
+        assert_eq!(counts.written, 400);
+        assert!(
+            !resources.is_empty() && changes.is_empty(),
+            "{} {}",
+            resources.len(),
+            changes.len()
+        );
+        assert!(serde_json::to_vec(&event).unwrap().len() <= MAX_BRIDGE_JSON);
+        assert!(crate::stdin::allowed(&format!("observer_cmd {}", event.encode())));
+
+        let few = files_changed(&files_head(), &many[..3]);
+        let BridgeEvent::FilesChanged {
+            changes, truncated, ..
+        } = &few
+        else {
+            panic!("not filesChanged");
+        };
+        assert_eq!((changes.len(), *truncated), (3, false));
+    }
+
+    #[test]
+    fn a_path_lies_in_the_resource_whose_folder_holds_it_past_the_categories() {
+        let of = |path: &str, folder: bool| {
+            let path: Vec<String> = path.split('/').map(str::to_owned).collect();
+            resource_of(&path, folder).map(str::to_owned)
+        };
+
+        assert_eq!(of("resources/chat/server.lua", false).as_deref(), Some("chat"));
+        assert_eq!(
+            of("resources/[a]/[b]/chat/html/x.js", false).as_deref(),
+            Some("chat")
+        );
+        assert_eq!(of("resources/[a]/chat", true).as_deref(), Some("chat"));
+        assert_eq!(of("resources/[a]/chat", false), None, "a file in a category");
+        assert_eq!(of("resources/[a]", true), None);
+        assert_eq!(of("resources/node_modules/x/index.js", false), None);
+        assert_eq!(of("resources/.git/HEAD", false), None);
+        assert_eq!(of("server.cfg", false), None);
+        assert_eq!(of("cache/files/chat/x", false), None);
+        assert_eq!(of("resources", true), None);
     }
 
     #[test]
@@ -1928,7 +2578,11 @@ mod tests {
                 "clearPlayerLabel",
                 "log",
                 "holdShutdown",
-                "releaseShutdown"
+                "releaseShutdown",
+                "getServerState",
+                "getNextRestart",
+                "getMaintenance",
+                "getAllowlist"
             ]
         );
         for export in exports {

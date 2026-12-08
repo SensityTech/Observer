@@ -477,7 +477,7 @@ function HashValue({ label, hash }: { label: string; hash: string }) {
                 size="icon-sm"
                 tone="ghost"
                 icon={copied ? Check : Copy}
-                aria-label={`${copied ? t.common.copied : t.common.copy}: ${label}`}
+                aria-label={t.common.labelled(copied ? t.common.copied : t.common.copy, label)}
                 onClick={() => void copy()}
             />
         </>

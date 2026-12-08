@@ -25,22 +25,53 @@ use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 
 /// The status line changes at most this often.
 const STATUS_EVERY: Duration = Duration::from_secs(1);
+/// The account FXServer runs as, apart from Observer, unless named.
+const DEFAULT_ACCOUNT: &str = "observer-fxserver";
+/// What Observer keeps of root's powers when FXServer runs apart: to start it as its account, to
+/// stop and read its processes, to reach and set the rights of the files of both without dropping a
+/// shared folder's setgid bit, and to listen on a port below 1024 as an earlier root unit could.
+const CAPABILITIES: &str = "CAP_CHOWN CAP_DAC_OVERRIDE CAP_DAC_READ_SEARCH CAP_FOWNER CAP_FSETID CAP_KILL CAP_SETUID CAP_SETGID CAP_SYS_PTRACE CAP_NET_BIND_SERVICE";
+
+#[derive(Debug, clap::Args)]
+pub struct PrintUnitArgs {
+    /// Run FXServer as a local account of its own, apart from Observer, which then runs as root
+    /// with only the powers it needs: a resource can no longer read Observer's data. Print the
+    /// unit with sudo. Without a name, `observer-fxserver`.
+    #[arg(long, value_name = "NAME", num_args = 0..=1, default_missing_value = DEFAULT_ACCOUNT)]
+    fxserver_account: Option<String>,
+}
 
 /// `observer service print-unit`: the unit on stdout, what to do with it on stderr.
-pub fn print_unit(config: &Path) -> anyhow::Result<()> {
+pub fn print_unit(config: &Path, args: &PrintUnitArgs) -> anyhow::Result<()> {
     let binary = std::env::current_exe().context("cannot tell where this binary is")?;
     let config =
         std::path::absolute(config).with_context(|| format!("cannot resolve {}", config.display()))?;
     let folder = config.parent().unwrap_or(Path::new("/"));
     let root = rustix::process::getuid().is_root();
     let user = if root { "root".to_owned() } else { user_name()? };
+    let fxserver = args.fxserver_account.as_deref();
+    if let Some(name) = fxserver {
+        if !valid_account_name(name) {
+            bail!(
+                "{name:?} cannot name a local account: up to 32 lowercase letters, digits, dashes and underscores, a letter first"
+            );
+        }
+        if !root {
+            bail!(
+                "with --fxserver-account, Observer runs as root and FXServer as {name}: print the unit with sudo"
+            );
+        }
+    }
 
-    print!("{}", unit(&binary, &config, folder, &user)?);
+    print!("{}", unit(&binary, &config, folder, &user, fxserver)?);
 
-    if root {
+    if root && fxserver.is_none() {
         eprintln!(
-            "warning: as root, the unit runs Observer and FXServer as root; run this command as the account meant to own the server"
+            "warning: as root, the unit runs Observer and FXServer as root; run this command as the account meant to own the server, or add --fxserver-account"
         );
+    }
+    if let Some(name) = fxserver {
+        eprint!("{}", account_instructions(name));
     }
     if !config.exists() {
         eprintln!(
@@ -50,19 +81,29 @@ pub fn print_unit(config: &Path) -> anyhow::Result<()> {
     }
     eprint!(
         "{}",
-        instructions(plain(binary.as_os_str())?, plain(config.as_os_str())?, &user)
+        instructions(
+            plain(binary.as_os_str())?,
+            plain(config.as_os_str())?,
+            &user,
+            fxserver
+        )
     );
     Ok(())
 }
 
 /// What to do with the unit. The commands name this binary, which an extracted archive does not
 /// put on `PATH`, and run as printed in a POSIX shell.
-fn instructions(binary: &str, config: &str, user: &str) -> String {
+fn instructions(binary: &str, config: &str, user: &str, fxserver: Option<&str>) -> String {
     let observer = format!("{} --config {}", shell_quoted(binary), shell_quoted(config));
+    // The unit of the account apart is printed as root, and asks for the account again.
+    let print = match fxserver {
+        Some(name) => format!("sudo {observer} service print-unit --fxserver-account {name}"),
+        None => format!("{observer} service print-unit"),
+    };
     format!(
         "
 Install it with:
-  {observer} service print-unit | sudo tee /etc/systemd/system/observer.service
+  {print} | sudo tee /etc/systemd/system/observer.service
   sudo systemctl daemon-reload && sudo systemctl enable --now observer
 Then, as {user}, print the link that creates the owner:
   {observer} setup-link
@@ -86,14 +127,51 @@ fn shell_quoted(text: &str) -> String {
     }
 }
 
-fn unit(binary: &Path, config: &Path, folder: &Path, user: &str) -> anyhow::Result<String> {
-    let exec = [
+/// What makes FXServer's account, before the unit starts.
+fn account_instructions(name: &str) -> String {
+    format!(
+        "
+Create FXServer's account first, which may not log in:
+  sudo useradd --system --user-group --create-home --home-dir /var/lib/{name} --shell /usr/sbin/nologin {name}
+At each start, Observer keeps {name} out of its data folder, its configuration and its executable,
+and lets it change each server's folder and the builds' folder.
+"
+    )
+}
+
+/// What `useradd` takes by default, kept to what needs no quoting anywhere.
+fn valid_account_name(name: &str) -> bool {
+    (1..=32).contains(&name.len())
+        && name.starts_with(|first: char| first.is_ascii_lowercase() || first == '_')
+        && name.chars().all(|character| {
+            character.is_ascii_lowercase() || character.is_ascii_digit() || "_-".contains(character)
+        })
+}
+
+fn unit(
+    binary: &Path,
+    config: &Path,
+    folder: &Path,
+    user: &str,
+    fxserver: Option<&str>,
+) -> anyhow::Result<String> {
+    let mut exec = vec![
         quoted(binary.as_os_str())?,
         "--config".to_owned(),
         quoted(config.as_os_str())?,
         "run".to_owned(),
-    ]
-    .join(" ");
+    ];
+    let mut apart = String::new();
+    if let Some(name) = fxserver {
+        exec.extend(["--fxserver-account".to_owned(), name.to_owned()]);
+        apart = format!(
+            "# FXServer runs as {name}; Observer keeps only the powers it needs, and makes its files its own.
+CapabilityBoundingSet={CAPABILITIES}
+UMask=0077
+"
+        );
+    }
+    let exec = exec.join(" ");
     let folder = specifiers(folder.as_os_str())?;
     let restart = crate::update::RESTART_CODE;
     Ok(format!(
@@ -121,7 +199,7 @@ LimitNOFILE=65536
 NoNewPrivileges=yes
 PrivateTmp=yes
 ProtectSystem=full
-
+{apart}
 [Install]
 WantedBy=multi-user.target
 "
@@ -377,7 +455,65 @@ mod tests {
 
     fn unit_for(binary: &str, config: &str) -> anyhow::Result<String> {
         let config = PathBuf::from(config);
-        unit(Path::new(binary), &config, config.parent().unwrap(), "ada")
+        unit(Path::new(binary), &config, config.parent().unwrap(), "ada", None)
+    }
+
+    #[test]
+    fn with_its_own_account_fxserver_runs_apart_and_observer_keeps_few_powers() {
+        let config = PathBuf::from("/srv/fivem/observer.toml");
+        let unit = unit(
+            Path::new("/opt/observer/observer"),
+            &config,
+            config.parent().unwrap(),
+            "root",
+            Some("observer-fxserver"),
+        )
+        .unwrap();
+
+        for line in [
+            "User=root",
+            "ExecStart=/opt/observer/observer --config /srv/fivem/observer.toml run --fxserver-account observer-fxserver",
+            "UMask=0077",
+            "NoNewPrivileges=yes",
+        ] {
+            assert!(
+                unit.lines().any(|candidate| candidate == line),
+                "no {line:?} in
+{unit}"
+            );
+        }
+        let bounded = unit
+            .lines()
+            .find_map(|line| line.strip_prefix("CapabilityBoundingSet="))
+            .unwrap();
+        assert!(
+            bounded.contains("CAP_SETUID") && !bounded.contains("CAP_SYS_ADMIN"),
+            "{bounded}"
+        );
+        assert!(account_instructions("observer-fxserver").contains("useradd --system"));
+        assert!(
+            bounded.contains("CAP_FSETID"),
+            "a shared folder keeps its setgid bit: {bounded}"
+        );
+        let printed = instructions(
+            "/opt/observer/observer",
+            "/srv/fivem/observer.toml",
+            "root",
+            Some("observer-fxserver"),
+        );
+        assert!(
+            printed.contains("  sudo /opt/observer/observer --config /srv/fivem/observer.toml service print-unit --fxserver-account observer-fxserver | sudo tee /etc/systemd/system/observer.service"),
+            "the unit installed is the one apart: {printed}"
+        );
+    }
+
+    #[test]
+    fn an_account_name_is_one_useradd_takes() {
+        assert!(valid_account_name("observer-fxserver"));
+        assert!(valid_account_name("_fx2"));
+        for refused in ["", "Observer", "1fx", "fx server", "fx;rm", &"a".repeat(33)] {
+            assert!(!valid_account_name(refused), "{refused:?}");
+        }
     }
 
     #[test]
@@ -434,6 +570,7 @@ mod tests {
             "/home/ada/observer-0.1.0/observer",
             "/srv/bob's server/observer.toml",
             "ada",
+            None,
         );
 
         for line in [

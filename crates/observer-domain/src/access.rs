@@ -1,7 +1,21 @@
 //! What an account holds on each server: its own permissions and each role's, on the servers each is
-//! limited to, or everywhere.
+//! limited to, or everywhere. At a hub, a list may also name a node's server as `node/server`, or
+//! every server of a node as `node/*`.
 
 use crate::permissions::Permissions;
+
+/// What a hub's list names for every server of a node, after the node's id and its slash.
+pub const EVERY_SERVER_OF_NODE: &str = "*";
+
+/// How a hub's lists and its relay name a server of one of its nodes.
+pub fn node_server(node: &str, server: &str) -> String {
+    format!("{node}/{server}")
+}
+
+/// The node and the server a hub's list names, when it names a node's.
+pub fn split_node_server(entry: &str) -> Option<(&str, &str)> {
+    entry.split_once('/')
+}
 
 /// What the account's own permissions or one of its roles give, and where.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -15,7 +29,7 @@ impl Grant {
     fn holds_on(&self, server: Option<&str>) -> bool {
         match (&self.servers, server) {
             (None, _) => true,
-            (Some(servers), Some(server)) => servers.iter().any(|each| each == server),
+            (Some(servers), Some(server)) => servers.iter().any(|each| names(each, server)),
             (Some(_), None) => false,
         }
     }
@@ -40,6 +54,17 @@ impl Access {
             .filter(|grant| grant.holds_on(server))
             .fold(Permissions::NONE, |held, grant| held | grant.permissions)
             .closed()
+    }
+}
+
+/// Whether a list's entry holds on `server`: the same name, or `node/*` for a server of that node.
+fn names(entry: &str, server: &str) -> bool {
+    if entry == server {
+        return true;
+    }
+    match (split_node_server(entry), split_node_server(server)) {
+        (Some((node, EVERY_SERVER_OF_NODE)), Some((of, _))) => node == of,
+        _ => false,
     }
 }
 
@@ -120,6 +145,25 @@ mod tests {
 
         assert_eq!(access.on(Some("default")), P::NONE);
         assert_eq!(access.on(None), P::NONE);
+    }
+
+    #[test]
+    fn a_hub_s_list_holds_on_one_server_of_a_node_or_on_every_server_of_a_node() {
+        let access = Access {
+            is_owner: false,
+            own: limited(P::CONSOLE_VIEW, &["paris/default"]),
+            roles: vec![limited(P::BANS_VIEW, &["lyon/*"]), everywhere(P::DASHBOARD_VIEW)],
+        };
+
+        assert!(access.on(Some("paris/default")).contains(P::CONSOLE_VIEW));
+        assert!(!access.on(Some("paris/test")).contains(P::CONSOLE_VIEW));
+        assert!(!access.on(Some("default")).contains(P::CONSOLE_VIEW));
+        assert!(access.on(Some("lyon/default")).contains(P::BANS_VIEW));
+        assert!(access.on(Some("lyon/test")).contains(P::BANS_VIEW));
+        assert!(!access.on(Some("lyonnais/test")).contains(P::BANS_VIEW));
+        assert!(!access.on(Some("paris/default")).contains(P::BANS_VIEW));
+        assert!(access.on(Some("paris/test")).contains(P::DASHBOARD_VIEW));
+        assert_eq!(access.on(None), P::DASHBOARD_VIEW.closed());
     }
 
     #[test]

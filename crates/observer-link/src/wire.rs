@@ -4,6 +4,7 @@
 //! key: the node answers the hub as its own API answers its panel.
 
 use jiff::Timestamp;
+use observer_domain::bans::HubBan;
 use observer_domain::live::Topic;
 use observer_domain::nodes::NodeServer;
 use observer_domain::permissions::Permissions;
@@ -14,6 +15,8 @@ use serde_json::Value;
 pub const CHUNK_BYTES: usize = 256 * 1024;
 /// The most entries of the audit log one frame carries.
 pub const AUDIT_BATCH: usize = 200;
+/// The most of a hub's bans one frame carries: each may hold 128 identifiers of 128 characters.
+pub const BANS_BATCH: usize = 50;
 
 /// A frame with its number: each side counts its own from 1, and the other refuses any other.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -66,6 +69,12 @@ pub enum ToNode {
     /// The hub kept every entry of the node's audit log up to `seq`.
     AuditAck {
         seq: i64,
+    },
+    /// A batch of the bans the hub holds on every server, sent whole as the node connects and
+    /// again at each change there; the last batch says so, and the node then takes them all.
+    Bans {
+        bans: Vec<HubBan>,
+        last: bool,
     },
 }
 

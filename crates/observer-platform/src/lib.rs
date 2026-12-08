@@ -3,13 +3,17 @@
 //! around it; and for installing builds, the free space of a volume and the signature check of
 //! FXServer.exe, the processes a build runs, files opened where they were listed, and folders held
 //! while they are swept; for the statistics, what the tree, Observer and the host use; for the
-//! diagnostics, the processes the tree starts, the sockets they hold and a picture of a hung server.
+//! diagnostics, the processes the tree starts, the sockets they hold and a picture of a hung server;
+//! and where a path leads once links and short names resolve, for the folders Observer keeps clear of.
 //! The only crate allowed to use `unsafe` outside test tools.
 #![allow(unsafe_code)]
 
 mod confined;
+mod paths;
 mod sockets;
 mod stream;
+#[cfg(any(test, feature = "test-support"))]
+pub mod test_support;
 mod tree;
 #[cfg(unix)]
 mod unix;
@@ -26,11 +30,14 @@ use std::time::{Duration, Instant};
 use tokio::sync::watch;
 
 pub use confined::{Entry, EntryKind, FileId, InvalidName, RelativePath, TreeError};
+pub use paths::{below, inside};
 pub use sockets::{Listener, Protocol, Socket, SocketState, sockets, tcp_listeners};
 pub use stream::{Output, Stdin};
 pub use tree::{ProcessInfo, TreeChange, TreeChanges};
 #[cfg(unix)]
 pub use unix::ProcessTree;
+#[cfg(target_os = "linux")]
+pub use unix::acl;
 #[cfg(unix)]
 pub use unix::confined::{ConfinedTree, Folder, TemporaryFile};
 #[cfg(unix)]
@@ -41,6 +48,12 @@ pub use usage::{
     Clock, CpuTimes, DiskCounters, HostUsage, Interface, Member, Memory, Pressure, Space, ThreadUsage,
     TreeTotals, TreeUsage, Usage,
 };
+/// The account FXServer runs as when it runs apart from Observer: logged on, on Windows; a local
+/// account Observer, as root, switches to, on Linux.
+#[cfg(windows)]
+pub type RunAs = account::Logon;
+#[cfg(target_os = "linux")]
+pub type RunAs = acl::Account;
 #[cfg(windows)]
 pub use windows::ProcessTree;
 #[cfg(windows)]
@@ -119,14 +132,21 @@ pub fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
     }
     #[cfg(unix)]
     {
-        unix::spawn(launch)
+        unix::spawn(launch, None)
     }
 }
 
-/// Starts `launch` as [`spawn`] does, as the account `account` logged on as.
-#[cfg(windows)]
-pub fn spawn_as(launch: &Launch, account: &account::Logon) -> Result<Spawned, SpawnError> {
-    windows::spawn(launch, Some(account))
+/// Starts `launch` as [`spawn`] does, as the account `account`.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn spawn_as(launch: &Launch, account: &RunAs) -> Result<Spawned, SpawnError> {
+    #[cfg(windows)]
+    {
+        windows::spawn(launch, Some(account))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        unix::spawn(launch, Some(account))
+    }
 }
 
 /// The processes whose executable lies under `dir`, by pid: what keeps a build from being deleted.

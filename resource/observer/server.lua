@@ -7,7 +7,7 @@
 -- Bumped when a field is renamed or removed, when resources must find the bridge another way, and
 -- when the bridge gains an export, so that a resource can tell whether it is there; new fields keep
 -- the version.
-local CONTRACT_VERSION = 10
+local CONTRACT_VERSION = 11
 local HEARTBEAT_MS = 3000
 local RESOURCES_SETTLE_MS = 500
 local LABELS_SETTLE_MS = 1000
@@ -57,6 +57,7 @@ local EVENTS = {
     announcement = true,
     directMessage = true,
     maintenance = true,
+    filesChanged = true,
 }
 
 local function report(kind, fields)
@@ -1104,6 +1105,132 @@ local function deleteListed(payload)
     end)
 end
 
+-- What Observer told the bridge of the server, whole: nil until it first does, once the server is
+-- online, and after a start of the bridge until it does again.
+local state = nil
+local STATE_PARTS = { 'server', 'nextRestart', 'maintenance', 'allowlist' }
+
+-- Whether two values Observer sent hold the same: numbers, strings, booleans, and tables of them.
+local function same(a, b)
+    if type(a) ~= 'table' or type(b) ~= 'table' then
+        return a == b
+    end
+    for key, value in pairs(a) do
+        if not same(value, b[key]) then
+            return false
+        end
+    end
+    for key in pairs(b) do
+        if a[key] == nil then
+            return false
+        end
+    end
+    return true
+end
+
+-- One part of the state, a table of its own for each caller, the next restart with the seconds
+-- left until it; false and why before Observer told any. Never nil and why: a call from another
+-- resource packs the answer as an array without holes (scheduler.lua), and both values are lost.
+local function statePart(name)
+    if not state then
+        return false, 'unknown'
+    end
+    local part = state[name]
+    if type(part) ~= 'table' then
+        return nil
+    end
+    local copy = {}
+    for key, value in pairs(part) do
+        copy[key] = value
+    end
+    if name == 'nextRestart' and type(copy.at) == 'number' then
+        copy.secondsRemaining = math.max(0, math.floor(copy.at / 1000) - os.time())
+    end
+    return copy
+end
+
+local function stateChanged(changed)
+    local payload = { changed = changed }
+    for _, name in ipairs(STATE_PARTS) do
+        payload[name] = statePart(name)
+    end
+    TriggerEvent('observer:stateChanged', payload)
+end
+
+-- Keeps what Observer tells, and raises `observer:stateChanged` for the parts that moved.
+local function takeState(payload)
+    if type(payload.server) ~= 'table' or type(payload.maintenance) ~= 'table' or type(payload.allowlist) ~= 'table' then
+        return
+    end
+    -- Once the stop began the server stays stopping, whatever came before.
+    if stopping and state then
+        payload.server = state.server
+    end
+    local changed = {}
+    for _, name in ipairs(STATE_PARTS) do
+        if not state or not same(state[name], payload[name]) then
+            changed[#changed + 1] = name
+        end
+    end
+    state = payload
+    if #changed > 0 then
+        stateChanged(changed)
+    end
+end
+
+-- From `observer:shuttingDown` on, the server is stopping: Observer tells it nothing more. True
+-- when the state moved.
+local function stateStopping()
+    if not state or state.server.state == 'stopping' then
+        return false
+    end
+    local server = {}
+    for key, value in pairs(state.server) do
+        server[key] = value
+    end
+    server.state = 'stopping'
+    server.since = os.time() * 1000
+    server.problems = nil
+    state.server = server
+    return true
+end
+
+-- Maintenance as `observer:maintenance` tells it, which comes before Observer tells the state again.
+-- True when the state moved.
+local function stateMaintenance(payload)
+    if not state or type(payload.on) ~= 'boolean' then
+        return false
+    end
+    local maintenance = { on = payload.on }
+    if payload.on then
+        maintenance.at = payload.at
+        maintenance.by = payload.by
+    end
+    if same(state.maintenance, maintenance) then
+        return false
+    end
+    state.maintenance = maintenance
+    return true
+end
+
+-- The server as Observer sees it: `online`, `degraded` and why, or `stopping`.
+exports('getServerState', function()
+    return statePart('server')
+end)
+
+-- The restart that comes next, nil for none.
+exports('getNextRestart', function()
+    return statePart('nextRestart')
+end)
+
+exports('getMaintenance', function()
+    return statePart('maintenance')
+end)
+
+exports('getAllowlist', function()
+    return statePart('allowlist')
+end)
+
 -- Whether the owner asked for txAdmin's events beside Observer's own.
 local function txadminEvents()
     return GetConvarInt('observer_txadmin_events', 0) == 1
@@ -1223,6 +1350,9 @@ local ACTIONS = {
     end,
     deleteEntities = function(payload)
         deleteListed(payload)
+    end,
+    state = function(payload)
+        takeState(payload)
     end,
     serverName = function(payload)
         local kept = GetConvar(NAME_KEPT, '')
@@ -1485,6 +1615,13 @@ RegisterCommand('observer_cmd', function(source, args)
     if stop then
         stopping = true
     end
+    -- Into the state before the event, so that its handlers read it there already.
+    local moved
+    if stop and stateStopping() then
+        moved = { 'server' }
+    elseif command.event == 'maintenance' and stateMaintenance(command.payload) then
+        moved = { 'maintenance' }
+    end
     TriggerEvent('observer:' .. command.event, command.payload)
     local txadmin = TXADMIN[command.event]
     if txadmin and txadminEvents() then
@@ -1496,5 +1633,8 @@ RegisterCommand('observer_cmd', function(source, args)
         -- Who holds the stop once every handler has run up to its first wait: Observer counts on
         -- this report to know the event was raised.
         reportHolds()
+    end
+    if moved then
+        stateChanged(moved)
     end
 end, true)

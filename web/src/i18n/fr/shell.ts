@@ -15,6 +15,7 @@ export const common = section('common', {
     close: 'Fermer',
     copy: 'Copier',
     copied: 'Copié',
+    labelled: (label, value) => `${label}\u00a0: ${value}`,
     copyBlocked: 'La copie est bloquée ici\u00a0: le texte est sélectionné, copiez-le au clavier.',
     copyBlockedValue: (value) => `La copie est bloquée ici. La valeur complète est ${value}.`,
     showPassword: 'Afficher le mot de passe',
@@ -62,7 +63,6 @@ export const nav = section('nav', {
     entities: 'Entités',
     allowlist: 'Liste blanche',
     waitingCount: (value) => count(value, { one: 'demande en attente', other: 'demandes en attente' }),
-    drops: 'Déconnexions',
     changes: 'Fichiers modifiés',
     tools: 'Outils',
     cfg: 'server.cfg',
@@ -92,6 +92,25 @@ export const shell = section('shell', {
     serverSwitch: 'Serveur',
     serverIdle: (name) => `${name} (arrêté)`,
     port: (port) => `port ${port}`,
+    nodeSwitch: 'Nœud',
+    thisObserver: 'Cet Observer',
+    nodeAway: (name, state) => `${name} (${state})`,
+    node: {
+        offline: (name) => `${name} est hors ligne.`,
+        lastSeen: (when) => `Vu pour la dernière fois le ${when}.`,
+        offlineAbout:
+            'Ses serveurs s’affichent tels qu’ils étaient alors, et rien ne peut y être fait avant son retour.',
+        outdated: (name) => `${name} doit être mis à jour.`,
+        outdatedAbout: (version) =>
+            version === null
+                ? 'Il fait tourner une autre version d’Observer que ce hub\u00a0: rien ne passe avant que l’un des deux soit mis à jour.'
+                : `Il fait tourner Observer ${version}, une autre version que ce hub\u00a0: rien ne passe avant que l’un des deux soit mis à jour.`,
+        unpaired: (name) => `${name} n’est pas appairé.`,
+        unpairedAbout:
+            'Rien ne passe avant qu’il soit appairé de nouveau, avec la chaîne que montre Paramètres › Nœuds.',
+        featureThere:
+            'Sur le serveur d’un nœud, cette fonctionnalité s’active et se désactive dans le panel du nœud lui-même, sous Paramètres › Fonctionnalités.',
+    },
 });
 
 export const status = section('status', {
@@ -102,7 +121,7 @@ export const status = section('status', {
     build: 'Build',
     playerCount: (online, max) => (max === null ? online : `${online} / ${max}`),
     unknown: 'n/d',
-    upFor: (uptime) => `en ligne depuis ${uptime}`,
+    upFor: (uptime) => `démarré il y a ${uptime}`,
     forTime: (lasted) => `depuis ${lasted}`,
     waitingFor: (resources) => `attend ${count(resources, { one: 'ressource', other: 'ressources' })}`,
     resources: (started, of) =>

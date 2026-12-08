@@ -32,6 +32,7 @@ import {
     forgetPlayer,
     onlineQuery,
     profileQuery,
+    sessionsOf,
     shortLicence,
     shortToken,
     totalOf,
@@ -261,7 +262,7 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
     }
     const rate = (value: number | null) => (value === null ? words.unknown : format.number(value, FIGURE));
     return (
-        <div className="grid grid-cols-2 gap-3 lg:grid-cols-4">
+        <div className="grid grid-cols-1 gap-3 min-[360px]:grid-cols-2 lg:grid-cols-4">
             <Tile
                 icon={Clock}
                 label={words.total}
@@ -282,7 +283,7 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
             <Tile
                 icon={History}
                 label={words.sessions}
-                value={format.number(profile.sessions)}
+                value={format.number(sessionsOf(profile))}
                 facts={
                     profile.sessions > 0
                         ? [
@@ -296,7 +297,9 @@ function Tiles({ profile }: { profile: PlayerProfile }) {
                 }
                 trend={
                     profile.sessions > 0 ? null : (
-                        <p className="self-end text-small text-ink-3">{words.noSession}</p>
+                        <p className="self-end text-small text-ink-3">
+                            {profile.online ? words.firstInProgress : words.noSession}
+                        </p>
                     )
                 }
             />
@@ -517,9 +520,12 @@ function DropsCard({ profile }: { profile: PlayerProfile }) {
             aside={
                 // The drop log keeps them over its longest range, with what each one said.
                 <Link
-                    to="/drops"
+                    to="/statistics/stability"
                     search={{ range: '90d', profile: profile.id }}
-                    className={cn(buttonVariants({ tone: 'ghost', size: 'sm' }), 'md:-my-1.5')}
+                    className={cn(
+                        buttonVariants({ tone: 'ghost', size: 'sm' }),
+                        'md:-my-1.5 max-md:h-auto max-md:min-h-11 max-md:whitespace-normal max-md:leading-snug',
+                    )}
                 >
                     {t.drops.profileLog}
                     <ArrowRight size={14} strokeWidth={1.5} aria-hidden="true" />

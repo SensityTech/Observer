@@ -10,7 +10,7 @@ import {
 import { meQuery, setupQuery } from './api/auth';
 import { Permission } from './api/generated/Permission';
 import { launchQuery } from './api/launch';
-import { allows, landing, shownOn } from './auth/me';
+import { allows, landing, pendingStep, shownOn } from './auth/me';
 import { ReauthDialog } from './auth/ReauthDialog';
 import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
@@ -25,14 +25,17 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PasswordChangePage } from './pages/PasswordChangePage';
+import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage';
 import { RouteError } from './pages/RouteError';
 import { SetupPage } from './pages/SetupPage';
 import { firstCategory, isCategory, type CategoryId } from './settings/catalog';
 import { AppShell } from './shell/AppShell';
 import { FocusShell } from './shell/FocusShell';
 import type { Me } from './api/generated/Me';
+import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
-import { currentServer, setCurrentServer } from './servers/current';
+import { currentPlace, setCurrentPlace } from './servers/current';
+import { resolvePlace } from './servers/places';
 
 // Pages beyond the Overview load when someone opens them: the statistics and their charts, the
 // console's virtual list and colour parser, the restart schedule, the diagnostics, the players and
@@ -87,6 +90,9 @@ const BackupsPage = lazyCode(() =>
     import('./pages/BackupsPage').then((page) => ({ default: page.BackupsPage })),
 );
 const AuditPage = lazyCode(() => import('./pages/AuditPage').then((page) => ({ default: page.AuditPage })));
+const NodeAuditPage = lazyCode(() =>
+    import('./pages/NodeAuditPage').then((page) => ({ default: page.NodeAuditPage })),
+);
 const AboutPage = lazyCode(() => import('./pages/AboutPage').then((page) => ({ default: page.AboutPage })));
 const DocsPage = lazyCode(() => import('./pages/DocsPage').then((page) => ({ default: page.DocsPage })));
 const DiagnosticsPage = lazyCode(() =>
@@ -183,7 +189,7 @@ const loginRoute = createRoute({
         const me = await queryClient.ensureQueryData(meQuery);
         if (me !== null) {
             throw redirect({
-                to: me.mustChangePassword ? '/password' : landing(await onShownServer(queryClient, me)),
+                to: pendingStep(me) ?? landing(await onShownServer(queryClient, me)),
             });
         }
         if ((await queryClient.ensureQueryData(setupQuery)).required) {
@@ -202,24 +208,42 @@ const passwordRoute = createRoute({
             throw await signedOut(queryClient);
         }
         if (!me.mustChangePassword) {
-            throw redirect({ to: landing(await onShownServer(queryClient, me)) });
+            throw redirect({ to: pendingStep(me) ?? landing(await onShownServer(queryClient, me)) });
         }
     },
     component: PasswordChangePage,
 });
 
+const twoFactorRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/two-factor',
+    beforeLoad: async ({ context: { queryClient } }) => {
+        const me = await queryClient.ensureQueryData(meQuery);
+        if (me === null) {
+            throw await signedOut(queryClient);
+        }
+        const step = pendingStep(me);
+        if (step !== '/two-factor') {
+            throw redirect({ to: step ?? landing(await onShownServer(queryClient, me)) });
+        }
+    },
+    component: TwoFactorSetupPage,
+});
+
 /**
- * The account with what it holds on the server shown, once the list of servers is read. A server it
- * may not see gives way to the first it may, as the rail's switcher would, before the landing is
- * chosen: an account limited to some servers holds nothing on the others.
+ * The account with what it holds on the place shown, once the lists are read. A server it may not
+ * see, or a node gone, gives way to the first server it may, as the rail's switcher would, before
+ * the landing is chosen: an account limited to some servers holds nothing on the others.
  */
 const onShownServer = async (queryClient: QueryClient, me: Me) => {
     const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
-    const first = list?.servers[0]?.id;
-    if (first !== undefined && !list?.servers.some((server) => server.id === currentServer())) {
-        setCurrentServer(first);
-    }
-    return shownOn(me, list, currentServer());
+    // A node's server, or an account that holds nothing here and may hold something on a node's.
+    const nodes =
+        currentPlace().node === null && list?.servers.length !== 0
+            ? undefined
+            : await queryClient.ensureQueryData(nodesQuery).catch(() => undefined);
+    setCurrentPlace(resolvePlace(currentPlace(), list, nodes));
+    return shownOn(me, currentPlace(), list, nodes);
 };
 
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */
@@ -229,8 +253,9 @@ const signedIn = async ({ context: { queryClient } }: { context: RouterContext }
         throw await signedOut(queryClient);
     }
     // The API refuses everything else until then; the panel goes straight to the form.
-    if (account.mustChangePassword) {
-        throw redirect({ to: '/password' });
+    const step = pendingStep(account);
+    if (step !== null) {
+        throw redirect({ to: step });
     }
     const me = await onShownServer(queryClient, account);
     return { me };
@@ -292,6 +317,12 @@ const statisticsRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/statistics',
     validateSearch: (search: Record<string, unknown>): StatisticsSearch => parseStatisticsSearch(search),
+    // Who sees the drops but not the dashboard opens the one view they may read.
+    beforeLoad: ({ context: { me } }) => {
+        if (!allows(me, Permission.DashboardView) && allows(me, Permission.DropsView)) {
+            throw redirect({ to: '/statistics/stability', replace: true });
+        }
+    },
     component: () => (
         <RequirePermission name="DashboardView">
             <StatisticsPage />
@@ -449,11 +480,11 @@ const playerRoute = createRoute({
     ),
 });
 
-// The range, the chart and the log's filters are in the address, so other pages link to a narrowed
-// view: the profile to a player's drops, Diagnostics to a crash's.
-const dropsRoute = createRoute({
+// Statistics' stability view. The range, the chart and the log's filters are in the address, so
+// other pages link to a narrowed view: the profile to a player's drops, Diagnostics to a crash's.
+const stabilityRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops',
+    path: '/statistics/stability',
     validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
     component: () => (
         <RequirePermission name="DropsView">
@@ -465,12 +496,30 @@ const dropsRoute = createRoute({
 // What the staff found out about crashes, read with the drops; the page says when it is off.
 const crashKnowledgeRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops/knowledge',
+    path: '/statistics/stability/knowledge',
     component: () => (
         <RequirePermission name="DropsView">
             <CrashKnowledgePage />
         </RequirePermission>
     ),
+});
+
+// The drops had a page of their own: its address, bookmarked or linked, leads to the same view.
+const dropsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops',
+    validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
+    beforeLoad: ({ search }) => {
+        throw redirect({ to: '/statistics/stability', search, replace: true });
+    },
+});
+
+const dropsKnowledgeRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops/knowledge',
+    beforeLoad: () => {
+        throw redirect({ to: '/statistics/stability/knowledge', replace: true });
+    },
 });
 
 // The channel, the player, the search and the period are in the address, so that a profile can link
@@ -658,6 +707,16 @@ const auditRoute = createRoute({
     ),
 });
 
+const nodeAuditRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/audit/nodes',
+    component: () => (
+        <RequirePermission name="AuditView">
+            <NodeAuditPage />
+        </RequirePermission>
+    ),
+});
+
 // Every category guards itself, as the pages it took in did: the API refuses the rest anyway.
 const settingsRoute = createRoute({
     getParentRoute: () => panelRoute,
@@ -723,6 +782,7 @@ const routeTree = rootRoute.addChildren([
     setupRoute,
     loginRoute,
     passwordRoute,
+    twoFactorRoute,
     panelRoute.addChildren([
         overviewRoute,
         statisticsRoute,
@@ -745,8 +805,10 @@ const routeTree = rootRoute.addChildren([
         allowlistRoute,
         changesRoute,
         changesResourceRoute,
-        dropsRoute,
+        stabilityRoute,
         crashKnowledgeRoute,
+        dropsRoute,
+        dropsKnowledgeRoute,
         entitiesRoute,
         logsRoute,
         serverRoute,
@@ -763,6 +825,7 @@ const routeTree = rootRoute.addChildren([
         usersRoute,
         filesRoute,
         auditRoute,
+        nodeAuditRoute,
         settingsRoute.addChildren([settingsIndexRoute, settingsCategoryRoute]),
         accountRoute,
         aboutRoute,

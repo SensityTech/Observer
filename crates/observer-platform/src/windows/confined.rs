@@ -12,29 +12,32 @@ use std::time::{Duration, SystemTime};
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
-    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_INFORMATION_CLASS, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
-    FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, FileDispositionInformation,
-    FileDispositionInformationEx, FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
-    NTCREATEFILE_CREATE_DISPOSITION, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile, NtSetInformationFile,
+    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_INFORMATION_CLASS, FILE_LINK_ENTRY_INFORMATION,
+    FILE_LINKS_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
+    FILE_SYNCHRONOUS_IO_NONALERT, FileDispositionInformation, FileDispositionInformationEx,
+    FileHardLinkInformation, FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
+    NTCREATEFILE_CREATE_DISPOSITION, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile, NtQueryInformationFile,
+    NtSetInformationFile,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_NO_MORE_FILES, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError, STATUS_ACCESS_DENIED,
-    STATUS_CANNOT_DELETE, STATUS_DELETE_PENDING, STATUS_DIRECTORY_NOT_EMPTY, STATUS_FILE_IS_A_DIRECTORY,
-    STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER, STATUS_NOT_A_DIRECTORY, STATUS_NOT_SUPPORTED,
-    STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_INVALID, STATUS_OBJECT_NAME_NOT_FOUND,
-    STATUS_OBJECT_PATH_NOT_FOUND, STATUS_SHARING_VIOLATION, UNICODE_STRING,
+    ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError,
+    STATUS_ACCESS_DENIED, STATUS_BUFFER_OVERFLOW, STATUS_CANNOT_DELETE, STATUS_DELETE_PENDING,
+    STATUS_DIRECTORY_NOT_EMPTY, STATUS_FILE_IS_A_DIRECTORY, STATUS_INVALID_INFO_CLASS,
+    STATUS_INVALID_PARAMETER, STATUS_NOT_A_DIRECTORY, STATUS_NOT_SUPPORTED, STATUS_OBJECT_NAME_COLLISION,
+    STATUS_OBJECT_NAME_INVALID, STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND,
+    STATUS_SHARING_VIOLATION, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
     FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO,
     FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
-    FILE_GENERIC_WRITE, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY,
-    FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_MODE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
-    FileAttributeTagInfo, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, FileIdInfo,
-    FileStandardInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
-    SYNCHRONIZE, VOLUME_NAME_NT,
+    FILE_GENERIC_WRITE, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO,
+    FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
+    FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo, FileIdExtdDirectoryInfo,
+    FileIdExtdDirectoryRestartInfo, FileIdInfo, FileIdType, FileStandardInfo, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OpenFileById, SYNCHRONIZE, VOLUME_NAME_NT,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 use windows_sys::Win32::System::WindowsProgramming::{
@@ -168,6 +171,70 @@ impl ConfinedTree {
         Ok((file, id))
     }
 
+    /// Whether another hard link of the file, opened in this tree, lies outside it, as a link
+    /// planted to a file of the host would. FXServer's cache links each streamed file inside. A
+    /// folder holding a link that does not open by its identity counts as outside.
+    pub fn linked_from_outside(&self, file: &File) -> Result<bool, TreeError> {
+        if links(file)? < 2 {
+            return Ok(false);
+        }
+        let buffer = link_entries(file)?;
+        // SAFETY: the call filled the buffer with the header and the entries it counts.
+        let header = unsafe { &*buffer.as_ptr().cast::<FILE_LINKS_INFORMATION>() };
+        if header.EntriesReturned == 0 {
+            return Ok(true);
+        }
+        let mut offset = offset_of!(FILE_LINKS_INFORMATION, Entry);
+        for _ in 0..header.EntriesReturned {
+            if offset + size_of::<FILE_LINK_ENTRY_INFORMATION>() > buffer.len() * size_of::<u64>() {
+                return Ok(true);
+            }
+            // SAFETY: `offset` is the first entry's or one a `NextEntryOffset` gave, and the whole
+            // entry lies inside the buffer, aligned as the call wrote it.
+            let entry = unsafe {
+                &*buffer
+                    .as_ptr()
+                    .byte_add(offset)
+                    .cast::<FILE_LINK_ENTRY_INFORMATION>()
+            };
+            if !self.folder_inside(entry.ParentFileId)? {
+                return Ok(true);
+            }
+            if entry.NextEntryOffset == 0 {
+                break;
+            }
+            offset += entry.NextEntryOffset as usize;
+        }
+        Ok(false)
+    }
+
+    /// Whether the folder of this identity, on the root's volume, lies below the root.
+    fn folder_inside(&self, id: i64) -> Result<bool, TreeError> {
+        let descriptor = FILE_ID_DESCRIPTOR {
+            dwSize: struct_size::<FILE_ID_DESCRIPTOR>(),
+            Type: FileIdType,
+            Anonymous: FILE_ID_DESCRIPTOR_0 { FileId: id },
+        };
+        // SAFETY: the root's handle names the volume, and the descriptor is the one the call reads.
+        let handle = unsafe {
+            OpenFileById(
+                self.root.handle.as_raw_handle(),
+                &raw const descriptor,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_SHARE,
+                std::ptr::null(),
+                FILE_FLAG_BACKUP_SEMANTICS,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Ok(false);
+        }
+        // SAFETY: the call returned a handle of its own, which the file now owns and closes.
+        let folder = unsafe { File::from_raw_handle(handle) };
+        let path = final_path(&folder).map_err(TreeError::Io)?;
+        Ok(strip_root(&path, &self.final_path).is_some())
+    }
+
     /// The root folder's identity, which tells the same folder apart from another reached under the
     /// same path, and finds it again under another.
     pub fn root_id(&self) -> Result<FileId, TreeError> {
@@ -219,70 +286,20 @@ impl ConfinedTree {
 
     /// The folder's entries, links and mount points left out.
     pub fn list(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
-        // A handle of its own: duplicated handles share one enumeration, which two listings of
-        // the same folder would restart under each other.
-        let listing = nt_open(
-            &folder.handle,
-            "",
-            FOLDER_ACCESS,
-            FOLDER_SHARE,
-            FILE_OPEN,
-            FILE_DIRECTORY_FILE,
-            0,
-        )?;
-        let mut entries = Vec::new();
-        let mut buffer = vec![0u64; 8192];
-        let mut class: FILE_INFO_BY_HANDLE_CLASS = FileIdExtdDirectoryRestartInfo;
-        loop {
-            let size = u32::try_from(buffer.len() * size_of::<u64>())
-                .map_err(|e| TreeError::Io(io::Error::other(e)))?;
-            // SAFETY: the folder handle is open and synchronous, and `buffer` holds `size`
-            // writable bytes, aligned for the entries the call writes there.
-            let filled = unsafe {
-                GetFileInformationByHandleEx(listing.as_raw_handle(), class, buffer.as_mut_ptr().cast(), size)
-            };
-            if filled == 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES)
-                {
-                    break;
-                }
-                return Err(TreeError::Io(error));
-            }
-            class = FileIdExtdDirectoryInfo;
-            let mut offset = 0usize;
-            loop {
-                // SAFETY: the call filled the buffer with a chain of entries; `offset` is 0 or a
-                // `NextEntryOffset` it wrote, so it points at an entry inside the buffer.
-                let entry = unsafe { buffer.as_ptr().cast::<FILE_ID_EXTD_DIR_INFO>().byte_add(offset) };
-                // SAFETY: as above, the entry lies inside the buffer.
-                let info = unsafe { &*entry };
-                let units = info.FileNameLength as usize / size_of::<u16>();
-                // SAFETY: the entry's name starts at its `FileName` field and runs `FileNameLength`
-                // bytes inside the buffer; the pointer is taken from the buffer, not the field.
-                let name = unsafe {
-                    std::slice::from_raw_parts(
-                        entry
-                            .byte_add(offset_of!(FILE_ID_EXTD_DIR_INFO, FileName))
-                            .cast::<u16>(),
-                        units,
-                    )
-                };
-                if let Some(entry) = listed_entry(info, name) {
-                    entries.push(entry);
-                }
-                if info.NextEntryOffset == 0 {
-                    break;
-                }
-                offset += info.NextEntryOffset as usize;
-            }
-        }
-        Ok(entries)
+        listing(folder, false)
+    }
+
+    /// The folder's entries as [`list`](Self::list) gives them, refusing rather than leaving one
+    /// out: a link or a mount point fails it (`Link`), and so does a name that is not Unicode. For a
+    /// walk that must see everything it acts on.
+    pub fn list_all(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
+        listing(folder, true)
     }
 
     /// Creates a new file under `name` in the folder, to be committed under another name.
     pub fn create_temporary(&self, folder: &Folder, name: &str) -> Result<TemporaryFile, TreeError> {
         child(folder, name)?;
+        self.in_place(folder)?;
         let file = nt_open(
             &folder.handle,
             name,
@@ -364,6 +381,7 @@ impl ConfinedTree {
             return Err(TreeError::Escaped);
         }
         let path = child(folder, target)?;
+        self.in_place(folder)?;
         temporary.file.sync_all().map_err(TreeError::Io)?;
         if replace != Replace::Never {
             self.check_replaced(folder, target, &path, replace)?;
@@ -389,6 +407,7 @@ impl ConfinedTree {
     ) -> Result<(), TreeError> {
         let source_path = child(from, name)?;
         let target_path = child(to, new_name)?;
+        self.in_place(to)?;
         let source = nt_open(
             &from.handle,
             name,
@@ -421,6 +440,7 @@ impl ConfinedTree {
 
     pub fn make_folder(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {
         child(folder, name)?;
+        self.in_place(folder)?;
         nt_open(
             &folder.handle,
             name,
@@ -517,6 +537,12 @@ impl ConfinedTree {
             handle,
             path: path.clone(),
         })
+    }
+
+    /// Checks that the folder is still where it was opened: a held handle follows its folder
+    /// wherever it is moved, outside the root too.
+    fn in_place(&self, folder: &Folder) -> Result<(), TreeError> {
+        self.check_final(&folder.handle, &folder.path)
     }
 
     /// The authoritative check: the opened entry's final path is the root's, followed by exactly
@@ -758,6 +784,41 @@ fn attributes(handle: &File) -> io::Result<Attributes> {
     })
 }
 
+/// The file's names, as `FILE_LINKS_INFORMATION` and its entries, in a buffer aligned for them.
+fn link_entries(handle: &File) -> Result<Vec<u64>, TreeError> {
+    let mut buffer = vec![0u64; 128];
+    loop {
+        let size =
+            u32::try_from(buffer.len() * size_of::<u64>()).map_err(|e| TreeError::Io(io::Error::other(e)))?;
+        let mut status_block = IO_STATUS_BLOCK::default();
+        // SAFETY: the handle is open for as long as `handle` lives, and `buffer` holds `size`
+        // writable bytes, aligned for the structures the call writes there.
+        let status = unsafe {
+            NtQueryInformationFile(
+                handle.as_raw_handle(),
+                &raw mut status_block,
+                buffer.as_mut_ptr().cast(),
+                size,
+                FileHardLinkInformation,
+            )
+        };
+        if status == STATUS_BUFFER_OVERFLOW {
+            // SAFETY: a buffer too small still receives the header, which says the size wanted.
+            let needed = unsafe { (*buffer.as_ptr().cast::<FILE_LINKS_INFORMATION>()).BytesNeeded };
+            let units = (needed as usize).div_ceil(size_of::<u64>());
+            if units <= buffer.len() {
+                return Err(status_error(status));
+            }
+            buffer.resize(units, 0);
+            continue;
+        }
+        if status < 0 {
+            return Err(status_error(status));
+        }
+        return Ok(buffer);
+    }
+}
+
 fn links(handle: &File) -> Result<u32, TreeError> {
     let mut info = FILE_STANDARD_INFO::default();
     get_information(handle, FileStandardInfo, &mut info).map_err(TreeError::Io)?;
@@ -803,22 +864,86 @@ fn entry_of(handle: &File, name: &str) -> Result<Entry, TreeError> {
     })
 }
 
-fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Option<Entry> {
-    let name = String::from_utf16(name).ok()?;
+fn listing(folder: &Folder, whole: bool) -> Result<Vec<Entry>, TreeError> {
+    // A handle of its own: duplicated handles share one enumeration, which two listings of
+    // the same folder would restart under each other.
+    let listing = nt_open(
+        &folder.handle,
+        "",
+        FOLDER_ACCESS,
+        FOLDER_SHARE,
+        FILE_OPEN,
+        FILE_DIRECTORY_FILE,
+        0,
+    )?;
+    let mut entries = Vec::new();
+    let mut buffer = vec![0u64; 8192];
+    let mut class: FILE_INFO_BY_HANDLE_CLASS = FileIdExtdDirectoryRestartInfo;
+    loop {
+        let size =
+            u32::try_from(buffer.len() * size_of::<u64>()).map_err(|e| TreeError::Io(io::Error::other(e)))?;
+        // SAFETY: the folder handle is open and synchronous, and `buffer` holds `size`
+        // writable bytes, aligned for the entries the call writes there.
+        let filled = unsafe {
+            GetFileInformationByHandleEx(listing.as_raw_handle(), class, buffer.as_mut_ptr().cast(), size)
+        };
+        if filled == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES) {
+                break;
+            }
+            return Err(TreeError::Io(error));
+        }
+        class = FileIdExtdDirectoryInfo;
+        let mut offset = 0usize;
+        loop {
+            // SAFETY: the call filled the buffer with a chain of entries; `offset` is 0 or a
+            // `NextEntryOffset` it wrote, so it points at an entry inside the buffer.
+            let entry = unsafe { buffer.as_ptr().cast::<FILE_ID_EXTD_DIR_INFO>().byte_add(offset) };
+            // SAFETY: as above, the entry lies inside the buffer.
+            let info = unsafe { &*entry };
+            let units = info.FileNameLength as usize / size_of::<u16>();
+            // SAFETY: the entry's name starts at its `FileName` field and runs `FileNameLength`
+            // bytes inside the buffer; the pointer is taken from the buffer, not the field.
+            let name = unsafe {
+                std::slice::from_raw_parts(
+                    entry
+                        .byte_add(offset_of!(FILE_ID_EXTD_DIR_INFO, FileName))
+                        .cast::<u16>(),
+                    units,
+                )
+            };
+            match listed_entry(info, name) {
+                Ok(Some(entry)) => entries.push(entry),
+                Err(error) if whole => return Err(error),
+                Ok(None) | Err(_) => {}
+            }
+            if info.NextEntryOffset == 0 {
+                break;
+            }
+            offset += info.NextEntryOffset as usize;
+        }
+    }
+    Ok(entries)
+}
+
+/// The entry a listing shows; `None` for `.` and `..`, an error for what it leaves out.
+fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Result<Option<Entry>, TreeError> {
+    let name = String::from_utf16(name).map_err(|error| TreeError::Io(io::Error::other(error)))?;
     if name == "." || name == ".." {
-        return None;
+        return Ok(None);
     }
     let attributes = Attributes {
         file_attributes: info.FileAttributes,
         reparse_tag: info.ReparsePointTag,
     };
     let kind = match attributes.refuse_reparse() {
-        Err(TreeError::Link) => return None,
+        Err(TreeError::Link) => return Err(TreeError::Link),
         Err(_) => EntryKind::ReparsePoint,
         Ok(()) if attributes.is_folder() => EntryKind::Folder,
         Ok(()) => EntryKind::File,
     };
-    Some(Entry {
+    Ok(Some(Entry {
         name,
         kind,
         size: if kind == EntryKind::File {
@@ -828,7 +953,7 @@ fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Option<Entry> {
         },
         modified: file_time(info.LastWriteTime),
         read_only: info.FileAttributes & FILE_ATTRIBUTE_READONLY != 0,
-    })
+    }))
 }
 
 /// A FILETIME: 100-nanosecond intervals since 1601.

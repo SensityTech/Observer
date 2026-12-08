@@ -28,6 +28,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 
@@ -149,7 +151,6 @@ describe('AppShell', () => {
             en.nav.statistics,
             en.nav.starts,
             en.nav.findings,
-            en.nav.drops,
             en.nav.entities,
             en.nav.diagnostics,
             en.nav.tools,

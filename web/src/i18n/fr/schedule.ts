@@ -165,9 +165,40 @@ export const alerts = section('alerts', {
     exitCode: (code) => `code de sortie ${code}`,
     signal: (value) => `signal ${value}`,
     thread: (name) => `thread ${name}`,
+    signals: {
+        1: 'SIGHUP',
+        2: 'SIGINT',
+        4: 'SIGILL',
+        6: 'SIGABRT',
+        7: 'SIGBUS',
+        8: 'SIGFPE',
+        9: 'SIGKILL',
+        11: 'SIGSEGV',
+        13: 'SIGPIPE',
+        15: 'SIGTERM',
+    },
     snapshot: 'dump pris avant l’arrêt forcé',
+    notListed: 'Absent de la liste',
+    unreachable:
+        'La liste des serveurs de Cfx.re n’atteint pas le serveur : les joueurs risquent de ne pas l’y trouver, ni de s’y connecter.',
     open: 'Ouvrir les diagnostics',
     needsPermission: 'Demande la permission Voir les diagnostics',
+    listing: {
+        show: 'Que vérifier',
+        firewall: (port) =>
+            port === null
+                ? 'Laissez entrer le port de jeu, en TCP et en UDP, dans le pare-feu de cette machine.'
+                : `Laissez entrer le port ${port}, en TCP et en UDP, dans le pare-feu de cette machine.`,
+        router: (port) =>
+            port === null
+                ? 'Redirigez le port de jeu, en TCP et en UDP, du routeur ou de l’hébergeur vers cette machine.'
+                : `Redirigez le port ${port}, en TCP et en UDP, du routeur ou de l’hébergeur vers cette machine.`,
+        override:
+            'Si les joueurs atteignent le serveur à une autre adresse que celle d’où il répond, donnez cette adresse à sv_listingIpOverride dans le cfg.',
+        windows:
+            'Sous Windows, ces règles laissent entrer le port. Lancez-les dans PowerShell ouvert en administrateur :',
+        rule: 'Règles du pare-feu',
+    },
 });
 
 export const diagnostics = section('diagnostics', {
@@ -273,6 +304,16 @@ export const diagnostics = section('diagnostics', {
         scope: 'Portée',
         protocol: 'Protocole',
         process: 'Processus',
+        services: {
+            mysql: 'MySQL',
+            postgresql: 'PostgreSQL',
+            redis: 'Redis',
+            mongodb: 'MongoDB',
+            https: 'HTTPS',
+            http: 'HTTP',
+            dns: 'DNS',
+        },
+        protocols: { tcp: 'TCP', udp: 'UDP' },
         openNow: 'Ouvertes',
         peak: 'Pic',
         lastSeen: 'Vu en dernier',

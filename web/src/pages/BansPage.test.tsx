@@ -29,6 +29,8 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 /** Each with what it implies, as the API sends a set. */
@@ -54,6 +56,8 @@ const KAITO: Ban = {
     lifted: null,
     refused: 2,
     edits: [],
+    fromHub: false,
+    fromTxadmin: false,
 };
 const TYPED: Ban = {
     ...KAITO,
@@ -205,6 +209,21 @@ describe('BansPage', () => {
         expect(screen.queryByRole('button', { name: en.bans.lift })).toBeNull();
         expect(screen.queryByRole('button', { name: en.bans.actions('K7QM-2XPA') })).toBeNull();
         expect(screen.getByRole('button', { name: `${en.bans.filters.ended} 5` })).not.toBeNull();
+    });
+
+    it('should say a ban came from the hub and offer neither to change nor to lift it', async () => {
+        const fromHub: Ban = { ...TYPED, code: 'HHHH-HHHH', by: 'hub:ada', fromHub: true };
+        await open(EDITOR_AND_LIFTER, api({ page: { ...PAGE, bans: [fromHub, KAITO] } }));
+
+        const [hub, kaito] = rows();
+        expect(within(hub!).getByText(en.bans.fromHub)).not.toBeNull();
+        expect(
+            within(hub!).queryByRole('button', { name: en.bans.actions('HHHH-HHHH'), hidden: true }),
+        ).toBeNull();
+        expect(within(kaito!).queryByText(en.bans.fromHub)).toBeNull();
+        expect(
+            within(kaito!).getByRole('button', { name: en.bans.actions('K7QM-2XPA'), hidden: true }),
+        ).not.toBeNull();
     });
 
     it('should ask for another filter by its name', async () => {

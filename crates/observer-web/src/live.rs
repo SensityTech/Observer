@@ -208,7 +208,8 @@ struct Connection {
     followed: HashMap<Topic, (Option<String>, Option<AbortHandle>)>,
     /// The topics followed on a node's server, with the user as the node was told of them: a
     /// change starts the topic over.
-    relayed: HashMap<Topic, Who>,
+    /// The node's topics, with the node, its server and what the hub vouched for when it began.
+    relayed: HashMap<Topic, (String, String, Who)>,
     forwarders: JoinSet<()>,
 }
 
@@ -357,7 +358,7 @@ impl Connection {
             });
         }
         let server = server.unwrap_or_else(|| observer_domain::servers::DEFAULT.to_owned());
-        let who = crate::api::who(&self.state, &self.caller);
+        let who = crate::api::who(&self.state, &self.caller, &node, &server);
         let Ok(subscription) = hub
             .subscribe(&node, who.clone(), topic, server.clone(), since)
             .await
@@ -371,8 +372,9 @@ impl Connection {
         let forwarder = self
             .forwarders
             .spawn(relay(topic, subscription, self.queue.clone()));
-        self.followed.insert(topic, (Some(server), Some(forwarder)));
-        self.relayed.insert(topic, who);
+        self.followed
+            .insert(topic, (Some(server.clone()), Some(forwarder)));
+        self.relayed.insert(topic, (node, server, who));
         Ok(())
     }
 
@@ -387,7 +389,16 @@ impl Connection {
     /// change of the user's, or whose feature was turned off.
     async fn recheck(&mut self) -> Result<(), End> {
         match self.state.accounts.recheck(&self.caller).await {
-            Ok(Some(caller)) => self.caller = caller,
+            Ok(Some(caller)) => {
+                let moved = caller.access != self.caller.access;
+                self.caller = caller;
+                // The list of nodes says what the account holds on each of their servers, which a
+                // role or an account limited to some of them changes too: it starts over.
+                if moved && self.followed.contains_key(&Topic::Nodes) {
+                    self.unfollow(Topic::Nodes);
+                    self.send(&ServerMessage::Resync { topic: Topic::Nodes })?;
+                }
+            }
             Ok(None) => return Err(End::Close(CLOSE_SESSION_ENDED)),
             Err(failure) => {
                 error!(error = %failure, "a live socket could not recheck its session");
@@ -396,11 +407,12 @@ impl Connection {
         }
         // A node's topic is the node's to allow; once what the hub vouches for changes, the panel
         // starts it over and the node decides again.
-        let who = crate::api::who(&self.state, &self.caller);
         let stale: Vec<Topic> = self
             .relayed
             .iter()
-            .filter(|(_, told)| **told != who)
+            .filter(|(_, (node, server, told))| {
+                *told != crate::api::who(&self.state, &self.caller, node, server)
+            })
             .map(|(&topic, _)| topic)
             .collect();
         for topic in stale {

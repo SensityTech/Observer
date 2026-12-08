@@ -4,10 +4,11 @@ Observer never shows anything to players, but for what the owner writes: the ref
 for bans, one for maintenance mode, one for the allowlist, the kick message, and the name the server
 takes in FiveM's server list during maintenance. It tells your resources what is about to happen to
 the server, with data and no text of its own, and your resources decide what players see, what gets
-saved and when. This page is that contract: the server events Observer raises, what they carry, how
-your resources hold a stop until they have saved, what they can tell Observer about players, how
-they write to the panel's log channels, how bans, maintenance mode and the allowlist keep players
-out, how the staff's kicks, announcements and messages reach your resources, and what you can rely
+saved and when. This page is that contract: the server events Observer raises, what they carry, what
+your resources can read of the server's state at any time, how they hold a stop until they have
+saved, what they can tell Observer about players, how they write to the panel's log channels, how
+bans, maintenance mode and the allowlist keep players out, how the staff's kicks, announcements and
+messages reach your resources, what changed in the server folder over SFTP, and what you can rely
 on.
 
 ## The bridge
@@ -37,10 +38,10 @@ local bridge = GetConvar('observer_bridge', '') -- empty when Observer did not s
 
 ## Version
 
-This is contract version **10**.
+This is contract version **11**.
 
 ```lua
-local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 10
+local version = exports[GetConvar('observer_bridge', '')]:getContractVersion() -- 11
 ```
 
 Within a version, fields and `reason` values are only ever added. Ignore fields you do not know, and
@@ -49,6 +50,10 @@ a `cause` you do not know as a refusal you have no details for. A field renamed 
 change of meaning, is a new version. So is a new export of the
 bridge, so that a resource can check for it before calling it.
 
+Version 11 added the server's state, which the bridge keeps for your resources to read:
+`getServerState`, `getNextRestart`, `getMaintenance`, `getAllowlist` and `observer:stateChanged`. It
+also added `observer:filesChanged`, for what changed in the server folder over SFTP. A resource that
+calls none of them sees nothing new.
 Version 10 gave the log channels' lines a level, a second player and what each player is to the
 line (`level`, `target`, and a player as `{ id = , label = }`), took fields in Discord's form
 (`{ name = , value = }`), and raised each resource's budget to 50 lines a second. A call written for
@@ -93,6 +98,8 @@ who signs in to nothing. No account can take either name.
 | `observer:announcement` | The staff wrote an announcement for the whole server. See [Announcements and messages](#announcements-and-messages). |
 | `observer:directMessage` | The staff wrote a message for one connected player. See [Announcements and messages](#announcements-and-messages). |
 | `observer:maintenance` | Maintenance mode was turned on or off, and once more at each start of FXServer while it is on. See [Maintenance mode](#maintenance-mode). |
+| `observer:stateChanged` | The server's state the bridge keeps moved: once the server is online, then at each change. See [Server state](#server-state). |
+| `observer:filesChanged` | Someone changed the server folder over SFTP: a few seconds of one login's changes at a time. |
 
 ### `observer:restartScheduled`
 
@@ -156,6 +163,31 @@ letters, digits, `_`, `.` or `-` is counted in `skipped` and never listed, and a
 to 32 of those or `+` and `~` is left out, with `fromHidden` or `toHidden` set. Manifests are written
 by third parties. Nothing else of a file's name or contents is ever sent.
 
+### `observer:filesChanged`
+
+Raised once someone who reaches the server folder over SFTP, a person or a pipeline, has committed
+changes to it: an upload, a rename or a deletion of a file, a folder made, removed or moved. The
+changes of one login go out together, once it has committed nothing for 3 seconds, 15 seconds after
+the first of them at the latest, or once it has made 1,000. A deploy that runs longer raises several.
+Observer restarts nothing: what your resources do with the event is theirs to decide.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `server` | string | The server's id in Observer, as `default`. |
+| `by` | string | Who changed the files: an account's username, or `+` and a pipeline's name. |
+| `since` | integer | When the first change of the event was committed. |
+| `at` | integer | When the last one was. |
+| `resources` | array | The resources whose folder a change reached, by name, sorted: the folder below `resources`, past the folders named in brackets, which FXServer reads as categories. A folder FXServer does not take for a resource (`node_modules`, `.git`, `cache`...) is left out; a folder with no manifest is listed all the same. |
+| `changes` | array | One table per change, in order: `path`, from the server folder with `/` (`resources/[ox]/ox_inventory/client.lua`), `change` (`written`, `renamed`, `deleted`, `folderCreated`, `folderRemoved` or `folderMoved`), and `to`, where a rename or a move led. A change made twice in a row is listed once. |
+| `counts` | table | Every change, listed or not: `written`, `renamed`, `deleted`, `folderCreated`, `folderRemoved`, `folderMoved`. |
+| `skipped` | integer | Paths and resources left out, see below. |
+| `truncated` | boolean | Changes or resources left out to keep the event within what the console takes: every resource is listed before any change. |
+
+Every name in `resources` is safe to put in a console command, as in `observer:startChanges`: a name
+that is not 1 to 64 letters, digits, `_`, `.` or `-` is counted in `skipped`. A path holding a control,
+bidirectional or invisible character, or longer than 256 characters, is counted in `skipped` too and
+never listed. The event carries no file's contents, no address and no key.
+
 ## Ordering and delivery
 
 - Observer is the only writer, so the events of one run of FXServer arrive in the order they were
@@ -181,6 +213,110 @@ by third parties. Nothing else of a file's name or contents is ever sent.
   crashes first: the run ends anyway.
 - `observer:maintenance` says how things stand: the latest one of a run tells whether maintenance is
   on. A run that hears none started with maintenance off.
+- `observer:stateChanged` comes once the server is online, then at each change: see
+  [Server state](#server-state). Observer tells the bridge a fraction of a second after a change,
+  so an event of the same change, such as `observer:restartRescheduled`, may come while the exports
+  still give the state before it: in its handler, read the event's own fields. The bridge takes
+  `observer:shuttingDown` and `observer:maintenance` into the state before it raises them.
+- `observer:filesChanged` comes a few seconds after the changes it tells. One that would go out
+  while the server is stopped or still starting is never raised, nor kept for later.
+
+## Server state
+
+The bridge keeps what Observer knows of the server for your resources to read at any time: whether it
+is online, its next restart, maintenance mode and the allowlist. Observer tells the bridge the whole
+state once the server is online, then again at each change; your resources never wait on Observer
+when they read it.
+
+```lua
+local bridge = GetConvar('observer_bridge', '')
+
+local server = exports[bridge]:getServerState()
+if server then -- false until Observer has told the bridge
+    local restart = exports[bridge]:getNextRestart()
+    local maintenance = exports[bridge]:getMaintenance()
+    local allowlist = exports[bridge]:getAllowlist()
+    if restart then
+        print(('restart in %d seconds'):format(restart.secondsRemaining))
+    end
+end
+
+AddEventHandler('observer:stateChanged', function(state)
+    -- state.changed names the parts that moved: server, nextRestart,
+    -- maintenance or allowlist, each in state as the exports give it
+end)
+```
+
+| Export | Returns |
+|---|---|
+| `getServerState()` | The server, as `server` below. |
+| `getNextRestart()` | The restart that comes next, as `nextRestart` below, or nil when none is planned. |
+| `getMaintenance()` | Maintenance mode, as `maintenance` below. |
+| `getAllowlist()` | The allowlist, as `allowlist` below. |
+
+- Until Observer has told the bridge, as the server starts, each export returns `false` and
+  `'unknown'`, as the bridge's other exports refuse: `getNextRestart()` returns nil only when no
+  restart is planned. A resource the cfg starts reads nothing yet: the first
+  `observer:stateChanged` brings the state, once the server is online. One started later reads it
+  at once.
+- Each call returns a table of its own: change it as you like.
+- Should someone stop or restart the bridge itself, the new one holds nothing until Observer tells it
+  again, which it does as soon as the bridge is ready.
+
+`server`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `state` | string | `online`; `degraded` when Observer sees the server answer badly, `problems` saying how; `stopping` from `observer:shuttingDown` on, its handlers included. |
+| `since` | integer | When the server took that state. |
+| `startedAt` | integer | When this run of FXServer was started. |
+| `problems` | array, or nil | While `degraded`: `httpLate` (FXServer's HTTP endpoint answers late, or not at all), `heartbeatLate` (the bridge's heartbeat is late: the main thread is slow), `mainThreadStalled` (the main thread made no tick between two reads), `probeUnauthorized` (FXServer refuses Observer's reads: something changed their credentials) or `watchdogBark` (FXServer's watchdog reported a stuck thread). |
+
+`nextRestart`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `at` | integer | When the restart happens. |
+| `secondsRemaining` | integer | Whole seconds left until `at` when the bridge answered, 0 once it has passed. |
+| `reason` | string | `schedule` for the server's restart schedule, `oneOff` for a single restart someone planned. |
+| `warnings` | array | The minutes before `at` at which `observer:restartScheduled` goes out, largest first. |
+| `by` | string, or nil | Who planned the single restart, or delayed the schedule's. |
+| `delayedFrom` | integer, or nil | The schedule's own time, for a restart someone delayed. |
+
+A restart of the schedule can still be skipped when it comes, while nobody plays, if the owner asked
+for it: `observer:restartSkipped` then says so, and `nextRestart` moves to the next one.
+
+`maintenance`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | boolean | Whether the server is closed for maintenance. |
+| `at` | integer, or nil | When it was turned on; nil while it is off. |
+| `by` | string, or nil | Who turned it on; nil while it is off. |
+
+`allowlist`:
+
+| Field | Type | Meaning |
+|---|---|---|
+| `on` | boolean | Whether only the players the staff approved get in. |
+
+### `observer:stateChanged`
+
+Raised by the bridge when the state it keeps moved: when Observer first tells it, once the server is
+online, then whenever a part of it changes. It comes right after `observer:shuttingDown`, which makes
+the server `stopping`, and right after an `observer:maintenance` that changed maintenance. It
+carries the whole state, as the exports give it.
+
+| Field | Type | Meaning |
+|---|---|---|
+| `changed` | array | The parts that moved, among `server`, `nextRestart`, `maintenance` and `allowlist`: all four the first time. |
+| `server` | table | As `getServerState()` gives it. |
+| `nextRestart` | table, or nil | As `getNextRestart()` gives it. |
+| `maintenance` | table | As `getMaintenance()` gives it. |
+| `allowlist` | table | As `getAllowlist()` gives it. |
+
+Rely on `nextRestart.at` rather than on the warnings: a resource restarted in the middle of a run
+reads it at once, where it heard none of the warnings before.
 
 ## Holding a stop
 
@@ -606,6 +742,13 @@ first, as with a label.
 Any server resource can hold a stop, too. The owner's limit bounds what it can cost, and Observer
 names every resource that holds one.
 
+Any server resource can read the server's state. It holds nothing the events do not already carry:
+the usernames of who planned a restart or turned maintenance on.
+
+A path in `observer:filesChanged` is what someone named a file or a folder, without control,
+bidirectional or invisible characters and nothing more: escape it for whatever shows it. Only the
+names in `resources` are safe in a console command.
+
 The drawn name keeps away scripts written against a fixed name, and no resource can take it before
 the bridge starts. It is no secret from the server's own resources: any of them can list the
 resources, read `observer_bridge` and the bridge's files. Run only server resources you trust.
@@ -629,6 +772,8 @@ restart warning and the `message` of a shutdown are always empty: Observer write
 | `observer:announcement` | `txAdmin:events:announcement` | `message`, `author` (`by`) |
 | `observer:directMessage` | `txAdmin:events:playerDirectMessage` | `target` (`player`), `author` (`by`), `message` |
 | `observer:playerRefused` | none | |
+| `observer:stateChanged` | none | |
+| `observer:filesChanged` | none | |
 | `observer:playerBanned` | `txAdmin:events:playerBanned` | Once for each ban made while the server runs, whether or not it drops anyone: `author` (`by`), `reason`, `actionId` (the ban's code), `expiration` (Unix seconds, `false` for a permanent ban), `durationInput` (`permanent`, or the length in txAdmin's units, as `2 hours`, `1 day`, `2 weeks` or `1 month`; in minutes when none of them holds it whole), `durationTranslated` (the same words, nil for a permanent ban: Observer translates nothing), `targetNetId` (the connected player the ban drops, nil for none; of several, the one the ban names, else the lowest id), `targetIds` (`kind:value`, the licence first), `targetHwids` (hardware tokens), `targetName` (`identifiers` for a ban that names no player), `kickMessage` (the refusal message, as a player the ban drops reads it). The console's line holds only so much: tokens are left out first, then identifiers, from the last |
 | none: a ban lifted | `txAdmin:events:actionRevoked` | Once for each ban lifted while the server runs: `actionId` (the ban's code), `actionType` (always `ban`), `actionReason` (the ban's reason), `actionAuthor` (who banned), `playerName` (`false` for a ban that names no player), `playerIds` (`kind:value`, the licence first), `playerHwids` (hardware tokens), `revokedBy` (who lifted the ban). The console's line holds only so much: tokens are left out first, then identifiers, from the last |
 
@@ -636,10 +781,6 @@ txAdmin showed announcements and direct messages to players itself. Observer doe
 written for txAdmin's events shows them, the events alone show nothing.
 
 txAdmin has no way to hold a stop: a resource written for it gets `delay`, and saves within it.
-
-## Not in version 10
-
-Exports to read the next restart, the server's state or whether maintenance is on come later.
 
 ## Clothing resources
 
@@ -726,9 +867,9 @@ when it sees `onResourceStart` for the clothing resource.
 ## Example
 
 [`observer_example`](observer_example) finds the bridge and checks the contract version when it
-starts, prints each event to the server console with its fields, and marks with short comments where
-a team plugs in its notifications, its cancellation notice, its saves and what shows the staff's
-announcements and messages. It holds each stop for as long as its convar
+starts, reads the server's state, prints each event to the server console with its fields, and marks
+with short comments where a team plugs in its notifications, its cancellation notice, its saves and
+what shows the staff's announcements and messages. It holds each stop for as long as its convar
 `observer_example_save_ms` says, 0 by default, as a save would. Its console command
 `observer_example_label` gives a player a label, or clears it, and `observer_example_log` writes a
 line to a log channel, to try the panel's side. `observer_example_clothing <resource>` reads a

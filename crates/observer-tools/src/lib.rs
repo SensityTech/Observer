@@ -10,3 +10,4 @@ pub mod fix;
 pub mod glob;
 pub mod manifest;
 pub mod resources;
+pub mod textures;

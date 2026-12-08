@@ -107,7 +107,7 @@ export const formatBitRate = (locale: string, bytesPerSecond: number) => {
         value /= 1000;
         unit += 1;
     }
-    return `${figure(locale, value)} ${BIT_RATE_UNITS[unit]}`;
+    return `${figure(locale, value)} ${BIT_RATE_UNITS[unit]}`;
 };
 
 /** A percentage as the API gives it, `182.0` for 182%, written against its number. */
