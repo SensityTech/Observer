@@ -9,6 +9,7 @@ use observer_clothing::build::Manifest;
 use observer_clothing::deploy::{self, FromBuild, Places};
 use observer_clothing::store::{Record as StoredRecord, Store};
 use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
+use observer_platform::{ConfinedTree, EntryKind, RelativePath};
 
 use super::hook::PreparedBuild;
 use super::store_error;
@@ -129,29 +130,23 @@ pub fn save_deployed_manifest(store: &Store, id: &str, manifest: &Manifest) -> R
     let Some(path) = deployed_manifest_path(store, id) else {
         return Ok(());
     };
-    std::fs::write(&path, serde_json::to_vec(manifest).unwrap_or_default())?;
-    Ok(())
+    observer_clothing::store::write_atomic(&path, &serde_json::to_vec(manifest).unwrap_or_default())
+        .map_err(store_error)
 }
 
-/// A taken-over resource's files, by their path in it, as the first deployment compares with.
+/// A taken-over resource's files, by their path in it with their digest and size, as the first
+/// deployment compares with.
 pub fn remember_deployed(
     store: &Store,
     id: &str,
-    resource: &Path,
-    files: &HashMap<String, String>,
+    files: &HashMap<String, (String, u64)>,
 ) -> Result<(), Error> {
-    let mut manifest = Manifest::default();
-    for (path, digest) in files {
-        let path = PathBuf::from(path);
-        let Ok(relative) = path.strip_prefix(resource) else {
-            continue;
-        };
-        let size = std::fs::metadata(&path).map_or(0, |meta| meta.len());
-        manifest.files.insert(
-            relative.to_string_lossy().replace('\\', "/"),
-            (digest.clone(), size),
-        );
-    }
+    let manifest = Manifest {
+        files: files
+            .iter()
+            .map(|(path, kept)| (path.clone(), kept.clone()))
+            .collect(),
+    };
     save_deployed_manifest(store, id, &manifest)
 }
 
@@ -174,8 +169,8 @@ pub fn save_deployments(store: &Store, id: &str, deployments: &[Deployment]) -> 
     let Some(path) = deployments_path(store, id) else {
         return Ok(());
     };
-    std::fs::write(path, serde_json::to_vec_pretty(deployments).unwrap_or_default())?;
-    Ok(())
+    observer_clothing::store::write_atomic(&path, &serde_json::to_vec_pretty(deployments).unwrap_or_default())
+        .map_err(store_error)
 }
 
 /// The build a new build of `version` starts from, and changes only what changed in: `version`'s
@@ -263,72 +258,75 @@ pub fn prepare(
 /// The most folders a search of `resources/` opens: a server holds a few hundred resources.
 const MOST_FOLDERS: usize = 20_000;
 
-/// The resources under `resources` whose `stream/` holds clothing of the freemode peds, by their
-/// path below it.
-pub fn candidates(resources: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCandidate> {
+/// The resources under the server folder's `resources/` whose `stream/` holds clothing of the
+/// freemode peds, by their path below it. A link or a junction is neither followed nor listed.
+pub fn candidates(server: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCandidate> {
+    let (Ok(tree), Ok(resources)) = (ConfinedTree::open(server), RelativePath::new(["resources"])) else {
+        return Vec::new();
+    };
+    let is = |path: &RelativePath, name: &str, kind: EntryKind| {
+        path.join(name)
+            .ok()
+            .and_then(|path| tree.entry(&path).ok())
+            .is_some_and(|entry| entry.kind == kind)
+    };
     let mut found = Vec::new();
-    let mut queue = vec![(resources.to_path_buf(), String::new())];
+    let mut queue = vec![(resources, String::new())];
     let mut opened = 0;
     while let Some((folder, relative)) = queue.pop() {
         opened += 1;
         if opened > MOST_FOLDERS {
             break;
         }
-        if folder.join("fxmanifest.lua").is_file() || folder.join("__resource.lua").is_file() {
-            if let Some(candidate) = candidate(&folder, &relative, managed) {
+        if is(&folder, "fxmanifest.lua", EntryKind::File) || is(&folder, "__resource.lua", EntryKind::File) {
+            if is(&folder, "stream", EntryKind::Folder)
+                && let Some(candidate) = candidate(&tree, &folder, &relative, managed)
+            {
                 found.push(candidate);
             }
             continue;
         }
-        let Ok(entries) = std::fs::read_dir(&folder) else {
+        let Ok(entries) = tree.open_folder(&folder).and_then(|open| tree.list(&open)) else {
             continue;
         };
-        for entry in entries.flatten() {
-            if entry.file_type().is_ok_and(|kind| kind.is_dir()) {
-                let name = entry.file_name().to_string_lossy().into_owned();
-                queue.push((
-                    entry.path(),
-                    if relative.is_empty() {
-                        name
-                    } else {
-                        format!("{relative}/{name}")
-                    },
-                ));
-            }
+        for entry in entries
+            .into_iter()
+            .filter(|entry| entry.kind == EntryKind::Folder)
+        {
+            let Ok(inner) = folder.join(&entry.name) else {
+                continue;
+            };
+            let path = if relative.is_empty() {
+                entry.name
+            } else {
+                format!("{relative}/{}", entry.name)
+            };
+            queue.push((inner, path));
         }
     }
     found.sort_by(|a, b| a.path.cmp(&b.path));
     found
 }
 
-fn candidate(folder: &Path, relative: &str, managed: &BTreeSet<String>) -> Option<ResourceCandidate> {
-    let stream = folder.join("stream");
-    if !stream.is_dir() {
-        return None;
-    }
+fn candidate(
+    tree: &ConfinedTree,
+    folder: &RelativePath,
+    relative: &str,
+    managed: &BTreeSet<String>,
+) -> Option<ResourceCandidate> {
+    let stream = folder.join("stream").ok()?;
     let (mut models, mut textures, mut ymts) = (0_u32, 0_u32, 0_u32);
-    let mut queue = vec![stream];
-    while let Some(next) = queue.pop() {
-        let Ok(entries) = std::fs::read_dir(&next) else {
+    for path in observer_clothing::resource::files_below(tree, &stream).ok()? {
+        let name = path.rsplit('/').next().unwrap_or_default().to_lowercase();
+        let freemode = name.starts_with("mp_m_freemode_01") || name.starts_with("mp_f_freemode_01");
+        if !freemode {
             continue;
-        };
-        for entry in entries.flatten() {
-            let path = entry.path();
-            if observer_clothing::work::is_folder(&entry) {
-                queue.push(path);
-                continue;
-            }
-            let name = entry.file_name().to_string_lossy().to_lowercase();
-            let freemode = name.starts_with("mp_m_freemode_01") || name.starts_with("mp_f_freemode_01");
-            if !freemode {
-                continue;
-            }
-            match Path::new(&name).extension().and_then(|ext| ext.to_str()) {
-                Some("ydd") => models += 1,
-                Some("ytd") => textures += 1,
-                Some("ymt") => ymts += 1,
-                _ => {}
-            }
+        }
+        match Path::new(&name).extension().and_then(|ext| ext.to_str()) {
+            Some("ydd") => models += 1,
+            Some("ytd") => textures += 1,
+            Some("ymt") => ymts += 1,
+            _ => {}
         }
     }
     (models > 0 || ymts > 0).then(|| ResourceCandidate {

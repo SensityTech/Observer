@@ -3,10 +3,11 @@
 //! the YMTs (textures declared, heels, flags, hair squash) and from `pedalternatevariations.meta`
 //! (what each mask does to the hair). Ported from Vestium's `resourceReopen.ts` and its bundle
 //! re-import. Vestium takes the places Rockstar keeps from a scan of the game; a server has no
-//! game, so they come from the resource's own `gen9_reserved.json`.
+//! game, so they come from the resource's own `gen9_reserved.json`. Every file is read through a
+//! confined tree of the server folder ([`ResourceFiles`]), which follows no link nor junction.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 use observer_domain::clothing::{
     ClothingTarget, Gen9Lock, Gender, HairSwitch, Item, ItemKind, LockReason, Pack, PackMode, Project,
@@ -17,6 +18,7 @@ use crate::dump::ReadReserved;
 use crate::names::{self, Resolved};
 use crate::naming;
 use crate::places;
+use crate::resource::ResourceFiles;
 use crate::ymt::{self, ReadVariation};
 
 #[derive(Debug, thiserror::Error)]
@@ -31,7 +33,8 @@ pub enum ReopenError {
 
 /// Where the files of a reopened resource are kept: each comes in once and is named by its digest.
 pub trait Assets {
-    fn add(&mut self, path: &Path) -> std::io::Result<String>;
+    /// The resource's file at `path`, `/` separated from the resource's folder.
+    fn add(&mut self, path: &str, files: &ResourceFiles) -> std::io::Result<String>;
 }
 
 /// The project, and what could not take a place in it.
@@ -46,23 +49,6 @@ const AUDIO_NONE: &str = "none";
 
 fn letter(index: usize) -> String {
     char::from(LETTER_A + u8::try_from(index % 26).unwrap_or(0)).to_string()
-}
-
-fn walk(folder: &Path, root: &Path, found: &mut Vec<String>) -> Result<(), ReopenError> {
-    let read = |source| ReopenError::Read {
-        path: folder.to_path_buf(),
-        source,
-    };
-    for entry in std::fs::read_dir(folder).map_err(read)? {
-        let entry = entry.map_err(read)?;
-        let path = entry.path();
-        if crate::work::is_folder(&entry) {
-            walk(&path, root, found)?;
-        } else if let Ok(relative) = path.strip_prefix(root) {
-            found.push(relative.to_string_lossy().replace('\\', "/"));
-        }
-    }
-    Ok(())
 }
 
 /// `mp_m_freemode_01_p_mp_m_2024_01^p_head_000.ydd` belongs to the male collection `2024_01`.
@@ -580,16 +566,16 @@ fn dump_packs(dump: Option<&serde_json::Value>) -> Vec<(String, PackInfo)> {
 
 fn resolved_item(
     resolved: Resolved,
-    root: &Path,
+    files: &ResourceFiles,
     pack: &str,
     assets: &mut dyn Assets,
     next_id: &mut dyn FnMut() -> String,
 ) -> Result<Item, ReopenError> {
     let mut add = |path: &str| {
-        let full = root.join(path);
-        assets
-            .add(&full)
-            .map_err(|source| ReopenError::Read { path: full, source })
+        assets.add(path, files).map_err(|source| ReopenError::Read {
+            path: files.path().join(path),
+            source,
+        })
     };
     let id = next_id();
     let asset = add(&resolved.file)?;
@@ -635,14 +621,14 @@ fn resolved_item(
 }
 
 /// The collections a resource's `stream/` holds: their files and each gender's YMT.
-fn scan(dir: &Path) -> Result<(BTreeMap<String, Collection>, Vec<Unresolved>), ReopenError> {
-    let stream = dir.join("stream");
-    if !stream.is_dir() {
-        return Err(ReopenError::NoStream(dir.to_path_buf()));
+fn scan(source: &ResourceFiles) -> Result<(BTreeMap<String, Collection>, Vec<Unresolved>), ReopenError> {
+    if !source.is_folder("stream") {
+        return Err(ReopenError::NoStream(source.path().to_path_buf()));
     }
-    let mut files = Vec::new();
-    walk(&stream, dir, &mut files)?;
-    files.sort();
+    let files = source.files_below("stream").map_err(|error| ReopenError::Read {
+        path: source.path().join("stream"),
+        source: error,
+    })?;
     let mut collections: BTreeMap<String, Collection> = BTreeMap::new();
     let mut unresolved = Vec::new();
     for path in files {
@@ -653,8 +639,10 @@ fn scan(dir: &Path) -> Result<(BTreeMap<String, Collection>, Vec<Unresolved>), R
             let Some((gender, collection)) = collection_of_ymt(&path) else {
                 continue;
             };
-            let full = dir.join(&path);
-            let bytes = std::fs::read(&full).map_err(|source| ReopenError::Read { path: full, source })?;
+            let bytes = source.read(&path).map_err(|error| ReopenError::Read {
+                path: source.path().join(&path),
+                source: error,
+            })?;
             if let Ok(variation) = ymt::read_variation(&bytes) {
                 collections
                     .entry(collection)
@@ -677,7 +665,7 @@ fn scan(dir: &Path) -> Result<(BTreeMap<String, Collection>, Vec<Unresolved>), R
         }
     }
     if collections.is_empty() {
-        return Err(ReopenError::NoCollection(dir.to_path_buf()));
+        return Err(ReopenError::NoCollection(source.path().to_path_buf()));
     }
     Ok((collections, unresolved))
 }
@@ -690,16 +678,21 @@ struct Root {
 }
 
 impl Root {
-    fn read(dir: &Path) -> Self {
-        let dump: Option<serde_json::Value> = std::fs::read(dir.join(crate::output::DUMP))
+    fn read(files: &ResourceFiles) -> Self {
+        let dump: Option<serde_json::Value> = files
+            .read(crate::output::DUMP)
             .ok()
             .and_then(|bytes| serde_json::from_slice(&bytes).ok());
         Self {
             listed: dump_packs(dump.as_ref()),
-            reserved: std::fs::read(dir.join(crate::output::GEN9_RESERVED))
+            reserved: files
+                .read(crate::output::GEN9_RESERVED)
                 .ok()
                 .and_then(|bytes| serde_json::from_slice(&bytes).ok()),
-            alternates: std::fs::read_to_string(dir.join(crate::metas::ALTERNATE_VARIATIONS)).ok(),
+            alternates: files
+                .read(crate::metas::ALTERNATE_VARIATIONS)
+                .ok()
+                .and_then(|bytes| String::from_utf8(bytes).ok()),
         }
     }
 
@@ -727,7 +720,7 @@ impl Root {
 }
 
 struct Context<'a> {
-    dir: &'a Path,
+    files: &'a ResourceFiles,
     root: &'a Root,
     cap: u16,
     assets: &'a mut dyn Assets,
@@ -784,7 +777,7 @@ fn reopen_collection(
             continue;
         }
         let number = resolved.number;
-        let item = resolved_item(resolved, context.dir, &pack_id, context.assets, context.next_id)?;
+        let item = resolved_item(resolved, context.files, &pack_id, context.assets, context.next_id)?;
         entries.push(Entry { item, number });
     }
     let (mut placed, aside) =
@@ -802,16 +795,16 @@ fn reopen_collection(
     Ok((pack, placed))
 }
 
-/// Reopens the resource in `dir` as a project named `resource`.
+/// Reopens the resource `files` reads as a project named `resource`.
 pub fn reopen(
-    dir: &Path,
+    files: &ResourceFiles,
     resource: &str,
     options: ProjectOptions,
     assets: &mut dyn Assets,
     next_id: &mut dyn FnMut() -> String,
 ) -> Result<Reopened, ReopenError> {
-    let (collections, mut unresolved) = scan(dir)?;
-    let root = Root::read(dir);
+    let (collections, mut unresolved) = scan(files)?;
+    let root = Root::read(files);
     let mut order: Vec<&String> = root
         .listed
         .iter()
@@ -826,7 +819,7 @@ pub fn reopen(
     );
 
     let mut context = Context {
-        dir,
+        files,
         root: &root,
         cap: places::slot_cap(options.extended_slots),
         assets,
