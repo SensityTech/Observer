@@ -13,6 +13,8 @@ const PATH = () => serverPath('/players/map');
 export const mapQuery = queryOptions({
     queryKey: ['map'],
     queryFn: ({ signal }) => getJson<MapView>(PATH(), signal),
+    // While the image is cut into tiles, which takes seconds once.
+    refetchInterval: (query) => (query.state.data?.tiles?.state === 'cutting' ? 2_000 : false),
 });
 
 export const setMapImage = (path: string) =>
@@ -30,6 +32,13 @@ export const fetchMapImage = async (version: string, signal?: AbortSignal) => {
     const response = await request('GET', `${PATH()}/image?v=${encodeURIComponent(version)}`, { signal });
     return URL.createObjectURL(await response.blob());
 };
+
+/** A tile of the image of `version`, which the browser keeps under it. */
+export const mapTilePath = (version: string, zoom: number, x: number, y: number) =>
+    `${PATH()}/tiles/${zoom}/${x}/${y}?v=${encodeURIComponent(version)}`;
+
+export const fetchMapTile = async (path: string, signal: AbortSignal) =>
+    (await request('GET', path, { signal })).blob();
 
 /** The image as a `blob:` address while it is shown, fetched again when it changes and let go after. */
 export const useMapImage = (version: string | null) => {

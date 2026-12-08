@@ -141,6 +141,8 @@ const page = async (
                         isOwner: true,
                         permissions,
                         mustChangePassword: false,
+                        twoFactor: false,
+                        mustSetUpTwoFactor: false,
                         discord: false,
                     }}
                 >
@@ -236,6 +238,15 @@ describe('ArtifactsPage', () => {
         expect(getByText('120 of 563 files')).toBeTruthy();
         expect(queryByText(/60\.6 MB of 60\.6 MB/)).toBeNull();
         expect(queryByText(/\/s/)).toBeNull();
+    });
+
+    it("should part a build's end of support from its end of life", async () => {
+        await page({ ...STATUS, job: null });
+
+        const words = en.artifacts.available;
+        expect(row(37950).textContent).toContain(
+            `${words.supportEnds(words.never)} · ${words.lifeEnds('2027-01-26')}`,
+        );
     });
 
     it('should gate an install past its end of life behind its checkbox', async () => {

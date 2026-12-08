@@ -192,6 +192,17 @@ const ENHANCED: Discovery['servers'][number] = {
     build: 'cfxServer',
 };
 
+/** Serves a search for servers that answers once told to, with the FiveM Enhanced server found. */
+const searchLate = () => {
+    let answer: ((response: Response) => void) | undefined;
+    const response = new Promise<Response>((resolve) => {
+        answer = resolve;
+    });
+    serve({ [DISCOVER_ROUTE]: () => response });
+    return () =>
+        act(() => answer?.(Response.json({ places: PLACES, servers: [ENHANCED], truncated: false })));
+};
+
 /** The folders of `D:\FXServer`, as the listing gives them. */
 const FXSERVER_FOLDERS: FolderListing = {
     path: 'D:\\FXServer\\',
@@ -267,6 +278,8 @@ const page = async ({
                         isOwner: true,
                         permissions: 'fff',
                         mustChangePassword: false,
+                        twoFactor: false,
+                        mustSetUpTwoFactor: false,
                         discord: false,
                     }}
                 >
@@ -490,6 +503,24 @@ describe('ServerSetupPage', () => {
         expect(button(words.continue).disabled).toBe(false);
     });
 
+    it('should name the extra argument a finding is about, with no file to open', async () => {
+        const fromArgument: CfgReport = {
+            ...CFG,
+            findings: [
+                { ...finding('maxClientsNeedOneSync', 'warning', null, { count: 64 }, ''), argument: 2 },
+                ...CFG.findings,
+            ],
+        };
+        serve({ [FOLDER_ROUTE]: json(FOLDER), [CFG_ROUTE]: json(fromArgument) });
+        const { getByText, toCfg } = await page();
+
+        await toCfg();
+
+        const row = getByText(words.cfg.argument(2)).closest('li') as HTMLElement;
+        within(row).getByText(words.cfg.kinds.maxClientsNeedOneSync({ count: 64 }));
+        expect(within(row).queryByRole('button')).toBeNull();
+    });
+
     it('should write a licence key in the cfg, send it only there, and check the cfg again', async () => {
         const missing: CfgReport = {
             ...CFG,
@@ -655,6 +686,37 @@ describe('ServerSetupPage', () => {
         ]);
         expect(api.of('POST /servers/default/start')).toEqual([]);
         expect(client.getQueryData(launchQuery.queryKey)).toEqual(stored(1));
+    });
+
+    it('should take a build at once while FXServer never ran, and ask when once it has', async () => {
+        const SELECTION_ROUTE = 'PUT /servers/default/artifacts/selection';
+        const fresh: ArtifactsStatus = { ...BUILDS, selected: null, highestRun: null };
+        const api = serve({
+            [FOLDER_ROUTE]: json(FOLDER),
+            [CFG_ROUTE]: json(CFG),
+            [SELECTION_ROUTE]: json({ ...fresh, selected: 37900 }),
+        });
+        const { getByText, queryByRole, press, toCfg } = await page({ builds: fresh });
+        await toCfg();
+        await press(words.continue);
+
+        await press(words.build.use('37900'));
+
+        expect(queryByRole('dialog')).toBeNull();
+        expect(api.of(SELECTION_ROUTE)).toEqual([
+            { build: 37900, apply: 'nextStart', confirmKvpRollback: false, allowEndOfLife: false },
+        ]);
+        await waitFor(() => getByText(en.artifacts.use.done.nextStart('37900')));
+        cleanup();
+
+        const ran = await page({ builds: { ...fresh, highestRun: 37900 } });
+        await ran.toCfg();
+        await ran.press(words.continue);
+
+        await ran.press(words.build.use('37900'));
+
+        ran.getByRole('dialog', { name: en.artifacts.use.title('37900') });
+        expect(api.of(SELECTION_ROUTE)).toHaveLength(1);
     });
 
     it('should keep the edition picked, say what FiveM Enhanced changes, and name it once passed', async () => {
@@ -1030,6 +1092,28 @@ describe('ServerSetupPage', () => {
         expect(queryByText(other)).toBeNull();
         await waitFor(() => getByText('This folder holds a cfx-server build', { exact: false }));
         within(getByRole('list', { name: words.steps })).getByText('cfx-server build');
+    });
+
+    it('should keep the edition clicked, the one checked already too, or gone on with, when the search answers late', async () => {
+        const legacy = (view: Awaited<ReturnType<typeof page>>) =>
+            (view.getByRole('radio', { name: /FiveM Legacy/ }) as HTMLInputElement).checked;
+
+        const clicked = searchLate();
+        const first = await page({ atEdition: true });
+        expect(legacy(first)).toBe(true);
+        fireEvent.click(first.getByRole('radio', { name: /FiveM Legacy/ }));
+        await clicked();
+        await settle();
+        expect(legacy(first)).toBe(true);
+        cleanup();
+
+        const passed = searchLate();
+        const second = await page({ atEdition: true });
+        await second.press(words.continue);
+        await passed();
+        await settle();
+        await second.press(words.back);
+        expect(legacy(second)).toBe(true);
     });
 
     it('should browse to a folder, show what its check finds, and go on with it', async () => {

@@ -32,6 +32,7 @@ const writing: PlayersImport = {
     updated: 0,
     forgotten: 0,
     invalid: 0,
+    bans: null,
 };
 
 /** Observer's answers for the Data kept category; every request made is kept, with its body. */
@@ -203,7 +204,81 @@ describe('Data kept settings', () => {
         await settle();
         expect(asked.find(({ route }) => route === 'POST /servers/default/players/import')?.body).toEqual({
             path: 'C:\\txData\\default\\data\\playersDB.json',
+            bans: 'everyServer',
         });
+    });
+
+    it('should leave the bans out when asked, and say what they came to once written', async () => {
+        let current: PlayersImport | null = null;
+        const asked = serve(() => current);
+        const { client } = await openSettings('/settings/data');
+        const players = group(en.settings.data.players);
+
+        fireEvent.click(players.getByLabelText(en.players.data.bans));
+        fireEvent.change(players.getByLabelText(en.players.data.path), {
+            target: { value: '/srv/txData/default/data/playersDB.json' },
+        });
+        fireEvent.click(players.getByRole('button', { name: en.players.data.start }));
+        await settle();
+        expect(asked.find(({ route }) => route === 'POST /servers/default/players/import')?.body).toEqual({
+            path: '/srv/txData/default/data/playersDB.json',
+            bans: null,
+        });
+
+        const bans = {
+            scope: 'everyServer',
+            read: 40,
+            written: 12,
+            imported: 12,
+            known: 0,
+            invalid: 0,
+        } as const;
+        current = { ...writing, written: 5_000, bans };
+        await act(() => client.refetchQueries({ queryKey: importQuery.queryKey }));
+        await settle();
+        expect(players.getByText(en.players.data.writingBans(12, 40))).not.toBeNull();
+
+        current = {
+            ...writing,
+            state: 'finished',
+            finishedAt: '2026-10-30T20:01:00Z',
+            written: 5_000,
+            bans: { ...bans, written: 40, imported: 37, known: 2, invalid: 1 },
+        };
+        await act(() => client.refetchQueries({ queryKey: importQuery.queryKey }));
+        await settle();
+        expect(players.getByText(/Bans: 37 new bans, 2 imported already, 1 unreadable\.$/)).not.toBeNull();
+    });
+
+    it('should say an import stopped among its bans once its players were all written', async () => {
+        const bans = {
+            scope: 'everyServer',
+            read: 1_201,
+            written: 200,
+            imported: 200,
+            known: 0,
+            invalid: 1,
+        } as const;
+        let current: PlayersImport = {
+            ...writing,
+            state: 'failed',
+            finishedAt: '2026-10-30T20:01:00Z',
+            written: 4_990,
+            forgotten: 6,
+            invalid: 4,
+            bans,
+        };
+        serve(() => current);
+        const { client } = await openSettings('/settings/data');
+        const players = group(en.settings.data.players);
+
+        expect(players.getByText(/wrote its players, then stopped after 200 of 1,200 bans\./)).not.toBeNull();
+        expect(players.queryByText(/of 5,000 players/)).toBeNull();
+
+        current = { ...current, written: 1_200 };
+        await act(() => client.refetchQueries({ queryKey: importQuery.queryKey }));
+        await settle();
+        expect(players.getByText(/stopped after 1,200 of 5,000 players\./)).not.toBeNull();
     });
 
     it('should say how long the statistics stay, which nothing here changes', async () => {

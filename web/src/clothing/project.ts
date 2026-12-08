@@ -3,6 +3,7 @@ import type { ClothingProjectView } from '../api/generated/clothing/ClothingProj
 import type { Issue } from '../api/generated/clothing/Issue';
 import type { Item } from '../api/generated/clothing/Item';
 import type { Severity } from '../api/generated/clothing/Severity';
+import type { TxdStore } from '../api/generated/clothing/TxdStore';
 import type { Messages } from '../i18n/en';
 import { formatBytes, formatNumber } from '../i18n/format';
 import type { GarmentLook } from './GarmentsView';
@@ -11,8 +12,6 @@ import { fullness } from './model';
 
 const pow2 = (side: number) => side > 0 && (side & (side - 1)) === 0;
 
-/** The game's pool of texture dictionaries, shared with vehicles and interiors. */
-const TEXTURE_POOL = 95_500;
 /** The largest file FiveM streams. */
 const STREAM_LIMIT = 16 * 1024 * 1024;
 
@@ -95,14 +94,7 @@ export function gaugesOf(view: ClothingProjectView, t: Messages, locale = 'en'):
                   note: words.ymtNote(view.project.options.gamebuild),
                   tone: toneOf(ymtUsed, budgets.ymt.free),
               },
-        {
-            label: words.dictionaries,
-            value: formatNumber(locale, budgets.textureDictionaries),
-            of: words.of(formatNumber(locale, TEXTURE_POOL)),
-            share: budgets.textureDictionaries / TEXTURE_POOL,
-            note: words.shared,
-            tone: toneOf(budgets.textureDictionaries, TEXTURE_POOL),
-        },
+        dictionariesGauge(budgets.textureDictionaries, budgets.txdStore, t, locale),
     );
     const largest = budgets.largestTextureFile;
     if (largest !== null) {
@@ -116,6 +108,34 @@ export function gaugesOf(view: ClothingProjectView, t: Messages, locale = 'en'):
         });
     }
     return gauges;
+}
+
+/**
+ * The resource's texture dictionaries against the game's TxdStore pool as the cfg grows it; where the
+ * pool before the cfg was never measured (Enhanced), against nothing.
+ */
+function dictionariesGauge(used: number, pool: TxdStore, t: Messages, locale: string): Gauge {
+    const words = t.clothing.gauges;
+    const increase = formatNumber(locale, pool.increase);
+    if (pool.base === null) {
+        return {
+            label: words.dictionaries,
+            value: formatNumber(locale, used),
+            of: '',
+            share: 0,
+            note: words.poolUnmeasured(increase),
+            tone: 'ok',
+        };
+    }
+    const size = pool.base + pool.increase;
+    return {
+        label: words.dictionaries,
+        value: formatNumber(locale, used),
+        of: words.of(formatNumber(locale, size)),
+        share: used / size,
+        note: words.pool(formatNumber(locale, pool.base), increase),
+        tone: toneOf(used, size),
+    };
 }
 
 /**

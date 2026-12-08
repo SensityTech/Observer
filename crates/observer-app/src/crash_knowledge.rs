@@ -290,7 +290,7 @@ impl CrashNotes {
         held: Permissions,
     ) -> Result<CrashExplanations, Error> {
         let notes = self.list().await?.notes;
-        let table = drops.signatures_unredacted(range).await?;
+        let every = drops.every_signature(range).await?;
         let seen: HashSet<i64> = drops
             .signatures(range, held)
             .await?
@@ -300,12 +300,9 @@ impl CrashNotes {
             .collect();
         let mut explained = 0;
         let mut signatures = Vec::new();
-        for entry in &table.signatures {
-            let Some(signature) = entry.signature.as_deref() else {
-                continue;
-            };
+        for entry in &every.signatures {
             let subject = CrashSubject {
-                signature,
+                signature: &entry.signature,
                 form: entry.form,
                 label: entry.label.as_deref(),
                 module: entry.module.as_deref(),
@@ -325,7 +322,7 @@ impl CrashNotes {
             }
         }
         Ok(CrashExplanations {
-            crashes: table.crashes,
+            crashes: every.crashes,
             explained,
             signatures,
         })

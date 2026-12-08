@@ -236,6 +236,10 @@ export const applyImport = (id: string, upload: string, apply: ImportApply) =>
 export const attachEnhanced = (id: string, item: string, upload: string) =>
     send<ClothingProjectView>('POST', `${PATH()}/${id}/items/${item}/enhanced/${upload}`);
 
+/** An upload's one file given to a garment: a `.ydd` as its first-person model, a `.yld` as its physics. */
+export const attachLinked = (id: string, item: string, upload: string) =>
+    send<ClothingProjectView>('POST', `${PATH()}/${id}/items/${item}/linked/${upload}`);
+
 /** An upload's texture dictionaries given to a garment: after its textures, or in place of `replace`. */
 export const attachTextures = (id: string, item: string, upload: string, replace: string | null) =>
     send<ClothingProjectView>('POST', `${PATH()}/${id}/items/${item}/textures/${upload}`, {

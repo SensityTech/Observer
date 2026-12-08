@@ -179,6 +179,9 @@ pub enum AuditAction {
     PlayerBanned,
     /// The target is the ban's code; `details` hold the reason given, if any.
     BanLifted,
+    /// The bans of txAdmin's players database were taken in, after its players. The target is the
+    /// server; `details` hold where they hold and the counts only.
+    BansImported,
     /// An active ban's reason or end was changed. The target is the ban's code; `details` hold
     /// `reason` and `endsAt`, whichever changed, each with its value before and after: an end is
     /// null for a permanent ban.
@@ -456,10 +459,25 @@ pub enum AuditAction {
     HubSignatureRefused,
     /// The owner of a node changed what its hub may do; `details` hold the settings before and after.
     NodeSettingsChanged,
+    /// A user turned on two-factor authentication for their account.
+    TwoFactorEnabled,
+    /// A user turned it off with their password; a wrong password is a failure.
+    TwoFactorDisabled,
+    /// Someone at the host turned it off for an account, the target, whose sessions all ended.
+    TwoFactorReset,
+    /// A user had new recovery codes made, which replace the old ones; a wrong password is a
+    /// failure.
+    RecoveryCodesRegenerated,
+    /// A user signed in or confirmed who they are with a recovery code; `details` hold how many
+    /// are `left`.
+    RecoveryCodeUsed,
+    /// The owner changed whether accounts with a password must set up two-factor authentication;
+    /// `details` hold `required`.
+    TwoFactorRequirementChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 202] = [
+    pub const ALL: [Self; 209] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -549,6 +567,7 @@ impl AuditAction {
         Self::PlayerDropsExported,
         Self::PlayerBanned,
         Self::BanLifted,
+        Self::BansImported,
         Self::BanEdited,
         Self::BansSettingsChanged,
         Self::MapImageChanged,
@@ -662,6 +681,12 @@ impl AuditAction {
         Self::HubUnpaired,
         Self::HubSignatureRefused,
         Self::NodeSettingsChanged,
+        Self::TwoFactorEnabled,
+        Self::TwoFactorDisabled,
+        Self::TwoFactorReset,
+        Self::RecoveryCodesRegenerated,
+        Self::RecoveryCodeUsed,
+        Self::TwoFactorRequirementChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -756,6 +781,7 @@ impl AuditAction {
             Self::PlayerDropsExported => "player_drops_exported",
             Self::PlayerBanned => "player_banned",
             Self::BanLifted => "ban_lifted",
+            Self::BansImported => "bans_imported",
             Self::BanEdited => "ban_edited",
             Self::BansSettingsChanged => "bans_settings_changed",
             Self::MapImageChanged => "map_image_changed",
@@ -869,6 +895,12 @@ impl AuditAction {
             Self::HubUnpaired => "hub_unpaired",
             Self::HubSignatureRefused => "hub_signature_refused",
             Self::NodeSettingsChanged => "node_settings_changed",
+            Self::TwoFactorEnabled => "two_factor_enabled",
+            Self::TwoFactorDisabled => "two_factor_disabled",
+            Self::TwoFactorReset => "two_factor_reset",
+            Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
+            Self::RecoveryCodeUsed => "recovery_code_used",
+            Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
         }
     }
 

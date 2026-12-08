@@ -94,6 +94,7 @@ export function Preview3D({
     ped = null,
     clip = null,
     levels = 1,
+    lead = null,
     fallback,
 }: {
     /** The digest of the garment's `.ydd`. */
@@ -110,6 +111,8 @@ export function Preview3D({
     levels?: number;
     /** Shown when the model cannot be drawn. */
     fallback: React.ReactNode;
+    /** Controls drawn first in the row of the stage's own buttons, which wraps rather than covers them. */
+    lead?: React.ReactNode;
 }) {
     const { t } = useI18n();
     const words = t.clothing.preview;
@@ -346,8 +349,18 @@ export function Preview3D({
         };
     }, [texture, project, state]);
 
+    const leading = lead !== null && (
+        <span className="pointer-events-auto flex min-w-0 flex-wrap gap-1.5">{lead}</span>
+    );
     if (state === 'failed') {
-        return <>{fallback}</>;
+        return (
+            <>
+                {fallback}
+                {leading !== false && (
+                    <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex">{leading}</div>
+                )}
+            </>
+        );
     }
     return (
         <div className="absolute inset-0">
@@ -357,43 +370,46 @@ export function Preview3D({
                     {words.loading}
                 </span>
             )}
-            {state === 'ready' && (
-                <span className="absolute top-2.5 right-2.5 flex gap-1.5">
-                    <Button
-                        size="icon-sm"
-                        icon={turning ? Pause : Play}
-                        aria-pressed={turning}
-                        aria-label={turning ? words.stop : words.turn}
-                        title={turning ? words.stop : words.turn}
-                        disabled={calm}
-                        onClick={() => setTurning(!turning)}
-                        className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
-                    />
-                    <Button
-                        size="icon-sm"
-                        icon={Box}
-                        aria-pressed={wireframe}
-                        aria-label={words.wireframe}
-                        title={words.wireframe}
-                        onClick={() => setWireframe(!wireframe)}
-                        className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
-                    />
-                    <Button
-                        size="icon-sm"
-                        icon={RotateCcw}
-                        aria-label={words.reset}
-                        title={words.reset}
-                        onClick={() => {
-                            const current = stage.current;
-                            if (current?.home != null) {
-                                current.camera.position.copy(current.home.position);
-                                current.controls.target.copy(current.home.target);
-                            }
-                        }}
-                        className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
-                    />
-                </span>
-            )}
+            <div className="pointer-events-none absolute inset-x-2.5 top-2.5 flex flex-wrap items-start gap-1.5">
+                {leading}
+                {state === 'ready' && (
+                    <span className="pointer-events-auto ml-auto flex gap-1.5">
+                        <Button
+                            size="icon-sm"
+                            icon={turning ? Pause : Play}
+                            aria-pressed={turning}
+                            aria-label={turning ? words.stop : words.turn}
+                            title={turning ? words.stop : words.turn}
+                            disabled={calm}
+                            onClick={() => setTurning(!turning)}
+                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                        />
+                        <Button
+                            size="icon-sm"
+                            icon={Box}
+                            aria-pressed={wireframe}
+                            aria-label={words.wireframe}
+                            title={words.wireframe}
+                            onClick={() => setWireframe(!wireframe)}
+                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                        />
+                        <Button
+                            size="icon-sm"
+                            icon={RotateCcw}
+                            aria-label={words.reset}
+                            title={words.reset}
+                            onClick={() => {
+                                const current = stage.current;
+                                if (current?.home != null) {
+                                    current.camera.position.copy(current.home.position);
+                                    current.controls.target.copy(current.home.target);
+                                }
+                            }}
+                            className="bg-[color-mix(in_srgb,var(--surface)_75%,transparent)] backdrop-blur-sm"
+                        />
+                    </span>
+                )}
+            </div>
             {levels > 1 && (
                 <span
                     className={cn(

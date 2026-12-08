@@ -6,7 +6,7 @@ import { oneOf } from '../lib/search';
 // so that a view is shared by its link. What the address bar holds is the user's to edit: what does
 // not read is dropped.
 
-export type Tab = 'timeline' | 'insights';
+export type Tab = 'timeline' | 'measures' | 'insights';
 
 /** Lanes a viewer adds under the four the timeline always draws. */
 export type ExtraLane = 'ping' | 'network' | 'heap' | 'disk';
@@ -42,7 +42,7 @@ export const parseStatisticsSearch = (search: Record<string, unknown>): Statisti
           : [];
     const lanes = EXTRA_LANES.filter((lane) => given.includes(lane));
     return {
-        tab: search.tab === 'insights' ? 'insights' : undefined,
+        tab: search.tab === 'insights' || search.tab === 'measures' ? search.tab : undefined,
         range: oneOf(TIMELINE_RANGES, search.range),
         insights: oneOf(INSIGHT_RANGES, search.insights),
         from: zoomed ? from : undefined,

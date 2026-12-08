@@ -1,6 +1,7 @@
 import { infiniteQueryOptions, queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
+import type { BanScope } from './generated/BanScope';
 import type { Community } from './generated/Community';
 import type { OnlinePlayers } from './generated/OnlinePlayers';
 import type { PlayerPage } from './generated/PlayerPage';
@@ -85,8 +86,9 @@ export const importQuery = queryOptions({
     refetchInterval: (query) => (query.state.data?.state === 'writing' ? 2_000 : false),
 });
 
-export const startImport = (path: string) =>
-    send<PlayersImport>('POST', `${PATH()}/import`, { path } satisfies PlayersImportRequest);
+/** Imports the file's players, then its bans where `bans` says they hold, unless it is `null`. */
+export const startImport = (path: string, bans: BanScope | null) =>
+    send<PlayersImport>('POST', `${PATH()}/import`, { path, bans } satisfies PlayersImportRequest);
 
 /** The longest retention Observer takes, a hundred years: what "kept for good" stands for in the ranges. */
 export const MOST_DAYS = 36_500;
@@ -128,6 +130,10 @@ export const shortToken = (token: string) => (token.length > 14 ? `${token.slice
 /** Total play time: what Observer saw, txAdmin's, and the session under way. */
 export const totalOf = (player: Pick<PlayerProfile, 'playMs' | 'importedMs' | 'inProgressMs'>) =>
     player.playMs + player.importedMs + player.inProgressMs;
+
+/** The sessions Observer saw, the one under way included: the stored count holds the ended ones. */
+export const sessionsOf = (player: Pick<PlayerProfile, 'sessions' | 'online'>) =>
+    player.sessions + (player.online ? 1 : 0);
 
 /** The day `back` days before `day`, both `YYYY-MM-DD`: calendar arithmetic, no zone involved. */
 export const dayBefore = (day: string, back: number) =>

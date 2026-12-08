@@ -80,6 +80,8 @@ export type SettingId =
     | 'switchServers'
     | 'switchHub'
     | 'switchNode'
+    | 'nodeHostCode'
+    | 'nodeLoopbackPanel'
     | 'changesEnabled'
     | 'startEvent'
     | 'extensions'
@@ -122,6 +124,8 @@ export type SettingId =
     | 'fileLimits'
     | 'language'
     | 'password'
+    | 'twoFactor'
+    | 'twoFactorRequired'
     | 'sessions'
     | 'sshKeys'
     | 'clothingExports'
@@ -152,6 +156,8 @@ export type CategoryId =
     | 'logs'
     | 'features'
     | 'servers'
+    | 'nodes'
+    | 'node'
     | 'data'
     | 'tools'
     | 'panel'
@@ -380,6 +386,21 @@ export const CATEGORIES: readonly Category[] = [
         settings: [],
     },
     {
+        id: 'nodes',
+        group: 'observer',
+        access: 'owner',
+        settings: [],
+    },
+    {
+        id: 'node',
+        group: 'observer',
+        access: 'owner',
+        settings: [
+            { id: 'nodeHostCode', applies: 'now' },
+            { id: 'nodeLoopbackPanel', applies: 'now' },
+        ],
+    },
+    {
         id: 'panel',
         group: 'observer',
         access: 'owner',
@@ -393,7 +414,7 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }, { id: 'roles' }],
+        settings: [{ id: 'accounts' }, { id: 'roles' }, { id: 'twoFactorRequired' }],
     },
     {
         id: 'discord',
@@ -430,6 +451,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'language' },
             { id: 'password' },
+            { id: 'twoFactor' },
             { id: 'sessions' },
             { id: 'sshKeys' },
             { id: 'notifications', applies: 'now' },

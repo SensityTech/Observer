@@ -25,6 +25,8 @@ export const OWNER: Me = {
     isOwner: true,
     permissions: '1ffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** A moderator who sees players, and so their drops: players imply the statistics. */
@@ -34,6 +36,8 @@ export const MODERATOR: Me = {
     isOwner: false,
     permissions: '14000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** An analyst who sees the statistics, never a player. */
@@ -43,6 +47,8 @@ export const ANALYST: Me = {
     isOwner: false,
     permissions: '10000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 
@@ -216,7 +222,7 @@ export const SUMMARY: DropsSummary = {
     playedMs: 1_390 * HOUR,
     sessions: 1_520,
     repeatCrashers: [{ crashes: 7, player: { id: 7, license: LICENSE, name: 'Ruby Vex' } }],
-    coverage: { sessions: 1_520, missed: 70, lost: 12 },
+    coverage: { sessions: 1_520, missed: 70, lost: 12, stillListed: 3 },
     keptFrom: '2026-10-23T19:00:00Z',
 };
 
@@ -455,6 +461,7 @@ export const LOG: DropLog = {
             generation: 2,
             synthesized: false,
             incident: false,
+            stillListed: false,
         },
         {
             id: 900,
@@ -473,6 +480,7 @@ export const LOG: DropLog = {
             generation: 2,
             synthesized: false,
             incident: false,
+            stillListed: true,
         },
         {
             id: 899,
@@ -491,6 +499,7 @@ export const LOG: DropLog = {
             generation: 1,
             synthesized: true,
             incident: false,
+            stillListed: false,
         },
     ],
     next: '1761760800000.899',

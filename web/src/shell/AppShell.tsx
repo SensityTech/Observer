@@ -15,6 +15,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { useServerStatus } from '../server/context';
+import { NodeBanner } from '../servers/NodeBanner';
 import { ServerSwitcher } from '../servers/ServerSwitcher';
 import { Logo } from './Logo';
 import { MaintenanceBanner } from './Maintenance';
@@ -141,6 +142,7 @@ export function AppShell() {
                             <StatusBar />
                             <ServerControls />
                         </div>
+                        <NodeBanner />
                         <MaintenanceBanner />
                     </header>
                     <main className="content" id="content" tabIndex={-1}>

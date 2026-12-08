@@ -123,7 +123,7 @@ impl Lab {
     ) -> Result<Browser, ErrorCode> {
         let signed_in = self
             .accounts
-            .login(name, password.to_owned(), client)
+            .login(name, password.to_owned(), None, client)
             .await
             .map_err(|error| error.code().unwrap())?;
         Ok(Browser {
@@ -142,7 +142,7 @@ impl Lab {
     ) -> JoinHandle<Result<SignedIn, crate::Error>> {
         let accounts = self.accounts.clone();
         let (name, password) = (name.to_owned(), password.to_owned());
-        let login = tokio::spawn(async move { accounts.login(&name, password, &client).await });
+        let login = tokio::spawn(async move { accounts.login(&name, password, None, &client).await });
         while self.accounts.passwords.waiting() == 0 {
             tokio::task::yield_now().await;
         }
@@ -425,7 +425,7 @@ async fn a_login_rehashes_a_password_stored_with_older_parameters() {
         .unwrap();
 
     accounts
-        .login("ada", OWNER_PASSWORD.to_owned(), &office())
+        .login("ada", OWNER_PASSWORD.to_owned(), None, &office())
         .await
         .unwrap();
 
@@ -674,7 +674,7 @@ async fn a_pair_is_locked_after_five_failures_while_other_networks_and_names_go_
     lab.pause();
     let locked = lab
         .accounts
-        .login("ada", OWNER_PASSWORD.to_owned(), &office())
+        .login("ada", OWNER_PASSWORD.to_owned(), None, &office())
         .await;
     let crate::Error::Refused(refusal) = locked.err().unwrap() else {
         unreachable!()
@@ -801,6 +801,44 @@ async fn the_command_line_resets_even_the_owner_who_must_then_choose_a_password(
 }
 
 #[tokio::test]
+async fn the_command_line_turns_off_a_lost_phone_s_two_factor_and_ends_the_sessions() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let ada = lab.caller(&owner).await;
+    let setup = lab
+        .accounts
+        .start_two_factor(&ada, OWNER_PASSWORD.to_owned())
+        .await
+        .unwrap();
+    let first = crate::two_factor::code_at(&setup.secret, lab.clock.now());
+    lab.accounts.confirm_two_factor(&ada, &first).await.unwrap();
+    lab.pause();
+    assert_eq!(
+        lab.sign_in("ada", OWNER_PASSWORD, &home()).await.err(),
+        Some(ErrorCode::TwoFactorRequired)
+    );
+
+    assert!(lab.accounts.reset_two_factor_from_cli("ada").await.unwrap());
+    assert!(!lab.accounts.reset_two_factor_from_cli("ada").await.unwrap());
+    assert_eq!(
+        code(lab.accounts.reset_two_factor_from_cli("nobody").await),
+        ErrorCode::NotFound
+    );
+
+    assert_eq!(
+        lab.authenticate(&owner).await.err(),
+        Some(ErrorCode::Unauthenticated)
+    );
+    lab.pause();
+    let browser = lab.sign_in("ada", OWNER_PASSWORD, &home()).await.unwrap();
+    assert!(!browser.signed_in.me.two_factor);
+    let reset = &lab.entries(AuditAction::TwoFactorReset).await[0];
+    assert_eq!(reset.actor_kind, ActorKind::Cli);
+    assert_eq!(reset.target.as_deref(), Some("ada"));
+    assert!(!reset.details.to_string().contains(&setup.secret));
+}
+
+#[tokio::test]
 async fn a_denied_change_is_audited_but_a_denied_read_is_not() {
     let lab = Lab::new().await;
     let owner = lab.owner().await;
@@ -854,7 +892,7 @@ async fn sensitive_actions_need_the_password_within_the_last_ten_minutes() {
     assert_eq!(
         code(
             lab.accounts
-                .reauthenticate(&caller, "not the password".to_owned())
+                .reauthenticate(&caller, "not the password".to_owned(), None)
                 .await
         ),
         ErrorCode::WrongPassword
@@ -862,7 +900,7 @@ async fn sensitive_actions_need_the_password_within_the_last_ten_minutes() {
 
     lab.pause();
     lab.accounts
-        .reauthenticate(&caller, OWNER_PASSWORD.to_owned())
+        .reauthenticate(&caller, OWNER_PASSWORD.to_owned(), None)
         .await
         .unwrap();
     lab.accounts
@@ -1117,7 +1155,7 @@ async fn a_signed_in_user_confirming_their_password_is_audited_as_themselves() {
     for _ in 0..3 {
         let wrong = lab
             .accounts
-            .reauthenticate(&grace, "not the password".to_owned())
+            .reauthenticate(&grace, "not the password".to_owned(), None)
             .await;
         assert_eq!(code(wrong), ErrorCode::WrongPassword);
         lab.pause();
@@ -1135,11 +1173,14 @@ async fn a_signed_in_user_confirming_their_password_is_audited_as_themselves() {
         lab.pause();
     }
     // Throttled like a login all the same.
-    let locked = lab.accounts.reauthenticate(&grace, password_of("grace")).await;
+    let locked = lab
+        .accounts
+        .reauthenticate(&grace, password_of("grace"), None)
+        .await;
     assert_eq!(code(locked), ErrorCode::TooManyAttempts);
     lab.clock.advance(SignedDuration::from_mins(1));
     lab.accounts
-        .reauthenticate(&grace, password_of("grace"))
+        .reauthenticate(&grace, password_of("grace"), None)
         .await
         .unwrap();
 
@@ -1182,7 +1223,7 @@ async fn strangers_filling_the_hash_queue_keep_neither_a_known_network_nor_a_sig
             let client = Client::new(std::net::IpAddr::from([10, 0, network, 1]), None);
             tokio::spawn(async move {
                 accounts
-                    .login("ada", "guess guess guess".to_owned(), &client)
+                    .login("ada", "guess guess guess".to_owned(), None, &client)
                     .await
             })
         })
@@ -1192,11 +1233,19 @@ async fn strangers_filling_the_hash_queue_keep_neither_a_known_network_nor_a_sig
     }
     let from_home = tokio::spawn({
         let accounts = lab.accounts.clone();
-        async move { accounts.login("ada", OWNER_PASSWORD.to_owned(), &home()).await }
+        async move {
+            accounts
+                .login("ada", OWNER_PASSWORD.to_owned(), None, &home())
+                .await
+        }
     });
     let reauthentication = tokio::spawn({
         let accounts = lab.accounts.clone();
-        async move { accounts.reauthenticate(&ada, OWNER_PASSWORD.to_owned()).await }
+        async move {
+            accounts
+                .reauthenticate(&ada, OWNER_PASSWORD.to_owned(), None)
+                .await
+        }
     });
     for _ in 0..100 {
         tokio::task::yield_now().await;
@@ -1624,7 +1673,7 @@ async fn a_follower_too_far_behind_is_told_it_missed_entries() {
 
     for _ in 0..300 {
         lab.accounts
-            .reauthenticate(&caller, OWNER_PASSWORD.to_owned())
+            .reauthenticate(&caller, OWNER_PASSWORD.to_owned(), None)
             .await
             .unwrap();
         lab.pause();

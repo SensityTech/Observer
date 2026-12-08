@@ -40,6 +40,8 @@ import type { LogPlayer } from '../api/generated/LogPlayer';
 import type { ClothingLive } from '../api/generated/clothing/ClothingLive';
 import type { LogsLive } from '../api/generated/LogsLive';
 import type { MapLive } from '../api/generated/MapLive';
+import type { NodeList } from '../api/generated/NodeList';
+import type { NodeState } from '../api/generated/NodeState';
 import type { NoticeKind } from '../api/generated/NoticeKind';
 import type { NoticeReason } from '../api/generated/NoticeReason';
 import type { Outcome } from '../api/generated/Outcome';
@@ -99,6 +101,7 @@ const TOPICS = {
     'server.logs.private': true,
     'server.logs.alerts': true,
     'server.clothing': true,
+    nodes: true,
 } satisfies Record<Topic, true>;
 
 const UNSUBSCRIBE_REASONS = { forbidden: true, disabled: true, nodeOffline: true } satisfies Record<
@@ -275,6 +278,7 @@ const AUDIT_ACTIONS = {
     file_host_key_created: true,
     player_forgotten: true,
     players_imported: true,
+    bans_imported: true,
     players_retention_changed: true,
     player_banned: true,
     ban_lifted: true,
@@ -390,6 +394,12 @@ const AUDIT_ACTIONS = {
     hub_unpaired: true,
     hub_signature_refused: true,
     node_settings_changed: true,
+    two_factor_enabled: true,
+    two_factor_disabled: true,
+    two_factor_reset: true,
+    recovery_codes_regenerated: true,
+    recovery_code_used: true,
+    two_factor_requirement_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;
@@ -532,6 +542,14 @@ const oneOf =
         isText(value) && Object.hasOwn(values, value);
 
 const isTopic = oneOf<Topic>(TOPICS);
+
+const NODE_STATES = {
+    pairing: true,
+    expired: true,
+    online: true,
+    offline: true,
+    outdated: true,
+} satisfies Record<NodeState, true>;
 
 const isUnsubscribeReason = oneOf<UnsubscribeReason>(UNSUBSCRIBE_REASONS);
 
@@ -860,7 +878,10 @@ const THREAD_RUNS = {
 
 const SYSCALL_GROUPS = { lock: true, io: true, wait: true, sleep: true } satisfies Record<SyscallGroup, true>;
 
-const ALERT_KINDS = { shell: true, crash: true, hang: true } satisfies Record<AlertKind, true>;
+const ALERT_KINDS = { shell: true, crash: true, hang: true, notListed: true } satisfies Record<
+    AlertKind,
+    true
+>;
 
 const isFlag = (value: unknown): value is boolean => typeof value === 'boolean';
 
@@ -1272,6 +1293,31 @@ const isLogAlert = (value: unknown): value is LogAlert =>
 const isLogAlerts = (value: unknown): value is LogAlerts =>
     isRecord(value) && isListOf(isLogAlert)(value.alerts);
 
+const isNodeList = (value: unknown): value is NodeList =>
+    isRecord(value) &&
+    Array.isArray(value.nodes) &&
+    value.nodes.every(
+        (node) =>
+            isRecord(node) &&
+            isText(node.id) &&
+            isText(node.name) &&
+            oneOf<NodeState>(NODE_STATES)(node.state) &&
+            orNull(isTimestamp)(node.since) &&
+            orNull(isText)(node.version) &&
+            Array.isArray(node.servers) &&
+            node.servers.every(
+                (server) =>
+                    isRecord(server) &&
+                    isText(server.id) &&
+                    isText(server.name) &&
+                    orNull(oneOf<ServerState>(SERVER_STATES))(server.state),
+            ) &&
+            orNull(isText)(node.key) &&
+            orNull(isTimestamp)(node.pairingExpiresAt) &&
+            isTimestamp(node.createdAt) &&
+            isText(node.permissions),
+    );
+
 const isSnapshotData = (topic: Topic, data: unknown) => {
     if (!isRecord(data)) {
         return false;
@@ -1318,6 +1364,8 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'nodes':
+            return isNodeList(data);
     }
 };
 
@@ -1359,6 +1407,8 @@ const isEventData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'nodes':
+            return isNodeList(data);
     }
 };
 

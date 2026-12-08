@@ -26,7 +26,8 @@ exports: boolean,
 logBuilds: boolean, 
 /**
  * Warn when the projects together stream more texture dictionaries than this: the game's
- * pool of 95 500 is shared with the vehicles and the interiors. From 100 to 95 500.
+ * pool is shared with the vehicles and the maps. From 100 to the pool with FiveM's largest
+ * increase.
  */
 textureDictionaryBudget: number | null, 
 /**

@@ -11,4 +11,9 @@ missed: number,
 /**
  * Left open when Observer stopped.
  */
-lost: number, };
+lost: number, 
+/**
+ * Reported dropped, yet FXServer's next player list still showed them, under the same net id
+ * and licence.
+ */
+stillListed: number, };

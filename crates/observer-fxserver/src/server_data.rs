@@ -326,6 +326,7 @@ fn launch_context(settings: &LaunchSettings) -> Context {
         system_resources: None,
         follow_outside: false,
         convars: None,
+        arguments: settings.extra_arguments.clone(),
     }
 }
 
@@ -707,6 +708,7 @@ mod tests {
             system_resources: None,
             follow_outside: false,
             convars: None,
+            arguments: Vec::new(),
         }
     }
 

@@ -4,7 +4,7 @@
 //! and drops are two transactions rather than thousands.
 
 mod identity;
-mod import;
+pub(crate) mod import;
 mod redact;
 mod sessions;
 
@@ -18,6 +18,7 @@ use std::time::{Duration, Instant};
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::audit::{AuditAction, Outcome};
+use observer_domain::bans::{BanScope, BansImport};
 use observer_domain::drops::DropPlayer;
 use observer_domain::drops::{DropCategory, DropKind};
 use observer_domain::error::{ApiError, ErrorCode};
@@ -44,6 +45,7 @@ use tracing::{info, warn};
 use self::identity::{Fingerprints, Keys, hex, split_days};
 use self::sessions::{Identity, IdentityWrite, LabelWrite, SessionWrite, Sessions};
 use crate::audit::Record;
+use crate::bans::{Bans, write_imported};
 use crate::metrics::runs::Change;
 use crate::{Caller, Clock, Error, Metrics, Supervision};
 
@@ -123,9 +125,18 @@ enum Request {
     },
     Import {
         parsed: import::Parsed,
+        bans: Option<BansToImport>,
         caller: Caller,
         reply: oneshot::Sender<Result<PlayersImport, Error>>,
     },
+}
+
+/// What an import does with the file's bans, once its players are written: where they hold, and
+/// the bans of the servers whose connected players they are then checked against, the importing
+/// server's among them.
+pub struct BansToImport {
+    pub scope: BanScope,
+    pub servers: Vec<Bans>,
 }
 
 /// A session under way, as the panel may see it.
@@ -664,8 +675,14 @@ impl Players {
     }
 
     /// Takes txAdmin's players database in: read and checked whole first, then written in the
-    /// background, a few hundred players at a time. The path stays out of the audit log.
-    pub async fn import(&self, caller: &Caller, path: &str) -> Result<PlayersImport, Error> {
+    /// background, a few hundred players at a time, then its bans if they are asked for. The path
+    /// stays out of the audit log.
+    pub async fn import(
+        &self,
+        caller: &Caller,
+        path: &str,
+        bans: Option<BansToImport>,
+    ) -> Result<PlayersImport, Error> {
         let writing = self
             .import_status()
             .is_some_and(|import| import.state == ImportState::Writing);
@@ -690,6 +707,7 @@ impl Players {
             .requests
             .send(Request::Import {
                 parsed,
+                bans,
                 caller: caller.clone(),
                 reply,
             })
@@ -771,6 +789,7 @@ impl Later {
             SessionWrite::Close { closure, .. } | SessionWrite::Reclassify(closure) => {
                 !ids.contains(&closure.id)
             }
+            SessionWrite::StillListed(id) => !ids.contains(id),
         });
         self.attaches.retain(|(session, _, _)| !ids.contains(session));
         ids.len()
@@ -802,11 +821,18 @@ struct Worker {
     import: Arc<Mutex<Option<PlayersImport>>>,
 }
 
-/// The players of an import still to write.
+/// The players of an import still to write, then its bans.
 struct Importing {
     records: VecDeque<import::Record>,
+    bans: Option<ImportingBans>,
     caller: Caller,
     status: PlayersImport,
+}
+
+struct ImportingBans {
+    records: VecDeque<import::BanRecord>,
+    scope: BanScope,
+    servers: Vec<Bans>,
 }
 
 impl Worker {
@@ -970,17 +996,23 @@ impl Worker {
             }
             Request::Import {
                 parsed,
+                bans,
                 caller,
                 reply,
             } => {
-                let _ = reply.send(self.start_import(parsed, caller).await);
+                let _ = reply.send(self.start_import(parsed, bans, caller).await);
             }
         }
     }
 
     /// Starts writing an import, without the players whose licence was forgotten: the file of
     /// forgotten licences is taken in first, as txAdmin's database still holds every one of them.
-    async fn start_import(&mut self, parsed: import::Parsed, caller: Caller) -> Result<PlayersImport, Error> {
+    async fn start_import(
+        &mut self,
+        parsed: import::Parsed,
+        bans: Option<BansToImport>,
+        caller: Caller,
+    ) -> Result<PlayersImport, Error> {
         if self.importing.is_some() {
             return Err(ErrorCode::JobRunning.into());
         }
@@ -1010,10 +1042,23 @@ impl Worker {
             updated: 0,
             forgotten: skipped.len() as u64,
             invalid: parsed.invalid,
+            bans: bans.as_ref().map(|bans| BansImport {
+                scope: bans.scope,
+                read: parsed.bans.len() as u64 + parsed.bans_invalid,
+                written: 0,
+                imported: 0,
+                known: 0,
+                invalid: parsed.bans_invalid,
+            }),
         };
         self.publish_import(&status);
         self.importing = Some(Importing {
             records: records.into(),
+            bans: bans.map(|bans| ImportingBans {
+                records: parsed.bans.into(),
+                scope: bans.scope,
+                servers: bans.servers,
+            }),
             caller,
             status: status.clone(),
         });
@@ -1024,6 +1069,20 @@ impl Worker {
         let Some(importing) = self.importing.as_mut() else {
             return;
         };
+        if importing.records.is_empty()
+            && let Some(bans) = importing.bans.as_mut()
+            && !bans.records.is_empty()
+        {
+            let count = bans.records.len().min(IMPORT_BATCH);
+            let batch: Vec<import::BanRecord> = bans.records.drain(..count).collect();
+            let limited = (bans.scope == BanScope::ThisServer).then(|| self.server.to_string());
+            let server = self.server();
+            let written = self
+                .db
+                .write(move |tx| write_imported(tx, &server, limited.as_deref(), &batch))
+                .await;
+            return self.imported_bans(count, written).await;
+        }
         let count = importing.records.len().min(IMPORT_BATCH);
         let batch: Vec<import::Record> = importing.records.drain(..count).collect();
         let pseudonyms: Vec<[u8; 16]> = batch.iter().map(|_| self.pseudonyms.next()).collect();
@@ -1059,7 +1118,8 @@ impl Worker {
                 importing.status.imported += new;
                 importing.status.updated += count as u64 - new;
                 let status = importing.status.clone();
-                let done = importing.records.is_empty();
+                let done = importing.records.is_empty()
+                    && importing.bans.as_ref().is_none_or(|bans| bans.records.is_empty());
                 self.publish_import(&status);
                 if done {
                     self.finish_import(true).await;
@@ -1072,8 +1132,34 @@ impl Worker {
         }
     }
 
+    async fn imported_bans(&mut self, count: usize, written: Result<crate::bans::ImportedBans, Error>) {
+        match written {
+            Ok(written) => {
+                let Some(importing) = self.importing.as_mut() else {
+                    return;
+                };
+                let done = importing.bans.as_ref().is_none_or(|bans| bans.records.is_empty());
+                if let Some(status) = importing.status.bans.as_mut() {
+                    status.written += count as u64;
+                    status.imported += written.new;
+                    status.known += written.known;
+                }
+                let status = importing.status.clone();
+                self.publish_import(&status);
+                if done {
+                    self.finish_import(true).await;
+                }
+            }
+            Err(error) => {
+                warn!(%error, "the import of txAdmin's bans stopped; running it again finishes it");
+                self.finish_import(false).await;
+            }
+        }
+    }
+
     /// Ends the import, applies the retentions at once to what came in already expired, and audits
-    /// it with its counts only.
+    /// it with its counts only, its bans apart. The players connected where the bans hold are
+    /// checked against them.
     async fn finish_import(&mut self, finished: bool) {
         let Some(mut importing) = self.importing.take() else {
             return;
@@ -1109,6 +1195,33 @@ impl Worker {
             }));
         if let Err(error) = self.db.write(move |tx| record.write(tx, now)).await {
             warn!(%error, "cannot audit the import of txAdmin's players");
+        }
+        let (Some(bans), Some(status)) = (importing.bans, importing.status.bans) else {
+            return;
+        };
+        let holds_on = (bans.scope == BanScope::ThisServer).then(|| self.server.to_string());
+        let record = Record::by(&importing.caller, AuditAction::BansImported)
+            .target(&*self.server)
+            .outcome(if finished {
+                Outcome::Success
+            } else {
+                Outcome::Failure
+            })
+            .details(json!({
+                "holdsOn": holds_on,
+                "read": status.read,
+                "written": status.written,
+                "imported": status.imported,
+                "known": status.known,
+                "invalid": status.invalid,
+            }));
+        if let Err(error) = self.db.write(move |tx| record.write(tx, now)).await {
+            warn!(%error, "cannot audit the import of txAdmin's bans");
+        }
+        if status.imported > 0 {
+            for server in &bans.servers {
+                server.recheck().await;
+            }
         }
     }
 
@@ -1269,6 +1382,7 @@ impl Worker {
                         }
                         SessionWrite::Close { closure, .. } => stored_sessions::close(tx, closure)?,
                         SessionWrite::Reclassify(closure) => stored_sessions::reclassify(tx, closure)?,
+                        SessionWrite::StillListed(id) => stored_sessions::still_listed(tx, *id)?,
                     }
                 }
                 for (session, pseudonym, credit) in &attaches {
@@ -1407,6 +1521,7 @@ impl Worker {
                     clamped = counts.clamped,
                     rosters_given_up = counts.rosters_given_up,
                     unmatched_labels = counts.unmatched_labels,
+                    still_listed = counts.still_listed,
                     "players' upkeep"
                 );
             }

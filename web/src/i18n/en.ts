@@ -61,6 +61,7 @@ import type { Gender as ClothingGender } from '../api/generated/clothing/Gender'
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
 import type { TextureCompression } from '../api/generated/clothing/TextureCompression';
+import type { UnchangedCause } from '../api/generated/clothing/UnchangedCause';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
@@ -199,6 +200,10 @@ const EDIT_NAMES: Record<string, string> = {
     replaceTexture: 'a texture replaced',
     attachEnhanced: 'Gen9 files added',
     clearEnhanced: 'Gen9 files taken off',
+    attachFirstPerson: 'a first-person model added',
+    clearFirstPerson: 'a first-person model taken off',
+    attachPhysics: 'cloth physics added',
+    clearPhysics: 'cloth physics taken off',
     addPack: 'a new pack',
     updatePack: 'a pack’s settings',
     removePack: 'a pack removed',
@@ -743,7 +748,6 @@ export const en = {
         entities: 'Entities',
         allowlist: 'Allowlist',
         waitingCount: (value: number) => count(value, { one: 'request waiting', other: 'requests waiting' }),
-        drops: 'Drops',
         changes: 'File changes',
         tools: 'Tools',
         cfg: 'server.cfg',
@@ -769,6 +773,25 @@ export const en = {
         serverSwitch: 'Server',
         serverIdle: (name: string) => `${name} (not running)`,
         port: (port: string) => `port ${port}`,
+        nodeSwitch: 'Node',
+        thisObserver: 'This Observer',
+        nodeAway: (name: string, state: string) => `${name} (${state})`,
+        node: {
+            offline: (name: string) => `${name} is offline.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            offlineAbout:
+                'Its servers show as they were then, and nothing can be done on them until it is back.',
+            outdated: (name: string) => `${name} needs an update.`,
+            outdatedAbout: (version: string | null) =>
+                version === null
+                    ? "It runs another version of Observer than this hub's: nothing goes through until one of them is updated."
+                    : `It runs Observer ${version}, another version than this hub's: nothing goes through until one of them is updated.`,
+            unpaired: (name: string) => `${name} is not paired.`,
+            unpairedAbout:
+                'Nothing goes through until it pairs again, with the string Settings › Nodes shows.',
+            featureThere:
+                "On a node's server, this is turned on in the node's own panel, under Settings › Features.",
+        },
     },
     status: {
         label: 'Server status',
@@ -1503,8 +1526,7 @@ export const en = {
             backOnline: (after: string) => `back after ${after}`,
             nothing: 'Nothing in the last 24 hours.',
         },
-        details: 'Details',
-        detailsHint: 'Every measure of FXServer, the host and Observer.',
+        measures: 'Every measure of FXServer, the host and Observer',
         start: {
             title: (started: number) => `${count(started, { one: 'resource', other: 'resources' })} started`,
             ofPlanned: (planned: number) => `of the ${formatNumber('en', planned)} the cfg starts`,
@@ -2362,9 +2384,13 @@ export const en = {
         tabs: {
             label: 'Statistics views',
             timeline: 'Timeline',
+            measures: 'Measures',
             insights: 'Insights',
             players: 'Players',
             stability: 'Stability',
+        },
+        measures: {
+            about: 'Every measure of FXServer, the host and Observer, as the latest samples read them.',
         },
         needsDrops: 'How long players stay and stability need the permission to view drops.',
         timeline: {
@@ -2821,8 +2847,27 @@ export const en = {
         } as Record<number, string>,
         thread: (name: string) => `thread ${name}`,
         snapshot: 'dump taken before the kill',
+        notListed: 'Not listed',
+        unreachable:
+            "Cfx.re's server list cannot reach the server: players may not find it there, nor connect to it.",
         open: 'Open Diagnostics',
         needsPermission: 'Needs the View diagnostics permission',
+        listing: {
+            show: 'What to check',
+            firewall: (port: string | null) =>
+                port === null
+                    ? "Let the game port in, TCP and UDP, through this machine's firewall."
+                    : `Let port ${port} in, TCP and UDP, through this machine's firewall.`,
+            router: (port: string | null) =>
+                port === null
+                    ? 'Forward the game port, TCP and UDP, from the router or the host to this machine.'
+                    : `Forward port ${port}, TCP and UDP, from the router or the host to this machine.`,
+            override:
+                'If players reach the server at another address than the one it answers from, set sv_listingIpOverride to that address in the cfg.',
+            windows:
+                'On Windows, these rules let the port in. Run them in PowerShell opened as administrator:',
+            rule: 'Firewall rules',
+        },
     },
     diagnostics: {
         title: 'Diagnostics',
@@ -3093,6 +3138,7 @@ export const en = {
             average: 'Average',
             longest: 'Longest',
             noSession: 'None seen by Observer yet',
+            firstInProgress: 'The first one is under way',
             crashRate: 'Crashes',
             perHundredHours: 'per 100 h',
             serverRate: "The server's",
@@ -3271,6 +3317,18 @@ export const en = {
                 `Imported ${at}: ${count(imported, { one: 'new profile', other: 'new profiles' })}, ${formatNumber('en', updated)} updated, ${formatNumber('en', forgotten)} skipped as forgotten, ${formatNumber('en', invalid)} without a valid licence.`,
             stopped: (at: string, written: number, read: number) =>
                 `The import of ${at} stopped after ${formatNumber('en', written)} of ${count(read, { one: 'player', other: 'players' })}. Import the file again to finish: what was written stays.`,
+            bans: "Import txAdmin's bans too",
+            bansHint:
+                "After the players. Ended and lifted bans come in as well, for each player's history, and each keeps the ID txAdmin gave it, which banned players quote. A ban imported already is left as it is.",
+            bansScope: 'Where they hold',
+            bansEvery: 'The bans hold on every server.',
+            bansThis: (server: string) => `The bans hold on ${server} alone.`,
+            writingBans: (written: number, read: number) =>
+                `Writing ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}`,
+            stoppedBans: (at: string, written: number, read: number) =>
+                `The import of ${at} wrote its players, then stopped after ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}. Import the file again to finish: what was written stays, and a ban imported already is left as it is.`,
+            bansFinished: (imported: number, known: number, invalid: number) =>
+                `Bans: ${count(imported, { one: 'new ban', other: 'new bans' })}, ${formatNumber('en', known)} imported already, ${formatNumber('en', invalid)} unreadable.`,
         },
     },
     map: {
@@ -3304,6 +3362,9 @@ export const en = {
         nobody: 'Nobody is on the map.',
         listHint:
             'A click centres the map on a player; Follow keeps it there. Trails are the places this page saw since it opened: Observer stores no position.',
+        area: 'Live map',
+        keys: 'With the map focused, the arrow keys move it, by a larger step with Shift; + and − zoom in and out; 0 or Home shows the whole map.',
+        cutting: 'Cutting the map image into tiles…',
         follow: 'Follow',
         following: 'Following',
         zoom: 'Zoom',
@@ -3661,6 +3722,7 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        fromTxadmin: (by: string) => `${by} (txAdmin)`,
         scopeEvery: 'On every server',
         scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
@@ -3915,9 +3977,9 @@ export const en = {
         search: 'Search the explanations',
         searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
         noMatch: 'No explanation matches this search.',
-        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        empty: 'No explanation yet. Write one from a crash signature in Statistics › Stability, or import a file another server shared.',
         emptyReader:
-            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+            'No explanation yet. The staff writes them from the crash signatures in Statistics › Stability.',
         count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
         coverageTitle: 'Crashes explained',
         coverageCounts: (explained: number, crashes: number, range: string) =>
@@ -4059,8 +4121,6 @@ export const en = {
         },
     },
     drops: {
-        title: 'Player drops',
-        gloss: 'How sessions end, and whether it changes.',
         range: 'Player drops range',
         ranges: { '24h': '24h', '7d': '7d', '30d': '30d', '90d': '90d' } satisfies Record<DropsRange, string>,
         over: {
@@ -4080,6 +4140,8 @@ export const en = {
         exportFailed: 'The export could not be made.',
         loading: 'Reading the player drops',
         failed: 'The player drops could not be read. They are read again in 30 s.',
+        stillListed: (drops: number, withLog: boolean) =>
+            `FXServer's next player list still showed ${count(drops, { one: 'player', other: 'players' })} after their reported drop, under the same server id and licence: ${drops === 1 ? 'that drop' : 'those drops'} may not have happened. ${drops === 1 ? 'It counts' : 'They count'} in the rates as reported${withLog ? `; the log marks ${drops === 1 ? 'it' : 'them'} Still listed` : ''}.`,
         coverage: (closed: number, sessions: number, share: string, missed: number, lost: number) =>
             `Observer closed ${formatNumber('en', closed)} of ${count(sessions, { one: 'session', other: 'sessions' })} itself (${share}): ${formatNumber('en', missed)} left FXServer's player list without a drop, ${formatNumber('en', lost)} were still open when Observer stopped. How they ended is not known, so they stay out of the rates and the breakdown.`,
         categories: {
@@ -4417,6 +4479,7 @@ export const en = {
             inGame: 'In game',
             byResource: (resource: ReactNode): ReactNode => ['by ', resource],
             closedByObserver: 'Closed by Observer',
+            stillListed: 'Still listed',
             duringIncident: 'During an incident',
             runValue: (run: number) => `Run ${run}`,
             filterRun: (run: number) => `Show run ${run} only`,
@@ -4442,7 +4505,7 @@ export const en = {
             ended: 'Ended unexpectedly',
             drops: 'Unexpected drops',
             trend: 'Unexpected drops per 100 player-hours over the last 24 hours',
-            open: 'Open Player drops',
+            open: 'Open Stability',
         },
         crash: {
             dropped: (players: number) => `${count(players, { one: 'player', other: 'players' })} dropped`,
@@ -6123,6 +6186,45 @@ export const en = {
         discordElsewhere: 'Discord sign-in works at the panel’s own address.',
         discordOpen: (address: string) => `Open ${address}`,
         guard: 'After 5 failed attempts in 15 minutes, this username is paused from your network, for longer each time, up to 15 minutes. Failed attempts are written to the audit log.',
+        second: {
+            eyebrow: 'Two-factor authentication',
+            title: 'One more step.',
+            tone: 'Your password was right.',
+            lead: 'Your account asks for a code from your authenticator app. Open it and enter the code it shows for Observer.',
+            form: 'Enter your code',
+            code: 'Code',
+            codeHint: 'The 6 digits from your app. Lost your phone? Enter one of your recovery codes.',
+            submit: 'Verify',
+            back: 'Use another account',
+        },
+    },
+    twoFactorRequired: {
+        eyebrow: 'Two-factor authentication',
+        title: 'Protect your account.',
+        tone: 'The server owner asks for a second step.',
+        lead: 'Every account with a password needs two-factor authentication here. Set it up with an authenticator app on your phone to open the panel.',
+        signOut: 'Sign out instead',
+    },
+    twoFactorSetup: {
+        title: 'Set up two-factor authentication',
+        passwordBody:
+            'You need an authenticator app on your phone, such as 2FAS, Aegis, Google Authenticator or a password manager. Enter your password to begin.',
+        password: 'Password',
+        continue: 'Continue',
+        scan: 'Scan this QR code with your authenticator app.',
+        qr: 'QR code to scan with your authenticator app',
+        manual: 'Cannot scan it? Enter this key in the app instead.',
+        key: 'Key',
+        code: 'Code from the app',
+        codeHint: 'The 6 digits the app now shows for Observer.',
+        verify: 'Turn on',
+        codesTitle: 'Save your recovery codes',
+        codesBody:
+            'If you lose your phone, each code signs you in once in place of the app. Keep them somewhere safe, away from your phone: they are not shown again.',
+        codesLabel: 'Your recovery codes',
+        copy: 'Copy the codes',
+        copied: 'Copied',
+        saved: 'I have saved them',
     },
     setup: {
         eyebrow: 'First run',
@@ -6162,7 +6264,12 @@ export const en = {
     reauth: {
         title: 'Confirm your password',
         body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        twoFactorTitle: 'Confirm it’s you',
+        twoFactorBody:
+            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
         password: 'Password',
+        code: 'Code',
+        codeHint: 'From your authenticator app, or one of your recovery codes.',
         submit: 'Confirm',
         discordTitle: 'Confirm it’s you',
         discordBody:
@@ -6582,6 +6689,8 @@ export const en = {
                     `${plural('en', value, { one: 'Note', other: 'Notes' })} · ${formatNumber('en', value)}`,
             } satisfies Record<Severity, (value: number) => string>,
             clean: 'Nothing in the cfg works against Observer.',
+            argument: (number: number) =>
+                `Extra argument ${formatNumber('en', number)} of the launch settings`,
             kinds: cfgFindings,
         },
         build: {
@@ -6863,6 +6972,16 @@ export const en = {
         owner: 'Owner',
         you: 'You',
         temporary: 'Temporary password',
+        twoFactorChip: 'Two-factor',
+        twoFactor: {
+            title: 'Two-factor authentication',
+            require: 'Require it for every account with a password',
+            about: 'An account without it can only set it up, from its own page, until it does. Accounts that sign in with Discord are not asked: Discord checks who they are.',
+            ownerFirst: 'Turn it on for your own account first, in My account.',
+            on: 'Every account with a password now needs two-factor authentication.',
+            off: 'Accounts no longer need two-factor authentication.',
+            loadFailed: 'The requirement could not be loaded.',
+        },
         allPermissions: 'Every permission',
         permissionCount: (value: number) =>
             value === 0 ? 'No permission' : count(value, { one: 'permission', other: 'permissions' }),
@@ -7016,6 +7135,34 @@ export const en = {
             submit: 'Change the password',
             changed: 'Password changed. Your other sessions were signed out.',
         },
+        twoFactor: {
+            title: 'Two-factor authentication',
+            on: 'On',
+            off: 'Off',
+            aboutOff:
+                'After your password, Observer asks for a code from an authenticator app on your phone. Someone who learns your password still cannot sign in.',
+            aboutOn: (date: string) =>
+                `On since ${date}. Each sign-in, and each time the panel asks for your password again, takes a code from your authenticator app.`,
+            required: 'The server owner asks every account with a password for it: it stays on.',
+            codesLeft: (left: number) =>
+                left === 1 ? '1 recovery code left.' : `${left} recovery codes left.`,
+            codesLow: 'Few recovery codes are left: make new ones before you run out.',
+            setUp: 'Set up',
+            newCodes: 'New recovery codes',
+            turnOff: 'Turn off',
+            discord:
+                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings.',
+            loadFailed: 'Two-factor authentication could not be loaded.',
+            turnedOn: 'Two-factor authentication is on.',
+            turnedOff: 'Two-factor authentication is off.',
+            renewed: 'New recovery codes are ready. The old ones no longer work.',
+            turnOffTitle: 'Turn off two-factor authentication',
+            turnOffBody: 'Your password alone will sign you in again. Enter it to confirm.',
+            newCodesTitle: 'Make new recovery codes',
+            newCodesBody: 'Your current recovery codes stop working. Enter your password to confirm.',
+            newCodesSubmit: 'Make new codes',
+            password: 'Password',
+        },
         sessions: {
             title: 'Sessions',
             meta: 'Where your account is signed in.',
@@ -7107,6 +7254,14 @@ export const en = {
                 name: 'Servers',
                 about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
             },
+            nodes: {
+                name: 'Nodes',
+                about: 'The other Observers whose servers this hub shows. Each pairs once, with a string shown here, then opens its own link to the hub.',
+            },
+            node: {
+                name: 'Node',
+                about: 'This Observer as the node of a hub: the hub it pairs with, the link between them, and what the hub may do here.',
+            },
             data: {
                 name: 'Data kept',
                 about: 'What Observer records, and for how long: file changes, players and their sessions, statistics.',
@@ -7133,7 +7288,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your language, your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, two-factor authentication, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -7317,6 +7472,14 @@ export const en = {
                 label: 'Node',
                 about: "Lets the hub this Observer pairs with use its servers' API, over a link this Observer opens itself: no port to open here. The hub's users act within the permissions the hub gives them and what this node allows. Applies at Observer's next start; turned off, the link closes at once.",
             },
+            nodeHostCode: {
+                label: 'Host code from the hub',
+                about: "Lets the hub's owner do here what only this Observer's owner may: the launch settings, the host's folders, the server tools, the crash dumps. Off, the hub is refused there, and each refusal goes in the audit log.",
+            },
+            nodeLoopbackPanel: {
+                label: 'This panel on this host only',
+                about: 'This panel answers browsers on this host only: from anywhere else, the hub is the way in. A browser on the host stays the way in while the hub is gone.',
+            },
             switchServers: {
                 label: 'Several servers',
                 about: 'More than one game server in this Observer, each with its own folder, FXServer, schedule and records, chosen at the top of the rail. The first server keeps everything it had. Turned off, the other servers keep running until Observer starts again, then only the first one runs.',
@@ -7331,7 +7494,7 @@ export const en = {
             },
             switchCrashKnowledge: {
                 label: 'Crash knowledge',
-                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
+                about: 'What the staff found out about crash signatures, shown beside each crash in Statistics › Stability, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
             },
             switchUpdates: {
                 label: 'Updates',
@@ -7399,7 +7562,7 @@ export const en = {
             },
             playersImport: {
                 label: 'Import from txAdmin',
-                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database. Observer only reads the file; notes, bans, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
+                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database, then its bans if you ask. Observer only reads the file; notes, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
             },
             statisticsKept: {
                 label: 'Statistics',
@@ -7440,6 +7603,10 @@ export const en = {
             roles: {
                 label: 'Roles',
                 about: 'Named sets of permissions, given to accounts by hand or through their roles on Discord.',
+            },
+            twoFactorRequired: {
+                label: 'Require two-factor authentication',
+                about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
             },
             discordApplication: {
                 label: 'Application ID',
@@ -7504,6 +7671,10 @@ export const en = {
             password: {
                 label: 'Password',
                 about: 'Change your password. Your other sessions are signed out.',
+            },
+            twoFactor: {
+                label: 'Two-factor authentication',
+                about: 'A code from an authenticator app after your password, and recovery codes for a lost phone.',
             },
             sessions: {
                 label: 'Sessions',
@@ -7579,7 +7750,7 @@ export const en = {
             },
             clothingTextureBudget: {
                 label: 'Texture dictionaries at most',
-                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+                about: 'A finding warns when the resources together stream more, from 100 to 155,500: the game’s TxdStore pool, 105,500 under FiveM Legacy and up to 50,000 more by the cfg, is shared with vehicles and maps. Empty warns about nothing.',
             },
             clothingStreamBudget: {
                 label: 'Megabytes streamed at most',
@@ -7801,6 +7972,14 @@ export const en = {
             standsAt: (name: string, x: string, y: string) => `${name} at ${x}, ${y}`,
             onImage: (x: string, y: string) => `On the image: ${x}, ${y} px`,
             notClicked: 'Not placed on the image yet',
+            tiles: {
+                cutting: 'Being cut into tiles, once, so that the map loads only what it shows…',
+                ready: (zooms: number) =>
+                    `Cut into tiles over ${count(zooms, { one: 'zoom', other: 'zooms' })}: the map loads only what it shows, down to the image's own pixels.`,
+                tooLarge:
+                    'Too large to cut as a JPEG or a WebP: the map loads it whole. Saved as a PNG, it is cut whatever its size.',
+                failed: 'It could not be cut into tiles: the map loads it whole.',
+            },
             apply: 'Place the image',
             tooClose: 'The two spots are too close together: pick spots far apart, across the map.',
             noOneOnline:
@@ -8254,6 +8433,104 @@ export const en = {
             addButton: 'Add',
             added: (name: string) => `${name} added. Set up its folder under Launch, then choose its build.`,
         },
+        nodes: {
+            list: 'Nodes',
+            off: 'This Observer is no hub. Give observer.toml a [hub] section, turn the Hub feature on under Features, then restart Observer.',
+            loadFailed: 'The nodes could not be read.',
+            empty: 'No node yet. Add one below: the hub then shows the string to paste into it.',
+            states: {
+                pairing: 'Waiting to pair',
+                expired: 'String expired',
+                online: 'Online',
+                offline: 'Offline',
+                outdated: 'To update',
+            },
+            key: (key: string) => `key ${key}`,
+            onlineSince: (when: string) => `Online since ${when}.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            neverSeen: 'Not seen since it paired.',
+            runs: (version: string) => `Observer ${version}.`,
+            outdated: (version: string | null) =>
+                version === null
+                    ? 'Runs another version of Observer than this hub: update one of them.'
+                    : `Runs Observer ${version}, another version than this hub: update one of them.`,
+            waiting: (until: string) => `Its string works until ${until}.`,
+            expired: 'Its string expired unused: show a new one to pair it.',
+            servers: 'Servers',
+            lastServers: 'Servers, as last seen',
+            notRunning: 'not running',
+            serverState: (name: string, state: string) => `${name} · ${state}`,
+            newString: 'New pairing string',
+            remove: (name: string) => `Remove ${name}…`,
+            removeTitle: (name: string) => `Remove ${name}?`,
+            removeAbout:
+                'The hub forgets its key and closes its link: it can no longer connect, and the copies of its audit log kept here go. Its servers go on running on their host. To pair it again, add it anew.',
+            removeConfirm: 'Remove the node',
+            removed: 'Removed.',
+            add: 'Add a node',
+            name: 'Name',
+            id: 'ID',
+            idHint: "In the hub's addresses and in the audit log: it never changes.",
+            idRule: (max: number) =>
+                `Lowercase letters, digits and hyphens, ${max} at most, not first or last.`,
+            nameMissing: 'Give the node a name.',
+            addButton: 'Add',
+            pairing: {
+                title: (name: string) => `Pair ${name}`,
+                body: 'On the node, with its Node feature on, paste this string under Settings › Node. Or run observer node pair on its host, and paste it there.',
+                once: (until: string) =>
+                    `It is shown once, pairs once, and works until ${until}. Whoever holds it can pair as this node until then: pass it on as you would a password.`,
+                again: 'The node keeps its link until it pairs with this string; the key it brings then replaces the one before.',
+                label: 'Pairing string',
+                done: 'Done',
+            },
+        },
+        node: {
+            off: 'This Observer is no node. Turn the Node feature on under Features, then restart Observer.',
+            loadFailed: 'The link to the hub could not be read.',
+            pair: 'Pair with a hub',
+            pairing: 'Pairing string',
+            pairingHint:
+                "The hub's owner adds this Observer under Settings › Nodes, which shows the string once. It works once, for 30 minutes.",
+            pairButton: 'Pair',
+            pairingMissing: 'Paste the string the hub shows.',
+            paired: (url: string) => `Paired with ${url}.`,
+            hub: 'Hub',
+            link: 'Link',
+            links: {
+                connecting: 'Connecting',
+                online: 'Connected',
+                offline: 'Not connected',
+                outdated: 'Versions differ',
+                revoked: 'Refused by the hub',
+            },
+            since: (when: string) => `since ${when}`,
+            revokedAbout:
+                "The hub no longer knows this Observer's key: it was removed at the hub, or the key file was lost. Forget the hub, then pair again with a new string.",
+            outdatedAbout:
+                'Hub and node run different versions of Observer: nothing goes through until one of them is updated.',
+            address: 'Address',
+            nodeId: 'Known to the hub as',
+            hubKey: "Hub's key",
+            certificate: 'Certificate',
+            pinned: 'Pinned at pairing',
+            authorities: "Checked against the system's authorities",
+            pairedAt: 'Paired',
+            auditPending: 'Audit entries to send',
+            unpair: 'Forget the hub…',
+            unpairTitle: 'Forget the hub?',
+            unpairAbout:
+                "This Observer's key is erased and the link closes: the hub can no longer reach its servers. Pairing again takes a new string from the hub.",
+            unpairConfirm: 'Forget the hub',
+            unpaired: 'The hub is forgotten.',
+            limits: 'What the hub may do',
+            saved: 'Saved.',
+            discarded: 'Changes dropped.',
+            awayTitle: 'Keep this panel to its host?',
+            awayAbout:
+                'You reach this panel from another machine. Once this is saved, this browser loses it: the way in is then the hub, or a browser on the host.',
+            awayConfirm: 'Save',
+        },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,
             noHosts: 'None: the panel answers to its addresses and localhost only.',
@@ -8518,6 +8795,7 @@ export const en = {
             file_host_key_created: 'SFTP host key created',
             player_forgotten: 'Player forgotten',
             players_imported: "txAdmin's players imported",
+            bans_imported: "txAdmin's bans imported",
             players_retention_changed: 'Player retention changed',
             player_drops_exported: 'Drop log exported',
             player_banned: 'Player banned',
@@ -8633,6 +8911,12 @@ export const en = {
             hub_unpaired: 'Hub forgotten',
             hub_signature_refused: 'Hub refused: wrong key',
             node_settings_changed: "Hub's limits changed",
+            two_factor_enabled: 'Two-factor authentication turned on',
+            two_factor_disabled: 'Two-factor authentication turned off',
+            two_factor_reset: 'Two-factor authentication reset from the host',
+            recovery_codes_regenerated: 'Recovery codes renewed',
+            recovery_code_used: 'Recovery code used',
+            two_factor_requirement_changed: 'Two-factor requirement changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -8660,6 +8944,7 @@ export const en = {
         // Change tracking's sizes, in the units its settings are typed in.
         megabytes: (value: string) => `${value} MB`,
         gigabytes: (value: string) => `${value} GB`,
+        gibibytes: (value: string) => `${value} GiB`,
         // How a read of changed contents showed them.
         views: { diff: 'the diff', file: 'the whole file' },
         // What a change of the schedule's settings took away with the occurrence it removed.
@@ -8857,6 +9142,7 @@ export const en = {
             updated: 'Updated',
             forgotten: 'Skipped as forgotten',
             invalid: 'Invalid',
+            known: 'Imported already',
             endsAt: 'Ends',
             refusalMessage: 'Refusal message',
             tokenMatches: 'Hardware tokens to match',
@@ -8889,7 +9175,116 @@ export const en = {
             title: 'Title',
             version: 'Version',
             language: 'Language',
+            // Where a role's permissions, or an account's own, hold: every server when it names none.
+            servers: 'Servers',
+            previousServers: 'Servers before',
+            roleId: 'Role id',
+            roles: 'Roles',
+            holders: 'Holders',
+            method: 'Signed in with',
+            discordId: 'Discord id',
+            discordRoles: 'Discord roles',
+            clientId: 'Client id',
+            guildId: 'Discord server id',
+            panelAddress: 'Panel address',
+            clientSecretChanged: 'Client secret changed',
+            botTokenChanged: 'Bot token changed',
+            signedOut: 'Accounts signed out',
+            rules: 'Rules',
+            reach: 'Reach',
+            groups: 'Groups',
+            groupsAdded: 'Groups added',
+            groupsRemoved: 'Groups removed',
+            networks: 'Networks',
+            fingerprint: 'Key fingerprint',
+            algorithm: 'Key type',
+            comment: 'Key comment',
+            expiresAt: 'Expires',
+            project: 'Project',
+            category: 'Category',
+            packs: 'Packs',
+            garments: 'Garments',
+            unresolved: 'Unresolved',
+            edits: 'Edits',
+            head: 'Version',
+            items: 'Items restored',
+            prepared: 'Prepared',
+            damaged: 'Damaged files',
+            missing: 'Missing files',
+            repair: 'Repair',
+            repaired: 'Repaired files',
+            attachEnhanced: 'Garment given an Enhanced model',
+            optimiseTextures: 'Textures optimised',
+            textures: 'Textures',
+            gender: 'Ped',
+            parts: 'Parts',
+            files: 'Files',
+            program: 'Program',
+            sha256: 'SHA-256',
+            // The name a server or a node was given, where `name` would read as a process's program.
+            called: 'Name',
+            pinned: 'Pinned',
+            budgetGib: 'Archive size limit',
+            copy: 'Copy',
+            destination: 'Destination',
+            database: 'Database',
+            stored: 'Stored',
+            failed: 'Failed',
+            error: 'Error',
+            safetyRun: 'Safety backup',
+            leftPartial: 'Left partly restored',
+            run: 'Run',
+            trigger: 'Started by',
+            count: 'Count',
+            fixes: 'Fixes',
+            planChanged: 'Report changed',
+            entries: 'Entries',
+            finding: 'Finding',
+            kept: 'Kept',
+            same: 'Unchanged',
+            skipped: 'Skipped',
+            replaced: 'Replaced',
+            filters: 'Filters',
+            rows: 'Rows',
+            days: 'Days',
+            format: 'Format',
+            filter: 'Filter',
+            id: 'Id',
+            shared: 'Shared',
+            lock: 'Locked by',
+            listen: 'Address',
+            width: 'Width',
+            height: 'Height',
+            host: 'Host',
+            hubCapped: 'Kept from the hub',
+            node: 'Node',
+            hubKey: 'Hub key',
+            key: 'Key',
+            port: 'Port',
+            maxClients: 'Player slots',
+            ids: 'Order',
+            ticks: 'Ticks',
+            fromArchive: 'From the build archive',
+            retention: 'Retention',
+            keepLast: 'Copies kept',
+            keepDays: 'Kept for',
         },
+        // How an account signed in.
+        methods: { discord: 'Discord' },
+        // Who keeps a feature as it is.
+        locks: { host: 'the host' },
+        // Which server program a build of the archive runs.
+        programs: { fxServer: 'FXServer', cfxServer: 'cfx-server' } satisfies Record<ServerProgram, string>,
+        // Where a build the archive keeps came from.
+        archiveKinds: {
+            download: 'downloaded from Cfx.re',
+            import: 'imported',
+            copy: 'copied from an installed build',
+        } satisfies Record<ArchiveJobKind, string>,
+        // What an SFTP group's rules let it do, as the Code group needs the owner.
+        reaches: { read: 'read only', assets: 'write assets', code: 'write code' },
+        rules: (value: number) => count(value, { one: 'rule', other: 'rules' }),
+        edits: (value: number) => count(value, { one: 'edit', other: 'edits' }),
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
         keptForGood: 'kept for good',
@@ -9392,6 +9787,10 @@ export const en = {
                 title: 'Streaming budget passed',
                 about: 'All clothing resources together stream more megabytes than the settings allow.',
             },
+            'txd-store-pool': {
+                title: 'Texture pool not grown',
+                about: 'Each .ytd takes a place in the game’s TxdStore pool, which the game, the vehicles and the maps fill too. When clothing streams more than the cfg adds to the pool, players can crash with “TxdStore Pool Full” as they join.',
+            },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
@@ -9620,7 +10019,9 @@ export const en = {
             ymtNote: (build: number | null) =>
                 build === null ? 'Per gender' : `Per gender, game build ${build}`,
             dictionaries: 'Texture dictionaries',
-            shared: 'Shared with vehicles and interiors',
+            shared: 'Shared with vehicles and maps',
+            pool: (base: string, increase: string) => `TxdStore pool: ${base}, plus ${increase} from the cfg`,
+            poolUnmeasured: (increase: string) => `The cfg adds ${increase} to the TxdStore pool`,
             largest: 'Largest dictionary',
             gen9: 'Gen9 files',
             gen9Missing: (missing: number) =>
@@ -9662,6 +10063,14 @@ export const en = {
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+            txdStore: (dictionaries: number, increase: number) =>
+                increase === 0
+                    ? `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg does not grow the pool.`
+                    : `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg grows the pool by ${formatNumber('en', increase)}.`,
+            txdStoreLine: 'Add this line to the cfg, then restart the server:',
+            txdStoreCopy: 'Copy the line',
+            txdStoreMax: (left: number) =>
+                `FiveM takes no larger increase: ${count(left, { one: 'dictionary', other: 'dictionaries' })} still use the game’s own room. Take garments out, or keep their textures in fewer files.`,
         },
         importPage: {
             crumb: 'Import',
@@ -10122,6 +10531,14 @@ export const en = {
             firstPerson: 'First person',
             physics: 'Physics',
             none: 'None',
+            linkedAdd: 'Add…',
+            linkedReplace: 'Replace…',
+            linkedRemove: (file: string) => `Take off the ${file.toLowerCase()} file`,
+            linkedAbout: {
+                firstPerson:
+                    'A .ydd laid out for Legacy, the _1 model drawn in first-person view and under a mask.',
+                physics: 'A .yld, the cloth physics.',
+            },
             heels: 'Heel height',
             hair: 'Hair under it',
             hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
@@ -10350,6 +10767,18 @@ export const en = {
             open: 'Optimise…',
             openTexture: 'Optimise this texture…',
         },
+        unchanged: {
+            unreadable: 'OpenRage does not read the file',
+            unwritable: 'OpenRage does not write the model again',
+            nothingToDo: 'Nothing to change',
+            noTexture: 'No embedded texture of that name',
+            noLevel: 'No level of detail could be made',
+            keyedAlike: 'Its embedded textures share a code, and which one each shader binds is not known',
+            empty: 'The dictionary holds no texture',
+            enhanced: 'The dictionary is laid out for Enhanced',
+            resize: 'The image could not be resized',
+            store: 'Observer could not read or keep the file',
+        } satisfies Record<UnchangedCause, string>,
         rules: {
             title: 'Checks left out',
             about: 'A check turned off, or let pass for some garments, no longer shows among the findings. Errors are never left out: the game breaks on them.',
@@ -10494,6 +10923,15 @@ export const en = {
                 packGone: 'In a pack that no longer exists',
             } satisfies Record<SetAsideReason | 'packGone', string>,
         },
+        outfit: {
+            title: 'Worn with',
+            add: 'Wear with…',
+            clear: 'Take all off',
+            remove: (garment: string) => `Take off ${garment}`,
+            pickTitle: 'Wear a garment with this one',
+            pickAbout:
+                'The preview draws it with each garment of this gender you open, one per slot. Nothing in the resource changes.',
+        },
         picker: {
             search: 'Name, number or file',
             list: 'Garments to pick from',
@@ -10625,6 +11063,14 @@ export const en = {
         discord_wrong_address: (params) =>
             `Discord sign-in works at the panel’s own address: ${stringParam(params, 'address')}.`,
         discord_account: 'This account signs in with Discord and has no password here.',
+        two_factor_required: 'Enter the code from your authenticator app.',
+        invalid_two_factor_code:
+            'That code is not right, or was already used. Enter the code your app shows now, or an unused recovery code.',
+        two_factor_setup_required: 'Set up two-factor authentication before you go on.',
+        two_factor_already_enabled: 'Two-factor authentication is already on for your account.',
+        two_factor_not_enabled: 'Two-factor authentication is not on for your account.',
+        two_factor_enforced:
+            'The server owner asks every account with a password for two-factor authentication: it stays on.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
@@ -11003,11 +11449,11 @@ export const en = {
                 notAPed:
                     'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
                 notClips: 'These files hold no .ycd clip dictionary Observer reads.',
+                notLinked:
+                    'Send one file: a .ydd laid out for Legacy for the first-person model, or a .yld for the physics.',
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
-        clothing_deploy_unavailable:
-            'FXServer runs as an account of its own, which can change the server folder: Observer neither puts a clothing resource in place nor back while it does. See the README.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:

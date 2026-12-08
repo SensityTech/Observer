@@ -31,6 +31,49 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { language: 'fr' })).toBe('Language: Français');
     });
 
+    it('should name the servers a role or an account holds on, every server when it names none', () => {
+        const named = { ...format, server: (id: string) => ({ default: 'Main', test: 'Test' })[id] ?? id };
+        expect(auditDetails(en, named, { roleId: 4, servers: ['test', 'gone'], previousServers: null })).toBe(
+            'Role id: 4 · Servers: Test, gone · Servers before: every server',
+        );
+        expect(auditDetails(en, format, { servers: ['test'] })).toBe('Servers: test');
+        expect(auditDetails(en, named, { ids: ['test', 'default'] })).toBe('Order: Test, Main');
+    });
+
+    it('should word the details older actions wrote by their keys', () => {
+        expect(auditDetails(en, format, { method: 'discord', sessionId: 12 })).toBe(
+            'Signed in with: Discord · Session id: 12',
+        );
+        expect(auditDetails(en, format, { enabled: true, lock: 'host' })).toBe(
+            'On: yes · Locked by: the host',
+        );
+        expect(auditDetails(en, format, { holders: [3, 1042], signedOut: ['ada', 'kenji'] })).toBe(
+            'Holders: 3, 1042 · Accounts signed out: ada, kenji',
+        );
+        expect(
+            auditDetails(en, format, {
+                rules: [{ effect: 'allow' }, { effect: 'deny' }],
+                reach: 'assets',
+                groupsAdded: ['Maps', 'Cars'],
+            }),
+        ).toBe('Rules: 2 rules · Reach: write assets · Groups added: Maps, Cars');
+        expect(auditDetails(en, format, { run: 1234, trigger: 'cli', count: 3, port: 30120 })).toBe(
+            'Run: 1234 · Started by: The command line · Count: 3 · Port: 30120',
+        );
+        expect(
+            auditDetails(en, format, { program: 'cfxServer', kind: 'copy', budgetGib: 20, gender: 'female' }),
+        ).toBe(
+            'Program: cfx-server · Kind: copied from an installed build · Archive size limit: 20 GiB · Ped: Female',
+        );
+        expect(auditDetails(en, format, { name: 'Test server' }, 'server_added')).toBe('Name: Test server');
+        expect(auditDetails(en, format, { name: 'Nightly', retention: { keepLast: 7, keepDays: 30 } })).toBe(
+            'Name: Nightly · Retention: (Copies kept: 7, Kept for: 30 days)',
+        );
+        expect(auditDetails(en, format, { pid: 4120, name: 'FXServer.exe' }, 'tree_process_started')).toBe(
+            'Pid: 4120 · Program: FXServer.exe',
+        );
+    });
+
     it('should give the size of a build as the panel shows sizes', () => {
         expect(auditDetails(en, format, { build: 38004, bytes: 196_642_542 })).toBe(
             'Build: 38004 · Size: 188 MB',
@@ -94,7 +137,7 @@ describe('auditDetails', () => {
 
     it('should show where garments came from as it is written, never as a time', () => {
         expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
-            'From: upload · garments: 32',
+            'From: upload · Garments: 32',
         );
     });
 
@@ -245,8 +288,8 @@ describe('auditDetails', () => {
     });
 
     it('should show what it does not know as the log stores it', () => {
-        expect(auditDetails(en, format, { trigger: 'manual', refusal: 'unheard_of', extra: { a: 1 } })).toBe(
-            'trigger: manual · Reason: unheard_of · extra: {"a":1}',
+        expect(auditDetails(en, format, { whatever: 'manual', refusal: 'unheard_of', extra: { a: 1 } })).toBe(
+            'whatever: manual · Reason: unheard_of · extra: {"a":1}',
         );
         expect(auditDetails(en, format, { reason: 'gremlins' })).toBe('Reason: gremlins');
     });

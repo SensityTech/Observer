@@ -18,6 +18,8 @@ const MANAGER: Me = {
     isOwner: false,
     permissions: '81',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

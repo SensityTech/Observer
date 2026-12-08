@@ -133,7 +133,8 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
             onesync: onesyncModes(edition).includes(draft.onesync) ? draft.onesync : 'on',
         });
     };
-    // A first setup offers the edition of the first server found, until the owner picks one.
+    // A first setup offers the edition of the first server found, until the owner picks one or goes
+    // on with the one shown.
     const [editionPicked, setEditionPicked] = useState(saved !== null);
     const discovery = useQuery(discoveryQuery);
     const foundEdition = discovery.data?.servers[0]?.edition;
@@ -404,7 +405,10 @@ function Setup({ saved }: { saved: StoredLaunch | null }) {
                                 : null
                         }
                         onEdition={pickEdition}
-                        onContinue={() => go('folder')}
+                        onContinue={() => {
+                            setEditionPicked(true);
+                            go('folder');
+                        }}
                     />
                 )}
                 {launched === null && step === 'folder' && mode === 'existing' && (

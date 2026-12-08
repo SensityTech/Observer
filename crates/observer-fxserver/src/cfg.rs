@@ -10,10 +10,10 @@ use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use observer_domain::convars::{self, CfgConvar, CfgSetCommand};
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::enhanced;
 use observer_domain::files::Executed;
-use observer_domain::launch::{MAX_TEXT_CHARS, OneSync};
+use observer_domain::launch::{ExtraArgument, MAX_TEXT_CHARS, OneSync};
 use observer_domain::server_data::{
     CfgFacts, CfgFile, CfgFileState, CfgFinding, Endpoint, EndpointProtocol, FindingKind, FindingParams,
     Game, LicenceState, Severity,
@@ -47,6 +47,7 @@ const MAX_HOSTNAME_CHARS: usize = 128;
 const MAX_WORD_CHARS: usize = 64;
 /// The most convar settings one scan lists, and the longest name it keeps.
 const MAX_CONVARS: usize = 1000;
+const MAX_POOL_INCREASES: usize = 256;
 const MAX_CONVAR_NAME_CHARS: usize = 255;
 /// Entries of the build's `system_resources` read.
 const MAX_SYSTEM_RESOURCES: usize = 200;
@@ -92,7 +93,8 @@ pub struct Context {
     /// Binds each endpoint to see whether it is free, which only says something while FXServer,
     /// which holds them, is stopped.
     pub probe_ports: bool,
-    /// The selected build's `system_resources`, which the cfg may start too.
+    /// The selected build's `system_resources`, which the cfg may start too. Without one, the
+    /// system resources every measured build of the edition's program holds.
     pub system_resources: Option<PathBuf>,
     /// Reads the files `exec` reaches outside the data folder too, as FXServer runs them: at launch,
     /// where they may add the endpoint health is probed on. The setup's checks leave them unread:
@@ -102,6 +104,9 @@ pub struct Context {
     /// followed by a value when the name is in the catalog or among these, which the command line
     /// creates before the cfg runs. FXServer reads any other such line as a command.
     pub convars: Option<Vec<String>>,
+    /// The launch settings' extra arguments, each a `+set` FXServer applies before it runs the cfg:
+    /// the scan reads them first, as the chain's own settings, and the cfg's own win.
+    pub arguments: Vec<ExtraArgument>,
 }
 
 /// An endpoint the cfg of another server of this Observer adds.
@@ -141,6 +146,28 @@ pub struct Scan {
     pub runs: Vec<PathBuf>,
     /// Whether `runs` holds every file the chain may run: false when one was left unread.
     pub runs_whole: bool,
+    /// Every `increase_pool_size` with a pool and a whole number, in the order FXServer runs them.
+    pub pool_increases: Vec<PoolIncrease>,
+}
+
+/// An `increase_pool_size` as written.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PoolIncrease {
+    /// As written: FXServer keys the pools by their exact name.
+    pub pool: String,
+    pub increase: u32,
+}
+
+impl Scan {
+    /// What the chain adds to `pool`, as FXServer keeps it (`InitConnectMethod.cpp`): the last
+    /// increase within `limit`, since one past it is refused and leaves the one before; 0 when none.
+    pub fn pool_increase(&self, pool: &str, limit: u32) -> u32 {
+        self.pool_increases
+            .iter()
+            .rev()
+            .find(|written| written.pool == pool && written.increase <= limit)
+            .map_or(0, |written| written.increase)
+    }
 }
 
 /// The value of `mysql_connection_string`. It holds the database's password, so it prints as
@@ -227,11 +254,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         root: fs::canonicalize(data).ok(),
         context,
         resources,
-        system: context
-            .system_resources
-            .as_deref()
-            .map(system_resources)
-            .unwrap_or_default(),
+        system: system_names(context),
         files: Vec::new(),
         read: HashSet::new(),
         looked_up: 0,
@@ -258,12 +281,14 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         convars: Vec::new(),
         convars_cut: false,
         runs: vec![data.join(cfg_file)],
+        pool_increases: Vec::new(),
     };
     if let Ok(resolved) = fs::canonicalize(data.join(cfg_file)) {
         scanner.runs.push(resolved.clone());
         scanner.read.insert(resolved);
     }
     scanner.list(cfg_file.to_owned(), CfgFileState::Read);
+    scanner.arguments();
     scanner.file(cfg_file, text, 0);
     scanner.finish(cfg_file)
 }
@@ -296,6 +321,8 @@ fn runs(data: &Path, cfg_file: &str) -> (Executed, Vec<PathBuf>) {
         system_resources: None,
         follow_outside: true,
         convars: None,
+        // Each one a `+set`, which runs no file.
+        arguments: Vec::new(),
     };
     let scan = scan(data, cfg_file, &text, &Resources::default(), &context);
     let paths: Vec<&PathBuf> = scan.runs.iter().collect();
@@ -433,11 +460,24 @@ fn reachable(address: &str) -> Option<SocketAddr> {
     Some(address)
 }
 
-/// Where a command is written.
+/// Where a command is written. An extra argument has no file, and its number for a line.
 #[derive(Debug, Clone)]
 struct Place {
     file: String,
     line: u32,
+}
+
+impl Place {
+    fn argument(number: usize) -> Self {
+        Self {
+            file: String::new(),
+            line: u32::try_from(number).unwrap_or(u32::MAX),
+        }
+    }
+
+    fn is_argument(&self) -> bool {
+        self.file.is_empty()
+    }
 }
 
 /// An endpoint the cfg adds, valid and new.
@@ -492,9 +532,18 @@ struct Scanner<'a> {
     /// A setting was left out, past `MAX_CONVARS`.
     convars_cut: bool,
     runs: Vec<PathBuf>,
+    pool_increases: Vec<PoolIncrease>,
 }
 
 impl Scanner<'_> {
+    /// The extra arguments, as `set` lines run before the cfg's first.
+    fn arguments(&mut self) {
+        for (index, argument) in self.context.arguments.iter().enumerate() {
+            let words = ["set".to_owned(), argument.name.clone(), argument.value.clone()];
+            self.command(&Place::argument(index + 1), &words, 0);
+        }
+    }
+
     fn file(&mut self, name: &str, text: &str, depth: usize) {
         let mut edited: Option<(u32, u32)> = None;
         for (index, line) in text.lines().enumerate() {
@@ -534,6 +583,16 @@ impl Scanner<'_> {
             ("endpoint_add_tcp", _) => self.endpoint(place, EndpointProtocol::Tcp, args),
             ("endpoint_add_udp", _) => self.endpoint(place, EndpointProtocol::Udp, args),
             ("exec", Some(target)) => self.exec(place, target, depth),
+            ("increase_pool_size", Some(pool)) => {
+                if let Some(increase) = args.get(1).and_then(|value| value.parse::<u32>().ok())
+                    && self.pool_increases.len() < MAX_POOL_INCREASES
+                {
+                    self.pool_increases.push(PoolIncrease {
+                        pool: pool.to_owned(),
+                        increase,
+                    });
+                }
+            }
             (plus, _) if PLUS_COMMANDS.contains(&plus) => {
                 let params = FindingParams {
                     name: Some(plus.to_owned()),
@@ -636,6 +695,10 @@ impl Scanner<'_> {
         let Some(known) = &self.context.convars else {
             return;
         };
+        // The list is of the cfg's settings, which the arguments are compared with.
+        if place.is_argument() {
+            return;
+        }
         let command = match command {
             "set" => CfgSetCommand::Set,
             "sets" => CfgSetCommand::Sets,
@@ -911,12 +974,14 @@ impl Scanner<'_> {
         if *found > MAX_PER_KIND {
             return;
         }
+        let argument = file.is_empty();
         self.findings.push(CfgFinding {
             kind,
             severity: kind.severity(),
             file: file.to_owned(),
-            line,
+            line: line.filter(|_| !argument),
             params,
+            argument: line.filter(|_| argument),
         });
     }
 
@@ -969,6 +1034,7 @@ impl Scanner<'_> {
             runs: self.runs,
             runs_whole: !self.unchecked,
             convars: self.convars,
+            pool_increases: self.pool_increases,
         }
     }
 
@@ -1132,8 +1198,17 @@ impl Scanner<'_> {
     }
 }
 
+/// The system resources a scan with `context` counts as there, in lower case: the selected build's,
+/// or without one those every measured build of the edition's program holds.
+pub(crate) fn system_names(context: &Context) -> HashSet<String> {
+    context
+        .system_resources
+        .as_deref()
+        .map_or_else(|| shipped(context.edition.program()), system_resources)
+}
+
 /// The names of a build's system resources, in lower case.
-pub(crate) fn system_resources(folder: &Path) -> HashSet<String> {
+fn system_resources(folder: &Path) -> HashSet<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return HashSet::new();
     };
@@ -1143,6 +1218,18 @@ pub(crate) fn system_resources(folder: &Path) -> HashSet<String> {
         .filter(|entry| entry.path().is_dir())
         .filter_map(|entry| Some(entry.file_name().to_str()?.to_ascii_lowercase()))
         .collect()
+}
+
+/// The system resources every build measured of `program` holds, which a scan without a build
+/// counts on: FXServer 38435's `citizen/system_resources` holds `chat`, `webpack` and `yarn`, and
+/// cfx-server 180's `system_resources` holds `chat`. Both hold txAdmin too, which the scan names
+/// apart.
+fn shipped(program: ServerProgram) -> HashSet<String> {
+    let names: &[&str] = match program {
+        ServerProgram::FxServer => &["chat", "webpack", "yarn"],
+        ServerProgram::CfxServer => &["chat"],
+    };
+    names.iter().map(|&name| name.to_owned()).collect()
 }
 
 fn endpoint_params(written: &Written) -> FindingParams {
@@ -1295,6 +1382,7 @@ mod tests {
             system_resources: None,
             follow_outside: false,
             convars: None,
+            arguments: Vec::new(),
         }
     }
 
@@ -1501,6 +1589,31 @@ mod tests {
         );
         // `exec @…` is never read: it may set the game.
         assert_eq!(mismatches(Edition::Redm, "exec @cfg/game.cfg\n"), [] as [&str; 0]);
+    }
+
+    #[test]
+    fn a_pool_keeps_the_last_increase_fxserver_takes_from_every_file_the_chain_runs() {
+        let folder = Folder::new();
+        folder.file(
+            "pools.cfg",
+            "increase_pool_size \"TxdStore\" 60000
+increase_pool_size TxdStore 32000
+",
+        );
+        let scan = folder.scan(&format!(
+            "{QUIET}increase_pool_size \"TxdStore\" 6000
+             increase_pool_size \"txdstore\" 9000
+             increase_pool_size \"CMoveObject\" 15
+             increase_pool_size \"TxdStore\" lots
+             exec pools.cfg
+"
+        ));
+
+        assert_eq!(scan.pool_increases.len(), 5);
+        assert_eq!(scan.pool_increase("TxdStore", 50_000), 32_000);
+        assert_eq!(scan.pool_increase("TxdStore", 20_000), 6_000);
+        assert_eq!(scan.pool_increase("CMoveObject", 600), 15);
+        assert_eq!(scan.pool_increase("Object", 2_000), 0);
     }
 
     #[test]
@@ -1718,6 +1831,77 @@ restart spawnmanager
         assert_eq!(scan.facts.licence, LicenceState::Set);
         assert_eq!(scan.facts.onesync, Some(OneSync::On));
         assert_eq!(places(&scan, FindingKind::LicenceUnusable), Vec::<String>::new());
+    }
+
+    fn arguments(pairs: &[(&str, &str)]) -> Vec<ExtraArgument> {
+        pairs
+            .iter()
+            .map(|&(name, value)| ExtraArgument {
+                name: name.to_owned(),
+                value: value.to_owned(),
+            })
+            .collect()
+    }
+
+    #[test]
+    fn the_extra_arguments_are_set_before_the_cfg_runs_and_its_own_settings_win() {
+        let folder = Folder::new();
+        let context = Context {
+            edition: Edition::Redm,
+            onesync: OneSync::Off,
+            arguments: arguments(&[
+                ("gamename", "rdr3"),
+                ("sv_maxclients", "64"),
+                ("sv_hostname", "Args"),
+            ]),
+            ..context()
+        };
+
+        let alone = folder.scan_with(QUIET, &context);
+        let after = folder.scan_with(&format!("{QUIET}sv_maxclients 32\nsv_hostname Cfg\n"), &context);
+
+        assert_eq!(alone.facts.game, Some(Game::Rdr3));
+        assert_eq!(alone.facts.max_clients, Some(64));
+        assert_eq!(alone.facts.hostname.as_deref(), Some("Args"));
+        let needs = alone
+            .findings
+            .iter()
+            .map(|finding| {
+                (
+                    finding.kind,
+                    finding.file.as_str(),
+                    finding.line,
+                    finding.argument,
+                )
+            })
+            .collect::<Vec<_>>();
+        assert_eq!(needs, [(FindingKind::MaxClientsNeedOneSync, "", None, Some(2))]);
+        assert_eq!(after.findings, []);
+        assert_eq!(after.facts.max_clients, Some(32));
+        assert_eq!(after.facts.hostname.as_deref(), Some("Cfg"));
+    }
+
+    #[test]
+    fn an_extra_argument_counts_where_the_cfg_sets_the_same_thing_again() {
+        let folder = Folder::new();
+        let context = Context {
+            arguments: arguments(&[("gamename", "rdr3")]),
+            convars: Some(Vec::new()),
+            ..context()
+        };
+
+        let scan = folder.scan_with(&format!("{QUIET}set gamename gta5\n"), &context);
+
+        assert_eq!(places(&scan, FindingKind::GameTwice), ["server.cfg:4"]);
+        assert_eq!(scan.facts.game, Some(Game::Gta5));
+        assert_eq!(
+            settings(&scan)
+                .into_iter()
+                .map(|(name, ..)| name)
+                .collect::<Vec<_>>(),
+            ["sv_licenseKey", "gamename"],
+            "the cfg's settings alone are listed"
+        );
     }
 
     fn listing(launch: &[&str]) -> Context {
@@ -2545,6 +2729,24 @@ restart spawnmanager
                 (Some(9), Some("bank")),
                 (Some(11), Some("[gangs]"))
             ]
+        );
+    }
+
+    #[test]
+    fn before_a_build_is_chosen_the_system_resources_every_build_holds_are_not_missing() {
+        let folder = Folder::new();
+        let cfg = format!("{QUIET}ensure chat\nensure yarn\nensure webpack\nensure bank\n");
+        let missing = |edition: Edition| {
+            let context = Context { edition, ..context() };
+            places(&folder.scan_with(&cfg, &context), FindingKind::ResourceMissing)
+        };
+
+        assert_eq!(missing(Edition::FivemLegacy), ["server.cfg:7"]);
+        assert_eq!(missing(Edition::Redm), ["server.cfg:7"]);
+        assert_eq!(
+            missing(Edition::FivemEnhanced),
+            ["server.cfg:5", "server.cfg:6", "server.cfg:7"],
+            "cfx-server holds no yarn or webpack"
         );
     }
 

@@ -29,6 +29,8 @@ const me = (permissions: string): Me => ({
     isOwner: false,
     permissions,
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 /** Each with what it implies, as the API sends a set. */
@@ -54,6 +56,7 @@ const KAITO: Ban = {
     lifted: null,
     refused: 2,
     edits: [],
+    fromTxadmin: false,
 };
 const TYPED: Ban = {
     ...KAITO,

@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
+import { crashKnowledgeFlows } from './crashKnowledge';
 import { diagnosticsFlows } from './diagnostics';
 import { discordFlows } from './discord';
 import { logFlows } from './logs';
@@ -10,6 +11,7 @@ import { PASSWORD, passwordIfAsked } from './panel';
 import { readinessFlows } from './readiness';
 import { scheduleFlows } from './schedule';
 import { setupFlows } from './setup';
+import { twoFactorFlows } from './twoFactor';
 
 const setup = en.serverSetup;
 const artifacts = en.artifacts;
@@ -195,15 +197,15 @@ test.describe.serial('Observer in a browser', () => {
         await expect(log.getByText(en.audit.actions.resource_started, { exact: true })).toBeVisible();
     });
 
-    test('the Overview sums FXServer up, and its details show every measure it reports', async () => {
+    test('the Overview sums FXServer up, and Statistics shows every measure it reports', async () => {
         await overview();
-        // Folded, the details hold no region: the four figures are the only ones named so.
         const players = page.getByRole('region', { name: en.overview.tiles.players, exact: true });
         await expect(players).toContainText(en.overview.tiles.of('32'));
         await expect(players.locator('p').first()).toHaveText(/^5/, { timeout: 15_000 });
 
-        await page.getByRole('button', { name: new RegExp(`^${en.overview.details}`) }).click();
-        const details = page.getByRole('region', { name: en.overview.details, exact: true });
+        await page.getByRole('link', { name: en.overview.measures, exact: true }).click();
+        await expect(page.getByRole('heading', { level: 1 })).toContainText(en.statistics.title);
+        const details = page.getByRole('main');
         await expect(
             details.getByRole('region', { name: en.tiles.players.label, exact: true }),
         ).toContainText(en.tiles.players.of('32'));
@@ -326,8 +328,9 @@ test.describe.serial('Observer in a browser', () => {
         await command.press('Enter');
         await expect(page.getByText(en.console.sent(crash))).toBeVisible();
 
-        await page.getByRole('link', { name: en.nav.drops, exact: true }).click();
-        await expect(page.getByRole('heading', { level: 1 })).toContainText(en.drops.title);
+        await page.getByRole('link', { name: en.nav.statistics, exact: true }).click();
+        await page.getByRole('link', { name: en.statistics.tabs.stability, exact: true }).click();
+        await expect(page).toHaveURL(/\/statistics\/stability$/);
         const log = page.getByRole('region', { name: en.drops.log.title, exact: true });
         await expect(log.getByRole('link', { name: 'Ada', exact: true }).first()).toBeVisible({
             timeout: 45_000,
@@ -337,6 +340,8 @@ test.describe.serial('Observer in a browser', () => {
             timeout: 120_000,
         });
     });
+
+    crashKnowledgeFlows(() => page);
 
     test('a one-off restart happens at its time', async () => {
         test.setTimeout(120_000);
@@ -423,4 +428,5 @@ test.describe.serial('Observer in a browser', () => {
     });
 
     clothingFlows(() => page, env);
+    twoFactorFlows(() => page);
 });

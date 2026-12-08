@@ -1,5 +1,5 @@
 //! The live map over HTTP: who sees it, the owner's image from a host path with the password again,
-//! the image served privately, and the settings, which take the settings' permission.
+//! the image and its tiles served privately, and the settings, which take the settings' permission.
 
 use axum::http::{Method, StatusCode, header};
 use serde_json::json;
@@ -122,4 +122,75 @@ async fn the_settings_take_the_settings_permission_and_are_checked() {
     assert_eq!(changed.json(), settings);
     assert_eq!(no_image.code(), "no_map_image");
     assert_eq!(server.audited("map_settings_changed").await.len(), 1);
+}
+
+/// A PNG of 600 by 300 that decodes, on the host.
+fn real_png(dir: &std::path::Path) -> String {
+    let path = dir.join("roads.png");
+    let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), 600, 300);
+    encoder.set_color(png::ColorType::Rgb);
+    let mut writer = encoder.write_header().unwrap();
+    writer.write_image_data(&vec![90; 600 * 300 * 3]).unwrap();
+    writer.finish().unwrap();
+    path.to_string_lossy().into_owned()
+}
+
+#[tokio::test]
+async fn the_tiles_of_the_image_cut_are_served_under_its_version_to_who_sees_the_map() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let moderator = server.member(&owner, "grace", PLAYERS_VIEW).await;
+    let watcher = server.member(&owner, "hopper", PLAYERS_MAP).await;
+    let path = real_png(server.dir.path());
+    server
+        .call(
+            Method::POST,
+            "/api/auth/reauth",
+            Some(&owner),
+            Some(json!({ "password": OWNER_PASSWORD })),
+        )
+        .await;
+    let added = server
+        .call(
+            Method::PUT,
+            &format!("{MAP}/image"),
+            Some(&owner),
+            Some(json!({ "path": path })),
+        )
+        .await;
+    let version = added.json()["version"].as_str().unwrap().to_owned();
+    let mut view = server.call(Method::GET, MAP, Some(&watcher), None).await;
+    for _ in 0..500 {
+        if view.json()["tiles"]["state"] != "cutting" {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+        view = server.call(Method::GET, MAP, Some(&watcher), None).await;
+    }
+    let called = &server;
+    let tile = |who, at: &str, version: &str| {
+        let path = format!("{MAP}/tiles/{at}?v={version}");
+        async move { called.call(Method::GET, &path, Some(who), None).await }
+    };
+
+    let edge = tile(&watcher, "2/2/1", &version).await;
+    let refused = tile(&moderator, "2/2/1", &version).await;
+    let outside = tile(&watcher, "2/3/0", &version).await;
+    let other = tile(&watcher, "2/2/1", "0bad").await;
+    let unread = tile(&watcher, "two/2/1", &version).await;
+
+    assert_eq!(
+        view.json()["tiles"],
+        json!({ "state": "ready", "deepest": 2, "size": 256 })
+    );
+    assert_eq!(edge.status, StatusCode::OK, "{}", edge.text);
+    assert_eq!(edge.headers[header::CONTENT_TYPE], "image/jpeg");
+    assert_eq!(
+        edge.headers[header::CACHE_CONTROL],
+        "private, max-age=31536000, immutable"
+    );
+    assert_eq!(refused.status, StatusCode::FORBIDDEN);
+    assert_eq!(outside.code(), "not_found");
+    assert_eq!(other.code(), "not_found");
+    assert_eq!(unread.code(), "not_found");
 }

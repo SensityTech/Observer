@@ -57,6 +57,8 @@ const page = async (permissions: string, schedule: ScheduleStatus = SCHEDULE) =>
             isOwner: false,
             permissions,
             mustChangePassword: false,
+            twoFactor: false,
+            mustSetUpTwoFactor: false,
             discord: false,
         },
         around: (content: ReactNode) => (

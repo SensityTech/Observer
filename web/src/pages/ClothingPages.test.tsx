@@ -9,6 +9,7 @@ import {
 } from '@tanstack/react-router';
 import { act, cleanup, fireEvent, render, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import type { ReactNode } from 'react';
 
 import type { ClothingProjectDelta } from '../api/generated/clothing/ClothingProjectDelta';
 import type { Me } from '../api/generated/Me';
@@ -33,8 +34,11 @@ import { ClothingPage } from './ClothingPage';
 import { ClothingProjectPage } from './ClothingProjectPage';
 
 vi.mock('../clothing/Preview3D', () => ({
-    Preview3D: ({ texture }: { texture: string | null }) => (
-        <span data-testid="preview" data-texture={texture ?? ''} />
+    Preview3D: ({ texture, lead }: { texture: string | null; lead?: ReactNode }) => (
+        <>
+            <span data-testid="preview" data-texture={texture ?? ''} />
+            {lead}
+        </>
     ),
 }));
 
@@ -46,6 +50,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '7fffffffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 // Bit 36, Clothing view: no change, no deployment.
@@ -55,6 +61,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '1000000000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

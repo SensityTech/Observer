@@ -20,7 +20,12 @@ pub(crate) async fn login(
 ) -> Result<Response, Failure> {
     let signed_in = state
         .accounts
-        .login(&request.username, request.password, &client)
+        .login(
+            &request.username,
+            request.password,
+            request.code.as_deref(),
+            &client,
+        )
         .await?;
     Ok(self::signed_in(
         &state,
@@ -71,7 +76,10 @@ pub(crate) async fn reauth(
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<ReauthRequest>,
 ) -> Result<StatusCode, Failure> {
-    state.accounts.reauthenticate(&caller, request.password).await?;
+    state
+        .accounts
+        .reauthenticate(&caller, request.password, request.code.as_deref())
+        .await?;
     Ok(StatusCode::NO_CONTENT)
 }
 

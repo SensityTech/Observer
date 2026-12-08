@@ -15,6 +15,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { LevelsDialog } from './LevelsDialog';
+import { Unchanged } from './Unchanged';
 import { send } from './upload';
 
 const IMAGES = '.png,.jpg,.jpeg,.tga,.bmp,.tif,.tiff,.dds,.psd';
@@ -127,7 +128,9 @@ export function ModelTools({
                     <span className="flex flex-col gap-1">
                         {done.models > 0 && words.done(format.bytes(done.before), format.bytes(done.after))}
                         {done.failed.map((failed) => (
-                            <span key={failed.asset}>{failed.reason}</span>
+                            <span key={failed.asset}>
+                                <Unchanged cause={failed.cause} reason={failed.reason} />
+                            </span>
                         ))}
                     </span>
                 </Notice>

@@ -138,6 +138,11 @@ impl ConfinedTree {
         Ok((file, file_id(&stat)))
     }
 
+    /// Unix lists no file's links, and FXServer runs there as Observer does: never.
+    pub fn linked_from_outside(&self, _file: &File) -> Result<bool, TreeError> {
+        Ok(false)
+    }
+
     /// The root folder's identity, which tells the same folder apart from another reached under the
     /// same path, and finds it again under another.
     pub fn root_id(&self) -> Result<FileId, TreeError> {

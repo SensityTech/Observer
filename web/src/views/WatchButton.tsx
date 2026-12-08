@@ -4,7 +4,7 @@ import { useState } from 'react';
 import { createPortal } from 'react-dom';
 
 import { Permission } from '../api/generated/Permission';
-import { viewsQuery } from '../api/views';
+import { viewsStatusQuery } from '../api/views';
 import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { useI18n } from '../i18n/I18nProvider';
@@ -13,8 +13,8 @@ import { ViewerDialog, type Watched } from './ViewerDialog';
 /** Whether the user may watch players now: their permission, and the feature running. */
 export function useCanWatch() {
     const allowed = allows(useMe(), Permission.PlayersWatch);
-    const views = useQuery({ ...viewsQuery, enabled: allowed });
-    return allowed && views.isSuccess;
+    const status = useQuery({ ...viewsStatusQuery, enabled: allowed });
+    return allowed && status.data?.running === true;
 }
 
 type WatchButtonProps = {

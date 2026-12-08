@@ -16,12 +16,14 @@ const ADA: Me = {
     isOwner: false,
     permissions: '80',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: true,
 };
 
-const mount = () => {
+const mount = (me: Me = ADA) => {
     const client = new QueryClient();
-    client.setQueryData(meQuery.queryKey, ADA);
+    client.setQueryData(meQuery.queryKey, me);
     render(
         <I18nProvider>
             <QueryClientProvider client={client}>
@@ -85,5 +87,49 @@ describe('Confirming who one is through Discord', () => {
 
         expect(await screen.findByText(en.errors.discord_other_account)).not.toBeNull();
         expect(window.location.hash).toBe('');
+    });
+});
+
+describe('Confirming who one is with two-factor authentication on', () => {
+    afterEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+    });
+
+    it('should ask for the code with the password, and keep the password when only the code was wrong', async () => {
+        saveSessionKey('key');
+        const sent: unknown[] = [];
+        let answers = 0;
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (input: string, init: RequestInit) => {
+                if (String(input) === '/api/auth/reauth') {
+                    sent.push(JSON.parse(String(init.body)));
+                    answers += 1;
+                    return answers === 1
+                        ? Response.json({ code: 'invalid_two_factor_code', params: {} }, { status: 401 })
+                        : new Response(null, { status: 204 });
+                }
+                return Response.json({ code: 'reauth_required', params: {} }, { status: 403 });
+            }),
+        );
+        mount({ ...ADA, discord: false, twoFactor: true });
+
+        void send('POST', '/users').catch(() => {});
+        const password = await screen.findByLabelText(en.reauth.password);
+        fireEvent.change(password, { target: { value: 'correct horse' } });
+        fireEvent.change(screen.getByLabelText(en.reauth.code), { target: { value: '123 456' } });
+        fireEvent.click(screen.getByRole('button', { name: en.reauth.submit }));
+
+        expect(await screen.findByText(en.errors.invalid_two_factor_code)).not.toBeNull();
+        expect((password as HTMLInputElement).value).toBe('correct horse');
+        fireEvent.change(screen.getByLabelText(en.reauth.code), { target: { value: '654321' } });
+        fireEvent.click(screen.getByRole('button', { name: en.reauth.submit }));
+
+        await waitFor(() => expect(sent).toHaveLength(2));
+        expect(sent).toEqual([
+            { password: 'correct horse', code: '123 456' },
+            { password: 'correct horse', code: '654321' },
+        ]);
     });
 });

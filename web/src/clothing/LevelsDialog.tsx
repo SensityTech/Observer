@@ -4,6 +4,7 @@ import { useState } from 'react';
 
 import { changeModels, clothingProjectQuery, previewLevels } from '../api/clothing';
 import type { ModelChangeKind } from '../api/generated/clothing/ModelChangeKind';
+import type { ModelNotCleaned } from '../api/generated/clothing/ModelNotCleaned';
 import type { ModelsCleaned } from '../api/generated/clothing/ModelsCleaned';
 import { Button } from '../components/Button';
 import { Dialog } from '../components/Dialog';
@@ -13,6 +14,7 @@ import { Segmented } from '../components/Segmented';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { Unchanged } from './Unchanged';
 
 const LEVELS = [1, 2, 3] as const;
 const KEPT = [75, 50, 33, 25, 15, 10, 5] as const;
@@ -238,7 +240,7 @@ function Failed({
     failed,
     labelOf,
 }: {
-    failed: readonly { itemId: string; asset: string; reason: string }[];
+    failed: readonly ModelNotCleaned[];
     labelOf: (id: string) => string;
 }) {
     const { t } = useI18n();
@@ -249,7 +251,7 @@ function Failed({
                 <ul className="list-disc pl-5">
                     {failed.slice(0, 8).map((one) => (
                         <li key={`${one.itemId}-${one.asset}`}>
-                            {labelOf(one.itemId)}: {one.reason}
+                            {labelOf(one.itemId)}: <Unchanged cause={one.cause} reason={one.reason} />
                         </li>
                     ))}
                 </ul>

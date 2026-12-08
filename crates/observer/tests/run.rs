@@ -870,6 +870,26 @@ fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) ->
     }
 }
 
+/// A message awaited, by what it is.
+type Awaited<'a> = (&'a str, &'a dyn Fn(&Value) -> bool);
+
+/// Reads until each of `wanted` took a message, in whatever order they come.
+fn each_of(socket: &mut LiveSocket, wanted: &[Awaited<'_>]) {
+    let mut left: Vec<_> = wanted.iter().collect();
+    while !left.is_empty() {
+        let what: Vec<&str> = left.iter().map(|(what, _)| *what).collect();
+        let message = next(socket, &what.join(", "), |message| {
+            left.iter().any(|(_, wanted)| wanted(message))
+        });
+        left.retain(|(_, wanted)| !wanted(&message));
+    }
+}
+
+/// A message of the `nodes` topic whose node `paris` is in `state`.
+fn paris_is(message: &Value, kind: &str, state: &str) -> bool {
+    message["type"] == kind && message["topic"] == "nodes" && message["data"]["nodes"][0]["state"] == state
+}
+
 /// A hub and its node `paris`, each with its owner `ada`; the node runs the fake FXServer.
 struct HubAndNode {
     hub: Observer,
@@ -961,9 +981,17 @@ impl HubAndNode {
         assert_eq!(sent.body["archive"], 600 * 1024);
     }
 
-    /// The node's live topic, followed on the hub, shows a start and a stop asked through the hub.
+    /// The node's live topic, followed on the hub, shows a start and a stop asked through the hub;
+    /// the hub's list of nodes is followed beside it.
     fn follow_a_start(&self) -> LiveSocket {
         let mut socket = live(self.hub.port, &self.hub_owner);
+        let nodes = json!({ "type": "sub", "topic": "nodes" });
+        socket
+            .send(tungstenite::Message::Text(nodes.to_string().into()))
+            .unwrap();
+        next(&mut socket, "the list of nodes", |message| {
+            paris_is(message, "snapshot", "online")
+        });
         let sub = json!({ "type": "sub", "topic": "server.status", "server": "default", "node": "paris" });
         socket
             .send(tungstenite::Message::Text(sub.to_string().into()))
@@ -1005,14 +1033,25 @@ impl HubAndNode {
         let refused = self.at_hub("GET", "/nodes/paris/servers/default/console/findings", None);
         assert_eq!(refused.status, 503, "{}", refused.body);
         assert_eq!(refused.body["code"], "node_offline");
-        next(socket, "the topic ending with the node", |message| {
-            message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
-        });
+        each_of(
+            socket,
+            &[
+                ("the topic ending with the node", &|message: &Value| {
+                    message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
+                }),
+                ("the node offline in the list", &|message: &Value| {
+                    paris_is(message, "event", "offline")
+                }),
+            ],
+        );
         let entry = node_at(&self.hub, &self.hub_owner);
         assert_eq!(entry["servers"][0]["id"], "default", "the last values stay");
         self.node.respawn();
         self.node.answering();
         wait_for("the node online again", || self.state() == "online");
+        next(socket, "the node online again in the list", |message| {
+            paris_is(message, "event", "online")
+        });
     }
 
     /// The hub goes away: the node goes on alone, and its audit log reaches the hub on its return.

@@ -1624,6 +1624,8 @@ impl Fake {
                 {
                     return;
                 }
+                let maintained =
+                    command["event"].as_str() == Some("maintenance") && self.take_maintenance(payload);
                 console::script(
                     &bridge,
                     &format!(
@@ -1632,6 +1634,9 @@ impl Fake {
                         payload
                     ),
                 );
+                if maintained {
+                    self.state_changed(&bridge, "maintenance");
+                }
                 if command["event"].as_str() == Some("shuttingDown") {
                     self.shutting_down();
                     self.state_stopping(&bridge);
@@ -1670,8 +1675,36 @@ impl Fake {
             return;
         }
         state["server"]["state"] = json!("stopping");
+        self.state_changed(bridge, "server");
+    }
+
+    /// Takes `observer:maintenance` into the state before it is raised, as the bridge's
+    /// `stateMaintenance`: whether the state moved.
+    fn take_maintenance(&mut self, event: &serde_json::Value) -> bool {
+        let Some(state) = &mut self.state else {
+            return false;
+        };
+        let Some(on) = event["on"].as_bool() else {
+            return false;
+        };
+        let maintenance = if on {
+            json!({ "on": true, "at": event["at"], "by": event["by"] })
+        } else {
+            json!({ "on": false })
+        };
+        if state["maintenance"] == maintenance {
+            return false;
+        }
+        state["maintenance"] = maintenance;
+        true
+    }
+
+    fn state_changed(&self, bridge: &str, part: &str) {
+        let Some(state) = &self.state else {
+            return;
+        };
         let mut raised = state.clone();
-        raised["changed"] = json!(["server"]);
+        raised["changed"] = json!([part]);
         console::script(bridge, &format!("observer:stateChanged {raised}"));
     }
 

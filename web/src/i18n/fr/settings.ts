@@ -80,6 +80,14 @@ export const settings = section('settings', {
             name: 'Serveurs',
             about: 'Les serveurs de jeu que fait tourner cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements. Le premier garde tout ce qu’Observer avait avant qu’il y en ait d’autres.',
         },
+        nodes: {
+            name: 'Nœuds',
+            about: 'Les autres Observer dont ce hub montre les serveurs. Chacun s’appaire une fois, avec une chaîne montrée ici, puis ouvre lui-même sa liaison vers le hub.',
+        },
+        node: {
+            name: 'Nœud',
+            about: 'Cet Observer comme nœud d’un hub : le hub auquel il s’appaire, la liaison entre eux, et ce que le hub peut faire ici.',
+        },
         data: {
             name: 'Données gardées',
             about: 'Ce qu’Observer enregistre, et combien de temps\u00a0: fichiers modifiés, joueurs et leurs sessions, statistiques.',
@@ -106,7 +114,7 @@ export const settings = section('settings', {
         },
         account: {
             name: 'Mon compte',
-            about: 'Votre langue, votre mot de passe, où vous êtes connecté, et vos clés SSH.',
+            about: 'Votre langue, votre mot de passe, la double authentification, où vous êtes connecté, et vos clés SSH.',
         },
     },
     items: {
@@ -290,6 +298,14 @@ export const settings = section('settings', {
             label: 'Nœud',
             about: 'Laisse le hub auquel cet Observer est appairé utiliser l’API de ses serveurs, par une liaison que cet Observer ouvre lui-même : aucun port à ouvrir ici. Les utilisateurs du hub agissent dans les permissions que le hub leur donne et ce que ce nœud autorise. S’applique au prochain démarrage d’Observer ; désactivé, la liaison se ferme aussitôt.',
         },
+        nodeHostCode: {
+            label: 'Code de l’hôte depuis le hub',
+            about: 'Laisse le propriétaire du hub faire ici ce que seul le propriétaire de cet Observer peut faire : les réglages de lancement, les dossiers de l’hôte, les outils serveur, les dumps de crash. Désactivé, le hub y est refusé, et chaque refus va dans le journal d’audit.',
+        },
+        nodeLoopbackPanel: {
+            label: 'Ce panel sur cet hôte seulement',
+            about: 'Ce panel ne répond qu’aux navigateurs de cet hôte : de partout ailleurs, on passe par le hub. Un navigateur sur l’hôte reste l’accès tant que le hub n’est plus là.',
+        },
         switchServers: {
             label: 'Plusieurs serveurs',
             about: 'Plus d’un serveur de jeu dans cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements, choisi en haut de la barre latérale. Le premier serveur garde tout ce qu’il avait. Désactivé, les autres serveurs tournent jusqu’au prochain démarrage d’Observer, puis seul le premier tourne.',
@@ -304,7 +320,7 @@ export const settings = section('settings', {
         },
         switchCrashKnowledge: {
             label: 'Explications des crashs',
-            about: 'Ce que le staff a découvert sur les signatures de crash, affiché à côté de chaque crash sur la page Déconnexions, et partagé avec d’autres serveurs sous forme de fichier. Ses entrées sont gardées dans observer.sqlite3. Désactivé tant que vous ne l’activez pas, car il affiche des textes écrits par le staff et par d’autres communautés\u202f; désactivé, la page et les explications disparaissent, et les entrées restent.',
+            about: 'Ce que le staff a découvert sur les signatures de crash, affiché à côté de chaque crash dans Statistiques › Stabilité, et partagé avec d’autres serveurs sous forme de fichier. Ses entrées sont gardées dans observer.sqlite3. Désactivé tant que vous ne l’activez pas, car il affiche des textes écrits par le staff et par d’autres communautés\u202f; désactivé, la page et les explications disparaissent, et les entrées restent.',
         },
         switchUpdates: {
             label: 'Mises à jour',
@@ -372,7 +388,7 @@ export const settings = section('settings', {
         },
         playersImport: {
             label: 'Importer depuis txAdmin',
-            about: 'Reprend le temps de jeu, les premières et dernières visites, les noms et les identifiants de la base des joueurs de txAdmin. Observer ne fait que lire le fichier\u202f; notes, bans, avertissements et whitelist restent dehors. Le réimporter ne change rien, et les joueurs oubliés le restent.',
+            about: 'Reprend le temps de jeu, les premières et dernières visites, les noms et les identifiants de la base des joueurs de txAdmin, puis ses bans si vous le demandez. Observer ne fait que lire le fichier\u202f; notes, avertissements et whitelist restent dehors. Le réimporter ne change rien, et les joueurs oubliés le restent.',
         },
         statisticsKept: {
             label: 'Statistiques',
@@ -413,6 +429,10 @@ export const settings = section('settings', {
         roles: {
             label: 'Rôles',
             about: 'Des ensembles nommés de permissions, donnés aux comptes à la main ou par leurs rôles sur Discord.',
+        },
+        twoFactorRequired: {
+            label: 'Exiger la double authentification',
+            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
         },
         discordApplication: {
             label: 'ID de l’application',
@@ -477,6 +497,10 @@ export const settings = section('settings', {
         password: {
             label: 'Mot de passe',
             about: 'Changez votre mot de passe. Vos autres sessions sont déconnectées.',
+        },
+        twoFactor: {
+            label: 'Double authentification',
+            about: 'Un code d’une application d’authentification après votre mot de passe, et des codes de secours pour un téléphone perdu.',
         },
         sessions: {
             label: 'Sessions',
@@ -552,7 +576,7 @@ export const settings = section('settings', {
         },
         clothingTextureBudget: {
             label: 'Dictionnaires de textures au plus',
-            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 95 500\u00a0: le pool de 95 500 du jeu est partagé avec les véhicules et les intérieurs. Vide n’avertit de rien.',
+            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 155 500\u00a0: le pool TxdStore du jeu, 105 500 sous FiveM Legacy et jusqu’à 50 000 de plus par le cfg, est partagé avec les véhicules et les cartes. Vide n’avertit de rien.',
         },
         clothingStreamBudget: {
             label: 'Mégaoctets streamés au plus',
@@ -772,6 +796,15 @@ export const settings = section('settings', {
         standsAt: (name, x, y) => `${name} en ${x}, ${y}`,
         onImage: (x, y) => `Sur l’image\u00a0: ${x}, ${y} px`,
         notClicked: 'Pas encore placé sur l’image',
+        tiles: {
+            cutting:
+                'Découpage en tuiles, une seule fois, pour que la carte ne charge que ce qu’elle montre…',
+            ready: (zooms) =>
+                `Découpée en tuiles sur ${count(zooms, { one: 'niveau de zoom', other: 'niveaux de zoom' })}\u00a0: la carte ne charge que ce qu’elle montre, jusqu’aux pixels de l’image.`,
+            tooLarge:
+                'Trop grande pour être découpée en JPEG ou en WebP\u00a0: la carte la charge entière. Enregistrée en PNG, elle est découpée quelle que soit sa taille.',
+            failed: 'Elle n’a pas pu être découpée en tuiles\u00a0: la carte la charge entière.',
+        },
         apply: 'Placer l’image',
         tooClose:
             'Les deux endroits sont trop proches\u00a0: choisissez des endroits éloignés, d’un bout à l’autre de la carte.',
@@ -1229,6 +1262,103 @@ export const settings = section('settings', {
         nameMissing: 'Donnez un nom au serveur.',
         addButton: 'Ajouter',
         added: (name) => `${name} ajouté. Configurez son dossier sous Lancement, puis choisissez son build.`,
+    },
+    nodes: {
+        list: 'Nœuds',
+        off: 'Cet Observer n’est pas un hub. Donnez à observer.toml une section [hub], activez la fonctionnalité Hub sous Fonctionnalités, puis redémarrez Observer.',
+        loadFailed: 'Les nœuds n’ont pas pu être lus.',
+        empty: 'Aucun nœud pour l’instant. Ajoutez-en un ci-dessous : le hub montre alors la chaîne à y coller.',
+        states: {
+            pairing: 'En attente d’appairage',
+            expired: 'Chaîne expirée',
+            online: 'En ligne',
+            offline: 'Hors ligne',
+            outdated: 'À mettre à jour',
+        },
+        key: (key) => `clé ${key}`,
+        onlineSince: (when) => `En ligne depuis le ${when}.`,
+        lastSeen: (when) => `Vu pour la dernière fois le ${when}.`,
+        neverSeen: 'Pas vu depuis son appairage.',
+        runs: (version) => `Observer ${version}.`,
+        outdated: (version) =>
+            version === null
+                ? 'Fait tourner une autre version d’Observer que ce hub : mettez l’un des deux à jour.'
+                : `Fait tourner Observer ${version}, une autre version que ce hub : mettez l’un des deux à jour.`,
+        waiting: (until) => `Sa chaîne vaut jusqu’à ${until}.`,
+        expired: 'Sa chaîne a expiré sans servir : montrez-en une nouvelle pour l’appairer.',
+        servers: 'Serveurs',
+        lastServers: 'Serveurs, tels que vus la dernière fois',
+        notRunning: 'arrêté',
+        serverState: (name, state) => `${name} · ${state}`,
+        newString: 'Nouvelle chaîne d’appairage',
+        remove: (name) => `Retirer ${name}…`,
+        removeTitle: (name) => `Retirer ${name} ?`,
+        removeAbout:
+            'Le hub oublie sa clé et ferme sa liaison : il ne peut plus se connecter, et les copies de son journal d’audit gardées ici s’en vont. Ses serveurs continuent de tourner sur leur hôte. Pour l’appairer de nouveau, ajoutez-le à nouveau.',
+        removeConfirm: 'Retirer le nœud',
+        removed: 'Retiré.',
+        add: 'Ajouter un nœud',
+        name: 'Nom',
+        id: 'ID',
+        idHint: 'Dans les adresses du hub et dans le journal d’audit : il ne change jamais.',
+        idRule: (max) => `Lettres minuscules, chiffres et tirets, ${max} au plus, ni au début ni à la fin.`,
+        nameMissing: 'Donnez un nom au nœud.',
+        addButton: 'Ajouter',
+        pairing: {
+            title: (name) => `Appairer ${name}`,
+            body: 'Sur le nœud, sa fonctionnalité Nœud activée, collez cette chaîne sous Paramètres › Nœud. Ou lancez observer node pair sur son hôte, et collez-la là.',
+            once: (until) =>
+                `Elle n’est montrée qu’une fois, n’appaire qu’une fois, et vaut jusqu’à ${until}. Qui la détient peut s’appairer comme ce nœud jusque-là : transmettez-la comme un mot de passe.`,
+            again: 'Le nœud garde sa liaison jusqu’à ce qu’il s’appaire avec cette chaîne ; la clé qu’il apporte remplace alors la précédente.',
+            label: 'Chaîne d’appairage',
+            done: 'Terminé',
+        },
+    },
+    node: {
+        off: 'Cet Observer n’est pas un nœud. Activez la fonctionnalité Nœud sous Fonctionnalités, puis redémarrez Observer.',
+        loadFailed: 'La liaison avec le hub n’a pas pu être lue.',
+        pair: 'S’appairer à un hub',
+        pairing: 'Chaîne d’appairage',
+        pairingHint:
+            'Le propriétaire du hub ajoute cet Observer sous Paramètres › Nœuds, qui montre la chaîne une fois. Elle ne sert qu’une fois, pendant 30 minutes.',
+        pairButton: 'Appairer',
+        pairingMissing: 'Collez la chaîne que montre le hub.',
+        paired: (url) => `Appairé avec ${url}.`,
+        hub: 'Hub',
+        link: 'Liaison',
+        links: {
+            connecting: 'Connexion…',
+            online: 'Connecté',
+            offline: 'Pas connecté',
+            outdated: 'Versions différentes',
+            revoked: 'Refusé par le hub',
+        },
+        since: (when) => `depuis le ${when}`,
+        revokedAbout:
+            'Le hub ne connaît plus la clé de cet Observer : il a été retiré au hub, ou le fichier de clé a été perdu. Oubliez le hub, puis appairez-vous de nouveau avec une nouvelle chaîne.',
+        outdatedAbout:
+            'Le hub et le nœud font tourner des versions différentes d’Observer : rien ne passe avant que l’un des deux soit mis à jour.',
+        address: 'Adresse',
+        nodeId: 'Connu du hub comme',
+        hubKey: 'Clé du hub',
+        certificate: 'Certificat',
+        pinned: 'Épinglé à l’appairage',
+        authorities: 'Vérifié auprès des autorités du système',
+        pairedAt: 'Appairé',
+        auditPending: 'Entrées d’audit à envoyer',
+        unpair: 'Oublier le hub…',
+        unpairTitle: 'Oublier le hub ?',
+        unpairAbout:
+            'La clé de cet Observer est effacée et la liaison se ferme : le hub ne peut plus atteindre ses serveurs. S’appairer de nouveau demande une nouvelle chaîne au hub.',
+        unpairConfirm: 'Oublier le hub',
+        unpaired: 'Le hub est oublié.',
+        limits: 'Ce que le hub peut faire',
+        saved: 'Enregistré.',
+        discarded: 'Modifications abandonnées.',
+        awayTitle: 'Garder ce panel à son hôte ?',
+        awayAbout:
+            'Vous atteignez ce panel depuis une autre machine. Une fois ceci enregistré, ce navigateur le perd : on y entre alors par le hub, ou par un navigateur sur l’hôte.',
+        awayConfirm: 'Enregistrer',
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

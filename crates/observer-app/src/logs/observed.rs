@@ -147,7 +147,7 @@ pub(super) fn concerns(entry: &AuditEntry, server: &str) -> bool {
 pub(super) fn audit(entry: &AuditEntry) -> Option<NewLine> {
     use AuditAction as A;
     let channel = match entry.action {
-        A::PlayerBanned | A::BanLifted | A::BanEdited => ObserverChannel::Bans,
+        A::PlayerBanned | A::BanLifted | A::BanEdited | A::BansImported => ObserverChannel::Bans,
         A::PlayerKicked | A::EveryoneKicked => ObserverChannel::Kicks,
         A::AnnouncementSent | A::DirectMessageSent => ObserverChannel::Messages,
         A::ConsoleCommandSent => ObserverChannel::Console,

@@ -104,8 +104,8 @@ server events, and your own resources decide what to do with them.
 
 ### Run it your way
 
-- **Accounts and audit.** An owner and sub-users with fine-grained permissions, and an audit log of every
-  action.
+- **Accounts and audit.** An owner and sub-users with fine-grained permissions, two-factor
+  authentication that the owner can require, and an audit log of every action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
   now or at the next scheduled restart, and Observer restarts into it, or back into the previous
   version if the new one does not start.
@@ -210,7 +210,30 @@ From the host, even while Observer runs:
 observer user list                    # accounts, roles and permissions
 observer user reset-password <name>   # a temporary password, and the account's sessions end; the owner too
 observer user unlock <name>           # lift the login locks on an account
+observer user reset-two-factor <name> # two-factor authentication off, for a lost phone; the owner too
 ```
+
+### Two-factor authentication
+
+An account with a password turns it on in **My account › Two-factor authentication**: its password
+again, then the QR code to scan in an authenticator app (2FAS, Aegis, Google Authenticator, a password
+manager), or the key to type, and a first code from the app. The codes follow RFC 6238: 6 digits, a new
+one every 30 seconds, SHA-1.
+
+- Ten recovery codes are shown once, when it is turned on. Each signs in once in place of the app's
+  code. **New recovery codes** makes ten more and the old ones stop working.
+- Signing in then asks for a code after the password, and so does the panel each time it asks for the
+  password again. A code works once: the same code is refused a second time, even within its 30 seconds.
+  A wrong code counts as a wrong password for the login locks.
+- Turning it off asks for the password again.
+- The owner can require it in **Settings › Users and permissions**, once it is on for their own
+  account. An account with a password and without it can then only set it up, from the page the panel
+  opens on, and the API refuses everything else until it does.
+- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
+  turn on two-factor authentication in Discord itself.
+- A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
+  host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
+  it works for the owner too. Each change, and each recovery code used, is in the audit log.
 
 ## The server setup page
 
@@ -476,6 +499,34 @@ The unit:
 
 Printed as root, it warns that Observer and FXServer would run as root.
 
+### FXServer as an account of its own under systemd
+
+`sudo observer service print-unit --fxserver-account [<name>]` prints a unit that runs FXServer as a local
+account apart from Observer, `observer-fxserver` unless named. A resource then can no longer read
+Observer's database or its configuration, or change its executable:
+
+- the account comes first, made by `useradd` as the command prints it: a system account with a home of
+  its own under `/var/lib/` and no shell, which no one logs in as;
+- Observer runs as root, with only the powers it needs (`CapabilityBoundingSet=`): to start FXServer as
+  that account, with its home and its name in `HOME`, `USER` and `LOGNAME`; to stop it and read its
+  processes; and to reach and set the rights of the files of both. Its files are its own (`UMask=0077`);
+- at each start, Observer keeps the account out of its data folder, `observer.toml`, its executable and a
+  build archive kept elsewhere, by POSIX access lists, and lets it change the builds' folder,
+  `data/artifacts/`, where FXServer runs from. It refuses to start from an executable, or a folder of
+  it, that an account other than root may change: keep Observer in a folder only root can change, such
+  as `/opt/observer`;
+- the account may change the folder of each server the panel names, and loses it once no server names it,
+  as on [Windows](#fxserver-as-an-account-of-its-own). A folder above one of them that would keep the
+  account out lets it pass through, and nothing more. A server folder that is one of Observer's folders,
+  lies inside one or holds one is never given;
+- as on Windows, Observer reaches the server folder without following any link where it writes there,
+  and copies a clothing resource's files rather than linking them to its own.
+
+The file system must keep access lists, as ext4, XFS and btrfs do. A file moved into a server folder keeps
+the access list it had, as `mv` keeps it: copy it in, or upload it over SFTP.
+
+Not verified on a real Linux install yet.
+
 ```sh
 systemctl status observer      # Status: "FXServer online · 12 / 64 players"
 journalctl -u observer -f      # the log, without colour codes
@@ -500,7 +551,7 @@ The service:
   signing out no longer stops FXServer;
 - runs as `NT SERVICE\Observer`, an account Windows manages, with no password and few rights. The
   install lets it change the executable's folder (where an update writes), the data folder and the
-  server folder, and read the configuration's folder. FXServer runs as the same account;
+  folder of each server, and read the configuration's folder. FXServer runs as the same account;
 - counts as started once the panel answers, whatever FXServer does;
 - on a stop (`net stop Observer`, the Services window, `observer service uninstall`), stops FXServer
   gracefully, as Ctrl+C does; while resources hold the stop, it asks Windows for the time they take;
@@ -514,9 +565,11 @@ The service has no window either. `observer.exe`, started in a session while the
 panel and keeps an icon in the notification area that opens it again; **Close this icon** leaves the
 service running.
 
-The install gives the account the server folder the launch settings name. Installed before the server
-setup, or once the panel names another folder, run `observer service install` again: it stops the
-service, FXServer first, and installs it again with the rights it needs.
+The install gives the account the folder of each server whose launch settings name one. Installed before
+the server setup, or once the panel adds a server or names another folder, run `observer service install`
+again: it stops the service, FXServer first, and installs it again with the rights it needs, and takes
+back those on a folder no server names any longer. With FXServer as an account of its own, the service
+follows the panel by itself.
 
 ```powershell
 observer service status               # whether it runs, as which account, where it logs
@@ -539,19 +592,26 @@ its configuration, or change its executable:
   network, and the sign-in screen leaves it out.
 - Observer runs as LocalSystem, with only the privileges it needs to start FXServer as that account,
   with the account's own profile and variables.
-- The account may change the server folder and the builds' folder, `data\artifacts\`, where FXServer
-  writes its crash dumps and TLS files. It may not reach the rest of the data folder, the executable's
-  folder or `observer.toml`.
+- The account may change the builds' folder, `data\artifacts\`, where FXServer writes its crash dumps
+  and TLS files, and the folder of each server. While the service runs, it is given the folder of a
+  server the panel adds or names another folder for, within a minute, and loses one no server names any
+  longer; the folders given are kept in `data\fxserver-folders.txt`, which `uninstall` reads to take them
+  back. It may not reach the rest of the data folder, the executable's folder or `observer.toml`.
 - Since a resource can then plant a junction in the server folder that Observer, as LocalSystem, would
-  follow, Observer reaches that folder without following any link or junction where it writes there:
-  the [clothing](#clothing) deployments, which prepare, put in place and put back a resource, and the
-  drop folder. A junction met on the way stops the step and leaves everything as it was. A clothing
-  resource's files are copied into the server folder in this mode, never linked to Observer's own, which
-  the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  follow, Observer reaches that folder without following any link or junction wherever
+  [clothing](#clothing) writes or reads there: the deployments, which prepare, put in place and put
+  back a resource; the take-over of a resource, and the list of the resources it offers; the store's
+  repair from the deployed resource; and the drop folder. A junction met on the way stops the step and
+  leaves everything as it was, and a take-over reads no file behind one. Nor does a take-over keep a
+  file that another hard link leads to from outside the server folder, unless the store holds that file
+  already: such a link may name any file of the host, which the panel would then serve. A clothing
+  resource's files are copied into the server folder in this mode, never linked to Observer's own,
+  which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
-  one of Observer's own.
+  one of Observer's own, lies inside one or holds one; while the service runs, such a folder is never
+  given, and the log says why.
 
 `observer service uninstall` deletes the account, with its profile. An account of that name Observer
 did not create is never used.
@@ -642,7 +702,7 @@ data/
 │   ├── .staging/          downloads and trial extractions in progress
 │   └── .trash/            removed builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
-├── map/                   the live map's image, as the owner gave it
+├── map/                   the live map's image, as the owner gave it, and the tiles it is cut into
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
 ├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
 ├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
@@ -655,6 +715,7 @@ data/
 ├── servers/.removed/      the folders of removed servers, set aside as <id>-<UTC time>
 ├── hub/                   a hub's key and the certificate of its nodes' port
 ├── node/node-key          a node's key, outside the database and its backups
+├── fxserver-folders.txt   the server folders FXServer's own account was given, when it runs apart
 └── fxserver.pid           Linux: the running FXServer, which the next start ends if Observer died
 ```
 
@@ -712,11 +773,12 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 
 | Command | |
 |---|---|
-| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. |
+| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. `--fxserver-account <name>` on Linux, as root: FXServer runs as that local account, see [FXServer as an account of its own under systemd](#fxserver-as-an-account-of-its-own-under-systemd). |
 | `observer setup-link` | A new link that creates the owner, while no account exists. |
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
 | `observer user unlock <name>` | Lift the login locks on an account, from every network. |
+| `observer user reset-two-factor <name>` | Turn off an account's two-factor authentication, end its sessions and lift its login locks. |
 | `observer node pair` | Pair this Observer with a hub: paste the hub's pairing string on standard input. See [Nodes and a hub](#nodes-and-a-hub). |
 | `observer node unpair` | Forget the hub and this node's key. |
 | `observer artifacts list` | This platform's builds with channel, dates and support. `--platform windows\|linux`, `--branch <name>` for a test branch, `--all` for old builds only the support policy names. |
@@ -727,7 +789,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 | `observer service install` | Windows: install the service and start it, from an elevated terminal. `--fxserver-account [<name>]`, `--no-start`, `--dry-run`. See [Windows service](#windows-service). |
 | `observer service uninstall` | Windows: stop FXServer gracefully, then remove the service and its rights. `--dry-run`. |
 | `observer service status` | Windows: whether the service runs, as which account, and where it logs. |
-| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). |
+| `observer service print-unit` | Linux: the systemd unit, see [systemd](#systemd). `--fxserver-account [<name>]`, printed with sudo. |
 | `observer tools run duplicate-archetypes` | Find duplicate archetypes and print the report. `--fix` while Observer is stopped, `--json`, `--data <folder>`, `--cfg <file>` or `--all-resources`. Exits with 2 while duplicates are left, 1 on an error. See [Server tools](#server-tools). |
 | `observer tools undo duplicate-archetypes` | Put back what fixes took out, while Observer is stopped: `--run <id>` or `--all`, and `--data <folder>`. |
 | `observer tools readiness` | Report what will not pass as is on FiveM for GTAV Enhanced: `--json`, `--data <folder>`, `--cfg <file>`. Reads only. Exits with 2 while something blocks, 1 on an error. See [Enhanced readiness](#enhanced-readiness). |
@@ -1104,7 +1166,9 @@ is in the audit log.
   does, with the same file names, the same YMT values and the same metas, and prepares it beside the
   server's resource. Before the next start of FXServer, two renames swap it in, and the resource it
   replaces is kept whole. If FXServer then says it could not start the resource, the one before goes
-  back at the start after; **Roll back** asks for that by hand.
+  back at the start after; **Roll back** asks for that by hand. A start that comes during a long change
+  of the projects, such as a take-over or a check of the store, waits for it 15 seconds at most: the
+  build then goes in place at the start after, while a resource that must go back always waits.
 - **What the resource exposes.** The generated resource carries `observer_clothing.lua`, which
   exports `GetHiddenIndexes()`, `GetDump()` and `GetCollections()` on the server and on the clients:
   `exports['<resource>']:GetHiddenIndexes()` returns the places a clothing shop must not offer, keyed
@@ -1484,18 +1548,19 @@ host is known are the owner's.
 
 ## Crash knowledge
 
-The Player drops page groups players' crashes into signatures, such as
-`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
-causes it, what the player can do and what the server can do, and notes what they found on a player's
-crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
-staff and other communities wrote.
+Statistics' Stability view, where the player drops are, groups players' crashes into signatures,
+such as `hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff
+writes what causes it, what the player can do and what the server can do, and notes what they found
+on a player's crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it
+shows text the staff and other communities wrote.
 
 - **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
   signature, and each must match: its form, code name, module (without the game build), game build, a
   range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
   narrowest explanation comes first.
 - **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
-  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  crashes the base explains, counted over every signature of the range and not only those the card
+  lists, and beside each crash in the drop log. The Crash knowledge page lists
   every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
 - **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
   only who sees players sees the name. Forgetting the player deletes their findings.
@@ -1608,17 +1673,17 @@ url = "wss://hub.example.com:40131"
 
 Then the owner turns the hub feature on, and restarts Observer.
 
-**Pairing.** In the hub's panel, the owner adds a node with an id and a name, with the password
-again. The hub shows a pairing string once: the hub's address, a code good for one use and 30
-minutes, the hub's public key and the SHA-256 of its certificate. On the node, with the node feature
-on, the owner pastes the string under Settings, with the password again, or runs `observer node pair`
-and pastes it on standard input; the string never goes on a command line, where every user of the
-host can read it. The node draws an Ed25519 key of its own, kept in `data/node/node-key`, outside the
-database and so outside its backups, and the hub keeps the public half. Removing the node at the hub,
-or unpairing at the node, ends the pairing for good; a new string, which the hub shows again for the
-same node, pairs again. The command line works while Observer runs: a running node takes a pairing,
-or an unpairing, within half a minute. A node whose database was restored without its key file has to
-pair again.
+**Pairing.** In the hub's panel, under **Settings › Nodes**, the owner adds a node with an id and a
+name, with the password again. The hub shows a pairing string once: the hub's address, a code good
+for one use and 30 minutes, the hub's public key and the SHA-256 of its certificate. On the node,
+with the node feature on, the owner pastes the string under **Settings › Node**, with the password
+again, or runs `observer node pair` and pastes it on standard input; the string never goes on a
+command line, where every user of the host can read it. The node draws an Ed25519 key of its own,
+kept in `data/node/node-key`, outside the database and so outside its backups, and the hub keeps the
+public half. Removing the node at the hub, or unpairing at the node, ends the pairing for good; a
+new string, which the hub shows again for the same node, pairs again. The command line works while
+Observer runs: a running node takes a pairing, or an unpairing, within half a minute. A node whose
+database was restored without its key file has to pair again.
 
 **The link.** The node opens the connection itself, to `/api/nodes/connect` on the hub's port: no
 port opens on the game hosts. At every connection, each side sends a random nonce, and each signs
@@ -1627,20 +1692,22 @@ the hub's audit log, and a nonce seen before is refused. No password and no toke
 link drops, the node tries again after 1 second, then 2, 4 and so on up to a minute, plus up to a
 second drawn at random.
 
-**What the hub's users do on a node.** A request of the hub's panel for a node's server goes to the
-node, which answers it through its own API, behind the route's own permission check, with what the
-hub's account holds there and whether it entered its password lately. The node's audit log names the
-account `hub:<name>`, and the node copies its audit log to the hub, which keeps it. Only the routes of
-a server go through: the node's accounts, roles, features and settings stay in its own panel. The
-live topics of a node's servers follow the same way. A request body stops at 1 MiB, the clothing
-uploads at 64 MiB.
+**What the hub's users do on a node.** Once a node has paired, the top of the hub's rail chooses a
+node, then one of its servers, and every page of the panel shows that server. A request of the hub's
+panel for a node's server goes to the node, which answers it through its own API, behind the route's
+own permission check, with what the hub's account holds there and whether it entered its password
+lately. The node's audit log names the account `hub:<name>`, and the node copies its audit log to
+the hub, which keeps it. Only the routes of a server go through: the node's accounts, roles,
+features and settings stay in its own panel. The live topics of a node's servers follow the same
+way. A request body stops at 1 MiB, the clothing uploads at 64 MiB.
 
 **What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
 owner may. The node's owner can keep from the hub what runs code on the host, every route only the
 owner may use: the launch settings, the host's folders, the server tools, the crash dumps. The hub's
 owner then gets `node_capped`, and the refusal is audited. The node can also answer its own panel on
 loopback only, so that from elsewhere the hub is the way in, and the host's own browser the way in
-when the hub is gone. Both are `PUT /api/settings/node`, with the password again.
+when the hub is gone. Both are under **Settings › Node** (`PUT /api/settings/node`), with the
+password again.
 
 **A hub that falls into the wrong hands commands its nodes**, within what each node allows: that is
 the design. Keep host code from the hub on any node whose owner is not the hub's, and give the hub's
@@ -1650,9 +1717,10 @@ node that falls into the wrong hands reaches no further than its own answers: th
 JSON, text, images or downloads, never as a page or a script, keeps only the servers whose ids can go
 in a path, and passes on only the live messages of the topics it asked for.
 
-**When a node is unreachable,** the hub shows it offline since it was last seen, with its servers'
-last known states, and refuses every action on it. The node goes on alone: supervision, the schedule,
-backups and bans run as before, and its audit log reaches the hub once it is back.
+**When a node is unreachable,** the hub shows it offline since it was last seen, under Settings ›
+Nodes with its servers' last known states and above every page of its servers, and refuses every
+action on it. The node goes on alone: supervision, the schedule, backups and bans run as before, and
+its audit log reaches the hub once it is back.
 
 **TLS on the hub's port.** Observer serves no TLS on its panel; the hub's port is the one exception.
 The first time, the hub draws a certificate of its own, kept in `data/hub/` beside its key, and the
@@ -1845,6 +1913,17 @@ hold their licence wherever they were made. Lifting or editing a ban of every se
 of them, and a new one drops its player from every server they play on. The allowlist's approved
 players and the maintenance list belong to one server: a test server's list opens no other.
 
+Identifiers typed by hand that hold the licence of a player the server knows make that player's ban:
+it shows their name and a link to their profile, and their profile shows it. A server shows its own
+profile of the licence a ban holds, wherever the ban was made.
+
+Bans come over from txAdmin with its players. The import of txAdmin's players database, in the
+settings' Data category, writes its bans after its players unless you untick **Import txAdmin's bans
+too**, on every server or on the one it is made on. Ended and lifted bans come in as well, for each
+player's history. Each keeps the ID txAdmin gave it, which a banned player quotes in an appeal, and
+names the txAdmin account that made it. Importing the file again leaves the bans it brought as they
+are. Warnings stay out. The players connected where the bans hold are checked against them at once.
+
 Your resources hear of both through `observer:playerRefused` and `observer:playerBanned`, in the
 contract. With **Send txAdmin's events too**, each ban made while the server runs also raises
 `txAdmin:events:playerBanned`, whether or not the player is connected, and each ban lifted raises
@@ -1951,11 +2030,19 @@ elsewhere than Observer; the two other choices load nothing from outside.
 
 **My image** is for another map, a custom island or RedM's for one: the owner gives the path of an image
 on the host they have the right to use, PNG, JPEG or WebP, up to 16,384 pixels a side and 64 MB.
-Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map. To
-place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
+Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map.
+Once, in the background, it cuts the image into tiles of 256 pixels at every zoom down to the image's
+own pixels, kept beside it: the map then loads only the tiles it shows, whatever the image's size. A
+PNG is read a few rows at a time, so any size is cut in a few tens of megabytes; a JPEG or a WebP is
+decoded whole, so one too large to fit 256 MB that way is not cut, and the map loads it whole, as the
+settings say. One image is cut at a time, whichever server it is for. To place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
 click where you stand, or type the game coordinates of the image's four edges. **Grid** draws a grid of
 game coordinates, which also stands in for an image not placed yet and for tiles Rockstar's servers did
 not send.
+
+The map moves from the keyboard too: once it has the focus, the arrow keys move it, by a larger step
+with Shift, `+` and `-` zoom in and out at its centre, and `0` or Home shows the whole map. Keys typed
+in a field, and those held with Ctrl, Alt or ⌘, stay theirs.
 
 Positions come from the bridge, which reads them from OneSync: without OneSync there are none. The
 server sends them every 1, 2 or 5 seconds, only while someone has the page open, and stops within 30
@@ -2181,16 +2268,20 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 
 ## Known limits
 
-- **One operating system account for Observer and FXServer,** unless the Windows service runs FXServer
-  as an account of its own ([Windows service](#windows-service)). Otherwise any resource FXServer runs
-  can read and change Observer's files, the database included, and so take the owner account. Run only
-  resources you trust.
+- **One operating system account for Observer and FXServer,** unless FXServer runs as an account of its
+  own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
+  `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
+  database included, and so take the owner account. Run only resources you trust.
+- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
+  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+  `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
   Observer. Disconnecting from RDP, or closing the RDP window, leaves them running.
-- **The Windows service's account reaches only the folders the install names:** once the panel names
-  another server folder, install the service again. The service has no window: `observer.exe` opens the
-  panel instead.
+- **The Windows service's own account reaches only the folders the install names:** once the panel adds a
+  server or names another server folder, install the service again, unless FXServer runs as an account
+  of its own, whose rights follow the panel. The service has no window: `observer.exe` opens the panel
+  instead.
 - **The status window's memory.** Once opened, the window keeps its graphics memory until Observer exits,
   even after it is closed. `--no-window` avoids it.
 - **Colour codes in the classic console.** The classic console window (conhost), still the default on

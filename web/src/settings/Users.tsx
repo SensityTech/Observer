@@ -29,6 +29,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useServerNames } from '../servers/ServersChoice';
+import { RequirementCard } from '../twoFactor/RequirementCard';
 import { anchorOf } from './catalog';
 import { CategoryHead } from './Row';
 import { DeleteRoleDialog, DiscordRoleName, RoleDialog } from '../users/RoleDialogs';
@@ -53,6 +54,7 @@ export function UsersSettings() {
     const { t } = useI18n();
     const queryClient = useQueryClient();
     const users = useQuery(usersQuery);
+    const me = useMe();
     const [open, setOpen] = useState<Open | null>(null);
     const [done, setDone] = useState<string | null>(null);
 
@@ -101,6 +103,8 @@ export function UsersSettings() {
                     setOpen({ dialog: 'role', role });
                 }}
             />
+
+            {me.isOwner && <RequirementCard id={anchorOf('twoFactorRequired')} />}
 
             <section id={anchorOf('accounts')} className="card flex flex-col" aria-labelledby="users-title">
                 <div className="card-head">
@@ -287,6 +291,7 @@ function UserRow({
                 {(user.isOwner ||
                     user.id === me.id ||
                     user.mustChangePassword ||
+                    user.twoFactor ||
                     user.discordId !== null) && (
                     <div className={table.sub}>
                         {user.isOwner && <Chip>{t.users.owner}</Chip>}
@@ -302,6 +307,7 @@ function UserRow({
                                 {t.users.temporary}
                             </Chip>
                         )}
+                        {user.twoFactor && <Chip icon={ShieldCheck}>{t.users.twoFactorChip}</Chip>}
                     </div>
                 )}
             </td>

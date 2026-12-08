@@ -53,10 +53,13 @@ impl IntoResponse for Failure {
 #[expect(clippy::too_many_lines, reason = "one arm per status, read best as one table")]
 fn status(code: ErrorCode) -> StatusCode {
     match code {
-        ErrorCode::Unauthenticated | ErrorCode::InvalidCredentials | ErrorCode::TemporaryPasswordExpired => {
-            StatusCode::UNAUTHORIZED
-        }
+        ErrorCode::Unauthenticated
+        | ErrorCode::InvalidCredentials
+        | ErrorCode::TemporaryPasswordExpired
+        | ErrorCode::TwoFactorRequired
+        | ErrorCode::InvalidTwoFactorCode => StatusCode::UNAUTHORIZED,
         ErrorCode::PasswordChangeRequired
+        | ErrorCode::TwoFactorSetupRequired
         | ErrorCode::ReauthRequired
         | ErrorCode::WrongPassword
         | ErrorCode::Forbidden
@@ -112,7 +115,6 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
         | ErrorCode::ClothingNothingToRollBack
-        | ErrorCode::ClothingDeployUnavailable
         | ErrorCode::ClothingNotExportable
         | ErrorCode::ClothingPedUnavailable
         | ErrorCode::CrashNoteChanged
@@ -173,7 +175,10 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ResourceChanged
         | ErrorCode::DiscordNotConfigured
         | ErrorCode::DiscordWrongAddress
-        | ErrorCode::DiscordAccount => StatusCode::CONFLICT,
+        | ErrorCode::DiscordAccount
+        | ErrorCode::TwoFactorAlreadyEnabled
+        | ErrorCode::TwoFactorNotEnabled
+        | ErrorCode::TwoFactorEnforced => StatusCode::CONFLICT,
         ErrorCode::LaunchFailed
         | ErrorCode::DelayTooLong
         | ErrorCode::NotDownloadable

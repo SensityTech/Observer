@@ -12,29 +12,32 @@ use std::time::{Duration, SystemTime};
 
 use windows_sys::Wdk::Foundation::OBJECT_ATTRIBUTES;
 use windows_sys::Wdk::Storage::FileSystem::{
-    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_INFORMATION_CLASS, FILE_NON_DIRECTORY_FILE, FILE_OPEN,
-    FILE_OPEN_REPARSE_POINT, FILE_SYNCHRONOUS_IO_NONALERT, FileDispositionInformation,
-    FileDispositionInformationEx, FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
-    NTCREATEFILE_CREATE_DISPOSITION, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile, NtSetInformationFile,
+    FILE_CREATE, FILE_DIRECTORY_FILE, FILE_INFORMATION_CLASS, FILE_LINK_ENTRY_INFORMATION,
+    FILE_LINKS_INFORMATION, FILE_NON_DIRECTORY_FILE, FILE_OPEN, FILE_OPEN_REPARSE_POINT,
+    FILE_SYNCHRONOUS_IO_NONALERT, FileDispositionInformation, FileDispositionInformationEx,
+    FileHardLinkInformation, FileLinkInformation, FileRenameInformation, FileRenameInformationEx,
+    NTCREATEFILE_CREATE_DISPOSITION, NTCREATEFILE_CREATE_OPTIONS, NtCreateFile, NtQueryInformationFile,
+    NtSetInformationFile,
 };
 use windows_sys::Win32::Foundation::{
-    ERROR_NO_MORE_FILES, HANDLE, NTSTATUS, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError, STATUS_ACCESS_DENIED,
-    STATUS_CANNOT_DELETE, STATUS_DELETE_PENDING, STATUS_DIRECTORY_NOT_EMPTY, STATUS_FILE_IS_A_DIRECTORY,
-    STATUS_INVALID_INFO_CLASS, STATUS_INVALID_PARAMETER, STATUS_NOT_A_DIRECTORY, STATUS_NOT_SUPPORTED,
-    STATUS_OBJECT_NAME_COLLISION, STATUS_OBJECT_NAME_INVALID, STATUS_OBJECT_NAME_NOT_FOUND,
-    STATUS_OBJECT_PATH_NOT_FOUND, STATUS_SHARING_VIOLATION, UNICODE_STRING,
+    ERROR_NO_MORE_FILES, HANDLE, INVALID_HANDLE_VALUE, NTSTATUS, OBJ_CASE_INSENSITIVE, RtlNtStatusToDosError,
+    STATUS_ACCESS_DENIED, STATUS_BUFFER_OVERFLOW, STATUS_CANNOT_DELETE, STATUS_DELETE_PENDING,
+    STATUS_DIRECTORY_NOT_EMPTY, STATUS_FILE_IS_A_DIRECTORY, STATUS_INVALID_INFO_CLASS,
+    STATUS_INVALID_PARAMETER, STATUS_NOT_A_DIRECTORY, STATUS_NOT_SUPPORTED, STATUS_OBJECT_NAME_COLLISION,
+    STATUS_OBJECT_NAME_INVALID, STATUS_OBJECT_NAME_NOT_FOUND, STATUS_OBJECT_PATH_NOT_FOUND,
+    STATUS_SHARING_VIOLATION, UNICODE_STRING,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_NORMAL,
     FILE_ATTRIBUTE_READONLY, FILE_ATTRIBUTE_REPARSE_POINT, FILE_ATTRIBUTE_TAG_INFO,
     FILE_DISPOSITION_FLAG_DELETE, FILE_DISPOSITION_FLAG_POSIX_SEMANTICS, FILE_DISPOSITION_INFO,
     FILE_DISPOSITION_INFO_EX, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_GENERIC_READ,
-    FILE_GENERIC_WRITE, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO, FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY,
-    FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES, FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_MODE,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES,
-    FileAttributeTagInfo, FileIdExtdDirectoryInfo, FileIdExtdDirectoryRestartInfo, FileIdInfo,
-    FileStandardInfo, GetFileInformationByHandle, GetFileInformationByHandleEx, GetFinalPathNameByHandleW,
-    SYNCHRONIZE, VOLUME_NAME_NT,
+    FILE_GENERIC_WRITE, FILE_ID_DESCRIPTOR, FILE_ID_DESCRIPTOR_0, FILE_ID_EXTD_DIR_INFO, FILE_ID_INFO,
+    FILE_INFO_BY_HANDLE_CLASS, FILE_LIST_DIRECTORY, FILE_NAME_NORMALIZED, FILE_READ_ATTRIBUTES,
+    FILE_RENAME_INFO, FILE_SHARE_DELETE, FILE_SHARE_MODE, FILE_SHARE_READ, FILE_SHARE_WRITE,
+    FILE_STANDARD_INFO, FILE_TRAVERSE, FILE_WRITE_ATTRIBUTES, FileAttributeTagInfo, FileIdExtdDirectoryInfo,
+    FileIdExtdDirectoryRestartInfo, FileIdInfo, FileIdType, FileStandardInfo, GetFileInformationByHandle,
+    GetFileInformationByHandleEx, GetFinalPathNameByHandleW, OpenFileById, SYNCHRONIZE, VOLUME_NAME_NT,
 };
 use windows_sys::Win32::System::IO::IO_STATUS_BLOCK;
 use windows_sys::Win32::System::WindowsProgramming::{
@@ -166,6 +169,70 @@ impl ConfinedTree {
         let file = self.open_regular(path, true)?;
         let id = file_id(&file)?;
         Ok((file, id))
+    }
+
+    /// Whether another hard link of the file, opened in this tree, lies outside it, as a link
+    /// planted to a file of the host would. FXServer's cache links each streamed file inside. A
+    /// folder holding a link that does not open by its identity counts as outside.
+    pub fn linked_from_outside(&self, file: &File) -> Result<bool, TreeError> {
+        if links(file)? < 2 {
+            return Ok(false);
+        }
+        let buffer = link_entries(file)?;
+        // SAFETY: the call filled the buffer with the header and the entries it counts.
+        let header = unsafe { &*buffer.as_ptr().cast::<FILE_LINKS_INFORMATION>() };
+        if header.EntriesReturned == 0 {
+            return Ok(true);
+        }
+        let mut offset = offset_of!(FILE_LINKS_INFORMATION, Entry);
+        for _ in 0..header.EntriesReturned {
+            if offset + size_of::<FILE_LINK_ENTRY_INFORMATION>() > buffer.len() * size_of::<u64>() {
+                return Ok(true);
+            }
+            // SAFETY: `offset` is the first entry's or one a `NextEntryOffset` gave, and the whole
+            // entry lies inside the buffer, aligned as the call wrote it.
+            let entry = unsafe {
+                &*buffer
+                    .as_ptr()
+                    .byte_add(offset)
+                    .cast::<FILE_LINK_ENTRY_INFORMATION>()
+            };
+            if !self.folder_inside(entry.ParentFileId)? {
+                return Ok(true);
+            }
+            if entry.NextEntryOffset == 0 {
+                break;
+            }
+            offset += entry.NextEntryOffset as usize;
+        }
+        Ok(false)
+    }
+
+    /// Whether the folder of this identity, on the root's volume, lies below the root.
+    fn folder_inside(&self, id: i64) -> Result<bool, TreeError> {
+        let descriptor = FILE_ID_DESCRIPTOR {
+            dwSize: struct_size::<FILE_ID_DESCRIPTOR>(),
+            Type: FileIdType,
+            Anonymous: FILE_ID_DESCRIPTOR_0 { FileId: id },
+        };
+        // SAFETY: the root's handle names the volume, and the descriptor is the one the call reads.
+        let handle = unsafe {
+            OpenFileById(
+                self.root.handle.as_raw_handle(),
+                &raw const descriptor,
+                FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+                FILE_SHARE,
+                std::ptr::null(),
+                FILE_FLAG_BACKUP_SEMANTICS,
+            )
+        };
+        if handle == INVALID_HANDLE_VALUE {
+            return Ok(false);
+        }
+        // SAFETY: the call returned a handle of its own, which the file now owns and closes.
+        let folder = unsafe { File::from_raw_handle(handle) };
+        let path = final_path(&folder).map_err(TreeError::Io)?;
+        Ok(strip_root(&path, &self.final_path).is_some())
     }
 
     /// The root folder's identity, which tells the same folder apart from another reached under the
@@ -715,6 +782,41 @@ fn attributes(handle: &File) -> io::Result<Attributes> {
         file_attributes: info.FileAttributes,
         reparse_tag: info.ReparseTag,
     })
+}
+
+/// The file's names, as `FILE_LINKS_INFORMATION` and its entries, in a buffer aligned for them.
+fn link_entries(handle: &File) -> Result<Vec<u64>, TreeError> {
+    let mut buffer = vec![0u64; 128];
+    loop {
+        let size =
+            u32::try_from(buffer.len() * size_of::<u64>()).map_err(|e| TreeError::Io(io::Error::other(e)))?;
+        let mut status_block = IO_STATUS_BLOCK::default();
+        // SAFETY: the handle is open for as long as `handle` lives, and `buffer` holds `size`
+        // writable bytes, aligned for the structures the call writes there.
+        let status = unsafe {
+            NtQueryInformationFile(
+                handle.as_raw_handle(),
+                &raw mut status_block,
+                buffer.as_mut_ptr().cast(),
+                size,
+                FileHardLinkInformation,
+            )
+        };
+        if status == STATUS_BUFFER_OVERFLOW {
+            // SAFETY: a buffer too small still receives the header, which says the size wanted.
+            let needed = unsafe { (*buffer.as_ptr().cast::<FILE_LINKS_INFORMATION>()).BytesNeeded };
+            let units = (needed as usize).div_ceil(size_of::<u64>());
+            if units <= buffer.len() {
+                return Err(status_error(status));
+            }
+            buffer.resize(units, 0);
+            continue;
+        }
+        if status < 0 {
+            return Err(status_error(status));
+        }
+        return Ok(buffer);
+    }
 }
 
 fn links(handle: &File) -> Result<u32, TreeError> {

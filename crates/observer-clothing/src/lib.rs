@@ -28,6 +28,7 @@ pub mod places;
 pub mod plan;
 pub mod preview;
 pub mod reopen;
+pub mod resource;
 pub mod roundtrip;
 pub mod rules;
 pub mod search;

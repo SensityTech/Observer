@@ -3,7 +3,7 @@ import type { Topic } from '../api/generated/Topic';
 import type { TopicEvent } from '../api/generated/TopicEvent';
 import type { TopicSnapshot } from '../api/generated/TopicSnapshot';
 import { parseServerMessage } from './messages';
-import { currentServer, onServerChange } from '../servers/current';
+import { currentPlace, onServerChange } from '../servers/current';
 
 /** The subprotocol and contract this panel speaks; Observer's `hello` says which it speaks. */
 export const PROTOCOL = 'observer.v1';
@@ -67,7 +67,7 @@ export type RealtimeOptions = {
 type Timer = ReturnType<typeof setTimeout>;
 
 /** The topics of Observer itself; every other one follows one server. */
-const OBSERVER_TOPICS = new Set<Topic>(['status', 'audit']);
+const OBSERVER_TOPICS = new Set<Topic>(['status', 'audit', 'nodes']);
 
 /**
  * The panel's websocket, and the topics followed on it. It lives outside React: components read its
@@ -102,7 +102,7 @@ export class Realtime {
 
     constructor(options: RealtimeOptions) {
         this.#options = options;
-        onServerChange(this.#serverChanged);
+        onServerChange(this.#placeChanged);
     }
 
     getState = (): LinkState => this.#state;
@@ -227,7 +227,12 @@ export class Realtime {
                 break;
             case 'unsubscribed':
                 this.#snapshots.delete(message.topic);
-                this.#each(message.topic, (watcher) => watcher.refused?.());
+                // A node gone is no refusal: its topics start over once it is back.
+                if (message.reason === 'nodeOffline') {
+                    this.#each(message.topic, (watcher) => watcher.cleared?.());
+                } else {
+                    this.#each(message.topic, (watcher) => watcher.refused?.());
+                }
                 break;
             case 'pong':
             case 'error':
@@ -344,20 +349,33 @@ export class Realtime {
         }
     };
 
-    /** Subscribes to a topic, from where its watchers stand when its events are numbered, of the server shown when it is one server's. */
+    /**
+     * Subscribes to a topic, from where its watchers stand when its events are numbered, of the
+     * server shown when it is one server's, on its node when it is a node's.
+     */
     #follow(topic: Topic) {
         let since: number | null = null;
         for (const watcher of this.#watchers.get(topic) ?? []) {
             since ??= watcher.since?.() ?? null;
         }
-        const server = OBSERVER_TOPICS.has(topic) ? {} : { server: currentServer() };
+        const place = currentPlace();
+        const where = OBSERVER_TOPICS.has(topic)
+            ? {}
+            : place.node === null
+              ? { server: place.server }
+              : { server: place.server, node: place.node };
         this.#send(
-            since === null ? { type: 'sub', topic, ...server } : { type: 'sub', topic, since, ...server },
+            since === null ? { type: 'sub', topic, ...where } : { type: 'sub', topic, since, ...where },
         );
     }
 
-    /** Follows the topics of one server from the server now shown: their snapshots start over. */
-    readonly #serverChanged = () => {
+    /** Follows the topics of the place shown again, as a node that was offline is back. */
+    refollow() {
+        this.#placeChanged();
+    }
+
+    /** Follows the topics of one server from the place now shown: their snapshots start over. */
+    readonly #placeChanged = () => {
         for (const topic of this.#watchers.keys()) {
             if (OBSERVER_TOPICS.has(topic)) {
                 continue;

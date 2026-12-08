@@ -4,6 +4,8 @@ mod db;
 #[cfg(windows)]
 mod desktop;
 mod fxserver;
+#[cfg(any(windows, target_os = "linux"))]
+mod fxserver_rights;
 mod lock;
 mod logging;
 mod node;
@@ -98,7 +100,7 @@ enum Command {
 enum ServiceCommand {
     /// Print a systemd unit that runs this binary with this configuration, as the user running
     /// the command. It writes nothing: it says where the unit goes.
-    PrintUnit,
+    PrintUnit(systemd::PrintUnitArgs),
 }
 
 #[cfg(windows)]
@@ -162,6 +164,12 @@ enum UserCommand {
     },
     /// Lift the login locks on an account, from every network.
     Unlock {
+        /// The account's username.
+        name: String,
+    },
+    /// Turn off an account's two-factor authentication, for a lost phone, and end its sessions.
+    /// Works for the owner too.
+    ResetTwoFactor {
         /// The account's username.
         name: String,
     },
@@ -238,6 +246,7 @@ async fn perform(
         Command::User(UserCommand::List) => user::list(&config).await,
         Command::User(UserCommand::ResetPassword { name }) => user::reset_password(&config, &name).await,
         Command::User(UserCommand::Unlock { name }) => user::unlock(&config, &name).await,
+        Command::User(UserCommand::ResetTwoFactor { name }) => user::reset_two_factor(&config, &name).await,
         Command::SetupLink => setup::link(&config).await,
         Command::Node(NodeCommand::Pair) => node::pair(&config).await,
         Command::Node(NodeCommand::Unpair) => node::unpair(&config).await,
@@ -256,7 +265,7 @@ async fn perform(
             command: FxserverCommand::Run(args),
         }) => fxserver::run(config, &server, args).await,
         #[cfg(target_os = "linux")]
-        Command::Service(ServiceCommand::PrintUnit) => systemd::print_unit(config_path),
+        Command::Service(ServiceCommand::PrintUnit(args)) => systemd::print_unit(config_path, &args),
         #[cfg(windows)]
         Command::Service(ServiceCommand::Run(args)) => return windows_service::run(config, args).await,
         #[cfg(windows)]

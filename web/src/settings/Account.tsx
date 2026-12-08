@@ -17,6 +17,7 @@ import { useChooseLanguage } from '../i18n/AccountLanguage';
 import { useI18n } from '../i18n/I18nProvider';
 import { LOCALES, type Locale } from '../i18n/locales';
 import { cn } from '../lib/cn';
+import { TwoFactorCard } from '../twoFactor/TwoFactorCard';
 import { anchorOf } from './catalog';
 import { NotificationsSetting } from './Notifications';
 import { CategoryHead } from './Row';
@@ -29,6 +30,7 @@ export function AccountSettings() {
             <div className="flex flex-col gap-3">
                 <LanguageCard />
                 <PasswordCard />
+                <TwoFactorCard id={anchorOf('twoFactor')} />
                 <SessionsCard />
                 <div id={anchorOf('sshKeys')}>
                     <FilesCard />

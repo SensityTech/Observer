@@ -408,6 +408,9 @@ fn chain(
         system_resources: None,
         follow_outside: true,
         convars: None,
+        // The chain is the cfg's: the launch's arguments are compared apart, and a `gamename` they
+        // set is no change of the cfg's game.
+        arguments: Vec::new(),
     };
     let scan = cfg::scan(data, &launch.cfg_file, &text, &resources, &context);
     let mut chain = Chain {
@@ -497,6 +500,52 @@ mod tests {
             racy: false,
             verified_at: None,
         }
+    }
+
+    #[test]
+    fn the_chain_holds_the_game_the_cfg_sets_and_none_an_extra_argument_sets() {
+        let dir = tempfile::tempdir().unwrap();
+        std::fs::write(
+            dir.path().join("server.cfg"),
+            "sv_hostname \"Lab\"
+",
+        )
+        .unwrap();
+        let launch = LaunchSettings {
+            edition: observer_domain::edition::Edition::Redm,
+            data_path: dir.path().to_str().unwrap().to_owned(),
+            cfg_file: "server.cfg".to_owned(),
+            onesync: observer_domain::launch::OneSync::On,
+            auto_start: false,
+            txadmin_events: false,
+            extra_arguments: [("gamename", "rdr3"), ("sv_enforceGameBuild", "1491")]
+                .into_iter()
+                .map(|(name, value)| observer_domain::launch::ExtraArgument {
+                    name: name.to_owned(),
+                    value: value.to_owned(),
+                })
+                .collect(),
+            hang_detection: true,
+            hang_timeout_seconds: 360,
+            stop_hold_seconds: 60,
+        };
+        let keys = Keys {
+            content: [1; 32],
+            tag: [2; 32],
+        };
+
+        let chain = chain(
+            dir.path(),
+            &launch,
+            &[],
+            &ScanSettings::default(),
+            &keys,
+            &mut Rate::new(0),
+            &CancellationToken::new(),
+        )
+        .unwrap();
+
+        assert_eq!((chain.game, chain.game_build), (None, None));
     }
 
     #[test]

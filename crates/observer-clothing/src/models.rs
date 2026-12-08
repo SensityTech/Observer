@@ -3,6 +3,7 @@
 
 use std::collections::BTreeSet;
 
+use observer_domain::clothing::UnchangedCause;
 use or_io::decl::{File as _, Keyed};
 use or_io::gta5::gen8::EntryData;
 use or_io::gta5::{GtaDrawable, PgDictionary, TextureSlot};
@@ -23,6 +24,19 @@ pub enum ModelError {
     /// shader binds, do not read or do not match what `or-io` read: it is not written again.
     #[error("several embedded textures hold one code, and which one a shader binds is not known")]
     KeyedAlike,
+}
+
+impl ModelError {
+    pub fn cause(&self) -> UnchangedCause {
+        match self {
+            Self::Unreadable(_) => UnchangedCause::Unreadable,
+            Self::Unwritable(_) => UnchangedCause::Unwritable,
+            Self::NothingToDo => UnchangedCause::NothingToDo,
+            Self::NoTexture(_) => UnchangedCause::NoTexture,
+            Self::NoLevel(_) => UnchangedCause::NoLevel,
+            Self::KeyedAlike => UnchangedCause::KeyedAlike,
+        }
+    }
 }
 
 /// The names of the embedded textures of `drawable` that no shader binds.

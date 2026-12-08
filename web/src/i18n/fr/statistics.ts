@@ -9,9 +9,13 @@ export const statistics = section('statistics', {
     tabs: {
         label: 'Vues des statistiques',
         timeline: 'Chronologie',
+        measures: 'Mesures',
         insights: 'Analyses',
         players: 'Joueurs',
         stability: 'Stabilité',
+    },
+    measures: {
+        about: 'Toutes les mesures de FXServer, de l’hôte et d’Observer, telles que les derniers relevés les donnent.',
     },
     needsDrops:
         'La durée de présence des joueurs et la stabilité demandent la permission de voir les déconnexions.',
