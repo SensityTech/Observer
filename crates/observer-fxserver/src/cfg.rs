@@ -225,10 +225,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         root: fs::canonicalize(data).ok(),
         context,
         resources,
-        system: context
-            .system_resources
-            .as_deref()
-            .map_or_else(|| shipped(context.edition.program()), system_resources),
+        system: system_names(context),
         files: Vec::new(),
         read: HashSet::new(),
         looked_up: 0,
@@ -996,8 +993,17 @@ impl Scanner<'_> {
     }
 }
 
+/// The system resources a scan with `context` counts as there, in lower case: the selected build's,
+/// or without one those every measured build of the edition's program holds.
+pub(crate) fn system_names(context: &Context) -> HashSet<String> {
+    context
+        .system_resources
+        .as_deref()
+        .map_or_else(|| shipped(context.edition.program()), system_resources)
+}
+
 /// The names of a build's system resources, in lower case.
-pub(crate) fn system_resources(folder: &Path) -> HashSet<String> {
+fn system_resources(folder: &Path) -> HashSet<String> {
     let Ok(entries) = fs::read_dir(folder) else {
         return HashSet::new();
     };
