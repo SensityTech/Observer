@@ -2644,3 +2644,33 @@ async fn dropped_files_imported_before_a_stop_are_filed_away_at_the_next_start()
     assert_eq!(filed.len(), 1);
     assert!(filed[0].path().join("male/jbib_001_u.ydd").is_file());
 }
+
+/// A resource whose manifest shares its file with another hard link, as a deployed resource's
+/// shares its build's, is still offered for a take-over: Unix's tree refuses such a file by itself.
+#[tokio::test]
+async fn a_resource_whose_manifest_shares_a_hard_link_is_offered() {
+    let lab = Lab::new().await;
+    let shared = lab.server().join("resources").join("[taken]").join("taken");
+    fs::create_dir_all(shared.join("stream")).unwrap();
+    fs::write(
+        shared
+            .join("stream")
+            .join("mp_m_freemode_01_mp_m_pack^jbib_000_u.ydd"),
+        b"model",
+    )
+    .unwrap();
+    let kept = lab.dir.path().join("kept-fxmanifest.lua");
+    fs::write(&kept, "fx_version 'cerulean'").unwrap();
+    fs::hard_link(&kept, shared.join("fxmanifest.lua")).unwrap();
+
+    let candidates: Vec<String> = lab
+        .clothing
+        .candidates()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.path)
+        .collect();
+
+    assert_eq!(candidates, ["[taken]/taken"]);
+}
