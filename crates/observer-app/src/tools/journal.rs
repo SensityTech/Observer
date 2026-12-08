@@ -354,7 +354,10 @@ mod tests {
         let stored = stored_removal(&recorded, Some("wall".to_owned())).unwrap();
 
         assert_eq!((stored.keeper.as_ref(), stored.levels), (None, 2));
-        assert_eq!(super::recorded(std::slice::from_ref(&stored)).unwrap(), [recorded]);
+        assert_eq!(
+            super::recorded(std::slice::from_ref(&stored)).unwrap(),
+            [recorded]
+        );
         let broken = ToolRemoval { levels: 0, ..stored };
         assert!(super::recorded(&[broken]).is_err());
     }

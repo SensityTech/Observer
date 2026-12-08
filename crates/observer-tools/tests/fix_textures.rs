@@ -20,7 +20,7 @@ use observer_domain::tools::{TextureAsked, TextureLeft};
 use observer_gamefiles::rsc7::memory;
 use observer_tools::edit::Taken;
 use observer_tools::fix::{CloseReason, Outcome, Selection, Skip};
-use observer_tools::textures::{self, Plan, declared};
+use observer_tools::textures::{self, Gain, Plan, declared};
 
 const PIER: &str = "resources/[maps]/maps/stream/pier.ytd";
 
@@ -50,6 +50,7 @@ fn plan(server: &Server, files: &[TextureAsked], max_side: u32) -> Plan {
         &Fixes::folder(server),
         files,
         max_side,
+        Gain::Measured,
         &AtomicBool::new(false),
     )
 }

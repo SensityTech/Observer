@@ -1305,7 +1305,7 @@ async fn heavy_textures_staged_are_made_lighter_before_the_next_start_and_undone
     lab.set_state(ServerState::Stopped);
     let lines = lab.start(Cause::Requested { by: "ada".to_owned() }).await;
 
-    assert_eq!(lines, ["1 texture made lighter in 1 file"]);
+    assert_eq!(lines, ["heavy textures: made 1 texture lighter in 1 file"]);
     assert_eq!(
         longest_sides(&lab, PIER),
         [("sign".to_owned(), 256), ("wall".to_owned(), 512)]

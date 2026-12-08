@@ -1,9 +1,11 @@
 //! The texture optimiser as Observer runs it. The owner picks heavy files from FXServer's warnings
-//! and a longest side; the plan is a report run of its own, which FXServer may run beside. The owner
-//! stages it, and before the next start that is not a crash recovery the same files are planned
-//! again: the plan is written through the tools' journal if it is still the one staged, and dropped
-//! either way. An undo puts the originals back, with FXServer stopped. Only on FiveM for GTA V
-//! Legacy: the texture layout of Enhanced is not measured yet, so a plan there is refused.
+//! and a longest side; the plan is a report run of its own, which FXServer may run beside, and
+//! builds each file to weigh it. The owner stages it, and before the next start that is not a crash
+//! recovery the files it writes are planned again, without building them, since that work has a
+//! time limit: the plan is written through the tools' journal if it is still the one staged, and
+//! dropped once read either way. An undo puts the originals back, with FXServer stopped. Only on
+//! FiveM for GTA V Legacy: the texture layout of Enhanced is not measured yet, so a plan there is
+//! refused.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -23,10 +25,10 @@ use observer_fxserver::pre_launch::PreLaunchRequest;
 use observer_fxserver::supervisor::Cause;
 use observer_store::StoreError;
 use observer_store::tools::{self as stored, ToolChangeRow};
-use observer_tools::edit::plan_digest;
+use observer_tools::edit::{Edit, plan_digest};
 use observer_tools::fix::{self, Backups, Journal as _, Outcome, Selection, ServerFolder};
 use observer_tools::resources::{self, ServerIndex};
-use observer_tools::textures;
+use observer_tools::textures::{self, Gain};
 use serde_json::json;
 
 use super::journal::StoreJournal;
@@ -67,8 +69,9 @@ impl TexturesAtStart {
 enum Work {
     /// Plans the files asked for a longest side.
     Plan(Vec<TextureAsked>, u32),
-    /// Plans them again and writes the plan if it is still the one confirmed.
-    Fix(Vec<TextureAsked>, u32, [u8; 32]),
+    /// Plans again the files the report writes, and writes the plan if it is still the one
+    /// confirmed.
+    Fix(TextureReport, [u8; 32]),
     Undo(Selection),
 }
 
@@ -200,14 +203,14 @@ impl Tools {
         let (Some(confirmed), Some(planned)) = (confirmed, planned) else {
             self.drop_staged_textures(true).await?;
             return Ok(vec![format!(
-                "the textures {} staged were not made lighter: their plan is no longer kept, to plan again on the Heavy assets page",
+                "heavy textures: the plan {} staged was not written: it is no longer kept, to plan again on the Heavy assets page",
                 staged.staged_by
             )]);
         };
         if start.edition == Edition::FivemEnhanced {
             self.drop_staged_textures(true).await?;
             return Ok(vec![format!(
-                "the textures {} staged were not made lighter: Observer does not rewrite the textures of FiveM for GTA V Enhanced yet",
+                "heavy textures: the plan {} staged was not written: Observer does not rewrite the textures of FiveM for GTAV Enhanced yet",
                 staged.staged_by
             )]);
         }
@@ -226,29 +229,36 @@ impl Tools {
             .insert_run_of(TEXTURES, &Asker::Start, ToolRunMode::Fix)
             .await?;
         let gate = self.inner.gate.exclusive().await;
-        let work = Work::Fix(asked_again(&planned), planned.max_side, confirmed);
+        let work = Work::Fix(planned, confirmed);
         let finished = self
             .run_textures(&target, prepared, run, start.cancel, work)
             .await?;
         drop(gate);
-        let read = finished.outcome() == ToolRunOutcome::Done;
         let changed = finished.plan_changed;
-        let line = if changed {
-            format!(
-                "the textures {} staged were not made lighter: their files changed since, to plan again on the Heavy assets page",
+        let whole = finished.outcome() == ToolRunOutcome::Done && !changed;
+        let said = match (finished.outcome(), &finished.summary.problem) {
+            _ if changed => format!(
+                "the plan {} staged was not written: its files changed since, to plan again on the Heavy assets page",
                 staged.staged_by
-            )
-        } else {
-            format!(
-                "{} made lighter in {}",
+            ),
+            (ToolRunOutcome::Done, _) => format!(
+                "made {} lighter in {}",
                 plural(finished.summary.removals, "texture", "textures"),
                 plural(finished.summary.files_changed, "file", "files"),
-            )
+            ),
+            (ToolRunOutcome::Failed, problem) => format!(
+                "failed: {}",
+                problem.as_deref().unwrap_or("for a reason the log gives")
+            ),
+            (ToolRunOutcome::Cancelled | ToolRunOutcome::TimedOut, _) => format!(
+                "stopped before the end, {} written: the rest is to plan again on the Heavy assets page",
+                plural(finished.summary.files_changed, "file", "files"),
+            ),
         };
+        let line = format!("heavy textures: {said}");
         self.finish_of(TEXTURES, run, &Asker::Start, finished).await?;
-        if read {
-            self.drop_staged_textures(changed).await?;
-        }
+        // Dropped whatever happened: a plan left staged would hold every next start as long.
+        self.drop_staged_textures(!whole).await?;
         Ok(vec![line])
     }
 
@@ -358,7 +368,7 @@ impl TextureJob {
                 return Ok(());
             }
             Work::Plan(asked, max_side) => (asked, max_side, None),
-            Work::Fix(asked, max_side, confirmed) => (asked, max_side, Some(confirmed)),
+            Work::Fix(staged, confirmed) => (written_by(&staged), staged.max_side, Some((staged, confirmed))),
         };
         let index = ServerIndex::resources_only(
             &self.folder,
@@ -371,29 +381,28 @@ impl TextureJob {
             error @ resources::Error::Folder { .. } => error.to_string(),
         })?
         .with_refused(self.prepared.refused.clone());
-        let plan = textures::plan(&index, &folder, &asked, max_side, &self.cancel);
+        let gain = if confirmed.is_some() {
+            Gain::Trusted
+        } else {
+            Gain::Measured
+        };
+        let plan = textures::plan(&index, &folder, &asked, max_side, gain, &self.cancel);
         let digest = plan_digest(&plan.edits);
-        finished.summary.groups = count(plan.report.files.len());
-        finished.summary.fixable = count(plan.edits.iter().map(|edit| edit.removals.len()).sum());
-        finished.summary.left = count(
-            plan.report
-                .files
-                .iter()
-                .filter(|file| file.left.is_some())
-                .count(),
-        );
-        finished.plan = Some(digest);
-        let Some(confirmed) = confirmed else {
+        let Some((staged, confirmed)) = confirmed else {
+            counted(finished, &plan.report, &plan.edits);
+            finished.plan = Some(digest);
             finished.textures = Some(plan.report);
             return Ok(());
         };
         if confirmed != digest {
+            // The report stays the one the owner reviewed: this run made none to review.
             finished.plan_changed = true;
             finished.summary.problem =
                 Some("the files changed since the plan was staged: nothing was written".to_owned());
-            finished.textures = Some(plan.report);
             return Ok(());
         }
+        counted(finished, &staged, &plan.edits);
+        finished.plan = Some(digest);
         self.journal
             .learn_textures(plan.report.files.iter().flat_map(|file| {
                 file.textures.iter().map(|texture| {
@@ -429,22 +438,30 @@ impl TextureJob {
                 .sum(),
         );
         finished.summary.fixed = finished.summary.removals;
-        finished.textures = Some(plan.report);
+        finished.textures = Some(staged);
         finished.applied = report.files;
         Ok(())
     }
 }
 
-/// The files a report planned, asked for again.
-fn asked_again(report: &TextureReport) -> Vec<TextureAsked> {
+/// The files a report writes, asked for again.
+fn written_by(report: &TextureReport) -> Vec<TextureAsked> {
     report
         .files
         .iter()
+        .filter(|file| file.left.is_none())
         .map(|file| TextureAsked {
             resource: file.resource.clone(),
             file: file.file.clone(),
         })
         .collect()
+}
+
+/// A plan's counts: the files planned, the textures it halves and the files it leaves.
+fn counted(finished: &mut Finished, report: &TextureReport, edits: &[Edit]) {
+    finished.summary.groups = count(report.files.len());
+    finished.summary.fixable = count(edits.iter().map(|edit| edit.removals.len()).sum());
+    finished.summary.left = count(report.files.iter().filter(|file| file.left.is_some()).count());
 }
 
 /// Refuses a side not offered, no file or too many, and names FXServer could not have printed.

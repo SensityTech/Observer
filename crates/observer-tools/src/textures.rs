@@ -30,6 +30,16 @@ pub struct Plan {
     pub edits: Vec<Edit>,
 }
 
+/// Whether a plan builds each new file to weigh it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Gain {
+    /// Built and weighed: a file that would not come out lighter is left. What the owner reviews.
+    Measured,
+    /// Taken from the plan the owner reviewed: the files are not built, and the write refuses one
+    /// that would not come out lighter. Before a start, where time is short.
+    Trusted,
+}
+
 /// How many halvings bring a texture's longest side to `max_side` or less.
 pub fn levels_to(width: u32, height: u32, max_side: u32) -> u8 {
     let mut longest = width.max(height);
@@ -49,6 +59,7 @@ pub fn plan(
     folder: &ServerFolder,
     asked: &[TextureAsked],
     max_side: u32,
+    gain: Gain,
     cancel: &AtomicBool,
 ) -> Plan {
     let mut seen = HashSet::new();
@@ -61,7 +72,7 @@ pub fn plan(
         if !seen.insert((asked.resource.as_str(), asked.file.as_str())) {
             continue;
         }
-        let (file, edit) = plan_file(index, folder, asked, max_side);
+        let (file, edit) = plan_file(index, folder, asked, max_side, gain);
         files.push(file);
         edits.extend(edit);
     }
@@ -76,6 +87,7 @@ fn plan_file(
     folder: &ServerFolder,
     asked: &TextureAsked,
     max_side: u32,
+    gain: Gain,
 ) -> (TextureFile, Option<Edit>) {
     let mut file = TextureFile {
         resource: asked.resource.clone(),
@@ -134,7 +146,7 @@ fn plan_file(
             );
         }
     };
-    let removals = match cut(&mut file, &bytes, &weighed, max_side) {
+    let removals = match cut(&mut file, &bytes, &weighed, max_side, gain) {
         Ok(removals) => removals,
         Err(why) => return left(file, why),
     };
@@ -149,13 +161,14 @@ fn plan_file(
 }
 
 /// The removals that bring every texture of `weighed` over `max_side` to fit, each texture over it
-/// listed in `file`, and the memory the file Observer would write declares; why the file is left
-/// otherwise.
+/// listed in `file`, and, when measured, the memory the file Observer would write declares; why
+/// the file is left otherwise.
 fn cut(
     file: &mut TextureFile,
     bytes: &[u8],
     weighed: &[Weighed],
     max_side: u32,
+    gain: Gain,
 ) -> Result<Vec<Removal>, TextureLeft> {
     let mut removals = Vec::new();
     for texture in weighed {
@@ -179,6 +192,10 @@ fn cut(
         } else {
             TextureLeft::NotReducible
         });
+    }
+    if gain == Gain::Trusted {
+        file.planned_memory = file.memory;
+        return Ok(removals);
     }
     let cuts: Vec<(usize, u8)> = removals
         .iter()
