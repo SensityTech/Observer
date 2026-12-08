@@ -9,4 +9,5 @@ export const clothing = section('clothing', {
     ...clothingFlow,
     ...clothingEditor,
     ...clothingTools,
+    position: (position) => String(position).padStart(3, '0'),
 });

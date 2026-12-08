@@ -26,11 +26,13 @@ export function StatisticsHead({ view, search = NO_SEARCH }: { view: View; searc
     const { t } = useI18n();
     const me = useMe();
     const words = t.statistics.tabs;
+    // Changing views on one address replaces it; reaching or leaving the stability view, an address
+    // of its own with its filters, is a step Back returns to.
     const tab = (to: Tab, label: string) => (
         <Link
             to="/statistics"
             search={{ ...search, tab: to === 'timeline' ? undefined : to }}
-            replace
+            replace={view !== 'stability'}
             activeOptions={EXACT}
             className={cn(VIEW, view === to ? CURRENT : OTHER)}
         >
@@ -53,7 +55,6 @@ export function StatisticsHead({ view, search = NO_SEARCH }: { view: View; searc
                 {allows(me, Permission.DropsView) && (
                     <Link
                         to="/statistics/stability"
-                        replace
                         activeOptions={PATH_ONLY}
                         className={cn(VIEW, view === 'stability' ? CURRENT : OTHER)}
                     >

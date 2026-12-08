@@ -7,6 +7,7 @@ use std::sync::atomic::AtomicBool;
 
 use observer_clothing::build::Manifest;
 use observer_clothing::deploy::{self, FromBuild, Places};
+use observer_clothing::resource::ReparsePoints;
 use observer_clothing::store::{Record as StoredRecord, Store};
 use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
 use observer_platform::{ConfinedTree, EntryKind, RelativePath};
@@ -264,12 +265,6 @@ pub fn candidates(server: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCand
     let (Ok(tree), Ok(resources)) = (ConfinedTree::open(server), RelativePath::new(["resources"])) else {
         return Vec::new();
     };
-    let is = |path: &RelativePath, name: &str, kind: EntryKind| {
-        path.join(name)
-            .ok()
-            .and_then(|path| tree.entry(&path).ok())
-            .is_some_and(|entry| entry.kind == kind)
-    };
     let mut found = Vec::new();
     let mut queue = vec![(resources, String::new())];
     let mut opened = 0;
@@ -278,17 +273,23 @@ pub fn candidates(server: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCand
         if opened > MOST_FOLDERS {
             break;
         }
-        if is(&folder, "fxmanifest.lua", EntryKind::File) || is(&folder, "__resource.lua", EntryKind::File) {
-            if is(&folder, "stream", EntryKind::Folder)
+        // A listing keeps a file other hard links share, as a deployed resource's share its build's.
+        let Ok(entries) = tree.open_folder(&folder).and_then(|open| tree.list(&open)) else {
+            continue;
+        };
+        let holds = |name: &str, kind: EntryKind| {
+            entries
+                .iter()
+                .any(|entry| entry.kind == kind && same_name(&entry.name, name))
+        };
+        if holds("fxmanifest.lua", EntryKind::File) || holds("__resource.lua", EntryKind::File) {
+            if holds("stream", EntryKind::Folder)
                 && let Some(candidate) = candidate(&tree, &folder, &relative, managed)
             {
                 found.push(candidate);
             }
             continue;
         }
-        let Ok(entries) = tree.open_folder(&folder).and_then(|open| tree.list(&open)) else {
-            continue;
-        };
         for entry in entries
             .into_iter()
             .filter(|entry| entry.kind == EntryKind::Folder)
@@ -308,6 +309,15 @@ pub fn candidates(server: &Path, managed: &BTreeSet<String>) -> Vec<ResourceCand
     found
 }
 
+/// Whether two names are one to the server's file system: case aside on Windows.
+fn same_name(a: &str, b: &str) -> bool {
+    if cfg!(windows) {
+        a.eq_ignore_ascii_case(b)
+    } else {
+        a == b
+    }
+}
+
 fn candidate(
     tree: &ConfinedTree,
     folder: &RelativePath,
@@ -316,7 +326,7 @@ fn candidate(
 ) -> Option<ResourceCandidate> {
     let stream = folder.join("stream").ok()?;
     let (mut models, mut textures, mut ymts) = (0_u32, 0_u32, 0_u32);
-    for path in observer_clothing::resource::files_below(tree, &stream).ok()? {
+    for path in observer_clothing::resource::files_below(tree, &stream, ReparsePoints::Skip).ok()? {
         let name = path.rsplit('/').next().unwrap_or_default().to_lowercase();
         let freemode = name.starts_with("mp_m_freemode_01") || name.starts_with("mp_f_freemode_01");
         if !freemode {

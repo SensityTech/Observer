@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 
 import { en } from '../i18n/en';
+import { fr } from '../i18n/fr';
+import { completed } from '../i18n/translation';
 import { formatBytes, formatNumber, formatTimestamp } from '../i18n/format';
 import { auditDetails } from './details';
 
@@ -74,6 +76,12 @@ describe('auditDetails', () => {
         );
     });
 
+    it('should set a French label apart from its value with a no-break space before the colon', () => {
+        expect(auditDetails(completed(en, fr), format, { project: 'a1', garments: 3 })).toBe(
+            'Projet : a1 · Vêtements : 3',
+        );
+    });
+
     it('should give the size of a build as the panel shows sizes', () => {
         expect(auditDetails(en, format, { build: 38004, bytes: 196_642_542 })).toBe(
             'Build: 38004 · Size: 188 MB',
@@ -135,10 +143,11 @@ describe('auditDetails', () => {
         );
     });
 
-    it('should show where garments came from as it is written, never as a time', () => {
+    it('should say where garments came from, never as a time', () => {
         expect(auditDetails(en, format, { from: 'upload', garments: 32 }, 'clothing_imported')).toBe(
-            'From: upload · Garments: 32',
+            'Taken from: files sent from the panel · Garments: 32',
         );
+        expect(auditDetails(en, format, { from: 'drop' })).toBe('Taken from: the drop folder');
     });
 
     it('should show times in local time and counts as numbers', () => {
