@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
 import type { ReadinessReport } from './generated/ReadinessReport';
+import type { TexturePlanRequest } from './generated/TexturePlanRequest';
 import type { ToolChange } from './generated/ToolChange';
 import type { ToolFixRequest } from './generated/ToolFixRequest';
 import type { ToolRun } from './generated/ToolRun';
@@ -47,6 +48,29 @@ export const undoArchetypes = (scope: ToolUndoScope) =>
 /** Refused with `conflict` when the settings changed since the version the change was made from. */
 export const saveArchetypeSettings = (change: ToolSettingsChange) =>
     send<ToolsView>('PUT', `${PATH()}/settings`, change);
+
+const TEXTURES = () => serverPath('/tools/heavy-textures');
+
+/**
+ * Plans the heavy files named for a longest side, and records the report. Writes nothing; FXServer
+ * may run. Refused with `textures_not_measured` on FiveM for GTAV Enhanced.
+ */
+export const planTextures = (request: TexturePlanRequest) =>
+    send<ToolRun>('POST', `${TEXTURES()}/plan`, request);
+
+/**
+ * Keeps the latest texture plan for the next start of FXServer, which writes it before FXServer
+ * starts if the same files still plan exactly that.
+ */
+export const stageTextures = (plan: string) =>
+    send<ToolsView>('POST', `${TEXTURES()}/stage`, { plan } satisfies ToolFixRequest);
+
+/** Drops the texture plan staged for the next start. */
+export const unstageTextures = () => send<ToolsView>('DELETE', `${TEXTURES()}/stage`);
+
+/** Puts back the original dictionaries the scope names, with FXServer stopped. */
+export const undoTextures = (scope: ToolUndoScope) =>
+    send<ToolRun>('POST', `${TEXTURES()}/undo`, { scope } satisfies ToolUndoRequest);
 
 /** The fresh run a `plan_changed` refusal hands back, when it holds one. */
 export const freshRun = (params: Record<string, unknown>): ToolRun | null => {
