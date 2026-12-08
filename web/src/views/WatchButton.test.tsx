@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, screen } from '@testing-library/react';
+import { act, cleanup, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Me } from '../api/generated/Me';
@@ -54,12 +54,13 @@ describe('WatchButton', () => {
     it('should offer to watch once the server says the views run, without reading the views under way', async () => {
         const asked = await button(account(Permission.PlayersView, Permission.PlayersWatch), true);
 
-        expect(screen.getByRole('button', { name: en.views.watch })).not.toBeNull();
+        expect(await screen.findByRole('button', { name: en.views.watch })).not.toBeNull();
         expect(asked).toEqual(['/api/servers/default/views/status']);
     });
 
     it('should offer nothing while the views are off, and ask nothing that the server refuses', async () => {
         const asked = await button(account(Permission.PlayersView, Permission.PlayersWatch), false);
+        await waitFor(() => expect(asked).toHaveLength(1));
 
         expect(screen.queryByRole('button')).toBeNull();
         expect(asked).toEqual(['/api/servers/default/views/status']);
