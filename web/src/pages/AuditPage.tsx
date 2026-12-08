@@ -21,6 +21,7 @@ import type { Messages } from '../i18n/en';
 import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { useTopic } from '../live/context';
+import { useServerName } from '../servers/ServersChoice';
 
 type Draft = {
     actor: string;
@@ -308,6 +309,7 @@ export function AuditPage() {
 
 function EntryRow({ entry, serverNames }: { entry: AuditEntry; serverNames?: Map<string, string> }) {
     const { t, format } = useI18n();
+    const server = useServerName();
     return (
         <tr className={table.row}>
             <td className={cn(table.td, table.mono)}>{format.timestamp(entry.at)}</td>
@@ -346,7 +348,7 @@ function EntryRow({ entry, serverNames }: { entry: AuditEntry; serverNames?: Map
                 <Chip tone={OUTCOME_TONE[entry.outcome]}>{t.audit.outcomes[entry.outcome]}</Chip>
             </td>
             <td className={cn(table.td, 'min-w-60 font-mono text-meta text-ink-3 [overflow-wrap:anywhere]')}>
-                {fold(auditDetails(t, format, entry.details, entry.action))}
+                {fold(auditDetails(t, { ...format, server }, entry.details, entry.action))}
             </td>
         </tr>
     );

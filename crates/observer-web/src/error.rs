@@ -114,7 +114,6 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::LaunchNotConfigured
         | ErrorCode::ClothingRevisionMoved
         | ErrorCode::ClothingNothingToRollBack
-        | ErrorCode::ClothingDeployUnavailable
         | ErrorCode::ClothingNotExportable
         | ErrorCode::ClothingPedUnavailable
         | ErrorCode::CrashNoteChanged

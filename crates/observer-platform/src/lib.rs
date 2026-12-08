@@ -36,6 +36,8 @@ pub use stream::{Output, Stdin};
 pub use tree::{ProcessInfo, TreeChange, TreeChanges};
 #[cfg(unix)]
 pub use unix::ProcessTree;
+#[cfg(target_os = "linux")]
+pub use unix::acl;
 #[cfg(unix)]
 pub use unix::confined::{ConfinedTree, Folder, TemporaryFile};
 #[cfg(unix)]
@@ -46,6 +48,12 @@ pub use usage::{
     Clock, CpuTimes, DiskCounters, HostUsage, Interface, Member, Memory, Pressure, Space, ThreadUsage,
     TreeTotals, TreeUsage, Usage,
 };
+/// The account FXServer runs as when it runs apart from Observer: logged on, on Windows; a local
+/// account Observer, as root, switches to, on Linux.
+#[cfg(windows)]
+pub type RunAs = account::Logon;
+#[cfg(target_os = "linux")]
+pub type RunAs = acl::Account;
 #[cfg(windows)]
 pub use windows::ProcessTree;
 #[cfg(windows)]
@@ -124,14 +132,21 @@ pub fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
     }
     #[cfg(unix)]
     {
-        unix::spawn(launch)
+        unix::spawn(launch, None)
     }
 }
 
-/// Starts `launch` as [`spawn`] does, as the account `account` logged on as.
-#[cfg(windows)]
-pub fn spawn_as(launch: &Launch, account: &account::Logon) -> Result<Spawned, SpawnError> {
-    windows::spawn(launch, Some(account))
+/// Starts `launch` as [`spawn`] does, as the account `account`.
+#[cfg(any(windows, target_os = "linux"))]
+pub fn spawn_as(launch: &Launch, account: &RunAs) -> Result<Spawned, SpawnError> {
+    #[cfg(windows)]
+    {
+        windows::spawn(launch, Some(account))
+    }
+    #[cfg(target_os = "linux")]
+    {
+        unix::spawn(launch, Some(account))
+    }
 }
 
 /// The processes whose executable lies under `dir`, by pid: what keeps a build from being deleted.

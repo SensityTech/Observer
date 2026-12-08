@@ -41,12 +41,13 @@ impl Identity {
     }
 
     pub fn load(file: &Path) -> Result<Option<Self>, LinkError> {
-        let text = match fs::read_to_string(file) {
-            Ok(text) => text,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
-            Err(error) => return Err(error.into()),
+        let Some(bytes) = read_private(file)? else {
+            return Ok(None);
         };
-        let seed = unhex(text.trim()).ok_or_else(|| LinkError::BadKeyFile(file.display().to_string()))?;
+        let seed = std::str::from_utf8(&bytes)
+            .ok()
+            .and_then(|text| unhex(text.trim()))
+            .ok_or_else(|| LinkError::BadKeyFile(file.display().to_string()))?;
         Ok(Some(Self {
             key: SigningKey::from_bytes(&seed),
         }))
@@ -57,14 +58,15 @@ impl Identity {
         if let Some(folder) = file.parent() {
             fs::create_dir_all(folder)?;
         }
-        let mut options = OpenOptions::new();
-        options.write(true).create_new(true);
-        #[cfg(unix)]
-        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
-        let mut written = options.open(file)?;
-        writeln!(written, "{}", hex(self.key.as_bytes()))?;
-        written.sync_all()?;
-        Ok(())
+        write_private(
+            file,
+            format!(
+                "{}
+",
+                hex(self.key.as_bytes())
+            )
+            .as_bytes(),
+        )
     }
 
     pub fn public(&self) -> PublicKey {
@@ -73,6 +75,41 @@ impl Identity {
 
     pub fn sign(&self, message: &[u8]) -> [u8; 64] {
         self.key.sign(message).to_bytes()
+    }
+}
+
+/// Writes a secret to a new file, readable by Observer's account alone on Unix: an existing file is
+/// never replaced.
+pub(crate) fn write_private(file: &Path, bytes: &[u8]) -> Result<(), LinkError> {
+    let mut options = OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+    let mut written = options.open(file)?;
+    written.write_all(bytes)?;
+    written.sync_all()?;
+    Ok(())
+}
+
+/// A secret file's bytes, or none when it is missing. On Unix a file other accounts may read, as
+/// a copy that did not keep its modes leaves it, is made Observer's alone before it is read.
+pub(crate) fn read_private(file: &Path) -> Result<Option<Vec<u8>>, LinkError> {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        match fs::metadata(file) {
+            Ok(metadata) if metadata.permissions().mode() & 0o077 != 0 => {
+                fs::set_permissions(file, fs::Permissions::from_mode(0o600))?;
+            }
+            Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(error) => return Err(error.into()),
+            Ok(_) => {}
+        }
+    }
+    match fs::read(file) {
+        Ok(bytes) => Ok(Some(bytes)),
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(error) => Err(error.into()),
     }
 }
 
@@ -190,6 +227,21 @@ mod tests {
         let file = folder.path().join("node-key");
         Identity::load_or_create(&file).unwrap();
 
+        assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_key_file_copied_without_its_modes_is_made_its_owner_s_alone_again() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("node-key");
+        let kept = Identity::load_or_create(&file).unwrap();
+        fs::set_permissions(&file, fs::Permissions::from_mode(0o644)).unwrap();
+
+        let loaded = Identity::load(&file).unwrap().unwrap();
+
+        assert_eq!(loaded.public(), kept.public());
         assert_eq!(fs::metadata(&file).unwrap().permissions().mode() & 0o777, 0o600);
     }
 }

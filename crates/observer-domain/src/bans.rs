@@ -21,6 +21,8 @@ pub const MAX_BAN_TEMPLATES: usize = 50;
 pub const MAX_REFUSAL_BYTES: usize = 700;
 /// Unambiguous when read aloud or typed from a screenshot: no I, O, 0 or 1.
 pub(crate) const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+/// txAdmin's ids have a 1 besides, and a ban taken in from it keeps its id as its code.
+const TXADMIN_EXTRA: u8 = b'1';
 const DEFAULT_MESSAGE: &str =
     "You are banned from this server.\nReason: {reason}\nEnds: {ends}\nBan ID: {id}";
 
@@ -75,6 +77,8 @@ pub struct Ban {
     pub edits: Vec<BanEdit>,
     /// It came from this Observer's hub, which alone lifts or changes it.
     pub from_hub: bool,
+    /// Taken in from txAdmin's players database: `by` names a txAdmin account.
+    pub from_txadmin: bool,
 }
 
 /// A ban a hub holds on every server, as it sends it to its nodes.
@@ -225,6 +229,23 @@ pub enum BanScope {
     ThisServer,
 }
 
+/// The bans of an import from txAdmin, written once its players are.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct BansImport {
+    pub scope: BanScope,
+    /// Bans in the file; its warnings are not read.
+    pub read: u64,
+    pub written: u64,
+    /// New bans.
+    pub imported: u64,
+    /// Skipped: an earlier import took them in already.
+    pub known: u64,
+    /// Skipped: no id, nothing to hold, no reason, no author or no date as txAdmin writes them.
+    pub invalid: u64,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
@@ -345,6 +366,19 @@ pub fn clean_line(text: &str, max: usize) -> Option<String> {
     (!kept.is_empty() && kept.chars().count() <= max).then(|| kept.to_owned())
 }
 
+/// A text another tool wrote, on one line: each run of spaces and line breaks made one space,
+/// hidden characters removed, cut to `max` characters. `None` when nothing is left.
+pub fn imported_line(text: &str, max: usize) -> Option<String> {
+    let words: Vec<String> = text
+        .split_whitespace()
+        .map(|word| word.chars().filter(|&c| !hidden(c)).collect::<String>())
+        .filter(|word| !word.is_empty())
+        .collect();
+    let line: String = words.join(" ").chars().take(max).collect();
+    let line = line.trim_end();
+    (!line.is_empty()).then(|| line.to_owned())
+}
+
 /// A text of several lines typed in the panel: hidden characters removed from each line, blank
 /// lines at its ends dropped. `None` when nothing is left or more than `max` characters are.
 pub fn clean_message(text: &str, max: usize) -> Option<String> {
@@ -423,11 +457,16 @@ pub fn ban_code(random: [u8; 8]) -> String {
     code
 }
 
-/// A code as someone typed it, in any case, with or without its dash.
+/// A code as someone typed it, in any case, with or without its dash: one Observer made, or a
+/// txAdmin id a ban was taken in with.
 pub fn parse_ban_code(text: &str) -> Option<String> {
     let compact: String = text.trim().chars().filter(|&c| c != '-').collect();
     let compact = compact.to_ascii_uppercase();
-    if compact.len() != 8 || !compact.bytes().all(|byte| CODE_ALPHABET.contains(&byte)) {
+    if compact.len() != 8
+        || !compact
+            .bytes()
+            .all(|byte| CODE_ALPHABET.contains(&byte) || byte == TXADMIN_EXTRA)
+    {
         return None;
     }
     Some(format!("{}-{}", &compact[..4], &compact[4..]))
@@ -621,13 +660,21 @@ mod tests {
     }
 
     #[test]
-    fn codes_use_their_alphabet_and_read_back_in_any_case() {
+    fn codes_use_their_alphabet_and_read_back_in_any_case_with_txadmins_ids_too() {
         let code = ban_code([0, 1, 2, 31, 32, 255, 8, 9]);
 
         assert_eq!(code, "ABC9-A9JK");
         assert_eq!(parse_ban_code("abc9a9jk"), Some(code.clone()));
         assert_eq!(parse_ban_code(" ABC9-A9JK "), Some(code));
-        for invalid in ["ABC9-A9J", "ABC9-A9JKL", "ABCO-A9JK", "ABC1-A9JK", ""] {
+        assert_eq!(parse_ban_code("b1ab-7xq2"), Some("B1AB-7XQ2".to_owned()));
+        for invalid in [
+            "ABC9-A9J",
+            "ABC9-A9JKL",
+            "ABCO-A9JK",
+            "ABC0-A9JK",
+            "ABCI-A9JK",
+            "",
+        ] {
             assert_eq!(parse_ban_code(invalid), None, "{invalid}");
         }
     }
@@ -688,6 +735,17 @@ mod tests {
         ));
         assert_eq!(BanSearch::parse("ip:1.2.3.4"), Err(SearchRefusal::Address));
         assert_eq!(BanSearch::parse("  "), Ok(None));
+    }
+
+    #[test]
+    fn a_line_another_tool_wrote_keeps_its_words_on_one_line_and_is_cut() {
+        assert_eq!(
+            imported_line(" Aimbot\n\non  stream\u{202E} ", 200),
+            Some("Aimbot on stream".to_owned())
+        );
+        assert_eq!(imported_line("abcdef", 3), Some("abc".to_owned()));
+        assert_eq!(imported_line("ab cdef", 3), Some("ab".to_owned()));
+        assert_eq!(imported_line(" \u{200B}\n ", 10), None);
     }
 
     #[test]

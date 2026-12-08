@@ -11,7 +11,7 @@ import { Permission } from '../api/generated/Permission';
 import { shortLicence } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { BanDialog, EditDialog, LiftDialog } from '../bans/dialogs';
-import { BanEdits, BanEnds, useBanScope } from '../bans/words';
+import { BanEdits, BanEnds, madeBy, useBanScope } from '../bans/words';
 import { Button, buttonVariants } from '../components/Button';
 import { Card } from '../components/Card';
 import { CopyValue } from '../components/CopyValue';
@@ -333,7 +333,7 @@ function BanRow({ ban, zone, onEdit, onLift }: { ban: Ban; zone: string } & RowA
                 <BanEnds ban={ban} zone={zone} />
             </td>
             <td className={cn(table.td, 'align-top whitespace-nowrap')}>
-                <span className="block text-ink">{ban.by}</span>
+                <span className="block text-ink">{madeBy(t, ban)}</span>
                 <span className="block font-mono text-small text-ink-3">{visit(ban.createdAt)}</span>
             </td>
             <td className={cn(table.td, 'align-top')}>
@@ -385,7 +385,7 @@ function BanItem({ ban, zone, onEdit, onLift }: { ban: Ban; zone: string } & Row
                 <div className="flex min-w-0 flex-col gap-0.5">
                     <dt className="text-meta text-ink-3">{words.by}</dt>
                     <dd className="text-ink">
-                        {ban.by}
+                        {madeBy(t, ban)}
                         <span className="block font-mono text-ink-3">{visit(ban.createdAt)}</span>
                     </dd>
                 </div>

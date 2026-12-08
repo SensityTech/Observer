@@ -23,6 +23,8 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info, warn};
 
 use crate::config::{Config, DataPaths, HttpConfig, HubTls};
+#[cfg(any(windows, target_os = "linux"))]
+use crate::fxserver_rights::FolderRights;
 use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
 use crate::update::{self, Arrival, Probation, RanBefore, Relaunch, Returned};
@@ -40,6 +42,12 @@ const AUDIT_FOLLOW_INTERVAL: Duration = Duration::from_secs(1);
 
 #[derive(Debug, Default, clap::Args)]
 pub struct RunArgs {
+    /// Run FXServer as this local account, apart from Observer, which must then run as root: a
+    /// resource can no longer read Observer's data. `observer service print-unit
+    /// --fxserver-account` prints the unit that does it.
+    #[cfg(target_os = "linux")]
+    #[arg(long, value_name = "NAME")]
+    fxserver_account: Option<String>,
     /// Show neither the status window nor the tray icon.
     #[cfg(windows)]
     #[arg(long)]
@@ -197,18 +205,57 @@ async fn run_until_stopped(
     let own_paths = own_paths.with(archive.root().to_path_buf());
     // Before the servers' supervisions, which start FXServer as this account from its first spawn.
     #[cfg(windows)]
-    let run_as = match args
+    let fxserver_account = args
         .service
         .as_ref()
-        .and_then(|service| service.fxserver_account.as_deref())
-    {
+        .and_then(|service| service.fxserver_account.clone());
+    #[cfg(windows)]
+    let run_as = match fxserver_account.as_deref() {
         Some(name) => Some(std::sync::Arc::new(crate::windows_service::log_on(name)?)),
         None => None,
     };
-    #[cfg(windows)]
+    #[cfg(target_os = "linux")]
+    let run_as = match args.fxserver_account.as_deref() {
+        Some(name) => Some(std::sync::Arc::new(crate::fxserver_rights::account(name)?)),
+        None => None,
+    };
+    #[cfg(any(windows, target_os = "linux"))]
     let fxserver_apart = run_as.is_some();
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "linux")))]
     let fxserver_apart = false;
+    #[cfg(windows)]
+    let rights = match &fxserver_account {
+        Some(name) => Some(FolderRights {
+            grantee: observer_platform::acl::Sid::of_account(name)
+                .with_context(|| format!("cannot find the account {name}"))?,
+            account: name.clone(),
+            record: paths.fxserver_folders.clone(),
+            own: own_paths.paths().to_vec(),
+            servers: servers.clone(),
+            features: features.clone(),
+        }),
+        None => None,
+    };
+    #[cfg(target_os = "linux")]
+    let rights = match &run_as {
+        Some(account) => {
+            let rights = FolderRights {
+                grantee: account.uid(),
+                account: account.name.clone(),
+                record: paths.fxserver_folders.clone(),
+                own: own_paths.paths().to_vec(),
+                servers: servers.clone(),
+                features: features.clone(),
+            };
+            let (kept_out, artifacts) = (own_paths.paths().to_vec(), paths.artifacts.clone());
+            let keeper = rights.clone();
+            tokio::task::spawn_blocking(move || keeper.keep_out(&kept_out, &artifacts))
+                .await
+                .context("the pass over Observer's folders failed")??;
+            Some(rights)
+        }
+        None => None,
+    };
     #[cfg(feature = "test-catalog")]
     let schedule = test_schedule()?;
     #[cfg(not(feature = "test-catalog"))]
@@ -228,7 +275,7 @@ async fn run_until_stopped(
         archive: archive.clone(),
         panel: config.http.listen,
         bridges: observer_fxserver::bridge::Bridges::default(),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         run_as,
         fxserver_apart,
         schedule,
@@ -421,6 +468,16 @@ async fn run_until_stopped(
         (None, Some(returned)) => returned.ran.clone(),
         (None, None) => RanBefore::default(),
     };
+    // Before FXServer first starts, which writes in its server's folder as its own account.
+    let following_rights = match rights {
+        Some(rights) => {
+            if let Err(error) = rights.follow().await {
+                warn!("cannot give FXServer's account the server folders: {error:#}");
+            }
+            Some(rights.watch(stop.clone()))
+        }
+        None => None,
+    };
     runs.boot(&ran_before).await;
     if let Some(probation) = probation.take()
         && let Some(outcome) = probation.confirm(&db, &clock).await
@@ -463,6 +520,9 @@ async fn run_until_stopped(
     // Its download stops with Observer; the job's end is audited.
     archiving.close().await;
     stop.cancel();
+    if let Some(following) = following_rights {
+        let _ = following.await;
+    }
     if let Err(error) = sftp.await {
         error!(%error, "the task that keeps SFTP's port failed");
     }

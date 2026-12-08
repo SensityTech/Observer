@@ -307,7 +307,7 @@ impl Words {
     pub fn uptime(self, started_at: Timestamp, now: Timestamp) -> String {
         let lasted = self.duration(now.duration_since(started_at).as_secs());
         if self.french {
-            format!("en ligne depuis {lasted}")
+            format!("démarré il y a {lasted}")
         } else {
             format!("up {lasted}")
         }
@@ -593,7 +593,7 @@ mod tests {
         }
         let (start, now) = (at("2026-10-29T08:00:00Z"), at("2026-10-29T10:14:00Z"));
         assert_eq!(EN.uptime(start, now), "up 2h 14m");
-        assert_eq!(FR.uptime(start, now), "en ligne depuis 2\u{a0}h 14\u{a0}min");
+        assert_eq!(FR.uptime(start, now), "démarré il y a 2\u{a0}h 14\u{a0}min");
     }
 
     #[test]

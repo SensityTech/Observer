@@ -102,18 +102,24 @@ export const sameServers = (a: readonly string[] | null, b: readonly string[] | 
     return a.length === b.length && a.toSorted().every((id, index) => id === sorted[index]);
 };
 
+/** A server's name from its id; a removed server keeps its id. */
+export function useServerName() {
+    const servers = useQuery(serversQuery).data?.servers ?? [];
+    return (id: string) => servers.find((server) => server.id === id)?.name ?? id;
+}
+
 /** The hub's paired nodes, none where the hub does not run. */
 const usePairedNodes = () => useQuery(nodesQuery).data?.nodes.filter((node) => node.key !== null) ?? [];
 
 /** The servers' names, by id, to show a limited role or account by; a node's as the hub names it. */
 export function useServerNames() {
     const { t } = useI18n();
-    const servers = useQuery(serversQuery).data?.servers ?? [];
+    const local = useServerName();
     const nodes = usePairedNodes();
     const name = (id: string) => {
         const [nodeId, serverId] = id.split('/');
         if (serverId === undefined) {
-            return servers.find((server) => server.id === id)?.name ?? id;
+            return local(id);
         }
         const node = nodes.find((each) => each.id === nodeId);
         const nodeName = node?.name ?? nodeId ?? id;

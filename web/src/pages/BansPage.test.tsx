@@ -55,6 +55,7 @@ const KAITO: Ban = {
     refused: 2,
     edits: [],
     fromHub: false,
+    fromTxadmin: false,
 };
 const TYPED: Ban = {
     ...KAITO,

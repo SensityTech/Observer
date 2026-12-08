@@ -389,7 +389,15 @@ impl Connection {
     /// change of the user's, or whose feature was turned off.
     async fn recheck(&mut self) -> Result<(), End> {
         match self.state.accounts.recheck(&self.caller).await {
-            Ok(Some(caller)) => self.caller = caller,
+            Ok(Some(caller)) => {
+                let moved = caller.access.on(None) != self.caller.access.on(None);
+                self.caller = caller;
+                // The list of nodes says what the account holds on each: it starts over.
+                if moved && self.followed.contains_key(&Topic::Nodes) {
+                    self.unfollow(Topic::Nodes);
+                    self.send(&ServerMessage::Resync { topic: Topic::Nodes })?;
+                }
+            }
             Ok(None) => return Err(End::Close(CLOSE_SESSION_ENDED)),
             Err(failure) => {
                 error!(error = %failure, "a live socket could not recheck its session");
