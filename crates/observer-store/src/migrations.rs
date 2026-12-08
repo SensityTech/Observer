@@ -258,6 +258,60 @@ mod tests {
     }
 
     #[test]
+    fn a_0038_database_keeps_its_tool_changes_and_takes_texture_dictionaries() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        conn.pragma_update(None, "foreign_keys", true).unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 38).unwrap();
+        let change = |format: &str, path: &str| {
+            format!(
+                "INSERT INTO tool_changes (server_id, tool, folder_path, folder_id, path, resource, format,
+                     original_sha256, patched_sha256, removals, state, opened_run, changed_run, opened_at,
+                     changed_at)
+                 VALUES ('default', 'duplicateArchetypes', 'D:/server-data', 'v-1', '{path}', 'props',
+                     '{format}', '{original}', '{patched}', '[]', 'applied', 1, 1,
+                     '2026-12-01T09:00:00.000Z', '2026-12-01T09:00:01.000Z')",
+                original = "a".repeat(64),
+                patched = "b".repeat(64),
+            )
+        };
+        conn.execute_batch(
+            "INSERT INTO tool_runs (server_id, tool, trigger, mode, started_at)
+             VALUES ('default', 'duplicateArchetypes', 'panel', 'fix', '2026-12-01T09:00:00.000Z')",
+        )
+        .unwrap();
+        conn.execute_batch(&change("ytyp", "resources/props/stream/camp.ytyp")).unwrap();
+        assert!(conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd")).is_err());
+
+        to_latest(&mut conn, &migrations).unwrap();
+
+        let kept: (i64, String, String) = conn
+            .query_row("SELECT id, path, format FROM tool_changes", [], |row| {
+                Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+            })
+            .unwrap();
+        assert_eq!(
+            kept,
+            (1, "resources/props/stream/camp.ytyp".to_owned(), "ytyp".to_owned())
+        );
+        conn.execute_batch(&change("ytd", "resources/maps/stream/pier.ytd")).unwrap();
+        assert!(conn.execute_batch(&change("ydr", "resources/maps/stream/dock.ydr")).is_err());
+        let next: i64 = conn
+            .query_row("SELECT max(id) FROM tool_changes", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(next, 2);
+        let indexes: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE type = 'index' AND tbl_name = 'tool_changes'
+                     AND name LIKE 'tool_changes_%'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(indexes, 6);
+    }
+
+    #[test]
     fn a_0018_database_keeps_its_bans_without_an_edit_or_a_template() {
         let mut conn = Connection::open_in_memory().unwrap();
         let migrations = Migrations::from_slice(MIGRATIONS);
