@@ -33,6 +33,9 @@ import { FilesCard, type Outcome } from './FilesCard';
 const SIDES = ['4096', '2048', '1024', '512'] as const;
 type Side = (typeof SIDES)[number];
 
+/** The most files one plan takes, as `MAX_TEXTURE_FILES` of the domain: the API refuses more. */
+const MAX_FILES = 500;
+
 /** The states the tools write in, as Observer checks them: FXServer neither runs nor is about to. */
 const STOPPED: ReadonlySet<ServerState> = new Set(['stopped', 'crashLoop']);
 
@@ -67,6 +70,15 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
     const stagedHere = staged !== null && staged.plan === plan;
     // A start wrote this plan: it says what was done, no longer what to do.
     const written = reportRun?.mode === 'fix' ? reportRun : null;
+    // A later start dropped this plan unwritten, its files changed since: it is to plan again.
+    const dropped =
+        reportRun !== null &&
+        reportRun.mode === 'report' &&
+        view.lastRun !== null &&
+        view.lastRun.id > reportRun.id &&
+        view.lastRun.mode === 'fix' &&
+        view.lastRun.plan === null;
+    const tooMany = ticked.length > MAX_FILES;
 
     const refresh = () => void queryClient.invalidateQueries({ queryKey: toolsQuery.queryKey });
     const took = (run: ToolRun) => {
@@ -153,14 +165,18 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
                             />
                         </span>
                         <span className="text-small text-ink-3 tabular-nums">
-                            {ticked.length === 0 ? words.noneTicked : words.ticked(ticked.length)}
+                            {ticked.length === 0
+                                ? words.noneTicked
+                                : tooMany
+                                  ? words.tooMany(ticked.length, MAX_FILES)
+                                  : words.ticked(ticked.length)}
                         </span>
                         <Button
                             size="sm"
                             icon={ScanSearch}
                             className="ml-auto max-md:ml-0"
                             pending={planning.isPending}
-                            disabled={busy || enhanced || ticked.length === 0}
+                            disabled={busy || enhanced || tooMany || ticked.length === 0}
                             onClick={() => planning.mutate()}
                         >
                             {words.plan}
@@ -208,7 +224,9 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
                             <span className="mr-auto text-small text-ink-2 tabular-nums">
                                 {words.totals(halved, kept.length, format.bytes(saved))}
                             </span>
-                            {written !== null ? (
+                            {dropped ? (
+                                <span className="text-small text-ink-2">{words.dropped}</span>
+                            ) : written !== null ? (
                                 <span className="text-small text-ink-2">
                                     {words.written(
                                         written.summary?.filesChanged ?? 0,

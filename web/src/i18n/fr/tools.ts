@@ -596,6 +596,8 @@ export const tools = section('tools', {
         pixels: (side) => `${number(side)}\u00a0px`,
         ticked: (files) => count(files, { one: '.ytd coché', other: '.ytd cochés' }),
         noneTicked: 'Cochez un .ytd dans la liste pour le planifier.',
+        tooMany: (files, most) =>
+            `${count(files, { one: '.ytd coché', other: '.ytd cochés' })}\u00a0: un plan en prend ${number(most)} au plus.`,
         tick: (name) => `Alléger ${name}`,
         tickAll: 'Cocher tous les .ytd affichés',
         plan: 'Planifier',
@@ -635,6 +637,8 @@ export const tools = section('tools', {
         stagedNow: (textures) =>
             `${count(textures, { one: 'texture sera allégée', other: 'textures seront allégées' })} avant le prochain démarrage de FXServer.`,
         otherStaged: 'Un plan précédent est en attente\u00a0: écrire celui-ci le remplace.',
+        dropped:
+            'Un démarrage a retiré ce plan sans l’écrire, ses fichiers ayant changé depuis\u00a0: planifiez-les de nouveau.',
         written: (files, when) => `Écrit dans ${file(files)} avant le démarrage du ${when}.`,
         unstage: 'Retirer',
         enhanced:

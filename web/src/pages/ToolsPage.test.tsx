@@ -379,6 +379,42 @@ describe('ToolWarningsPage', () => {
         });
     });
 
+    it('should not plan more texture dictionaries than a plan takes, and say how many it does', async () => {
+        const heavy = Array.from({ length: 501 }, (_, at) => ({
+            resource: 'maps',
+            file: `pier_${at}.ytd`,
+            tenths: 162,
+            memory: 'physical',
+            oversized: false,
+        }));
+        const textures = {
+            tool: 'heavyTextures',
+            settings: { atStart: 'off', differences: 'identical', escrowed: 'skip', excluded: [] },
+            version: null,
+            lastRun: null,
+            lastReport: null,
+            open: [],
+            elsewhere: [],
+            unreachable: [],
+            closed: [],
+            backupBytes: 0,
+            staged: null,
+        };
+        const { findByRole, getByRole, getByText } = shown(<ToolWarningsPage kind="heavy" />, {
+            'GET /servers/default/start/warnings': () => ({ ...WARNINGS, heavy }),
+            'GET /servers/default/tools': () => ({ tools: [...tools(false).tools, textures] }),
+        });
+        const optimiser = en.tools.textures;
+
+        fireEvent.click(await findByRole('checkbox', { name: optimiser.tickAll }));
+
+        expect(getByText(optimiser.tooMany(501, 500))).not.toBeNull();
+        expect((getByRole('button', { name: optimiser.plan }) as HTMLButtonElement).disabled).toBe(true);
+        fireEvent.click(getByRole('checkbox', { name: optimiser.tick('pier_0.ytd') }));
+        expect(getByText(optimiser.ticked(500))).not.toBeNull();
+        expect((getByRole('button', { name: optimiser.plan }) as HTMLButtonElement).disabled).toBe(false);
+    });
+
     it('should list the missing files by resource, with the manifest line that names each', async () => {
         const { findByRole } = shown(<ToolWarningsPage kind="missing" />);
 

@@ -5614,6 +5614,8 @@ export const en = {
             pixels: (side: number) => `${formatNumber('en', side)} px`,
             ticked: (files: number) => count(files, { one: '.ytd ticked', other: '.ytd ticked' }),
             noneTicked: 'Tick a .ytd in the list to plan it.',
+            tooMany: (files: number, most: number) =>
+                `${count(files, { one: '.ytd ticked', other: '.ytd ticked' })}: a plan takes ${formatNumber('en', most)} at most.`,
             tick: (file: string) => `Make ${file} lighter`,
             tickAll: 'Tick every .ytd shown',
             plan: 'Plan',
@@ -5655,6 +5657,7 @@ export const en = {
             stagedNow: (textures: number) =>
                 `${count(textures, { one: 'texture', other: 'textures' })} will be made lighter before the next start of FXServer.`,
             otherStaged: 'An earlier plan is staged: writing this one takes its place.',
+            dropped: 'A start dropped this plan unwritten, as its files changed since: plan them again.',
             written: (files: number, when: string) =>
                 `Written in ${count(files, { one: 'file', other: 'files' })} before the start of ${when}.`,
             unstage: 'Drop',

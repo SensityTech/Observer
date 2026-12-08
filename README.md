@@ -1331,11 +1331,12 @@ written.
 **Write before the next start** stages the plan. Before FXServer next starts, unless it starts
 again after a crash, the files it writes are planned again, without being built, since the work
 before a start has a time limit: the plan is written if it is still the one staged, and dropped once
-read either way, the console saying which. Each file goes through the journal the
-other tools write through, its original kept under `data/tools/backups`, and shows under **Files
-changed** below the plan, where **Undo** puts the original back with FXServer stopped. A file made
-lighter twice is rebuilt from its original each time, so undoing the second pass gives back the
-first.
+read either way, the console saying which. A start stopped before it tried the first file leaves the
+plan staged for the next one. Each file goes through the journal the other tools write through, its
+original kept under `data/tools/backups`, and shows under **Files changed** below the plan, where
+**Undo** puts the original back with FXServer stopped. A file made lighter twice is rebuilt from its
+original each time, so undoing the second pass gives back the first. Before each start, a file that
+someone else replaced or removed since leaves that list, and its backup is kept 30 days more.
 
 **Limits.**
 
