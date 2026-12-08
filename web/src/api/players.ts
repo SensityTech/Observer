@@ -129,6 +129,10 @@ export const shortToken = (token: string) => (token.length > 14 ? `${token.slice
 export const totalOf = (player: Pick<PlayerProfile, 'playMs' | 'importedMs' | 'inProgressMs'>) =>
     player.playMs + player.importedMs + player.inProgressMs;
 
+/** The sessions Observer saw, the one under way included: the stored count holds the ended ones. */
+export const sessionsOf = (player: Pick<PlayerProfile, 'sessions' | 'online'>) =>
+    player.sessions + (player.online ? 1 : 0);
+
 /** The day `back` days before `day`, both `YYYY-MM-DD`: calendar arithmetic, no zone involved. */
 export const dayBefore = (day: string, back: number) =>
     new Date(Date.parse(`${day}T00:00:00Z`) - back * 86_400_000).toISOString().slice(0, 10);

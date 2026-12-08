@@ -3095,6 +3095,7 @@ export const en = {
             average: 'Average',
             longest: 'Longest',
             noSession: 'None seen by Observer yet',
+            firstInProgress: 'The first one is under way',
             crashRate: 'Crashes',
             perHundredHours: 'per 100 h',
             serverRate: "The server's",

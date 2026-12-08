@@ -286,6 +286,14 @@ describe('PlayersPage', () => {
         expect(within(ruby!).getByText(en.players.online)).not.toBeNull();
     });
 
+    it("should count the session under way among a connected player's sessions", async () => {
+        await open('/players', MODERATOR);
+
+        // 19 sessions ended, and the one under way.
+        const [ruby] = rows('players-list');
+        expect(within(ruby!).getByText('20')).not.toBeNull();
+    });
+
     it('should give the list its visits by day, with the time in their tip', async () => {
         await open('/players', MODERATOR);
 
@@ -428,6 +436,23 @@ describe('PlayerPage', () => {
         expect(drops.getByRole('link', { name: en.drops.profileLog }).getAttribute('href')).toBe(
             '/statistics/stability?range=90d&profile=7',
         );
+    });
+
+    it("should count a connected player's first session as under way rather than say none was seen", async () => {
+        await open(
+            '/players/7',
+            MODERATOR,
+            api((url) =>
+                url.pathname === `${PLAYERS_PATH}/7`
+                    ? json({ ...PROFILE, sessions: 0, longestMs: 0 })
+                    : undefined,
+            ),
+        );
+
+        const tile = screen.getByRole('region', { name: en.players.profile.sessions });
+        expect(within(tile).getByText('1')).not.toBeNull();
+        expect(within(tile).getByText(en.players.profile.firstInProgress)).not.toBeNull();
+        expect(within(tile).queryByText(en.players.profile.noSession)).toBeNull();
     });
 
     it('should never show an address, only how many other licences shared it', async () => {
