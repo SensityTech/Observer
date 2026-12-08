@@ -3,6 +3,7 @@ import { expect, test, type Locator, type Page } from '@playwright/test';
 import type { PlayerPage } from '../src/api/generated/PlayerPage';
 import { en } from '../src/i18n/en';
 import { clothingFlows } from './clothing';
+import { crashKnowledgeFlows } from './crashKnowledge';
 import { diagnosticsFlows } from './diagnostics';
 import { discordFlows } from './discord';
 import { logFlows } from './logs';
@@ -337,6 +338,8 @@ test.describe.serial('Observer in a browser', () => {
             timeout: 120_000,
         });
     });
+
+    crashKnowledgeFlows(() => page);
 
     test('a one-off restart happens at its time', async () => {
         test.setTimeout(120_000);
