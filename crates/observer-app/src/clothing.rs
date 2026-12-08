@@ -39,8 +39,10 @@ use observer_domain::clothing::{
     AssetFacts, Budgets, BuildWarning, ClothingOverview, ClothingProjectDelta, ClothingProjectSummary,
     ClothingProjectView, ClothingState, DeployOutcome, Deployment, EditBatch, EditRefusal, Finding,
     FindingCounts, History, Issue, Item, LargestFile, NewProject, PackSummary, Project, ProjectOptions,
-    ResourceCandidate, SetAsideReason, Severity, TakeOver, TakenOver, TrashEntry, VersionCause, VersionInfo,
+    ResourceCandidate, SetAsideReason, Severity, TXD_STORE_MAX_INCREASE, TXD_STORE_POOL, TakeOver, TakenOver,
+    TrashEntry, TxdStore, VersionCause, VersionInfo, txd_store_increase_for,
 };
+use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use serde_json::json;
 use tokio::sync::{Mutex, Notify, watch};
@@ -109,6 +111,8 @@ struct Inner {
     wake: Notify,
     stopping: AtomicBool,
     live: watch::Sender<observer_domain::clothing::ClothingLive>,
+    /// The `TxdStore` pool as the cfg last read grows it, and when it was read.
+    pool: SyncMutex<Option<(std::time::Instant, Pool)>>,
 }
 
 fn store_error(error: ClothingStoreError) -> Error {
@@ -177,6 +181,7 @@ impl Clothing {
                 wake: Notify::new(),
                 stopping: AtomicBool::new(false),
                 live: watch::Sender::new(observer_domain::clothing::ClothingLive::default()),
+                pool: SyncMutex::new(None),
             }),
         })
         .inspect(Self::publish)
@@ -277,10 +282,11 @@ impl Clothing {
 
     pub async fn overview(&self) -> Result<ClothingOverview, Error> {
         let builds = self.builds();
+        let pool = self.pool().await;
         let mut projects = self
             .blocking(move |store| {
                 let mut summaries = Vec::new();
-                let streamed = streamed(store);
+                let streamed = streamed(store, pool);
                 for id in store.project_ids().map_err(store_error)? {
                     let Ok((record, project)) = store.head(&id) else {
                         continue;
@@ -305,11 +311,46 @@ impl Clothing {
     pub async fn view(&self, id: &str) -> Result<ClothingProjectView, Error> {
         let id = id.to_owned();
         let build = self.builds().remove(&id);
+        let pool = self.pool().await;
         self.blocking(move |store| {
             let (record, project) = store.head(&id).map_err(store_error)?;
-            Ok(view(store, &record, project, build.as_ref()))
+            Ok(view(store, &record, project, build.as_ref(), pool))
         })
         .await
+    }
+
+    /// The `TxdStore` pool as the server's cfg grows it: read again at most every few seconds, and
+    /// grown by nothing when the cfg cannot be read.
+    async fn pool(&self) -> Pool {
+        const FRESH: std::time::Duration = std::time::Duration::from_secs(5);
+        if let Some((at, pool)) = *self.inner.pool.lock().unwrap_or_else(PoisonError::into_inner)
+            && at.elapsed() < FRESH
+        {
+            return pool;
+        }
+        let launch = self
+            .inner
+            .servers
+            .launch_settings(&self.server())
+            .await
+            .ok()
+            .flatten();
+        let pool = match launch {
+            None => Pool::default(),
+            Some(launch) => {
+                let settings = launch.settings;
+                let base = (settings.edition == Edition::FivemLegacy).then_some(TXD_STORE_POOL);
+                let increase = tokio::task::spawn_blocking(move || txd_store_increase(&settings))
+                    .await
+                    .ok()
+                    .flatten()
+                    .unwrap_or(0);
+                Pool { increase, base }
+            }
+        };
+        *self.inner.pool.lock().unwrap_or_else(PoisonError::into_inner) =
+            Some((std::time::Instant::now(), pool));
+        pool
     }
 
     /// A new project with no pack yet: the first import or the first pack added makes one.
@@ -1630,22 +1671,73 @@ fn delta(before: &Project, view: ClothingProjectView) -> ClothingProjectDelta {
     }
 }
 
-/// What every project streams together: texture dictionaries and bytes.
+/// The game's `TxdStore` pool as the server's cfg grows it.
 #[derive(Debug, Clone, Copy, Default)]
-struct Streamed {
-    dictionaries: u32,
-    bytes: u64,
+struct Pool {
+    increase: u32,
+    base: Option<u32>,
 }
 
-/// What every project streams, when the settings set a budget for it.
-fn streamed(store: &Store) -> Option<Streamed> {
-    let settings = store.settings();
-    if settings.texture_dictionary_budget.is_none() && settings.stream_budget_mb.is_none() {
-        return None;
-    }
-    let mut total = Streamed::default();
+/// What the cfg the server runs adds to the `TxdStore` pool, the files it `exec`s included; none
+/// when it cannot be read.
+fn txd_store_increase(settings: &observer_domain::launch::LaunchSettings) -> Option<u32> {
+    use observer_fxserver::{cfg, server_data};
+    let data = PathBuf::from(&settings.data_path);
+    let text = cfg::read(&data.join(&settings.cfg_file)).ok()?;
+    let resources = server_data::walk(&data);
+    let context = cfg::Context {
+        panel: None,
+        others: Vec::new(),
+        edition: settings.edition,
+        onesync: settings.onesync,
+        probe_ports: false,
+        system_resources: None,
+        follow_outside: true,
+        convars: None,
+    };
+    Some(
+        cfg::scan(&data, &settings.cfg_file, &text, &resources, &context)
+            .pool_increase("TxdStore", TXD_STORE_MAX_INCREASE),
+    )
+}
+
+/// What every project streams together: texture dictionaries, and bytes when the settings set a
+/// budget for them.
+#[derive(Debug, Clone, Copy, Default)]
+struct Streamed {
+    txd_store: TxdStore,
+    bytes: Option<u64>,
+}
+
+/// The `.ytd` files a project streams: one per texture of each garment it builds.
+fn dictionaries(project: &Project) -> impl Iterator<Item = (&Item, &String)> {
+    project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
+        .flat_map(|item| {
+            item.textures
+                .iter()
+                .filter_map(move |texture| texture.asset.as_ref().map(|asset| (item, asset)))
+        })
+}
+
+fn streamed(store: &Store, pool: Pool) -> Streamed {
+    let weigh = store.settings().stream_budget_mb.is_some();
+    let mut total = Streamed {
+        txd_store: TxdStore {
+            clothing: 0,
+            increase: pool.increase,
+            base: pool.base,
+        },
+        bytes: weigh.then_some(0),
+    };
     for id in store.project_ids().unwrap_or_default() {
         let Ok((_, project)) = store.head(&id) else {
+            continue;
+        };
+        total.txd_store.clothing += count(dictionaries(&project).count());
+        let Some(bytes) = total.bytes.as_mut() else {
             continue;
         };
         for item in project
@@ -1653,48 +1745,52 @@ fn streamed(store: &Store) -> Option<Streamed> {
             .iter()
             .filter(|item| !item.is_dummy() && item.set_aside.is_none())
         {
-            let textures: Vec<&String> = item
-                .textures
-                .iter()
-                .filter_map(|texture| texture.asset.as_ref())
-                .collect();
-            total.dictionaries += count(textures.len());
             let files = item
                 .asset
                 .iter()
                 .chain(item.first_person.iter())
                 .chain(item.alternates.iter())
                 .chain(item.physics.iter())
-                .chain(textures);
-            total.bytes += files
+                .chain(item.textures.iter().filter_map(|texture| texture.asset.as_ref()));
+            *bytes += files
                 .filter_map(|digest| store.blob_path(digest).ok())
                 .filter_map(|path| std::fs::metadata(path).ok())
                 .map(|metadata| metadata.len())
                 .sum::<u64>();
         }
     }
-    Some(total)
+    total
 }
 
-/// The budgets of the settings that every project together passes.
-fn over_budget(store: &Store, streamed: Option<Streamed>) -> Vec<Issue> {
-    let Some(streamed) = streamed else {
-        return Vec::new();
-    };
+/// The budgets of the settings that every project together passes, and the pool the cfg leaves
+/// the game when clothing streams more than it adds.
+fn over_budget(store: &Store, streamed: Streamed) -> Vec<Issue> {
     let settings = store.settings();
-    let megabytes = u32::try_from(streamed.bytes / (1024 * 1024)).unwrap_or(u32::MAX);
+    let txd_store = streamed.txd_store;
     let mut issues = Vec::new();
     if let Some(budget) = settings
         .texture_dictionary_budget
-        .filter(|budget| streamed.dictionaries > *budget)
+        .filter(|budget| txd_store.clothing > *budget)
     {
         issues.push(Issue::TextureDictionariesOverBudget {
-            count: streamed.dictionaries,
+            count: txd_store.clothing,
             budget,
         });
     }
-    if let Some(budget) = settings.stream_budget_mb.filter(|budget| megabytes > *budget) {
+    let megabytes = streamed
+        .bytes
+        .map(|bytes| u32::try_from(bytes / (1024 * 1024)).unwrap_or(u32::MAX));
+    if let (Some(budget), Some(megabytes)) = (settings.stream_budget_mb, megabytes)
+        && megabytes > budget
+    {
         issues.push(Issue::StreamOverBudget { megabytes, budget });
+    }
+    if txd_store.clothing > txd_store.increase {
+        issues.push(Issue::TxdStorePool {
+            dictionaries: txd_store.clothing,
+            increase: txd_store.increase,
+            suggested: txd_store_increase_for(txd_store.clothing),
+        });
     }
     issues
 }
@@ -1703,7 +1799,7 @@ fn findings(
     project: &Project,
     facts: &BTreeMap<String, AssetFacts>,
     store: &Store,
-    streamed: Option<Streamed>,
+    streamed: Streamed,
 ) -> Vec<Finding> {
     rules::check(project, &|digest| {
         facts
@@ -1793,7 +1889,7 @@ fn summary(
     project: &Project,
     build: Option<&Build>,
     deployments: &[Deployment],
-    streamed: Option<Streamed>,
+    streamed: Streamed,
 ) -> ClothingProjectSummary {
     let garments: Vec<&Item> = project
         .items
@@ -1867,32 +1963,26 @@ fn summary(
     }
 }
 
-fn budgets(store: &Store, project: &Project, facts: &BTreeMap<String, AssetFacts>) -> Budgets {
-    let mut dictionaries = 0;
+fn budgets(project: &Project, facts: &BTreeMap<String, AssetFacts>, txd_store: TxdStore) -> Budgets {
+    let mut texture_dictionaries = 0;
     let mut largest: Option<LargestFile> = None;
-    for item in project
-        .items
-        .iter()
-        .filter(|item| !item.is_dummy() && item.set_aside.is_none())
-    {
-        for asset in item.textures.iter().filter_map(|texture| texture.asset.as_ref()) {
-            dictionaries += 1;
-            let bytes = facts.get(asset).map_or(0, AssetFacts::size);
-            if largest.as_ref().is_none_or(|known| bytes > known.bytes) {
-                largest = Some(LargestFile {
-                    item_id: item.id.clone(),
-                    asset: asset.clone(),
-                    bytes,
-                });
-            }
+    for (item, asset) in dictionaries(project) {
+        texture_dictionaries += 1;
+        let bytes = facts.get(asset).map_or(0, AssetFacts::size);
+        if largest.as_ref().is_none_or(|known| bytes > known.bytes) {
+            largest = Some(LargestFile {
+                item_id: item.id.clone(),
+                asset: asset.clone(),
+                bytes,
+            });
         }
     }
-    let _ = store;
     Budgets {
         slots: rules::slot_uses(project),
         ymt: rules::ymt_budget(project),
-        texture_dictionaries: dictionaries,
+        texture_dictionaries,
         largest_texture_file: largest,
+        txd_store,
     }
 }
 
@@ -1901,6 +1991,7 @@ fn view(
     record: &StoredRecord,
     project: Project,
     build: Option<&Build>,
+    pool: Pool,
 ) -> ClothingProjectView {
     let deployments = files::deployments(store, &project.id);
     let positions = places::positions(&project.items, &project.packs);
@@ -1945,11 +2036,12 @@ fn view(
             .last()
             .and_then(|next| store.cause(&project.id, *next)),
     };
+    let streamed = streamed(store, pool);
     ClothingProjectView {
         revision: record.head,
         positions,
-        budgets: budgets(store, &project, &facts),
-        findings: findings(&project, &facts, store, streamed(store)),
+        budgets: budgets(&project, &facts, streamed.txd_store),
+        findings: findings(&project, &facts, store, streamed),
         state: state(record, build, &deployments),
         history,
         changed,

@@ -279,6 +279,10 @@ export const clothingBase = piece<Clothing>()({
             title: 'Budget de streaming dépassé',
             about: 'Toutes les ressources de vêtements ensemble streament plus de mégaoctets que les réglages ne le permettent.',
         },
+        'txd-store-pool': {
+            title: 'Pool de textures non agrandi',
+            about: 'Chaque .ytd prend une place dans le pool TxdStore du jeu, que le jeu, les véhicules et les cartes remplissent aussi. Quand les vêtements streament plus que ce que le cfg ajoute au pool, les joueurs peuvent planter sur « TxdStore Pool Full » en se connectant.',
+        },
     },
     textures: (value) => count(value, { one: 'texture', other: 'textures' }),
     reserved: 'Place réservée',
@@ -493,7 +497,9 @@ export const clothingBase = piece<Clothing>()({
         unknownBuild: 'Le build du jeu du serveur n’est pas un de ceux que connaît Vestium.',
         ymtNote: (build) => (build === null ? 'Par genre' : `Par genre, build du jeu ${build}`),
         dictionaries: 'Dictionnaires de textures',
-        shared: 'Partagés avec les véhicules et les intérieurs',
+        shared: 'Partagés avec les véhicules et les cartes',
+        pool: (base, increase) => `Pool TxdStore : ${base}, plus ${increase} ajoutés par le cfg`,
+        poolUnmeasured: (increase) => `Le cfg ajoute ${increase} au pool TxdStore`,
         largest: 'Plus gros dictionnaire',
         gen9: 'Fichiers Gen9',
         gen9Missing: (missing) => `${garment(missing)} sans\u00a0: FiveM Enhanced ne peut pas les afficher`,
@@ -528,6 +534,14 @@ export const clothingBase = piece<Clothing>()({
         none: 'Rien trouvé\u00a0: les vérifications passent.',
         garment: (slot, position) => `${slot} ${position}`,
         more: (value) => `et ${number(value)} de plus`,
+        txdStore: (dictionaries, increase) =>
+            increase === 0
+                ? `Toutes les ressources de vêtements streament ${count(dictionaries, { one: 'dictionnaire de textures', other: 'dictionnaires de textures' })}, et le cfg n’agrandit pas le pool.`
+                : `Toutes les ressources de vêtements streament ${count(dictionaries, { one: 'dictionnaire de textures', other: 'dictionnaires de textures' })}, et le cfg agrandit le pool de ${number(increase)}.`,
+        txdStoreLine: 'Ajoutez cette ligne au cfg, puis redémarrez le serveur :',
+        txdStoreCopy: 'Copier la ligne',
+        txdStoreMax: (left) =>
+            `FiveM n’accepte pas de hausse plus grande : ${count(left, { one: 'dictionnaire prend', other: 'dictionnaires prennent' })} encore la place du jeu. Retirez des vêtements, ou regroupez leurs textures dans moins de fichiers.`,
         fix: (code, edits) => {
             const what = code === 'duplicate-model' ? 'Garder les deux' : 'Trier par nom de fichier';
             return edits > 1 ? `${what} (${number(edits)})` : what;

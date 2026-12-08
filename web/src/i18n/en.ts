@@ -7508,7 +7508,7 @@ export const en = {
             },
             clothingTextureBudget: {
                 label: 'Texture dictionaries at most',
-                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+                about: 'A finding warns when the resources together stream more, from 100 to 155,500: the game’s TxdStore pool, 105,500 under FiveM Legacy and up to 50,000 more by the cfg, is shared with vehicles and maps. Empty warns about nothing.',
             },
             clothingStreamBudget: {
                 label: 'Megabytes streamed at most',
@@ -9320,6 +9320,10 @@ export const en = {
                 title: 'Streaming budget passed',
                 about: 'All clothing resources together stream more megabytes than the settings allow.',
             },
+            'txd-store-pool': {
+                title: 'Texture pool not grown',
+                about: 'Each .ytd takes a place in the game’s TxdStore pool, which the game, the vehicles and the maps fill too. When clothing streams more than the cfg adds to the pool, players can crash with “TxdStore Pool Full” as they join.',
+            },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
@@ -9548,7 +9552,9 @@ export const en = {
             ymtNote: (build: number | null) =>
                 build === null ? 'Per gender' : `Per gender, game build ${build}`,
             dictionaries: 'Texture dictionaries',
-            shared: 'Shared with vehicles and interiors',
+            shared: 'Shared with vehicles and maps',
+            pool: (base: string, increase: string) => `TxdStore pool: ${base}, plus ${increase} from the cfg`,
+            poolUnmeasured: (increase: string) => `The cfg adds ${increase} to the TxdStore pool`,
             largest: 'Largest dictionary',
             gen9: 'Gen9 files',
             gen9Missing: (missing: number) =>
@@ -9590,6 +9596,14 @@ export const en = {
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+            txdStore: (dictionaries: number, increase: number) =>
+                increase === 0
+                    ? `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg does not grow the pool.`
+                    : `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg grows the pool by ${formatNumber('en', increase)}.`,
+            txdStoreLine: 'Add this line to the cfg, then restart the server:',
+            txdStoreCopy: 'Copy the line',
+            txdStoreMax: (left: number) =>
+                `FiveM takes no larger increase: ${count(left, { one: 'dictionary', other: 'dictionaries' })} still use the game’s own room. Take garments out, or keep their textures in fewer files.`,
         },
         importPage: {
             crumb: 'Import',

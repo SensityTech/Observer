@@ -1416,6 +1416,81 @@ async fn a_built_resource_downloads_as_a_zip_unless_exports_are_off() {
 }
 
 #[tokio::test]
+async fn clothing_that_streams_more_dictionaries_than_the_cfg_adds_to_the_pool_is_told_the_line_to_add() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let pool = |view: &ClothingProjectView| {
+        view.findings.iter().find_map(|finding| match &finding.issue {
+            issue @ Issue::TxdStorePool { .. } => Some((finding.severity, issue.clone())),
+            _ => None,
+        })
+    };
+
+    let bare = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(
+        pool(&bare),
+        Some((
+            Severity::Warning,
+            Issue::TxdStorePool {
+                dictionaries: 2,
+                increase: 0,
+                suggested: 1_000,
+            }
+        ))
+    );
+    assert_eq!(
+        bare.budgets.txd_store,
+        TxdStore {
+            clothing: 2,
+            increase: 0,
+            base: Some(TXD_STORE_POOL),
+        }
+    );
+
+    // Past FiveM's limit, FXServer refuses the line and keeps the one before.
+    fs::write(
+        lab.server().join("pools.cfg"),
+        "increase_pool_size \"TxdStore\" 60000
+",
+    )
+    .unwrap();
+    fs::write(
+        lab.server().join("server.cfg"),
+        "increase_pool_size \"TxdStore\" 1
+exec pools.cfg
+",
+    )
+    .unwrap();
+    let small = lab.restarted().await.view(&id).await.unwrap();
+    assert_eq!(
+        pool(&small).map(|(_, issue)| issue),
+        Some(Issue::TxdStorePool {
+            dictionaries: 2,
+            increase: 1,
+            suggested: 1_000,
+        })
+    );
+
+    fs::write(
+        lab.server().join("pools.cfg"),
+        "increase_pool_size \"TxdStore\" 6000
+",
+    )
+    .unwrap();
+    let grown = lab.restarted().await.view(&id).await.unwrap();
+    assert_eq!(pool(&grown), None);
+    assert_eq!(grown.budgets.txd_store.increase, 6_000);
+}
+
+#[test]
+fn the_increase_offered_covers_the_dictionaries_up_to_what_fivem_takes() {
+    assert_eq!(txd_store_increase_for(1), 1_000);
+    assert_eq!(txd_store_increase_for(38_000), 38_000);
+    assert_eq!(txd_store_increase_for(38_001), 39_000);
+    assert_eq!(txd_store_increase_for(70_000), TXD_STORE_MAX_INCREASE);
+}
+
+#[tokio::test]
 async fn a_budget_of_the_settings_warns_every_project_once_passed() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
@@ -1445,10 +1520,14 @@ async fn a_budget_of_the_settings_warns_every_project_once_passed() {
     let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
     let passed = over_budget(
         &store,
-        Some(Streamed {
-            dictionaries: 150,
-            bytes: 11 * 1024 * 1024,
-        }),
+        Streamed {
+            txd_store: TxdStore {
+                clothing: 150,
+                increase: 1_000,
+                base: Some(TXD_STORE_POOL),
+            },
+            bytes: Some(11 * 1024 * 1024),
+        },
     );
     assert_eq!(
         passed,
