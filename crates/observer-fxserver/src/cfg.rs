@@ -10,7 +10,7 @@ use std::ops::RangeInclusive;
 use std::path::{Component, Path, PathBuf, Prefix};
 
 use observer_domain::convars::{self, CfgConvar, CfgSetCommand};
-use observer_domain::edition::Edition;
+use observer_domain::edition::{Edition, ServerProgram};
 use observer_domain::enhanced;
 use observer_domain::launch::{MAX_TEXT_CHARS, OneSync};
 use observer_domain::server_data::{
@@ -91,7 +91,8 @@ pub struct Context {
     /// Binds each endpoint to see whether it is free, which only says something while FXServer,
     /// which holds them, is stopped.
     pub probe_ports: bool,
-    /// The selected build's `system_resources`, which the cfg may start too.
+    /// The selected build's `system_resources`, which the cfg may start too. Without one, the
+    /// system resources every measured build of the edition's program holds.
     pub system_resources: Option<PathBuf>,
     /// Reads the files `exec` reaches outside the data folder too, as FXServer runs them: at launch,
     /// where they may add the endpoint health is probed on. The setup's checks leave them unread:
@@ -224,8 +225,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         system: context
             .system_resources
             .as_deref()
-            .map(system_resources)
-            .unwrap_or_default(),
+            .map_or_else(|| shipped(context.edition.program()), system_resources),
         files: Vec::new(),
         read: HashSet::new(),
         looked_up: 0,
@@ -976,6 +976,18 @@ pub(crate) fn system_resources(folder: &Path) -> HashSet<String> {
         .filter(|entry| entry.path().is_dir())
         .filter_map(|entry| Some(entry.file_name().to_str()?.to_ascii_lowercase()))
         .collect()
+}
+
+/// The system resources every build measured of `program` holds, which a scan without a build
+/// counts on: FXServer 38435's `citizen/system_resources` holds `chat`, `webpack` and `yarn`, and
+/// cfx-server 180's `system_resources` holds `chat`. Both hold txAdmin too, which the scan names
+/// apart.
+fn shipped(program: ServerProgram) -> HashSet<String> {
+    let names: &[&str] = match program {
+        ServerProgram::FxServer => &["chat", "webpack", "yarn"],
+        ServerProgram::CfxServer => &["chat"],
+    };
+    names.iter().map(|&name| name.to_owned()).collect()
 }
 
 fn endpoint_params(written: &Written) -> FindingParams {
@@ -2308,6 +2320,27 @@ restart spawnmanager
                 (Some(9), Some("bank")),
                 (Some(11), Some("[gangs]"))
             ]
+        );
+    }
+
+    #[test]
+    fn before_a_build_is_chosen_the_system_resources_every_build_holds_are_not_missing() {
+        let folder = Folder::new();
+        let cfg = format!("{QUIET}ensure chat\nensure yarn\nensure webpack\nensure bank\n");
+        let missing = |edition: Edition| {
+            let context = Context {
+                edition,
+                ..context()
+            };
+            places(&folder.scan_with(&cfg, &context), FindingKind::ResourceMissing)
+        };
+
+        assert_eq!(missing(Edition::FivemLegacy), ["server.cfg:7"]);
+        assert_eq!(missing(Edition::Redm), ["server.cfg:7"]);
+        assert_eq!(
+            missing(Edition::FivemEnhanced),
+            ["server.cfg:5", "server.cfg:6", "server.cfg:7"],
+            "cfx-server holds no yarn or webpack"
         );
     }
 
