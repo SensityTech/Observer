@@ -18,7 +18,11 @@ with update checks on is offered this one on the About page.
 - **Permissions per server.** A role, and an account's own permissions, can hold on every server or on some only. Each request, live topic and panel page gets what its account holds on the server it is about.
 - **One game endpoint per server.** The setup's check, its save and the launch settings refuse an endpoint that the cfg of another server of this Observer already adds.
 - **Each server in the status window** and in systemd's status, on a line of its own once there are several. After an update, each server whose FXServer ran comes back, and systemd and the Windows service wait while any server's resources hold the stop.
+- **The hub's accounts on its nodes.** A hub account's permissions and roles can hold on its nodes' servers too. The rail chooses a node, then its server, and the panel goes through the hub. The hub reads every node's audit log, sends its bans to its nodes, and asks an outdated node to run its version. A node that leaves its hub keeps the hub's bans as its own. Settings → Node pairs this Observer with a hub, shows the link, forgets the hub and keeps host code from it.
+- **Endpoints shared between servers.** Each launch checks the cfg against the endpoints the other servers add, and the console warns when one is shared.
 - `observer fxserver` and `observer tools` take `--server <id>`; without it they work on the first server.
+![A node's server, chosen in the hub's rail](.github/screenshots/node-server.png)
+![A node's link to its hub](.github/screenshots/node-settings.png)
 
 ![The Servers settings](.github/screenshots/settings-servers.png)
 
@@ -30,6 +34,9 @@ with update checks on is offered this one on the About page.
 - **The builds catalog** reads Cfx.re's versions document first, the one txAdmin reads, and refuses an archive that does not match the SHA-256 it publishes. Cfx.re's builds are read from its CDN, as its download page links them since the end of 2026. **Follow the latest build**, off by default, applies the newest build at the next scheduled restart, on probation, and never takes again a build that already ran here.
 - **Restart rules.** The schedule can skip a restart that comes while no one is online, and plan one ten minutes ahead when FXServer's memory stays past a limit for a minute, in a run up an hour. Both start off.
 - **Windows service.** `observer service install`, from an elevated terminal, installs Observer as a Windows service that starts with Windows, whether or not anyone signs in, and stops FXServer gracefully as Windows shuts down. `--fxserver-account` runs FXServer as a local account of its own, which can no longer read Observer's database or change its executable. While the service runs, `observer.exe` started in a session opens the panel and keeps a tray icon.
+- **FXServer as an account of its own on Linux.** `sudo observer service print-unit --fxserver-account` prints a systemd unit that runs FXServer as a local account apart from Observer, kept out of Observer's data, configuration and executable by POSIX access lists. Under the Windows service and under systemd, that account is given the folder of each server the panel names, and loses one no server names.
+- **A server Cfx.re's list cannot reach.** When the server list says it could not reach the server, the panel says so, with what to check and the Windows firewall rules for its port.
+- **The cfg chain.** Observer reads the files the cfg's `exec` lines run, found or not, and reads them again once one changes. The launch settings' extra arguments count in the cfg findings, as set before the cfg runs.
 - **Resources while FXServer is stopped.** The Resources page reads the server folder as the next start would: started by the cfg or not, a manifest FXServer refuses, no manifest, two folders of one name, and what the cfg starts that no folder holds.
 - **The console completes on Tab** FXServer's commands, convars and the resources' names.
 
@@ -38,11 +45,14 @@ with update checks on is offered this one on the About page.
 ### Players and bans
 
 - **Players per server.** With several servers, a licence has a profile on every server it came to, and forgetting a player forgets them on that one server. The allowlist and the maintenance list belong to one server.
+- **txAdmin's bans.** The txAdmin import brings its bans after its players. A profile shows the bans that hold its licence on each server.
 - **Where a ban holds.** A ban holds on every server by default; once there are two servers, the ban dialog can limit it to the server it is made on. The Bans page, the profile and the confirmations before a lift or an edit say where it holds, and so does the audit log.
+- **Live map.** The owner's map image is cut once into tiles, so a large image loads only what is in view. The map moves and zooms from the keyboard.
 - **Player views.** **Watch** shows what a connected player sees, live, from their profile, the players list or the live map. The player's game sends its view to FXServer's own port: no streaming server, nothing to install, no port to open. Every view is in the audit log, and the player is not told. Off until the owner turns it on.
 
 ![A player's profile](.github/screenshots/player-profile.png)
 ![The Bans page](.github/screenshots/bans.png)
+![The live map](.github/screenshots/map.png)
 
 ### Logs
 
@@ -57,29 +67,41 @@ with update checks on is offered this one on the About page.
 - **Starts.** A page under Insights keeps how long each resource took in the latest sixty starts, and sets two starts side by side.
 - **Debug: threads and the profiler.** With Debug on, the Threads page shows how long each resource's Lua threads run between two waits, beside FXServer's hitches. The Profiler page captures FXServer's own profiler for 20 to 600 ticks and shows each tick, the time each resource ran and the ten longest ticks, with no restart. Debug counts nothing on Enhanced yet.
 - **Crash knowledge.** The staff writes what a crash signature means, what causes it and what the player and the server can do, and shares it with other servers as a JSON file. It shows beside each signature and each crash of the drop log. Off until the owner turns it on.
+- **Statistics.** A Measures view holds what the Overview kept folded, and a Stability view takes in the player drops. Drops are counted by quarter of an hour, so a day in a time zone off the full hour starts at its own midnight. A drop whose player the next player list still shows is marked as such and counted apart. Recursive errors and streamed files that would not decompress get signatures of their own.
 - **Browser notifications.** Each person can have their browser tell them that FXServer crashed, hung, did not start again, stopped answering, that a new build failed its trial, or that a log alert matched. They need HTTPS, or the panel opened on the host. Over HTTPS, a phone can add the panel to its home screen.
 
 ![Console findings](.github/screenshots/console-findings.png)
 ![Starts side by side](.github/screenshots/starts.png)
+![Statistics, Stability](.github/screenshots/stability.png)
+![Statistics, Measures](.github/screenshots/statistics-measures.png)
 
 ### Clothing
 
 - **Clothing projects.** The Clothing pages manage the server's clothing resources for the freemode peds, the way Vestium does on a desktop: take a resource over as a project, import garments from files, folders, a zip, `.vestfile` or `.dctpackage`, make textures from PNG or DDS, edit them in a grid the keyboard drives, check them, and build. Every change is a version, with undo, redo, a trash and a comparison of two versions.
 - **Deployment.** The build goes in place before the next start of FXServer, keeps the resource it replaces, and goes back by itself when FXServer cannot start the new one. Resources are prepared and put in place through a confined tree of the server folder, and copied when FXServer runs as an account of its own. A deployment says how many files lie at a path of 260 characters or more, which FXServer on Windows leaves out without a word.
 - **Preview and levels of detail.** A garment's model turns in 3D on the freemode ped, made from your own game files, and its levels of detail can be made from its high level; a missing level copies the one above when that one is light enough, so no level draws more than the one above it.
+- **First-person models and cloth physics.** A garment's panel adds, replaces or takes off its first-person model and its cloth physics. The 3D preview can show other garments worn with the one shown.
+- **Texture memory.** The clothing warns when it streams more texture dictionaries than the cfg leaves room for in the TxdStore pool, with the line to add, and can halve some textures of a heavy dictionary in their own format.
 - **Packs.** A project for Enhanced also writes `stream_enhanced/`. Each collection's YMT is named by its `dlcName`, as Durty Cloth Tool's packs are. A pack whose name ends with a digit names its further collections `<name>_2`, and keeps those already built under Vestium's `<name>2`, which saved outfits point to. A folder watched over SFTP imports what is dropped in it.
 
 ![A clothing project](.github/screenshots/clothing.png)
 
 ### Tools
 
+- **Heavy textures.** The Heavy assets page plans lighter texture dictionaries, stages them through the fix journal for the next start, and undoes them. Not on Enhanced yet.
 - **Enhanced readiness.** A report on the Tools page says, resource by resource, what in the server folder and the cfg will not pass as is on Enhanced, how serious it is, and where each rule comes from. It only reads, and FXServer may run. `observer tools readiness` prints the same report.
 
 ![Enhanced readiness](.github/screenshots/readiness.png)
+![Heavy assets and lighter textures](.github/screenshots/heavy-assets.png)
 
 ### SFTP
 
+![File access in the settings](.github/screenshots/settings-files.png)
+
 - **A folder per server.** Each server's folder is served to the groups on it; a login whose groups are on several servers sees a folder per server at its root, which My account names.
+- **Pipelines and sessions.** A pipeline can be edited and given a new key, and a key revoked even while SFTP is off. Settings list the live sessions and close one, and set the transfer rates, the budgets per session, the disk floor and the connections allowed before a login.
+- **Folders move.** A folder moves with everything in it, once each entry was checked where it is and where it goes. Only the files the cfg's `exec` chain runs are refused, no longer every `*.cfg`, and never another server's folder inside this one.
+- Your resources hear what changed over SFTP through `observer:filesChanged` (contract 11).
 
 ### Backups
 
@@ -89,14 +111,17 @@ with update checks on is offered this one on the About page.
 
 ### Security and accounts
 
+- **Two-factor authentication.** An account with a password turns it on under My account, with an authenticator app and ten recovery codes. Signing in, and each time the panel asks for the password again, then asks for a code. The owner can require it for every account with a password. Discord accounts are never asked. `observer user reset-two-factor <name>` turns it off from the host.
 - **Roles and signing in with Discord.** Accounts can hold named roles, each a set of permissions. Once the owner sets up a Discord application and a bot, the staff signs in with Discord, and their roles on the community's server give them Observer roles, read again every 2 minutes. Turning Discord sign-in off signs those accounts out; the owner's own password keeps working whatever happens to Discord.
+- **Reviews.** The last parts added to this release were reviewed for security and for correctness, each fix with a test that fails without it: confined reads of the server folder against links and junctions an account of FXServer could plant, key files kept private, a folder resolved as far as it exists before it is compared, and stops halfway through a write that no longer leave a half-written file.
 - **A node keeps to what the hub's panel may take from it**: no page or script, no path of its own, no other topic, no line in the audit log, and few handshakes at once. A node never gives its hub a password, a session, a backup's credentials, a setup link or a private key.
 
 ![Users, roles and where they hold](.github/screenshots/users.png)
+![My account and two-factor authentication](.github/screenshots/two-factor.png)
 
 ### Panel and French
 
-- **French.** The panel and the Windows status window speak English and French. Each account picks its language under My account, and the sign-in page offers the choice too; English stays the default. The status window and the tray follow Windows' language.
+- **French.** The panel and the Windows status window speak English and French, every screen of them. Each account picks its language under My account, and the sign-in page offers the choice too; English stays the default. The status window and the tray follow Windows' language.
 - Long addresses, paths and names fold at their separators instead of being cut. Tables and cards that overflowed at 1440 px fit, and the faintest text of both themes reads at AA contrast. On a phone, the status card folds into one line, with its actions, build and next restart in one menu.
 
 ![The panel in French](.github/screenshots/overview-fr.png)
@@ -105,7 +130,8 @@ with update checks on is offered this one on the About page.
 
 ### Integration contract
 
-- **Contract version 10.** `getContractVersion()` returns 10. Version 8 added the `log` export. Version 9 changed whom a kick, the drop of a banned player and a direct message reach: the player under the server id the staff saw, while they still hold the licence the staff saw; `observer:directMessage` carries that licence in `license`. Version 10 gave log lines a `level`, a `target` and what each player is to the line, took fields in Discord's form, and raised each resource's budget to 50 lines a second. The Documentation page describes each version, with a guide to move from Discord webhooks.
+- **Contract version 11.** `getContractVersion()` returns 11. Version 11 added the server's state, which the bridge keeps for your resources to read: `getServerState`, `getNextRestart`, `getMaintenance`, `getAllowlist` and `observer:stateChanged`, and `observer:filesChanged` for what changed in the server folder over SFTP. A resource that calls none of them sees nothing new.
+- **Contract version 10.** Version 8 added the `log` export. Version 9 changed whom a kick, the drop of a banned player and a direct message reach: the player under the server id the staff saw, while they still hold the licence the staff saw; `observer:directMessage` carries that licence in `license`. Version 10 gave log lines a `level`, a `target` and what each player is to the line, took fields in Discord's form, and raised each resource's budget to 50 lines a second. The Documentation page describes each version, with a guide to move from Discord webhooks.
 
 ### Fixes
 
@@ -115,21 +141,27 @@ with update checks on is offered this one on the About page.
 - A resource that the work before a start put in place, as a clothing deployment does, is no longer reported missing.
 - After an import, the catalog is read again, so a build the owner brings shows whether Cfx.re still offers it.
 
+### More screenshots
+
+The other pages: [audit log](.github/screenshots/audit.png), [server.cfg](.github/screenshots/cfg.png), [console](.github/screenshots/console.png), [crash knowledge](.github/screenshots/crash-knowledge.png), [Debug threads](.github/screenshots/debug-threads.png), [Documentation](.github/screenshots/docs.png), [players](.github/screenshots/players.png), [players on a phone](.github/screenshots/players-phone.png), [resources](.github/screenshots/resources.png), [build settings](.github/screenshots/settings-builds.png), [features](.github/screenshots/settings-features.png), [server setup](.github/screenshots/setup.png), [Statistics timeline](.github/screenshots/statistics.png), [a second server](.github/screenshots/test-server.png), [server tools](.github/screenshots/tools.png).
+
 ### Upgrading from 0.1.0-rc.6
 
-- Install it from the About page, or stop Observer, replace the executable and start it again. At the first start Observer writes a `pre-migration` backup to `data/backups/`, then migrates the state database (sixteen new migrations, 0023 to 0038), the statistics database (one) and the file changes database (one), and creates `logs.sqlite3`. 0.1.0-rc.6 refuses a migrated state database: to go back, restore that backup.
+- Install it from the About page, or stop Observer, replace the executable and start it again. At the first start Observer writes a `pre-migration` backup to `data/backups/`, then migrates the state database (twenty new migrations, 0023 to 0042), the statistics database (three) and the file changes database (one), and creates `logs.sqlite3`. 0.1.0-rc.6 refuses a migrated state database: to go back, restore that backup.
 - Every server saved before is taken as FiveM Legacy, under the id `default`. The owner of a RedM server picks RedM in the setup, which says when the cfg's `gamename` is not the edition's game.
-- **Contract version 10**: a resource that expects 7 exactly must accept 10. A `log` call written for version 8 or 9 works as it did.
+- **Contract version 11**: a resource that expects 7 exactly must accept 11. A `log` call written for version 8 or 9 works as it did.
 - New permissions: `LOGS_VIEW`, `LOGS_PRIVATE`, `LOGS_EXPORT`, `CLOTHING_VIEW`, `CLOTHING_MANAGE`, `CLOTHING_DEPLOY`, `PLAYERS_WATCH`, `BACKUPS_RESTORE` and `CRASH_NOTES_WRITE`. The owner holds them; other accounts get none until the owner grants them, by hand or through a role, under Settings → Users and permissions. Existing permissions hold on every server.
 - On by default: the log channels and the clothing projects. Turn them off in Settings → Features, or with `logs = "off"` or `clothing = "off"` under `[features]` in `observer.toml`. Until someone creates a clothing project or takes a resource over, the clothing writes nothing in the server folder.
 - Off by default: Servers, Hub, Node, Player views, Database restores, Crash knowledge and Debug; Follow the latest build, the schedule's new rules and Discord sign-in. While the player views are on, each start of FXServer carries a second resource of Observer's, which every player loads.
 - The build archive starts at *Current and installed*: Observer downloads the recommended and latest builds and keeps the installed ones, under `data/build-archive/`, up to 20 GB, at 5 MB/s. Set it to *Off* under Settings → FXServer builds to download nothing.
+- Two-factor authentication starts optional. Once the owner requires it, every account with a password must set it up before it can do anything else.
+- SFTP no longer refuses every `*.cfg`, only the files the cfg's `exec` chain runs.
 - New outbound connections: Cfx.re's versions document at `txapi.cfx-services.net` when builds are listed, and `discord.com` once Discord sign-in is set up. A node connects to its hub, never the other way.
 - Observer keeps running in the session it was started from until someone installs the Windows service.
 
 ### Not verified on a real server
 
-Everything above runs in the tests against a fake FXServer, and the release was tried on Windows with it. These were never seen on a real server with real players: cfx-server's console, HTTP endpoints and stop as Observer reads them (only measured on build 180, without players); the Windows service's start at boot and stop at shutdown, and FXServer under an account of its own; player views; Discord sign-in against a real Discord application; a restore on MySQL; a clothing pack built by Observer loading in a game; a hub and its nodes on separate hosts.
+Everything above runs in the tests against a fake FXServer, and the release was tried on Windows with it. These were never seen on a real server with real players: cfx-server's console, HTTP endpoints and stop as Observer reads them (only measured on build 180, without players); the Windows service's start at boot and stop at shutdown, and FXServer under an account of its own on Windows and on Linux; anything on Linux, which this release was not run on; player views; Discord sign-in against a real Discord application; a restore on MySQL; a clothing pack built by Observer loading in a game; a hub and its nodes on separate hosts.
 
 ## 0.1.0-rc.6
 
