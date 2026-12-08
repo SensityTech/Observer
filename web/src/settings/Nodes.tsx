@@ -1,4 +1,4 @@
-import { useMutation, useQuery } from '@tanstack/react-query';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { KeyRound, Plus, Trash2, TriangleAlert, Unplug } from 'lucide-react';
 import { useState } from 'react';
 
@@ -26,8 +26,15 @@ export function NodesSettings() {
     const { t } = useI18n();
     const words = t.settings.nodes;
     const list = useQuery(nodesQuery);
+    const client = useQueryClient();
     const [outcome, setOutcome] = useState<Outcome | null>(null);
     const [pairing, setPairing] = useState<{ shown: NodePairing; again: boolean } | null>(null);
+    // The live topic says it too, but not while the socket is down.
+    const changed = () => void client.invalidateQueries({ queryKey: nodesQuery.queryKey });
+    const shown = (given: NodePairing, again: boolean) => {
+        changed();
+        setPairing({ shown: given, again });
+    };
 
     return (
         <>
@@ -45,12 +52,10 @@ export function NodesSettings() {
                     <NodeRows
                         nodes={list.data.nodes}
                         onOutcome={setOutcome}
-                        onPairing={(shown) => setPairing({ shown, again: true })}
+                        onPairing={(given) => shown(given, true)}
+                        onRemoved={changed}
                     />
-                    <AddNode
-                        onOutcome={setOutcome}
-                        onPairing={(shown) => setPairing({ shown, again: false })}
-                    />
+                    <AddNode onOutcome={setOutcome} onPairing={(given) => shown(given, false)} />
                 </>
             )}
             {pairing !== null && (
@@ -99,10 +104,12 @@ function NodeRows({
     nodes,
     onOutcome,
     onPairing,
+    onRemoved,
 }: {
     nodes: NodeEntry[];
     onOutcome: (outcome: Outcome | null) => void;
     onPairing: (pairing: NodePairing) => void;
+    onRemoved: () => void;
 }) {
     const { t } = useI18n();
     const words = t.settings.nodes;
@@ -119,6 +126,7 @@ function NodeRows({
         onSuccess: () => {
             setRemoving(null);
             onOutcome({ tone: 'success', message: words.removed });
+            onRemoved();
         },
         onError: (error) => {
             setRemoving(null);

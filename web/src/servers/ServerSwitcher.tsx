@@ -30,7 +30,10 @@ export const useShowPlace = () => {
     return useCallback(
         (place: Place) => {
             setCurrentPlace(place);
-            client.removeQueries({ predicate: (query) => !KEPT.has(query.queryKey[0]) });
+            // The lists alone: a server's setup, under `servers` too, reads the host it runs on.
+            client.removeQueries({
+                predicate: (query) => !(query.queryKey.length === 1 && KEPT.has(query.queryKey[0])),
+            });
         },
         [client],
     );

@@ -120,3 +120,29 @@ describe('Node settings', () => {
         });
     });
 });
+
+describe('Node settings, a link settling', () => {
+    afterEach(() => {
+        cleanup();
+        vi.unstubAllGlobals();
+        vi.useRealTimers();
+    });
+
+    it('should read the link again until it is up, then stop', async () => {
+        vi.useFakeTimers({ shouldAdvanceTime: true });
+        const hub = PAIRED.hub as NonNullable<NodeLink['hub']>;
+        const links: NodeLink[] = [
+            { ...PAIRED, hub: { ...hub, link: 'connecting', error: null } },
+            { ...PAIRED, hub: { ...hub, link: 'online', error: null } },
+        ];
+        const sent = serve({ 'GET /settings/node': () => Response.json(links.shift() ?? links[0]) });
+        await openSettings('/settings/node');
+
+        expect(screen.getByText(node.links.connecting)).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(3_500);
+        expect(await screen.findByText(node.links.online)).not.toBeNull();
+        await vi.advanceTimersByTimeAsync(10_000);
+
+        expect(sent.filter(({ route }) => route === 'GET /settings/node')).toHaveLength(2);
+    });
+});
