@@ -86,6 +86,14 @@ export function FilesSettings() {
         />
     );
     const dialogs = <PipelineDialogs open={open} close={close} changed={changed} setOpen={setOpen} />;
+    if (listen.isPending) {
+        return (
+            <>
+                <CategoryHead category="files" />
+                <SftpAddress />
+            </>
+        );
+    }
     if (listen.data?.open === false || sftpNotListening(groups.error)) {
         const revocable = (accesses.data?.services.length ?? 0) > 0;
         return (
