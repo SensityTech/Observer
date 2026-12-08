@@ -215,7 +215,7 @@ export function ToolWarningsPage({ kind }: { kind: Kind }) {
                                                 <td
                                                     className={cn(
                                                         table.td,
-                                                        'font-mono text-small [overflow-wrap:anywhere]',
+                                                        'min-w-36 font-mono text-small [overflow-wrap:anywhere]',
                                                     )}
                                                 >
                                                     {asset.file}
