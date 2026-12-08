@@ -861,8 +861,8 @@ log records each save and each version put back with the number of lines added a
 their text.
 
 The page edits a plain UTF-8 file of at most 512 KiB. It refuses a link, a read-only file, a file in
-another encoding, which a save would damage, and the files the cfg runs with `exec`: those are edited on the host or
-over SFTP, and the checks still read them.
+another encoding, which a save would damage, and the files the cfg runs with `exec`: those are edited on the host,
+and the checks still read them.
 
 ## Resources
 
@@ -976,11 +976,26 @@ server's id (`/default/resources/…`, `/test/resources/…`), each under the ru
 and a file never moves from one to another. While the `servers` feature is off, only the first
 server's folder is served.
 
-Whatever the groups say, no one reaches the cfg files (`*.cfg`, which hold the licence key and the
-database string), `cache/`, Observer's own folders and `observer.toml`, `.git`, `.env` files and key
-files. Every change is in the audit log; uploads are written to a temporary file and swapped in only
-when complete, so FXServer never reads half a file. Observer never restarts a resource after an
-upload: restart it on the [Resources](#resources) page, or let your own resource react.
+Whatever the groups say, no one reaches the files the server's cfg runs: the cfg of the launch
+settings and every file its `exec` lines reach, there or not yet, whatever their extension. They hold
+the licence key and the database string, and run with every right on the console. Observer reads that
+chain again as soon as one of its files changes, and an upload that would land on one of them is
+refused when it ends. While part of the chain cannot be read (an `exec @resource/…`, a file over 1 MiB,
+a chain too deep or too long, a path on another host), every `*.cfg` file is refused; any other `.cfg`
+file is an ordinary file. Nor does anyone reach `cache/`, Observer's own folders and `observer.toml`,
+the folder of another server lying inside this one, `.git`, `.env` files and key files. Every change is
+in the audit log; uploads are written to a temporary file and swapped in only when complete, so
+FXServer never reads half a file. Observer never restarts a resource after an upload: restart it on the
+[Resources](#resources) page, or let your own resource react.
+
+A folder renames or moves with everything in it, within one server's folder. Observer first walks it
+while no upload, folder change or tool write lands: each entry below must be renamable where it is and
+creatable where it goes, under no deny rule at either path, gaining no right there, and none of the
+files refused above. A link, a junction or a mount point inside refuses the move, and so does a folder
+of more than 10,000 entries; Windows also refuses it while a file inside is open, by FXServer or by an
+upload under way. A folder never moves into itself or over another entry. The audit log has one entry
+for the move, with the number of entries it carried, and **File changes** credits whoever moved it for
+every file below.
 
 ## What changed since the last start
 
@@ -2098,9 +2113,11 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
 - **Two languages, in the panel only.** The panel and the status window are in English and French; the
   command line and the logs are in English. A text added after the translation shows in English until
   it is translated.
-- **SFTP: folders are not renamed or moved,** files are; every `*.cfg` file is refused until Observer
-  reads which ones the server executes; a file FXServer holds open on Windows cannot be replaced until
-  it lets go of it.
+- **SFTP:** the cfg files refused are those the launch cfg's `exec` chain reaches; a file run later,
+  from the console or by a resource, is an ordinary file, and while part of the chain cannot be read
+  every `*.cfg` file is refused. A folder move walks 10,000 entries at most and refuses any link inside.
+  On Windows, a file FXServer holds open cannot be replaced until it lets go of it, nor a folder holding
+  one moved.
 - **Database backups:** MariaDB and MySQL only; one database per server; no encryption by Observer
   (use the destination's); an S3 copy is one upload of 5 GiB at most; an SFTP host must offer an
   Ed25519 or ECDSA host key, as every OpenSSH since 6.5 does; a restore keeps the tables made since
