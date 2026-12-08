@@ -43,6 +43,8 @@ impl TextureError {
             Self::Empty => UnchangedCause::Empty,
             Self::Enhanced => UnchangedCause::Enhanced,
             Self::Resize => UnchangedCause::Resize,
+            Self::NoTexture(_) => UnchangedCause::NoTexture,
+            Self::NotReducible(_) => UnchangedCause::Unwritable,
         }
     }
 }
