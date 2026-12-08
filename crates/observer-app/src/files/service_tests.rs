@@ -397,5 +397,5 @@ async fn a_live_session_is_listed_until_it_drops_and_a_manager_closes_it_audited
     assert_eq!(closed[0].details["read"]["bytes"], 21);
 
     drop(live);
-    assert!(lab.files.sessions().is_empty());
+    assert_eq!(lab.files.sessions(), []);
 }

@@ -936,7 +936,7 @@ async fn a_live_session_shows_what_it_read_and_ends_when_a_manager_closes_it() {
     assert_eq!(closed["read"]["bytes"], manifest.len());
     assert_eq!(lab.entries(AuditAction::FileSessionOpened).await, 1);
     assert_eq!(lab.entries(AuditAction::FileSessionDisconnected).await, 1);
-    assert!(lab.files.sessions().is_empty());
+    assert_eq!(lab.files.sessions(), []);
     assert!(
         lab.connect("linus", Arc::clone(&lab.key)).await.is_some(),
         "it may log in again"

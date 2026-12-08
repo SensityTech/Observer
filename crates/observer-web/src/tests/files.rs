@@ -163,9 +163,15 @@ async fn an_account_adds_and_removes_its_own_keys_with_the_password_again() {
     assert_eq!(mine.json()["keys"], json!([]));
 }
 
-#[tokio::test]
-async fn a_leaked_key_is_revoked_while_sftp_is_off_and_nothing_else_about_files_answers() {
-    let server = Server::new().await;
+/// The owner, `linus` and a key of his, a pipeline holding a group, then SFTP turned off.
+async fn sftp_off_with_a_pipeline_and_a_key(
+    server: &Server,
+) -> (
+    super::Session,
+    super::Session,
+    serde_json::Value,
+    serde_json::Value,
+) {
     let owner = server.owner().await;
     let linus = server.member(&owner, "linus", "1").await;
     let group = server
@@ -186,7 +192,6 @@ async fn a_leaked_key_is_revoked_while_sftp_is_off_and_nothing_else_about_files_
         )
         .await;
     assert_eq!(pipeline.status, StatusCode::CREATED, "{}", pipeline.text);
-    let pipeline = pipeline.json()["access"].clone();
     let key = server
         .call(
             Method::POST,
@@ -205,6 +210,14 @@ async fn a_leaked_key_is_revoked_while_sftp_is_off_and_nothing_else_about_files_
         )
         .await;
     assert_eq!(off.status, StatusCode::OK, "{}", off.text);
+    (owner, linus, pipeline.json()["access"].clone(), key)
+}
+
+#[tokio::test]
+async fn a_leaked_key_is_revoked_while_sftp_is_off_and_nothing_else_about_files_answers() {
+    let server = Server::new().await;
+    let (owner, linus, pipeline, key) = sftp_off_with_a_pipeline_and_a_key(&server).await;
+    let group = &pipeline["groups"][0];
     let service = format!("/api/files/services/{}", pipeline["id"]);
     let change = json!({
         "enabled": true,
