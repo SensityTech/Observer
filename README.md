@@ -1572,17 +1572,17 @@ url = "wss://hub.example.com:40131"
 
 Then the owner turns the hub feature on, and restarts Observer.
 
-**Pairing.** In the hub's panel, the owner adds a node with an id and a name, with the password
-again. The hub shows a pairing string once: the hub's address, a code good for one use and 30
-minutes, the hub's public key and the SHA-256 of its certificate. On the node, with the node feature
-on, the owner pastes the string under Settings, with the password again, or runs `observer node pair`
-and pastes it on standard input; the string never goes on a command line, where every user of the
-host can read it. The node draws an Ed25519 key of its own, kept in `data/node/node-key`, outside the
-database and so outside its backups, and the hub keeps the public half. Removing the node at the hub,
-or unpairing at the node, ends the pairing for good; a new string, which the hub shows again for the
-same node, pairs again. The command line works while Observer runs: a running node takes a pairing,
-or an unpairing, within half a minute. A node whose database was restored without its key file has to
-pair again.
+**Pairing.** In the hub's panel, under **Settings › Nodes**, the owner adds a node with an id and a
+name, with the password again. The hub shows a pairing string once: the hub's address, a code good
+for one use and 30 minutes, the hub's public key and the SHA-256 of its certificate. On the node,
+with the node feature on, the owner pastes the string under **Settings › Node**, with the password
+again, or runs `observer node pair` and pastes it on standard input; the string never goes on a
+command line, where every user of the host can read it. The node draws an Ed25519 key of its own,
+kept in `data/node/node-key`, outside the database and so outside its backups, and the hub keeps the
+public half. Removing the node at the hub, or unpairing at the node, ends the pairing for good; a
+new string, which the hub shows again for the same node, pairs again. The command line works while
+Observer runs: a running node takes a pairing, or an unpairing, within half a minute. A node whose
+database was restored without its key file has to pair again.
 
 **The link.** The node opens the connection itself, to `/api/nodes/connect` on the hub's port: no
 port opens on the game hosts. At every connection, each side sends a random nonce, and each signs
@@ -1591,13 +1591,14 @@ the hub's audit log, and a nonce seen before is refused. No password and no toke
 link drops, the node tries again after 1 second, then 2, 4 and so on up to a minute, plus up to a
 second drawn at random.
 
-**What the hub's users do on a node.** A request of the hub's panel for a node's server goes to the
-node, which answers it through its own API, behind the route's own permission check, with what the
-hub's account holds there and whether it entered its password lately. The node's audit log names the
-account `hub:<name>`, and the node copies its audit log to the hub, which keeps it. Only the routes of
-a server go through: the node's accounts, roles, features and settings stay in its own panel. The
-live topics of a node's servers follow the same way. A request body stops at 1 MiB, the clothing
-uploads at 64 MiB.
+**What the hub's users do on a node.** Once a node has paired, the top of the hub's rail chooses a
+node, then one of its servers, and every page of the panel shows that server. A request of the hub's
+panel for a node's server goes to the node, which answers it through its own API, behind the route's
+own permission check, with what the hub's account holds there and whether it entered its password
+lately. The node's audit log names the account `hub:<name>`, and the node copies its audit log to
+the hub, which keeps it. Only the routes of a server go through: the node's accounts, roles,
+features and settings stay in its own panel. The live topics of a node's servers follow the same
+way. A request body stops at 1 MiB, the clothing uploads at 64 MiB.
 
 **What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
 owner may. The node's owner can keep from the hub what runs code on the host, every route only the
@@ -1614,9 +1615,10 @@ node that falls into the wrong hands reaches no further than its own answers: th
 JSON, text, images or downloads, never as a page or a script, keeps only the servers whose ids can go
 in a path, and passes on only the live messages of the topics it asked for.
 
-**When a node is unreachable,** the hub shows it offline since it was last seen, with its servers'
-last known states, and refuses every action on it. The node goes on alone: supervision, the schedule,
-backups and bans run as before, and its audit log reaches the hub once it is back.
+**When a node is unreachable,** the hub shows it offline since it was last seen, under Settings ›
+Nodes with its servers' last known states and above every page of its servers, and refuses every
+action on it. The node goes on alone: supervision, the schedule, backups and bans run as before, and
+its audit log reaches the hub once it is back.
 
 **TLS on the hub's port.** Observer serves no TLS on its panel; the hub's port is the one exception.
 The first time, the hub draws a certificate of its own, kept in `data/hub/` beside its key, and the
