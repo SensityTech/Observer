@@ -1459,7 +1459,8 @@ staff and other communities wrote.
   range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
   narrowest explanation comes first.
 - **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
-  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  crashes the base explains, counted over every signature of the range and not only those the card
+  lists, and beside each crash in the drop log. The Crash knowledge page lists
   every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
 - **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
   only who sees players sees the name. Forgetting the player deletes their findings.

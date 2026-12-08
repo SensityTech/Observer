@@ -771,6 +771,7 @@ impl Later {
             SessionWrite::Close { closure, .. } | SessionWrite::Reclassify(closure) => {
                 !ids.contains(&closure.id)
             }
+            SessionWrite::StillListed(id) => !ids.contains(id),
         });
         self.attaches.retain(|(session, _, _)| !ids.contains(session));
         ids.len()
@@ -1269,6 +1270,7 @@ impl Worker {
                         }
                         SessionWrite::Close { closure, .. } => stored_sessions::close(tx, closure)?,
                         SessionWrite::Reclassify(closure) => stored_sessions::reclassify(tx, closure)?,
+                        SessionWrite::StillListed(id) => stored_sessions::still_listed(tx, *id)?,
                     }
                 }
                 for (session, pseudonym, credit) in &attaches {
@@ -1407,6 +1409,7 @@ impl Worker {
                     clamped = counts.clamped,
                     rosters_given_up = counts.rosters_given_up,
                     unmatched_labels = counts.unmatched_labels,
+                    still_listed = counts.still_listed,
                     "players' upkeep"
                 );
             }

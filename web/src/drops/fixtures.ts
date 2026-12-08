@@ -216,7 +216,7 @@ export const SUMMARY: DropsSummary = {
     playedMs: 1_390 * HOUR,
     sessions: 1_520,
     repeatCrashers: [{ crashes: 7, player: { id: 7, license: LICENSE, name: 'Ruby Vex' } }],
-    coverage: { sessions: 1_520, missed: 70, lost: 12 },
+    coverage: { sessions: 1_520, missed: 70, lost: 12, stillListed: 3 },
     keptFrom: '2026-10-23T19:00:00Z',
 };
 
@@ -455,6 +455,7 @@ export const LOG: DropLog = {
             generation: 2,
             synthesized: false,
             incident: false,
+            stillListed: false,
         },
         {
             id: 900,
@@ -473,6 +474,7 @@ export const LOG: DropLog = {
             generation: 2,
             synthesized: false,
             incident: false,
+            stillListed: true,
         },
         {
             id: 899,
@@ -491,6 +493,7 @@ export const LOG: DropLog = {
             generation: 1,
             synthesized: true,
             incident: false,
+            stillListed: false,
         },
     ],
     next: '1761760800000.899',
