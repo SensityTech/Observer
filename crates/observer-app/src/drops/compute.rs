@@ -628,6 +628,8 @@ pub(super) struct Signatures {
     pub players_ever: HashMap<i64, i64>,
     /// For each signature, the players behind each of its examples, in the same order.
     pub example_players: HashMap<i64, Vec<i64>>,
+    /// Every signature of the range and its crashes, the table's 50 and those after.
+    pub every: Vec<(stored::SignatureRow, i64)>,
 }
 
 pub(super) fn signatures(
@@ -672,6 +674,7 @@ pub(super) fn signatures(
     let mut rollups = Rollups::default();
     let mut entries = Vec::new();
     let mut example_players = HashMap::new();
+    let mut every = Vec::with_capacity(subjects.len());
     for (((subject, total), comparison), verdict) in subjects.iter().zip(&comparisons).zip(&verdicts) {
         let Some(row) = info.get(subject) else {
             continue;
@@ -681,6 +684,7 @@ pub(super) fn signatures(
             total.drops,
             players_ever.get(subject).copied().unwrap_or(0) >= 2,
         );
+        every.push((row.clone(), total.drops));
         if entries.len() >= SIGNATURES_SHOWN {
             continue;
         }
@@ -722,6 +726,7 @@ pub(super) fn signatures(
         shared_builds: rollups.shared_builds(crashes),
         players_ever,
         example_players,
+        every,
     })
 }
 

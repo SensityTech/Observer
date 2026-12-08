@@ -839,3 +839,39 @@ async fn a_change_is_compared_with_the_week_before_and_a_rise_is_told_from_noise
     assert!(row.trend.now.unwrap() > 6.0 * row.trend.before.unwrap());
     assert!(!row.open, "the week after has passed");
 }
+
+#[tokio::test]
+async fn every_signature_of_the_range_is_counted_beyond_the_fifty_the_table_lists() {
+    let mut lab = Lab::new().await;
+    let run = lab.run(1, NOW_MS - 2 * DAY_MS, None, 3095).await;
+    for at in 0..60_i64 {
+        let signature: &'static str = Box::leak(format!("ERR_TEST_{at:02}").into_boxed_str());
+        // The first signature crashes twice: it leads the table, the others follow by id.
+        for _ in 0..if at == 0 { 2 } else { 1 } {
+            lab.play(
+                run,
+                NOW_MS - 20 * HOUR_MS + at * 60_000,
+                30_000,
+                DropCategory::Crash,
+                Some(signature),
+                None,
+            )
+            .await;
+        }
+    }
+
+    let found = lab
+        .read(|conn| signatures(conn, DropsRange::Day, now(), &TimeZone::UTC, 0))
+        .await;
+
+    assert_eq!(found.table.crashes, 61);
+    assert_eq!(found.table.signatures.len(), SIGNATURES_SHOWN);
+    assert_eq!(found.every.len(), 60);
+    assert_eq!(found.every.iter().map(|(_, drops)| drops).sum::<i64>(), 61);
+    assert!(
+        found
+            .every
+            .iter()
+            .any(|(row, drops)| row.signature == "ERR_TEST_59" && *drops == 1)
+    );
+}
