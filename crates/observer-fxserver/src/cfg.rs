@@ -144,10 +144,21 @@ pub struct Scan {
     /// Where FXServer opens each file the chain runs, the cfg included, whether a file is there or
     /// not: the path as written from the data folder, and where it resolves when it does.
     pub runs: Vec<PathBuf>,
-    /// Whether `runs` holds every file the chain may run: false when one was left unread.
-    pub runs_whole: bool,
+    /// Whether `runs` holds every file the chain may run.
+    pub runs_known: RunsKnown,
     /// Every `increase_pool_size` with a pool and a whole number, in the order FXServer runs them.
     pub pool_increases: Vec<PoolIncrease>,
+}
+
+/// How much of a chain [`Scan::runs`] holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RunsKnown {
+    Whole,
+    /// A file FXServer may run was left unread: past the depth, a resource's, outside, too large.
+    Partial,
+    /// A file of the chain is there but could not be read, which may pass: what it runs is known once
+    /// it is read.
+    Unreadable,
 }
 
 /// An `increase_pool_size` as written.
@@ -281,6 +292,7 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         convars: Vec::new(),
         convars_cut: false,
         runs: vec![data.join(cfg_file)],
+        unreadable: false,
         pool_increases: Vec::new(),
     };
     if let Ok(resolved) = fs::canonicalize(data.join(cfg_file)) {
@@ -297,20 +309,41 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
 /// cfg, then each `exec` target the scan follows, found or not, where it is written and where it
 /// resolves. A chain with a file left unread, or a cfg that cannot be read, is not known whole.
 pub fn executed(data: &Path, cfg_file: &str) -> Executed {
-    runs(data, cfg_file).0
+    chain(data, cfg_file).below(data)
 }
 
-/// [`executed`], with every path it read or looked for.
-fn runs(data: &Path, cfg_file: &str) -> (Executed, Vec<PathBuf>) {
+/// Where FXServer opens each file a chain runs, the cfg included.
+#[derive(Debug, Clone)]
+struct Chain {
+    runs: Vec<PathBuf>,
+    /// Whether `runs` holds every file the chain may run.
+    whole: bool,
+    /// A file of the chain is there but could not be read, which may pass: it is read again.
+    unreadable: bool,
+}
+
+impl Chain {
+    /// The files it runs inside the folder `root`, which may be another server's.
+    fn below(&self, root: &Path) -> Executed {
+        let runs: Vec<&PathBuf> = self.runs.iter().collect();
+        Executed::new(below(root, &runs), self.whole)
+    }
+}
+
+fn chain(data: &Path, cfg_file: &str) -> Chain {
     let launched = data.join(cfg_file);
+    let alone = |whole: bool, unreadable: bool| Chain {
+        runs: vec![launched.clone()],
+        whole,
+        unreadable,
+    };
     let text = match read(&launched) {
         Ok(text) => text,
         // FXServer then runs no cfg at all.
-        Err(ReadError::NotAFile) => return (Executed::new(below(data, &[&launched]), true), vec![launched]),
-        Err(ReadError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
-            return (Executed::new(below(data, &[&launched]), true), vec![launched]);
-        }
-        Err(_) => return (Executed::new(below(data, &[&launched]), false), vec![launched]),
+        Err(ReadError::NotAFile) => return alone(true, false),
+        Err(ReadError::Io(error)) if error.kind() == io::ErrorKind::NotFound => return alone(true, false),
+        Err(ReadError::TooLarge) => return alone(false, false),
+        Err(ReadError::Io(_)) => return alone(false, true),
     };
     let context = Context {
         panel: None,
@@ -325,8 +358,11 @@ fn runs(data: &Path, cfg_file: &str) -> (Executed, Vec<PathBuf>) {
         arguments: Vec::new(),
     };
     let scan = scan(data, cfg_file, &text, &Resources::default(), &context);
-    let paths: Vec<&PathBuf> = scan.runs.iter().collect();
-    (Executed::new(below(data, &paths), scan.runs_whole), scan.runs)
+    Chain {
+        runs: scan.runs,
+        whole: scan.runs_known == RunsKnown::Whole,
+        unreadable: scan.runs_known == RunsKnown::Unreadable,
+    }
 }
 
 /// How many times [`ExecutedCache`] reads the chain again, at most, while its files change under
@@ -339,7 +375,7 @@ const CHAIN_READS: usize = 3;
 pub struct ExecutedCache {
     data: PathBuf,
     cfg_file: String,
-    kept: Option<(Executed, Stamps)>,
+    kept: Option<(Chain, Stamps)>,
 }
 
 /// Each path a read relied on, with what it was then.
@@ -371,14 +407,16 @@ impl ExecutedCache {
         }
     }
 
-    /// The files the chain runs now. Each path is looked at before the read that relies on it, so a
-    /// change during the read is seen next time; a read that finds paths it had not looked at
-    /// looks again, and past [`CHAIN_READS`] the chain is not known whole.
-    pub fn current(&mut self) -> Executed {
-        if let Some((executed, stamps)) = &self.kept
+    /// The files the chain runs now inside the folder `root`, its own or another server's. Each
+    /// path is looked at before the read that relies on it, so a change during the read is seen next
+    /// time; a read that finds paths it had not looked at looks again, and past [`CHAIN_READS`] the
+    /// chain is not known whole. A chain with a file that could not be read is read again each time.
+    pub fn current(&mut self, root: &Path) -> Executed {
+        if let Some((chain, stamps)) = &self.kept
+            && !chain.unreadable
             && stamps.iter().all(|(path, kept)| stamp(path) == *kept)
         {
-            return executed.clone();
+            return chain.below(root);
         }
         let mut looked: Vec<PathBuf> = self
             .kept
@@ -387,19 +425,28 @@ impl ExecutedCache {
             .unwrap_or_default();
         for _ in 0..CHAIN_READS {
             let stamps: Stamps = looked.iter().map(|path| (path.clone(), stamp(path))).collect();
-            let (executed, read) = runs(&self.data, &self.cfg_file);
-            let unseen: Vec<PathBuf> = read.into_iter().filter(|path| !looked.contains(path)).collect();
+            let read = chain(&self.data, &self.cfg_file);
+            let unseen: Vec<PathBuf> = read
+                .runs
+                .iter()
+                .filter(|path| !looked.contains(path))
+                .cloned()
+                .collect();
             if unseen.is_empty() {
-                self.kept = Some((executed.clone(), stamps));
+                let executed = read.below(root);
+                self.kept = Some((read, stamps));
                 return executed;
             }
             looked.extend(unseen);
         }
         let stamps = looked.iter().map(|path| (path.clone(), stamp(path))).collect();
-        let (executed, _) = runs(&self.data, &self.cfg_file);
-        let partial = Executed::new(executed.paths().to_vec(), false);
-        self.kept = Some((partial.clone(), stamps));
-        partial
+        let partial = Chain {
+            whole: false,
+            ..chain(&self.data, &self.cfg_file)
+        };
+        let executed = partial.below(root);
+        self.kept = Some((partial, stamps));
+        executed
     }
 }
 
@@ -492,6 +539,10 @@ struct Written {
     place: Place,
 }
 
+#[expect(
+    clippy::struct_excessive_bools,
+    reason = "each flag tells one way the scan fell short of the whole chain"
+)]
 struct Scanner<'a> {
     data: &'a Path,
     /// The data folder as the file system resolves it, which every file read must stay inside.
@@ -532,6 +583,8 @@ struct Scanner<'a> {
     /// A setting was left out, past `MAX_CONVARS`.
     convars_cut: bool,
     runs: Vec<PathBuf>,
+    /// A file the chain runs is there but could not be read.
+    unreadable: bool,
     pool_increases: Vec<PoolIncrease>,
 }
 
@@ -951,6 +1004,11 @@ impl Scanner<'_> {
                 self.unchecked = true;
                 self.list(name, CfgFileState::TooLarge);
             }
+            Err(ReadError::Io(error)) if error.kind() != io::ErrorKind::NotFound => {
+                self.unreadable = true;
+                self.list(name, CfgFileState::Missing);
+                self.report_at(FindingKind::ExecMissing, place, params);
+            }
             Err(ReadError::Io(_) | ReadError::NotAFile) => {
                 self.list(name, CfgFileState::Missing);
                 self.report_at(FindingKind::ExecMissing, place, params);
@@ -1032,7 +1090,13 @@ impl Scanner<'_> {
             database: self.database,
             convars_complete: !self.unchecked && !self.convars_cut,
             runs: self.runs,
-            runs_whole: !self.unchecked,
+            runs_known: if self.unreadable {
+                RunsKnown::Unreadable
+            } else if self.unchecked {
+                RunsKnown::Partial
+            } else {
+                RunsKnown::Whole
+            },
             convars: self.convars,
             pool_increases: self.pool_increases,
         }
@@ -2226,19 +2290,93 @@ restart spawnmanager
         folder.file("configs/net.cfg", "set a 1\n");
         let mut cache = ExecutedCache::new(folder.data(), "server.cfg".to_owned());
 
-        assert_eq!(sorted(&cache.current()), ["configs/net.cfg", "server.cfg"]);
-        assert_eq!(sorted(&cache.current()), ["configs/net.cfg", "server.cfg"]);
+        assert_eq!(
+            sorted(&cache.current(&folder.data())),
+            ["configs/net.cfg", "server.cfg"]
+        );
+        assert_eq!(
+            sorted(&cache.current(&folder.data())),
+            ["configs/net.cfg", "server.cfg"]
+        );
         folder.file("configs/net.cfg", "set a 1\nexec configs/keys.cfg\n");
         assert_eq!(
-            sorted(&cache.current()),
+            sorted(&cache.current(&folder.data())),
             ["configs/keys.cfg", "configs/net.cfg", "server.cfg"]
         );
         folder.file("configs/keys.cfg", "exec secrets.cfg\n");
-        let executed = cache.current();
+        let executed = cache.current(&folder.data());
         assert!(executed.is_whole());
         assert_eq!(
             sorted(&executed),
             ["configs/keys.cfg", "configs/net.cfg", "secrets.cfg", "server.cfg"]
+        );
+    }
+
+    #[test]
+    fn another_servers_chain_is_told_by_the_files_it_runs_in_this_folder() {
+        let folder = Folder::new();
+        let shared = folder.dir.path().join("shared");
+        fs::create_dir_all(shared.join("db")).unwrap();
+        folder.file(
+            "server.cfg",
+            "exec ../shared/db/keys.cfg
+exec configs/net.cfg
+",
+        );
+        let mut cache = ExecutedCache::new(folder.data(), "server.cfg".to_owned());
+
+        let there = cache.current(&shared);
+
+        assert!(there.is_whole());
+        assert_eq!(sorted(&there), ["db/keys.cfg"]);
+        assert_eq!(
+            sorted(&cache.current(&folder.data())),
+            ["configs/net.cfg", "server.cfg"]
+        );
+    }
+
+    /// Opens `path` so that nothing else reads it until the file returned drops.
+    #[cfg(windows)]
+    fn locked(path: &Path) -> File {
+        use std::os::windows::fs::OpenOptionsExt;
+        fs::OpenOptions::new()
+            .read(true)
+            .share_mode(0)
+            .open(path)
+            .unwrap()
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_file_of_the_chain_that_cannot_be_read_leaves_it_unknown_until_it_is_read() {
+        let folder = Folder::new();
+        folder.file(
+            "server.cfg",
+            "exec configs/net.cfg
+",
+        );
+        folder.file(
+            "configs/net.cfg",
+            "exec configs/keys.cfg
+",
+        );
+        folder.file(
+            "configs/keys.cfg",
+            "rcon_password hunter2
+",
+        );
+        let mut cache = ExecutedCache::new(folder.data(), "server.cfg".to_owned());
+
+        let held = locked(&folder.data().join("configs/net.cfg"));
+        let while_held = cache.current(&folder.data());
+        drop(held);
+        let after = cache.current(&folder.data());
+
+        assert!(!while_held.is_whole(), "{while_held:?}");
+        assert!(after.is_whole());
+        assert_eq!(
+            sorted(&after),
+            ["configs/keys.cfg", "configs/net.cfg", "server.cfg"]
         );
     }
 
