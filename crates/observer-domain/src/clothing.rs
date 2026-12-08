@@ -911,7 +911,7 @@ pub enum Issue {
     StreamOverBudget { megabytes: u32, budget: u32 },
     /// Every clothing project together streams more texture dictionaries than the cfg's
     /// `increase_pool_size "TxdStore"` adds to the game's pool, which then gives clothing the room
-    /// the game, the vehicles and the maps count on: past it, FiveM stops with « TxdStore Pool Full ».
+    /// the game, the vehicles and the maps count on: past it, FiveM stops with `TxdStore Pool Full`.
     #[serde(rename_all = "camelCase")]
     TxdStorePool {
         dictionaries: u32,

@@ -77,11 +77,11 @@ export function PedToggle({
                 to="/settings/$category"
                 params={{ category: 'clothing' }}
                 className={cn(
-                    'inline-flex h-8 items-center gap-1.5 rounded-sm border border-dashed border-line-strong bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2.5 text-small text-ink-2 backdrop-blur-sm hover:text-ink',
+                    'inline-flex min-h-8 items-center gap-1.5 rounded-sm border border-dashed py-1 border-line-strong bg-[color-mix(in_srgb,var(--surface)_85%,transparent)] px-2.5 text-small text-ink-2 backdrop-blur-sm hover:text-ink',
                     className,
                 )}
             >
-                <PersonStanding size={16} aria-hidden="true" />
+                <PersonStanding size={16} aria-hidden="true" className="flex-none" />
                 {t.clothing.preview.noPed}
             </Link>
         );
