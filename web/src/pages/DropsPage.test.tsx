@@ -191,7 +191,15 @@ describe('DropsPage', () => {
         // 82 of 1,520 sessions closed by Observer: more than 5%, said once.
         expect(screen.getByText(en.drops.coverage(82, 1_520, '5.4%', 70, 12))).not.toBeNull();
         // 3 reported drops FXServer's next list contradicted, said whatever their share.
-        expect(screen.getByText(en.drops.stillListed(3))).not.toBeNull();
+        expect(screen.getByText(en.drops.stillListed(3, true))).not.toBeNull();
+    });
+
+    it('should tell a statistics viewer of the drops still listed without sending them to a log they cannot see', async () => {
+        await open('/statistics/stability', ANALYST);
+
+        const notice = screen.getByText(en.drops.stillListed(3, false));
+        expect(notice.textContent).not.toContain(en.drops.log.stillListed);
+        expect(screen.queryByText(en.drops.stillListed(3, true))).toBeNull();
     });
 
     it('should keep the log, the reason groups and the names from a statistics viewer', async () => {

@@ -23,8 +23,8 @@ export const drops = section('drops', {
     exportFailed: 'L’export n’a pas pu être fait.',
     loading: 'Lecture des déconnexions',
     failed: 'Les déconnexions n’ont pas pu être lues. Nouvelle lecture dans 30 s.',
-    stillListed: (shown) =>
-        `La liste des joueurs suivante de FXServer montrait encore ${count(shown, { one: 'joueur', other: 'joueurs' })} après leur déconnexion signalée, sous le même identifiant de serveur et la même licence : ${shown === 1 ? 'cette déconnexion n’a' : 'ces déconnexions n’ont'} peut-être pas eu lieu. ${shown === 1 ? 'Elle compte' : 'Elles comptent'} dans les taux comme signalée${shown === 1 ? '' : 's'} ; le journal ${shown === 1 ? 'la' : 'les'} marque « Encore listé ».`,
+    stillListed: (shown, withLog) =>
+        `La liste des joueurs suivante de FXServer montrait encore ${count(shown, { one: 'joueur', other: 'joueurs' })} après leur déconnexion signalée, sous le même identifiant de serveur et la même licence : ${shown === 1 ? 'cette déconnexion n’a' : 'ces déconnexions n’ont'} peut-être pas eu lieu. ${shown === 1 ? 'Elle compte' : 'Elles comptent'} dans les taux comme signalée${shown === 1 ? '' : 's'}${withLog ? ` ; le journal ${shown === 1 ? 'la' : 'les'} marque « Encore listé »` : ''}.`,
     coverage: (closed, sessions, share, missed, lost) =>
         `Observer a clos lui-même ${number(closed)} sur ${count(sessions, { one: 'session', other: 'sessions' })} (${share})\u00a0: ${number(missed)} ont quitté la liste des joueurs de FXServer sans déconnexion, ${number(lost)} étaient encore ouvertes à l’arrêt d’Observer. Leur fin n’est pas connue\u00a0: elles restent hors des taux et de la répartition.`,
     categories: {
