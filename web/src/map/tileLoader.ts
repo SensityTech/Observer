@@ -1,7 +1,11 @@
+/** The longest pause before tiles that failed are asked for again. */
+const LONGEST_PAUSE = 60_000;
+
 /**
  * The tiles of the owner's image, fetched with the session key as `blob:` addresses: a few at a
  * time, the ones in view in the order asked, a tile no longer in view no longer fetched. What it
- * keeps is bounded: past `keep`, the tiles out of view longest are let go.
+ * keeps is bounded: past `keep`, the tiles out of view longest are let go. A tile that failed is
+ * asked for again after a pause, which doubles while tiles keep failing: Observer may be restarting.
  */
 export class TileLoader {
     private readonly urls = new Map<string, string>();
@@ -12,12 +16,17 @@ export class TileLoader {
     private readonly listeners = new Set<() => void>();
     private changes = 0;
     private closed = false;
+    private retry: ReturnType<typeof setTimeout> | undefined;
+    private pause: number;
 
     constructor(
         private readonly fetchTile: (path: string, signal: AbortSignal) => Promise<Blob>,
         private readonly atOnce = 6,
         private readonly keep = 400,
-    ) {}
+        private readonly firstPause = 5_000,
+    ) {
+        this.pause = firstPause;
+    }
 
     /** The tiles in view, the first to come first; any other is no longer fetched. */
     want(paths: readonly string[]) {
@@ -71,6 +80,9 @@ export class TileLoader {
     /** Lets every tile go and fetches nothing more until `open`. */
     close() {
         this.closed = true;
+        clearTimeout(this.retry);
+        this.retry = undefined;
+        this.failed.clear();
         for (const controller of this.loading.values()) {
             controller.abort();
         }
@@ -101,6 +113,7 @@ export class TileLoader {
                     return;
                 }
                 this.urls.set(path, URL.createObjectURL(blob));
+                this.pause = this.firstPause;
                 this.letGo();
                 this.changes += 1;
                 for (const listener of this.listeners) {
@@ -108,8 +121,9 @@ export class TileLoader {
                 }
             })
             .catch(() => {
-                if (!controller.signal.aborted) {
+                if (!controller.signal.aborted && !this.closed) {
                     this.failed.add(path);
+                    this.retryLater();
                 }
             })
             .finally(() => {
@@ -120,6 +134,19 @@ export class TileLoader {
                     this.pump();
                 }
             });
+    }
+
+    /** Asks again, after the pause, for the tiles that failed and are still in view. */
+    private retryLater() {
+        if (this.retry !== undefined) {
+            return;
+        }
+        this.retry = setTimeout(() => {
+            this.retry = undefined;
+            this.failed.clear();
+            this.want([...this.wanted]);
+        }, this.pause);
+        this.pause = Math.min(this.pause * 2, LONGEST_PAUSE);
     }
 
     /** The tiles out of view longest, past what it keeps. */

@@ -50,7 +50,10 @@ describe('TileLoader', () => {
         );
     });
 
-    afterEach(() => vi.unstubAllGlobals());
+    afterEach(() => {
+        vi.useRealTimers();
+        vi.unstubAllGlobals();
+    });
 
     it('should fetch a few tiles at a time, those asked first coming first', async () => {
         const tiles = server();
@@ -83,7 +86,7 @@ describe('TileLoader', () => {
         expect(tiles.asked).toEqual(['a', 'b', 'c', 'a']);
     });
 
-    it('should not ask again for a tile that failed', async () => {
+    it('should not ask again at once for a tile that failed', async () => {
         const tiles = server();
         const loader = new TileLoader(tiles.fetchTile, 2);
 
@@ -93,6 +96,36 @@ describe('TileLoader', () => {
 
         expect(tiles.asked).toEqual(['a', 'b']);
         expect(loader.url('a')).toBeUndefined();
+    });
+
+    it('should ask again after a pause for a tile that failed while it is in view, the pause doubling', async () => {
+        vi.useFakeTimers();
+        const tiles = server();
+        const loader = new TileLoader(tiles.fetchTile, 2, 400, 1_000);
+        const fail = async (path: string) => {
+            tiles.pending.get(path)!.reject();
+            await vi.advanceTimersByTimeAsync(0);
+        };
+
+        loader.want(['a', 'b']);
+        await fail('a');
+        await fail('b');
+        loader.want(['a']);
+        expect(tiles.asked).toEqual(['a', 'b']);
+
+        // Observer is still away: a, the only one in view, fails again, and the pause doubles.
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(tiles.asked).toEqual(['a', 'b', 'a']);
+        await fail('a');
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(tiles.asked).toEqual(['a', 'b', 'a']);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(tiles.asked).toEqual(['a', 'b', 'a', 'a']);
+
+        tiles.pending.get('a')!.resolve();
+        await vi.advanceTimersByTimeAsync(0);
+        expect(loader.url('a')).toBe('blob:1');
+        loader.close();
     });
 
     it('should let go of the tiles out of view longest past what it keeps, never one in view', async () => {
