@@ -62,6 +62,9 @@ const subscribe = (listener: () => void) => {
 
 export const useCurrentPlace = () => useSyncExternalStore(subscribe, currentPlace);
 
+/** Whether the place shown is a node's server, whose features and host are the node's own. */
+export const useOnNode = () => useSyncExternalStore(subscribe, currentPlace).node !== null;
+
 /** The server shown; on a node, `useCurrentPlace` says which. */
 export const useCurrentServer = () => useSyncExternalStore(subscribe, currentServer);
 
