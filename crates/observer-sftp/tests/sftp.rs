@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use observer_app::{Accounts, Clock, Features, FeaturesSetup, Files, PasswordCost};
+use observer_app::{Accounts, Clock, Features, FeaturesSetup, FileChangeKind, Files, PasswordCost};
 use observer_domain::audit::AuditAction;
 use observer_domain::edition::Edition;
 use observer_domain::files::{Depth, Effect, Right, Rights, Rule};
@@ -315,6 +315,69 @@ async fn a_key_login_reads_writes_and_renames_within_its_rules_and_nothing_else(
     assert_eq!(lab.entries(AuditAction::FileWritten).await, 1);
     assert_eq!(lab.entries(AuditAction::FileRenamed).await, 1);
     lab.close().await;
+}
+
+#[tokio::test]
+async fn every_commit_and_nothing_refused_is_told_to_the_server_s_resources() {
+    let lab = Lab::new().await;
+    let mut changes = lab.files.file_changes();
+    let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
+
+    let mut upload = sftp.create("/resources/[maps]/harbour/client.lua").await.unwrap();
+    upload.write_all(b"Citizen.Wait(0)").await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    sftp.rename(
+        "/resources/[maps]/harbour/client.lua",
+        "/resources/[maps]/harbour/main.lua",
+    )
+    .await
+    .unwrap();
+    sftp.create_dir("/resources/[maps]/pier").await.unwrap();
+    sftp.remove_dir("/resources/[maps]/pier").await.unwrap();
+    sftp.remove_file("/resources/[maps]/harbour/main.lua")
+        .await
+        .unwrap();
+    assert!(sftp.create("/server.cfg").await.is_err());
+    assert!(
+        sftp.remove_file("/resources/[maps]/harbour/gone.lua")
+            .await
+            .is_err()
+    );
+    drop(sftp);
+    lab.close().await;
+
+    let path = |path: &str| path.split('/').map(str::to_owned).collect::<Vec<_>>();
+    let mut told = Vec::new();
+    while let Ok(change) = changes.try_recv() {
+        assert_eq!(
+            (change.server.as_str(), change.login.as_str()),
+            ("default", "linus")
+        );
+        told.push((change.change.kind, change.change.path, change.change.to));
+    }
+    assert_eq!(
+        told,
+        [
+            (
+                FileChangeKind::Written,
+                path("resources/[maps]/harbour/client.lua"),
+                None
+            ),
+            (
+                FileChangeKind::Renamed,
+                path("resources/[maps]/harbour/client.lua"),
+                Some(path("resources/[maps]/harbour/main.lua")),
+            ),
+            (FileChangeKind::FolderCreated, path("resources/[maps]/pier"), None),
+            (FileChangeKind::FolderRemoved, path("resources/[maps]/pier"), None),
+            (
+                FileChangeKind::Deleted,
+                path("resources/[maps]/harbour/main.lua"),
+                None
+            ),
+        ]
+    );
 }
 
 #[tokio::test]

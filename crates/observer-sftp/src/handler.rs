@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::sync::Arc;
 
-use observer_app::{Files, Grant, Site};
+use observer_app::{FileChangeKind, Files, FolderChange, Grant, Site};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::files::{self, CaseRules, Decision, Right, Rule, RuleSet};
 use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TemporaryFile, TreeError};
@@ -214,6 +214,19 @@ impl Sftp {
         }
     }
 
+    /// Tells the server's resources, a few seconds later, of a change committed under its folder.
+    fn changed(&self, at: usize, kind: FileChangeKind, path: &[String], to: Option<&[String]>) {
+        self.files.file_changed(
+            &self.reached[at].site.server,
+            &self.grant.login,
+            FolderChange {
+                kind,
+                path: path.to_vec(),
+                to: to.map(<[String]>::to_vec),
+            },
+        );
+    }
+
     async fn blocking<T: Send + 'static>(
         &self,
         at: usize,
@@ -389,6 +402,7 @@ impl Sftp {
                     json!({ "size": size, "replaced": replace }),
                 )
                 .await;
+                self.changed(at, FileChangeKind::Written, &path, None);
                 Ok(())
             }
             Err(code) => {
@@ -457,6 +471,7 @@ impl Sftp {
             json!({ "to": display(&target) }),
         )
         .await;
+        self.changed(at, FileChangeKind::Renamed, &source, Some(&target));
         Ok(())
     }
 }
@@ -797,6 +812,7 @@ impl russh_sftp::server::Handler for Sftp {
         drop(gate);
         self.audit(at, AuditAction::FileDeleted, Outcome::Success, &path, json!({}))
             .await;
+        self.changed(at, FileChangeKind::Deleted, &path, None);
         Ok(ok(id))
     }
 
@@ -813,6 +829,7 @@ impl russh_sftp::server::Handler for Sftp {
         .await?;
         self.audit(at, AuditAction::FolderCreated, Outcome::Success, &path, json!({}))
             .await;
+        self.changed(at, FileChangeKind::FolderCreated, &path, None);
         Ok(ok(id))
     }
 
@@ -826,6 +843,7 @@ impl russh_sftp::server::Handler for Sftp {
         .await?;
         self.audit(at, AuditAction::FolderRemoved, Outcome::Success, &path, json!({}))
             .await;
+        self.changed(at, FileChangeKind::FolderRemoved, &path, None);
         Ok(ok(id))
     }
 
