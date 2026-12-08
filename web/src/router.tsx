@@ -217,8 +217,9 @@ const passwordRoute = createRoute({
  */
 const onShownServer = async (queryClient: QueryClient, me: Me) => {
     const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
+    // A node's server, or an account that holds nothing here and may hold something on a node's.
     const nodes =
-        currentPlace().node === null
+        currentPlace().node === null && list?.servers.length !== 0
             ? undefined
             : await queryClient.ensureQueryData(nodesQuery).catch(() => undefined);
     setCurrentPlace(resolvePlace(currentPlace(), list, nodes));

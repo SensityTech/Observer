@@ -177,6 +177,16 @@ describe('ServerSwitcher', () => {
         expect(serverPath('/console')).toBe('/servers/default/console');
     });
 
+    it("should show an account that holds nothing here the first node's server it holds something on", async () => {
+        const { findByLabelText, getByRole } = shown({ servers: [], several: true }, undefined, {
+            nodes: [node('paris', 'Paris', 'online', ['main'])],
+        });
+
+        await findByLabelText(en.shell.nodeSwitch);
+        await waitFor(() => expect(currentPlace()).toEqual({ node: 'paris', server: 'main' }));
+        expect(() => getByRole('option', { name: en.shell.thisObserver })).toThrow();
+    });
+
     it("should go back to this Observer's servers once the node shown is gone, or the hub turned off", async () => {
         setCurrentPlace({ node: 'gone', server: 'main' });
         shown({ servers: [entry('default', 'Los Santos', 'online')], several: false }, undefined, {

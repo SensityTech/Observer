@@ -9,15 +9,24 @@ import { DEFAULT_SERVER, useCurrentPlace, type Place } from './current';
 
 /**
  * The place to show once the lists say `place` is gone: a server removed, a node removed, or the
- * hub turned off, gives way to the first server of what is left, this Observer's at last. A list
- * not read yet keeps the place.
+ * hub turned off, gives way to the first server of what is left, this Observer's at last. An
+ * account that holds nothing on this Observer's servers goes to the first node's server it holds
+ * something on. A list not read yet keeps the place.
  */
 export const resolvePlace = (
     place: Place,
     servers: ServerList | undefined,
     nodes: NodeList | null | undefined,
 ): Place => {
-    const local = (): Place => ({ node: null, server: servers?.servers[0]?.id ?? DEFAULT_SERVER });
+    const local = (): Place => {
+        const here = servers?.servers[0]?.id;
+        const there =
+            servers?.servers.length === 0 ? nodes?.nodes.find((node) => node.servers.length > 0) : undefined;
+        const first = there?.servers[0];
+        return there === undefined || first === undefined
+            ? { node: null, server: here ?? DEFAULT_SERVER }
+            : { node: there.id, server: first.id };
+    };
     if (place.node === null) {
         return servers === undefined || servers.servers.some((server) => server.id === place.server)
             ? place

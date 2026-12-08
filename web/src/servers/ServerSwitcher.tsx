@@ -78,7 +78,8 @@ export function ServerSwitcher() {
                     label={t.shell.nodeSwitch}
                     value={place.node ?? HERE}
                     choices={[
-                        { value: HERE, label: t.shell.thisObserver },
+                        // An account that holds nothing on this Observer's servers has none to choose.
+                        ...(servers.length === 0 ? [] : [{ value: HERE, label: t.shell.thisObserver }]),
                         ...paired.map((node) => ({
                             value: node.id,
                             label:
