@@ -488,7 +488,11 @@ impl Clothing {
         }
         let resource = project.resource.clone();
         let cause = VersionCause::Edited {
-            edit: "attachLinked".to_owned(),
+            edit: match file {
+                LinkedFile::FirstPerson => "attachFirstPerson",
+                LinkedFile::Physics => "attachPhysics",
+            }
+            .to_owned(),
             count: 1,
         };
         let record = self

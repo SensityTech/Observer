@@ -475,7 +475,14 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::SetFormat { .. } => "setFormat",
         Edit::RemoveFormat { .. } => "removeFormat",
         Edit::ClearEnhanced { .. } => "clearEnhanced",
-        Edit::ClearLinked { .. } => "clearLinked",
+        Edit::ClearLinked {
+            file: LinkedFile::FirstPerson,
+            ..
+        } => "clearFirstPerson",
+        Edit::ClearLinked {
+            file: LinkedFile::Physics,
+            ..
+        } => "clearPhysics",
     }
 }
 
