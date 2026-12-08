@@ -293,7 +293,12 @@ impl Node {
                 let hub = nodes::hub(tx)?;
                 if let Some(hub) = &hub {
                     nodes::clear_hub(tx)?;
-                    record.target(&hub.url).write(tx, now)?;
+                    // No hub lifts or changes them any more: they become this Observer's own.
+                    let kept = observer_store::bans::keep_from_hub(tx)?;
+                    record
+                        .target(&hub.url)
+                        .details(json!({ "bansKept": kept }))
+                        .write(tx, now)?;
                 }
                 Ok(hub.is_some())
             })
@@ -538,12 +543,12 @@ impl Node {
         )
     }
 
-    /// Audits that this node did not run the version its hub asked for, and why.
-    pub async fn refuse_update(&self, update: &HubUpdate, why: serde_json::Value) {
+    /// Audits that this node did not run the version its hub asked for; `details` say why.
+    pub async fn refuse_update(&self, update: &HubUpdate, details: serde_json::Value) {
         let record = Record::by(&Self::hub_caller(update), AuditAction::NodeUpdateRefused)
             .target(update.version.clone())
             .outcome(AuditOutcome::Denied)
-            .details(json!({ "why": why }));
+            .details(details);
         let now = self.inner.clock.now();
         if let Err(error) = self
             .inner

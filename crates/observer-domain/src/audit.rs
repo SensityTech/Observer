@@ -459,8 +459,9 @@ pub enum AuditAction {
     NodeSettingsChanged,
     /// The owner of a hub asked a node, the target, to run the hub's version; `details` hold it.
     NodeUpdateRequested,
-    /// The hub asked this Observer to run its version and it did not; `details` hold the version and
-    /// why: the hub may not run code on this host, the update is blocked here, or not available.
+    /// The hub asked this Observer to run its version, the target, and it did not; `details` hold
+    /// `updateRefusal`: `hostCode`, `updatesOff`, `blocked` (with `block`), `notAvailable` (with
+    /// `latest`) or `failed` (with `code`).
     NodeUpdateRefused,
     /// This Observer took the bans its hub holds on every server; `details` count those added,
     /// changed and lifted.

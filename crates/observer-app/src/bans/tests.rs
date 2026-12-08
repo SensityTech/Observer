@@ -892,7 +892,21 @@ async fn a_ban_from_the_hub_is_lifted_or_changed_at_the_hub_alone() {
         held: vec![("license".to_owned(), "a".repeat(40))],
     };
     lab.db
-        .write(move |tx| stored::take_from_hub(tx, &[hub_ban], now))
+        .write(move |tx| {
+            observer_store::nodes::set_hub(
+                tx,
+                &observer_store::nodes::HubRow {
+                    url: "wss://hub.example.com:40131".to_owned(),
+                    node_id: "paris".to_owned(),
+                    hub_key: [1; 32],
+                    certificate: None,
+                    node_key: [2; 32],
+                    paired_at: now,
+                    audit_acked: 0,
+                },
+            )?;
+            stored::take_from_hub(tx, &[hub_ban], now)
+        })
         .await
         .unwrap();
     let caller = staff(Permissions::BANS_LIFT | Permissions::BANS_EDIT);
@@ -918,6 +932,16 @@ async fn a_ban_from_the_hub_is_lifted_or_changed_at_the_hub_alone() {
     let kept = bans.by_code("HHHH-HHHH").await.unwrap();
     assert!(kept.from_hub);
     assert_eq!(kept.state, BanState::Active);
+
+    // A hub this Observer no longer has lifts nothing: the ban is its own staff's.
+    lab.db
+        .write(|tx| observer_store::nodes::clear_hub(tx))
+        .await
+        .unwrap();
+    bans.lift(&caller, "HHHH-HHHH", LiftRequest { reason: None })
+        .await
+        .unwrap();
+    assert_eq!(bans.by_code("HHHH-HHHH").await.unwrap().state, BanState::Lifted);
     task.close().await;
 }
 
