@@ -8244,7 +8244,7 @@ export const en = {
             servers: 'Servers',
             lastServers: 'Servers, as last seen',
             notRunning: 'not running',
-            serverState: (name: string, state: string) => `${name}, ${state}`,
+            serverState: (name: string, state: string) => `${name} · ${state}`,
             newString: 'New pairing string',
             remove: (name: string) => `Remove ${name}…`,
             removeTitle: (name: string) => `Remove ${name}?`,

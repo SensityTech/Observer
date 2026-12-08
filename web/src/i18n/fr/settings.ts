@@ -1264,7 +1264,7 @@ export const settings = section('settings', {
         servers: 'Serveurs',
         lastServers: 'Serveurs, tels que vus la dernière fois',
         notRunning: 'arrêté',
-        serverState: (name, state) => `${name}, ${state}`,
+        serverState: (name, state) => `${name} · ${state}`,
         newString: 'Nouvelle chaîne d’appairage',
         remove: (name) => `Retirer ${name}…`,
         removeTitle: (name) => `Retirer ${name} ?`,

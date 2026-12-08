@@ -162,9 +162,7 @@ describe('ServerSwitcher', () => {
 
         const nodes = (await findByLabelText(en.shell.nodeSwitch)) as HTMLSelectElement;
         expect(getByRole('option', { name: en.shell.thisObserver })).not.toBeNull();
-        expect(
-            getByRole('option', { name: en.shell.nodeAway('Lyon', en.settings.nodes.states.offline) }),
-        ).not.toBeNull();
+        expect(getByRole('option', { name: en.shell.nodeAway('Lyon', 'offline') })).not.toBeNull();
         expect(() => getByRole('option', { name: 'Nice' })).toThrow();
         fireEvent.change(nodes, { target: { value: 'paris' } });
 

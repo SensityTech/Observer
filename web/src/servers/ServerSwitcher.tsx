@@ -47,7 +47,7 @@ export const useShowServer = () => {
  * one of its servers once there is more than one.
  */
 export function ServerSwitcher() {
-    const { t } = useI18n();
+    const { t, locale } = useI18n();
     const place = useCurrentPlace();
     const show = useShowPlace();
     const list = useQuery(serversQuery);
@@ -84,7 +84,10 @@ export function ServerSwitcher() {
                             label:
                                 node.state === 'online'
                                     ? node.name
-                                    : t.shell.nodeAway(node.name, t.settings.nodes.states[node.state]),
+                                    : t.shell.nodeAway(
+                                          node.name,
+                                          t.settings.nodes.states[node.state].toLocaleLowerCase(locale),
+                                      ),
                         })),
                     ]}
                     onChange={(id) => {
