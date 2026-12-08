@@ -10,6 +10,7 @@ import { PASSWORD, passwordIfAsked } from './panel';
 import { readinessFlows } from './readiness';
 import { scheduleFlows } from './schedule';
 import { setupFlows } from './setup';
+import { twoFactorFlows } from './twoFactor';
 
 const setup = en.serverSetup;
 const artifacts = en.artifacts;
@@ -423,4 +424,5 @@ test.describe.serial('Observer in a browser', () => {
     });
 
     clothingFlows(() => page, env);
+    twoFactorFlows(() => page);
 });
