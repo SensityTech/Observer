@@ -3325,6 +3325,8 @@ export const en = {
             bansThis: (server: string) => `The bans hold on ${server} alone.`,
             writingBans: (written: number, read: number) =>
                 `Writing ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}`,
+            stoppedBans: (at: string, written: number, read: number) =>
+                `The import of ${at} wrote its players, then stopped after ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}. Import the file again to finish: what was written stays, and a ban imported already is left as it is.`,
             bansFinished: (imported: number, known: number, invalid: number) =>
                 `Bans: ${count(imported, { one: 'new ban', other: 'new bans' })}, ${formatNumber('en', known)} imported already, ${formatNumber('en', invalid)} unreadable.`,
         },

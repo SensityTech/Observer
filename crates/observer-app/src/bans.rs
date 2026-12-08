@@ -206,15 +206,9 @@ impl Bans {
     }
 
     /// Checks every player connected here again, once bans came in by an import, and drops those
-    /// they refuse.
+    /// they refuse. A stopped server has no one to check: its list is the last run's.
     pub(crate) async fn recheck(&self) {
-        let connected: Vec<(u32, Seen)> = self
-            .connected()
-            .players
-            .iter()
-            .map(|(net_id, seen)| (*net_id, seen.clone()))
-            .collect();
-        for (net_id, seen) in connected {
+        for (net_id, seen) in self.live().unwrap_or_default() {
             self.check(net_id, &seen).await;
         }
     }
@@ -320,23 +314,36 @@ impl Bans {
     /// The players of the run under way, by server id, once its bridge has listed them: `None`
     /// for a server that is stopped or whose bridge has not started yet.
     pub(crate) fn connected_players(&self) -> Option<Vec<ConnectedPlayer>> {
+        let mut players: Vec<ConnectedPlayer> = self
+            .live()?
+            .into_iter()
+            .map(|(net_id, seen)| ConnectedPlayer {
+                net_id,
+                name: seen.name,
+                license: seen.license,
+            })
+            .collect();
+        players.sort_by_key(|player| player.net_id);
+        Some(players)
+    }
+
+    /// The players of the run under way as bans hold them, once its bridge has listed them: `None`
+    /// for a server that is stopped or whose bridge has not started yet, whose list is the last
+    /// run's.
+    fn live(&self) -> Option<Vec<(u32, Seen)>> {
         let status = self.inner.supervisor.status();
         let status = status.borrow();
         let connected = self.connected();
         if status.pid.is_none() || connected.generation != status.generation {
             return None;
         }
-        let mut players: Vec<ConnectedPlayer> = connected
-            .players
-            .iter()
-            .map(|(net_id, seen)| ConnectedPlayer {
-                net_id: *net_id,
-                name: seen.name.clone(),
-                license: seen.license.clone(),
-            })
-            .collect();
-        players.sort_by_key(|player| player.net_id);
-        Some(players)
+        Some(
+            connected
+                .players
+                .iter()
+                .map(|(net_id, seen)| (*net_id, seen.clone()))
+                .collect(),
+        )
     }
 
     /// Bans a player of the server, with every identifier and token their profile links to, or
@@ -736,7 +743,7 @@ impl Bans {
             Err(SearchRefusal::Address) => return Err(ErrorCode::AddressSearch.into()),
             Err(SearchRefusal::Malformed) => return Err(ErrorCode::InvalidSearch.into()),
             Ok(None | Some(None)) => BanMatch::All,
-            Ok(Some(Some(BanSearch::Code(code)))) => BanMatch::Code(code),
+            Ok(Some(Some(BanSearch::Code { code, text }))) => BanMatch::CodeOrText(code, text),
             Ok(Some(Some(BanSearch::Text(text)))) => BanMatch::Text(text),
             Ok(Some(Some(BanSearch::Player(Search::License(license))))) => BanMatch::License(license),
             Ok(Some(Some(BanSearch::Player(Search::Identifier(identifier))))) => {
