@@ -330,6 +330,7 @@ fn place(root: &Path, build: u32, archive_sha256: &str) {
 }
 
 /// What a setup saves for a server of `edition`, with the folder the lab never reads.
+#[cfg(windows)]
 fn launch_of(
     edition: observer_domain::edition::Edition,
     dir: &Path,
@@ -352,6 +353,7 @@ fn launch_of(
 }
 
 /// cfx-server build 182 as an install leaves it, as far as its Windows archive was measured.
+#[cfg(windows)]
 fn place_cfx_server(root: &Path) {
     let dir = root.join("cfx-server/182");
     fs::create_dir_all(dir.join("system_resources/chat")).unwrap();
@@ -1226,13 +1228,28 @@ async fn following_the_latest_build_sets_it_waiting_for_the_scheduled_restart_on
 
 #[tokio::test]
 async fn following_the_latest_build_downloads_it_as_observer_and_waits_without_a_restart_ahead() {
+    // A build is selected already: the first build installed would be selected rather than wait.
     let lab = Lab::scheduled(
         host_build(),
         |server| vec![newest(listed(server, 37900, "/archive"))],
-        |_| {},
+        |dir| place(&dir.join("data/artifacts"), 37872, &"a".repeat(64)),
         Some(restart_ahead()),
     )
     .await;
+    lab.artifacts
+        .select(
+            &lab.owner,
+            SelectBuild {
+                build: 37872,
+                apply: ApplyMode::NextStart,
+                confirm_kvp_rollback: false,
+                allow_end_of_life: false,
+            },
+            "PUT",
+            "/api/servers/default/artifacts/selection",
+        )
+        .await
+        .unwrap();
     let idle = Lab::new(host_build(), |server| {
         vec![newest(listed(server, 37900, "/archive"))]
     })

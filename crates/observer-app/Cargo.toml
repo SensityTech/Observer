@@ -44,6 +44,7 @@ test-support = ["dep:axum", "tokio/net"]
 axum.workspace = true
 observer-artifacts = { workspace = true, features = ["test-support"] }
 observer-gamefiles = { workspace = true, features = ["test-support"] }
+observer-platform = { workspace = true, features = ["test-support"] }
 observer-store = { workspace = true, features = ["test-support"] }
 # The images a test sends as textures.
 or-io.workspace = true

@@ -471,7 +471,7 @@ mod tests {
         }
 
         let started = std::time::Instant::now();
-        let error = delete(&root, 37872).unwrap_err();
+        let error = delete(&root, 37872, ServerProgram::FxServer).unwrap_err();
         let took = started.elapsed();
         fs::set_permissions(&root, fs::Permissions::from_mode(0o755)).unwrap();
 
@@ -488,8 +488,8 @@ mod tests {
         let target = place(elsewhere.path(), 37872);
         std::os::unix::fs::symlink(&target, dir.path().join("37872")).unwrap();
 
-        let scanned = scan(dir.path(), Platform::host()).unwrap();
-        delete(dir.path(), 37872).unwrap();
+        let scanned = scan(dir.path(), Platform::host(), ServerProgram::FxServer).unwrap();
+        delete(dir.path(), 37872, ServerProgram::FxServer).unwrap();
 
         assert_eq!(scanned[0].health, Health::Broken(Broken::Link));
         assert!(target.join("run.sh").exists());
