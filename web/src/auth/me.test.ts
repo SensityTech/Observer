@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 
 import type { Me } from '../api/generated/Me';
-import { allows, landing } from './me';
+import { allows, landing, shownOn } from './me';
 import { Permission } from '../api/generated/Permission';
 
 const me = (permissions: string, isOwner = false): Me => ({
@@ -34,5 +34,34 @@ describe('landing', () => {
         expect(landing(me('100'))).toBe('/audit');
         expect(landing(me('2'))).toBe('/settings');
         expect(landing(me('0'))).toBe('/settings');
+    });
+});
+
+const nodeServer = (id: string, permissions: string) => ({ id, name: id, state: null, permissions });
+
+describe('shownOn', () => {
+    it("should read what the account holds on the node's server shown, not on the node as a whole", () => {
+        const nodes = {
+            nodes: [
+                {
+                    id: 'paris',
+                    name: 'Paris',
+                    state: 'online' as const,
+                    since: null,
+                    version: '0.1.0',
+                    servers: [nodeServer('default', '3'), nodeServer('test', '0')],
+                    key: 'ab12 cd34 ef56 7890',
+                    pairingExpiresAt: null,
+                    createdAt: '2026-12-08T00:00:00Z',
+                    permissions: '3',
+                    updateRequestedAt: null,
+                },
+            ],
+        };
+
+        expect(shownOn(me('0'), { node: 'paris', server: 'default' }, undefined, nodes).permissions).toBe(
+            '3',
+        );
+        expect(shownOn(me('0'), { node: 'paris', server: 'test' }, undefined, nodes).permissions).toBe('0');
     });
 });

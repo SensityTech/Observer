@@ -1312,12 +1312,14 @@ const isNodeList = (value: unknown): value is NodeList =>
                     isRecord(server) &&
                     isText(server.id) &&
                     isText(server.name) &&
-                    orNull(oneOf<ServerState>(SERVER_STATES))(server.state),
+                    orNull(oneOf<ServerState>(SERVER_STATES))(server.state) &&
+                    isText(server.permissions),
             ) &&
             orNull(isText)(node.key) &&
             orNull(isTimestamp)(node.pairingExpiresAt) &&
             isTimestamp(node.createdAt) &&
-            isText(node.permissions),
+            isText(node.permissions) &&
+            orNull(isTimestamp)(node.updateRequestedAt),
     );
 
 const isSnapshotData = (topic: Topic, data: unknown) => {

@@ -8883,6 +8883,13 @@ export const en = {
             service: 'Pipeline',
             hub: 'Hub',
         } satisfies Record<ActorKind, string>,
+        updateRefusals: {
+            hostCode: "the node's owner keeps host code from the hub",
+            updatesOff: 'updates are off on the node',
+            blocked: 'updates are blocked on the node',
+            notAvailable: "the hub's version is not the latest release",
+            failed: 'the install could not start',
+        } as Record<string, string>,
         // A failed sign-in whose username names no account: it may have been a password.
         unknownUsername: 'Unknown username',
         noPermission: 'none',
@@ -8970,6 +8977,13 @@ export const en = {
         yes: 'yes',
         no: 'no',
         detail: {
+            updateRefusal: 'Not run because',
+            block: 'Blocked by',
+            latest: 'Latest release',
+            changed: 'Changed',
+            lifted: 'Lifted',
+            clashing: 'Codes taken here',
+            bansKept: "Hub's bans kept",
             holdsOn: 'Holds on',
             userId: 'Account id',
             sessionId: 'Session id',

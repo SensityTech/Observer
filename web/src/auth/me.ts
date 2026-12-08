@@ -36,7 +36,9 @@ export const shownOn = (
     const held =
         place.node === null
             ? servers?.servers.find((each) => each.id === place.server)?.permissions
-            : nodes?.nodes.find((each) => each.id === place.node)?.permissions;
+            : nodes?.nodes
+                  .find((each) => each.id === place.node)
+                  ?.servers.find((each) => each.id === place.server)?.permissions;
     return held === undefined ? me : { ...me, permissions: held };
 };
 
