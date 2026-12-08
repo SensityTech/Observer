@@ -38,7 +38,7 @@ export const files = section('files', {
     newKey: 'Nouvelle clé',
     revokeKey: 'Révoquer la clé',
     whileOff:
-        'SFTP est éteint ou n’a pas d’adresse : rien ne se connecte. La clé d’un pipeline se révoque quand même ici, et chacun retire ses propres clés dans Mon compte.',
+        'SFTP est éteint ou n’a pas d’adresse : rien ne se connecte. La clé d’un pipeline se révoque quand même ici, et chacun retire ses propres clés dans Mon compte.',
     newKeyTitle: (name) => `Nouvelle clé pour +${name} ?`,
     newKeyMessage:
         'Observer crée une nouvelle paire de clés et montre sa clé privée une seule fois. La clé actuelle cesse de fonctionner tout de suite et les sessions du pipeline se terminent : mettez à jour le secret de la CI juste après.',
@@ -304,7 +304,7 @@ export const myAccount = section('myAccount', {
         addKey: 'Ajouter une clé publique SSH',
         addKeyHint: 'Collez une ligne de votre fichier .pub. Créez-en une avec ssh-keygen -t ed25519.',
         add: 'Ajouter la clé',
-        off: 'SFTP est éteint : rien ne se connecte. Vos clés se retirent quand même.',
+        off: 'SFTP est éteint : rien ne se connecte. Vos clés se retirent quand même.',
     },
     password: {
         title: 'Mot de passe',
