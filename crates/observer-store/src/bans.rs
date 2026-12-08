@@ -683,6 +683,8 @@ pub fn take_from_hub(
                         at: hub.created_at,
                         ends_at: hub.ends_at,
                         held: &hub.held,
+                        txadmin_id: None,
+                        lifted: None,
                     },
                 )?;
                 tx.execute("UPDATE ban SET from_hub = 1 WHERE id = ?1", [id])?;

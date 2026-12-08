@@ -430,6 +430,8 @@ async fn ban_at(lab: &Lab, code: &'static str, server: Option<&'static str>) {
                     at,
                     ends_at: None,
                     held: &[("license".to_owned(), "a".repeat(40))],
+                    txadmin_id: None,
+                    lifted: None,
                 },
             )
         })
