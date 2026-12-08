@@ -657,6 +657,37 @@ describe('ServerSetupPage', () => {
         expect(client.getQueryData(launchQuery.queryKey)).toEqual(stored(1));
     });
 
+    it('should take a build at once while FXServer never ran, and ask when once it has', async () => {
+        const SELECTION_ROUTE = 'PUT /servers/default/artifacts/selection';
+        const fresh: ArtifactsStatus = { ...BUILDS, selected: null, highestRun: null };
+        const api = serve({
+            [FOLDER_ROUTE]: json(FOLDER),
+            [CFG_ROUTE]: json(CFG),
+            [SELECTION_ROUTE]: json({ ...fresh, selected: 37900 }),
+        });
+        const { getByText, queryByRole, press, toCfg } = await page({ builds: fresh });
+        await toCfg();
+        await press(words.continue);
+
+        await press(words.build.use('37900'));
+
+        expect(queryByRole('dialog')).toBeNull();
+        expect(api.of(SELECTION_ROUTE)).toEqual([
+            { build: 37900, apply: 'nextStart', confirmKvpRollback: false, allowEndOfLife: false },
+        ]);
+        await waitFor(() => getByText(en.artifacts.use.done.nextStart('37900')));
+        cleanup();
+
+        const ran = await page({ builds: { ...fresh, highestRun: 37900 } });
+        await ran.toCfg();
+        await ran.press(words.continue);
+
+        await ran.press(words.build.use('37900'));
+
+        ran.getByRole('dialog', { name: en.artifacts.use.title('37900') });
+        expect(api.of(SELECTION_ROUTE)).toHaveLength(1);
+    });
+
     it('should keep the edition picked, say what FiveM Enhanced changes, and name it once passed', async () => {
         const { getByRole, getByText, queryByText, press } = await page({ atEdition: true });
 

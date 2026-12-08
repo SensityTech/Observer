@@ -94,6 +94,12 @@ export const needsKvpConfirmation = (status: ArtifactsStatus, build: number, mod
 export const defaultMode = (running: boolean, restartAhead: boolean): ApplyMode =>
     running && restartAhead ? 'scheduledRestart' : 'nextStart';
 
+/**
+ * FXServer never ran a build of this program here: a build chosen now has nothing to restart and
+ * no KVP data to guard, so it takes effect at the first start without asking when.
+ */
+export const neverRan = (status: ArtifactsStatus) => status.highestRun === null && status.running === null;
+
 const FIELDS = { keepBuilds: true, branches: true } satisfies Record<ArtifactSettingsField, true>;
 
 const PROBLEMS = {
