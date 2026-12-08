@@ -113,7 +113,7 @@ export const diagnosticsFlows = (page: () => Page, env: (name: string) => string
         const log = at.getByRole('table', { name: en.audit.caption });
         await expect(
             log.getByRole('row', { name: new RegExp(en.audit.actions.profiler_recorded) }),
-        ).toContainText('ticks: 100');
+        ).toContainText('Ticks: 100');
     });
 
     test('the Starts page times each start of FXServer and what each resource took of it', async () => {
