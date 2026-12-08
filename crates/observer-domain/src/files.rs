@@ -286,18 +286,61 @@ pub const NEVER_SHOW: &[&str] = &[
 /// config often a token, and upload files are Observer's own.
 pub const REFUSED_NAMES: &[&str] = &[".git", ".observer-upload-*"];
 
-/// Whether the entry at `path` is refused whatever the rules: a name refused anywhere; any `.cfg`
-/// file, since the cfg exec chain holds the server's secrets and is never reachable (decision 6),
-/// and until its targets are resolved every cfg is treated as one of them; FXServer's `cache`
-/// folder at the root; and anything under `refused`, the paths of Observer's own folders and
-/// files that lie inside the server folder.
-pub fn built_in_refusal(path: &[String], refused: &[Vec<String>]) -> bool {
-    let cfg = path.last().is_some_and(|name| {
-        name.len() > 4
-            && name
-                .get(name.len() - 4..)
-                .is_some_and(|end| end.eq_ignore_ascii_case(".cfg"))
-    });
+/// The files the server's cfg exec chain runs, from the cfg it is launched with, as paths below its
+/// folder: each `exec` target, whether a file is there or not. They hold the server's secrets and
+/// run with every right on its console, so they are never reachable (decision 6).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Executed {
+    paths: Vec<Vec<String>>,
+    /// Whether every file the chain may run is among `paths`: otherwise any `.cfg` may be one.
+    whole: bool,
+}
+
+impl Executed {
+    /// Nothing known of the chain: every `.cfg` is taken for one of its files.
+    pub fn unknown() -> Self {
+        Self::default()
+    }
+
+    pub fn new(paths: Vec<Vec<String>>, whole: bool) -> Self {
+        Self { paths, whole }
+    }
+
+    pub fn paths(&self) -> &[Vec<String>] {
+        &self.paths
+    }
+
+    pub fn is_whole(&self) -> bool {
+        self.whole
+    }
+
+    /// Whether the entry at `path` is refused as a file of the chain: one of its paths, compared
+    /// without case, whatever its extension; or, while the chain is not known whole, any `.cfg`.
+    pub fn refuses(&self, path: &[String]) -> bool {
+        let named = self.paths.iter().any(|run| {
+            run.len() == path.len()
+                && run.iter().zip(path).all(|(a, b)| {
+                    a.chars()
+                        .map(|c| fold(c, true))
+                        .eq(b.chars().map(|c| fold(c, true)))
+                })
+        });
+        let cfg = path.last().is_some_and(|name| {
+            name.len() > 4
+                && name
+                    .get(name.len() - 4..)
+                    .is_some_and(|end| end.eq_ignore_ascii_case(".cfg"))
+        });
+        named || !self.whole && cfg
+    }
+}
+
+/// Whether the entry at `path` is refused whatever the rules: a name refused anywhere; a file the
+/// cfg exec chain runs, or any `.cfg` while that chain is not known whole (see [`Executed`]);
+/// FXServer's `cache` folder at the root; and anything under `refused`, the paths of Observer's
+/// own folders and files and of the other servers' folders that lie inside the server folder.
+pub fn built_in_refusal(path: &[String], refused: &[Vec<String>], executed: &Executed) -> bool {
+    let cfg = executed.refuses(path);
     let cache = path
         .first()
         .is_some_and(|first| first.eq_ignore_ascii_case("cache"));

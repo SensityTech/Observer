@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf, Prefix};
 use observer_domain::convars::{self, CfgConvar, CfgSetCommand};
 use observer_domain::edition::Edition;
 use observer_domain::enhanced;
+use observer_domain::files::Executed;
 use observer_domain::launch::{MAX_TEXT_CHARS, OneSync};
 use observer_domain::server_data::{
     CfgFacts, CfgFile, CfgFileState, CfgFinding, Endpoint, EndpointProtocol, FindingKind, FindingParams,
@@ -135,6 +136,11 @@ pub struct Scan {
     /// Whether `convars` holds every setting: false when a file FXServer may run was left unread,
     /// or past `MAX_CONVARS`.
     pub convars_complete: bool,
+    /// Where FXServer opens each file the chain runs, the cfg included, whether a file is there or
+    /// not: the path as written from the data folder, and where it resolves when it does.
+    pub runs: Vec<PathBuf>,
+    /// Whether `runs` holds every file the chain may run: false when one was left unread.
+    pub runs_whole: bool,
 }
 
 /// The value of `mysql_connection_string`. It holds the database's password, so it prints as
@@ -251,13 +257,169 @@ pub fn scan(data: &Path, cfg_file: &str, text: &str, resources: &Resources, cont
         database: None,
         convars: Vec::new(),
         convars_cut: false,
+        runs: vec![data.join(cfg_file)],
     };
     if let Ok(resolved) = fs::canonicalize(data.join(cfg_file)) {
+        scanner.runs.push(resolved.clone());
         scanner.read.insert(resolved);
     }
     scanner.list(cfg_file.to_owned(), CfgFileState::Read);
     scanner.file(cfg_file, text, 0);
     scanner.finish(cfg_file)
+}
+
+/// The files FXServer runs from the cfg `cfg_file` of `data`, as paths below the data folder: the
+/// cfg, then each `exec` target the scan follows, found or not, where it is written and where it
+/// resolves. A chain with a file left unread, or a cfg that cannot be read, is not known whole.
+pub fn executed(data: &Path, cfg_file: &str) -> Executed {
+    runs(data, cfg_file).0
+}
+
+/// [`executed`], with every path it read or looked for.
+fn runs(data: &Path, cfg_file: &str) -> (Executed, Vec<PathBuf>) {
+    let launched = data.join(cfg_file);
+    let text = match read(&launched) {
+        Ok(text) => text,
+        // FXServer then runs no cfg at all.
+        Err(ReadError::NotAFile) => return (Executed::new(below(data, &[&launched]), true), vec![launched]),
+        Err(ReadError::Io(error)) if error.kind() == io::ErrorKind::NotFound => {
+            return (Executed::new(below(data, &[&launched]), true), vec![launched]);
+        }
+        Err(_) => return (Executed::new(below(data, &[&launched]), false), vec![launched]),
+    };
+    let context = Context {
+        panel: None,
+        others: Vec::new(),
+        edition: Edition::FivemLegacy,
+        onesync: OneSync::On,
+        probe_ports: false,
+        system_resources: None,
+        follow_outside: true,
+        convars: None,
+    };
+    let scan = scan(data, cfg_file, &text, &Resources::default(), &context);
+    let paths: Vec<&PathBuf> = scan.runs.iter().collect();
+    (Executed::new(below(data, &paths), scan.runs_whole), scan.runs)
+}
+
+/// How many times [`ExecutedCache`] reads the chain again, at most, while its files change under
+/// the read.
+const CHAIN_READS: usize = 3;
+
+/// The files a server's chain runs, read again only once a file it read or looked for changed on
+/// disk: a scan of the chain takes milliseconds, a look at its files tens of microseconds.
+#[derive(Debug)]
+pub struct ExecutedCache {
+    data: PathBuf,
+    cfg_file: String,
+    kept: Option<(Executed, Stamps)>,
+}
+
+/// Each path a read relied on, with what it was then.
+type Stamps = Vec<(PathBuf, Option<Stamp>)>;
+
+/// What tells a file changed: its size and time of change, or that it became a folder.
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct Stamp {
+    folder: bool,
+    size: u64,
+    modified: Option<std::time::SystemTime>,
+}
+
+fn stamp(path: &Path) -> Option<Stamp> {
+    let metadata = fs::metadata(path).ok()?;
+    Some(Stamp {
+        folder: metadata.is_dir(),
+        size: metadata.len(),
+        modified: metadata.modified().ok(),
+    })
+}
+
+impl ExecutedCache {
+    pub fn new(data: PathBuf, cfg_file: String) -> Self {
+        Self {
+            data,
+            cfg_file,
+            kept: None,
+        }
+    }
+
+    /// The files the chain runs now. Each path is looked at before the read that relies on it, so a
+    /// change during the read is seen next time; a read that finds paths it had not looked at
+    /// looks again, and past [`CHAIN_READS`] the chain is not known whole.
+    pub fn current(&mut self) -> Executed {
+        if let Some((executed, stamps)) = &self.kept
+            && stamps.iter().all(|(path, kept)| stamp(path) == *kept)
+        {
+            return executed.clone();
+        }
+        let mut looked: Vec<PathBuf> = self
+            .kept
+            .take()
+            .map(|(_, stamps)| stamps.into_iter().map(|(path, _)| path).collect())
+            .unwrap_or_default();
+        for _ in 0..CHAIN_READS {
+            let stamps: Stamps = looked.iter().map(|path| (path.clone(), stamp(path))).collect();
+            let (executed, read) = runs(&self.data, &self.cfg_file);
+            let unseen: Vec<PathBuf> = read.into_iter().filter(|path| !looked.contains(path)).collect();
+            if unseen.is_empty() {
+                self.kept = Some((executed.clone(), stamps));
+                return executed;
+            }
+            looked.extend(unseen);
+        }
+        let stamps = looked.iter().map(|path| (path.clone(), stamp(path))).collect();
+        let (executed, _) = runs(&self.data, &self.cfg_file);
+        let partial = Executed::new(executed.paths().to_vec(), false);
+        self.kept = Some((partial.clone(), stamps));
+        partial
+    }
+}
+
+/// Those of `paths` inside `data`, as components below it, each once: compared with the folder as
+/// written and as it resolves, without case, `.` and `..` read as text.
+fn below(data: &Path, paths: &[&PathBuf]) -> Vec<Vec<String>> {
+    let roots: Vec<Vec<String>> = [Some(data.to_path_buf()), fs::canonicalize(data).ok()]
+        .into_iter()
+        .flatten()
+        .filter_map(|root| lexical(&root))
+        .collect();
+    let mut found: Vec<Vec<String>> = Vec::new();
+    for components in paths.iter().filter_map(|path| lexical(path)) {
+        for root in &roots {
+            let inside = components.len() > root.len()
+                && root
+                    .iter()
+                    .zip(&components)
+                    .all(|(a, b)| a.to_lowercase() == b.to_lowercase());
+            let rest = &components[root.len().min(components.len())..];
+            if inside && !found.iter().any(|known| known == rest) {
+                found.push(rest.to_vec());
+            }
+        }
+    }
+    found
+}
+
+/// The components of `path` with `.` and `..` read as text; `None` when `..` climbs above its start.
+fn lexical(path: &Path) -> Option<Vec<String>> {
+    let mut components: Vec<String> = Vec::new();
+    let mut fixed = 0;
+    for component in path.components() {
+        match component {
+            Component::Prefix(_) | Component::RootDir => {
+                components.push(component.as_os_str().to_string_lossy().into_owned());
+                fixed = components.len();
+            }
+            Component::CurDir => {}
+            Component::ParentDir if components.len() > fixed => {
+                components.pop();
+            }
+            Component::ParentDir => return None,
+            Component::Normal(name) => components.push(name.to_string_lossy().into_owned()),
+        }
+    }
+    Some(components)
 }
 
 /// FXServer listens on the address it is given; a wildcard is reached through loopback.
@@ -329,6 +491,7 @@ struct Scanner<'a> {
     convars: Vec<CfgConvar>,
     /// A setting was left out, past `MAX_CONVARS`.
     convars_cut: bool,
+    runs: Vec<PathBuf>,
 }
 
 impl Scanner<'_> {
@@ -678,11 +841,13 @@ impl Scanner<'_> {
             return;
         }
         self.looked_up += 1;
+        self.runs.push(self.data.join(target));
         let Ok(resolved) = fs::canonicalize(self.data.join(target)) else {
             self.list(written, CfgFileState::Missing);
             self.report_at(FindingKind::ExecMissing, place, params);
             return;
         };
+        self.runs.push(resolved.clone());
         // Only the resolved path tells: `..`, a full path or a link may lead out of the data folder
         // or back into it.
         let inside = self
@@ -801,6 +966,8 @@ impl Scanner<'_> {
             resource_commands_complete: !self.unchecked && !self.resource_commands_cut,
             database: self.database,
             convars_complete: !self.unchecked && !self.convars_cut,
+            runs: self.runs,
+            runs_whole: !self.unchecked,
             convars: self.convars,
         }
     }
@@ -1833,6 +2000,76 @@ restart spawnmanager
             places(&scan, FindingKind::ExecOutside),
             ["server.cfg:6", "server.cfg:7"]
         );
+    }
+
+    fn sorted(executed: &Executed) -> Vec<String> {
+        let mut paths: Vec<String> = executed.paths().iter().map(|path| path.join("/")).collect();
+        paths.sort();
+        paths
+    }
+
+    #[test]
+    fn the_files_the_chain_runs_are_every_target_it_looks_up_found_or_not_outside_files_followed() {
+        let folder = Folder::new();
+        fs::write(folder.dir.path().join("shared.cfg"), "exec inner.cfg\n").unwrap();
+        folder.file("configs/net.cfg", "exec configs/deeper.cfg\n");
+        folder.file(
+            "server.cfg",
+            "exec configs/net.cfg\nexec missing/keys.txt\nexec ./configs/../perms.cfg\nexec ../shared.cfg\n",
+        );
+        folder.file("old/unused.cfg", "sv_hostname old\n");
+
+        let executed = executed(&folder.data(), "server.cfg");
+
+        assert!(executed.is_whole());
+        assert_eq!(
+            sorted(&executed),
+            [
+                "configs/deeper.cfg",
+                "configs/net.cfg",
+                "inner.cfg",
+                "missing/keys.txt",
+                "perms.cfg",
+                "server.cfg"
+            ]
+        );
+    }
+
+    #[test]
+    fn the_cache_reads_the_chain_again_once_a_file_it_read_or_looked_for_changes() {
+        let folder = Folder::new();
+        folder.file("server.cfg", "exec configs/net.cfg\n");
+        folder.file("configs/net.cfg", "set a 1\n");
+        let mut cache = ExecutedCache::new(folder.data(), "server.cfg".to_owned());
+
+        assert_eq!(sorted(&cache.current()), ["configs/net.cfg", "server.cfg"]);
+        assert_eq!(sorted(&cache.current()), ["configs/net.cfg", "server.cfg"]);
+        folder.file("configs/net.cfg", "set a 1\nexec configs/keys.cfg\n");
+        assert_eq!(
+            sorted(&cache.current()),
+            ["configs/keys.cfg", "configs/net.cfg", "server.cfg"]
+        );
+        folder.file("configs/keys.cfg", "exec secrets.cfg\n");
+        let executed = cache.current();
+        assert!(executed.is_whole());
+        assert_eq!(
+            sorted(&executed),
+            ["configs/keys.cfg", "configs/net.cfg", "secrets.cfg", "server.cfg"]
+        );
+    }
+
+    #[test]
+    fn a_chain_with_a_file_left_unread_is_not_known_whole_and_a_missing_cfg_runs_nothing_else() {
+        let folder = Folder::new();
+        folder.file("server.cfg", "exec @chat/extra.cfg\nexec configs/net.cfg\n");
+
+        let resource = executed(&folder.data(), "server.cfg");
+        let missing = executed(&folder.data(), "other.cfg");
+
+        assert!(!resource.is_whole());
+        assert_eq!(sorted(&resource), ["configs/net.cfg", "server.cfg"]);
+        assert!(missing.is_whole());
+        assert_eq!(sorted(&missing), ["other.cfg"]);
     }
 
     #[test]

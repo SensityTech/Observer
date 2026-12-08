@@ -537,20 +537,64 @@ fn a_deny_on_a_folder_covers_everything_inside_it() {
 }
 
 #[test]
-fn built_in_refusals_take_every_cfg_the_cache_and_observers_own_folders() {
+fn built_in_refusals_take_every_cfg_of_an_unknown_chain_the_cache_and_observers_own_folders() {
     let observer = vec![path("observer/data")];
-    assert!(built_in_refusal(&path("server.cfg"), &observer));
+    let unknown = Executed::unknown();
+    assert!(built_in_refusal(&path("server.cfg"), &observer, &unknown));
     assert!(built_in_refusal(
         &path("resources/vmenu/config/permissions.CFG"),
-        &observer
+        &observer,
+        &unknown
     ));
-    assert!(built_in_refusal(&path("cache/files/x"), &observer));
+    assert!(built_in_refusal(&path("cache/files/x"), &observer, &unknown));
     assert!(built_in_refusal(
         &path("Observer/Data/observer.sqlite3"),
-        &observer
+        &observer,
+        &unknown
     ));
-    assert!(built_in_refusal(&path("resources/.git/config"), &observer));
-    assert!(!built_in_refusal(&path("resources/cache/x.lua"), &observer));
-    assert!(!built_in_refusal(&path("observer/readme.txt"), &observer));
-    assert!(!built_in_refusal(&path("resources/config.lua"), &observer));
+    assert!(built_in_refusal(
+        &path("resources/.git/config"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("resources/cache/x.lua"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("observer/readme.txt"),
+        &observer,
+        &unknown
+    ));
+    assert!(!built_in_refusal(
+        &path("resources/config.lua"),
+        &observer,
+        &unknown
+    ));
+}
+
+#[test]
+fn a_chain_known_whole_refuses_the_files_it_runs_and_no_other_cfg() {
+    let executed = Executed::new(
+        vec![
+            path("server.cfg"),
+            path("configs/permissions.cfg"),
+            path("configs/keys.txt"),
+        ],
+        true,
+    );
+    let refused = |at: &str| built_in_refusal(&path(at), &[], &executed);
+
+    assert!(refused("server.cfg"));
+    assert!(refused("Configs/PERMISSIONS.cfg"), "compared without case");
+    assert!(refused("configs/keys.txt"), "whatever its extension");
+    assert!(!refused("resources/vmenu/config/permissions.cfg"));
+    assert!(!refused("configs/old.cfg"));
+    assert!(!refused("configs"), "the folder that holds one is not refused");
+
+    let partial = Executed::new(vec![path("configs/keys.txt")], false);
+    assert!(built_in_refusal(&path("configs/keys.txt"), &[], &partial));
+    assert!(built_in_refusal(&path("configs/old.cfg"), &[], &partial));
+    assert!(!built_in_refusal(&path("configs/old.lua"), &[], &partial));
 }
