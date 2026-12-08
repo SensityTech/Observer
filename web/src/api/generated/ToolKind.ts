@@ -3,4 +3,4 @@
 /**
  * A tool Observer runs over a server's resources.
  */
-export type ToolKind = "duplicateArchetypes";
+export type ToolKind = "duplicateArchetypes" | "heavyTextures";

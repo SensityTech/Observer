@@ -333,6 +333,9 @@ pub enum ErrorCode {
     ServerNotStopped,
     /// The tool does not run on this server. Params: `game`, the game the cfg sets (`rdr3`).
     ToolNotAvailable,
+    /// Observer does not rewrite the textures of this edition yet: their layout is not measured.
+    /// Params: `edition`, the launch settings' (`fivemEnhanced`).
+    TexturesNotMeasured,
     /// The route belongs to a feature that does not run. Params: `feature`, a `Feature`; `held`,
     /// a `FeatureHold`, when something keeps it off whatever the owner chooses.
     FeatureDisabled,

@@ -1,6 +1,6 @@
 //! The changes a tool plans in the server folder, file by file. A plan names every entry it takes out
 //! of a file and the copy that stays in its place, so that the change can be checked again later and
-//! undone when the copy kept is gone. Its digest names it: the owner confirms a fix by the digest of
+//! undone when the copy kept is gone, or every texture it makes smaller and by how much. Its digest names it: the owner confirms a fix by the digest of
 //! the plan they saw, and nothing is applied unless a fresh scan plans exactly that.
 
 use serde::{Deserialize, Serialize};
@@ -14,6 +14,9 @@ pub enum Format {
     Ytyp,
     /// A model-info `.meta`: entries are ordinals of the `Item`s of its `InitDatas`.
     ModelInfo,
+    /// A GTA V texture dictionary: entries are positions of its textures, which stay, only
+    /// smaller.
+    Ytd,
 }
 
 /// One file to change.
@@ -30,15 +33,35 @@ pub struct Edit {
     pub removals: Vec<Removal>,
 }
 
-/// One entry taken out of a file.
+/// One entry taken out of a file, or a texture's largest levels.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Removal {
-    /// Its position in the file as it was before any change: an archetype index or an item ordinal.
+    /// Its position in the file as it was before any change: an archetype index, an item ordinal or
+    /// a texture's position in its dictionary.
     pub index: usize,
-    /// The name hash it registers.
+    /// The name hash it registers, or the one its dictionary keys the texture by.
     pub hash: u32,
-    /// The copy that keeps registering that hash once this one is gone.
-    pub keeper: Keeper,
+    pub taken: Taken,
+}
+
+/// What a removal takes out.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum Taken {
+    /// The entry itself; this copy keeps registering its hash once it is gone.
+    Entry(Keeper),
+    /// That many of a texture's largest levels, each halving its sides: the texture stays.
+    Levels(u8),
+}
+
+impl Removal {
+    /// The copy that stands in for the entry; `None` for a texture's levels.
+    pub fn keeper(&self) -> Option<&Keeper> {
+        match &self.taken {
+            Taken::Entry(keeper) => Some(keeper),
+            Taken::Levels(_) => None,
+        }
+    }
 }
 
 /// The copy of an archetype that stays.
@@ -59,6 +82,16 @@ impl Format {
         match self {
             Self::Ytyp => b"ytyp",
             Self::ModelInfo => b"modelInfo",
+            Self::Ytd => b"ytd",
+        }
+    }
+
+    /// A removal takes its entry out of the file, which moves the ones after it; a texture's
+    /// levels leave every texture where it was.
+    pub const fn takes_entries_out(self) -> bool {
+        match self {
+            Self::Ytyp | Self::ModelInfo => true,
+            Self::Ytd => false,
         }
     }
 }
@@ -92,10 +125,19 @@ pub fn plan_digest(edits: &[Edit]) -> [u8; 32] {
         for removal in removals {
             number(&mut digest, removal.index);
             digest.update(removal.hash.to_le_bytes());
-            text(&mut digest, &removal.keeper.path);
-            digest.update(removal.keeper.format.digest_name());
-            number(&mut digest, removal.keeper.index);
-            digest.update(removal.keeper.sha256);
+            match &removal.taken {
+                Taken::Entry(keeper) => {
+                    text(&mut digest, &keeper.path);
+                    digest.update(keeper.format.digest_name());
+                    number(&mut digest, keeper.index);
+                    digest.update(keeper.sha256);
+                }
+                Taken::Levels(levels) => {
+                    // No path is that long: a texture's levels never read as a copy kept.
+                    digest.update(u64::MAX.to_le_bytes());
+                    digest.update([*levels]);
+                }
+            }
         }
     }
     digest.finalize().into()
@@ -109,12 +151,12 @@ mod tests {
         Removal {
             index,
             hash,
-            keeper: Keeper {
+            taken: Taken::Entry(Keeper {
                 path: "resources/props/stream/props.ytyp".to_owned(),
                 format: Format::Ytyp,
                 index: 7,
                 sha256: [3; 32],
-            },
+            }),
         }
     }
 
@@ -149,6 +191,12 @@ mod tests {
 
     #[test]
     fn a_plan_s_digest_changes_with_any_file_entry_or_copy_kept() {
+        fn keeper(edit: &mut Edit) -> &mut Keeper {
+            match &mut edit.removals[0].taken {
+                Taken::Entry(keeper) => keeper,
+                Taken::Levels(_) => unreachable!(),
+            }
+        }
         let base = edit("resources/props/stream/a.ytyp", vec![removal(0, 1)]);
         let digest = plan_digest(std::slice::from_ref(&base));
         let mut other_file = base.clone();
@@ -156,14 +204,36 @@ mod tests {
         let mut other_entry = base.clone();
         other_entry.removals[0].index = 1;
         let mut other_keeper = base.clone();
-        other_keeper.removals[0].keeper.sha256 = [4; 32];
+        keeper(&mut other_keeper).sha256 = [4; 32];
         let mut other_format = base.clone();
-        other_format.removals[0].keeper.format = Format::ModelInfo;
+        keeper(&mut other_format).format = Format::ModelInfo;
+        let mut levels = base.clone();
+        levels.removals[0].taken = Taken::Levels(1);
+        let mut more_levels = base.clone();
+        more_levels.removals[0].taken = Taken::Levels(2);
 
-        for changed in [other_file, other_entry, other_keeper, other_format] {
+        for changed in [
+            other_file,
+            other_entry,
+            other_keeper,
+            other_format,
+            levels.clone(),
+        ] {
             assert_ne!(plan_digest(&[changed]), digest);
         }
         assert_ne!(plan_digest(&[]), digest);
         assert_eq!(plan_digest(&[]), plan_digest(&[]));
+        assert_ne!(plan_digest(&[levels]), plan_digest(&[more_levels]));
+    }
+
+    #[test]
+    fn an_archetype_plan_s_digest_is_the_one_it_was_before_textures_were_planned() {
+        // Staged before an upgrade, a plan must still be found the same after it.
+        let plan = [edit("resources/props/stream/a.ytyp", vec![removal(0, 1)])];
+
+        assert_eq!(
+            observer_domain::tools::sha256_hex(&plan_digest(&plan)),
+            "cad70d023589835fbec58efe5e8701f8ef5cd96dbc3a6d7fd875d4648da485bb"
+        );
     }
 }

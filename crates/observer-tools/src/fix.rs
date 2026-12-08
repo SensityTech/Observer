@@ -43,6 +43,11 @@ use serde::{Deserialize, Serialize};
 use crate::edit::{Format, Removal};
 
 pub use backups::{BackupError, Backups, DEFAULT_RESERVE};
+
+/// The largest file a fix reads, and so the largest backup it reads back: a streamed `.ytyp` holds
+/// kilobytes, a model-info file at most a few hundred, a texture dictionary rarely more than a
+/// hundred megabytes.
+pub const MAX_FILE_BYTES: u64 = 256 * 1024 * 1024;
 pub use run::{apply, heal, reconcile, undo};
 
 /// A run of a tool, as the store numbers it.
@@ -403,6 +408,30 @@ pub enum Failure {
     Patch { error: String },
     /// The backup could not be written, or no longer holds the original.
     Backup { error: String },
+}
+
+/// Why a file a tool plans for cannot be read where a fix may write it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unwritable {
+    /// A path Observer never writes: outside `resources/`, a cfg, or Observer's own files.
+    Refused,
+    Missing,
+    Io(String),
+}
+
+/// Reads a file of the server folder a fix may write, hard links accepted: its bytes and their
+/// SHA-256, the one a plan made on it records. `also` adds paths to the folder's own refusals.
+pub fn read_writable(
+    folder: &ServerFolder,
+    also: &[Vec<String>],
+    path: &str,
+) -> Result<(Vec<u8>, [u8; 32]), Unwritable> {
+    let at = write::writable(path, folder, also).ok_or(Unwritable::Refused)?;
+    match write::read(folder, &at) {
+        Ok((bytes, seen)) => Ok((bytes, seen.sha256)),
+        Err(TreeError::NotFound) => Err(Unwritable::Missing),
+        Err(error) => Err(Unwritable::Io(error.to_string())),
+    }
 }
 
 /// A new name for a temporary file: [`UPLOAD_PREFIX`] and 26 base32 characters (130 random bits),

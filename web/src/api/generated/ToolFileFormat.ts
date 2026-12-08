@@ -3,4 +3,4 @@
 /**
  * What a changed file holds, which says what its entries are.
  */
-export type ToolFileFormat = "ytyp" | "modelInfo";
+export type ToolFileFormat = "ytyp" | "modelInfo" | "ytd";

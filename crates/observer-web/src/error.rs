@@ -155,6 +155,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::PlanChanged
         | ErrorCode::ServerNotStopped
         | ErrorCode::ToolNotAvailable
+        | ErrorCode::TexturesNotMeasured
         | ErrorCode::BackupRunning
         | ErrorCode::BackupNotConfigured
         | ErrorCode::BackupCopyUnavailable

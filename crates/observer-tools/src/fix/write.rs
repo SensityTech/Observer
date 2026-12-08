@@ -1,23 +1,21 @@
 //! One file's write: reading it through the confined tree, building its new bytes from the original
 //! and checking them entry by entry, and the write-ahead sequence that replaces it.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{self, Read, Write as _};
 
+use observer_clothing::textures::{self, Weighed};
 use observer_domain::files::{Executed, UPLOAD_PREFIX, built_in_refusal};
 use observer_gamefiles::{model_info, ytyp};
 use observer_platform::{FileId, RelativePath, TreeError};
 use sha2::{Digest, Sha256};
 
 use super::{
-    Backups, CloseReason, Error, Failure, Journal, Outcome, Pending, RecordId, Recorded, RunId, ServerFolder,
-    Skip,
+    Backups, CloseReason, Error, Failure, Journal, MAX_FILE_BYTES, Outcome, Pending, RecordId, Recorded,
+    RunId, ServerFolder, Skip,
 };
-use crate::edit::Format;
+use crate::edit::{Format, Taken};
 
-/// The largest file read: a streamed `.ytyp` holds kilobytes, a model-info file at most a few
-/// hundred.
-const MAX_BYTES: u64 = 64 * 1024 * 1024;
 /// What a backup's sidecar takes, at most, beside the backup.
 const SIDECAR_BYTES: u64 = 64 * 1024;
 
@@ -61,13 +59,13 @@ pub(super) struct Seen {
 pub(super) fn read(folder: &ServerFolder, at: &RelativePath) -> Result<(Vec<u8>, Seen), TreeError> {
     let (file, id) = folder.tree().open_file_shared(at)?;
     let mut bytes = Vec::new();
-    file.take(MAX_BYTES + 1)
+    file.take(MAX_FILE_BYTES + 1)
         .read_to_end(&mut bytes)
         .map_err(TreeError::Io)?;
-    if bytes.len() as u64 > MAX_BYTES {
+    if bytes.len() as u64 > MAX_FILE_BYTES {
         return Err(TreeError::Io(io::Error::other(format!(
             "larger than {} MiB",
-            MAX_BYTES >> 20
+            MAX_FILE_BYTES >> 20
         ))));
     }
     let seen = Seen {
@@ -91,10 +89,11 @@ pub(super) fn original_position(current: usize, removed: &BTreeSet<usize>) -> us
 }
 
 /// The hash each entry of a file registers, by position: the archetypes of a `.ytyp`, entries of
-/// unknown types counted, or the `Item`s of a model-info file, unnamed ones counted. `None` for an
-/// entry that registers nothing.
+/// unknown types counted, the `Item`s of a model-info file, unnamed ones counted, or the textures
+/// of a dictionary, by the hash it keys them by. `None` for an entry that registers nothing.
 pub(super) fn entries(format: Format, bytes: &[u8]) -> Result<Vec<Option<u32>>, String> {
     match format {
+        Format::Ytd => Ok(texture_entries(&weigh(bytes)?)),
         Format::Ytyp => {
             let map = ytyp::read(bytes).map_err(|error| error.to_string())?;
             let mut entries = vec![None; map.archetypes.len() + map.skipped.len()];
@@ -121,12 +120,28 @@ pub(super) fn entries(format: Format, bytes: &[u8]) -> Result<Vec<Option<u32>>, 
 }
 
 /// The original without the entries `removals` name, checked: each of them registers the hash its
-/// removal names, and the new file lists every other entry of the original, in order. No removal
-/// gives back the original's very bytes.
+/// removal names, and the new file lists every other entry of the original, in order. For a texture
+/// dictionary, the original with each texture named halved as many times as its removals add up
+/// to, checked: the same textures, those named at their new sides, the others as they were. No
+/// removal gives back the original's very bytes.
 pub(super) fn rebuild(format: Format, original: &[u8], removals: &[Recorded]) -> Result<Vec<u8>, String> {
     if removals.is_empty() {
         return Ok(original.to_vec());
     }
+    let wrong_kind = removals
+        .iter()
+        .any(|recorded| matches!(recorded.removal.taken, Taken::Entry(_)) != format.takes_entries_out());
+    if wrong_kind {
+        return Err("a removal does not fit the file's format".to_owned());
+    }
+    match format {
+        Format::Ytyp | Format::ModelInfo => take_out(format, original, removals),
+        Format::Ytd => reduce(original, removals),
+    }
+}
+
+/// The original without the entries `removals` name, checked as [`rebuild`] says.
+fn take_out(format: Format, original: &[u8], removals: &[Recorded]) -> Result<Vec<u8>, String> {
     let before = entries(format, original)?;
     for recorded in removals {
         let removal = &recorded.removal;
@@ -142,11 +157,10 @@ pub(super) fn rebuild(format: Format, original: &[u8], removals: &[Recorded]) ->
     if indices.len() != removals.len() {
         return Err("an entry is taken out twice".to_owned());
     }
-    let bytes = match format {
-        Format::Ytyp => ytyp::remove_archetypes(original, &indices).map_err(|error| error.to_string())?,
-        Format::ModelInfo => {
-            model_info::remove_items(original, &indices).map_err(|error| error.to_string())?
-        }
+    let bytes = if format == Format::Ytyp {
+        ytyp::remove_archetypes(original, &indices).map_err(|error| error.to_string())?
+    } else {
+        model_info::remove_items(original, &indices).map_err(|error| error.to_string())?
     };
     let expected: Vec<Option<u32>> = before
         .iter()
@@ -156,6 +170,71 @@ pub(super) fn rebuild(format: Format, original: &[u8], removals: &[Recorded]) ->
         .collect();
     if entries(format, &bytes)? != expected {
         return Err("the new file does not list the original's entries minus those taken out".to_owned());
+    }
+    Ok(bytes)
+}
+
+fn weigh(bytes: &[u8]) -> Result<Vec<Weighed>, String> {
+    textures::weigh_ytd(bytes).map_err(|error| error.to_string())
+}
+
+fn texture_entries(weighed: &[Weighed]) -> Vec<Option<u32>> {
+    let mut entries = vec![None; weighed.iter().map(|texture| texture.index + 1).max().unwrap_or(0)];
+    for texture in weighed {
+        entries[texture.index] = Some(texture.hash);
+    }
+    entries
+}
+
+/// The dictionary `original` with the textures `removals` name made smaller.
+fn reduce(original: &[u8], removals: &[Recorded]) -> Result<Vec<u8>, String> {
+    let before = weigh(original)?;
+    let mut levels: BTreeMap<usize, u8> = BTreeMap::new();
+    for recorded in removals {
+        let removal = &recorded.removal;
+        let Taken::Levels(count) = removal.taken else {
+            return Err("a removal does not fit the file's format".to_owned());
+        };
+        let found = before.iter().find(|texture| texture.index == removal.index);
+        if found.map(|texture| texture.hash) != Some(removal.hash) {
+            return Err(format!(
+                "texture {} of the original is not keyed by {:08X}",
+                removal.index, removal.hash
+            ));
+        }
+        let total = levels.entry(removal.index).or_default();
+        *total = total.saturating_add(count);
+    }
+    let cuts: Vec<(usize, u8)> = levels.iter().map(|(&index, &count)| (index, count)).collect();
+    let bytes = textures::reduce_ytd(original, &cuts).map_err(|error| error.to_string())?;
+    let after = weigh(&bytes)?;
+    let expected: Vec<(usize, u32, u32, u32)> = before
+        .iter()
+        .map(|texture| {
+            let (width, height) = match levels.get(&texture.index) {
+                Some(&count) => textures::reduced_sides(texture.width, texture.height, count),
+                None => (texture.width, texture.height),
+            };
+            (texture.index, texture.hash, width, height)
+        })
+        .collect();
+    let made: Vec<(usize, u32, u32, u32)> = after
+        .iter()
+        .map(|texture| (texture.index, texture.hash, texture.width, texture.height))
+        .collect();
+    if made != expected {
+        return Err(
+            "the new dictionary does not hold the original's textures at the sides planned".to_owned(),
+        );
+    }
+    // `or-io` lays pages out less tightly than most tools: a file that would take no less memory is
+    // never written.
+    let lighter = matches!(
+        (crate::textures::declared(&bytes), crate::textures::declared(original)),
+        (Some(new), Some(old)) if new < old
+    );
+    if !lighter {
+        return Err("the new dictionary would not take less memory than the original".to_owned());
     }
     Ok(bytes)
 }
@@ -479,12 +558,12 @@ mod tests {
             removal: Removal {
                 index,
                 hash: observer_gamefiles::hash::name_hash(name),
-                keeper: Keeper {
+                taken: Taken::Entry(Keeper {
                     path: "resources/props/stream/a.ytyp".to_owned(),
                     format: Format::Ytyp,
                     index: 0,
                     sha256: [0; 32],
-                },
+                }),
             },
             run: 1,
         }

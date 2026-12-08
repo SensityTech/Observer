@@ -30,15 +30,18 @@ pub const MAX_NOTES: usize = 200;
 pub enum ToolKind {
     /// Archetypes the client registers more than once.
     DuplicateArchetypes,
+    /// The heavy texture dictionaries FXServer warned of, made lighter.
+    HeavyTextures,
 }
 
 impl ToolKind {
-    pub const ALL: [Self; 1] = [Self::DuplicateArchetypes];
+    pub const ALL: [Self; 2] = [Self::DuplicateArchetypes, Self::HeavyTextures];
 
     /// The name on the wire and in the store.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::DuplicateArchetypes => "duplicateArchetypes",
+            Self::HeavyTextures => "heavyTextures",
         }
     }
 
@@ -638,6 +641,9 @@ pub struct ToolRun {
     pub plan: Option<String>,
     /// Kept for the latest report and for the runs that changed files; null in lists.
     pub report: Option<ArchetypeReport>,
+    /// The texture optimiser's report, kept as `report` is.
+    #[serde(default)]
+    pub textures: Option<TextureReport>,
 }
 
 /// What a changed file holds, which says what its entries are.
@@ -649,15 +655,18 @@ pub enum ToolFileFormat {
     Ytyp,
     /// A model-info `.meta`: entries are the ordinals of its `Item`s.
     ModelInfo,
+    /// A texture dictionary: entries are the positions of its textures.
+    Ytd,
 }
 
 impl ToolFileFormat {
-    pub const ALL: [Self; 2] = [Self::Ytyp, Self::ModelInfo];
+    pub const ALL: [Self; 3] = [Self::Ytyp, Self::ModelInfo, Self::Ytd];
 
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Ytyp => "ytyp",
             Self::ModelInfo => "modelInfo",
+            Self::Ytd => "ytd",
         }
     }
 
@@ -666,20 +675,25 @@ impl ToolFileFormat {
     }
 }
 
-/// One entry a tool took out of a file, as the journal keeps it.
+/// One entry a tool took out of a file, or a texture's largest levels, as the journal keeps it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ToolRemoval {
-    /// Its position in the file before Observer changed it: an archetype index or an item ordinal.
+    /// Its position in the file before Observer changed it: an archetype index, an item ordinal or a
+    /// texture's position in its dictionary.
     pub index: u32,
-    /// The name hash it registers.
+    /// The name hash it registers, or the one its dictionary keys the texture by.
     pub hash: u32,
     /// The name, when the run's report spelled it.
     #[serde(default)]
     pub name: Option<String>,
-    /// The copy that keeps registering the hash.
-    pub keeper: ToolKeeper,
+    /// The copy that keeps registering the hash; null for a texture, which stays, smaller.
+    #[serde(default)]
+    pub keeper: Option<ToolKeeper>,
+    /// For a texture: how many of its largest levels are out, each halving its sides.
+    #[serde(default)]
+    pub levels: u8,
     /// The run that took it out.
     pub run: i64,
 }
@@ -846,6 +860,108 @@ pub struct StagedFix {
     pub staged_by: String,
 }
 
+/// The longest sides the texture optimiser offers: a texture over the side picked is halved until
+/// its longest side fits.
+pub const TEXTURE_SIDES: [u32; 4] = [4096, 2048, 1024, 512];
+/// The most heavy files one plan of the texture optimiser takes.
+pub const MAX_TEXTURE_FILES: usize = 500;
+
+/// The owner's pick for the texture optimiser: heavy files, as FXServer named them, and the longest
+/// side a texture keeps.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct TexturePlanRequest {
+    pub files: Vec<TextureAsked>,
+    /// One of [`TEXTURE_SIDES`].
+    pub max_side: u32,
+}
+
+/// A heavy file, as FXServer named it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct TextureAsked {
+    pub resource: String,
+    /// Within the resource's stream folder.
+    pub file: String,
+}
+
+/// What the texture optimiser plans for the heavy files the owner picked.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TextureReport {
+    /// The longest side a texture keeps.
+    pub max_side: u32,
+    pub files: Vec<TextureFile>,
+}
+
+/// One heavy file, and what the plan does to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct TextureFile {
+    pub resource: String,
+    /// As FXServer named it.
+    pub file: String,
+    /// Relative to the server folder, with `/`, once found.
+    pub path: Option<String>,
+    /// What it takes in memory once loaded, as its header declares it: what FXServer weighs.
+    pub memory: u64,
+    /// What the file Observer would write declares, measured on that file.
+    pub planned_memory: u64,
+    /// Its textures over the side, made smaller or left.
+    pub textures: Vec<PlannedTexture>,
+    /// Why nothing in it is made smaller, when nothing is.
+    pub left: Option<TextureLeft>,
+}
+
+/// A texture over the side.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct PlannedTexture {
+    pub name: String,
+    pub width: u32,
+    pub height: u32,
+    /// `DXT1`, `DXT5`, `A8R8G8B8`…
+    pub format: String,
+    /// How many times its sides are halved; 0 when its format is not one Observer encodes again,
+    /// and it is left.
+    pub levels: u8,
+    pub new_width: u32,
+    pub new_height: u32,
+}
+
+/// Why the texture optimiser leaves a heavy file as it is.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase")]
+#[ts(export)]
+pub enum TextureLeft {
+    /// Its resource, or the file in its stream folder, is not in the server folder now.
+    NotFound,
+    /// Not a texture dictionary.
+    NotYtd,
+    /// FiveM's escrow protects its resource.
+    Escrowed,
+    /// Reached through a link or a junction.
+    Linked,
+    /// A path Observer never writes.
+    Refused,
+    /// Laid out for GTA V Enhanced, whose textures Observer does not rewrite yet.
+    Enhanced,
+    #[serde(rename_all = "camelCase")]
+    Unreadable { error: String },
+    /// No texture in it is over the side.
+    Small,
+    /// Its textures over the side are in formats Observer does not encode again.
+    NotReducible,
+    /// The file Observer would write declares no less memory than this one: its writer lays the
+    /// pages out less tightly than the tool that made it.
+    NoGain,
+}
+
 /// The owner's change of a tool's settings.
 #[derive(Debug, Clone, Deserialize, TS)]
 #[serde(deny_unknown_fields)]
@@ -998,12 +1114,13 @@ mod tests {
             index: 3,
             hash: 0x1234_abcd,
             name: Some("bz_prop_gift".to_owned()),
-            keeper: ToolKeeper {
+            keeper: Some(ToolKeeper {
                 path: "resources/gifts/stream/bz_prop_gift2.ytyp".to_owned(),
                 format: ToolFileFormat::Ytyp,
                 index: 0,
                 sha256: "ab".repeat(32),
-            },
+            }),
+            levels: 0,
             run: 7,
         };
         let wire = json!({
@@ -1015,11 +1132,28 @@ mod tests {
             "run": 7
         });
 
-        assert_eq!(serde_json::to_value(&removal).unwrap(), wire);
-        assert_eq!(serde_json::from_value::<ToolRemoval>(wire).unwrap(), removal);
+        assert_eq!(
+            serde_json::from_value::<ToolRemoval>(wire.clone()).unwrap(),
+            removal
+        );
+        let mut written = wire;
+        written["levels"] = json!(0);
+        assert_eq!(serde_json::to_value(&removal).unwrap(), written);
         let mut unnamed = serde_json::to_value(&removal).unwrap();
         unnamed.as_object_mut().unwrap().remove("name");
         assert_eq!(serde_json::from_value::<ToolRemoval>(unnamed).unwrap().name, None);
+    }
+
+    #[test]
+    fn a_texture_s_levels_stand_where_a_keeper_would() {
+        let wire = json!({
+            "index": 2, "hash": 7, "name": "wall", "keeper": null, "levels": 2, "run": 9
+        });
+
+        let removal = serde_json::from_value::<ToolRemoval>(wire.clone()).unwrap();
+
+        assert_eq!((removal.keeper.as_ref(), removal.levels), (None, 2));
+        assert_eq!(serde_json::to_value(&removal).unwrap(), wire);
     }
 
     #[test]

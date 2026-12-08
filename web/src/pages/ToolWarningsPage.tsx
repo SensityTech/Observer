@@ -5,7 +5,10 @@ import { useId, useState } from 'react';
 
 import type { HeavyAsset } from '../api/generated/HeavyAsset';
 import type { MissingFile } from '../api/generated/MissingFile';
+import type { TextureAsked } from '../api/generated/TextureAsked';
 import { startWarningsQuery } from '../api/server';
+import { toolsQuery } from '../api/tools';
+import { Checkbox } from '../components/Checkbox';
 import { Chip } from '../components/Chip';
 import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
@@ -14,21 +17,29 @@ import { table } from '../components/table';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { TexturesCard, isTextureDictionary } from '../tools/TexturesCard';
 
 /** Rows shown before "Show more". */
 const PAGE = 200;
 
 type Kind = 'heavy' | 'missing';
 
+/** A heavy file as the texture optimiser is asked for it. */
+const tickKey = (asset: { resource: string; file: string }) => `${asset.resource}/${asset.file}`;
+
 /**
- * What FXServer warned about as it last started its resources, as a list to work from: the heavy
- * streamed files, or the files manifests name that their resources do not hold.
+ * What FXServer warned about as it last started their resources, as a list to work from: the heavy
+ * streamed files, the texture dictionaries among them ticked for the texture optimiser, or the files
+ * manifests name that their resources do not hold.
  */
 export function ToolWarningsPage({ kind }: { kind: Kind }) {
     const { t, format } = useI18n();
     const hub = t.tools.hub;
     const words = hub[kind];
     const warnings = useQuery(startWarningsQuery);
+    const tools = useQuery({ ...toolsQuery, enabled: kind === 'heavy' });
+    const textures = tools.data?.tools.find((tool) => tool.tool === 'heavyTextures') ?? null;
+    const [ticked, setTicked] = useState<ReadonlySet<string>>(new Set());
     const titleId = useId();
     const [query, setQuery] = useState('');
     const [oversized, setOversized] = useState(false);
@@ -55,6 +66,24 @@ export function ToolWarningsPage({ kind }: { kind: Kind }) {
                   );
     const total = said === null ? 0 : said[kind].length;
     const found = kind === 'heavy' ? heavy.length : missing.length;
+    const tickable = heavy.filter((asset) => isTextureDictionary(asset.file));
+    const shownTicked = tickable.filter((asset) => ticked.has(tickKey(asset))).length;
+    const asked: TextureAsked[] = [...ticked].flatMap((key) => {
+        const asset = said?.heavy.find((heavyAsset) => tickKey(heavyAsset) === key);
+        return asset === undefined ? [] : [{ resource: asset.resource, file: asset.file }];
+    });
+    const tick = (keys: string[], on: boolean) =>
+        setTicked((current) => {
+            const next = new Set(current);
+            for (const key of keys) {
+                if (on) {
+                    next.add(key);
+                } else {
+                    next.delete(key);
+                }
+            }
+            return next;
+        });
 
     return (
         <div className="flex flex-col gap-5 max-md:gap-4">
@@ -124,6 +153,26 @@ export function ToolWarningsPage({ kind }: { kind: Kind }) {
                                 <table className={table.table}>
                                     <thead>
                                         <tr>
+                                            {textures !== null && (
+                                                <th scope="col" className={cn(table.th, 'w-10 pr-0')}>
+                                                    {tickable.length > 0 && (
+                                                        <Checkbox
+                                                            aria-label={t.tools.textures.tickAll}
+                                                            checked={shownTicked === tickable.length}
+                                                            indeterminate={
+                                                                shownTicked > 0 &&
+                                                                shownTicked < tickable.length
+                                                            }
+                                                            onChange={(event) =>
+                                                                tick(
+                                                                    tickable.map(tickKey),
+                                                                    event.target.checked,
+                                                                )
+                                                            }
+                                                        />
+                                                    )}
+                                                </th>
+                                            )}
                                             <th scope="col" className={table.th}>
                                                 {hub.columns.resource}
                                             </th>
@@ -144,13 +193,29 @@ export function ToolWarningsPage({ kind }: { kind: Kind }) {
                                                 key={`${asset.resource}/${asset.file}/${asset.memory}`}
                                                 className={table.row}
                                             >
+                                                {textures !== null && (
+                                                    <td className={cn(table.td, 'w-10 pr-0')}>
+                                                        {isTextureDictionary(asset.file) && (
+                                                            <Checkbox
+                                                                aria-label={t.tools.textures.tick(asset.file)}
+                                                                checked={ticked.has(tickKey(asset))}
+                                                                onChange={(event) =>
+                                                                    tick(
+                                                                        [tickKey(asset)],
+                                                                        event.target.checked,
+                                                                    )
+                                                                }
+                                                            />
+                                                        )}
+                                                    </td>
+                                                )}
                                                 <td className={cn(table.td, 'font-mono text-small')}>
                                                     {asset.resource}
                                                 </td>
                                                 <td
                                                     className={cn(
                                                         table.td,
-                                                        'font-mono text-small [overflow-wrap:anywhere]',
+                                                        'min-w-36 font-mono text-small [overflow-wrap:anywhere]',
                                                     )}
                                                 >
                                                     {asset.file}
@@ -247,6 +312,7 @@ export function ToolWarningsPage({ kind }: { kind: Kind }) {
                     )}
                 </section>
             )}
+            {kind === 'heavy' && textures !== null && <TexturesCard view={textures} ticked={asked} />}
             <p className="max-w-3xl text-small text-ink-3">{words.next}</p>
         </div>
     );

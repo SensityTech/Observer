@@ -279,11 +279,15 @@ fn apply_one<J: Journal + ?Sized>(
 }
 
 /// The record's removals and the edit's together, the edit's turned into positions in the original:
-/// the file read holds the original without `previous`, in order. Each entry the edit names must
-/// register its hash in the file read.
+/// the file read holds the original without `previous`, in order, or, for a texture dictionary,
+/// every texture where it was. Each entry the edit names must register its hash in the file read.
 fn translate(edit: &Edit, bytes: &[u8], previous: &[Recorded], run: RunId) -> Result<Vec<Recorded>, String> {
     let current = super::write::entries(edit.format, bytes)?;
-    let removed: BTreeSet<usize> = previous.iter().map(|recorded| recorded.removal.index).collect();
+    let removed: BTreeSet<usize> = if edit.format.takes_entries_out() {
+        previous.iter().map(|recorded| recorded.removal.index).collect()
+    } else {
+        BTreeSet::new()
+    };
     let mut removals = previous.to_vec();
     for removal in &edit.removals {
         if current.get(removal.index) != Some(&Some(removal.hash)) {

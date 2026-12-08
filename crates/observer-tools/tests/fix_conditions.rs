@@ -66,9 +66,9 @@ fn the_same_archetype_twice_in_one_file_is_fixed_keeping_the_later_entry() {
         panic!("one removal: {:#?}", edit.removals)
     };
     assert_eq!((removal.index, removal.hash), (0, name_hash("marshmallow")));
-    assert_eq!(removal.keeper.path, edit.path);
-    assert_eq!(removal.keeper.index, 2);
-    assert_eq!(removal.keeper.sha256, edit.sha256);
+    assert_eq!(removal.keeper().unwrap().path, edit.path);
+    assert_eq!(removal.keeper().unwrap().index, 2);
+    assert_eq!(removal.keeper().unwrap().sha256, edit.sha256);
 }
 
 #[test]
@@ -102,10 +102,10 @@ fn identical_copies_in_two_files_of_one_resource_are_fixed_keeping_the_later_fil
     };
     assert_eq!(edit.path, "resources/[props]/props/stream/z/gift.ytyp");
     assert_eq!(
-        edit.removals[0].keeper.path,
+        edit.removals[0].keeper().unwrap().path,
         "resources/[props]/props/stream/a/gift2.ytyp"
     );
-    assert_eq!(edit.removals[0].keeper.index, 0);
+    assert_eq!(edit.removals[0].keeper().unwrap().index, 0);
 }
 
 #[test]
@@ -494,7 +494,7 @@ fn a_data_file_whose_folder_files_spells_in_another_case_loads_only_where_folder
         };
         assert_eq!(edit.path, "resources/[weapons]/arms/data/weapons.meta");
         assert_eq!(
-            edit.removals[0].keeper.path,
+            edit.removals[0].keeper().unwrap().path,
             "resources/[weapons]/arms/Extra/weapons.meta"
         );
     } else {
@@ -716,7 +716,7 @@ fn identical_model_info_items_are_fixed_in_one_file_and_across_the_files_of_a_re
     let removed: Vec<(usize, &str)> = edit
         .removals
         .iter()
-        .map(|removal| (removal.index, removal.keeper.path.as_str()))
+        .map(|removal| (removal.index, removal.keeper().unwrap().path.as_str()))
         .collect();
     assert_eq!(
         removed,

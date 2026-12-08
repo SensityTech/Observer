@@ -260,7 +260,7 @@ export const tools = section('tools', {
             oversized: 'Trop gros',
             size: (mib) => `${mib} Mio`,
             memory: { physical: 'Physique', virtual: 'Virtuelle' },
-            next: 'Observer ne réécrit pas encore les textures\u00a0: une texture s’allège pour l’instant dans un éditeur de textures, en retirant son plus grand niveau. Cette liste est ce dont un tel outil part.',
+            next: 'Observer allège les dictionnaires de textures (.ytd), sur FiveM pour GTAV Legacy\u00a0: cochez-les ci-dessus. Les modèles (.ydr, .ydd, .yft) ne sont pas réécrits\u00a0; un modèle s’allège dans un outil de modélisation.',
         },
         cfg: {
             title: 'Vérification du cfg',
@@ -589,6 +589,61 @@ export const tools = section('tools', {
         found: (times) => `trouvé ${count(times, { one: 'fois', other: 'fois' })}`,
         more: (value) => `et ${number(value)} de plus`,
     },
+    textures: {
+        title: 'Alléger les textures',
+        about: 'Cochez les dictionnaires de textures à alléger, et choisissez le plus grand côté qu’une texture garde. Chaque texture qui le dépasse est divisée par deux jusqu’à tenir, dans son propre format, ses mips refaites\u00a0; les autres gardent leurs pixels. Rien n’est écrit avant le prochain démarrage de FXServer, et chaque fichier est gardé tel qu’il était, pour une annulation.',
+        side: 'Plus grand côté',
+        pixels: (side) => `${number(side)}\u00a0px`,
+        ticked: (files) => count(files, { one: '.ytd coché', other: '.ytd cochés' }),
+        noneTicked: 'Cochez un .ytd dans la liste pour le planifier.',
+        tooMany: (files, most) =>
+            `${count(files, { one: '.ytd coché', other: '.ytd cochés' })}\u00a0: un plan en prend ${number(most)} au plus.`,
+        tick: (name) => `Alléger ${name}`,
+        tickAll: 'Cocher tous les .ytd affichés',
+        plan: 'Planifier',
+        planned: (textures, files) =>
+            textures === 0
+                ? 'Rien à alléger dans les fichiers cochés.'
+                : `${count(textures, { one: 'texture', other: 'textures' })} à réduire dans ${file(files)}.`,
+        report: 'Dernier plan',
+        reportMeta: (side, when) => `${side} · planifié ${when}`,
+        caption:
+            'Les fichiers planifiés, les textures que chacun réduit, et la mémoire que chacun prend avant et après',
+        file: 'Fichier',
+        textures: 'Textures au-delà du côté',
+        weight: 'Mémoire',
+        weighs: (before, after) => `${before} → ${after}`,
+        texture: (width, height, newWidth, newHeight) => `${width}×${height} → ${newWidth}×${newHeight}`,
+        kept: (width, height) => `${width}×${height}, gardée\u00a0: Observer n’encode pas son format`,
+        left: {
+            notFound:
+                'Introuvable\u00a0: sa ressource, ou le fichier dans son dossier stream, n’est plus dans le dossier serveur.',
+            notYtd: 'Ce n’est pas un dictionnaire de textures.',
+            escrowed: 'L’escrow de FiveM protège sa ressource\u00a0: Observer ne la modifie pas.',
+            linked: 'Atteint par un lien ou une jonction\u00a0: Observer n’y écrit pas.',
+            refused: 'Un chemin où Observer n’écrit jamais.',
+            enhanced:
+                'Organisé pour GTAV Enhanced\u00a0: Observer ne réécrit pas cette organisation tant qu’elle n’est pas mesurée.',
+            unreadable: 'Illisible.',
+            small: 'Aucune texture ne dépasse le côté.',
+            notReducible: 'Ses textures au-delà du côté sont dans des formats qu’Observer n’encode pas.',
+            noGain: 'Ne prendrait pas moins de mémoire tel qu’Observer l’écrit : laissé tel quel.',
+        },
+        totals: (textures, files, saved) =>
+            `${count(textures, { one: 'texture', other: 'textures' })} dans ${file(files)}, ${saved} de mémoire en moins`,
+        stage: 'Écrire avant le prochain démarrage',
+        staged: (by, when) =>
+            `Mis en attente par ${by} ${when}\u00a0: écrit avant le prochain démarrage de FXServer, si les fichiers sont toujours tels que planifiés.`,
+        stagedNow: (textures) =>
+            `${count(textures, { one: 'texture sera allégée', other: 'textures seront allégées' })} avant le prochain démarrage de FXServer.`,
+        otherStaged: 'Un plan précédent est en attente\u00a0: écrire celui-ci le remplace.',
+        dropped:
+            'Un démarrage a retiré ce plan sans l’écrire, ses fichiers ayant changé depuis\u00a0: planifiez-les de nouveau.',
+        written: (files, when) => `Écrit dans ${file(files)} avant le démarrage du ${when}.`,
+        unstage: 'Retirer',
+        enhanced:
+            'Observer ne réécrit pas encore les textures de FiveM pour GTAV Enhanced\u00a0: leur organisation n’est pas mesurée.',
+    },
     changes: {
         title: 'Fichiers modifiés',
         backups: (bytes) => `Les copies de sauvegarde occupent ${bytes}`,
@@ -630,7 +685,17 @@ export const tools = section('tools', {
             restored: 'Remise hors d’Observer',
             abandoned: 'Jamais écrite',
         },
-        formats: { ytyp: '.ytyp', modelInfo: '.meta de model-info' },
+        halved: (levels) =>
+            levels === 1 ? 'côtés divisés par deux' : `côtés divisés par deux ${number(levels)} fois`,
+        textures: {
+            none: 'Aucune texture n’est allégée. Chaque plan écrit apparaît ici, avec la copie du fichier tel qu’il était.',
+            caption:
+                'Dictionnaires de textures allégés par Observer, avec les textures réduites et leurs sauvegardes',
+            entries: 'Textures réduites',
+            run: (id, files, textures) =>
+                `Passage ${id}\u00a0: ${file(files)}, ${count(textures, { one: 'texture réduite', other: 'textures réduites' })}`,
+        },
+        formats: { ytyp: '.ytyp', modelInfo: '.meta de model-info', ytd: 'dictionnaire de textures' },
     },
     settings: {
         atStartModes: { off: 'Désactivé', report: 'Rapport', fix: 'Correction' },
