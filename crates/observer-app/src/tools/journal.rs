@@ -11,22 +11,22 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use observer_domain::tools::{
-    ArchetypeReport, ToolCloseReason, ToolFileFormat, ToolKeeper, ToolRemoval, sha256_hex,
+    ArchetypeReport, ToolCloseReason, ToolFileFormat, ToolKeeper, ToolKind, ToolRemoval, sha256_hex,
 };
 use observer_store::tools::{self as stored, BeginWrite, ToolChangeRow};
 use observer_store::{Database, StoreError, Transaction};
-use observer_tools::edit::{Format, Keeper, Removal};
+use observer_tools::edit::{Format, Keeper, Removal, Taken};
 use observer_tools::fix::{
     CloseReason, FolderId, Journal, JournalError, Pending, Record, RecordId, Recorded, RunId,
 };
 use tokio::runtime::Handle;
 
-use super::TOOL;
 use crate::Clock;
 
 /// The journal of one run, over the store.
 pub(super) struct StoreJournal {
     server: Arc<str>,
+    tool: ToolKind,
     db: Database,
     runtime: Handle,
     clock: Clock,
@@ -52,6 +52,7 @@ impl StoreJournal {
     /// Must be made on the runtime the database serves, and used from a blocking thread only.
     pub(super) fn new(
         server: Arc<str>,
+        tool: ToolKind,
         db: Database,
         clock: Clock,
         root: String,
@@ -59,11 +60,19 @@ impl StoreJournal {
     ) -> Self {
         Self {
             server,
+            tool,
             db,
             runtime: Handle::current(),
             clock,
             root,
             names,
+        }
+    }
+
+    /// Learns the texture names a report spells, by the hash their dictionaries key them by.
+    pub(super) fn learn_textures(&mut self, names: impl IntoIterator<Item = (u32, String)>) {
+        for (hash, name) in names {
+            self.names.entry(hash).or_insert(name);
         }
     }
 
@@ -97,11 +106,12 @@ impl Journal for StoreJournal {
     fn open(&mut self, folder: &FolderId) -> Result<Vec<Record>, JournalError> {
         let id = folder.id.clone();
         let server = Arc::clone(&self.server);
+        let tool = self.tool;
         let rows = self
             .runtime
             .block_on(
                 self.db
-                    .read(move |conn| stored::open_changes(conn, &server, TOOL, &id)),
+                    .read(move |conn| stored::open_changes(conn, &server, tool, &id)),
             )
             .map_err(JournalError::new)?;
         for row in &rows {
@@ -135,12 +145,13 @@ impl Journal for StoreJournal {
         let sha256 = pending.expected_sha256;
         let at = self.clock.now();
         let server = Arc::clone(&self.server);
+        let tool = self.tool;
         let id = self.write(move |tx| {
             stored::begin(
                 tx,
                 &BeginWrite {
                     server_id: &server,
-                    tool: TOOL,
+                    tool,
                     run,
                     folder_path: &root,
                     folder_id: &folder_id,
@@ -214,18 +225,26 @@ fn recorded(removals: &[ToolRemoval]) -> Result<Vec<Recorded>, JournalError> {
     removals
         .iter()
         .map(|removal| {
-            let sha256 = observer_domain::tools::sha256_from_hex(&removal.keeper.sha256)
-                .ok_or_else(|| JournalError::new(Refusal::Malformed("a keeper's SHA-256")))?;
+            let taken = match &removal.keeper {
+                Some(keeper) => Taken::Entry(Keeper {
+                    path: keeper.path.clone(),
+                    format: format(keeper.format),
+                    index: position(keeper.index)?,
+                    sha256: observer_domain::tools::sha256_from_hex(&keeper.sha256)
+                        .ok_or_else(|| JournalError::new(Refusal::Malformed("a keeper's SHA-256")))?,
+                }),
+                None if removal.levels > 0 => Taken::Levels(removal.levels),
+                None => {
+                    return Err(JournalError::new(Refusal::Malformed(
+                        "a removal without a keeper",
+                    )));
+                }
+            };
             Ok(Recorded {
                 removal: Removal {
                     index: position(removal.index)?,
                     hash: removal.hash,
-                    keeper: Keeper {
-                        path: removal.keeper.path.clone(),
-                        format: format(removal.keeper.format),
-                        index: position(removal.keeper.index)?,
-                        sha256,
-                    },
+                    taken,
                 },
                 run: removal.run,
             })
@@ -236,16 +255,24 @@ fn recorded(removals: &[ToolRemoval]) -> Result<Vec<Recorded>, JournalError> {
 /// A removal as the store keeps it, with the archetype's name when the run knows it.
 pub(super) fn stored_removal(recorded: &Recorded, name: Option<String>) -> Result<ToolRemoval, JournalError> {
     let removal = &recorded.removal;
+    let (keeper, levels) = match &removal.taken {
+        Taken::Entry(keeper) => (
+            Some(ToolKeeper {
+                path: keeper.path.clone(),
+                format: file_format(keeper.format),
+                index: stored_position(keeper.index)?,
+                sha256: sha256_hex(&keeper.sha256),
+            }),
+            0,
+        ),
+        Taken::Levels(levels) => (None, *levels),
+    };
     Ok(ToolRemoval {
         index: stored_position(removal.index)?,
         hash: removal.hash,
         name,
-        keeper: ToolKeeper {
-            path: removal.keeper.path.clone(),
-            format: file_format(removal.keeper.format),
-            index: stored_position(removal.keeper.index)?,
-            sha256: sha256_hex(&removal.keeper.sha256),
-        },
+        keeper,
+        levels,
         run: recorded.run,
     })
 }
@@ -262,6 +289,7 @@ pub(super) fn file_format(format: Format) -> ToolFileFormat {
     match format {
         Format::Ytyp => ToolFileFormat::Ytyp,
         Format::ModelInfo => ToolFileFormat::ModelInfo,
+        Format::Ytd => ToolFileFormat::Ytd,
     }
 }
 
@@ -269,6 +297,7 @@ fn format(format: ToolFileFormat) -> Format {
     match format {
         ToolFileFormat::Ytyp => Format::Ytyp,
         ToolFileFormat::ModelInfo => Format::ModelInfo,
+        ToolFileFormat::Ytd => Format::Ytd,
     }
 }
 
@@ -292,22 +321,42 @@ mod tests {
             removal: Removal {
                 index: 3,
                 hash: 0x1234_abcd,
-                keeper: Keeper {
+                taken: Taken::Entry(Keeper {
                     path: "resources/props/stream/props.ytyp".to_owned(),
                     format: Format::ModelInfo,
                     index: 9,
                     sha256: [0xab; 32],
-                },
+                }),
             },
             run: 4,
         };
 
         let stored = stored_removal(&recorded, Some("bz_prop_gift".to_owned())).unwrap();
 
-        assert_eq!(stored.keeper.format, ToolFileFormat::ModelInfo);
-        assert_eq!(stored.keeper.sha256, "ab".repeat(32));
+        let keeper = stored.keeper.as_ref().unwrap();
+        assert_eq!(keeper.format, ToolFileFormat::ModelInfo);
+        assert_eq!(keeper.sha256, "ab".repeat(32));
         assert_eq!(stored.name.as_deref(), Some("bz_prop_gift"));
         assert_eq!(super::recorded(&[stored]).unwrap(), [recorded]);
+    }
+
+    #[test]
+    fn a_texture_s_levels_read_back_as_they_were_recorded() {
+        let recorded = Recorded {
+            removal: Removal {
+                index: 2,
+                hash: 0x0bad_f00d,
+                taken: Taken::Levels(2),
+            },
+            run: 7,
+        };
+
+        let stored = stored_removal(&recorded, Some("wall".to_owned())).unwrap();
+
+        assert_eq!((stored.keeper.as_ref(), stored.levels), (None, 2));
+        assert_eq!(super::recorded(std::slice::from_ref(&stored)).unwrap(), [recorded]);
+        let broken = ToolRemoval { levels: 0, ..stored };
+        assert!(super::recorded(&[broken]).is_err());
     }
 
     #[test]

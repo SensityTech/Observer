@@ -2,15 +2,16 @@
 import type { ToolKeeper } from "./ToolKeeper";
 
 /**
- * One entry a tool took out of a file, as the journal keeps it.
+ * One entry a tool took out of a file, or a texture's largest levels, as the journal keeps it.
  */
 export type ToolRemoval = { 
 /**
- * Its position in the file before Observer changed it: an archetype index or an item ordinal.
+ * Its position in the file before Observer changed it: an archetype index, an item ordinal or a
+ * texture's position in its dictionary.
  */
 index: number, 
 /**
- * The name hash it registers.
+ * The name hash it registers, or the one its dictionary keys the texture by.
  */
 hash: number, 
 /**
@@ -18,9 +19,13 @@ hash: number,
  */
 name: string | null, 
 /**
- * The copy that keeps registering the hash.
+ * The copy that keeps registering the hash; null for a texture, which stays, smaller.
  */
-keeper: ToolKeeper, 
+keeper: ToolKeeper | null, 
+/**
+ * For a texture: how many of its largest levels are out, each halving its sides.
+ */
+levels: number, 
 /**
  * The run that took it out.
  */

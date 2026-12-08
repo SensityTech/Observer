@@ -133,6 +133,7 @@ import type { StartCause } from '../api/generated/StartCause';
 import type { StartKind } from '../api/generated/StartKind';
 import type { StopSource } from '../api/generated/StopSource';
 import type { SupportLevel } from '../api/generated/SupportLevel';
+import type { TextureLeft } from '../api/generated/TextureLeft';
 import type { TileKind } from '../api/generated/TileKind';
 import type { ToolCloseReason } from '../api/generated/ToolCloseReason';
 import type { ToolFileFormat } from '../api/generated/ToolFileFormat';
@@ -5269,7 +5270,7 @@ export const en = {
                 oversized: 'Oversized',
                 size: (mib: string) => `${mib} MiB`,
                 memory: { physical: 'Physical', virtual: 'Virtual' },
-                next: 'Observer does not rewrite textures yet: a texture is made lighter in a texture editor for now, by dropping its largest level. This list is what such a tool works from.',
+                next: 'Observer makes texture dictionaries (.ytd) lighter, on FiveM for GTAV Legacy: tick them above. Models (.ydr, .ydd, .yft) are not rewritten; a model is made lighter in a modelling tool.',
             },
             cfg: {
                 title: 'cfg check',
@@ -5606,6 +5607,58 @@ export const en = {
             found: (times: number) => `found ${count(times, { one: 'time', other: 'times' })}`,
             more: (value: number) => `and ${formatNumber('en', value)} more`,
         },
+        textures: {
+            title: 'Make textures lighter',
+            about: 'Tick the texture dictionaries to make lighter, and pick the longest side a texture keeps. Each texture over it is halved until it fits, in its own format, its mips made again; the others keep their pixels. Nothing is written before the next start of FXServer, and each file is kept as it was, for an undo.',
+            side: 'Longest side',
+            pixels: (side: number) => `${formatNumber('en', side)} px`,
+            ticked: (files: number) => count(files, { one: '.ytd ticked', other: '.ytd ticked' }),
+            noneTicked: 'Tick a .ytd in the list to plan it.',
+            tick: (file: string) => `Make ${file} lighter`,
+            tickAll: 'Tick every .ytd shown',
+            plan: 'Plan',
+            planned: (textures: number, files: number) =>
+                textures === 0
+                    ? 'Nothing to make lighter in the files ticked.'
+                    : `${count(textures, { one: 'texture', other: 'textures' })} to halve in ${count(files, { one: 'file', other: 'files' })}.`,
+            report: 'Latest plan',
+            reportMeta: (side: string, when: string) => `${side} · planned ${when}`,
+            caption:
+                'The files planned, the textures each makes smaller, and the memory each takes before and after',
+            file: 'File',
+            textures: 'Textures over the side',
+            weight: 'Memory',
+            weighs: (before: string, after: string) => `${before} → ${after}`,
+            texture: (width: number, height: number, newWidth: number, newHeight: number) =>
+                `${width}×${height} → ${newWidth}×${newHeight}`,
+            kept: (width: number, height: number) =>
+                `${width}×${height}, kept: Observer does not encode its format`,
+            left: {
+                notFound:
+                    'Not found: its resource, or the file in its stream folder, is not in the server folder now.',
+                notYtd: 'Not a texture dictionary.',
+                escrowed: "FiveM's escrow protects its resource: Observer does not change it.",
+                linked: 'Reached through a link or a junction: Observer does not write there.',
+                refused: 'A path Observer never writes.',
+                enhanced:
+                    'Laid out for GTAV Enhanced: Observer does not rewrite that layout until it is measured.',
+                unreadable: 'Could not be read.',
+                small: 'No texture is over the side.',
+                notReducible: 'Its textures over the side are in formats Observer does not encode.',
+                noGain: 'Would not take less memory as Observer writes it: left as it is.',
+            } satisfies Record<TextureLeft['kind'], string>,
+            totals: (textures: number, files: number, saved: string) =>
+                `${count(textures, { one: 'texture', other: 'textures' })} in ${count(files, { one: 'file', other: 'files' })}, ${saved} less memory`,
+            stage: 'Write before the next start',
+            staged: (by: string, when: string) =>
+                `Staged by ${by} ${when}: written before FXServer next starts, if the files are still as planned.`,
+            stagedNow: (textures: number) =>
+                `${count(textures, { one: 'texture', other: 'textures' })} will be made lighter before the next start of FXServer.`,
+            otherStaged: 'An earlier plan is staged: writing this one takes its place.',
+            unstage: 'Drop',
+            enhanced:
+                'Observer does not rewrite the textures of FiveM for GTAV Enhanced yet: their layout is not measured.',
+        },
         changes: {
             title: 'Files changed',
             backups: (bytes: string) => `Backups take ${bytes}`,
@@ -5647,10 +5700,21 @@ export const en = {
                 restored: 'Put back outside Observer',
                 abandoned: 'Never written',
             } satisfies Record<ToolCloseReason, string>,
-            formats: { ytyp: '.ytyp', modelInfo: 'model-info .meta' } satisfies Record<
-                ToolFileFormat,
-                string
-            >,
+            halved: (levels: number) =>
+                levels === 1 ? 'sides halved' : `sides halved ${formatNumber('en', levels)} times`,
+            textures: {
+                none: 'No texture is made lighter. Each plan written shows here, with the backup of the file as it was.',
+                caption:
+                    'Texture dictionaries Observer made lighter, with the textures halved and their backups',
+                entries: 'Textures made smaller',
+                run: (id: number, files: number, textures: number) =>
+                    `Run ${id}: ${count(files, { one: 'file', other: 'files' })}, ${count(textures, { one: 'texture', other: 'textures' })} halved`,
+            },
+            formats: {
+                ytyp: '.ytyp',
+                modelInfo: 'model-info .meta',
+                ytd: 'texture dictionary',
+            } satisfies Record<ToolFileFormat, string>,
         },
         settings: {
             atStartModes: { off: 'Off', report: 'Report', fix: 'Fix' } satisfies Record<ToolMode, string>,
@@ -10831,6 +10895,8 @@ export const en = {
             'The duplicates changed since this report, so nothing was applied. Check the new report, then fix again.',
         server_not_stopped: 'Stop FXServer first: the tools change files only while it is stopped.',
         tool_not_available: 'This tool works on GTA V servers only: this server runs RedM.',
+        textures_not_measured:
+            'Observer does not rewrite the textures of FiveM for GTAV Enhanced yet: their layout is not measured.',
         feature_disabled: (params) => {
             const key = stringParam(params, 'feature');
             const name = isFeature(key) ? features[key] : 'This part of Observer';

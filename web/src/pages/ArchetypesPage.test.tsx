@@ -197,6 +197,7 @@ const runOf = (run: Partial<ToolRun> & Pick<ToolRun, 'id'>): ToolRun => ({
     },
     plan: PLAN,
     report: reportOf([TENT, GIFT, ITEM]),
+    textures: null,
     ...run,
 });
 
@@ -212,6 +213,7 @@ const changeOf = (id: number, path: string, run: number): ToolChange => ({
             hash: 0x1234_abcd,
             name: `prop_${id}`,
             keeper: { path, format: 'ytyp', index: 5, sha256: 'c3'.repeat(32) },
+            levels: 0,
             run,
         },
     ],
@@ -232,6 +234,7 @@ const tentOut = (id: number, run: number): ToolChange => ({
             hash: TENT.hash,
             name: TENT.name,
             keeper: { path: CAMP, format: 'ytyp', index: 3, sha256: 'c3'.repeat(32) },
+            levels: 0,
             run,
         },
     ],

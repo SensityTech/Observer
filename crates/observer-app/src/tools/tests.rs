@@ -1152,12 +1152,13 @@ async fn the_files_runs_an_earlier_observer_left_unfinished_wrote_are_audited_at
                 index: 0,
                 hash: name_hash("marshmallow"),
                 name: None,
-                keeper: ToolKeeper {
+                keeper: Some(ToolKeeper {
                     path: CAMP.to_owned(),
                     format: ToolFileFormat::Ytyp,
                     index: 2,
                     sha256: "ab".repeat(32),
-                },
+                }),
+                levels: 0,
                 run: fixing,
             };
             let begin = |run, path, temporary: &str, sha256, removals: &[ToolRemoval], existing| {
@@ -1244,4 +1245,159 @@ async fn sftp_commits_pass_beside_each_other_and_wait_while_a_tool_writes() {
     assert!(tokio::time::timeout(wait, gate.shared()).await.is_err());
     drop(writing);
     assert!(tokio::time::timeout(wait, gate.shared()).await.is_ok());
+}
+
+const PIER: &str = "resources/props/stream/pier.ytd";
+
+/// A 1024-pixel wall and a 256-pixel sign at `PIER`, the dictionary FXServer warns of.
+fn pier(lab: &Lab) -> Vec<u8> {
+    let bytes = observer_clothing::textures::sample_ytd(&[("wall", 1024, 1024), ("sign", 256, 256)]);
+    write(&lab.folder(), PIER, &bytes);
+    bytes
+}
+
+fn pier_request() -> observer_domain::tools::TexturePlanRequest {
+    observer_domain::tools::TexturePlanRequest {
+        files: vec![observer_domain::tools::TextureAsked {
+            resource: "props".to_owned(),
+            file: "pier.ytd".to_owned(),
+        }],
+        max_side: 512,
+    }
+}
+
+/// Each texture of a dictionary of the folder: its name and longest side.
+fn longest_sides(lab: &Lab, path: &str) -> Vec<(String, u32)> {
+    let mut sides: Vec<(String, u32)> = observer_clothing::textures::weigh_ytd(&lab.read(path))
+        .unwrap()
+        .into_iter()
+        .map(|texture| (texture.name, texture.width.max(texture.height)))
+        .collect();
+    sides.sort();
+    sides
+}
+
+#[tokio::test]
+async fn heavy_textures_staged_are_made_lighter_before_the_next_start_and_undone_after() {
+    let lab = Lab::new().await;
+    let original = pier(&lab);
+    lab.set_state(ServerState::Online);
+
+    let planned = lab.tools.plan_textures(&owner(), pier_request()).await.unwrap();
+
+    assert_eq!(planned.tool, ToolKind::HeavyTextures);
+    assert_eq!(planned.mode, ToolRunMode::Report);
+    let report = planned.textures.as_ref().unwrap();
+    assert_eq!(report.files[0].path.as_deref(), Some(PIER));
+    assert_eq!(report.files[0].textures.len(), 1);
+    assert_eq!(report.files[0].textures[0].new_width, 512);
+    assert_eq!(lab.read(PIER), original, "a plan writes nothing");
+    let view = lab
+        .tools
+        .stage_textures(&owner(), planned.plan.as_deref().unwrap())
+        .await
+        .unwrap();
+    let textures = &view.tools[1];
+    assert_eq!(textures.tool, ToolKind::HeavyTextures);
+    assert_eq!(textures.staged.as_ref().map(|staged| staged.fixes), Some(1));
+    assert!(view.tools[0].staged.is_none());
+
+    lab.set_state(ServerState::Stopped);
+    let lines = lab.start(Cause::Requested { by: "ada".to_owned() }).await;
+
+    assert_eq!(lines, ["1 texture made lighter in 1 file"]);
+    assert_eq!(
+        longest_sides(&lab, PIER),
+        [("sign".to_owned(), 256), ("wall".to_owned(), 512)]
+    );
+    let view = lab.tools.view().await.unwrap();
+    let textures = &view.tools[1];
+    assert!(textures.staged.is_none());
+    assert_eq!(textures.open.len(), 1);
+    assert_eq!(textures.open[0].format, ToolFileFormat::Ytd);
+    assert_eq!(textures.open[0].removals[0].levels, 1);
+    assert_eq!(textures.open[0].removals[0].name.as_deref(), Some("wall"));
+    assert_eq!(view.tools[0].open, []);
+    let changed = lab.audited(AuditAction::ToolFilesChanged).await;
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].1["files"], serde_json::json!([PIER]));
+
+    let id = textures.open[0].id;
+    lab.set_state(ServerState::Online);
+    let refused = lab
+        .tools
+        .undo_textures(
+            &owner(),
+            ToolUndoRequest {
+                scope: ToolUndoScope::Changes(vec![id]),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(code(&refused), Some(ErrorCode::ServerNotStopped));
+    lab.set_state(ServerState::Stopped);
+    let undone = lab
+        .tools
+        .undo_textures(
+            &owner(),
+            ToolUndoRequest {
+                scope: ToolUndoScope::Changes(vec![id]),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(undone.summary.unwrap().files_restored, 1);
+    assert_eq!(lab.read(PIER), original);
+    assert_eq!(lab.tools.view().await.unwrap().tools[1].open, []);
+}
+
+#[tokio::test]
+async fn a_staged_texture_plan_whose_file_changed_since_is_dropped_unwritten() {
+    let lab = Lab::new().await;
+    pier(&lab);
+    let planned = lab.tools.plan_textures(&owner(), pier_request()).await.unwrap();
+    lab.tools
+        .stage_textures(&owner(), planned.plan.as_deref().unwrap())
+        .await
+        .unwrap();
+    let changed = observer_clothing::textures::sample_ytd(&[("wall", 2048, 2048)]);
+    write(&lab.folder(), PIER, &changed);
+
+    let lines = lab.start(Cause::Requested { by: "ada".to_owned() }).await;
+
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].contains("changed since"), "{lines:?}");
+    assert_eq!(lab.read(PIER), changed);
+    assert!(lab.tools.view().await.unwrap().tools[1].staged.is_none());
+}
+
+#[tokio::test]
+async fn a_crash_recovery_leaves_the_texture_plan_staged_for_the_start_after() {
+    let lab = Lab::new().await;
+    let original = pier(&lab);
+    let planned = lab.tools.plan_textures(&owner(), pier_request()).await.unwrap();
+    lab.tools
+        .stage_textures(&owner(), planned.plan.as_deref().unwrap())
+        .await
+        .unwrap();
+
+    assert_eq!(lab.start(Cause::Recovery).await, Vec::<String>::new());
+
+    assert_eq!(lab.read(PIER), original);
+    assert!(lab.tools.view().await.unwrap().tools[1].staged.is_some());
+}
+
+#[tokio::test]
+async fn a_texture_plan_takes_only_a_side_offered() {
+    let lab = Lab::new().await;
+    pier(&lab);
+    let request = observer_domain::tools::TexturePlanRequest {
+        max_side: 300,
+        ..pier_request()
+    };
+
+    let refused = lab.tools.plan_textures(&owner(), request).await.unwrap_err();
+
+    assert_eq!(code(&refused), Some(ErrorCode::InvalidRequest));
 }

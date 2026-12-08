@@ -405,6 +405,30 @@ pub enum Failure {
     Backup { error: String },
 }
 
+/// Why a file a tool plans for cannot be read where a fix may write it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Unwritable {
+    /// A path Observer never writes: outside `resources/`, a cfg, or Observer's own files.
+    Refused,
+    Missing,
+    Io(String),
+}
+
+/// Reads a file of the server folder a fix may write, hard links accepted: its bytes and their
+/// SHA-256, the one a plan made on it records. `also` adds paths to the folder's own refusals.
+pub fn read_writable(
+    folder: &ServerFolder,
+    also: &[Vec<String>],
+    path: &str,
+) -> Result<(Vec<u8>, [u8; 32]), Unwritable> {
+    let at = write::writable(path, folder, also).ok_or(Unwritable::Refused)?;
+    match write::read(folder, &at) {
+        Ok((bytes, seen)) => Ok((bytes, seen.sha256)),
+        Err(TreeError::NotFound) => Err(Unwritable::Missing),
+        Err(error) => Err(Unwritable::Io(error.to_string())),
+    }
+}
+
 /// A new name for a temporary file: [`UPLOAD_PREFIX`] and 26 base32 characters (130 random bits),
 /// as SFTP names its uploads.
 pub fn temporary_name() -> Result<String, Error> {

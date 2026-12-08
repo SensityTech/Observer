@@ -6,9 +6,9 @@
 
 use jiff::Timestamp;
 use observer_domain::tools::{
-    ArchetypeReport, Differences, EscrowPolicy, StagedFix, ToolChange, ToolChangeState, ToolCloseReason,
-    ToolFileFormat, ToolKind, ToolMode, ToolRemoval, ToolRun, ToolRunMode, ToolRunOutcome, ToolRunSummary,
-    ToolSettings, ToolTrigger, sha256_from_hex, sha256_hex,
+    ArchetypeReport, Differences, EscrowPolicy, StagedFix, TextureReport, ToolChange, ToolChangeState,
+    ToolCloseReason, ToolFileFormat, ToolKind, ToolMode, ToolRemoval, ToolRun, ToolRunMode, ToolRunOutcome,
+    ToolRunSummary, ToolSettings, ToolTrigger, sha256_from_hex, sha256_hex,
 };
 use rusqlite::types::{FromSqlError, Type};
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -181,6 +181,8 @@ pub struct FinishedRun<'a> {
     /// The SHA-256 of the plan the report holds.
     pub plan: Option<[u8; 32]>,
     pub report: Option<&'a ArchetypeReport>,
+    /// The texture optimiser's report, stored where `report` is.
+    pub textures: Option<&'a TextureReport>,
 }
 
 /// Records a run as it starts, and returns its id.
@@ -204,11 +206,13 @@ pub fn insert_run(conn: &Connection, run: &NewRun<'_>) -> Result<i64, StoreError
 /// when the run is unknown or ended already.
 pub fn finish_run(tx: &Transaction<'_>, id: i64, finished: &FinishedRun<'_>) -> Result<bool, StoreError> {
     let summary = serde_json::to_string(finished.summary).map_err(conversion)?;
-    let report = finished
-        .report
-        .map(serde_json::to_string)
-        .transpose()
-        .map_err(conversion)?;
+    let report = match (finished.report, finished.textures) {
+        (Some(report), _) => Some(serde_json::to_string(report)),
+        (None, Some(textures)) => Some(serde_json::to_string(textures)),
+        (None, None) => None,
+    }
+    .transpose()
+    .map_err(conversion)?;
     let ended: Option<(String, String)> = tx
         .query_row(
             "UPDATE tool_runs SET finished_at = ?2, outcome = ?3, summary = ?4, plan_sha256 = ?5, report = ?6
@@ -745,20 +749,15 @@ fn read_run(row: &Row<'_>) -> rusqlite::Result<ToolRun> {
         ),
         None => None,
     };
-    // A report an older build wrote in a shape this one no longer reads is left out rather than
-    // failing the history: the next scan makes a new one.
-    let report = row.get::<_, Option<String>>(10)?.and_then(|text| {
-        match serde_json::from_str::<ArchetypeReport>(&text) {
-            Ok(report) => Some(report),
-            Err(error) => {
-                warn!(run = id, %error, "a tool run's report could not be read");
-                None
-            }
-        }
-    });
+    let tool = named(row, 1, ToolKind::from_name)?;
+    let text = row.get::<_, Option<String>>(10)?;
+    let (report, textures) = match tool {
+        ToolKind::DuplicateArchetypes => (read_report(id, text.as_deref()), None),
+        ToolKind::HeavyTextures => (None, read_report(id, text.as_deref())),
+    };
     Ok(ToolRun {
         id,
-        tool: named(row, 1, ToolKind::from_name)?,
+        tool,
         trigger: named(row, 2, ToolTrigger::from_name)?,
         actor: row.get(3)?,
         mode: named(row, 4, ToolRunMode::from_name)?,
@@ -768,7 +767,20 @@ fn read_run(row: &Row<'_>) -> rusqlite::Result<ToolRun> {
         summary,
         plan: maybe_digest(row, 9)?.as_ref().map(sha256_hex),
         report,
+        textures,
     })
+}
+
+/// A report an older build wrote in a shape this one no longer reads is left out rather than
+/// failing the history: the next scan makes a new one.
+fn read_report<T: serde::de::DeserializeOwned>(run: i64, text: Option<&str>) -> Option<T> {
+    match serde_json::from_str(text?) {
+        Ok(report) => Some(report),
+        Err(error) => {
+            warn!(run, %error, "a tool run's report could not be read");
+            None
+        }
+    }
 }
 
 fn read_change(row: &Row<'_>) -> rusqlite::Result<ToolChangeRow> {
@@ -848,6 +860,7 @@ mod tests {
                     summary: &ToolRunSummary::default(),
                     plan: None,
                     report,
+                    textures: None,
                 },
             )
             .unwrap()
@@ -878,12 +891,13 @@ mod tests {
             index,
             hash: 0x1000 + index,
             name: Some(format!("prop_{index}")),
-            keeper: ToolKeeper {
+            keeper: Some(ToolKeeper {
                 path: "resources/[maps]/gifts/stream/bz_prop_gift2.ytyp".to_owned(),
                 format: ToolFileFormat::Ytyp,
                 index: 0,
                 sha256: sha256_hex(&[9; 32]),
-            },
+            }),
+            levels: 0,
             run,
         }
     }
@@ -1045,6 +1059,7 @@ mod tests {
             summary: &summary,
             plan: Some([7; 32]),
             report: Some(&report()),
+            textures: None,
         };
 
         assert!(within(&mut conn, |tx| finish_run(tx, first, &ended).unwrap()));
@@ -1074,6 +1089,7 @@ mod tests {
                 summary: Some(summary),
                 plan: Some(sha256_hex(&[7; 32])),
                 report: Some(report()),
+                textures: None,
             }
         );
         assert_eq!(last_report(&conn, SERVER, TOOL).unwrap(), Some(stored));

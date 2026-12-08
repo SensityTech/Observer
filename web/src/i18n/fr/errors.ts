@@ -635,6 +635,8 @@ export const errors = section('errors', {
         'Arrêtez d’abord FXServer\u00a0: les outils ne modifient des fichiers que lorsqu’il est arrêté.',
     tool_not_available:
         'Cet outil ne fonctionne que sur les serveurs GTA V\u00a0: ce serveur fait tourner RedM.',
+    textures_not_measured:
+        'Observer ne réécrit pas encore les textures de FiveM pour GTAV Enhanced\u00a0: leur organisation n’est pas mesurée.',
     feature_disabled: (params) => {
         const key = stringParam(params, 'feature');
         const name = featureName(key);

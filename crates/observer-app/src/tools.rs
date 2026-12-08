@@ -29,6 +29,7 @@ mod lines;
 mod readiness;
 #[cfg(test)]
 mod tests;
+mod textures;
 mod work;
 
 use std::collections::{BTreeSet, HashMap, HashSet};
@@ -65,6 +66,7 @@ use crate::audit::Record;
 use crate::files::CommitGate;
 use crate::{Caller, Clock, Error, Features, OwnPaths};
 use journal::StoreJournal;
+use textures::TexturesAtStart;
 use work::{Finished, Job, Prepared, Steps};
 
 pub use lines::outcome_text;
@@ -187,12 +189,16 @@ impl Asker {
     }
 
     fn record(&self, action: AuditAction, server: &str) -> Record {
+        self.record_on(TOOL, action, server)
+    }
+
+    fn record_on(&self, tool: ToolKind, action: AuditAction, server: &str) -> Record {
         let record = match self {
             Self::Owner(caller) => Record::by(caller, action),
             Self::Cli => Record::operator(ActorKind::Cli, action),
             Self::Start => Record::operator(ActorKind::System, action),
         };
-        record.on(server).target(TOOL.as_str())
+        record.on(server).target(tool.as_str())
     }
 }
 
@@ -242,6 +248,30 @@ impl Tools {
                 Ok((settings, version, last_run, last_report, changes, staged))
             })
             .await?;
+        let backup_bytes = self.backup_bytes(&changes).await?;
+        let (elsewhere, unreachable) = self.reach(&changes.open).await?;
+        Ok(ToolsView {
+            tools: vec![
+                ToolView {
+                    tool: TOOL,
+                    settings,
+                    version,
+                    last_run,
+                    last_report,
+                    open: changes.open.iter().map(ToolChangeRow::view).collect(),
+                    elsewhere,
+                    unreachable,
+                    closed: changes.closed.iter().map(ToolChangeRow::view).collect(),
+                    backup_bytes,
+                    staged,
+                },
+                self.textures_view().await?,
+            ],
+        })
+    }
+
+    /// What the backups of these changes take on the disk.
+    async fn backup_bytes(&self, changes: &ChangeList) -> Result<u64, Error> {
         let originals: BTreeSet<[u8; 32]> = changes
             .open
             .iter()
@@ -249,30 +279,14 @@ impl Tools {
             .map(|row| row.original_sha256)
             .collect();
         let backups = self.inner.backups.clone();
-        let backup_bytes = blocking(move || {
+        blocking(move || {
             originals
                 .iter()
                 .filter_map(|sha256| std::fs::metadata(backups.file(sha256)).ok())
                 .map(|metadata| metadata.len())
                 .sum()
         })
-        .await?;
-        let (elsewhere, unreachable) = self.reach(&changes.open).await?;
-        Ok(ToolsView {
-            tools: vec![ToolView {
-                tool: TOOL,
-                settings,
-                version,
-                last_run,
-                last_report,
-                open: changes.open.iter().map(ToolChangeRow::view).collect(),
-                elsewhere,
-                unreachable,
-                closed: changes.closed.iter().map(ToolChangeRow::view).collect(),
-                backup_bytes,
-                staged,
-            }],
-        })
+        .await
     }
 
     /// Which open changes lie outside the launch settings' folder, and which of those no undo
@@ -376,15 +390,22 @@ impl Tools {
     /// then, before FXServer starts, if a fresh scan plans exactly that. Refused with
     /// `plan_changed` when `plan` is not the latest report's, or fixes nothing.
     pub async fn stage(&self, caller: &Caller, plan: &str) -> Result<ToolsView, Error> {
+        self.stage_of(TOOL, caller, plan).await
+    }
+
+    async fn stage_of(&self, tool: ToolKind, caller: &Caller, plan: &str) -> Result<ToolsView, Error> {
         observer_domain::tools::sha256_from_hex(plan).ok_or(ErrorCode::InvalidRequest)?;
-        let record =
-            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixStaged, &self.server());
+        let record = Asker::Owner(Box::new(caller.clone())).record_on(
+            tool,
+            AuditAction::ToolFixStaged,
+            &self.server(),
+        );
         let (plan, by, now) = (plan.to_owned(), caller.username.clone(), self.inner.clock.now());
         let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                let report = stored::last_report(tx, &server, TOOL)?;
+                let report = stored::last_report(tx, &server, tool)?;
                 let fixes = report
                     .as_ref()
                     .filter(|report| report.plan.as_deref() == Some(plan.as_str()))
@@ -401,7 +422,7 @@ impl Tools {
                     staged_at: now,
                     staged_by: by,
                 };
-                stored::stage(tx, &server, TOOL, &fix)?;
+                stored::stage(tx, &server, tool, &fix)?;
                 record.details(json!({ "fixes": fixes })).write(tx, now)?;
                 Ok(())
             })
@@ -411,14 +432,21 @@ impl Tools {
 
     /// Drops the fix staged for the next start, if there is one.
     pub async fn unstage(&self, caller: &Caller) -> Result<ToolsView, Error> {
-        let record =
-            Asker::Owner(Box::new(caller.clone())).record(AuditAction::ToolFixUnstaged, &self.server());
+        self.unstage_of(TOOL, caller).await
+    }
+
+    async fn unstage_of(&self, tool: ToolKind, caller: &Caller) -> Result<ToolsView, Error> {
+        let record = Asker::Owner(Box::new(caller.clone())).record_on(
+            tool,
+            AuditAction::ToolFixUnstaged,
+            &self.server(),
+        );
         let now = self.inner.clock.now();
         let server = self.server();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if stored::unstage(tx, &server, TOOL)? {
+                if stored::unstage(tx, &server, tool)? {
                     record.write(tx, now)?;
                 }
                 Ok(())
@@ -566,6 +594,15 @@ impl Tools {
     /// launch's folder, then, unless the start is a crash recovery, reports or fixes as the
     /// settings say. At most one summary line and ten detail lines for the console.
     async fn before_start(&self, request: PreLaunchRequest, on: bool) -> PreLaunchResult {
+        let textures = TexturesAtStart::of(&request);
+        let mut lines = self.archetypes_before_start(request, on).await?;
+        if on {
+            lines.extend(self.textures_before_start(textures).await?);
+        }
+        Ok(lines)
+    }
+
+    async fn archetypes_before_start(&self, request: PreLaunchRequest, on: bool) -> PreLaunchResult {
         // Awaited whatever the cancel flag says: FXServer must not start while another run writes.
         let _writer = Arc::clone(&self.inner.writer).lock_owned().await;
         let server = self.server();
@@ -695,15 +732,21 @@ impl Tools {
             .inner
             .db
             .write(move |tx| -> Result<usize, StoreError> {
-                let unfinished: Vec<ToolRun> = stored::runs(tx, &server, TOOL, UNFINISHED_LOOKED)?
-                    .into_iter()
-                    .filter(|run| run.finished_at.is_none() && run.started_at < observer_started)
-                    .collect();
+                let mut unfinished = Vec::new();
+                for tool in ToolKind::ALL {
+                    let runs: Vec<ToolRun> = stored::runs(tx, &server, tool, UNFINISHED_LOOKED)?
+                        .into_iter()
+                        .filter(|run| run.finished_at.is_none() && run.started_at < observer_started)
+                        .collect();
+                    unfinished.push((tool, runs));
+                }
                 let ended = stored::end_unfinished_runs(tx, &server, observer_started, now)?;
-                if let Some(since) = unfinished.iter().map(|run| run.started_at).min() {
-                    let changes = stored::changes(tx, &server, TOOL, since, u32::MAX)?;
-                    for record in interrupted_records(&unfinished, &changes, &server) {
-                        record.write(tx, now)?;
+                for (tool, runs) in unfinished {
+                    if let Some(since) = runs.iter().map(|run| run.started_at).min() {
+                        let changes = stored::changes(tx, &server, tool, since, u32::MAX)?;
+                        for record in interrupted_records(tool, &runs, &changes, &server) {
+                            record.write(tx, now)?;
+                        }
                     }
                 }
                 Ok(ended)
@@ -718,8 +761,15 @@ impl Tools {
         Ok(())
     }
 
-    /// Settles the pending writes of the launch settings' folder, in a heal run of its own.
+    /// Settles the pending writes of the launch settings' folder, in a heal run of each tool's own.
     async fn settle(&self) -> Result<(), Error> {
+        for tool in ToolKind::ALL {
+            self.settle_of(tool).await?;
+        }
+        Ok(())
+    }
+
+    async fn settle_of(&self, tool: ToolKind) -> Result<(), Error> {
         let target = match self.launch_target().await {
             Ok(target) => target,
             Err(Error::Refused(_)) => return Ok(()),
@@ -736,7 +786,7 @@ impl Tools {
         let pending = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, &server, TOOL, &identity.id))
+            .read(move |conn| stored::open_changes(conn, &server, tool, &identity.id))
             .await?
             .iter()
             .any(|row| row.pending.is_some());
@@ -744,10 +794,11 @@ impl Tools {
             return Ok(());
         }
         let _writer = Arc::clone(&self.inner.writer).lock_owned().await;
-        let run = self.insert_run(&Asker::Start, ToolRunMode::Heal).await?;
+        let run = self.insert_run_of(tool, &Asker::Start, ToolRunMode::Heal).await?;
         let root = target.folder().to_string_lossy().into_owned();
         let mut journal = StoreJournal::new(
             self.server(),
+            tool,
             self.inner.db.clone(),
             self.inner.clock.clone(),
             root,
@@ -768,7 +819,7 @@ impl Tools {
                 finished.summary.problem = Some(error.to_string());
             }
         }
-        self.finish(run, &Asker::Start, finished).await?;
+        self.finish_of(tool, run, &Asker::Start, finished).await?;
         Ok(())
     }
 
@@ -840,12 +891,16 @@ impl Tools {
     /// launch settings' folder; a run's entries and named changes in the folder they were made in,
     /// which the launch settings may no longer give, opened only while it still is that folder.
     async fn undo_target(&self, scope: &ToolUndoScope) -> Result<Target, Error> {
+        self.undo_target_of(TOOL, scope).await
+    }
+
+    async fn undo_target_of(&self, tool: ToolKind, scope: &ToolUndoScope) -> Result<Target, Error> {
         let now = self.inner.clock.now();
         let server = self.server();
         let open = self
             .inner
             .db
-            .read(move |conn| stored::changes(conn, &server, TOOL, now, 0))
+            .read(move |conn| stored::changes(conn, &server, tool, now, 0))
             .await?
             .open;
         let rows: Vec<&ToolChangeRow> = match scope {
@@ -895,18 +950,31 @@ impl Tools {
     }
 
     async fn open_count(&self, folder: &FolderId) -> Result<u32, Error> {
+        self.open_count_of(TOOL, folder).await
+    }
+
+    async fn open_count_of(&self, tool: ToolKind, folder: &FolderId) -> Result<u32, Error> {
         let id = folder.id.clone();
         let server = self.server();
         let rows = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, &server, TOOL, &id))
+            .read(move |conn| stored::open_changes(conn, &server, tool, &id))
             .await?;
         Ok(u32::try_from(rows.len()).unwrap_or(u32::MAX))
     }
 
     /// What an undo of `scope` puts back in `folder`: changes named by id must be open there.
     async fn selection(&self, folder: &FolderId, scope: ToolUndoScope) -> Result<Selection, Error> {
+        self.selection_of(TOOL, folder, scope).await
+    }
+
+    async fn selection_of(
+        &self,
+        tool: ToolKind,
+        folder: &FolderId,
+        scope: ToolUndoScope,
+    ) -> Result<Selection, Error> {
         let ids = match scope {
             ToolUndoScope::All => return Ok(Selection::All),
             ToolUndoScope::Run(run) => return Ok(Selection::Run(run)),
@@ -917,7 +985,7 @@ impl Tools {
         let rows = self
             .inner
             .db
-            .read(move |conn| stored::open_changes(conn, &server, TOOL, &folder))
+            .read(move |conn| stored::open_changes(conn, &server, tool, &folder))
             .await?;
         let paths = ids
             .iter()
@@ -932,6 +1000,10 @@ impl Tools {
     }
 
     async fn insert_run(&self, asker: &Asker, mode: ToolRunMode) -> Result<i64, Error> {
+        self.insert_run_of(TOOL, asker, mode).await
+    }
+
+    async fn insert_run_of(&self, tool: ToolKind, asker: &Asker, mode: ToolRunMode) -> Result<i64, Error> {
         let trigger = asker.trigger();
         let actor = asker.actor();
         let started_at = self.inner.clock.now();
@@ -944,7 +1016,7 @@ impl Tools {
                     tx,
                     &NewRun {
                         server_id: &server,
-                        tool: TOOL,
+                        tool,
                         trigger,
                         actor: actor.as_deref(),
                         mode,
@@ -969,6 +1041,7 @@ impl Tools {
             folder: target.folder().to_path_buf(),
             journal: StoreJournal::new(
                 self.server(),
+                TOOL,
                 self.inner.db.clone(),
                 self.inner.clock.clone(),
                 root,
@@ -986,6 +1059,16 @@ impl Tools {
     /// Records how a run ended, with its audit entries in the same transaction, keeps only the
     /// backups still needed once it wrote, and reads the run back.
     async fn finish(&self, run: i64, asker: &Asker, finished: Finished) -> Result<RunResult, Error> {
+        self.finish_of(TOOL, run, asker, finished).await
+    }
+
+    async fn finish_of(
+        &self,
+        tool: ToolKind,
+        run: i64,
+        asker: &Asker,
+        finished: Finished,
+    ) -> Result<RunResult, Error> {
         let now = self.inner.clock.now();
         let trigger = asker.trigger().as_str();
         let mut records = Vec::new();
@@ -993,7 +1076,7 @@ impl Tools {
         if !changed.is_empty() {
             records.push(
                 asker
-                    .record(AuditAction::ToolFilesChanged, &self.server())
+                    .record_on(tool, AuditAction::ToolFilesChanged, &self.server())
                     .details(json!({
                         "run": run,
                         "trigger": trigger,
@@ -1009,7 +1092,7 @@ impl Tools {
             if !restored.is_empty() {
                 records.push(
                     asker
-                        .record(AuditAction::ToolFilesRestored, &self.server())
+                        .record_on(tool, AuditAction::ToolFilesRestored, &self.server())
                         .details(json!({
                             "run": run,
                             "trigger": trigger,
@@ -1026,6 +1109,7 @@ impl Tools {
             summary,
             plan,
             report,
+            textures,
             reconciled,
             healed,
             applied,
@@ -1045,6 +1129,7 @@ impl Tools {
                         summary: &summary,
                         plan,
                         report: report.as_ref(),
+                        textures: textures.as_ref(),
                     },
                 )?;
                 for record in records {
@@ -1052,7 +1137,7 @@ impl Tools {
                 }
                 // Files changed: a plan staged before is no longer the one a scan would make.
                 if wrote {
-                    stored::unstage(tx, &server, TOOL)?;
+                    stored::unstage(tx, &server, tool)?;
                 }
                 Ok(())
             })
@@ -1177,7 +1262,7 @@ async fn identity(path: &Path) -> Result<Option<String>, Error> {
 /// files whose latest write it made, as changed when it took entries out of them and as put back
 /// otherwise, and the files it wrote the original back to. Written by Observer at its next start,
 /// naming who asked for the run.
-fn interrupted_records(runs: &[ToolRun], changes: &ChangeList, server: &str) -> Vec<Record> {
+fn interrupted_records(tool: ToolKind, runs: &[ToolRun], changes: &ChangeList, server: &str) -> Vec<Record> {
     let mut records = Vec::new();
     for run in runs {
         let mut edited = Vec::new();
@@ -1226,7 +1311,7 @@ fn interrupted_records(runs: &[ToolRun], changes: &ChangeList, server: &str) -> 
             records.push(
                 Record::operator(ActorKind::System, action)
                     .on(server)
-                    .target(TOOL.as_str())
+                    .target(tool.as_str())
                     .details(details),
             );
         }
