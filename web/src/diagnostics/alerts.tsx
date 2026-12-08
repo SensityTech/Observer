@@ -1,5 +1,6 @@
 import { createContext, use, useState, type ReactNode } from 'react';
 
+import type { Alert } from '../api/generated/Alert';
 import type { AlertList } from '../api/generated/AlertList';
 import { useTopic } from '../live/context';
 
@@ -23,3 +24,10 @@ export function AlertsProvider({ children }: { children: ReactNode }) {
 }
 
 export const useAlerts = () => use(AlertsContext).alerts?.alerts ?? [];
+
+/**
+ * The alerts the Diagnostics page shows, which its entry in the rail counts: the server list's is
+ * the console findings', with its help on the Overview.
+ */
+export const onDiagnostics = (alerts: readonly Alert[]) =>
+    alerts.filter((alert) => alert.kind !== 'notListed');
