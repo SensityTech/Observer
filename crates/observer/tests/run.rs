@@ -522,7 +522,8 @@ fn sftp_turned_off_in_the_panel_closes_its_port_at_once_and_at_the_next_start() 
     );
     let stopped = observer.printed("turned off; its tasks stopped");
     assert!(stopped.contains("sftp"), "{stopped}");
-    let files = call(observer.port, "GET", "/files/accesses", Some(&owner), None);
+    // The accesses stay readable, to revoke a leaked key; the live sessions do not.
+    let files = call(observer.port, "GET", "/files/sessions", Some(&owner), None);
     assert_eq!(files.status, 404, "{}", files.body);
     assert_eq!(files.body["code"], "feature_disabled");
 
