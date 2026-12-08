@@ -258,6 +258,14 @@ export const clothingEditor = piece<Clothing>()({
         firstPerson: 'Première personne',
         physics: 'Physique',
         none: 'Aucune',
+        linkedAdd: 'Ajouter…',
+        linkedReplace: 'Remplacer…',
+        linkedRemove: (file) => `Retirer le fichier ${file.toLowerCase()}`,
+        linkedAbout: {
+            firstPerson:
+                'Un .ydd au format Legacy, le modèle _1 affiché en vue à la première personne et sous un masque.',
+            physics: 'Un .yld, la physique du tissu.',
+        },
         heels: 'Hauteur de talon',
         hair: 'Cheveux dessous',
         hairSwitches: { keep: 'Garder', partial: 'En partie', full: 'Retirer' },

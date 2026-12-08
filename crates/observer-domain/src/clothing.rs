@@ -1222,6 +1222,21 @@ pub enum Edit {
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },
+    /// Takes a garment's first-person model or cloth physics away; a new one comes in through an
+    /// upload of its own.
+    #[serde(rename_all = "camelCase")]
+    ClearLinked { item_id: String, file: LinkedFile },
+}
+
+/// A file that goes with a garment's model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum LinkedFile {
+    /// `_1.ydd`, drawn in first-person view and under a mask.
+    FirstPerson,
+    /// `.yld`, the cloth physics.
+    Physics,
 }
 
 /// What a compaction of the packs does, Vestium's « Réorganiser et compacter les packs ». It moves

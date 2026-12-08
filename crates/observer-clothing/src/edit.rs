@@ -6,7 +6,8 @@
 use std::collections::{BTreeMap, BTreeSet};
 
 use observer_domain::clothing::{
-    Edit, EditRefusal, Gender, Item, ItemKind, Pack, PackMode, Project, Skin, Slot, TextureKind, TextureRef,
+    Edit, EditRefusal, Gender, Item, ItemKind, LinkedFile, Pack, PackMode, Project, Skin, Slot, TextureKind,
+    TextureRef,
 };
 
 use crate::places::{self, MAX_TEXTURES_PER_ITEM, insert_after_group, same_group};
@@ -474,6 +475,7 @@ pub fn kind(edit: &Edit) -> &'static str {
         Edit::SetFormat { .. } => "setFormat",
         Edit::RemoveFormat { .. } => "removeFormat",
         Edit::ClearEnhanced { .. } => "clearEnhanced",
+        Edit::ClearLinked { .. } => "clearLinked",
     }
 }
 
@@ -508,6 +510,16 @@ pub fn apply(
         | Edit::SetDuplicateExclusions { .. } => project_edits(&mut after, edit, next_id)?,
         Edit::SetFormat { .. } | Edit::RemoveFormat { .. } => format_edits(&mut after, edit)?,
         Edit::ClearEnhanced { item_id } => item_mut(&mut after, item_id)?.enhanced = None,
+        Edit::ClearLinked { item_id, file } => {
+            let item = item_mut(&mut after, item_id)?;
+            let held = match file {
+                LinkedFile::FirstPerson => &mut item.first_person,
+                LinkedFile::Physics => &mut item.physics,
+            };
+            if held.take().is_none() {
+                return Err(EditRefusal::NoChange);
+            }
+        }
         Edit::SetDisabledRules { codes } => {
             let mut codes: Vec<String> = codes.iter().filter(|code| !code.is_empty()).cloned().collect();
             codes.sort();

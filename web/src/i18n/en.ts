@@ -199,6 +199,8 @@ const EDIT_NAMES: Record<string, string> = {
     replaceTexture: 'a texture replaced',
     attachEnhanced: 'Gen9 files added',
     clearEnhanced: 'Gen9 files taken off',
+    attachLinked: 'a first-person model or physics added',
+    clearLinked: 'a first-person model or physics taken off',
     addPack: 'a new pack',
     updatePack: 'a pack’s settings',
     removePack: 'a pack removed',
@@ -10064,6 +10066,14 @@ export const en = {
             firstPerson: 'First person',
             physics: 'Physics',
             none: 'None',
+            linkedAdd: 'Add…',
+            linkedReplace: 'Replace…',
+            linkedRemove: (file: string) => `Take off the ${file.toLowerCase()} file`,
+            linkedAbout: {
+                firstPerson:
+                    'A .ydd laid out for Legacy, the _1 model drawn in first-person view and under a mask.',
+                physics: 'A .yld, the cloth physics.',
+            },
             heels: 'Heel height',
             hair: 'Hair under it',
             hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
@@ -10935,6 +10945,8 @@ export const en = {
                 notAPed:
                     'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
                 notClips: 'These files hold no .ycd clip dictionary Observer reads.',
+                notLinked:
+                    'Send one file: a .ydd laid out for Legacy for the first-person model, or a .yld for the physics.',
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
