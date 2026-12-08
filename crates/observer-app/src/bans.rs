@@ -22,7 +22,7 @@ use observer_fxserver::bridge::{BanEvent, BridgeAction, TxAdminAction, TxAdminBa
 use observer_fxserver::players::{PlayerReport, PlayerReportKind, Shown};
 use observer_fxserver::supervisor::Supervisor;
 use observer_store::bans::{self as stored, BanMatch, BanQuery, Candidate, Lifted, NewBan, NewEdit};
-use observer_store::{Connection, Database, StoreError, launch};
+use observer_store::{Connection, Database, StoreError, Transaction, launch};
 use serde_json::{Map, Value, json};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::sync::{broadcast, watch};
@@ -31,6 +31,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::warn;
 
 use crate::audit::Record;
+use crate::players::import::BanRecord;
 use crate::secrets::random;
 use crate::{Caller, Clock, Error, Supervision};
 
@@ -201,7 +202,25 @@ impl Bans {
     async fn joined(&self, net_id: u32, shown: &Shown) {
         let seen = Seen::of(shown);
         self.connected().players.insert(net_id, seen.clone());
-        if let Some((message, event)) = self.refusal(&seen, Some(net_id)).await {
+        self.check(net_id, &seen).await;
+    }
+
+    /// Checks every player connected here again, once bans came in by an import, and drops those
+    /// they refuse.
+    pub(crate) async fn recheck(&self) {
+        let connected: Vec<(u32, Seen)> = self
+            .connected()
+            .players
+            .iter()
+            .map(|(net_id, seen)| (*net_id, seen.clone()))
+            .collect();
+        for (net_id, seen) in connected {
+            self.check(net_id, &seen).await;
+        }
+    }
+
+    async fn check(&self, net_id: u32, seen: &Seen) {
+        if let Some((message, event)) = self.refusal(seen, Some(net_id)).await {
             self.act(BridgeAction::Drop {
                 player: net_id,
                 license: seen.license.clone(),
@@ -358,6 +377,14 @@ impl Bans {
                 if held.is_empty() {
                     return Err(invalid("identifiers"));
                 }
+                // Identifiers typed by hand that name the licence of a player the server knows are
+                // that player's ban.
+                let known = match (player, &license) {
+                    (None, Some(license)) => stored::profile_of(tx, &server, license)?,
+                    _ => None,
+                };
+                let player = player.or(known.as_ref().map(|(id, _)| *id));
+                let name = name.or(known.map(|(_, name)| name));
                 let mut code = rules::ban_code(random()?);
                 while stored::code_taken(tx, &code)? {
                     code = rules::ban_code(random()?);
@@ -376,6 +403,8 @@ impl Bans {
                         at: now,
                         ends_at,
                         held: &held,
+                        txadmin_id: None,
+                        lifted: None,
                     },
                 )?;
                 let token_matches = stored::settings(tx)?.token_matches;
@@ -817,6 +846,63 @@ impl Bans {
             })
             .await
     }
+}
+
+/// How many of a batch of txAdmin's bans were new, and how many an earlier import took in.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct ImportedBans {
+    pub(crate) new: u64,
+    pub(crate) known: u64,
+}
+
+/// Writes bans read from txAdmin's players database on `server`'s behalf, on every server or on
+/// `limited`. Each keeps txAdmin's id as its code unless an Observer ban took it, and is linked to
+/// the server's profile of the licence it holds. One already taken in is left as it is.
+pub(crate) fn write_imported(
+    tx: &Transaction<'_>,
+    server: &str,
+    limited: Option<&str>,
+    batch: &[BanRecord],
+) -> Result<ImportedBans, Error> {
+    let mut written = ImportedBans::default();
+    for record in batch {
+        if stored::txadmin_known(tx, &record.id)? {
+            written.known += 1;
+            continue;
+        }
+        let mut code = record.id.clone();
+        while stored::code_taken(tx, &code)? {
+            code = rules::ban_code(random()?);
+        }
+        let profile = match &record.license {
+            Some(license) => stored::profile_of(tx, server, license)?,
+            None => None,
+        };
+        let name = record
+            .name
+            .clone()
+            .or_else(|| profile.as_ref().map(|(_, name)| name.clone()));
+        stored::insert(
+            tx,
+            &NewBan {
+                code: &code,
+                server: limited,
+                player: profile.map(|(id, _)| id),
+                name: name.as_deref(),
+                license: record.license.as_deref(),
+                reason: &record.reason,
+                by_user: None,
+                by_name: &record.by,
+                at: record.at,
+                ends_at: record.ends_at,
+                held: &record.held,
+                txadmin_id: Some(&record.id),
+                lifted: record.lifted.as_ref().map(|(at, by)| (*at, by.as_str())),
+            },
+        )?;
+        written.new += 1;
+    }
+    Ok(written)
 }
 
 /// When a ban that lasts `minutes` from `now` ends; never, when there are none.

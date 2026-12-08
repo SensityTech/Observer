@@ -4,6 +4,8 @@ mod db;
 #[cfg(windows)]
 mod desktop;
 mod fxserver;
+#[cfg(any(windows, target_os = "linux"))]
+mod fxserver_rights;
 mod lock;
 mod logging;
 mod node;
@@ -98,7 +100,7 @@ enum Command {
 enum ServiceCommand {
     /// Print a systemd unit that runs this binary with this configuration, as the user running
     /// the command. It writes nothing: it says where the unit goes.
-    PrintUnit,
+    PrintUnit(systemd::PrintUnitArgs),
 }
 
 #[cfg(windows)]
@@ -256,7 +258,7 @@ async fn perform(
             command: FxserverCommand::Run(args),
         }) => fxserver::run(config, &server, args).await,
         #[cfg(target_os = "linux")]
-        Command::Service(ServiceCommand::PrintUnit) => systemd::print_unit(config_path),
+        Command::Service(ServiceCommand::PrintUnit(args)) => systemd::print_unit(config_path, &args),
         #[cfg(windows)]
         Command::Service(ServiceCommand::Run(args)) => return windows_service::run(config, args).await,
         #[cfg(windows)]

@@ -32,4 +32,8 @@ refused: number,
 /**
  * Each change of its reason or its end since it was made, latest first.
  */
-edits: Array<BanEdit>, };
+edits: Array<BanEdit>, 
+/**
+ * Taken in from txAdmin's players database: `by` names a txAdmin account.
+ */
+fromTxadmin: boolean, };

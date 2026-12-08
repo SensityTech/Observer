@@ -1,11 +1,11 @@
 -- Listens to the server events of Observer's integration contract (resource/CONTRACT.md) and prints
--- each one with its fields, holds each stop until its saves are done, and from the console gives
--- players labels for Observer's panel and writes lines to its log channels. It shows nothing to
--- players: the comments mark where your own notifications, cancellation notices, saves, labels and
--- the staff's announcements and messages would go.
+-- each one with its fields, reads the state Observer keeps in the bridge, holds each stop until its
+-- saves are done, and from the console gives players labels for Observer's panel and writes lines
+-- to its log channels. It shows nothing to players: the comments mark where your own notifications,
+-- cancellation notices, saves, labels and the staff's announcements and messages would go.
 
 -- The contract this resource was written for.
-local CONTRACT_VERSION = 10
+local CONTRACT_VERSION = 11
 
 local function log(text)
     print(('[observer_example] %s'):format(text))
@@ -27,6 +27,26 @@ local function fields(payload, names)
     return table.concat(parts, ' ')
 end
 
+-- Prints the state Observer keeps in the bridge, part by part.
+local function showState(state)
+    local server = state.server
+    if server then
+        log('  server ' .. fields(server, { 'state', 'since', 'startedAt' }))
+    end
+    local restart = state.nextRestart
+    if restart then
+        log('  nextRestart ' .. fields(restart, { 'at', 'secondsRemaining', 'reason', 'by', 'delayedFrom' }))
+    else
+        log('  nextRestart none')
+    end
+    if state.maintenance then
+        log('  maintenance ' .. fields(state.maintenance, { 'on', 'at', 'by' }))
+    end
+    if state.allowlist then
+        log('  allowlist ' .. fields(state.allowlist, { 'on' }))
+    end
+end
+
 CreateThread(function()
     -- The bridge's name changes with every start of FXServer: Observer gives it in this convar.
     local bridge = GetConvar('observer_bridge', '')
@@ -46,6 +66,22 @@ CreateThread(function()
         if not ok then
             log('the stop is not held: ' .. tostring(refused))
         end
+    end
+    -- The state came with contract 11. Until the server is online the bridge holds none, and
+    -- observer:stateChanged brings it: read it once here for a resource started later.
+    if type(version) == 'number' and version >= 11 then
+        local server, unknown = exports[bridge]:getServerState()
+        if unknown then
+            log('the state comes once the server is online')
+            return
+        end
+        log('state as the resource starts')
+        showState({
+            server = server,
+            nextRestart = exports[bridge]:getNextRestart(),
+            maintenance = exports[bridge]:getMaintenance(),
+            allowlist = exports[bridge]:getAllowlist(),
+        })
     end
 end)
 
@@ -135,6 +171,27 @@ end)
 AddEventHandler('observer:maintenance', function(payload)
     log('maintenance ' .. fields(payload, { 'on', 'at', 'by' }))
     -- Your own switches go here: while payload.on, the server takes no player but the staff's list.
+end)
+
+AddEventHandler('observer:stateChanged', function(payload)
+    log('stateChanged ' .. table.concat(payload.changed, ' '))
+    showState(payload)
+    -- Your countdown goes here: payload.nextRestart.at is when the server restarts, whatever the
+    -- warnings this resource heard or missed.
+end)
+
+AddEventHandler('observer:filesChanged', function(payload)
+    log('filesChanged ' .. fields(payload, { 'server', 'by', 'since', 'at', 'skipped', 'truncated' }))
+    log('  ' .. fields(payload.counts, { 'written', 'renamed', 'deleted', 'folderCreated', 'folderRemoved',
+        'folderMoved' }))
+    for _, change in ipairs(payload.changes) do
+        log(('  %s %s%s'):format(change.change, change.path, change.to and (' -> ' .. change.to) or ''))
+    end
+    for _, name in ipairs(payload.resources) do
+        log('  resource ' .. name)
+    end
+    -- Your staff's channel goes here, or a restart of the resources you want reloaded: each name in
+    -- payload.resources is safe in a console command, a path is not.
 end)
 
 -- Your framework gives the label where it knows the player's character, once they picked it for
