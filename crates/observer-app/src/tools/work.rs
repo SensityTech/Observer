@@ -201,6 +201,8 @@ pub(super) struct Finished {
     pub reconciled: Vec<FileResult>,
     /// The fix confirmed another plan than the fresh one: nothing was applied.
     pub plan_changed: bool,
+    /// What it wrote leaves the staged plan alone: the run drops the one it read itself.
+    pub keeps_staged: bool,
 }
 
 impl Finished {

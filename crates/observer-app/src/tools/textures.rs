@@ -18,7 +18,7 @@ use observer_domain::edition::Edition;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::tools::{
     MAX_TEXTURE_FILES, TEXTURE_SIDES, TextureAsked, TexturePlanRequest, TextureReport, ToolKind, ToolRun,
-    ToolRunMode, ToolRunOutcome, ToolUndoRequest, ToolView, ToolsView,
+    ToolRunMode, ToolRunOutcome, ToolSettings, ToolUndoRequest, ToolView, ToolsView,
 };
 use observer_fxserver::cfg::Scan;
 use observer_fxserver::pre_launch::PreLaunchRequest;
@@ -26,7 +26,7 @@ use observer_fxserver::supervisor::Cause;
 use observer_store::StoreError;
 use observer_store::tools::{self as stored, ToolChangeRow};
 use observer_tools::edit::{Edit, plan_digest};
-use observer_tools::fix::{self, Backups, Journal as _, Outcome, Selection, ServerFolder};
+use observer_tools::fix::{self, Backups, Failure, Journal as _, Outcome, Selection, ServerFolder};
 use observer_tools::resources::{self, ServerIndex};
 use observer_tools::textures::{self, Gain};
 use serde_json::json;
@@ -69,10 +69,33 @@ impl TexturesAtStart {
 enum Work {
     /// Plans the files asked for a longest side.
     Plan(Vec<TextureAsked>, u32),
-    /// Plans again the files the report writes, and writes the plan if it is still the one
-    /// confirmed.
+    /// Heals the open changes, plans again the files the report writes, and writes the plan if it
+    /// is still the one confirmed.
     Fix(TextureReport, [u8; 32]),
+    /// Closes the open changes whose file no longer holds what Observer wrote.
+    Heal,
     Undo(Selection),
+}
+
+/// What ended a texture run before its last step.
+enum Stop {
+    Cancelled,
+    Failed(String),
+}
+
+impl From<fix::Error> for Stop {
+    fn from(error: fix::Error) -> Self {
+        Self::Failed(error.to_string())
+    }
+}
+
+impl From<resources::Error> for Stop {
+    fn from(error: resources::Error) -> Self {
+        match error {
+            resources::Error::Cancelled => Self::Cancelled,
+            error @ resources::Error::Folder { .. } => Self::Failed(error.to_string()),
+        }
+    }
 }
 
 impl Tools {
@@ -132,9 +155,9 @@ impl Tools {
             }
             let run = tools.insert_run_of(TEXTURES, &asker, ToolRunMode::Report).await?;
             let work = Work::Plan(request.files, request.max_side);
-            let finished = tools
-                .run_textures(&target, prepared, run, Arc::default(), work)
-                .await?;
+            // Observer's stop ends a plan between two files, as it ends a scan.
+            let cancel = Arc::clone(&tools.inner.stopping);
+            let finished = tools.run_textures(&target, prepared, run, cancel, work).await?;
             Ok(tools.finish_of(TEXTURES, run, &asker, finished).await?.run)
         })
         .await
@@ -173,15 +196,20 @@ impl Tools {
         .await
     }
 
-    /// The texture optimiser's work before a start: the plan staged, written if planning the same
-    /// files again gives the same plan, then dropped. A crash recovery leaves it staged. At most
-    /// one line for the console.
+    /// The texture optimiser's work before a start: the open changes healed, then the plan staged,
+    /// written if planning the same files again gives the same plan. A crash recovery, or a start
+    /// stopped before this step, leaves the plan staged; so does one stopped before it began to
+    /// write. Any other start that read it drops it, so that it never holds every next start. At
+    /// most one line for the console.
     pub(super) async fn textures_before_start(&self, start: TexturesAtStart) -> Result<Vec<String>, Error> {
         if start.recovery {
             return Ok(Vec::new());
         }
         // Awaited whatever the cancel flag says: FXServer must not start while another run writes.
         let _writer = Arc::clone(&self.inner.writer).lock_owned().await;
+        if start.cancel.load(Ordering::Relaxed) {
+            return Ok(Vec::new());
+        }
         let server = self.server();
         let (staged, report) = self
             .inner
@@ -193,36 +221,41 @@ impl Tools {
                 ))
             })
             .await?;
-        let Some(staged) = staged else {
-            return Ok(Vec::new());
-        };
-        let confirmed = observer_domain::tools::sha256_from_hex(&staged.plan);
-        let planned = report
-            .filter(|run| run.plan.as_deref() == Some(staged.plan.as_str()))
-            .and_then(|run| run.textures);
-        let (Some(confirmed), Some(planned)) = (confirmed, planned) else {
-            self.drop_staged_textures(true).await?;
-            return Ok(vec![format!(
-                "heavy textures: the plan {} staged was not written: it is no longer kept, to plan again on the Heavy assets page",
-                staged.staged_by
-            )]);
-        };
-        if start.edition == Edition::FivemEnhanced {
-            self.drop_staged_textures(true).await?;
-            return Ok(vec![format!(
-                "heavy textures: the plan {} staged was not written: Observer does not rewrite the textures of FiveM for GTAV Enhanced yet",
-                staged.staged_by
-            )]);
-        }
         let target = Target::Scanned {
             folder: start.folder,
             edition: start.edition,
             system_resources: Some(start.system_resources),
             scan: Box::new(start.scan),
         };
+        let Some(staged) = staged else {
+            return self.heal_textures(&target, start.cancel).await;
+        };
+        let not_written = |why: &str| {
+            format!(
+                "heavy textures: the plan {} staged was not written: {why}",
+                staged.staged_by
+            )
+        };
+        let confirmed = observer_domain::tools::sha256_from_hex(&staged.plan);
+        let planned = report
+            .filter(|run| run.plan.as_deref() == Some(staged.plan.as_str()))
+            .and_then(|run| run.textures);
+        let (Some(confirmed), Some(planned)) = (confirmed, planned) else {
+            self.drop_staged_textures(&staged.plan, Some("notKept")).await?;
+            return Ok(vec![not_written(
+                "it is no longer kept, to plan again on the Heavy assets page",
+            )]);
+        };
+        if start.edition == Edition::FivemEnhanced {
+            self.drop_staged_textures(&staged.plan, Some("enhanced")).await?;
+            return Ok(vec![not_written(
+                "Observer does not rewrite the textures of FiveM for GTAV Enhanced yet",
+            )]);
+        }
         let prepared = self.prepare(target.clone()).await?;
         if !prepared.supported() {
-            self.drop_staged_textures(true).await?;
+            self.drop_staged_textures(&staged.plan, Some("notAvailable"))
+                .await?;
             return Ok(Vec::new());
         }
         let run = self
@@ -234,45 +267,60 @@ impl Tools {
             .run_textures(&target, prepared, run, start.cancel, work)
             .await?;
         drop(gate);
-        let changed = finished.plan_changed;
-        let whole = finished.outcome() == ToolRunOutcome::Done && !changed;
-        let said = match (finished.outcome(), &finished.summary.problem) {
-            _ if changed => format!(
-                "the plan {} staged was not written: its files changed since, to plan again on the Heavy assets page",
-                staged.staged_by
-            ),
-            (ToolRunOutcome::Done, _) => format!(
-                "made {} lighter in {}",
-                plural(finished.summary.removals, "texture", "textures"),
-                plural(finished.summary.files_changed, "file", "files"),
-            ),
-            (ToolRunOutcome::Failed, problem) => format!(
-                "failed: {}",
-                problem.as_deref().unwrap_or("for a reason the log gives")
-            ),
-            (ToolRunOutcome::Cancelled | ToolRunOutcome::TimedOut, _) => format!(
-                "stopped before the end, {} written: the rest is to plan again on the Heavy assets page",
-                plural(finished.summary.files_changed, "file", "files"),
-            ),
-        };
-        let line = format!("heavy textures: {said}");
+        let (said, reason, untried) = said_at_start(&finished, &staged.staged_by);
         self.finish_of(TEXTURES, run, &Asker::Start, finished).await?;
-        // Dropped whatever happened: a plan left staged would hold every next start as long.
-        self.drop_staged_textures(!whole).await?;
-        Ok(vec![line])
+        if !untried {
+            self.drop_staged_textures(&staged.plan, reason).await?;
+        }
+        Ok(vec![said])
+    }
+
+    /// Closes, before a start, the open changes whose file someone else changed or took away since:
+    /// no undo could reach them, and their backups would be kept for good. Writes no file.
+    async fn heal_textures(&self, target: &Target, cancel: Arc<AtomicBool>) -> Result<Vec<String>, Error> {
+        let prepared = self.prepare(target.clone()).await?;
+        if self.open_count_of(TEXTURES, &prepared.folder).await? == 0 {
+            return Ok(Vec::new());
+        }
+        let run = self
+            .insert_run_of(TEXTURES, &Asker::Start, ToolRunMode::Heal)
+            .await?;
+        let finished = self
+            .run_textures(target, prepared, run, cancel, Work::Heal)
+            .await?;
+        let closed = finished
+            .healed
+            .iter()
+            .filter(|file| matches!(file.outcome, Outcome::Closed { .. }))
+            .count();
+        self.finish_of(TEXTURES, run, &Asker::Start, finished).await?;
+        Ok(if closed == 0 {
+            Vec::new()
+        } else {
+            vec![format!(
+                "heavy textures: {} changed by someone else since, no longer listed as made lighter",
+                plural(count(closed), "file", "files"),
+            )]
+        })
     }
 
     /// Drops the staged texture plan once a start read it, recorded when it was not written.
-    async fn drop_staged_textures(&self, not_written: bool) -> Result<(), Error> {
-        let record = Asker::Start
-            .record_on(TEXTURES, AuditAction::ToolFixUnstaged, &self.server())
-            .details(json!({ "planChanged": true }));
+    async fn drop_staged_textures(&self, plan: &str, not_written: Option<&str>) -> Result<(), Error> {
+        let record = not_written.map(|reason| {
+            Asker::Start
+                .record_on(TEXTURES, AuditAction::ToolFixUnstaged, &self.server())
+                .details(json!({ "reason": reason }))
+        });
         let now = self.inner.clock.now();
         let server = self.server();
+        let plan = plan.to_owned();
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
-                if stored::unstage(tx, &server, TEXTURES)? && not_written {
+                // Only the plan this start read: one staged meanwhile waits for the next start.
+                if stored::unstage_plan(tx, &server, TEXTURES, &plan)?
+                    && let Some(record) = record
+                {
                     record.write(tx, now)?;
                 }
                 Ok(())
@@ -328,9 +376,15 @@ impl TextureJob {
     fn run(mut self, work: Work) -> Finished {
         let began = Instant::now();
         let writes = !matches!(work, Work::Plan(..));
-        let mut finished = Finished::default();
-        if let Err(problem) = self.steps(work, &mut finished) {
-            finished.fail(problem);
+        let mut finished = Finished {
+            // The start drops the plan it read, and only that one.
+            keeps_staged: matches!(work, Work::Fix(..)),
+            ..Finished::default()
+        };
+        match self.steps(work, &mut finished) {
+            Ok(()) => {}
+            Err(Stop::Cancelled) => finished.cancelled(),
+            Err(Stop::Failed(problem)) => finished.fail(problem),
         }
         if self.cancel.load(Ordering::Relaxed) {
             finished.cancelled();
@@ -347,10 +401,8 @@ impl TextureJob {
         finished
     }
 
-    fn steps(&mut self, work: Work, finished: &mut Finished) -> Result<(), String> {
-        let folder = ServerFolder::open(&self.folder)
-            .map_err(|error| error.to_string())?
-            .with_refused(self.prepared.refused.clone());
+    fn steps(&mut self, work: Work, finished: &mut Finished) -> Result<(), Stop> {
+        let folder = ServerFolder::open(&self.folder)?.with_refused(self.prepared.refused.clone());
         let (asked, max_side, confirmed) = match work {
             Work::Undo(selection) => {
                 let report = fix::undo(
@@ -360,33 +412,33 @@ impl TextureJob {
                     &selection,
                     self.run,
                     &self.cancel,
-                )
-                .map_err(|error| error.to_string())?;
+                )?;
                 finished.took(&report);
                 finished.summary.files_restored = count(written(&report.files).len());
                 finished.undone = report.files;
                 return Ok(());
             }
+            Work::Heal => {
+                let index = self.index()?;
+                return self.heal(&index, &folder, finished);
+            }
             Work::Plan(asked, max_side) => (asked, max_side, None),
             Work::Fix(staged, confirmed) => (written_by(&staged), staged.max_side, Some((staged, confirmed))),
         };
-        let index = ServerIndex::resources_only(
-            &self.folder,
-            self.prepared.edition,
-            &self.prepared.starts,
-            &self.cancel,
-        )
-        .map_err(|error| match error {
-            resources::Error::Cancelled => "the run was cancelled".to_owned(),
-            error @ resources::Error::Folder { .. } => error.to_string(),
-        })?
-        .with_refused(self.prepared.refused.clone());
+        let index = self.index()?;
+        if confirmed.is_some() && self.open > 0 {
+            self.heal(&index, &folder, finished)?;
+        }
         let gain = if confirmed.is_some() {
             Gain::Trusted
         } else {
             Gain::Measured
         };
         let plan = textures::plan(&index, &folder, &asked, max_side, gain, &self.cancel);
+        // A plan cut short is neither shown nor staged, nor taken for a changed one.
+        if self.cancel.load(Ordering::Relaxed) {
+            return Err(Stop::Cancelled);
+        }
         let digest = plan_digest(&plan.edits);
         let Some((staged, confirmed)) = confirmed else {
             counted(finished, &plan.report, &plan.edits);
@@ -420,8 +472,7 @@ impl TextureJob {
             &self.backups,
             self.run,
             &self.cancel,
-        )
-        .map_err(|error| error.to_string())?;
+        )?;
         finished.took(&report);
         let written_paths: Vec<&str> = report
             .files
@@ -438,10 +489,108 @@ impl TextureJob {
                 .sum(),
         );
         finished.summary.fixed = finished.summary.removals;
+        if finished.summary.problem.is_none() {
+            finished.summary.problem = report.files.iter().find_map(|file| match &file.outcome {
+                Outcome::Failed {
+                    why:
+                        Failure::StorageFull { error }
+                        | Failure::Io { error }
+                        | Failure::Patch { error }
+                        | Failure::Backup { error },
+                } => Some(format!("{}: {error}", file.path)),
+                _ => None,
+            });
+        }
         finished.textures = Some(staged);
         finished.applied = report.files;
         Ok(())
     }
+
+    fn index(&self) -> Result<ServerIndex, Stop> {
+        Ok(ServerIndex::resources_only(
+            &self.folder,
+            self.prepared.edition,
+            &self.prepared.starts,
+            &self.cancel,
+        )?
+        .with_refused(self.prepared.refused.clone()))
+    }
+
+    /// Closes the open changes whose file no longer holds what Observer wrote. A texture's levels
+    /// have no copy kept that could go, so nothing is ever put back.
+    fn heal(
+        &mut self,
+        index: &ServerIndex,
+        folder: &ServerFolder,
+        finished: &mut Finished,
+    ) -> Result<(), Stop> {
+        let report = fix::heal(
+            index,
+            &ToolSettings::default(),
+            &mut self.journal,
+            folder,
+            &self.backups,
+            self.run,
+            &self.cancel,
+        )?;
+        finished.took(&report);
+        finished.healed = report.files;
+        Ok(())
+    }
+}
+
+/// What a start that ran the plan says on the console, why the plan goes when it does, and whether
+/// it was left untried: stopped before a file was tried, it was not read, and waits for the next
+/// start.
+fn said_at_start(finished: &Finished, staged_by: &str) -> (String, Option<&'static str>, bool) {
+    let outcome = finished.outcome();
+    let stopped = matches!(outcome, ToolRunOutcome::Cancelled | ToolRunOutcome::TimedOut);
+    let untried = stopped && finished.applied.is_empty() && !finished.plan_changed;
+    let missed = finished
+        .applied
+        .iter()
+        .filter(|file| !matches!(file.outcome, Outcome::Written { .. }))
+        .count();
+    let problem = finished.summary.problem.as_deref();
+    let made = format!(
+        "made {} lighter in {}",
+        plural(finished.summary.removals, "texture", "textures"),
+        plural(finished.summary.files_changed, "file", "files"),
+    );
+    let (said, reason) = match outcome {
+        _ if finished.plan_changed => (
+            format!(
+                "the plan {staged_by} staged was not written: its files changed since, to plan again on the Heavy assets page"
+            ),
+            Some("changed"),
+        ),
+        _ if untried => (
+            "stopped before the first file: the plan stays staged for the next start".to_owned(),
+            None,
+        ),
+        ToolRunOutcome::Cancelled | ToolRunOutcome::TimedOut => (
+            format!(
+                "stopped before the end, {} written: the rest is to plan again on the Heavy assets page",
+                plural(finished.summary.files_changed, "file", "files"),
+            ),
+            Some("stopped"),
+        ),
+        ToolRunOutcome::Failed => (
+            format!("failed: {}", problem.unwrap_or("for a reason the log gives")),
+            Some("failed"),
+        ),
+        ToolRunOutcome::Done if missed > 0 => (
+            format!(
+                "{made}; {} left as {}: {}",
+                plural(count(missed), "file", "files"),
+                if missed == 1 { "it was" } else { "they were" },
+                problem.unwrap_or("the Tools page says why"),
+            ),
+            Some("notAllWritten"),
+        ),
+        ToolRunOutcome::Done => (made, None),
+    };
+    (format!("heavy textures: {said}"), reason, untried)
 }
 
 /// The files a report writes, asked for again.

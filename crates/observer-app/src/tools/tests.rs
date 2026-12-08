@@ -1401,3 +1401,79 @@ async fn a_texture_plan_takes_only_a_side_offered() {
 
     assert_eq!(code(&refused), Some(ErrorCode::InvalidRequest));
 }
+
+/// Plans `PIER` and stages the plan, as the owner does from the Heavy assets page.
+async fn staged_pier(lab: &Lab) -> String {
+    let planned = lab.tools.plan_textures(&owner(), pier_request()).await.unwrap();
+    let plan = planned.plan.unwrap();
+    lab.tools.stage_textures(&owner(), &plan).await.unwrap();
+    plan
+}
+
+#[tokio::test]
+async fn a_start_stopped_before_the_texture_step_leaves_the_plan_staged_and_untried() {
+    let lab = Lab::new().await;
+    let original = pier(&lab);
+    let plan = staged_pier(&lab).await;
+
+    let lines = lab
+        .start_with(
+            Cause::Requested { by: "ada".to_owned() },
+            Arc::new(AtomicBool::new(true)),
+        )
+        .await;
+
+    assert_eq!(lines, Vec::<String>::new());
+    assert_eq!(lab.read(PIER), original);
+    let view = lab.tools.view().await.unwrap();
+    assert_eq!(
+        view.tools[1].staged.as_ref().map(|staged| staged.plan.as_str()),
+        Some(plan.as_str())
+    );
+    assert_eq!(lab.audited(AuditAction::ToolFixUnstaged).await, []);
+    assert_eq!(lab.audited(AuditAction::ToolFilesChanged).await, []);
+
+    let lines = lab.start(Cause::Requested { by: "ada".to_owned() }).await;
+
+    assert_eq!(lines, ["heavy textures: made 1 texture lighter in 1 file"]);
+}
+
+#[tokio::test]
+async fn observer_s_stop_ends_a_texture_plan_and_leaves_nothing_to_stage() {
+    let lab = Lab::new().await;
+    pier(&lab);
+    lab.tools.stopping();
+
+    let planned = lab.tools.plan_textures(&owner(), pier_request()).await.unwrap();
+
+    assert_eq!(planned.outcome, Some(ToolRunOutcome::Cancelled));
+    assert_eq!((planned.plan, planned.textures), (None, None));
+}
+
+#[tokio::test]
+async fn a_dictionary_replaced_since_it_was_made_lighter_is_closed_at_the_next_start() {
+    let lab = Lab::new().await;
+    pier(&lab);
+    staged_pier(&lab).await;
+    lab.start(Cause::Requested { by: "ada".to_owned() }).await;
+    assert_eq!(lab.tools.view().await.unwrap().tools[1].open.len(), 1);
+    write(
+        &lab.folder(),
+        PIER,
+        observer_clothing::textures::sample_ytd(&[("wall", 64, 64)]),
+    );
+
+    let lines = lab.start(Cause::Requested { by: "ada".to_owned() }).await;
+
+    assert_eq!(
+        lines,
+        ["heavy textures: 1 file changed by someone else since, no longer listed as made lighter"]
+    );
+    let view = lab.tools.view().await.unwrap();
+    assert_eq!(view.tools[1].open, []);
+    assert_eq!(view.tools[1].closed[0].close_reason, Some(ToolCloseReason::Stale));
+    assert_eq!(
+        lab.start(Cause::Requested { by: "ada".to_owned() }).await,
+        Vec::<String>::new()
+    );
+}

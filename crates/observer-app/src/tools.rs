@@ -1104,6 +1104,7 @@ impl Tools {
             }
         }
         let wrote = finished.wrote();
+        let unstage = wrote && !finished.keeps_staged;
         let outcome = finished.outcome();
         let Finished {
             summary,
@@ -1136,7 +1137,7 @@ impl Tools {
                     record.write(tx, now)?;
                 }
                 // Files changed: a plan staged before is no longer the one a scan would make.
-                if wrote {
+                if unstage {
                     stored::unstage(tx, &server, tool)?;
                 }
                 Ok(())

@@ -97,6 +97,19 @@ pub fn stage(conn: &Connection, server_id: &str, tool: ToolKind, fix: &StagedFix
 }
 
 /// Drops the staged fix. Whether there was one.
+/// Drops the fix staged for `tool` if it is still the plan `plan`, and says whether it was.
+pub fn unstage_plan(
+    conn: &Connection,
+    server_id: &str,
+    tool: ToolKind,
+    plan: &str,
+) -> Result<bool, StoreError> {
+    Ok(conn.execute(
+        "DELETE FROM tool_staged WHERE server_id = ?1 AND tool = ?2 AND plan_sha256 = ?3",
+        params![server_id, tool.as_str(), plan],
+    )? > 0)
+}
+
 pub fn unstage(conn: &Connection, server_id: &str, tool: ToolKind) -> Result<bool, StoreError> {
     Ok(conn.execute(
         "DELETE FROM tool_staged WHERE server_id = ?1 AND tool = ?2",
@@ -884,6 +897,23 @@ mod tests {
             notes_total: 0,
             timings: ToolTimings::default(),
         }
+    }
+
+    #[test]
+    fn only_the_plan_named_is_unstaged() {
+        let mut conn = memory();
+        let fix = StagedFix {
+            plan: "b".repeat(64),
+            fixes: 3,
+            staged_at: at("2026-12-08T04:00:00Z"),
+            staged_by: "ada".to_owned(),
+        };
+        within(&mut conn, |tx| stage(tx, SERVER, TOOL, &fix).unwrap());
+
+        assert!(!unstage_plan(&conn, SERVER, TOOL, &"a".repeat(64)).unwrap());
+        assert_eq!(staged(&conn, SERVER, TOOL).unwrap(), Some(fix.clone()));
+        assert!(unstage_plan(&conn, SERVER, TOOL, &fix.plan).unwrap());
+        assert_eq!(staged(&conn, SERVER, TOOL).unwrap(), None);
     }
 
     fn removal(index: u32, run: i64) -> ToolRemoval {
