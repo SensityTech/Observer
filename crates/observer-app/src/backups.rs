@@ -16,8 +16,7 @@ use std::time::Duration;
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
 use observer_backups::Failure;
-use observer_backups::destination::{self, Reader};
-use observer_backups::destination::{local, sftp};
+use observer_backups::destination::{self, Reader, sftp};
 use observer_backups::dump::{self, Client};
 use observer_domain::audit::{ActorKind, AuditAction, Outcome};
 use observer_domain::backups::{
@@ -488,8 +487,8 @@ impl Backups {
                 let (server, work) = (self.server_folder().await?, self.inner.work.clone());
                 let (in_server, in_work) = blocking(move || {
                     (
-                        server.is_some_and(|server| local::inside(&folder, &server)),
-                        local::inside(&folder, &work),
+                        server.is_some_and(|server| observer_platform::inside(&folder, &server)),
+                        observer_platform::inside(&folder, &work),
                     )
                 })
                 .await?;
@@ -714,7 +713,7 @@ impl Backups {
             && let Some(server) = self.server_folder().await?
         {
             let folder = PathBuf::from(folder);
-            if blocking(move || local::inside(&folder, &server)).await? {
+            if blocking(move || observer_platform::inside(&folder, &server)).await? {
                 return Ok(DestinationTestResult {
                     error: Some(BackupError::InsideServerFolder),
                     error_detail: None,
