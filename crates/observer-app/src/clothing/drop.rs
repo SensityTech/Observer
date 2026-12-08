@@ -5,23 +5,71 @@
 //! FXServer may run as an account of its own that writes the server folder while Observer runs as
 //! the system: every step goes through a [`ConfinedTree`] of the server folder, which follows no
 //! link nor junction, so that nothing planted there leads Observer anywhere else.
+//!
+//! A batch is written down in the store before its import: when Observer stops before the files
+//! are filed away, the next pass files away a batch whose version is written, and imports again
+//! only one whose version is not.
 
 use std::io::Read as _;
 use std::path::Path;
 use std::time::{Duration, SystemTime};
 
-use observer_domain::clothing::{DropFolder, ImportApply};
+use observer_clothing::store::Store;
+use observer_domain::clothing::{DropFolder, ImportApply, VersionCause};
 use observer_domain::files::UPLOAD_PREFIX;
 use observer_platform::{ConfinedTree, EntryKind, RelativePath, TreeError};
+use serde::{Deserialize, Serialize};
 use tracing::{info, warn};
 
-use super::{Clothing, new_id, uploads};
+use super::{BY_OBSERVER, Clothing, new_id, store_error, uploads};
 use crate::Error;
 
 /// How long a file must stay unchanged before it is taken: an SFTP upload still writing it changes it.
 const SETTLED: Duration = Duration::from_secs(30);
 const IMPORTED: &str = "imported";
 const REFUSED: &str = "refused";
+/// The batch under way, in the store's folder.
+const TAKING: &str = "drop-taking.json";
+
+/// A batch written down before its import.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Taking {
+    folder: String,
+    project: String,
+    stamp: String,
+    /// The files, by their path below the drop folder.
+    files: Vec<String>,
+    /// The project's latest version before the import.
+    latest: u32,
+}
+
+fn taking_path(store: &Store) -> std::path::PathBuf {
+    store.root().join(TAKING)
+}
+
+fn read_taking(store: &Store) -> Option<Taking> {
+    serde_json::from_slice(&std::fs::read(taking_path(store)).ok()?).ok()
+}
+
+fn forget_taking(store: &Store) {
+    if let Err(error) = std::fs::remove_file(taking_path(store))
+        && error.kind() != std::io::ErrorKind::NotFound
+    {
+        warn!(%error, "the drop folder's batch could not be forgotten");
+    }
+}
+
+/// Whether the project holds a version of the drop folder's import made after `latest`.
+fn imported_since(store: &Store, project: &str, latest: u32) -> bool {
+    store.versions(project).is_ok_and(|versions| {
+        versions.iter().any(|version| {
+            version.number > latest
+                && version.by.as_deref() == Some(BY_OBSERVER)
+                && matches!(version.cause, VersionCause::Imported { .. })
+        })
+    })
+}
 
 /// A file of the drop folder: its path below the folder, and below the server folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -180,6 +228,17 @@ fn is_zip(relative: &str) -> bool {
 impl Clothing {
     /// Imports what the drop folder of the settings holds, when there is one.
     pub(super) async fn take_drops(&self) {
+        self.drops(true).await;
+    }
+
+    /// [`Self::take_drops`] as Observer stopping between an import and the filing away of its
+    /// files does it.
+    #[cfg(test)]
+    pub(super) async fn take_drops_and_stop_before_filing(&self) {
+        self.drops(false).await;
+    }
+
+    async fn drops(&self, file_away_batches: bool) {
         let settings = self.inner.store.settings();
         let Some(drop) = settings.drop_folder else {
             return;
@@ -200,6 +259,7 @@ impl Clothing {
         if own {
             return;
         }
+        self.resume(&drop, &server, &root).await;
         let stamp = self.inner.clock.now().strftime("%Y%m%d-%H%M%S").to_string();
         let found = {
             let (server, root) = (server.clone(), root.clone());
@@ -224,34 +284,112 @@ impl Clothing {
             return;
         };
         let (zips, loose): (Vec<_>, Vec<_>) = files.into_iter().partition(|file| is_zip(&file.relative));
-        if !loose.is_empty() {
-            self.take_batch(&drop, &server, &root, &stamp, loose, false).await;
-        }
-        for zip in zips {
-            self.take_batch(&drop, &server, &root, &stamp, vec![zip], true)
-                .await;
+        let batches = std::iter::once((loose, false))
+            .filter(|(loose, _)| !loose.is_empty())
+            .chain(zips.into_iter().map(|zip| (vec![zip], true)));
+        for (files, zip) in batches {
+            let Some(outcome) = self.import_batch(&drop, &server, &stamp, &files, zip).await else {
+                continue;
+            };
+            if file_away_batches {
+                self.file_batch(&server, &root, &stamp, files, outcome).await;
+            }
         }
     }
 
-    async fn take_batch(
+    /// The batch a stop left behind: filed away as imported when its version is written, else
+    /// forgotten, its files taken again as any others.
+    async fn resume(&self, drop: &DropFolder, server: &Path, root: &RelativePath) {
+        let (folder, project) = (drop.path.clone(), drop.project_id.clone());
+        let left = self
+            .blocking(move |store| {
+                let Some(taking) = read_taking(store) else {
+                    return Ok(None);
+                };
+                forget_taking(store);
+                let ours = taking.folder == folder && taking.project == project;
+                Ok((ours && imported_since(store, &taking.project, taking.latest)).then_some(taking))
+            })
+            .await
+            .ok()
+            .flatten();
+        let Some(taking) = left else {
+            return;
+        };
+        let files: Vec<Dropped> = taking
+            .files
+            .iter()
+            .filter_map(|relative| {
+                let path = relative
+                    .split('/')
+                    .try_fold(root.clone(), |path, part| path.join(part))
+                    .ok()?;
+                Some(Dropped {
+                    relative: relative.clone(),
+                    path,
+                })
+            })
+            .collect();
+        info!(
+            files = files.len(),
+            "clothing: dropped files imported before a stop filed away"
+        );
+        self.file_batch(server, root, &taking.stamp, files, Ok(())).await;
+    }
+
+    /// Writes the batch down, then imports it; `None` when it could not be written down, and the
+    /// batch waits for the next pass.
+    async fn import_batch(
         &self,
         drop: &DropFolder,
+        server: &Path,
+        stamp: &str,
+        files: &[Dropped],
+        zip: bool,
+    ) -> Option<Result<(), String>> {
+        let taking = Taking {
+            folder: drop.path.clone(),
+            project: drop.project_id.clone(),
+            stamp: stamp.to_owned(),
+            files: files.iter().map(|file| file.relative.clone()).collect(),
+            latest: 0,
+        };
+        let noted = self
+            .blocking(move |store| {
+                let latest = store.record(&taking.project).map_err(store_error)?.latest;
+                let bytes = serde_json::to_vec(&Taking { latest, ..taking }).unwrap_or_default();
+                observer_clothing::store::write_atomic(&taking_path(store), &bytes).map_err(store_error)
+            })
+            .await;
+        if let Err(error) = noted {
+            warn!(%error, "clothing: dropped files left for the next pass");
+            return None;
+        }
+        let outcome = self.import_drop(drop, server, files, zip).await;
+        Some(match outcome {
+            Ok(()) => {
+                info!(files = files.len(), "clothing: dropped files imported");
+                Ok(())
+            }
+            Err(error) => {
+                warn!(%error, files = files.len(), "clothing: dropped files refused");
+                Err(error.to_string())
+            }
+        })
+    }
+
+    /// Files the batch away under `imported/` or `refused/`, then forgets it.
+    async fn file_batch(
+        &self,
         server: &Path,
         root: &RelativePath,
         stamp: &str,
         files: Vec<Dropped>,
-        zip: bool,
+        outcome: Result<(), String>,
     ) {
-        let outcome = self.import_drop(drop, server, &files, zip).await;
-        let (to, reason) = match &outcome {
-            Ok(()) => {
-                info!(files = files.len(), "clothing: dropped files imported");
-                (IMPORTED, None)
-            }
-            Err(error) => {
-                warn!(%error, files = files.len(), "clothing: dropped files refused");
-                (REFUSED, Some(error.to_string()))
-            }
+        let (to, reason) = match outcome {
+            Ok(()) => (IMPORTED, None),
+            Err(reason) => (REFUSED, Some(reason)),
         };
         let (server, root, stamp) = (server.to_path_buf(), root.clone(), stamp.to_owned());
         let moved = tokio::task::spawn_blocking(move || {
@@ -263,6 +401,12 @@ impl Clothing {
         if let Ok(Err(error)) = moved {
             warn!(%error, "dropped clothing files could not be filed away");
         }
+        let _ = self
+            .blocking(|store| {
+                forget_taking(store);
+                Ok(())
+            })
+            .await;
     }
 
     /// The files as one upload, imported into the drop folder's project.

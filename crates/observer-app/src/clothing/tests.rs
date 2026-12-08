@@ -2524,3 +2524,58 @@ async fn the_deployments_are_written_whole_in_place_of_the_ones_before() {
         .collect();
     assert!(leftovers.is_empty(), "{leftovers:?}");
 }
+
+/// Observer stopped between importing dropped files and filing them away: the next start files
+/// them away as imported, and imports nothing twice.
+#[tokio::test]
+async fn dropped_files_imported_before_a_stop_are_filed_away_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    for (path, bytes) in [
+        ("male/jbib_001_u.ydd", &b"another model"[..]),
+        ("male/jbib_diff_001_a_uni.ytd", &b"another texture"[..]),
+    ] {
+        let file = drop.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    lab.clothing.take_drops_and_stop_before_filing().await;
+    let versions = lab.clothing.versions(&id).await.unwrap().len();
+    assert_eq!(lab.clothing.view(&id).await.unwrap().project.items.len(), 2);
+    assert!(drop.join("male/jbib_001_u.ydd").is_file(), "the stop left it");
+
+    lab.restarted().await.take_drops().await;
+
+    assert_eq!(
+        lab.clothing.view(&id).await.unwrap().project.items.len(),
+        2,
+        "nothing twice"
+    );
+    assert_eq!(lab.clothing.versions(&id).await.unwrap().len(), versions);
+    assert!(!drop.join("male/jbib_001_u.ydd").exists());
+    assert_eq!(
+        fs::read_dir(drop.join("refused")).map_or(0, Iterator::count),
+        0,
+        "an import is not refused for being done"
+    );
+    let filed: Vec<_> = fs::read_dir(drop.join("imported")).unwrap().flatten().collect();
+    assert_eq!(filed.len(), 1);
+    assert!(filed[0].path().join("male/jbib_001_u.ydd").is_file());
+}

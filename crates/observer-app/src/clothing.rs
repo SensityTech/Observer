@@ -152,6 +152,9 @@ fn ids() -> impl FnMut() -> String {
     }
 }
 
+/// Who a version Observer made itself is by: a name no account may take.
+const BY_OBSERVER: &str = "observer";
+
 fn count(length: usize) -> u32 {
     u32::try_from(length).unwrap_or(u32::MAX)
 }
@@ -608,7 +611,7 @@ impl Clothing {
         removed_after: u32,
     ) -> Result<StoredRecord, Error> {
         let now = self.inner.clock.now();
-        let by = caller.map_or_else(|| "observer".to_owned(), |caller| caller.username.clone());
+        let by = caller.map_or_else(|| BY_OBSERVER.to_owned(), |caller| caller.username.clone());
         let record = self
             .blocking(move |store| {
                 let trash = removed
