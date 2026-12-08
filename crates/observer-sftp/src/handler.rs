@@ -179,11 +179,11 @@ impl Sftp {
         }
     }
 
-    /// Whether the volume of folder `at` keeps more free space than the floor; yes when the host
-    /// does not say.
-    async fn disk_has_room(&self, at: usize) -> bool {
+    /// Whether the volume of folder `at` keeps more free space than the floor once `more` bytes
+    /// land; yes when the host does not say.
+    async fn disk_has_room(&self, at: usize, more: u64) -> bool {
         let root = PathBuf::from(&self.reached[at].site.root);
-        let floor = self.settings.borrow().disk_floor;
+        let floor = self.settings.borrow().disk_floor.saturating_add(more);
         tokio::task::spawn_blocking(move || observer_platform::available_space(&root))
             .await
             .ok()
@@ -197,7 +197,7 @@ impl Sftp {
         let reason = match self.files.budget_left(self.grant.access_id).await {
             Err(_) => return Err(StatusCode::Failure),
             Ok(false) => Some("budget"),
-            Ok(true) if !self.disk_has_room(at).await => Some("diskFloor"),
+            Ok(true) if !self.disk_has_room(at, 0).await => Some("diskFloor"),
             Ok(true) => None,
         };
         let Some(reason) = reason else {
@@ -703,7 +703,12 @@ impl russh_sftp::server::Handler for Sftp {
         let Some(Open::Write(mut upload)) = self.handles.remove(&handle) else {
             return Err(StatusCode::OpUnsupported);
         };
-        if size > upload.limit || upload.state == Progress::Failed {
+        let growth = size.saturating_sub(upload.size);
+        // A file grown in one request takes its whole size on the disk at once.
+        if size > upload.limit
+            || upload.state == Progress::Failed
+            || growth > 0 && !self.disk_has_room(upload.at, growth).await
+        {
             upload.state = Progress::Failed;
             self.handles.insert(handle, Open::Write(upload));
             return Err(StatusCode::Failure);
@@ -836,7 +841,9 @@ impl russh_sftp::server::Handler for Sftp {
             Ok(count) => {
                 data.truncate(count);
                 self.live.counts.read(count as u64);
-                self.live.rate.take(count as u64).await;
+                if !self.live.rate.take(count as u64, &self.live.end).await {
+                    return Err(StatusCode::Failure);
+                }
                 Ok(Data { id, data })
             }
             Err(_) => Err(StatusCode::Failure),
@@ -866,8 +873,13 @@ impl russh_sftp::server::Handler for Sftp {
             self.handles.insert(handle, Open::Write(upload));
             return Err(StatusCode::Failure);
         }
-        self.upload_rate.take(bytes).await;
-        self.live.rate.take(bytes).await;
+        if !self.upload_rate.take(bytes, &self.live.end).await
+            || !self.live.rate.take(bytes, &self.live.end).await
+        {
+            upload.state = Progress::Failed;
+            self.handles.insert(handle, Open::Write(upload));
+            return Err(StatusCode::Failure);
+        }
         let written = tokio::task::spawn_blocking(move || {
             let file = upload.temporary.file();
             let written = file
@@ -894,7 +906,7 @@ impl russh_sftp::server::Handler for Sftp {
         }
         if upload.unchecked >= DISK_STEP {
             upload.unchecked = 0;
-            if !self.disk_has_room(upload.at).await {
+            if !self.disk_has_room(upload.at, 0).await {
                 upload.state = Progress::Failed;
             }
         }

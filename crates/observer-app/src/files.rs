@@ -203,16 +203,35 @@ impl Files {
         throttle::network(ip)
     }
 
-    /// Reads the Files settings from the state database and puts them in force.
+    /// Reads the Files settings from the state database and puts them in force, unless a newer
+    /// version is in force already.
     pub async fn load_settings(&self) -> Result<FileSettings, Error> {
-        let loaded = self.db.read(load_settings).await?;
+        let loaded = self.settings().await?;
         self.apply(loaded);
         Ok(loaded)
     }
 
+    /// The Files settings as stored, without putting them in force.
+    pub async fn settings(&self) -> Result<FileSettings, Error> {
+        Ok(self.db.read(load_settings).await?)
+    }
+
     fn apply(&self, settings: FileSettings) {
-        self.upload_rate.set(settings.max_rate);
-        self.settings.send_replace(settings);
+        let applied = self.settings.send_if_modified(|current| {
+            if settings.version < current.version {
+                return false;
+            }
+            *current = settings;
+            true
+        });
+        if applied {
+            self.upload_rate.set(settings.max_rate);
+        }
+    }
+
+    /// Asks every live session to end, as the SFTP server stops.
+    pub fn end_sessions(&self) {
+        self.live.end_all();
     }
 
     /// The Files settings in force, as they change.
