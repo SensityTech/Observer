@@ -257,7 +257,8 @@ fn known(conn: &Connection, server: &str) -> Result<bool, Error> {
     if server == EVERY_SERVER_OF_NODE {
         return Ok(true);
     }
-    let said: Vec<observer_domain::nodes::NodeServer> = serde_json::from_str(&row.servers).unwrap_or_default();
+    let said: Vec<observer_domain::nodes::NodeServer> =
+        serde_json::from_str(&row.servers).unwrap_or_default();
     Ok(said.iter().any(|each| each.id == server))
 }
 

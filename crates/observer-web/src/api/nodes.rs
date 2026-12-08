@@ -9,7 +9,8 @@ use observer_app::nodes::{RelayBody, RelayRequest};
 use observer_domain::access::node_server;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::nodes::{
-    NodeAdd, NodeAuditFilter, NodeAuditPage, NodeEntry, NodeLink, NodeList, NodePair, NodePairing, NodeSettings, valid_id,
+    NodeAdd, NodeAuditFilter, NodeAuditPage, NodeEntry, NodeLink, NodeList, NodePair, NodePairing,
+    NodeSettings, valid_id,
 };
 use observer_link::wire::Who;
 
@@ -102,7 +103,10 @@ pub(crate) async fn relay(
         return Err(ErrorCode::NodeNotFound.into());
     }
     // The node routes by this same path, which it refuses unless it names one server plainly.
-    let Some(server) = path.strip_prefix("/servers/").and_then(|rest| rest.split('/').next()) else {
+    let Some(server) = path
+        .strip_prefix("/servers/")
+        .and_then(|rest| rest.split('/').next())
+    else {
         return Err(ErrorCode::NotFound.into());
     };
     let who = who(&state, &caller, node, server);

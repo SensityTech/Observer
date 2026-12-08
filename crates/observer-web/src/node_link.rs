@@ -23,8 +23,8 @@ use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::live::{ServerMessage, Topic, UnsubscribeReason};
 use observer_domain::nodes::{HubLinkState, NodeServer};
-use observer_domain::updates::{InstallUpdate, UpdateWhen};
 use observer_domain::permissions::Permissions;
+use observer_domain::updates::{InstallUpdate, UpdateWhen};
 use observer_link::wire::{
     AUDIT_BATCH, CHUNK_BYTES, Request as Relayed_, Response as Answer, ToHub, ToNode, Who,
 };
@@ -154,14 +154,22 @@ async fn update_for_hub(state: &AppState, node: &Node, update: &HubUpdate, host_
     if !host_code {
         return node.refuse_update(update, json!("hostCode")).await;
     }
-    let Some(updates) = state.updates.as_ref().filter(|_| state.features.runs(Feature::Updates)) else {
+    let Some(updates) = state
+        .updates
+        .as_ref()
+        .filter(|_| state.features.runs(Feature::Updates))
+    else {
         return node.refuse_update(update, json!("updatesOff")).await;
     };
     let view = updates.check().await;
     if let Some(blocked) = view.blocked {
         return node.refuse_update(update, json!({ "blocked": blocked })).await;
     }
-    if view.available.as_ref().is_none_or(|release| release.version != update.version) {
+    if view
+        .available
+        .as_ref()
+        .is_none_or(|release| release.version != update.version)
+    {
         let latest = view.available.map(|release| release.version);
         return node
             .refuse_update(update, json!({ "notAvailable": latest }))
@@ -382,7 +390,8 @@ impl Work {
                 if last {
                     let bans = std::mem::take(&mut self.bans);
                     let (state, node) = (self.state.clone(), self.node.clone());
-                    self.tasks.spawn(async move { take_bans(&state, &node, bans).await });
+                    self.tasks
+                        .spawn(async move { take_bans(&state, &node, bans).await });
                 }
             }
         }

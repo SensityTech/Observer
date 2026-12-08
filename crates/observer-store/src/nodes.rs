@@ -553,7 +553,13 @@ mod tests {
             now,
         )
         .unwrap();
-        copy_audit(&conn, "lyon", &[copied(1, 3, Some("default"), "server_started")], now).unwrap();
+        copy_audit(
+            &conn,
+            "lyon",
+            &[copied(1, 3, Some("default"), "server_started")],
+            now,
+        )
+        .unwrap();
         let read = |filter: NodeAuditFilter, before: Option<i64>| -> Vec<(String, i64)> {
             audit_page(&conn, &filter, before, 2)
                 .unwrap()
@@ -566,7 +572,10 @@ mod tests {
         let next = read(NodeAuditFilter::default(), first.last().map(|entry| entry.id));
 
         let names = |entries: &[NodeAuditEntry]| -> Vec<(String, i64)> {
-            entries.iter().map(|entry| (entry.node.clone(), entry.seq)).collect()
+            entries
+                .iter()
+                .map(|entry| (entry.node.clone(), entry.seq))
+                .collect()
         };
         assert_eq!(names(&first), [("paris".to_owned(), 2), ("lyon".to_owned(), 1)]);
         assert_eq!(next, [("paris".to_owned(), 1)]);
@@ -588,7 +597,9 @@ mod tests {
     fn removing_a_node_takes_its_servers_out_of_the_lists_and_leaves_the_others() {
         let conn = migrated();
         let now = at("2026-12-07T10:00:00Z");
-        insert(&conn, "paris", "Paris", [7; 32], now, now).unwrap().unwrap();
+        insert(&conn, "paris", "Paris", [7; 32], now, now)
+            .unwrap()
+            .unwrap();
         conn.execute_batch(
             "INSERT INTO roles (id, name, created_at, every_server) VALUES (1, 'Staff', '2026-12-07T10:00:00Z', 0);
              INSERT INTO role_servers (role_id, server_id) VALUES
@@ -598,7 +609,9 @@ mod tests {
 
         assert!(remove(&conn, "paris").unwrap());
 
-        let mut kept = conn.prepare("SELECT server_id FROM role_servers ORDER BY server_id").unwrap();
+        let mut kept = conn
+            .prepare("SELECT server_id FROM role_servers ORDER BY server_id")
+            .unwrap();
         let kept: Vec<String> = kept
             .query_map([], |row| row.get(0))
             .unwrap()

@@ -508,7 +508,10 @@ impl Node {
             })
             .await?;
         if taken.clashing > 0 {
-            warn!(count = taken.clashing, "some of the hub's bans have the code of a ban made here");
+            warn!(
+                count = taken.clashing,
+                "some of the hub's bans have the code of a ban made here"
+            );
         }
         Ok(taken.added.into_iter().chain(taken.changed).collect())
     }

@@ -13,11 +13,11 @@ use observer_domain::audit::{AuditAction, Outcome as AuditOutcome};
 use observer_domain::bans::HubBan;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::live::Topic;
-use observer_domain::permissions::Permissions;
 use observer_domain::nodes::{
     MAX_ID_CHARS, MAX_NAME_CHARS, NodeAdd, NodeAuditFilter, NodeAuditPage, NodeEntry, NodeList, NodePairing,
     NodeServer, NodeState, PAIRING_MINUTES, valid_id, valid_name,
 };
+use observer_domain::permissions::Permissions;
 use observer_link::handshake::{
     self, Challenge, Exchange, LIMIT, Opening, Outcome, Proof, Purpose, Refusal, Side, pairing_subject,
 };
@@ -709,7 +709,9 @@ impl Hub {
                 socket,
                 Refusal::Version {
                     expected: self.inner.version.clone(),
-                    update: row.update_requested_by.filter(|_| row.update_requested_at.is_some()),
+                    update: row
+                        .update_requested_by
+                        .filter(|_| row.update_requested_at.is_some()),
                 },
             )
             .await?;

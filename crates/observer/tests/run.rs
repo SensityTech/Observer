@@ -1093,7 +1093,9 @@ impl HubAndNode {
 
         for (name, session) in [("grace", &grace), ("kenji", &kenji)] {
             let nodes = call(self.hub.port, "GET", "/nodes", Some(session), None);
-            let held = nodes.body["nodes"][0]["servers"][0]["permissions"].as_str().unwrap();
+            let held = nodes.body["nodes"][0]["servers"][0]["permissions"]
+                .as_str()
+                .unwrap();
             let held = Permissions::from_hex(held).unwrap();
             assert!(held.contains(Permissions::CONSOLE_VIEW), "{name}: {}", nodes.body);
             let read = call(self.hub.port, "GET", findings, Some(session), None);
@@ -1147,7 +1149,11 @@ impl HubAndNode {
     }
 
     fn ban_at_node(&self, code: &str) -> Value {
-        let page = self.at_node("GET", &format!("/servers/default/bans?filter=all&search={code}"), None);
+        let page = self.at_node(
+            "GET",
+            &format!("/servers/default/bans?filter=all&search={code}"),
+            None,
+        );
         assert_eq!(page.status, 200, "{}", page.body);
         page.body["bans"][0].clone()
     }
@@ -1161,7 +1167,11 @@ impl HubAndNode {
             self.ban_at_node(&everywhere)["fromHub"] == true
         });
         assert_eq!(self.ban_at_node(&everywhere)["by"], "hub:ada");
-        assert_eq!(self.ban_at_node(&here), Value::Null, "a ban of the hub's own server stays there");
+        assert_eq!(
+            self.ban_at_node(&here),
+            Value::Null,
+            "a ban of the hub's own server stays there"
+        );
         let lift = format!("/servers/default/bans/{everywhere}/lift");
         let refused = self.at_node("POST", &lift, Some(json!({})));
         assert_eq!(refused.status, 409, "{}", refused.body);
@@ -1185,7 +1195,9 @@ impl HubAndNode {
         });
         let received = self.at_node("GET", "/audit?action=hub_bans_received", None);
         assert!(
-            received.body["entries"].as_array().is_some_and(|entries| entries.len() >= 2),
+            received.body["entries"]
+                .as_array()
+                .is_some_and(|entries| entries.len() >= 2),
             "{}",
             received.body
         );

@@ -382,10 +382,20 @@ async fn only_a_node_behind_the_hub_can_be_asked_to_update() {
     drop(current.node.open().await.unwrap());
 
     for node in ["paris", "lyon"] {
-        let refused = hubside.hub.request_update(&hubside.owner, node).await.err().unwrap();
+        let refused = hubside
+            .hub
+            .request_update(&hubside.owner, node)
+            .await
+            .err()
+            .unwrap();
         assert_eq!(refused.code(), Some(ErrorCode::NodeUpToDate), "{node}");
     }
-    let unknown = hubside.hub.request_update(&hubside.owner, "nowhere").await.err().unwrap();
+    let unknown = hubside
+        .hub
+        .request_update(&hubside.owner, "nowhere")
+        .await
+        .err()
+        .unwrap();
     assert_eq!(unknown.code(), Some(ErrorCode::NodeNotFound));
 }
 

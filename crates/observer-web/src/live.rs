@@ -372,7 +372,8 @@ impl Connection {
         let forwarder = self
             .forwarders
             .spawn(relay(topic, subscription, self.queue.clone()));
-        self.followed.insert(topic, (Some(server.clone()), Some(forwarder)));
+        self.followed
+            .insert(topic, (Some(server.clone()), Some(forwarder)));
         self.relayed.insert(topic, (node, server, who));
         Ok(())
     }
@@ -400,7 +401,9 @@ impl Connection {
         let stale: Vec<Topic> = self
             .relayed
             .iter()
-            .filter(|(_, (node, server, told))| *told != crate::api::who(&self.state, &self.caller, node, server))
+            .filter(|(_, (node, server, told))| {
+                *told != crate::api::who(&self.state, &self.caller, node, server)
+            })
             .map(|(&topic, _)| topic)
             .collect();
         for topic in stale {

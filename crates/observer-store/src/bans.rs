@@ -527,7 +527,9 @@ fn ban(row: &Row<'_>, now: Timestamp, server: &str) -> rusqlite::Result<(Ban, i6
 /// Whether the ban of that code came from this Observer's hub.
 pub fn from_hub(conn: &Connection, code: &str) -> Result<bool, StoreError> {
     Ok(conn
-        .query_row("SELECT from_hub FROM ban WHERE code = ?1", [code], |row| row.get(0))
+        .query_row("SELECT from_hub FROM ban WHERE code = ?1", [code], |row| {
+            row.get(0)
+        })
         .optional()?
         .unwrap_or(false))
 }
@@ -577,7 +579,8 @@ pub fn for_nodes(conn: &Connection, now: Timestamp) -> Result<Vec<HubBan>, Store
         ))
     })?;
     let mut bans: Vec<(i64, HubBan)> = rows.collect::<Result<_, _>>()?;
-    let mut held = conn.prepare_cached("SELECT kind, value FROM ban_identifier WHERE ban = ?1 ORDER BY kind, value")?;
+    let mut held =
+        conn.prepare_cached("SELECT kind, value FROM ban_identifier WHERE ban = ?1 ORDER BY kind, value")?;
     for (id, ban) in &mut bans {
         ban.held = held
             .query_map([*id], |row| Ok((row.get(0)?, row.get(1)?)))?
@@ -588,7 +591,11 @@ pub fn for_nodes(conn: &Connection, now: Timestamp) -> Result<Vec<HubBan>, Store
 
 /// Takes every ban the hub holds now: each new one is added, each one it changed or brought back
 /// takes its reason and end, and each active one it no longer holds is lifted by the hub.
-pub fn take_from_hub(tx: &Transaction<'_>, bans: &[HubBan], now: Timestamp) -> Result<HubBansTaken, StoreError> {
+pub fn take_from_hub(
+    tx: &Transaction<'_>,
+    bans: &[HubBan],
+    now: Timestamp,
+) -> Result<HubBansTaken, StoreError> {
     let mut taken = HubBansTaken::default();
     let mut codes: HashSet<&str> = HashSet::with_capacity(bans.len());
     for hub in bans {
@@ -649,7 +656,9 @@ pub fn take_from_hub(tx: &Transaction<'_>, bans: &[HubBan], now: Timestamp) -> R
     )?;
     let gone: Vec<String> = active
         .query_map([Utc(now)], |row| row.get::<_, String>(0))?
-        .filter(|code| code.as_ref().is_err() || code.as_ref().is_ok_and(|code| !codes.contains(code.as_str())))
+        .filter(|code| {
+            code.as_ref().is_err() || code.as_ref().is_ok_and(|code| !codes.contains(code.as_str()))
+        })
         .collect::<Result<_, _>>()?;
     for code in gone {
         tx.execute(

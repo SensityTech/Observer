@@ -96,7 +96,9 @@ pub struct HubBan {
 }
 
 /// The kinds of what a ban holds, as the state database allows them.
-pub const HELD_KINDS: [&str; 8] = ["license", "license2", "steam", "discord", "fivem", "xbl", "live", "token"];
+pub const HELD_KINDS: [&str; 8] = [
+    "license", "license2", "steam", "discord", "fivem", "xbl", "live", "token",
+];
 /// The longest value a ban holds.
 pub const MAX_HELD_CHARS: usize = 128;
 
