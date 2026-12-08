@@ -4011,6 +4011,7 @@ dependencies = [
  "jiff",
  "observer-app",
  "observer-domain",
+ "observer-fxserver",
  "observer-platform",
  "observer-store",
  "russh",

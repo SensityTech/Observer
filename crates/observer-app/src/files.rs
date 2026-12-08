@@ -80,6 +80,11 @@ pub struct Site {
     pub server: String,
     /// The server's data folder, as its launch settings hold it.
     pub root: String,
+    /// The cfg FXServer is launched with, relative to `root`: where its exec chain starts.
+    pub cfg_file: String,
+    /// The data folders of the other servers, which no session reaches through this one's, even
+    /// when one lies inside it.
+    pub others: Vec<String>,
     pub groups: Vec<(i64, Vec<Rule>)>,
 }
 
@@ -860,8 +865,15 @@ impl Files {
 /// its groups; the first one alone unless `several`. A server whose folder is not saved yet is
 /// left out.
 fn sites(conn: &Connection, groups: &[FileGroupRow], several: bool) -> Result<Vec<Site>, StoreError> {
+    let servers = servers::list(conn)?;
+    let mut folders = Vec::new();
+    for server in &servers {
+        if let Some(launch) = launch::get(conn, &server.id)? {
+            folders.push((server.id.clone(), launch.settings.data_path));
+        }
+    }
     let mut sites = Vec::new();
-    for server in servers::list(conn)? {
+    for server in servers {
         if !several && server.id != Servers::DEFAULT {
             continue;
         }
@@ -876,9 +888,16 @@ fn sites(conn: &Connection, groups: &[FileGroupRow], several: bool) -> Result<Ve
         let Some(launch) = launch::get(conn, &server.id)? else {
             continue;
         };
+        let others = folders
+            .iter()
+            .filter(|(id, _)| *id != server.id)
+            .map(|(_, folder)| folder.clone())
+            .collect();
         sites.push(Site {
             server: server.id,
             root: launch.settings.data_path,
+            cfg_file: launch.settings.cfg_file,
+            others,
             groups: held,
         });
     }

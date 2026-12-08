@@ -60,6 +60,26 @@ fn rule(effect: Effect, folder: &str, names: &[&str], rights: Rights) -> Rule {
     }
 }
 
+/// Launch settings that run `server.cfg` in `data_path`.
+fn stored(data_path: String) -> StoredLaunch {
+    StoredLaunch {
+        settings: LaunchSettings {
+            edition: Edition::FivemLegacy,
+            data_path,
+            cfg_file: "server.cfg".to_owned(),
+            onesync: OneSync::On,
+            auto_start: false,
+            txadmin_events: false,
+            extra_arguments: Vec::new(),
+            hang_detection: true,
+            hang_timeout_seconds: 360,
+            stop_hold_seconds: 60,
+        },
+        version: 1,
+        legacy_build_path: None,
+    }
+}
+
 /// `linus`, his group, his key, and the launch settings naming the server folder.
 async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
     db.write(move |tx| {
@@ -105,27 +125,7 @@ async fn seed(db: &Database, fingerprint: String, data_path: String) -> i64 {
                 last_used_ip: None,
             },
         )?;
-        launch::save(
-            tx,
-            "default",
-            &StoredLaunch {
-                settings: LaunchSettings {
-                    edition: Edition::FivemLegacy,
-                    data_path,
-                    cfg_file: "server.cfg".to_owned(),
-                    onesync: OneSync::On,
-                    auto_start: false,
-                    txadmin_events: false,
-                    extra_arguments: Vec::new(),
-                    hang_detection: true,
-                    hang_timeout_seconds: 360,
-                    stop_hold_seconds: 60,
-                },
-                version: 1,
-                legacy_build_path: None,
-            },
-            now,
-        )?;
+        launch::save(tx, "default", &stored(data_path), now)?;
         Ok::<_, StoreError>(user)
     })
     .await
@@ -517,27 +517,7 @@ impl Lab {
                     .collect();
                 held.push(group);
                 file_store::set_access_groups(tx, access.id, &held)?;
-                launch::save(
-                    tx,
-                    "test",
-                    &StoredLaunch {
-                        settings: LaunchSettings {
-                            edition: Edition::FivemLegacy,
-                            data_path,
-                            cfg_file: "server.cfg".to_owned(),
-                            onesync: OneSync::On,
-                            auto_start: false,
-                            txadmin_events: false,
-                            extra_arguments: Vec::new(),
-                            hang_detection: true,
-                            hang_timeout_seconds: 360,
-                            stop_hold_seconds: 60,
-                        },
-                        version: 1,
-                        legacy_build_path: None,
-                    },
-                    now,
-                )?;
+                launch::save(tx, "test", &stored(data_path), now)?;
                 Ok::<_, StoreError>(())
             })
             .await
@@ -767,4 +747,126 @@ async fn an_upload_cut_short_in_a_servers_folder_is_recorded_for_it_and_removed_
     assert_eq!(in_test, 1);
     assert_eq!(temporary(), 0, "the session took its upload away as it ended");
     assert!(!test_root.join("big.bin").exists());
+}
+
+impl Lab {
+    /// Moves the second server's folder to `inside`, below the first server's.
+    async fn nest_second_server(&self, inside: &str) -> std::path::PathBuf {
+        let root = self.root.join(inside);
+        std::fs::create_dir_all(&root).unwrap();
+        std::fs::write(root.join("readme.txt"), "nested").unwrap();
+        let data_path = root.to_string_lossy().into_owned();
+        self.db
+            .write(move |tx| launch::save(tx, "test", &stored(data_path), jiff::Timestamp::now()))
+            .await
+            .unwrap();
+        root
+    }
+}
+
+fn write(path: &std::path::Path, text: &str) {
+    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+    std::fs::write(path, text).unwrap();
+}
+
+#[tokio::test]
+async fn another_servers_folder_inside_this_one_is_never_reached_nor_moved_through_it() {
+    let lab = Lab::new().await;
+    lab.second_server().await;
+    lab.nest_second_server("resources/[maps]/harbour/nested").await;
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(
+        names(&sftp, "/default/resources/[maps]/harbour").await,
+        ["fxmanifest.lua"]
+    );
+    assert!(
+        sftp.read("/default/resources/[maps]/harbour/nested/readme.txt")
+            .await
+            .is_err()
+    );
+    assert_eq!(sftp.read("/test/readme.txt").await.unwrap(), b"nested");
+    assert!(
+        sftp.rename(
+            "/default/resources/[maps]/harbour",
+            "/default/resources/[maps]/port"
+        )
+        .await
+        .is_err()
+    );
+    assert!(
+        lab.root
+            .join("resources/[maps]/harbour/nested/readme.txt")
+            .exists()
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn only_the_files_the_cfg_chain_runs_are_refused_and_the_chain_is_read_again_when_it_changes() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\n",
+    );
+    write(
+        &test_root.join("configs/perms.cfg"),
+        "add_ace group.admin command allow",
+    );
+    write(&test_root.join("resources/vmenu/config/permissions.cfg"), "vmenu");
+    let sftp = lab.connect_linus().await;
+
+    assert!(sftp.read("/test/server.cfg").await.is_err());
+    assert!(sftp.read("/test/configs/perms.cfg").await.is_err());
+    assert!(
+        sftp.create("/test/missing.cfg").await.is_err(),
+        "run though missing"
+    );
+    assert_eq!(
+        sftp.read("/test/resources/vmenu/config/permissions.cfg")
+            .await
+            .unwrap(),
+        b"vmenu",
+        "a cfg the chain never runs is an ordinary file"
+    );
+    let mut upload = sftp.create("/test/notes.cfg").await.unwrap();
+    upload.write_all(b"-- notes").await.unwrap();
+    upload.shutdown().await.unwrap();
+    drop(upload);
+    assert_eq!(
+        names(&sftp, "/test").await.len(),
+        4,
+        "{:?}",
+        names(&sftp, "/test").await
+    );
+    assert!(!names(&sftp, "/test").await.contains(&"server.cfg".to_owned()));
+
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\nexec notes.cfg\n",
+    );
+    assert!(
+        sftp.read("/test/notes.cfg").await.is_err(),
+        "run since the owner's edit"
+    );
+
+    let mut late = sftp.create("/test/late.cfg").await.unwrap();
+    late.write_all(b"rcon_password hunter2").await.unwrap();
+    write(
+        &test_root.join("server.cfg"),
+        "exec configs/perms.cfg\nexec missing.cfg\nexec notes.cfg\nexec late.cfg\n",
+    );
+    assert!(late.shutdown().await.is_err(), "run before the upload ended");
+    drop(late);
+    assert!(!test_root.join("late.cfg").exists());
+
+    write(&test_root.join("server.cfg"), "exec @chat/extra.cfg\n");
+    assert!(
+        sftp.read("/test/resources/vmenu/config/permissions.cfg")
+            .await
+            .is_err(),
+        "a chain not known whole refuses every cfg"
+    );
+    lab.close().await;
 }

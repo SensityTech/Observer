@@ -1,11 +1,12 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 
 use observer_app::{Files, Grant, Site};
 use observer_domain::audit::{AuditAction, Outcome};
-use observer_domain::files::{self, CaseRules, Decision, Right, Rule, RuleSet};
+use observer_domain::files::{self, CaseRules, Decision, Executed, Right, Rule, RuleSet};
+use observer_fxserver::cfg::ExecutedCache;
 use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TemporaryFile, TreeError};
 use russh_sftp::protocol::{
     Attrs, Data, File as Listed, FileAttributes, Handle, Name, OpenFlags, Packet, Status, StatusCode, Version,
@@ -28,8 +29,13 @@ const LISTING_BATCH: usize = 100;
 pub(crate) struct Reached {
     pub(crate) site: Site,
     pub(crate) tree: Arc<ConfinedTree>,
-    /// Observer's own folders and files inside the server folder, as paths below its root.
+    /// Observer's own folders and files, and the other servers' folders, that lie inside the
+    /// server folder, as paths below its root.
     pub(crate) refused: Vec<Vec<String>>,
+    /// The files the server's cfg chain runs, read again once one of them changes.
+    pub(crate) chain: Arc<Mutex<ExecutedCache>>,
+    /// The chain as the request being answered found it.
+    pub(crate) executed: Executed,
 }
 
 impl Reached {
@@ -42,7 +48,7 @@ impl Reached {
     }
 
     fn built_in(&self, path: &[String]) -> bool {
-        files::built_in_refusal(path, &self.refused)
+        files::built_in_refusal(path, &self.refused, &self.executed)
     }
 
     fn shows(&self, path: &[String], folder: bool) -> bool {
@@ -187,6 +193,17 @@ impl Sftp {
         handle
     }
 
+    /// Reads which files the server's cfg chain runs, again only when one of them changed, before
+    /// a request's rights are checked. Unread, every `.cfg` is refused.
+    async fn fresh(&mut self, at: usize) {
+        let chain = Arc::clone(&self.reached[at].chain);
+        let read = tokio::task::spawn_blocking(move || {
+            chain.lock().unwrap_or_else(PoisonError::into_inner).current()
+        })
+        .await;
+        self.reached[at].executed = read.unwrap_or_else(|_| Executed::unknown());
+    }
+
     async fn audit(
         &self,
         at: usize,
@@ -321,17 +338,7 @@ impl Sftp {
         let failed = upload.state == Progress::Failed;
         let unchanged = upload.kept && upload.state == Progress::Untouched;
         if failed || unchanged {
-            let Upload {
-                folder,
-                temporary,
-                record,
-                path,
-                ..
-            } = upload;
-            let _ = self
-                .blocking(at, move |tree| tree.discard(&folder, temporary))
-                .await;
-            let _ = self.files.forget_upload(record).await;
+            let path = self.abandon(upload).await;
             if failed {
                 self.audit(
                     at,
@@ -345,20 +352,25 @@ impl Sftp {
             }
             return Ok(());
         }
+        // The chain may run the target since the open: its files are never written.
+        self.fresh(at).await;
+        if self.reached[at].built_in(&upload.path) {
+            let path = self.abandon(upload).await;
+            self.audit(
+                at,
+                AuditAction::FileRefused,
+                Outcome::Denied,
+                &path,
+                json!({ "operation": "write" }),
+            )
+            .await;
+            return Err(StatusCode::PermissionDenied);
+        }
         // A target gone since the open is created, which takes the right to create.
         let mut replace = upload.replace;
         if replace && self.existing(at, &upload.path).await?.is_none() {
             if let Err(code) = self.reached[at].allow(&upload.path, Right::Create) {
-                let Upload {
-                    folder,
-                    temporary,
-                    record,
-                    ..
-                } = upload;
-                let _ = self
-                    .blocking(at, move |tree| tree.discard(&folder, temporary))
-                    .await;
-                let _ = self.files.forget_upload(record).await;
+                self.abandon(upload).await;
                 return Err(code);
             }
             replace = false;
@@ -405,6 +417,23 @@ impl Sftp {
         }
     }
 
+    /// Removes an upload's temporary file and forgets it; the path it was for.
+    async fn abandon(&self, upload: Upload) -> Vec<String> {
+        let Upload {
+            at,
+            folder,
+            temporary,
+            record,
+            path,
+            ..
+        } = upload;
+        let _ = self
+            .blocking(at, move |tree| tree.discard(&folder, temporary))
+            .await;
+        let _ = self.files.forget_upload(record).await;
+        path
+    }
+
     /// A rename or a move of a file, within one server folder. It never takes a file out from
     /// under a deny rule, never gains a right, and replaces a file only with the right to modify
     /// it. Folders are not moved: their contents would need the walk that checks every entry
@@ -415,6 +444,7 @@ impl Sftp {
         if to_at != at {
             return Err(StatusCode::OpUnsupported);
         }
+        self.fresh(at).await;
         let reached = &self.reached[at];
         reached.allow(&source, Right::Rename)?;
         reached.allow(&target, Right::Create)?;
@@ -535,6 +565,7 @@ impl russh_sftp::server::Handler for Sftp {
             }
             Located::In(at, path) => (at, path),
         };
+        self.fresh(at).await;
         let reached = &self.reached[at];
         if !path.is_empty() && !reached.shows(&path, true) && !reached.shows(&path, false) {
             return Err(StatusCode::NoSuchFile);
@@ -569,6 +600,7 @@ impl russh_sftp::server::Handler for Sftp {
     async fn setstat(&mut self, id: u32, path: String, attrs: FileAttributes) -> Result<Status, StatusCode> {
         // Modes and times are ignored with success; a size change goes through an open handle.
         if let Located::In(at, path) = self.locate(&path)? {
+            self.fresh(at).await;
             let reached = &self.reached[at];
             if !path.is_empty() && !reached.shows(&path, true) && !reached.shows(&path, false) {
                 return Err(StatusCode::NoSuchFile);
@@ -637,6 +669,7 @@ impl russh_sftp::server::Handler for Sftp {
             }
             Located::In(at, path) => (at, path),
         };
+        self.fresh(at).await;
         if !self.reached[at].may_open_folder(&path) {
             return Err(StatusCode::NoSuchFile);
         }
@@ -680,6 +713,7 @@ impl russh_sftp::server::Handler for Sftp {
         _attrs: FileAttributes,
     ) -> Result<Handle, StatusCode> {
         let (at, path) = self.inside(&filename)?;
+        self.fresh(at).await;
         let writing =
             flags.intersects(OpenFlags::WRITE | OpenFlags::APPEND | OpenFlags::CREATE | OpenFlags::TRUNCATE);
         let handle = if writing {
@@ -787,6 +821,7 @@ impl russh_sftp::server::Handler for Sftp {
 
     async fn remove(&mut self, id: u32, filename: String) -> Result<Status, StatusCode> {
         let (at, path) = self.inside(&filename)?;
+        self.fresh(at).await;
         self.reached[at].allow(&path, Right::Delete)?;
         let (folder, name) = parent(&path)?;
         let gate = self.files.commit_gate().shared().await;
@@ -802,6 +837,7 @@ impl russh_sftp::server::Handler for Sftp {
 
     async fn mkdir(&mut self, id: u32, path: String, _attrs: FileAttributes) -> Result<Status, StatusCode> {
         let (at, path) = self.inside(&path)?;
+        self.fresh(at).await;
         self.reached[at].allow(&path, Right::MakeFolder)?;
         let (folder, name) = parent(&path)?;
         if !files::creatable(&name) {
@@ -818,6 +854,7 @@ impl russh_sftp::server::Handler for Sftp {
 
     async fn rmdir(&mut self, id: u32, path: String) -> Result<Status, StatusCode> {
         let (at, path) = self.inside(&path)?;
+        self.fresh(at).await;
         self.reached[at].allow(&path, Right::RemoveFolder)?;
         let (folder, name) = parent(&path)?;
         self.blocking(at, move |tree| {

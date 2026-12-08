@@ -8,10 +8,12 @@ mod handler;
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use observer_app::{Files, Grant, Login};
+use observer_domain::files::Executed;
+use observer_fxserver::cfg::ExecutedCache;
 use observer_platform::ConfinedTree;
 use observer_store::files::HostKeyRow;
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
@@ -238,10 +240,18 @@ impl russh::server::Handler for Connection {
                 .map(|site| {
                     let root = Path::new(&site.root);
                     let tree = ConfinedTree::open(root)?;
+                    let refused: Vec<PathBuf> = refused
+                        .iter()
+                        .cloned()
+                        .chain(site.others.iter().map(PathBuf::from))
+                        .collect();
                     let refused = observer_app::paths_inside(root, &refused);
+                    let chain = ExecutedCache::new(root.to_path_buf(), site.cfg_file.clone());
                     Ok(handler::Reached {
                         tree: Arc::new(tree),
                         refused,
+                        chain: Arc::new(Mutex::new(chain)),
+                        executed: Executed::unknown(),
                         site,
                     })
                 })
