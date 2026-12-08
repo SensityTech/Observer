@@ -2842,8 +2842,27 @@ export const en = {
         } as Record<number, string>,
         thread: (name: string) => `thread ${name}`,
         snapshot: 'dump taken before the kill',
+        notListed: 'Not listed',
+        unreachable:
+            "Cfx.re's server list cannot reach the server: players may not find it there, nor connect to it.",
         open: 'Open Diagnostics',
         needsPermission: 'Needs the View diagnostics permission',
+        listing: {
+            show: 'What to check',
+            firewall: (port: string | null) =>
+                port === null
+                    ? "Let the game port in, TCP and UDP, through this machine's firewall."
+                    : `Let port ${port} in, TCP and UDP, through this machine's firewall.`,
+            router: (port: string | null) =>
+                port === null
+                    ? 'Forward the game port, TCP and UDP, from the router or the host to this machine.'
+                    : `Forward port ${port}, TCP and UDP, from the router or the host to this machine.`,
+            override:
+                'If players reach the server at another address than the one it answers from, set sv_listingIpOverride to that address in the cfg.',
+            windows:
+                'On Windows, these rules let the port in. Run them in PowerShell opened as administrator:',
+            rule: 'Firewall rules',
+        },
     },
     diagnostics: {
         title: 'Diagnostics',

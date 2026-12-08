@@ -10,6 +10,8 @@ mod new_server;
 mod resources;
 mod setup;
 
+pub use findings::Unlisted;
+
 use std::collections::{HashMap, VecDeque};
 use std::io;
 use std::net::SocketAddr;
@@ -36,7 +38,7 @@ use observer_domain::server::{
 use observer_fxserver::bridge::BridgeEvent;
 use observer_fxserver::console::{self as fx_console, ConsoleHub, ConsoleLog, LineFlags};
 use observer_fxserver::health;
-use observer_fxserver::launch::ServerLaunch;
+use observer_fxserver::launch::{Neighbours, NeighboursFuture, ServerLaunch};
 use observer_fxserver::start as fx_start;
 use observer_fxserver::stdin::{self, StdinError, UserCommand};
 use observer_fxserver::supervisor::{
@@ -152,6 +154,7 @@ struct Inner {
     takeover: Mutex<Option<oneshot::Sender<()>>>,
     /// What the console of the latest start showed that points at a fault.
     findings: Arc<Mutex<findings::Findings>>,
+    unlisted: watch::Receiver<Option<Unlisted>>,
 }
 
 /// The supervisor's task and those that follow it for the panel. Once the supervisor has stopped
@@ -217,6 +220,34 @@ impl Launches {
         };
         self.supervisor.configure(launch).await;
         *given = Some(versions);
+    }
+}
+
+/// The endpoints the cfgs of the servers besides `server` add, read again for each of its launches.
+struct OtherServers {
+    servers: Servers,
+    server: Arc<str>,
+}
+
+impl std::fmt::Debug for OtherServers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OtherServers")
+            .field("server", &self.server)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Neighbours for OtherServers {
+    fn endpoints(&self) -> NeighboursFuture<'_> {
+        Box::pin(async move {
+            self.servers
+                .other_endpoints(&self.server)
+                .await
+                .unwrap_or_else(|error| {
+                    warn!(%error, "cannot read the endpoints of the other servers");
+                    Vec::new()
+                })
+        })
     }
 }
 
@@ -307,6 +338,10 @@ impl Supervision {
     ) -> Result<(Self, Running), Error> {
         let console = Arc::new(ConsoleHub::new(setup.log));
         let mut settings = Settings::new(None, &place.dir);
+        settings.neighbours = Some(Arc::new(OtherServers {
+            servers: setup.servers.clone(),
+            server: Arc::clone(&place.id),
+        }));
         tune(&mut settings);
         let (supervisor, supervisor_task) = Supervisor::spawn(settings, Arc::clone(&console));
         let launches = Launches {
@@ -345,9 +380,11 @@ impl Supervision {
             stop.clone(),
         ));
         let found = Arc::new(Mutex::new(findings::Findings::default()));
+        let (unlisted_tx, unlisted) = watch::channel(None);
         let following_findings = tokio::spawn(findings::follow(
             Arc::clone(&console),
             Arc::clone(&found),
+            unlisted_tx,
             stop.clone(),
         ));
 
@@ -373,6 +410,7 @@ impl Supervision {
                 folder_reads: Semaphore::new(FOLDER_READS),
                 takeover: Mutex::default(),
                 findings: found,
+                unlisted,
             }),
         };
         let running = Running {
@@ -813,6 +851,11 @@ impl Supervision {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .note_log_alert(generation, rule, resource, channel, at_ms);
+    }
+
+    /// What the latest start's console said of Cfx.re's server list, as it changes.
+    pub fn unlisted(&self) -> watch::Receiver<Option<Unlisted>> {
+        self.inner.unlisted.clone()
     }
 
     /// What the console of the latest start showed that points at a fault.

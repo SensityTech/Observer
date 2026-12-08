@@ -416,6 +416,9 @@ pub enum AlertKind {
     Shell,
     Crash,
     Hang,
+    /// Cfx.re's server list could not reach the server in its latest start: players may not find
+    /// it there, nor reach it.
+    NotListed,
 }
 
 /// Something of the last 24 hours that someone should look at. It names files, never paths,
@@ -424,7 +427,7 @@ pub enum AlertKind {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Alert {
-    /// `process:<id>` or `crash:<id>`.
+    /// `process:<id>`, `crash:<id>` or `listing:<start>`.
     pub key: String,
     pub kind: AlertKind,
     pub at: Timestamp,
