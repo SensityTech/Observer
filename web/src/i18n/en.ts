@@ -6847,6 +6847,8 @@ export const en = {
         pipelineOff: 'Off',
         noKey: 'No key',
         limitsTitle: 'Limits',
+        amountInvalid: 'Type a number, such as 2.5.',
+        countInvalid: 'Type a whole number, such as 8.',
         budget: (used: string, budget: string) => `${used} of ${budget} today`,
         sharedOnly: 'Shared limits',
         actionsFor: (name: string) => `Actions for +${name}`,

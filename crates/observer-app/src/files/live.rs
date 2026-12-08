@@ -64,11 +64,16 @@ impl Rate {
         }
     }
 
-    /// Waits until `bytes` fit under the cap.
-    pub async fn take(&self, bytes: u64) {
+    /// Waits until `bytes` fit under the cap; `false` when `until` fired first, so that a closed
+    /// session stops at once.
+    pub async fn take(&self, bytes: u64, until: &CancellationToken) -> bool {
         let wait = self.take_at(bytes, Instant::now());
-        if !wait.is_zero() {
-            tokio::time::sleep(wait).await;
+        if wait.is_zero() {
+            return !until.is_cancelled();
+        }
+        tokio::select! {
+            () = tokio::time::sleep(wait) => true,
+            () = until.cancelled() => false,
         }
     }
 }
@@ -137,6 +142,8 @@ struct Inner {
     sessions: BTreeMap<u64, Entry>,
     /// Each access's rate, shared by its sessions while one of them lives.
     rates: HashMap<i64, Weak<Rate>>,
+    /// Each access's rate as last saved here, which outranks the one its sessions read at login.
+    saved: HashMap<i64, Option<u64>>,
 }
 
 /// The sessions logged in now, in this Observer.
@@ -155,6 +162,7 @@ impl Registry {
         let rate = if let Some(rate) = inner.rates.get(&opened.access_id).and_then(Weak::upgrade) {
             rate
         } else {
+            let max_rate = inner.saved.get(&opened.access_id).copied().unwrap_or(max_rate);
             let rate = Arc::new(Rate::new(max_rate));
             inner.rates.insert(opened.access_id, Arc::downgrade(&rate));
             rate
@@ -214,8 +222,17 @@ impl Registry {
     }
 
     pub(crate) fn set_rate(&self, access_id: i64, max_rate: Option<u64>) {
-        if let Some(rate) = self.inner().rates.get(&access_id).and_then(Weak::upgrade) {
+        let mut inner = self.inner();
+        inner.saved.insert(access_id, max_rate);
+        if let Some(rate) = inner.rates.get(&access_id).and_then(Weak::upgrade) {
             rate.set(max_rate);
+        }
+    }
+
+    /// Asks every session to end, as the SFTP server stops.
+    pub(crate) fn end_all(&self) {
+        for entry in self.inner().sessions.values() {
+            entry.end.cancel();
         }
     }
 
@@ -263,6 +280,36 @@ mod tests {
             Duration::from_millis(500),
             "the debt was paid back, not the new bytes"
         );
+    }
+
+    #[tokio::test]
+    async fn a_wait_under_the_rate_ends_at_once_when_the_session_is_closed() {
+        let rate = Rate::new(Some(1_000));
+        let open = CancellationToken::new();
+        assert!(rate.take(500, &open).await, "within the burst");
+        let closed = CancellationToken::new();
+        closed.cancel();
+        let started = Instant::now();
+        assert!(!rate.take(1_000_000, &closed).await);
+        assert!(
+            started.elapsed() < Duration::from_secs(1),
+            "{:?}",
+            started.elapsed()
+        );
+    }
+
+    #[test]
+    fn a_rate_saved_before_any_session_lives_is_the_one_the_next_session_takes() {
+        let registry = Registry::default();
+        registry.set_rate(1, Some(125_000));
+        let session = registry.open(opened(1), None);
+        assert_eq!(
+            session.rate.get(),
+            Some(125_000),
+            "not the rate read at its login"
+        );
+        registry.end_all();
+        assert!(session.end.is_cancelled());
     }
 
     #[test]

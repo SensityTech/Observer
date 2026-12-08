@@ -1502,3 +1502,61 @@ async fn connections_past_the_caps_before_login_are_closed_as_they_come() {
     drop(logged_in);
     lab.close().await;
 }
+
+#[tokio::test]
+async fn idle_connections_filling_the_port_make_room_for_a_login_from_another_network() {
+    use tokio::io::AsyncReadExt;
+
+    let lab = Lab::new().await;
+    lab.change_settings(|change| {
+        change.max_pending = 2;
+        change.max_pending_per_network = 2;
+    })
+    .await;
+    // Another network than the login's: Windows and Linux answer on all of 127.0.0.0/8.
+    let idle = || async {
+        let socket = tokio::net::TcpSocket::new_v4().unwrap();
+        socket.bind("127.0.0.2:0".parse().unwrap()).unwrap();
+        let mut stream = socket.connect(lab.address).await.unwrap();
+        let mut banner = [0u8; 4];
+        stream.read_exact(&mut banner).await.unwrap();
+        assert_eq!(&banner, b"SSH-");
+        stream
+    };
+    let mut oldest = idle().await;
+    let _newest = idle().await;
+
+    let sftp = lab.connect_linus().await;
+
+    assert!(
+        sftp.read("/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_ok()
+    );
+    let mut rest = Vec::new();
+    let closed = tokio::time::timeout(std::time::Duration::from_secs(5), oldest.read_to_end(&mut rest)).await;
+    assert!(
+        closed.is_ok(),
+        "the oldest idle connection was not closed to make room"
+    );
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn an_upload_grown_in_one_request_below_the_disk_floor_fails() {
+    let lab = Lab::new().await;
+    lab.change_settings(|change| change.disk_floor = 0).await;
+    let sftp = lab.connect_linus().await;
+    let upload = sftp.create("/resources/[maps]/harbour/client.lua").await.unwrap();
+    lab.change_settings(|change| change.disk_floor = u64::MAX / 2)
+        .await;
+
+    let mut grown = russh_sftp::client::fs::Metadata::empty();
+    grown.size = Some(500_000);
+    let refused = upload.set_metadata(grown).await;
+
+    assert!(refused.is_err(), "the upload grew below the disk floor");
+    drop(upload);
+    assert!(!lab.root.join("resources/[maps]/harbour/client.lua").exists());
+    lab.close().await;
+}

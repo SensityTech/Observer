@@ -31,6 +31,8 @@ export const files = section('files', {
     pipelineOff: 'Coupé',
     noKey: 'Sans clé',
     limitsTitle: 'Limites',
+    amountInvalid: 'Saisissez un nombre, comme 2,5.',
+    countInvalid: 'Saisissez un nombre entier, comme 8.',
     budget: (used, budget) => `${used} sur ${budget} aujourd’hui`,
     sharedOnly: 'Limites partagées',
     actionsFor: (name) => `Actions pour +${name}`,

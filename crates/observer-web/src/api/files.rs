@@ -164,7 +164,7 @@ pub(crate) async fn close_session(
 }
 
 pub(crate) async fn settings(State(state): State<AppState>) -> Result<Json<FileSettings>, Failure> {
-    Ok(Json(state.files.load_settings().await?))
+    Ok(Json(state.files.settings().await?))
 }
 
 pub(crate) async fn change_settings(

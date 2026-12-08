@@ -399,3 +399,39 @@ async fn a_live_session_is_listed_until_it_drops_and_a_manager_closes_it_audited
     drop(live);
     assert_eq!(lab.files.sessions(), []);
 }
+
+#[tokio::test]
+async fn reading_the_files_settings_never_puts_an_older_version_back_in_force() {
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let owner = lab.caller(&owner).await;
+    let loaded = lab.files.load_settings().await.unwrap();
+    let saved = lab
+        .files
+        .change_settings(
+            &owner,
+            FileSettingsChange {
+                max_rate: Some(1_000),
+                disk_floor: 1_000,
+                max_pending: 10,
+                max_pending_per_network: 2,
+                version: loaded.version,
+            },
+        )
+        .await
+        .unwrap();
+    // What a read that began before the save would have seen.
+    lab.db
+        .write(move |tx| {
+            observer_store::settings::set(tx, "files.version", &loaded.version.to_string())?;
+            observer_store::settings::set(tx, "files.max_pending", "3")
+        })
+        .await
+        .unwrap();
+
+    assert_eq!(lab.files.settings().await.unwrap().max_pending, 3);
+    lab.files.load_settings().await.unwrap();
+
+    assert_eq!(*lab.files.settings_watch().borrow(), saved);
+    assert_eq!(lab.files.upload_rate().get(), Some(1_000));
+}

@@ -35,6 +35,8 @@ pub const FINGERPRINT: HashAlg = HashAlg::Sha256;
 const SESSIONS_END: Duration = Duration::from_secs(10);
 /// How long a connection has to log in, its handshake included.
 const LOGIN_GRACE: Duration = Duration::from_mins(1);
+/// How long it has to send its identification and finish the key exchange.
+const HANDSHAKE_GRACE: Duration = Duration::from_secs(10);
 
 /// The user key algorithms accepted, and the host key's.
 const KEY_ALGORITHMS: [Algorithm; 3] = [
@@ -165,18 +167,23 @@ pub async fn serve(
         if let Err(error) = socket.set_nodelay(true) {
             tracing::debug!(%error, "an SFTP connection keeps Nagle's algorithm");
         }
-        let logged_in = slot.logged_in.clone();
+        let marks = Marks {
+            logged_in: slot.logged_in.clone(),
+            handshaken: slot.handshaken.clone(),
+            evicted: slot.evicted.clone(),
+        };
         let mut handler = server.new_client(Some(peer));
         handler.pending = Some(slot);
         tokio::spawn(connection(
             Arc::clone(&config),
             socket,
             handler,
-            logged_in,
+            marks,
             stop.clone(),
         ));
     }
-    // So that no write lands once the server said it stopped.
+    // So that no rate wait outlives the stop, nor a write lands once the server said it stopped.
+    server.files.end_sessions();
     sessions.close();
     if tokio::time::timeout(SESSIONS_END, sessions.wait()).await.is_err() {
         tracing::warn!("SFTP sessions are still ending");
@@ -184,18 +191,27 @@ pub async fn serve(
     Ok(())
 }
 
-/// Runs one connection until it ends, the server stops, or its minute to log in runs out.
+/// What a connection did before it logged in, as its slot marks it.
+struct Marks {
+    logged_in: CancellationToken,
+    handshaken: CancellationToken,
+    evicted: CancellationToken,
+}
+
+/// Runs one connection until it ends, the server stops, another network needs its place, or its
+/// time to finish the key exchange or to log in runs out.
 async fn connection(
     config: Arc<russh::server::Config>,
     socket: tokio::net::TcpStream,
     handler: Connection,
-    logged_in: CancellationToken,
+    marks: Marks,
     stop: CancellationToken,
 ) {
-    let deadline = tokio::time::Instant::now() + LOGIN_GRACE;
+    let started = tokio::time::Instant::now();
+    let (handshake, login) = (started + HANDSHAKE_GRACE, started + LOGIN_GRACE);
     let session = tokio::select! {
-        started = tokio::time::timeout_at(deadline, russh::server::run_stream(config, socket, handler)) => {
-            match started {
+        opened = tokio::time::timeout_at(handshake, russh::server::run_stream(config, socket, handler)) => {
+            match opened {
                 Ok(Ok(session)) => session,
                 Ok(Err(error)) => {
                     tracing::debug!(%error, "an SFTP handshake failed");
@@ -205,6 +221,7 @@ async fn connection(
             }
         }
         () = stop.cancelled() => return,
+        () = marks.evicted.cancelled() => return,
     };
     let handle = session.handle();
     let reason = tokio::select! {
@@ -215,7 +232,9 @@ async fn connection(
             return;
         }
         () = stop.cancelled() => "the SFTP server is closing",
-        () = login_deadline(deadline, &logged_in) => "no login in time",
+        () = marks.evicted.cancelled() => "too many connections are not logged in yet",
+        () = deadline(handshake, &marks.handshaken) => "no key exchange in time",
+        () = deadline(login, &marks.logged_in) => "no login in time",
     };
     let _ = handle
         .disconnect(
@@ -226,10 +245,10 @@ async fn connection(
         .await;
 }
 
-/// Ends at `deadline` unless the connection logged in by then; never after it did.
-async fn login_deadline(deadline: tokio::time::Instant, logged_in: &CancellationToken) {
-    tokio::time::sleep_until(deadline).await;
-    if logged_in.is_cancelled() {
+/// Ends at `at` unless `done` was marked by then; never after it was.
+async fn deadline(at: tokio::time::Instant, done: &CancellationToken) {
+    tokio::time::sleep_until(at).await;
+    if done.is_cancelled() {
         std::future::pending::<()>().await;
     }
 }
@@ -272,6 +291,14 @@ struct Connection {
 #[allow(clippy::unused_async_trait_impl)]
 impl russh::server::Handler for Connection {
     type Error = Error;
+
+    async fn authentication_banner(&mut self) -> Result<Option<String>, Error> {
+        // The key exchange is done once the client asks to log in.
+        if let Some(slot) = &self.pending {
+            slot.handshaken.cancel();
+        }
+        Ok(None)
+    }
 
     async fn auth_publickey_offered(&mut self, user: &str, offer: PublicKeyOffer<'_>) -> Result<Auth, Error> {
         if !KEY_ALGORITHMS.contains(offer.algorithm) {
@@ -476,7 +503,7 @@ async fn revoke_on_change(
         tokio::select! {
             () = session.cancelled() => return,
             () = closed.cancelled() => {
-                tracing::info!(login = %grant.login, "an SFTP session was closed from the panel");
+                tracing::info!(login = %grant.login, "an SFTP session was closed");
                 let _ = handle
                     .disconnect(
                         russh::Disconnect::ByApplication,
@@ -503,6 +530,8 @@ async fn revoke_on_change(
             Ok(true) => {}
             Ok(false) => {
                 tracing::info!(login = %grant.login, "an SFTP session ended: its access changed");
+                // So that its rate waits end with it.
+                closed.cancel();
                 let _ = handle
                     .disconnect(
                         russh::Disconnect::ByApplication,
