@@ -50,6 +50,9 @@ server events, and your own resources decide what to do with them.
 - **Three editions.** The setup picks FiveM Legacy, FiveM for GTAV Enhanced or RedM, finds a server
   folder or writes a new one, and checks the cfg and the build for that edition. **Enhanced readiness**
   lists, resource by resource, what a Legacy server must change to run on Enhanced.
+- **Several servers.** One Observer can run more than one game server on its host, each with its own
+  folder, FXServer, schedule and records, picked at the top of the panel's rail. Off until the owner
+  turns it on.
 - **Windows service.** Observer starts with Windows, whether or not anyone signs in, and can run FXServer
   as an account of its own.
 
@@ -434,10 +437,15 @@ What Observer does differently for Enhanced, from Cfx.re's
 - The [Enhanced readiness](#enhanced-readiness) report says what in a server's resources and cfg
   will not pass as is, before the move or after it.
 
-What was checked on a real cfx-server, read from its files on 2026-12-06: the layout of its Windows
-archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg. Not
-verified on a running cfx-server yet: its console as Observer reads it, its HTTP endpoints, how it
-stops and with what exit code, and a start from a server folder apart from its build.
+What was checked on a real cfx-server, build 180 on Windows, on 2026-12-06: the layout of its
+archive, the signature of `cfx-server.exe`, and the lines its log wrote for a FiveM Legacy cfg; then,
+run by Observer from a server folder apart from its build, its console as Observer reads it, the
+start of the bridge, `/info.json`, `/dynamic.json` and `/players.json`, and a graceful stop, which
+ends with exit code 0. A start refused for a missing licence key ends with 0 too, and Observer reads
+it as a refused licence, not as a crash. cfx-server writes its `cache`, `crashes`, `logs` and
+`local-database` folders in the server folder, never in its build. Not verified yet: `/perf/`, which
+hang detection reads, a player connecting, and so the bridge's actions on a player and the player
+drops, a crash or a hang of cfx-server, and anything on Linux.
 
 ## systemd
 
@@ -644,6 +652,11 @@ data/
 │                          (last.json), and while one restarts Observer, handover.json
 ├── clothing/              the clothing projects: their files by digest (blobs/), their versions,
 │                          trash, builds and deployments (projects/<id>/), deleted ones (trash/)
+├── servers/<id>/          each server past the first: its own metrics, changes and logs databases,
+│                          console logs, crash dumps, tools' backups and clothing projects
+├── servers/.removed/      the folders of removed servers, set aside as <id>-<UTC time>
+├── hub/                   a hub's key and the certificate of its nodes' port
+├── node/node-key          a node's key, outside the database and its backups
 └── fxserver.pid           Linux: the running FXServer, which the next start ends if Observer died
 ```
 
@@ -1502,6 +1515,49 @@ The file is JSON, `"format": "observer.crash-knowledge"`, `"version": 1`:
 `links` holds 8 `http` or `https` addresses at most. `confidence` is `suspected`, `likely` or
 `confirmed`. A newer `version` is refused, not guessed at.
 
+## Several servers on one host
+
+One Observer can run more than one game server, each with its own server folder, FXServer, launch
+settings, schedule, builds choice, backup settings and records. It is the `servers` feature, which
+starts off: off, Observer runs its first server alone, as before there could be others.
+
+Once the owner turns it on, **Settings › Servers** adds a server by its name and an id. The id,
+lowercase letters, digits and hyphens, 32 at most, names the server in the panel's addresses and in
+the data folder, and never changes. A server added starts at once, without a restart of Observer: set
+up its folder under Launch, then choose its build, as for the first. From two servers on, a picker at
+the top of the rail chooses the server the panel shows; the API serves each server's routes under
+`/api/servers/<id>/`. The same page renames the servers, puts them in order, and removes one whose
+FXServer is stopped. The first server, `default`, cannot be removed. Only the owner manages the
+servers, with the password again, and each change is in the audit log.
+
+What each server keeps apart:
+
+- **Its files.** The first server keeps the data folder itself; each other one has
+  `data/servers/<id>/`, with its own statistics, file changes and log channels, its console logs, crash
+  dumps, tools' backups and clothing projects. A removed server's folder is set aside under
+  `data/servers/.removed/`, and its server folder is left as it is. The servers share the builds in
+  `data/artifacts/`: a build another server runs, waits for or keeps as its healthy one is not deleted
+  under it.
+- **Its ports.** The setup and the Server page refuse a cfg that adds an endpoint another server's cfg
+  adds.
+- **Its players.** Each server has its own player profiles, its allowlist and its maintenance list. A
+  ban holds on every server unless the ban dialog limits it to one: see [Bans](#bans).
+- **Its permissions.** A role, and an account's own permissions, can hold on some servers only.
+  Managing accounts, the audit log and file access are Observer's own and cannot be limited to a
+  server.
+- **Its history.** Each audit entry says which server it is about, and the Audit page filters by
+  server. A server's log channels hold its own entries and Observer's, never another server's.
+- **Its files over SFTP:** see [File access over SFTP](#file-access-over-sftp).
+
+The `fxserver` and `tools` commands take `--server <id>` (see [Command line](#command-line)). The
+status window and systemd's status line give a line per server, and an update brings back every server
+that ran before it. Turning the feature off stops nothing under its players: the other servers keep
+running until Observer starts again, and from then on the first one runs alone. What the others
+recorded stays, and they start again once the feature is back on.
+
+Several servers have run under Observer's test double of FXServer only: two real FXServers on one
+host, sharing one build, have not been tried yet.
+
 ## Nodes and a hub
 
 A hub shows the servers of other Observers, its nodes, in its own panel. Each node is a whole
@@ -1580,9 +1636,10 @@ File access over SFTP (`sftp`), file changes (`changes`), the server tools (`too
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
 clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
-(`restore`), the crash knowledge (`crashKnowledge`), the [hub and the node](#nodes-and-a-hub) (`hub`,
-`node`) can each be turned off; Debug, the player views, the restores, the crash knowledge, the hub
-and the node start off. A feature that is off runs none of its code: Observer does not open its port, start
+(`restore`), the crash knowledge (`crashKnowledge`), [several servers](#several-servers-on-one-host)
+(`servers`), the [hub and the node](#nodes-and-a-hub) (`hub`, `node`) can each be turned off; Debug,
+the player views, the restores, the crash knowledge, several servers, the hub and the node start off.
+A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
 log, the restart schedule and FXServer's builds are always on.
@@ -1593,11 +1650,13 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
 
 - **Off applies at once.** By the time the API answers, the port is closed, the SFTP sessions have
   ended and the feature's tasks have stopped. Turning the players or the statistics off turns the drops
-  off too: they are drawn from the players' sessions and from the runs the statistics record.
-- **On applies at the next start of Observer,** which restarts FXServer, with four exceptions: the
+  off too: they are drawn from the players' sessions and from the runs the statistics record. Several
+  servers is the exception: the servers past the first keep running until Observer starts again,
+  rather than stop under their players.
+- **On applies at the next start of Observer,** which restarts FXServer, with these exceptions: the
   server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
-  at once, the restores are offered at once, and the crash knowledge, which runs no task, answers at
-  once.
+  at once, the restores are offered at once, the crash knowledge, which runs no task, answers at
+  once, and with several servers on, each server starts as it is added.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
   reach the audit log, and the uploads a crash cut short still leave the server folder at Observer's
   start. While a fix of the server tools is applied, the work before each start still puts back what it
