@@ -2,6 +2,7 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, send } from './client';
 import type { RecoveryCodes } from './generated/RecoveryCodes';
+import type { TwoFactorChangeRequest } from './generated/TwoFactorChangeRequest';
 import type { TwoFactorConfirmRequest } from './generated/TwoFactorConfirmRequest';
 import type { TwoFactorPasswordRequest } from './generated/TwoFactorPasswordRequest';
 import type { TwoFactorSettings } from './generated/TwoFactorSettings';
@@ -27,13 +28,15 @@ export const startTwoFactor = (password: string) =>
 export const confirmTwoFactor = (code: string) =>
     send<RecoveryCodes>('POST', '/account/two-factor/confirm', { code } satisfies TwoFactorConfirmRequest);
 
-export const renewRecoveryCodes = (password: string) =>
+/** The password and a code: the password alone never stands for the phone. */
+export const renewRecoveryCodes = (password: string, code: string) =>
     send<RecoveryCodes>('POST', '/account/two-factor/recovery-codes', {
         password,
-    } satisfies TwoFactorPasswordRequest);
+        code,
+    } satisfies TwoFactorChangeRequest);
 
-export const disableTwoFactor = (password: string) =>
-    send('POST', '/account/two-factor/disable', { password } satisfies TwoFactorPasswordRequest);
+export const disableTwoFactor = (password: string, code: string) =>
+    send('POST', '/account/two-factor/disable', { password, code } satisfies TwoFactorChangeRequest);
 
 export const requireTwoFactor = (required: boolean) =>
     send('PUT', '/settings/two-factor', { required } satisfies TwoFactorSettings);

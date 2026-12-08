@@ -237,32 +237,50 @@ impl Accounts {
         Ok(RecoveryCodes { codes })
     }
 
-    /// New recovery codes in place of the old ones, shown once.
+    /// New recovery codes in place of the old ones, shown once. They take the password and a code:
+    /// the password alone would make codes that stand for the phone.
     pub async fn regenerate_recovery_codes(
         &self,
         caller: &Caller,
         password: String,
+        code: &str,
     ) -> Result<RecoveryCodes, Error> {
+        let user_id = caller.user_id;
+        if !self
+            .db
+            .read(move |conn| existing(conn, user_id))
+            .await?
+            .two_factor
+        {
+            return Err(ErrorCode::TwoFactorNotEnabled.into());
+        }
         self.confirm_password(caller, password, AuditAction::RecoveryCodesRegenerated)
             .await?;
         let (codes, hashes) = new_recovery_codes()?;
         let record = Record::by(caller, AuditAction::RecoveryCodesRegenerated).target(&caller.username);
-        let (user_id, now) = (caller.user_id, self.clock.now());
-        self.db
-            .write(move |tx| -> Result<_, Error> {
-                if !existing(tx, user_id)?.two_factor {
-                    return Err(ErrorCode::TwoFactorNotEnabled.into());
-                }
+        let now = self.clock.now();
+        self.with_second_factor(
+            caller,
+            code,
+            AuditAction::RecoveryCodesRegenerated,
+            move |tx, _| {
                 two_factor::set_recovery_codes(tx, user_id, &hashes)?;
                 record.write(tx, now)?;
                 Ok(())
-            })
-            .await?;
+            },
+        )
+        .await?;
         Ok(RecoveryCodes { codes })
     }
 
-    /// Turns the caller's two-factor authentication off, unless the owner asks for it.
-    pub async fn disable_two_factor(&self, caller: &Caller, password: String) -> Result<(), Error> {
+    /// Turns the caller's two-factor authentication off, unless the owner asks for it. It takes the
+    /// password and a code, as new recovery codes do.
+    pub async fn disable_two_factor(
+        &self,
+        caller: &Caller,
+        password: String,
+        code: &str,
+    ) -> Result<(), Error> {
         let user_id = caller.user_id;
         let user = self.db.read(move |conn| existing(conn, user_id)).await?;
         if !user.two_factor {
@@ -275,17 +293,53 @@ impl Accounts {
             .await?;
         let record = Record::by(caller, AuditAction::TwoFactorDisabled).target(&caller.username);
         let now = self.clock.now();
-        self.db
-            .write(move |tx| -> Result<_, Error> {
-                if !two_factor::delete(tx, user_id)? {
-                    return Err(ErrorCode::TwoFactorNotEnabled.into());
-                }
-                record.write(tx, now)?;
-                Ok(())
-            })
-            .await?;
+        self.with_second_factor(caller, code, AuditAction::TwoFactorDisabled, move |tx, _| {
+            if !two_factor::delete(tx, user_id)? {
+                return Err(ErrorCode::TwoFactorNotEnabled.into());
+            }
+            record.write(tx, now)?;
+            Ok(())
+        })
+        .await?;
         self.sessions_changed();
         Ok(())
+    }
+
+    /// Runs `change` in the transaction that uses up `code`, the caller's app code or one of their
+    /// recovery codes. A wrong code changes nothing, and counts toward the caller's locks as a
+    /// wrong password does, audited as a failed `attempted`.
+    pub(crate) async fn with_second_factor<T, F>(
+        &self,
+        caller: &Caller,
+        code: &str,
+        attempted: AuditAction,
+        change: F,
+    ) -> Result<T, Error>
+    where
+        T: Send + 'static,
+        F: FnOnce(&Connection, Redeemed) -> Result<T, Error> + Send + 'static,
+    {
+        let attempt = self.attempts.reserve(caller.client.ip, true)?;
+        let used = Record::by(caller, AuditAction::RecoveryCodeUsed).target(&caller.username);
+        let (user_id, code, now) = (caller.user_id, code.to_owned(), self.clock.now());
+        let changed = self
+            .db
+            .write(move |tx| -> Result<_, Error> {
+                let Some(redeemed) = redeem(tx, user_id, &code, now)? else {
+                    return Ok(None);
+                };
+                if let Redeemed::Recovery { left } = redeemed {
+                    used.details(json!({ "left": left })).write(tx, now)?;
+                }
+                change(tx, redeemed).map(Some)
+            })
+            .await?;
+        let Some(changed) = changed else {
+            self.record_confirmation_failure(caller, attempted).await?;
+            return Err(ErrorCode::InvalidTwoFactorCode.into());
+        };
+        attempt.succeeded();
+        Ok(changed)
     }
 
     /// `observer user reset-two-factor`: for an account whose phone is lost. Its sessions end and its
