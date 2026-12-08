@@ -7,8 +7,8 @@ use axum::Router;
 use observer_app::nodes::{Hub, HubSetup, Node, NodeSetup};
 use observer_app::{
     Accounts, Artifacts, ArtifactsSetup, ArtifactsTask, AuditLog, BuildArchive, BuildArchiveSetup,
-    BuildCatalog, Clock, Features, FeaturesSetup, OwnPaths, PasswordCost, Schedule, Servers, Supervision,
-    Takeover, Updates, UpdatesSetup,
+    BuildCatalog, Clock, Features, FeaturesSetup, OwnPaths, PasswordCost, Schedule, ScheduleTimings, Servers,
+    Supervision, Takeover, Updates, UpdatesSetup,
 };
 use observer_artifacts::Http;
 use observer_artifacts::catalog::Catalog;
@@ -256,6 +256,10 @@ async fn run_until_stopped(
         }
         None => None,
     };
+    #[cfg(feature = "test-catalog")]
+    let schedule = test_schedule()?;
+    #[cfg(not(feature = "test-catalog"))]
+    let schedule = ScheduleTimings::default();
     let shared = Shared {
         db: db.clone(),
         clock: clock.clone(),
@@ -274,6 +278,7 @@ async fn run_until_stopped(
         #[cfg(any(windows, target_os = "linux"))]
         run_as,
         fxserver_apart,
+        schedule,
     };
     // Each server's services, before FXServer boots: the default server first, whose controls the
     // window has, and which the updates follow.
@@ -782,23 +787,50 @@ pub(crate) async fn builds(builds: Builds<'_>) -> anyhow::Result<(Artifacts, Art
 /// one pass: the seconds `OBSERVER_TEST_PROBATION` names, Observer's ten minutes without it.
 #[cfg(feature = "test-catalog")]
 fn test_probation() -> anyhow::Result<Option<Duration>> {
-    let Some(seconds) = std::env::var_os("OBSERVER_TEST_PROBATION") else {
+    let Some(seconds) = test_seconds("OBSERVER_TEST_PROBATION")? else {
         return Ok(None);
     };
-    let seconds: u64 = seconds
-        .to_str()
-        .and_then(|seconds| seconds.parse().ok())
-        .with_context(|| {
-            format!(
-                "OBSERVER_TEST_PROBATION is not a number of seconds: {}",
-                seconds.display()
-            )
-        })?;
     warn!(
         seconds,
         "a new build passes its probation after this many seconds up, not ten minutes"
     );
     Ok(Some(Duration::from_secs(seconds)))
+}
+
+/// The schedule's timings in the browser tests, so that they see the memory limit restart a run: a
+/// run settles after the seconds `OBSERVER_TEST_MEMORY_SETTLED` names rather than an hour, and the
+/// restart comes the seconds `OBSERVER_TEST_MEMORY_LEAD` names ahead rather than ten minutes.
+#[cfg(feature = "test-catalog")]
+fn test_schedule() -> anyhow::Result<ScheduleTimings> {
+    let mut timings = ScheduleTimings::default();
+    if let Some(seconds) = test_seconds("OBSERVER_TEST_MEMORY_SETTLED")? {
+        warn!(
+            seconds,
+            "a run past its memory limit may restart after this many seconds up, not an hour"
+        );
+        timings.memory_settled = Duration::from_secs(seconds);
+    }
+    if let Some(seconds) = test_seconds("OBSERVER_TEST_MEMORY_LEAD")? {
+        warn!(
+            seconds,
+            "the restart the memory limit plans comes this many seconds ahead, not ten minutes"
+        );
+        timings.memory_lead = Duration::from_secs(seconds);
+    }
+    Ok(timings)
+}
+
+/// The seconds the environment variable `name` holds, when it is set.
+#[cfg(feature = "test-catalog")]
+fn test_seconds(name: &str) -> anyhow::Result<Option<u64>> {
+    let Some(seconds) = std::env::var_os(name) else {
+        return Ok(None);
+    };
+    let parsed = seconds
+        .to_str()
+        .and_then(|seconds| seconds.parse().ok())
+        .with_context(|| format!("{name} is not a number of seconds: {}", seconds.display()))?;
+    Ok(Some(parsed))
 }
 
 /// Where builds are listed and downloaded from: Cfx.re, or, in a build with the `test-catalog`

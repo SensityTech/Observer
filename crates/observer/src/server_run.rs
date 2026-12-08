@@ -13,9 +13,9 @@ use observer_app::{
     ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, DatabaseFiles, DebugCounts, DebugSetup,
     DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities, EntitiesSetup, Features, Files,
     LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup, OwnPaths,
-    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ServerPlace,
-    Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views,
-    ViewsSetup, updates,
+    PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ScheduleTimings,
+    ServerPlace, Servers, Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup,
+    Views, ViewsSetup, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -56,6 +56,8 @@ pub struct Shared {
     #[cfg(any(windows, target_os = "linux"))]
     pub run_as: Option<Arc<observer_platform::RunAs>>,
     pub fxserver_apart: bool,
+    /// Observer's own, but in the browser tests.
+    pub schedule: ScheduleTimings,
 }
 
 /// One server's services and the tasks they run, until its stop.
@@ -118,6 +120,7 @@ impl ServerRun {
             #[cfg(any(windows, target_os = "linux"))]
             run_as,
             fxserver_apart,
+            schedule: timings,
         } = shared;
         let place = paths.server(id);
         let console_log = ConsoleLog::start(&place.console_logs, LogLimits::default(), TimeZone::system())
@@ -231,7 +234,7 @@ impl ServerRun {
                     .filter(|_| features.runs(Feature::Metrics))
                     .map(|metrics| metrics.live().1),
             },
-            |_| {},
+            |tuned| *tuned = *timings,
         )
         .await?;
         // After the schedule, whose zone the backups' times are in.
