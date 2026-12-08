@@ -10,12 +10,15 @@ import type { Effect } from '../api/generated/Effect';
 import type { FileGroup } from '../api/generated/FileGroup';
 import type { Right } from '../api/generated/Right';
 import type { Rule } from '../api/generated/Rule';
+import type { ServiceAccess } from '../api/generated/ServiceAccess';
+import type { ServiceChange } from '../api/generated/ServiceChange';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { CopyField } from '../components/CopyField';
 import { Dialog } from '../components/Dialog';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
+import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { serverPath } from '../servers/current';
@@ -235,6 +238,198 @@ export function GroupDialog({
     );
 }
 
+/** Groups to hold, each with its reach, chosen by a checkbox. */
+function GroupChoice({
+    groups,
+    chosen,
+    onChange,
+}: {
+    groups: FileGroup[];
+    chosen: number[];
+    onChange: (chosen: number[]) => void;
+}) {
+    const { t } = useI18n();
+    return (
+        <fieldset className="flex flex-col gap-2">
+            <legend className="sr-only">{t.files.service.groups}</legend>
+            {groups.map((group) => (
+                <label key={group.id} className="flex items-start gap-2 text-body text-ink">
+                    <Checkbox
+                        checked={chosen.includes(group.id)}
+                        onChange={(event) =>
+                            onChange(
+                                event.target.checked
+                                    ? [...chosen, group.id]
+                                    : chosen.filter((id) => id !== group.id),
+                            )
+                        }
+                    />
+                    <span>
+                        {group.name} <span className="text-ink-3">· {t.files.reach[group.reach]}</span>
+                    </span>
+                </label>
+            ))}
+        </fieldset>
+    );
+}
+
+/** Bytes per second in a megabit per second, as networks quote rates. */
+export const MEGABIT_RATE = 125_000;
+const pad = (value: number) => String(value).padStart(2, '0');
+/** `yyyy-mm-dd` in the browser's own time zone, as a date field reads and writes it. */
+const localDate = (at: string) => {
+    const date = new Date(at);
+    return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
+};
+/**
+ * A number typed in `unit`, in bytes: `null` when the field is empty, `undefined` when it holds no
+ * number above zero (or no number at all, with `orZero`). A decimal comma reads as a point.
+ */
+export const typedAmount = (typed: string, unit: number, orZero = false): number | null | undefined => {
+    const text = typed.trim().replace(',', '.');
+    if (text === '') {
+        return null;
+    }
+    const value = Number(text);
+    if (!Number.isFinite(value) || value < 0 || (value === 0 && !orZero)) {
+        return undefined;
+    }
+    return Math.round(value * unit);
+};
+/** Bytes in `unit`, as a field shows them, to two decimals; none is empty. */
+export const amountText = (bytes: number | null, unit: number) =>
+    bytes === null ? '' : String(Math.round((bytes / unit) * 100) / 100);
+/** What a field opened with: the stored bytes, and the rounded text it showed for them. */
+export type Opened = { text: string; bytes: number | null };
+export const opened = (bytes: number | null, unit: number): Opened => ({
+    text: amountText(bytes, unit),
+    bytes,
+});
+/** The bytes a field holds: the stored ones while its text is still what it opened with, so that the rounding never moves a value nobody edited. */
+export const editedAmount = (typed: string, from: Opened, unit: number, orZero = false) =>
+    typed === from.text ? from.bytes : typedAmount(typed, unit, orZero);
+
+/**
+ * A pipeline's settings, all of them saved at once. The server decides whether the change takes
+ * away, which any manager may, or gives more, which is the owner's.
+ */
+export function PipelineDialog({
+    service,
+    onClose,
+    onSaved,
+}: Close & { service: ServiceAccess; onSaved: () => void }) {
+    const { t, format } = useI18n();
+    const groups = useQuery(fileGroupsQuery);
+    const ends = service.keys.map((key) => key.expiresAt).find((end) => end !== null) ?? null;
+    const [enabled, setEnabled] = useState(service.enabled);
+    const [networks, setNetworks] = useState(service.networks.join(', '));
+    const [endsOn, setEndsOn] = useState(ends === null ? '' : localDate(ends));
+    const shownRate = opened(service.maxRate, MEGABIT_RATE);
+    const shownBudget = opened(service.dailyBudget, MEGABYTE);
+    const [rate, setRate] = useState(shownRate.text);
+    const [budget, setBudget] = useState(shownBudget.text);
+    const [unreadable, setUnreadable] = useState({ rate: false, budget: false });
+    const [chosen, setChosen] = useState<number[]>(service.groups.map((group) => group.id));
+    const [failure, setFailure] = useState<string | null>(null);
+    const [pending, setPending] = useState(false);
+
+    const submit = async () => {
+        if (pending) {
+            return;
+        }
+        const maxRate = editedAmount(rate, shownRate, MEGABIT_RATE);
+        const dailyBudget = editedAmount(budget, shownBudget, MEGABYTE);
+        setUnreadable({ rate: maxRate === undefined, budget: dailyBudget === undefined });
+        if (maxRate === undefined || dailyBudget === undefined) {
+            return;
+        }
+        setPending(true);
+        setFailure(null);
+        const moved = ends !== null && endsOn !== '' && endsOn !== localDate(ends);
+        const change: ServiceChange = {
+            enabled,
+            groups: chosen,
+            networks: networks
+                .split(/[\s,]+/)
+                .map((network) => network.trim())
+                .filter((network) => network !== ''),
+            maxRate,
+            dailyBudget,
+            version: service.version,
+            ...(moved ? { expiresAt: new Date(`${endsOn}T23:59:59`).toISOString() } : {}),
+        };
+        try {
+            await send('PATCH', `/files/services/${service.id}`, change);
+            onSaved();
+        } catch (error) {
+            setPending(false);
+            setFailure(errorMessage(t, error));
+        }
+    };
+
+    return (
+        <Dialog
+            title={t.files.service.edit(service.name)}
+            onClose={onClose}
+            onSubmit={submit}
+            footer={
+                <>
+                    <Button tone="ghost" onClick={onClose}>
+                        {t.common.cancel}
+                    </Button>
+                    <Button type="submit" tone="ink" pending={pending}>
+                        {t.files.service.save}
+                    </Button>
+                </>
+            }
+        >
+            {failure && <Notice tone="danger">{failure}</Notice>}
+            <label className="flex items-center gap-3 text-body text-ink">
+                <Switch checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
+                {t.files.service.enabled}
+            </label>
+            <TextField
+                label={t.files.service.networks}
+                hint={t.files.service.networksHint}
+                spellCheck={false}
+                value={networks}
+                onChange={(event) => setNetworks(event.target.value)}
+            />
+            {ends !== null && (
+                <TextField
+                    label={t.files.service.ends}
+                    hint={t.files.service.endsHint}
+                    type="date"
+                    value={endsOn}
+                    onChange={(event) => setEndsOn(event.target.value)}
+                />
+            )}
+            <TextField
+                label={t.files.service.rate}
+                hint={t.files.service.rateHint}
+                error={unreadable.rate ? t.files.amountInvalid : undefined}
+                inputMode="decimal"
+                value={rate}
+                onChange={(event) => setRate(event.target.value)}
+            />
+            <TextField
+                label={t.files.service.budget}
+                error={unreadable.budget ? t.files.amountInvalid : undefined}
+                hint={
+                    <>
+                        {t.files.service.budgetHint}{' '}
+                        {t.files.service.budgetUsed(format.bytes(service.budgetUsed))}
+                    </>
+                }
+                inputMode="decimal"
+                value={budget}
+                onChange={(event) => setBudget(event.target.value)}
+            />
+            <GroupChoice groups={groups.data ?? []} chosen={chosen} onChange={setChosen} />
+        </Dialog>
+    );
+}
+
 /** The groups an account holds, chosen among the server's. */
 export function AssignDialog({
     username,
@@ -283,26 +478,7 @@ export function AssignDialog({
             {failure && <Notice tone="danger">{failure}</Notice>}
             {groups.isError && <Notice tone="danger">{errorMessage(t, groups.error)}</Notice>}
             {groups.data?.length === 0 && <Notice tone="neutral">{t.files.assign.none}</Notice>}
-            <fieldset className="flex flex-col gap-2">
-                <legend className="sr-only">{t.files.service.groups}</legend>
-                {groups.data?.map((group) => (
-                    <label key={group.id} className="flex items-start gap-2 text-body text-ink">
-                        <Checkbox
-                            checked={chosen.includes(group.id)}
-                            onChange={(event) =>
-                                setChosen((current) =>
-                                    event.target.checked
-                                        ? [...current, group.id]
-                                        : current.filter((id) => id !== group.id),
-                                )
-                            }
-                        />
-                        <span>
-                            {group.name} <span className="text-ink-3">· {t.files.reach[group.reach]}</span>
-                        </span>
-                    </label>
-                ))}
-            </fieldset>
+            <GroupChoice groups={groups.data ?? []} chosen={chosen} onChange={setChosen} />
         </Dialog>
     );
 }
@@ -383,26 +559,7 @@ export function ServiceDialog({
                 value={days}
                 onChange={(event) => setDays(event.target.value)}
             />
-            <fieldset className="flex flex-col gap-2">
-                <legend className="sr-only">{t.files.service.groups}</legend>
-                {groups.data?.map((group) => (
-                    <label key={group.id} className="flex items-start gap-2 text-body text-ink">
-                        <Checkbox
-                            checked={chosen.includes(group.id)}
-                            onChange={(event) =>
-                                setChosen((current) =>
-                                    event.target.checked
-                                        ? [...current, group.id]
-                                        : current.filter((id) => id !== group.id),
-                                )
-                            }
-                        />
-                        <span>
-                            {group.name} <span className="text-ink-3">· {t.files.reach[group.reach]}</span>
-                        </span>
-                    </label>
-                ))}
-            </fieldset>
+            <GroupChoice groups={groups.data ?? []} chosen={chosen} onChange={setChosen} />
         </Dialog>
     );
 }

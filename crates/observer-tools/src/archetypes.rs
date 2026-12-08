@@ -34,7 +34,7 @@ use std::path::PathBuf;
 use std::sync::atomic::AtomicBool;
 use std::time::Instant;
 
-use observer_domain::files::built_in_refusal;
+use observer_domain::files::{Executed, built_in_refusal};
 use observer_domain::tools::{
     ArchetypeCopy, ArchetypeCounts, ArchetypeGroup, ArchetypeReport, ArchetypeType, Contest, CopySource,
     Difference, Differences, EscrowPolicy, FileProblem, GroupAction, LeaveReason, MAX_GROUPS,
@@ -718,7 +718,7 @@ impl Decider<'_> {
         } else if source.linked || self.index.resources()[source.resource].linked {
             Some(NotWritable::Linked)
         } else if !source.path.starts_with("resources/")
-            || built_in_refusal(&components, self.index.refused())
+            || built_in_refusal(&components, self.index.refused(), &Executed::unknown())
         {
             Some(NotWritable::Refused)
         } else if std::fs::metadata(self.index.folder().join(&source.path))

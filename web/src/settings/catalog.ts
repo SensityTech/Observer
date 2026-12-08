@@ -120,6 +120,8 @@ export type SettingId =
     | 'fileGroups'
     | 'filePeople'
     | 'filePipelines'
+    | 'fileSessions'
+    | 'fileLimits'
     | 'language'
     | 'password'
     | 'twoFactor'
@@ -441,6 +443,8 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'fileGroups' },
             { id: 'filePeople' },
             { id: 'filePipelines' },
+            { id: 'fileSessions' },
+            { id: 'fileLimits', applies: 'now' },
         ],
     },
     {

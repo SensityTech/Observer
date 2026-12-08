@@ -47,6 +47,7 @@ export function FilesCard() {
             {mine.isError && <Notice tone="danger">{errorMessage(t, mine.error)}</Notice>}
             {mine.data && (
                 <div className="flex flex-col gap-4">
+                    {!mine.data.running && <Notice tone="neutral">{t.myAccount.files.off}</Notice>}
                     <CopyField label={t.myAccount.files.login} value={mine.data.login} />
                     <p className="text-body text-ink-2">
                         {mine.data.groups.length === 0
@@ -72,9 +73,6 @@ export function FilesCard() {
                                             {t.myAccount.files.fingerprint}
                                         </th>
                                         <th scope="col" className={table.th}>
-                                            {t.myAccount.files.lastUsed}
-                                        </th>
-                                        <th scope="col" className={table.th}>
                                             <span className="sr-only">{t.myAccount.files.remove}</span>
                                         </th>
                                     </tr>
@@ -82,16 +80,25 @@ export function FilesCard() {
                                 <tbody>
                                     {mine.data.keys.map((held) => (
                                         <tr key={held.id} className={table.row}>
-                                            <td className={cn(table.td, table.mono)}>
-                                                {held.fingerprint}
-                                                {held.comment && (
-                                                    <div className={table.sub}>{held.comment}</div>
+                                            <td
+                                                className={cn(
+                                                    table.td,
+                                                    table.mono,
+                                                    'break-all whitespace-normal',
                                                 )}
-                                            </td>
-                                            <td className={cn(table.td, table.mono)}>
-                                                {held.lastUsedAt === null
-                                                    ? t.myAccount.files.never
-                                                    : format.timestamp(held.lastUsedAt, { seconds: false })}
+                                            >
+                                                {held.fingerprint}
+                                                <div className={cn(table.sub, 'font-sans break-normal')}>
+                                                    {held.comment && <span>{held.comment} ·</span>}
+                                                    <span>
+                                                        {t.myAccount.files.lastUsed}{' '}
+                                                        {held.lastUsedAt === null
+                                                            ? t.myAccount.files.never
+                                                            : format.timestamp(held.lastUsedAt, {
+                                                                  seconds: false,
+                                                              })}
+                                                    </span>
+                                                </div>
                                             </td>
                                             <td
                                                 className={cn(
@@ -117,25 +124,27 @@ export function FilesCard() {
                         </div>
                     )}
                     {failure && <Notice tone="danger">{failure}</Notice>}
-                    <form
-                        className="flex flex-col gap-3"
-                        onSubmit={(event) => {
-                            event.preventDefault();
-                            add.mutate();
-                        }}
-                    >
-                        <TextField
-                            label={t.myAccount.files.addKey}
-                            hint={t.myAccount.files.addKeyHint}
-                            spellCheck={false}
-                            autoComplete="off"
-                            value={key}
-                            onChange={(event) => setKey(event.target.value)}
-                        />
-                        <Button type="submit" tone="ink" className="self-start" pending={add.isPending}>
-                            {t.myAccount.files.add}
-                        </Button>
-                    </form>
+                    {mine.data.running && (
+                        <form
+                            className="flex flex-col gap-3"
+                            onSubmit={(event) => {
+                                event.preventDefault();
+                                add.mutate();
+                            }}
+                        >
+                            <TextField
+                                label={t.myAccount.files.addKey}
+                                hint={t.myAccount.files.addKeyHint}
+                                spellCheck={false}
+                                autoComplete="off"
+                                value={key}
+                                onChange={(event) => setKey(event.target.value)}
+                            />
+                            <Button type="submit" tone="ink" className="self-start" pending={add.isPending}>
+                                {t.myAccount.files.add}
+                            </Button>
+                        </form>
+                    )}
                 </div>
             )}
         </Card>

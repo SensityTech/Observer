@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 use std::io::{self, Read, Write as _};
 
-use observer_domain::files::{UPLOAD_PREFIX, built_in_refusal};
+use observer_domain::files::{Executed, UPLOAD_PREFIX, built_in_refusal};
 use observer_gamefiles::{model_info, ytyp};
 use observer_platform::{FileId, RelativePath, TreeError};
 use sha2::{Digest, Sha256};
@@ -39,8 +39,8 @@ pub(super) fn sha256(bytes: &[u8]) -> [u8; 32] {
 pub(super) fn writable(path: &str, folder: &ServerFolder, also: &[Vec<String>]) -> Option<RelativePath> {
     let components: Vec<String> = path.split('/').map(str::to_owned).collect();
     let refused = components.first().map(String::as_str) != Some("resources")
-        || built_in_refusal(&components, folder.refused())
-        || built_in_refusal(&components, also);
+        || built_in_refusal(&components, folder.refused(), &Executed::unknown())
+        || built_in_refusal(&components, also, &Executed::unknown());
     if refused {
         return None;
     }

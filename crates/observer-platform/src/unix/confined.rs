@@ -188,20 +188,40 @@ impl ConfinedTree {
 
     /// The folder's entries; links, mount points, pipes, sockets and devices left out.
     pub fn list(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
+        self.listing(folder, false)
+    }
+
+    /// The folder's entries as [`list`](Self::list) gives them, refusing rather than leaving one
+    /// out: a link or a mount point fails it (`Link`), and so do a pipe, a socket, a device and a
+    /// name that is not UTF-8. For a walk that must see everything it acts on.
+    pub fn list_all(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
+        self.listing(folder, true)
+    }
+
+    fn listing(&self, folder: &Folder, whole: bool) -> Result<Vec<Entry>, TreeError> {
         let mut entries = Vec::new();
         for item in Dir::read_from(&folder.handle).map_err(errno)? {
             let item = item.map_err(errno)?;
             let Ok(name) = item.file_name().to_str() else {
+                if whole {
+                    return Err(TreeError::Io(io::Error::from(io::ErrorKind::InvalidData)));
+                }
                 continue;
             };
             if name == "." || name == ".." {
                 continue;
             }
-            let Ok(stat) = rustix::fs::statat(&folder.handle, name, AtFlags::SYMLINK_NOFOLLOW) else {
-                continue;
+            let stat = match rustix::fs::statat(&folder.handle, name, AtFlags::SYMLINK_NOFOLLOW) {
+                Ok(stat) => stat,
+                // Gone since the folder was read.
+                Err(Errno::NOENT) => continue,
+                Err(error) if whole => return Err(errno(error)),
+                Err(_) => continue,
             };
-            if let Ok(kind) = self.kind(folder, name, &stat) {
-                entries.push(entry_of(name.to_owned(), &stat, kind));
+            match self.kind(folder, name, &stat) {
+                Ok(kind) => entries.push(entry_of(name.to_owned(), &stat, kind)),
+                Err(error) if whole => return Err(error),
+                Err(_) => {}
             }
         }
         Ok(entries)

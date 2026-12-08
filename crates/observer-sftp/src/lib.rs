@@ -4,14 +4,18 @@
 //! crate.
 
 mod handler;
+mod pending;
 
 use std::borrow::Cow;
 use std::net::{IpAddr, SocketAddr};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use observer_app::{Files, Grant, Login};
+use observer_domain::audit::{AuditAction, Outcome};
+use observer_domain::files::Executed;
+use observer_fxserver::cfg::ExecutedCache;
 use observer_platform::ConfinedTree;
 use observer_store::files::HostKeyRow;
 use russh::keys::ssh_key::private::{Ed25519Keypair, KeypairData};
@@ -29,6 +33,10 @@ pub const FINGERPRINT: HashAlg = HashAlg::Sha256;
 
 /// How long a stop waits for the sessions to end, their unfinished uploads removed.
 const SESSIONS_END: Duration = Duration::from_secs(10);
+/// How long a connection has to log in, its handshake included.
+const LOGIN_GRACE: Duration = Duration::from_mins(1);
+/// How long it has to send its identification and finish the key exchange.
+const HANDSHAKE_GRACE: Duration = Duration::from_secs(10);
 
 /// The user key algorithms accepted, and the host key's.
 const KEY_ALGORITHMS: [Algorithm; 3] = [
@@ -114,9 +122,10 @@ pub fn config(host_key: PrivateKey) -> russh::server::Config {
     }
 }
 
-/// Serves SFTP on `listener` until `stop` is cancelled.
 /// Serves SFTP on `listener` until `stop` is cancelled. `refused` are Observer's own folders and
-/// files: no session reaches them, wherever the server folder is.
+/// files: no session reaches them, wherever the server folder is. A connection over the caps of
+/// connections not logged in yet is closed as it comes, and one that has not logged in a minute
+/// after it came is ended.
 pub async fn serve(
     listener: TcpListener,
     files: Files,
@@ -124,25 +133,123 @@ pub async fn serve(
     refused: Vec<PathBuf>,
     stop: CancellationToken,
 ) -> std::io::Result<()> {
+    if let Err(error) = files.load_settings().await {
+        tracing::warn!(%error, "the Files settings could not be read: their defaults apply");
+    }
+    let settings = files.settings_watch();
+    let config = Arc::new(config(host_key));
     let sessions = TaskTracker::new();
+    let pending = pending::Pending::default();
     let mut server = Server {
         files,
         refused: Arc::new(refused),
         sessions: sessions.clone(),
     };
-    let running = server.run_on_socket(Arc::new(config(host_key)), &listener);
-    let shutdown = running.handle();
-    tokio::select! {
-        result = running => result,
-        () = stop.cancelled() => {
-            shutdown.shutdown("the SFTP server is closing".to_owned());
-            // So that no write lands once the server said it stopped.
-            sessions.close();
-            if tokio::time::timeout(SESSIONS_END, sessions.wait()).await.is_err() {
-                tracing::warn!("SFTP sessions are still ending");
-            }
-            Ok(())
+    loop {
+        let (socket, peer) = tokio::select! {
+            () = stop.cancelled() => break,
+            accepted = listener.accept() => match accepted {
+                Ok(accepted) => accepted,
+                Err(error) => {
+                    // Out of file handles, or a connection reset before it was taken: the next
+                    // one may pass.
+                    tracing::warn!(%error, "SFTP could not take a connection");
+                    tokio::time::sleep(Duration::from_millis(100)).await;
+                    continue;
+                }
+            },
+        };
+        let caps = *settings.borrow();
+        let Some(slot) = pending.take(Files::network(peer.ip()), &caps) else {
+            drop(socket);
+            continue;
+        };
+        if let Err(error) = socket.set_nodelay(true) {
+            tracing::debug!(%error, "an SFTP connection keeps Nagle's algorithm");
         }
+        let marks = Marks {
+            logged_in: slot.logged_in.clone(),
+            handshaken: slot.handshaken.clone(),
+            evicted: slot.evicted.clone(),
+        };
+        let mut handler = server.new_client(Some(peer));
+        handler.pending = Some(slot);
+        tokio::spawn(connection(
+            Arc::clone(&config),
+            socket,
+            handler,
+            marks,
+            stop.clone(),
+        ));
+    }
+    // So that no rate wait outlives the stop, nor a write lands once the server said it stopped.
+    server.files.end_sessions();
+    sessions.close();
+    if tokio::time::timeout(SESSIONS_END, sessions.wait()).await.is_err() {
+        tracing::warn!("SFTP sessions are still ending");
+    }
+    Ok(())
+}
+
+/// What a connection did before it logged in, as its slot marks it.
+struct Marks {
+    logged_in: CancellationToken,
+    handshaken: CancellationToken,
+    evicted: CancellationToken,
+}
+
+/// Runs one connection until it ends, the server stops, another network needs its place, or its
+/// time to finish the key exchange or to log in runs out.
+async fn connection(
+    config: Arc<russh::server::Config>,
+    socket: tokio::net::TcpStream,
+    handler: Connection,
+    marks: Marks,
+    stop: CancellationToken,
+) {
+    let started = tokio::time::Instant::now();
+    let (handshake, login) = (started + HANDSHAKE_GRACE, started + LOGIN_GRACE);
+    let session = tokio::select! {
+        opened = tokio::time::timeout_at(handshake, russh::server::run_stream(config, socket, handler)) => {
+            match opened {
+                Ok(Ok(session)) => session,
+                Ok(Err(error)) => {
+                    tracing::debug!(%error, "an SFTP handshake failed");
+                    return;
+                }
+                Err(_) => return,
+            }
+        }
+        () = stop.cancelled() => return,
+        () = marks.evicted.cancelled() => return,
+    };
+    let handle = session.handle();
+    let reason = tokio::select! {
+        ended = session => {
+            if let Err(error) = ended {
+                tracing::debug!(%error, "an SFTP connection ended with an error");
+            }
+            return;
+        }
+        () = stop.cancelled() => "the SFTP server is closing",
+        () = marks.evicted.cancelled() => "too many connections are not logged in yet",
+        () = deadline(handshake, &marks.handshaken) => "no key exchange in time",
+        () = deadline(login, &marks.logged_in) => "no login in time",
+    };
+    let _ = handle
+        .disconnect(
+            russh::Disconnect::ByApplication,
+            reason.to_owned(),
+            "en".to_owned(),
+        )
+        .await;
+}
+
+/// Ends at `at` unless `done` was marked by then; never after it was.
+async fn deadline(at: tokio::time::Instant, done: &CancellationToken) {
+    tokio::time::sleep_until(at).await;
+    if done.is_cancelled() {
+        std::future::pending::<()>().await;
     }
 }
 
@@ -164,6 +271,7 @@ impl russh::server::Server for Server {
             grant: None,
             channel: None,
             session: self.sessions.token(),
+            pending: None,
         }
     }
 }
@@ -175,12 +283,22 @@ struct Connection {
     grant: Option<Grant>,
     channel: Option<Channel<Msg>>,
     session: TaskTrackerToken,
+    /// Counts the connection among those not logged in yet, until it logs in.
+    pending: Option<pending::Slot>,
 }
 
 // The trait's methods are async; the refusals answer at once.
 #[allow(clippy::unused_async_trait_impl)]
 impl russh::server::Handler for Connection {
     type Error = Error;
+
+    async fn authentication_banner(&mut self) -> Result<Option<String>, Error> {
+        // The key exchange is done once the client asks to log in.
+        if let Some(slot) = &self.pending {
+            slot.handshaken.cancel();
+        }
+        Ok(None)
+    }
 
     async fn auth_publickey_offered(&mut self, user: &str, offer: PublicKeyOffer<'_>) -> Result<Auth, Error> {
         if !KEY_ALGORITHMS.contains(offer.algorithm) {
@@ -196,6 +314,9 @@ impl russh::server::Handler for Connection {
         match self.files.login(user.to_owned(), fingerprint, self.ip).await? {
             Login::Granted(grant) => {
                 self.grant = Some(grant);
+                if let Some(slot) = self.pending.take() {
+                    slot.logged_in();
+                }
                 Ok(Auth::Accept)
             }
             Login::Refused | Login::Failed | Login::Locked | Login::NoServer => Ok(Auth::reject()),
@@ -238,10 +359,25 @@ impl russh::server::Handler for Connection {
                 .map(|site| {
                     let root = Path::new(&site.root);
                     let tree = ConfinedTree::open(root)?;
+                    let refused: Vec<PathBuf> = refused
+                        .iter()
+                        .cloned()
+                        .chain(site.others.iter().map(|other| PathBuf::from(&other.root)))
+                        .collect();
                     let refused = observer_app::paths_inside(root, &refused);
+                    let chains = std::iter::once((root.to_path_buf(), site.cfg_file.clone()))
+                        .chain(
+                            site.others
+                                .iter()
+                                .map(|other| (PathBuf::from(&other.root), other.cfg_file.clone())),
+                        )
+                        .map(|(data, cfg_file)| Mutex::new(ExecutedCache::new(data, cfg_file)))
+                        .collect();
                     Ok(handler::Reached {
                         tree: Arc::new(tree),
                         refused,
+                        chains: Arc::new(chains),
+                        executed: Executed::unknown(),
                         site,
                     })
                 })
@@ -260,6 +396,24 @@ impl russh::server::Handler for Connection {
         session
             .channel_success(id)
             .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?;
+        let live = self.files.open_session(&grant, self.ip);
+        let servers: Vec<&str> = grant.sites.iter().map(|site| site.server.as_str()).collect();
+        let only = (servers.len() == 1).then(|| servers[0]);
+        if let Err(error) = self
+            .files
+            .record_session(
+                &grant,
+                only,
+                self.ip.to_string(),
+                AuditAction::FileSessionOpened,
+                Outcome::Success,
+                grant.login.clone(),
+                serde_json::json!({ "servers": servers }),
+            )
+            .await
+        {
+            tracing::error!(%error, "an SFTP audit entry could not be written");
+        }
         let watch = CancellationToken::new();
         tokio::spawn(revoke_on_change(
             self.files.clone(),
@@ -267,6 +421,7 @@ impl russh::server::Handler for Connection {
             self.ip,
             session.handle(),
             watch.clone(),
+            live.end.clone(),
         ));
         let handler = handler::Sftp::new(
             self.files.clone(),
@@ -275,6 +430,7 @@ impl russh::server::Handler for Connection {
             reached,
             watch.drop_guard(),
             self.session.clone(),
+            live,
         );
         russh_sftp::server::run(channel.into_stream(), handler).await;
         Ok(())
@@ -328,21 +484,35 @@ impl russh::server::Handler for Connection {
 const RECHECK: Duration = Duration::from_secs(15);
 
 /// Ends the session once its access changes: a group or a rule, a key removed, the access
-/// disabled or expired, the server folder moved.
+/// disabled or expired, a server removed or its folder moved; or once a manager of file access
+/// closes it (`closed`).
 async fn revoke_on_change(
     files: Files,
     grant: Grant,
     ip: IpAddr,
     handle: russh::server::Handle,
     session: CancellationToken,
+    closed: CancellationToken,
 ) {
     let mut changes = files.changes();
     let mut accounts = files.account_changes();
+    let mut servers = files.server_changes();
     let mut recheck = tokio::time::interval(RECHECK);
     recheck.tick().await;
     loop {
         tokio::select! {
             () = session.cancelled() => return,
+            () = closed.cancelled() => {
+                tracing::info!(login = %grant.login, "an SFTP session was closed");
+                let _ = handle
+                    .disconnect(
+                        russh::Disconnect::ByApplication,
+                        "closed by a manager of file access".to_owned(),
+                        "en".to_owned(),
+                    )
+                    .await;
+                return;
+            }
             signal = changes.changed() => {
                 if signal.is_err() {
                     return;
@@ -353,12 +523,15 @@ async fn revoke_on_change(
                     return;
                 }
             }
+            () = server_changed(servers.as_mut()) => {}
             _ = recheck.tick() => {}
         }
         match files.still_granted(&grant, ip).await {
             Ok(true) => {}
             Ok(false) => {
                 tracing::info!(login = %grant.login, "an SFTP session ended: its access changed");
+                // So that its rate waits end with it.
+                closed.cancel();
                 let _ = handle
                     .disconnect(
                         russh::Disconnect::ByApplication,
@@ -370,6 +543,23 @@ async fn revoke_on_change(
             }
             Err(error) => tracing::warn!(%error, "an SFTP session's access could not be checked again"),
         }
+    }
+}
+
+/// Ends once a server is added, renamed, moved or removed, or launch settings are saved; never
+/// without the servers to follow.
+async fn server_changed(
+    servers: Option<&mut (tokio::sync::watch::Receiver<()>, tokio::sync::watch::Receiver<()>)>,
+) {
+    let Some((registry, launch)) = servers else {
+        return std::future::pending().await;
+    };
+    let changed = tokio::select! {
+        changed = registry.changed() => changed,
+        changed = launch.changed() => changed,
+    };
+    if changed.is_err() {
+        std::future::pending::<()>().await;
     }
 }
 

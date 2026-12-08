@@ -6845,6 +6845,60 @@ export const en = {
         deleteGroupMessage: 'Every access holding it loses what it gives, and their sessions end.',
         deletePipeline: (name: string) => `Delete +${name}?`,
         deletePipelineMessage: 'Its key stops working at once and its sessions end.',
+        pipelineOff: 'Off',
+        noKey: 'No key',
+        limitsTitle: 'Limits',
+        amountInvalid: 'Type a number, such as 2.5.',
+        countInvalid: 'Type a whole number, such as 8.',
+        budget: (used: string, budget: string) => `${used} of ${budget} today`,
+        sharedOnly: 'Shared limits',
+        actionsFor: (name: string) => `Actions for +${name}`,
+        newKey: 'New key',
+        revokeKey: 'Revoke the key',
+        whileOff:
+            "SFTP is off or has no address, so nothing connects. A pipeline's key can still be revoked here, and each person removes their own keys under My account.",
+        newKeyTitle: (name: string) => `New key for +${name}?`,
+        newKeyMessage:
+            "Observer makes a new key pair and shows its private key once. The current key stops working at once and the pipeline's sessions end: update the CI secret right after.",
+        newKeyAction: 'Make a new key',
+        revokeKeyTitle: (name: string) => `Revoke the key of +${name}?`,
+        revokeKeyMessage:
+            'The pipeline can no longer log in, and its sessions end. It keeps its groups and settings: make it a new key to use it again.',
+        revokeKeyAction: 'Revoke',
+        sessions: {
+            title: 'Live sessions',
+            about: 'Who is logged in over SFTP now. Refreshed every 5 seconds.',
+            none: 'Nobody is logged in over SFTP now.',
+            login: 'Login',
+            servers: 'Servers',
+            opened: 'Opened',
+            transfer: (files: number, bytes: string) =>
+                `${count(files, { one: 'file', other: 'files' })} · ${bytes}`,
+            moved: 'Read and written',
+            readLine: (moved: string) => `Read ${moved}`,
+            writtenLine: (moved: string) => `Written ${moved}`,
+            pipeline: 'Pipeline',
+            close: 'Close',
+            closeNamed: (login: string, ip: string) => `Close the session of ${login} from ${ip}`,
+            closeTitle: (login: string) => `Close the session of ${login}?`,
+            closeMessage:
+                'Its transfers stop and an unfinished upload is thrown away. It may log in again: take its access away to keep it out.',
+        },
+        limits: {
+            title: 'Transfer limits',
+            about: 'What every SFTP session shares. They apply at once.',
+            rate: 'Shared upload rate, in Mbit/s',
+            rateHint: 'All uploads together. Empty for no cap.',
+            floor: 'Free space to keep, in GB',
+            floorHint: "An upload that would leave less on the server folder's disk fails.",
+            pending: 'Connections not logged in yet',
+            pendingHint: 'At once. One more is closed as it comes, and each has a minute to log in.',
+            perNetwork: 'From one network',
+            perNetworkHint: 'An IPv4 address or an IPv6 /64.',
+            save: 'Save the limits',
+            saved: 'Saved.',
+            ownerOnly: 'Only the owner changes these limits.',
+        },
         reach: { read: 'Read', assets: 'Assets', code: 'Code' },
         effects: { allow: 'Allow', deny: 'Deny' },
         depths: { tree: 'This folder and everything below', folder: 'This folder only' },
@@ -6899,6 +6953,16 @@ export const en = {
             copyKey: 'Copy the key',
             copied: 'Copied',
             downloadKey: (name: string) => `Download ${name}.key`,
+            edit: (name: string) => `Edit +${name}`,
+            save: 'Save',
+            enabled: 'It may log in',
+            ends: 'Key ends',
+            endsHint: '365 days from now at most. Only the owner moves it later.',
+            rate: 'Rate per session, in Mbit/s',
+            rateHint: 'Reads and writes of each session. Empty for the shared cap only.',
+            budget: 'Daily upload budget, in MB',
+            budgetHint: 'Counted per UTC day. Empty for none.',
+            budgetUsed: (used: string) => `${used} uploaded today.`,
         },
     },
     users: {
@@ -7064,6 +7128,7 @@ export const en = {
             addKey: 'Add an SSH public key',
             addKeyHint: 'Paste one line of your .pub file. Make one with ssh-keygen -t ed25519.',
             add: 'Add key',
+            off: 'SFTP is off, so nothing connects. Your keys can still be removed.',
         },
         password: {
             title: 'Password',
@@ -7596,6 +7661,14 @@ export const en = {
             filePipelines: {
                 label: 'Pipelines',
                 about: 'Uploads from CI/CD, each with a key of its own.',
+            },
+            fileSessions: {
+                label: 'Live sessions',
+                about: 'Who is logged in over SFTP now, what each moved, and closing one.',
+            },
+            fileLimits: {
+                label: 'Transfer limits',
+                about: 'The upload rate every session shares, the free space to keep, and the connections before login.',
             },
             language: {
                 label: 'Language',
@@ -8711,6 +8784,7 @@ export const en = {
             folder_created: 'Folder created',
             folder_removed: 'Folder removed',
             file_renamed: 'File renamed',
+            folder_renamed: 'Folder renamed',
             file_refused: 'File operation refused',
             file_records_full: 'File records full',
             file_group_created: 'File group created',
@@ -11156,7 +11230,17 @@ export const en = {
                 ? 'A pipeline name is 1 to 32 lowercase letters, digits and dashes.'
                 : params.field === 'networks'
                   ? 'Each network is an address or a block such as 192.0.2.0/24.'
-                  : 'A pipeline key lasts 1 to 365 days.',
+                  : params.field === 'rate'
+                    ? 'A rate is at least 1 byte per second, or none.'
+                    : params.field === 'budget'
+                      ? 'A daily budget is at least 1 byte, or none.'
+                      : 'A pipeline key lasts 1 to 365 days.',
+        invalid_file_settings: (params) =>
+            params.field === 'maxRate'
+                ? 'The shared upload rate is at least 1 byte per second and 10 GB/s at most, or none.'
+                : params.field === 'maxPending'
+                  ? `Connections not logged in yet: 1 to ${String(params.max)}.`
+                  : `Per network: 1 to ${String(params.max)}, no more than in all.`,
         too_many_keys: (params) =>
             typeof params.max === 'number' ? `An access holds ${params.max} keys at most.` : 'Too many keys.',
         player_not_found: 'This player is no longer recorded: they were forgotten, or their profile expired.',

@@ -239,6 +239,7 @@ export const audit = section('audit', {
         folder_created: 'Dossier créé',
         folder_removed: 'Dossier supprimé',
         file_renamed: 'Fichier renommé',
+        folder_renamed: 'Dossier renommé',
         file_refused: 'Opération sur fichier refusée',
         file_records_full: 'Enregistrements de fichiers pleins',
         file_group_created: 'Groupe de fichiers créé',

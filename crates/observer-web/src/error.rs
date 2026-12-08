@@ -193,6 +193,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::TooManyKeys
         | ErrorCode::TooManyPasses
         | ErrorCode::InvalidAccess
+        | ErrorCode::InvalidFileSettings
         | ErrorCode::DiffTooLarge
         | ErrorCode::InvalidPlayersFile
         | ErrorCode::InvalidMapImage

@@ -286,70 +286,20 @@ impl ConfinedTree {
 
     /// The folder's entries, links and mount points left out.
     pub fn list(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
-        // A handle of its own: duplicated handles share one enumeration, which two listings of
-        // the same folder would restart under each other.
-        let listing = nt_open(
-            &folder.handle,
-            "",
-            FOLDER_ACCESS,
-            FOLDER_SHARE,
-            FILE_OPEN,
-            FILE_DIRECTORY_FILE,
-            0,
-        )?;
-        let mut entries = Vec::new();
-        let mut buffer = vec![0u64; 8192];
-        let mut class: FILE_INFO_BY_HANDLE_CLASS = FileIdExtdDirectoryRestartInfo;
-        loop {
-            let size = u32::try_from(buffer.len() * size_of::<u64>())
-                .map_err(|e| TreeError::Io(io::Error::other(e)))?;
-            // SAFETY: the folder handle is open and synchronous, and `buffer` holds `size`
-            // writable bytes, aligned for the entries the call writes there.
-            let filled = unsafe {
-                GetFileInformationByHandleEx(listing.as_raw_handle(), class, buffer.as_mut_ptr().cast(), size)
-            };
-            if filled == 0 {
-                let error = io::Error::last_os_error();
-                if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES)
-                {
-                    break;
-                }
-                return Err(TreeError::Io(error));
-            }
-            class = FileIdExtdDirectoryInfo;
-            let mut offset = 0usize;
-            loop {
-                // SAFETY: the call filled the buffer with a chain of entries; `offset` is 0 or a
-                // `NextEntryOffset` it wrote, so it points at an entry inside the buffer.
-                let entry = unsafe { buffer.as_ptr().cast::<FILE_ID_EXTD_DIR_INFO>().byte_add(offset) };
-                // SAFETY: as above, the entry lies inside the buffer.
-                let info = unsafe { &*entry };
-                let units = info.FileNameLength as usize / size_of::<u16>();
-                // SAFETY: the entry's name starts at its `FileName` field and runs `FileNameLength`
-                // bytes inside the buffer; the pointer is taken from the buffer, not the field.
-                let name = unsafe {
-                    std::slice::from_raw_parts(
-                        entry
-                            .byte_add(offset_of!(FILE_ID_EXTD_DIR_INFO, FileName))
-                            .cast::<u16>(),
-                        units,
-                    )
-                };
-                if let Some(entry) = listed_entry(info, name) {
-                    entries.push(entry);
-                }
-                if info.NextEntryOffset == 0 {
-                    break;
-                }
-                offset += info.NextEntryOffset as usize;
-            }
-        }
-        Ok(entries)
+        listing(folder, false)
+    }
+
+    /// The folder's entries as [`list`](Self::list) gives them, refusing rather than leaving one
+    /// out: a link or a mount point fails it (`Link`), and so does a name that is not Unicode. For a
+    /// walk that must see everything it acts on.
+    pub fn list_all(&self, folder: &Folder) -> Result<Vec<Entry>, TreeError> {
+        listing(folder, true)
     }
 
     /// Creates a new file under `name` in the folder, to be committed under another name.
     pub fn create_temporary(&self, folder: &Folder, name: &str) -> Result<TemporaryFile, TreeError> {
         child(folder, name)?;
+        self.in_place(folder)?;
         let file = nt_open(
             &folder.handle,
             name,
@@ -431,6 +381,7 @@ impl ConfinedTree {
             return Err(TreeError::Escaped);
         }
         let path = child(folder, target)?;
+        self.in_place(folder)?;
         temporary.file.sync_all().map_err(TreeError::Io)?;
         if replace != Replace::Never {
             self.check_replaced(folder, target, &path, replace)?;
@@ -456,6 +407,7 @@ impl ConfinedTree {
     ) -> Result<(), TreeError> {
         let source_path = child(from, name)?;
         let target_path = child(to, new_name)?;
+        self.in_place(to)?;
         let source = nt_open(
             &from.handle,
             name,
@@ -488,6 +440,7 @@ impl ConfinedTree {
 
     pub fn make_folder(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {
         child(folder, name)?;
+        self.in_place(folder)?;
         nt_open(
             &folder.handle,
             name,
@@ -584,6 +537,12 @@ impl ConfinedTree {
             handle,
             path: path.clone(),
         })
+    }
+
+    /// Checks that the folder is still where it was opened: a held handle follows its folder
+    /// wherever it is moved, outside the root too.
+    fn in_place(&self, folder: &Folder) -> Result<(), TreeError> {
+        self.check_final(&folder.handle, &folder.path)
     }
 
     /// The authoritative check: the opened entry's final path is the root's, followed by exactly
@@ -905,22 +864,86 @@ fn entry_of(handle: &File, name: &str) -> Result<Entry, TreeError> {
     })
 }
 
-fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Option<Entry> {
-    let name = String::from_utf16(name).ok()?;
+fn listing(folder: &Folder, whole: bool) -> Result<Vec<Entry>, TreeError> {
+    // A handle of its own: duplicated handles share one enumeration, which two listings of
+    // the same folder would restart under each other.
+    let listing = nt_open(
+        &folder.handle,
+        "",
+        FOLDER_ACCESS,
+        FOLDER_SHARE,
+        FILE_OPEN,
+        FILE_DIRECTORY_FILE,
+        0,
+    )?;
+    let mut entries = Vec::new();
+    let mut buffer = vec![0u64; 8192];
+    let mut class: FILE_INFO_BY_HANDLE_CLASS = FileIdExtdDirectoryRestartInfo;
+    loop {
+        let size =
+            u32::try_from(buffer.len() * size_of::<u64>()).map_err(|e| TreeError::Io(io::Error::other(e)))?;
+        // SAFETY: the folder handle is open and synchronous, and `buffer` holds `size`
+        // writable bytes, aligned for the entries the call writes there.
+        let filled = unsafe {
+            GetFileInformationByHandleEx(listing.as_raw_handle(), class, buffer.as_mut_ptr().cast(), size)
+        };
+        if filled == 0 {
+            let error = io::Error::last_os_error();
+            if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES) {
+                break;
+            }
+            return Err(TreeError::Io(error));
+        }
+        class = FileIdExtdDirectoryInfo;
+        let mut offset = 0usize;
+        loop {
+            // SAFETY: the call filled the buffer with a chain of entries; `offset` is 0 or a
+            // `NextEntryOffset` it wrote, so it points at an entry inside the buffer.
+            let entry = unsafe { buffer.as_ptr().cast::<FILE_ID_EXTD_DIR_INFO>().byte_add(offset) };
+            // SAFETY: as above, the entry lies inside the buffer.
+            let info = unsafe { &*entry };
+            let units = info.FileNameLength as usize / size_of::<u16>();
+            // SAFETY: the entry's name starts at its `FileName` field and runs `FileNameLength`
+            // bytes inside the buffer; the pointer is taken from the buffer, not the field.
+            let name = unsafe {
+                std::slice::from_raw_parts(
+                    entry
+                        .byte_add(offset_of!(FILE_ID_EXTD_DIR_INFO, FileName))
+                        .cast::<u16>(),
+                    units,
+                )
+            };
+            match listed_entry(info, name) {
+                Ok(Some(entry)) => entries.push(entry),
+                Err(error) if whole => return Err(error),
+                Ok(None) | Err(_) => {}
+            }
+            if info.NextEntryOffset == 0 {
+                break;
+            }
+            offset += info.NextEntryOffset as usize;
+        }
+    }
+    Ok(entries)
+}
+
+/// The entry a listing shows; `None` for `.` and `..`, an error for what it leaves out.
+fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Result<Option<Entry>, TreeError> {
+    let name = String::from_utf16(name).map_err(|error| TreeError::Io(io::Error::other(error)))?;
     if name == "." || name == ".." {
-        return None;
+        return Ok(None);
     }
     let attributes = Attributes {
         file_attributes: info.FileAttributes,
         reparse_tag: info.ReparsePointTag,
     };
     let kind = match attributes.refuse_reparse() {
-        Err(TreeError::Link) => return None,
+        Err(TreeError::Link) => return Err(TreeError::Link),
         Err(_) => EntryKind::ReparsePoint,
         Ok(()) if attributes.is_folder() => EntryKind::Folder,
         Ok(()) => EntryKind::File,
     };
-    Some(Entry {
+    Ok(Some(Entry {
         name,
         kind,
         size: if kind == EntryKind::File {
@@ -930,7 +953,7 @@ fn listed_entry(info: &FILE_ID_EXTD_DIR_INFO, name: &[u16]) -> Option<Entry> {
         },
         modified: file_time(info.LastWriteTime),
         read_only: info.FileAttributes & FILE_ATTRIBUTE_READONLY != 0,
-    })
+    }))
 }
 
 /// A FILETIME: 100-nanosecond intervals since 1601.

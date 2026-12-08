@@ -482,6 +482,14 @@ export const settings = section('settings', {
             label: 'Pipelines',
             about: 'Des envois depuis la CI/CD, chacun avec sa propre clé.',
         },
+        fileSessions: {
+            label: 'Sessions en direct',
+            about: 'Qui est connecté en SFTP maintenant, ce que chacun a transféré, et en fermer une.',
+        },
+        fileLimits: {
+            label: 'Limites de transfert',
+            about: 'Le débit d’envoi que partagent les sessions, l’espace libre à garder, et les connexions avant identification.',
+        },
         language: {
             label: 'Langue',
             about: 'La langue dans laquelle le panel vous parle, partout où vous vous connectez.',
