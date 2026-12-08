@@ -3360,6 +3360,9 @@ export const en = {
         nobody: 'Nobody is on the map.',
         listHint:
             'A click centres the map on a player; Follow keeps it there. Trails are the places this page saw since it opened: Observer stores no position.',
+        area: 'Live map',
+        keys: 'With the map focused, the arrow keys move it, by a larger step with Shift; + and − zoom in and out; 0 or Home shows the whole map.',
+        cutting: 'Cutting the map image into tiles…',
         follow: 'Follow',
         following: 'Following',
         zoom: 'Zoom',
@@ -7806,6 +7809,14 @@ export const en = {
             standsAt: (name: string, x: string, y: string) => `${name} at ${x}, ${y}`,
             onImage: (x: string, y: string) => `On the image: ${x}, ${y} px`,
             notClicked: 'Not placed on the image yet',
+            tiles: {
+                cutting: 'Being cut into tiles, once, so that the map loads only what it shows…',
+                ready: (zooms: number) =>
+                    `Cut into tiles over ${count(zooms, { one: 'zoom', other: 'zooms' })}: the map loads only what it shows, down to the image's own pixels.`,
+                tooLarge:
+                    'Too large to cut as a JPEG or a WebP: the map loads it whole. Saved as a PNG, it is cut whatever its size.',
+                failed: 'It could not be cut into tiles: the map loads it whole.',
+            },
             apply: 'Place the image',
             tooClose: 'The two spots are too close together: pick spots far apart, across the map.',
             noOneOnline:

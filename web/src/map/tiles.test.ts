@@ -1,7 +1,16 @@
 import { describe, expect, it } from 'vitest';
 
 import { toFraction } from './geometry';
-import { TILES_BOUNDS, TILES_WORLD, isTileStyle, tileUrl, tilesIn, zoomFor } from './tiles';
+import {
+    TILES_BOUNDS,
+    TILES_WORLD,
+    isTileStyle,
+    pyramidTiles,
+    tileUrl,
+    tilesIn,
+    zoomFor,
+    type Pyramid,
+} from './tiles';
 
 /** Where a game position falls on the map at its base zoom, in pixels. */
 const pixel = (x: number, y: number) => {
@@ -70,5 +79,53 @@ describe('the tiles of Rockstar’s map', () => {
 
         const huge = tilesIn('atlas', { scale: 8, x: 0, y: 0 }, { width: 7680, height: 4320 }, 3);
         expect(huge.over.length).toBeLessThanOrEqual(240);
+    });
+});
+
+describe('the tiles of the owner’s image', () => {
+    // 1000 by 600 pixels, cut to zoom 2 at its own size: 4 by 3 tiles there, 2 by 2 at zoom 1.
+    const image: Pyramid = {
+        width: 1000,
+        height: 600,
+        base: 2,
+        deepest: 2,
+        tile: 256,
+        cut: true,
+        url: (zoom, x, y) => `/tiles/${zoom}/${x}/${y}`,
+    };
+
+    it('should go no deeper than the image at its own size, nor shallower than its one tile', () => {
+        expect(zoomFor(1, 1, image)).toBe(2);
+        expect(zoomFor(16, 2, image)).toBe(2);
+        expect(zoomFor(0.5, 1, image)).toBe(1);
+        expect(zoomFor(0.01, 1, image)).toBe(0);
+    });
+
+    it('should cut the tiles at the image’s edges, and draw the whole image under them', () => {
+        const { under, over, zoom } = pyramidTiles(
+            image,
+            { scale: 1, x: 0, y: 0 },
+            { width: 1000, height: 600 },
+            1,
+        );
+
+        expect(zoom).toBe(2);
+        expect(over).toHaveLength(12);
+        expect(under).toMatchObject({ url: '/tiles/0/0/0', left: 0, top: 0, width: 1000, height: 600 });
+        expect(over.find((tile) => tile.key === '2/3/2')).toMatchObject({
+            url: '/tiles/2/3/2',
+            left: 768,
+            top: 512,
+            width: 232,
+            height: 88,
+        });
+        const half = pyramidTiles(image, { scale: 0.5, x: 10, y: 20 }, { width: 500, height: 300 }, 1);
+        expect(half.zoom).toBe(1);
+        expect(half.over.find((tile) => tile.key === '1/1/1')).toMatchObject({
+            left: 266,
+            top: 276,
+            width: 244,
+            height: 44,
+        });
     });
 });

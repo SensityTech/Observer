@@ -56,6 +56,8 @@ or-anim = { path = "external/openrage/crates/runtime/or-anim" }
 glam = "0.27"
 # The resizes of Vestium's texture optimiser: the version `or-io` already builds.
 image = { version = "0.25", default-features = false }
+# The map image read a band of rows at a time: the version `image` already builds.
+png = "0.18.1"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # The hub's own port for its nodes: a certificate it draws itself, pinned by each node, and the only
 # TLS Observer serves. The versions reqwest already brings.

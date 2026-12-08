@@ -9,6 +9,8 @@ publish.workspace = true
 argon2.workspace = true
 getrandom.workspace = true
 hmac.workspace = true
+# The map image cut into tiles.
+image = { workspace = true, features = ["jpeg", "png", "webp"] }
 jiff.workspace = true
 observer-artifacts.workspace = true
 observer-backups.workspace = true
@@ -19,6 +21,7 @@ observer-link.workspace = true
 observer-platform.workspace = true
 observer-store.workspace = true
 observer-tools.workspace = true
+png.workspace = true
 reqwest.workspace = true
 rustls.workspace = true
 semver.workspace = true

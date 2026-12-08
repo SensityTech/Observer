@@ -679,7 +679,7 @@ data/
 │   ├── .staging/          downloads and trial extractions in progress
 │   └── .trash/            removed builds on their way out
 ├── crashes/               FXServer's crash dumps and hang snapshots: the last 10, 20 GiB at most
-├── map/                   the live map's image, as the owner gave it
+├── map/                   the live map's image, as the owner gave it, and the tiles it is cut into
 ├── tools/backups/         the originals of the files the server tools changed, each with a .json
 ├── database-backups/.work/ the game database's backup or restore under way, emptied at every start
 ├── database-backups/restore.json while a restore runs, for the next start to say one was cut short
@@ -1972,11 +1972,19 @@ elsewhere than Observer; the two other choices load nothing from outside.
 
 **My image** is for another map, a custom island or RedM's for one: the owner gives the path of an image
 on the host they have the right to use, PNG, JPEG or WebP, up to 16,384 pixels a side and 64 MB.
-Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map. To
-place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
+Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map.
+Once, in the background, it cuts the image into tiles of 256 pixels at every zoom down to the image's
+own pixels, kept beside it: the map then loads only the tiles it shows, whatever the image's size. A
+PNG is read a few rows at a time, so any size is cut in a few tens of megabytes; a JPEG or a WebP is
+decoded whole, so one too large to fit 256 MB that way is not cut, and the map loads it whole, as the
+settings say. One image is cut at a time, whichever server it is for. To place it in the game, stand at two spots you know on the image, far apart, pick yourself in the list and
 click where you stand, or type the game coordinates of the image's four edges. **Grid** draws a grid of
 game coordinates, which also stands in for an image not placed yet and for tiles Rockstar's servers did
 not send.
+
+The map moves from the keyboard too: once it has the focus, the arrow keys move it, by a larger step
+with Shift, `+` and `-` zoom in and out at its centre, and `0` or Home shows the whole map. Keys typed
+in a field, and those held with Ctrl, Alt or ⌘, stay theirs.
 
 Positions come from the bridge, which reads them from OneSync: without OneSync there are none. The
 server sends them every 1, 2 or 5 seconds, only while someone has the page open, and stops within 30

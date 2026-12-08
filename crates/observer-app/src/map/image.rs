@@ -72,8 +72,17 @@ fn png(head: &[u8]) -> Option<(u32, u32)> {
     Some((be32(head, 16)?, be32(head, 20)?))
 }
 
-/// The markers up to the first start of frame, which holds the height then the width.
 fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
+    jpeg_frame(head).map(|(_, width, height)| (width, height))
+}
+
+/// Whether a JPEG is progressive: its decoder then holds every coefficient of the image at once.
+pub(super) fn jpeg_is_progressive(head: &[u8]) -> bool {
+    jpeg_frame(head).is_some_and(|(marker, _, _)| [0xC2, 0xC6, 0xCA, 0xCE].contains(&marker))
+}
+
+/// The markers up to the first start of frame, which holds the height then the width.
+fn jpeg_frame(head: &[u8]) -> Option<(u8, u32, u32)> {
     if head.get(..2)? != [0xFF, 0xD8] {
         return None;
     }
@@ -89,7 +98,7 @@ fn jpeg(head: &[u8]) -> Option<(u32, u32)> {
         }
         // Start of frame: baseline, progressive and the rest, but DHT, JPG and DAC.
         if (0xC0..=0xCF).contains(&marker) && ![0xC4, 0xC8, 0xCC].contains(&marker) {
-            return Some((be16(head, at + 7)?, be16(head, at + 5)?));
+            return Some((marker, be16(head, at + 7)?, be16(head, at + 5)?));
         }
         if marker == 0xD9 || marker == 0xDA {
             return None;
@@ -138,6 +147,9 @@ mod tests {
         jpeg.extend_from_slice(&3000u16.to_be_bytes());
 
         assert_eq!(image_size(&jpeg), Some((ImageKind::Jpeg, 3000, 2048)));
+        assert!(jpeg_is_progressive(&jpeg));
+        jpeg[9] = 0xC0;
+        assert!(!jpeg_is_progressive(&jpeg));
     }
 
     #[test]

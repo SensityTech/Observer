@@ -103,6 +103,41 @@ impl Lab {
         std::fs::write(&path, png).unwrap();
         path.to_string_lossy().into_owned()
     }
+
+    /// A PNG of `width` by `height` that decodes, written on the host.
+    fn real_png(&self, name: &str, width: u32, height: u32) -> String {
+        let path = self.dir.path().join(name);
+        let mut encoder = png::Encoder::new(std::fs::File::create(&path).unwrap(), width, height);
+        encoder.set_color(png::ColorType::Rgb);
+        let mut writer = encoder.write_header().unwrap();
+        writer
+            .write_image_data(&vec![120; width as usize * height as usize * 3])
+            .unwrap();
+        writer.finish().unwrap();
+        path.to_string_lossy().into_owned()
+    }
+
+    /// A JPEG header of `side` by `side`, progressive, written on the host.
+    fn progressive_jpeg(&self, name: &str, side: u16) -> String {
+        let mut jpeg = vec![0xFF, 0xD8, 0xFF, 0xC2, 0x00, 0x11, 0x08];
+        jpeg.extend_from_slice(&side.to_be_bytes());
+        jpeg.extend_from_slice(&side.to_be_bytes());
+        jpeg.extend_from_slice(&[0; 64]);
+        let path = self.dir.path().join(name);
+        std::fs::write(&path, jpeg).unwrap();
+        path.to_string_lossy().into_owned()
+    }
+}
+
+/// The image's tiles once its cut in the background is over.
+async fn tiles_once_cut(map: &LiveMap) -> Option<MapTiles> {
+    for _ in 0..500 {
+        match map.view().await.unwrap().tiles {
+            Some(MapTiles::Cutting) => tokio::time::sleep(Duration::from_millis(10)).await,
+            other => return other,
+        }
+    }
+    panic!("the image was never cut");
 }
 
 fn owner() -> Caller {
@@ -268,5 +303,79 @@ async fn the_map_counts_who_watches_it_until_they_leave() {
     assert_eq!(*map.inner.watchers.subscribe().borrow(), 0);
     assert_eq!(snapshot.players, []);
     assert!(snapshot.onesync);
+    task.close().await;
+}
+
+#[tokio::test]
+async fn an_image_is_cut_into_tiles_once_and_its_tiles_go_with_it() {
+    let lab = Lab::new().await;
+    let (map, task) = lab.map();
+    let first = lab.real_png("atlas.png", 600, 300);
+    let second = lab.real_png("roads.png", 300, 300);
+
+    let added = map.set_image(&owner(), &first).await.unwrap();
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 2,
+            size: 256
+        })
+    );
+    let (tile, kind) = map.tile_file(&added.version, 2, 2, 1).unwrap();
+    assert!(tile.exists());
+    assert_eq!(kind, "image/jpeg");
+    assert!(map.tile_file("0bad", 2, 2, 1).is_err());
+    assert!(map.tile_file(&added.version, 2, 3, 0).is_err());
+    assert!(map.tile_file(&added.version, 3, 0, 0).is_err());
+
+    let replaced = map.set_image(&owner(), &second).await.unwrap();
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 1,
+            size: 256
+        })
+    );
+    assert!(!tile.exists(), "the first image's tiles stay behind");
+    assert!(map.tile_file(&added.version, 0, 0, 0).is_err());
+    let (kept, _) = map.tile_file(&replaced.version, 0, 0, 0).unwrap();
+    task.close().await;
+
+    // Started again, the map takes the tiles already cut and clears what a stop left of others.
+    let folder = lab.dir.path().join("data").join("map");
+    let mark = folder.join(format!("tiles-{}", replaced.version)).join("mark");
+    std::fs::write(&mark, "").unwrap();
+    let stale = folder.join("tiles-0bad.partial");
+    std::fs::create_dir_all(stale.join("0")).unwrap();
+    let (map, task) = lab.map();
+    assert_eq!(
+        tiles_once_cut(&map).await,
+        Some(MapTiles::Ready {
+            deepest: 1,
+            size: 256
+        })
+    );
+    assert!(mark.exists(), "the image was cut again");
+    assert!(!stale.exists());
+
+    map.remove_image(&owner()).await.unwrap();
+    assert!(!kept.exists());
+    assert_eq!(map.view().await.unwrap().tiles, None);
+    task.close().await;
+}
+
+#[tokio::test]
+async fn an_image_that_cannot_be_cut_is_said_so_and_served_whole() {
+    let lab = Lab::new().await;
+    let (map, task) = lab.map();
+    let huge = lab.progressive_jpeg("satellite.jpg", 12_000);
+    let broken = lab.png("broken.png", 2048, 2048);
+
+    let added = map.set_image(&owner(), &huge).await.unwrap();
+    assert_eq!(tiles_once_cut(&map).await, Some(MapTiles::TooLarge));
+    assert!(map.tile_file(&added.version, 0, 0, 0).is_err());
+    assert!(map.image_file().await.is_ok());
+    map.set_image(&owner(), &broken).await.unwrap();
+    assert_eq!(tiles_once_cut(&map).await, Some(MapTiles::Failed));
     task.close().await;
 }
