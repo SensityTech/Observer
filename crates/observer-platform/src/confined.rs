@@ -342,6 +342,82 @@ mod tests {
     }
 
     #[test]
+    fn a_whole_listing_refuses_a_link_that_a_listing_leaves_out() {
+        let (dir, root) = server();
+        link_folder(&root.join("resources").join("[maps]").join("outside"), dir.path());
+        let tree = ConfinedTree::open(&root).unwrap();
+        let maps = tree.open_folder(&path("resources/[maps]")).unwrap();
+
+        assert_eq!(tree.list(&maps).unwrap().len(), 1);
+        assert!(matches!(tree.list_all(&maps), Err(TreeError::Link)));
+        let harbour = tree.open_folder(&path("resources/[maps]/harbour")).unwrap();
+        assert_eq!(tree.list_all(&harbour).unwrap(), tree.list(&harbour).unwrap());
+    }
+
+    #[test]
+    fn a_folder_moves_with_its_files_and_nothing_is_made_in_it_through_a_handle_from_before() {
+        let (_dir, root) = server();
+        let tree = ConfinedTree::open(&root).unwrap();
+        let resources = tree.open_folder(&path("resources")).unwrap();
+
+        tree.rename(&resources, "[maps]", tree.root(), "maps", false)
+            .unwrap();
+
+        assert_eq!(
+            read(&tree, "maps/harbour/fxmanifest.lua").unwrap(),
+            "fx_version 'cerulean'"
+        );
+        let harbour = tree.open_folder(&path("maps/harbour")).unwrap();
+        let maps = tree.open_folder(&path("maps")).unwrap();
+        match tree.rename(&maps, "harbour", &resources, "port", false) {
+            // Windows never moves a folder while a handle at or below it is open.
+            Err(TreeError::InUse) if cfg!(windows) => {}
+            Ok(()) => {
+                assert!(matches!(
+                    tree.create_temporary(&harbour, ".observer-upload-m"),
+                    Err(TreeError::Escaped)
+                ));
+                assert!(matches!(
+                    tree.make_folder(&harbour, "client"),
+                    Err(TreeError::Escaped)
+                ));
+                assert_eq!(fs::read_dir(root.join("resources/port")).unwrap().count(), 1);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn an_upload_in_a_folder_moved_since_it_began_is_never_committed() {
+        let (_dir, root) = server();
+        let tree = ConfinedTree::open(&root).unwrap();
+        let harbour = tree.open_folder(&path("resources/[maps]/harbour")).unwrap();
+        let mut upload = tree.create_temporary(&harbour, ".observer-upload-m").unwrap();
+        upload.file().write_all(b"late").unwrap();
+        let maps = tree.open_folder(&path("resources/[maps]")).unwrap();
+        let resources = tree.open_folder(&path("resources")).unwrap();
+
+        match tree.rename(&maps, "harbour", &resources, "port", false) {
+            // Windows never moves a folder while a file inside it is open.
+            Err(TreeError::InUse) if cfg!(windows) => {
+                tree.commit(&harbour, upload, "client.lua", false).unwrap();
+                assert_eq!(
+                    read(&tree, "resources/[maps]/harbour/client.lua").unwrap(),
+                    "late"
+                );
+            }
+            Ok(()) => {
+                assert!(matches!(
+                    tree.commit(&harbour, upload, "client.lua", false),
+                    Err(TreeError::Escaped)
+                ));
+                assert_eq!(fs::read_dir(root.join("resources/port")).unwrap().count(), 1);
+            }
+            other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
     fn the_fallbacks_refuse_links_and_never_replace_unless_asked() {
         let (dir, root) = server();
         link_folder(&root.join("outside"), dir.path());
