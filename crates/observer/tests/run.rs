@@ -1064,7 +1064,7 @@ impl HubAndNode {
 impl HubAndNode {
     /// An account of the hub whose own permissions hold on `servers` alone, signed in with a
     /// password of its own.
-    fn hub_account(&self, name: &str, permissions: Permissions, servers: Value) -> (String, String) {
+    fn hub_account(&self, name: &str, permissions: Permissions, servers: &Value) -> (String, String) {
         let port = self.hub.port;
         let new = json!({ "username": name, "permissions": permissions.to_hex(), "servers": servers });
         let created = self.at_hub("POST", "/users", Some(new));
@@ -1087,9 +1087,9 @@ impl HubAndNode {
     /// a server of the hub's own: the node takes what each holds on its server, and no more.
     fn hold_on_some_of_the_node_s_servers(&self) {
         let findings = "/nodes/paris/servers/default/console/findings";
-        let grace = self.hub_account("grace", Permissions::CONSOLE_VIEW, json!(["paris/default"]));
-        let kenji = self.hub_account("kenji", Permissions::CONSOLE_VIEW, json!(["paris/*"]));
-        let alan = self.hub_account("alan", Permissions::CONSOLE_VIEW, json!(["default"]));
+        let grace = self.hub_account("grace", Permissions::CONSOLE_VIEW, &json!(["paris/default"]));
+        let kenji = self.hub_account("kenji", Permissions::CONSOLE_VIEW, &json!(["paris/*"]));
+        let alan = self.hub_account("alan", Permissions::CONSOLE_VIEW, &json!(["default"]));
 
         for (name, session) in [("grace", &grace), ("kenji", &kenji)] {
             let nodes = call(self.hub.port, "GET", "/nodes", Some(session), None);
