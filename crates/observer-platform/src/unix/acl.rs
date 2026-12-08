@@ -481,6 +481,10 @@ mod tests {
         let inner = folder.path().join("resources");
         fs::create_dir(&inner).unwrap();
         fs::write(inner.join("fxmanifest.lua"), "").unwrap();
+        let mode_before = fs::metadata(inner.join("fxmanifest.lua"))
+            .unwrap()
+            .permissions()
+            .mode();
         std::os::unix::fs::symlink("/etc/passwd", folder.path().join("planted")).unwrap();
 
         grant(folder.path(), SOMEONE, FolderRight::Modify).unwrap();
@@ -518,6 +522,10 @@ mod tests {
             .unwrap()
             .permissions()
             .mode();
-        assert_eq!(mode & 0o070, 0o040 & mode, "the group bits are the group's again");
+        assert_eq!(
+            mode & 0o777,
+            mode_before & 0o777,
+            "the mode is the file's own again"
+        );
     }
 }
