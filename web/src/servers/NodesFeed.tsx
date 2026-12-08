@@ -9,8 +9,8 @@ import { useNodes } from './places';
 
 /**
  * Keeps the hub's list of nodes current from its topic, for the switcher, the Nodes settings and
- * the account's permissions on a node. A node shown that comes back online has its topics followed
- * again: the hub ended them as it went.
+ * the account's permissions on a node. A node shown that comes back online, or whose link a newer
+ * one replaced, has its topics followed again: the hub ended them with the link they went through.
  */
 export function NodesFeed() {
     const client = useQueryClient();
@@ -30,16 +30,18 @@ export function NodesFeed() {
         hub,
     );
 
-    const state =
-        place.node === null ? null : (nodes?.nodes.find((node) => node.id === place.node)?.state ?? null);
-    const seen = useRef({ node: place.node, state });
+    const shown = place.node === null ? undefined : nodes?.nodes.find((node) => node.id === place.node);
+    const state = shown?.state ?? null;
+    // Online, `since` is when its link connected: another value is another link.
+    const since = shown?.since ?? null;
+    const seen = useRef({ node: place.node, state, since });
     useEffect(() => {
         const before = seen.current;
-        seen.current = { node: place.node, state };
-        const back = before.state !== null && before.state !== 'online' && state === 'online';
-        if (place.node !== null && before.node === place.node && back) {
+        seen.current = { node: place.node, state, since };
+        const linked = state === 'online' && (before.state !== 'online' || before.since !== since);
+        if (place.node !== null && before.node === place.node && before.state !== null && linked) {
             live.refollow();
         }
-    }, [live, place.node, state]);
+    }, [live, place.node, state, since]);
     return null;
 }
