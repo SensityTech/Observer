@@ -13,9 +13,10 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::{Caller, ViewPacket, Viewer};
 use observer_domain::error::ErrorCode;
+use observer_domain::features::Feature;
 use observer_domain::live::CLOSE_SESSION_ENDED;
 use observer_domain::permissions::Permissions;
-use observer_domain::views::{PROTOCOL, PlayerViewEnd, PlayerViewMessage, PlayerViews};
+use observer_domain::views::{PROTOCOL, PlayerViewEnd, PlayerViewMessage, PlayerViews, PlayerViewsStatus};
 use tokio::sync::broadcast::error::RecvError;
 use tokio::time::{Instant, interval_at, timeout};
 use tracing::error;
@@ -36,6 +37,13 @@ const CLOSE_INTERNAL_ERROR: u16 = 1011;
 
 pub(crate) async fn list(Server(state): Server) -> Json<PlayerViews> {
     Json(state.views.list())
+}
+
+/// `GET /api/servers/default/views/status`, which answers while the views are off.
+pub(crate) async fn status(Server(state): Server) -> Json<PlayerViewsStatus> {
+    Json(PlayerViewsStatus {
+        running: state.features.runs(Feature::Views),
+    })
 }
 
 /// `GET /api/servers/default/views/{id}`, once its gate has spent the ticket and checked the

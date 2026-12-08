@@ -571,7 +571,7 @@ function DropsTileShown() {
     const tile = data?.tiles.find((each) => each.kind === 'unexpected');
     const open = (
         <Link
-            to="/drops"
+            to="/statistics/stability"
             search={{ range: '24h' }}
             className="inline-flex items-center gap-1.5 self-start rounded-xs text-small font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline max-md:min-h-11"
         >

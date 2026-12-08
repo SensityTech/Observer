@@ -238,6 +238,15 @@ describe('ArtifactsPage', () => {
         expect(queryByText(/\/s/)).toBeNull();
     });
 
+    it("should part a build's end of support from its end of life", async () => {
+        await page({ ...STATUS, job: null });
+
+        const words = en.artifacts.available;
+        expect(row(37950).textContent).toContain(
+            `${words.supportEnds(words.never)} · ${words.lifeEnds('2027-01-26')}`,
+        );
+    });
+
     it('should gate an install past its end of life behind its checkbox', async () => {
         const { getByLabelText, getByRole } = await page({ ...STATUS, job: null });
         fireEvent.click(getByLabelText(en.artifacts.available.showEndOfLife));

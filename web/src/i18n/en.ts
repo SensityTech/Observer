@@ -743,7 +743,6 @@ export const en = {
         entities: 'Entities',
         allowlist: 'Allowlist',
         waitingCount: (value: number) => count(value, { one: 'request waiting', other: 'requests waiting' }),
-        drops: 'Drops',
         changes: 'File changes',
         tools: 'Tools',
         cfg: 'server.cfg',
@@ -1503,8 +1502,7 @@ export const en = {
             backOnline: (after: string) => `back after ${after}`,
             nothing: 'Nothing in the last 24 hours.',
         },
-        details: 'Details',
-        detailsHint: 'Every measure of FXServer, the host and Observer.',
+        measures: 'Every measure of FXServer, the host and Observer',
         start: {
             title: (started: number) => `${count(started, { one: 'resource', other: 'resources' })} started`,
             ofPlanned: (planned: number) => `of the ${formatNumber('en', planned)} the cfg starts`,
@@ -2362,9 +2360,13 @@ export const en = {
         tabs: {
             label: 'Statistics views',
             timeline: 'Timeline',
+            measures: 'Measures',
             insights: 'Insights',
             players: 'Players',
             stability: 'Stability',
+        },
+        measures: {
+            about: 'Every measure of FXServer, the host and Observer, as the latest samples read them.',
         },
         needsDrops: 'How long players stay and stability need the permission to view drops.',
         timeline: {
@@ -3093,6 +3095,7 @@ export const en = {
             average: 'Average',
             longest: 'Longest',
             noSession: 'None seen by Observer yet',
+            firstInProgress: 'The first one is under way',
             crashRate: 'Crashes',
             perHundredHours: 'per 100 h',
             serverRate: "The server's",
@@ -3915,9 +3918,9 @@ export const en = {
         search: 'Search the explanations',
         searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
         noMatch: 'No explanation matches this search.',
-        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        empty: 'No explanation yet. Write one from a crash signature in Statistics › Stability, or import a file another server shared.',
         emptyReader:
-            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+            'No explanation yet. The staff writes them from the crash signatures in Statistics › Stability.',
         count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
         coverageTitle: 'Crashes explained',
         coverageCounts: (explained: number, crashes: number, range: string) =>
@@ -4059,8 +4062,6 @@ export const en = {
         },
     },
     drops: {
-        title: 'Player drops',
-        gloss: 'How sessions end, and whether it changes.',
         range: 'Player drops range',
         ranges: { '24h': '24h', '7d': '7d', '30d': '30d', '90d': '90d' } satisfies Record<DropsRange, string>,
         over: {
@@ -4445,7 +4446,7 @@ export const en = {
             ended: 'Ended unexpectedly',
             drops: 'Unexpected drops',
             trend: 'Unexpected drops per 100 player-hours over the last 24 hours',
-            open: 'Open Player drops',
+            open: 'Open Stability',
         },
         crash: {
             dropped: (players: number) => `${count(players, { one: 'player', other: 'players' })} dropped`,
@@ -7273,7 +7274,7 @@ export const en = {
             },
             switchCrashKnowledge: {
                 label: 'Crash knowledge',
-                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
+                about: 'What the staff found out about crash signatures, shown beside each crash in Statistics › Stability, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
             },
             switchUpdates: {
                 label: 'Updates',
