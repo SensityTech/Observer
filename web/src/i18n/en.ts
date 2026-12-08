@@ -61,6 +61,7 @@ import type { Gender as ClothingGender } from '../api/generated/clothing/Gender'
 import type { ClothingTarget } from '../api/generated/clothing/ClothingTarget';
 import type { CompactionOptions } from '../api/generated/clothing/CompactionOptions';
 import type { TextureCompression } from '../api/generated/clothing/TextureCompression';
+import type { UnchangedCause } from '../api/generated/clothing/UnchangedCause';
 import type { DeployOutcome } from '../api/generated/clothing/DeployOutcome';
 import type { FormatLanguage } from '../api/generated/clothing/FormatLanguage';
 import type { Issue } from '../api/generated/clothing/Issue';
@@ -10559,6 +10560,18 @@ export const en = {
             open: 'Optimise…',
             openTexture: 'Optimise this texture…',
         },
+        unchanged: {
+            unreadable: 'OpenRage does not read the file',
+            unwritable: 'OpenRage does not write the model again',
+            nothingToDo: 'Nothing to change',
+            noTexture: 'No embedded texture of that name',
+            noLevel: 'No level of detail could be made',
+            keyedAlike: 'Its embedded textures share a code, and which one each shader binds is not known',
+            empty: 'The dictionary holds no texture',
+            enhanced: 'The dictionary is laid out for Enhanced',
+            resize: 'The image could not be resized',
+            store: 'Observer could not read or keep the file',
+        } satisfies Record<UnchangedCause, string>,
         rules: {
             title: 'Checks left out',
             about: 'A check turned off, or let pass for some garments, no longer shows among the findings. Errors are never left out: the game breaks on them.',

@@ -579,9 +579,11 @@ its configuration, or change its executable:
   [clothing](#clothing) writes or reads there: the deployments, which prepare, put in place and put
   back a resource; the take-over of a resource, and the list of the resources it offers; the store's
   repair from the deployed resource; and the drop folder. A junction met on the way stops the step and
-  leaves everything as it was, and a take-over reads no file behind one. A clothing resource's files are
-  copied into the server folder in this mode, never linked to Observer's own, which the account may not
-  read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  leaves everything as it was, and a take-over reads no file behind one. Nor does a take-over keep a
+  file that another hard link leads to from outside the server folder, unless the store holds that file
+  already: such a link may name any file of the host, which the panel would then serve. A clothing
+  resource's files are copied into the server folder in this mode, never linked to Observer's own,
+  which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
