@@ -1874,7 +1874,7 @@ dependencies = [
 
 [[package]]
 name = "fake-fxserver"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "jiff",
@@ -3778,7 +3778,7 @@ dependencies = [
 
 [[package]]
 name = "observer"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "axum",
@@ -3816,7 +3816,7 @@ dependencies = [
 
 [[package]]
 name = "observer-app"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "argon2",
  "axum",
@@ -3851,7 +3851,7 @@ dependencies = [
 
 [[package]]
 name = "observer-artifacts"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "ed25519-dalek",
  "flate2",
@@ -3877,7 +3877,7 @@ dependencies = [
 
 [[package]]
 name = "observer-backups"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "flate2",
@@ -3901,7 +3901,7 @@ dependencies = [
 
 [[package]]
 name = "observer-clothing"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "glam",
@@ -3922,7 +3922,7 @@ dependencies = [
 
 [[package]]
 name = "observer-domain"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "jiff",
  "serde",
@@ -3932,7 +3932,7 @@ dependencies = [
 
 [[package]]
 name = "observer-fxserver"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "getrandom 0.4.3",
@@ -3961,7 +3961,7 @@ dependencies = [
 
 [[package]]
 name = "observer-gamefiles"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "sha2 0.11.1",
@@ -3970,7 +3970,7 @@ dependencies = [
 
 [[package]]
 name = "observer-link"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "base64 0.22.1",
  "ed25519-dalek",
@@ -3993,7 +3993,7 @@ dependencies = [
 
 [[package]]
 name = "observer-platform"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "rustix 1.1.6",
@@ -4005,7 +4005,7 @@ dependencies = [
 
 [[package]]
 name = "observer-sftp"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
@@ -4024,7 +4024,7 @@ dependencies = [
 
 [[package]]
 name = "observer-store"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "flate2",
  "jiff",
@@ -4042,7 +4042,7 @@ dependencies = [
 
 [[package]]
 name = "observer-tools"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "getrandom 0.4.3",
  "jiff",
@@ -4060,7 +4060,7 @@ dependencies = [
 
 [[package]]
 name = "observer-web"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "axum",
  "futures-util",
@@ -7563,7 +7563,7 @@ checksum = "b9cc00251562a284751c9973bace760d86c0276c471b4be569fe6b068ee97a56"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "1.0.0"
 dependencies = [
  "anyhow",
  "brotli",
