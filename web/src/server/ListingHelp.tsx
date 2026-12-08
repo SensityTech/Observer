@@ -7,6 +7,13 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useServerStatus } from './context';
 
+/**
+ * Whether a server list finding says the list could not reach the server, as cfx-server words it:
+ * its other errors, such as a name it could not resolve, are this host's own way out.
+ */
+export const unreached = (detail: string | null) =>
+    detail?.startsWith('Cfx failed to reach the server') ?? false;
+
 /** The rules that let `port` in through Windows' firewall, one for TCP and one for UDP. */
 export const firewallRules = (port: number) =>
     (['TCP', 'UDP'] as const)

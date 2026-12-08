@@ -121,6 +121,24 @@ describe('ConsoleFindingsPage', () => {
         within(list).getByText(en.alerts.listing.override);
     });
 
+    it('should fold no help under a server list error that is this host failing to reach the list', async () => {
+        serve({
+            ...FINDINGS,
+            findings: [
+                finding({
+                    rule: 'listingUnreachable',
+                    severity: 'error',
+                    detail: "Couldn't resolve host name",
+                }),
+            ],
+            resources: [],
+        });
+        const { findByRole } = open();
+        const list = await findByRole('region', { name: words.list });
+
+        expect(within(list).queryByRole('button', { name: en.alerts.listing.show })).toBeNull();
+    });
+
     it('should keep one severity, or the findings of the resource picked', async () => {
         serve(FINDINGS);
         const { findByRole, getByRole } = open();
