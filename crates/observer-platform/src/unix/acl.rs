@@ -125,6 +125,17 @@ impl List {
             .map(|entry| entry.perm)
     }
 
+    /// Its owner's, group's and others' entries alone.
+    fn base(&self) -> Self {
+        Self(
+            self.0
+                .iter()
+                .copied()
+                .filter(|entry| matches!(entry.tag, USER_OBJ | GROUP_OBJ | OTHER))
+                .collect(),
+        )
+    }
+
     /// Whether it says more than a mode could.
     fn extended(&self) -> bool {
         self.0
@@ -203,7 +214,15 @@ fn change_one(handle: &OwnedFd, uid: Uid, change: Change, folder: bool, passed_o
     let default = read(handle, DEFAULT)?;
     match (change, default) {
         (Change::Set(right), default) => {
-            let base = default.unwrap_or_else(|| List::of_mode(mode));
+            // A folder closed to the account passes on a list closed to all but its owner, as the
+            // unit's umask would have it; another starts from the folder's own base entries.
+            let base = default.unwrap_or_else(|| {
+                if right == FolderRight::Deny {
+                    List::of_mode(mode & 0o700)
+                } else {
+                    access.base()
+                }
+            });
             let inside = right.bits(true, false);
             write(handle, DEFAULT, &base.with_user(uid, Some(inside)))
         }
@@ -413,6 +432,12 @@ mod tests {
         );
         assert_eq!(List::parse(&granted.bytes()).unwrap(), granted);
         assert_eq!(granted.with_user(SOMEONE, None), base);
+    }
+
+    #[test]
+    fn the_base_of_a_list_leaves_out_the_named_entries_and_the_mask() {
+        let base = List::of_mode(0o750);
+        assert_eq!(base.with_user(SOMEONE, Some(7)).base(), base);
     }
 
     #[test]
