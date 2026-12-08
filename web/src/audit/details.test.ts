@@ -42,6 +42,15 @@ describe('auditDetails', () => {
         expect(auditDetails(en, named, { ids: ['test', 'default'] })).toBe('Order: Test, Main');
     });
 
+    it("should word a backup destination's retention and a clothing project's import rather than show their keys", () => {
+        expect(
+            auditDetails(en, format, { destination: 'Disk', retention: { keepLast: 14, keepDays: null } }),
+        ).toBe('Destination: Disk · Retention: (Copies kept: 14, Kept for: not set)');
+        expect(auditDetails(en, format, { project: 'a1', garments: 3, category: '[clothes]' })).toBe(
+            'Project: a1 · Garments: 3 · Category: [clothes]',
+        );
+    });
+
     it('should word the details older actions wrote by their keys', () => {
         expect(auditDetails(en, format, { method: 'discord', sessionId: 12 })).toBe(
             'Signed in with: Discord · Session id: 12',
