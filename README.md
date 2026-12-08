@@ -1435,11 +1435,11 @@ host is known are the owner's.
 
 ## Crash knowledge
 
-The Player drops page groups players' crashes into signatures, such as
-`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
-causes it, what the player can do and what the server can do, and notes what they found on a player's
-crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
-staff and other communities wrote.
+Statistics' Stability view, where the player drops are, groups players' crashes into signatures,
+such as `hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff
+writes what causes it, what the player can do and what the server can do, and notes what they found
+on a player's crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it
+shows text the staff and other communities wrote.
 
 - **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
   signature, and each must match: its form, code name, module (without the game build), game build, a
