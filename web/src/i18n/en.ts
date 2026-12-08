@@ -8430,6 +8430,7 @@ export const en = {
             folder_created: 'Folder created',
             folder_removed: 'Folder removed',
             file_renamed: 'File renamed',
+            folder_renamed: 'Folder renamed',
             file_refused: 'File operation refused',
             file_records_full: 'File records full',
             file_group_created: 'File group created',

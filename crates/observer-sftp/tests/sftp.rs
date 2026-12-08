@@ -461,7 +461,7 @@ async fn a_pipeline_uploads_with_the_key_observer_made_and_showed_once() {
 }
 
 #[tokio::test]
-async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put() {
+async fn a_refused_write_never_replaces_the_file_and_a_denied_cfg_is_never_made() {
     let lab = Lab::new().await;
     let sftp = lab.connect("linus", Arc::clone(&lab.key)).await.unwrap();
     let manifest = lab.root.join("resources/[maps]/harbour/fxmanifest.lua");
@@ -484,8 +484,6 @@ async fn a_refused_write_never_replaces_the_file_and_cfgs_and_folders_stay_put()
             .await
             .is_err()
     );
-    assert!(sftp.rename("/resources/[maps]", "/resources/maps").await.is_err());
-    assert!(lab.root.join("resources/[maps]/harbour").exists());
     let left: Vec<_> = std::fs::read_dir(lab.root.join("resources/[maps]/harbour"))
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -750,6 +748,29 @@ async fn an_upload_cut_short_in_a_servers_folder_is_recorded_for_it_and_removed_
 }
 
 impl Lab {
+    /// The details of each entry of `action`, oldest first.
+    async fn details_of(&self, action: AuditAction) -> Vec<serde_json::Value> {
+        let action = action.as_str();
+        self.db
+            .read(move |conn| {
+                let mut statement =
+                    conn.prepare("SELECT target, details FROM audit_log WHERE action = ?1 ORDER BY id")?;
+                let rows = statement.query_map([action], |row| {
+                    Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+                })?;
+                rows.collect::<Result<Vec<_>, _>>().map_err(StoreError::from)
+            })
+            .await
+            .unwrap()
+            .into_iter()
+            .map(|(target, details)| {
+                let mut details: serde_json::Value = serde_json::from_str(&details).unwrap();
+                details["target"] = target.into();
+                details
+            })
+            .collect()
+    }
+
     /// Moves the second server's folder to `inside`, below the first server's.
     async fn nest_second_server(&self, inside: &str) -> std::path::PathBuf {
         let root = self.root.join(inside);
@@ -767,6 +788,166 @@ impl Lab {
 fn write(path: &std::path::Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
     std::fs::write(path, text).unwrap();
+}
+
+#[cfg(windows)]
+fn link_folder(link: &std::path::Path, target: &std::path::Path) {
+    // A junction needs no administrator, unlike a symbolic link.
+    let status = std::process::Command::new("cmd")
+        .args(["/C", "mklink", "/J"])
+        .arg(link)
+        .arg(target)
+        .stdout(std::process::Stdio::null())
+        .status()
+        .unwrap();
+    assert!(status.success());
+}
+
+#[cfg(unix)]
+fn link_folder(link: &std::path::Path, target: &std::path::Path) {
+    std::os::unix::fs::symlink(target, link).unwrap();
+}
+
+#[tokio::test]
+async fn a_folder_moves_with_everything_in_it_once_and_is_audited_with_its_count() {
+    let lab = Lab::new().await;
+    write(&lab.root.join("resources/[maps]/harbour/stream/dock.ytd"), "ytd");
+    write(&lab.root.join("resources/[maps]/harbour/client.lua"), "-- client");
+    let sftp = lab.connect_linus().await;
+
+    sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+        .await
+        .unwrap();
+    sftp.rename("/resources/[maps]", "/resources/maps").await.unwrap();
+
+    assert!(!lab.root.join("resources/[maps]").exists());
+    assert_eq!(
+        std::fs::read_to_string(lab.root.join("resources/maps/port/stream/dock.ytd")).unwrap(),
+        "ytd"
+    );
+    assert_eq!(
+        names(&sftp, "/resources/maps/port").await.len(),
+        3,
+        "{:?}",
+        names(&sftp, "/resources/maps/port").await
+    );
+    assert!(
+        sftp.rename("/resources/maps", "/resources/maps/port/maps")
+            .await
+            .is_err(),
+        "never into itself"
+    );
+    write(&lab.root.join("resources/taken/readme.txt"), "taken");
+    assert!(
+        sftp.rename("/resources/maps", "/resources/taken").await.is_err(),
+        "never over another entry"
+    );
+    let moves = lab.details_of(AuditAction::FolderRenamed).await;
+    assert_eq!(moves.len(), 2);
+    assert_eq!(moves[0]["target"], "/resources/[maps]/harbour");
+    assert_eq!(moves[0]["to"], "/resources/[maps]/port");
+    assert_eq!(moves[0]["entries"], 4);
+    assert_eq!(moves[1]["entries"], 5);
+    assert_eq!(lab.entries(AuditAction::FileRenamed).await, 0);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_holding_an_entry_refused_at_either_path_never_moves() {
+    let lab = Lab::new().await;
+    let harbour = lab.root.join("resources/[maps]/harbour");
+    let sftp = lab.connect_linus().await;
+    let unmoved = |label: &str| {
+        assert!(harbour.join("fxmanifest.lua").exists(), "{label}");
+        assert!(!lab.root.join("resources/[maps]/port").exists(), "{label}");
+    };
+
+    write(&harbour.join(".git/config"), "[remote]");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a name refused anywhere");
+    std::fs::remove_dir_all(harbour.join(".git")).unwrap();
+
+    write(&harbour.join("old.cfg"), "sv_hostname old");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a file a deny rule covers");
+    std::fs::remove_file(harbour.join("old.cfg")).unwrap();
+
+    write(
+        &lab.root.join("server.cfg"),
+        "exec resources/[maps]/port/keys.txt\n",
+    );
+    write(&harbour.join("keys.txt"), "set mysql_connection_string x");
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    unmoved("a file the cfg chain would run at the path it goes to");
+    std::fs::remove_file(harbour.join("keys.txt")).unwrap();
+
+    sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+        .await
+        .unwrap();
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 1);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_planted_junction_refuses_the_move_of_every_folder_that_holds_it() {
+    let lab = Lab::new().await;
+    let outside = lab.root.with_file_name("outside");
+    write(&outside.join("secret.cfg"), "rcon_password hunter2");
+    // Joined one name at a time: `mklink` reads a `/` as the start of an option.
+    let planted = ["resources", "[maps]", "harbour", "planted"]
+        .iter()
+        .fold(lab.root.clone(), |path, name| path.join(name));
+    link_folder(&planted, &outside);
+    let sftp = lab.connect_linus().await;
+
+    assert_eq!(
+        names(&sftp, "/resources/[maps]/harbour").await,
+        ["fxmanifest.lua"]
+    );
+    assert!(
+        sftp.rename("/resources/[maps]/harbour", "/resources/[maps]/port")
+            .await
+            .is_err()
+    );
+    assert!(sftp.rename("/resources/[maps]", "/resources/maps").await.is_err());
+    assert!(lab.root.join("resources/[maps]/harbour/fxmanifest.lua").exists());
+    assert_eq!(
+        std::fs::read_to_string(outside.join("secret.cfg")).unwrap(),
+        "rcon_password hunter2"
+    );
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 0);
+    lab.close().await;
+}
+
+#[tokio::test]
+async fn a_folder_never_moves_from_one_servers_folder_to_anothers() {
+    let lab = Lab::new().await;
+    let test_root = lab.second_server().await;
+    write(&test_root.join("staging/client.lua"), "-- staging");
+    let sftp = lab.connect_linus().await;
+
+    let moved = sftp.rename("/test/staging", "/default/resources/staging").await;
+    let back = sftp.rename("/default/resources/[maps]", "/test/maps").await;
+
+    assert!(moved.is_err());
+    assert!(back.is_err());
+    assert!(test_root.join("staging/client.lua").exists());
+    assert!(lab.root.join("resources/[maps]/harbour").exists());
+    assert!(!test_root.join("maps").exists());
+    assert_eq!(lab.entries(AuditAction::FolderRenamed).await, 0);
+    lab.close().await;
 }
 
 #[tokio::test]

@@ -145,6 +145,8 @@ pub enum AuditAction {
     FolderCreated,
     FolderRemoved,
     FileRenamed,
+    /// A folder moved with everything in it, which `entries` counts.
+    FolderRenamed,
     FileRefused,
     /// A session reached its cap of change entries.
     FileRecordsFull,
@@ -457,7 +459,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 201] = [
+    pub const ALL: [Self; 202] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -526,6 +528,7 @@ impl AuditAction {
         Self::FolderCreated,
         Self::FolderRemoved,
         Self::FileRenamed,
+        Self::FolderRenamed,
         Self::FileRefused,
         Self::FileRecordsFull,
         Self::FileGroupCreated,
@@ -732,6 +735,7 @@ impl AuditAction {
             Self::FolderCreated => "folder_created",
             Self::FolderRemoved => "folder_removed",
             Self::FileRenamed => "file_renamed",
+            Self::FolderRenamed => "folder_renamed",
             Self::FileRefused => "file_refused",
             Self::FileRecordsFull => "file_records_full",
             Self::FileGroupCreated => "file_group_created",

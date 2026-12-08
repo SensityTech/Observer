@@ -258,6 +258,7 @@ const AUDIT_ACTIONS = {
     folder_created: true,
     folder_removed: true,
     file_renamed: true,
+    folder_renamed: true,
     file_refused: true,
     file_records_full: true,
     file_group_created: true,

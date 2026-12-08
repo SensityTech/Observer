@@ -23,9 +23,12 @@ const MAX_HANDLES: usize = 32;
 /// Entries per directory read, as OpenSSH's server sends them: a whole large folder in one packet
 /// would pass the size clients accept.
 const LISTING_BATCH: usize = 100;
+/// The most entries a folder move walks below the folder, under the gate every commit waits on.
+const MAX_MOVED: usize = 10_000;
 
 /// A server folder a session reaches: its tree, under the rules of the groups the access holds on
 /// that server.
+#[derive(Clone)]
 pub(crate) struct Reached {
     pub(crate) site: Site,
     pub(crate) tree: Arc<ConfinedTree>,
@@ -81,6 +84,25 @@ impl Reached {
             Decision::Allowed { max_file_size, .. } => Ok(max_file_size),
             Decision::Denied { .. } | Decision::NoRule => Err(self.refused(path)),
         }
+    }
+
+    /// Checks that the entry at `source` may move to `target`: renamed where it is and made where
+    /// it goes, taken out from under no deny rule nor put under one, and gaining no right.
+    fn may_move(&self, source: &[String], target: &[String], folder: bool) -> Result<(), StatusCode> {
+        self.allow(source, Right::Rename)?;
+        self.allow(target, if folder { Right::MakeFolder } else { Right::Create })?;
+        let groups = self.rules();
+        let rules = rule_set(&groups);
+        if rules.any_deny(source).is_some() || rules.any_deny(target).is_some() {
+            return Err(StatusCode::PermissionDenied);
+        }
+        let gains = Right::ALL.into_iter().any(|right| {
+            rules.decide(target, right).is_allowed() && !rules.decide(source, right).is_allowed()
+        });
+        if gains {
+            return Err(StatusCode::PermissionDenied);
+        }
+        Ok(())
     }
 }
 
@@ -434,10 +456,9 @@ impl Sftp {
         path
     }
 
-    /// A rename or a move of a file, within one server folder. It never takes a file out from
-    /// under a deny rule, never gains a right, and replaces a file only with the right to modify
-    /// it. Folders are not moved: their contents would need the walk that checks every entry
-    /// below them.
+    /// A rename or a move within one server folder. It never takes an entry out from under a deny
+    /// rule, never gains a right, and replaces only a file, with the right to modify it. A folder
+    /// moves with everything in it once every entry below passed the same checks.
     async fn move_entry(&mut self, from: &str, to: &str, replace: bool) -> Result<(), StatusCode> {
         let (at, source) = self.inside(from)?;
         let (to_at, target) = self.inside(to)?;
@@ -447,24 +468,33 @@ impl Sftp {
         self.fresh(at).await;
         let reached = &self.reached[at];
         reached.allow(&source, Right::Rename)?;
-        reached.allow(&target, Right::Create)?;
-        let groups = reached.rules();
-        let rules = rule_set(&groups);
-        if rules.any_deny(&source).is_some() || rules.any_deny(&target).is_some() {
-            return Err(StatusCode::PermissionDenied);
+        // The rights first: whether the entry exists is never told to an access that may not move
+        // it either way.
+        if reached.allow(&target, Right::Create).is_err()
+            && reached.allow(&target, Right::MakeFolder).is_err()
+        {
+            return Err(reached.refused(&target));
         }
-        let gains = Right::ALL.into_iter().any(|right| {
-            rules.decide(&target, right).is_allowed() && !rules.decide(&source, right).is_allowed()
-        });
         let target_name = target.last().cloned().ok_or(StatusCode::NoSuchFile)?;
-        if gains || !files::creatable(&target_name) {
+        if !files::creatable(&target_name) {
             return Err(StatusCode::PermissionDenied);
         }
         match self.existing(at, &source).await? {
-            Some(entry) if entry.kind == EntryKind::File => {}
-            Some(_) => return Err(StatusCode::OpUnsupported),
-            None => return Err(StatusCode::NoSuchFile),
+            Some(entry) if entry.kind == EntryKind::File => self.move_file(at, source, target, replace).await,
+            Some(entry) if entry.kind == EntryKind::Folder => self.move_folder(at, source, target).await,
+            Some(_) => Err(StatusCode::PermissionDenied),
+            None => Err(StatusCode::NoSuchFile),
         }
+    }
+
+    async fn move_file(
+        &mut self,
+        at: usize,
+        source: Vec<String>,
+        target: Vec<String>,
+        replace: bool,
+    ) -> Result<(), StatusCode> {
+        self.reached[at].may_move(&source, &target, false)?;
         let replace = replace && self.existing(at, &target).await?.is_some();
         if replace {
             self.reached[at].allow(&target, Right::Modify)?;
@@ -488,6 +518,100 @@ impl Sftp {
         )
         .await;
         Ok(())
+    }
+
+    /// Moves a folder and everything in it while the commit gate is held alone, so that nothing
+    /// lands in it between the walk and the move: every entry below it is listed, a link refusing
+    /// the move, and checked at its path before and after; then one rename moves the folder. A
+    /// folder is never moved into itself nor over another entry.
+    async fn move_folder(
+        &mut self,
+        at: usize,
+        source: Vec<String>,
+        target: Vec<String>,
+    ) -> Result<(), StatusCode> {
+        self.reached[at].may_move(&source, &target, true)?;
+        let within = target.len() > source.len()
+            && source
+                .iter()
+                .zip(&target)
+                .all(|(a, b)| a.to_lowercase() == b.to_lowercase());
+        if within {
+            return Err(StatusCode::Failure);
+        }
+        let gate = self.files.commit_gate().exclusive().await;
+        let reached = self.reached[at].clone();
+        let (from, to) = (source.clone(), target.clone());
+        let moved = tokio::task::spawn_blocking(move || move_whole(&reached, &from, &to)).await;
+        drop(gate);
+        let entries = moved.map_err(|_| StatusCode::Failure)??;
+        self.audit(
+            at,
+            AuditAction::FolderRenamed,
+            Outcome::Success,
+            &source,
+            json!({ "to": display(&target), "entries": entries }),
+        )
+        .await;
+        Ok(())
+    }
+}
+
+/// A folder move's walk and rename, done together under the gate: how many entries moved with the
+/// folder, or the refusal of the first that may not move.
+fn move_whole(reached: &Reached, source: &[String], target: &[String]) -> Result<usize, StatusCode> {
+    let tree = &reached.tree;
+    let mut folders: Vec<Vec<String>> = vec![Vec::new()];
+    let mut moved = 0;
+    while let Some(below) = folders.pop() {
+        let at = joined(source, &below)?;
+        let entries = tree
+            .open_folder(&at)
+            .and_then(|folder| tree.list_all(&folder))
+            .map_err(|error| walked(&error))?;
+        for entry in entries {
+            moved += 1;
+            if moved > MAX_MOVED {
+                return Err(StatusCode::Failure);
+            }
+            let folder = match entry.kind {
+                EntryKind::Folder => true,
+                EntryKind::File => false,
+                EntryKind::ReparsePoint => return Err(StatusCode::PermissionDenied),
+            };
+            let mut inner = below.clone();
+            inner.push(entry.name);
+            let from: Vec<String> = source.iter().chain(&inner).cloned().collect();
+            let to: Vec<String> = target.iter().chain(&inner).cloned().collect();
+            reached
+                .may_move(&from, &to, folder)
+                .map_err(|_| StatusCode::PermissionDenied)?;
+            if folder {
+                folders.push(inner);
+            }
+        }
+    }
+    let (from_folder, name) = parent(source)?;
+    let (to_folder, new_name) = parent(target)?;
+    let from = tree.open_folder(&from_folder).map_err(|error| status(&error))?;
+    let to = tree.open_folder(&to_folder).map_err(|error| status(&error))?;
+    tree.rename(&from, &name, &to, &new_name, false)
+        .map_err(|error| status(&error))?;
+    Ok(moved)
+}
+
+/// The path of a folder the walk lists, below the folder moved.
+fn joined(source: &[String], below: &[String]) -> Result<RelativePath, StatusCode> {
+    RelativePath::new(source.iter().chain(below).cloned()).map_err(|_| StatusCode::PermissionDenied)
+}
+
+/// How a walk's refusal reads: what it found below the folder refuses the move; only a failure
+/// reads otherwise.
+fn walked(error: &TreeError) -> StatusCode {
+    match error {
+        TreeError::NotFound => StatusCode::NoSuchFile,
+        TreeError::Io(_) | TreeError::InUse => StatusCode::Failure,
+        _ => StatusCode::PermissionDenied,
     }
 }
 
@@ -843,10 +967,13 @@ impl russh_sftp::server::Handler for Sftp {
         if !files::creatable(&name) {
             return Err(StatusCode::PermissionDenied);
         }
+        // Shared with commits: a folder move holds it alone while it walks.
+        let gate = self.files.commit_gate().shared().await;
         self.blocking(at, move |tree| {
             tree.make_folder(&tree.open_folder(&folder)?, &name)
         })
         .await?;
+        drop(gate);
         self.audit(at, AuditAction::FolderCreated, Outcome::Success, &path, json!({}))
             .await;
         Ok(ok(id))
@@ -857,10 +984,12 @@ impl russh_sftp::server::Handler for Sftp {
         self.fresh(at).await;
         self.reached[at].allow(&path, Right::RemoveFolder)?;
         let (folder, name) = parent(&path)?;
+        let gate = self.files.commit_gate().shared().await;
         self.blocking(at, move |tree| {
             tree.remove_folder(&tree.open_folder(&folder)?, &name)
         })
         .await?;
+        drop(gate);
         self.audit(at, AuditAction::FolderRemoved, Outcome::Success, &path, json!({}))
             .await;
         Ok(ok(id))
