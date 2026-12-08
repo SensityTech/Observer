@@ -330,6 +330,7 @@ fn place(root: &Path, build: u32, archive_sha256: &str) {
 }
 
 /// What a setup saves for a server of `edition`, with the folder the lab never reads.
+#[cfg(windows)]
 fn launch_of(
     edition: observer_domain::edition::Edition,
     dir: &Path,
@@ -352,6 +353,7 @@ fn launch_of(
 }
 
 /// cfx-server build 182 as an install leaves it, as far as its Windows archive was measured.
+#[cfg(windows)]
 fn place_cfx_server(root: &Path) {
     let dir = root.join("cfx-server/182");
     fs::create_dir_all(dir.join("system_resources/chat")).unwrap();
