@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { meQuery } from '../api/auth';
@@ -47,9 +47,15 @@ const node = (id: string, name: string, state: NodeEntry['state'], servers: stri
     updateRequestedAt: null,
 });
 
-/** The switcher, the API answering `list` for the servers and `nodes` for a hub's, or that it is none. */
+/** The paths the panel asked the API for, in order. */
+const askedPaths = () => vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+
+/**
+ * The switcher, the API answering `list` for the servers and `nodes` for a hub's, or that it is
+ * none: only a hub says so in its list, and has nodes to answer.
+ */
 const shown = (
-    list: ServerList,
+    list: Omit<ServerList, 'hub'>,
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
     nodes: NodeList | null = null,
 ) => {
@@ -57,7 +63,7 @@ const shown = (
         'fetch',
         vi.fn(async (url: string) => {
             if (!url.endsWith('/api/nodes')) {
-                return Response.json(list);
+                return Response.json({ ...list, hub: nodes !== null });
             }
             return nodes === null
                 ? Response.json({ code: 'feature_disabled' }, { status: 404 })
@@ -155,6 +161,17 @@ describe('ServerSwitcher', () => {
 
         await findByLabelText(en.shell.serverSwitch);
         expect(currentServer()).toBe(DEFAULT_SERVER);
+    });
+
+    it('should never ask an Observer that is no hub for its nodes, which it would answer with a 404', async () => {
+        shown({
+            servers: [entry('default', 'Los Santos', 'online'), entry('test', 'Test', null)],
+            several: true,
+        });
+        await waitFor(() => expect(askedPaths()).toContain('/api/servers'));
+        await act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+        expect(askedPaths()).not.toContain('/api/nodes');
     });
 
     it("should offer a hub's nodes, then the servers of the node chosen, whose calls go through the hub", async () => {

@@ -32,7 +32,12 @@ const entry = (overrides: Partial<NodeEntry>): NodeEntry => ({
     ...overrides,
 });
 
-/** The API, answering each `METHOD /path` from `routes`; anything else is not found. */
+const hubServers = () => Response.json({ servers: [], several: false, hub: true });
+
+/**
+ * The API, answering each `METHOD /path` from `routes`; anything else is not found. The list of
+ * servers says this Observer is a hub unless `routes` says otherwise.
+ */
 const serve = (routes: Record<string, (body: unknown) => Response>) => {
     const sent: { route: string; body: unknown }[] = [];
     vi.stubGlobal(
@@ -41,7 +46,7 @@ const serve = (routes: Record<string, (body: unknown) => Response>) => {
             const route = `${init.method ?? 'GET'} ${String(input).replace(/^\/api/, '')}`;
             const body: unknown = init.body === undefined ? undefined : JSON.parse(String(init.body));
             sent.push({ route, body });
-            const answer = routes[route];
+            const answer = routes[route] ?? (route === 'GET /servers' ? hubServers : undefined);
             return answer ? answer(body) : Response.json({ code: 'not_found', params: {} }, { status: 404 });
         }),
     );
@@ -54,12 +59,15 @@ describe('Nodes settings', () => {
         vi.unstubAllGlobals();
     });
 
-    it('should say how to make this Observer a hub while it is none', async () => {
-        serve({ 'GET /nodes': () => Response.json({ code: 'feature_disabled' }, { status: 404 }) });
+    it('should say how to make this Observer a hub while it is none, without asking it for nodes', async () => {
+        const sent = serve({
+            'GET /servers': () => Response.json({ servers: [], several: false, hub: false }),
+        });
         await openSettings('/settings/nodes');
 
-        expect(screen.getByText(nodes.off)).not.toBeNull();
+        expect(await screen.findByText(nodes.off)).not.toBeNull();
         expect(screen.queryByRole('button', { name: nodes.addButton })).toBeNull();
+        expect(sent.some(({ route }) => route === 'GET /nodes')).toBe(false);
     });
 
     it("should list each node with its state, its key and its servers' last known states", async () => {

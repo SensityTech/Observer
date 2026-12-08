@@ -6,16 +6,22 @@ import type { NodeLink } from './generated/NodeLink';
 import type { NodeList } from './generated/NodeList';
 import type { NodePairing } from './generated/NodePairing';
 import type { NodeSettings } from './generated/NodeSettings';
+import { serversQuery } from './servers';
 
 const off = (error: unknown) => error instanceof ApiError && error.code === 'feature_disabled';
 
 /**
  * A hub's nodes, null where the hub feature does not run. The `nodes` topic keeps it current once
- * read; this read is for before the socket, and after it was down.
+ * read; this read is for before the socket, after it was down, and after a change.
  */
 export const nodesQuery = queryOptions({
     queryKey: ['nodes'],
-    queryFn: async ({ signal }): Promise<NodeList | null> => {
+    queryFn: async ({ signal, client }): Promise<NodeList | null> => {
+        // Asked only where the hub runs: anywhere else the route answers 404, which the browser
+        // logs on every page. The list of servers says, to every account.
+        if (!(await client.fetchQuery(serversQuery)).hub) {
+            return null;
+        }
         try {
             return await getJson<NodeList>('/nodes', signal);
         } catch (error) {
@@ -25,6 +31,7 @@ export const nodesQuery = queryOptions({
             throw error;
         }
     },
+    staleTime: Infinity,
 });
 
 const node = (id: string) => `/nodes/${encodeURIComponent(id)}`;

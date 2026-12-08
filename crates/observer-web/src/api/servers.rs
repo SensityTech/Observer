@@ -39,6 +39,7 @@ pub(crate) async fn list(
             .map(|server| server.supervision.status().borrow().state);
     }
     list.servers.retain(|entry| !entry.permissions.is_empty());
+    list.hub = state.hub().is_ok();
     Ok(Json(list))
 }
 

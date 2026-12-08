@@ -2,11 +2,15 @@
 import type { ServerEntry } from "./ServerEntry";
 
 /**
- * `GET /api/servers`: every server this Observer runs, in the panel's order, and whether it can
- * run more than one.
+ * `GET /api/servers`: every server this Observer runs, in the panel's order, whether it can
+ * run more than one, and whether it is a hub.
  */
 export type ServerList = { servers: Array<ServerEntry>, 
 /**
  * The `servers` feature runs: the owner may add servers.
  */
-several: boolean, };
+several: boolean, 
+/**
+ * The `hub` feature runs: the panel reads the hub's nodes, which every account may.
+ */
+hub: boolean, };

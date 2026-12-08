@@ -33,8 +33,8 @@ pub fn valid_name(name: &str) -> bool {
         && !name.chars().any(char::is_control)
 }
 
-/// `GET /api/servers`: every server this Observer runs, in the panel's order, and whether it can
-/// run more than one.
+/// `GET /api/servers`: every server this Observer runs, in the panel's order, whether it can
+/// run more than one, and whether it is a hub.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
@@ -42,6 +42,8 @@ pub struct ServerList {
     pub servers: Vec<ServerEntry>,
     /// The `servers` feature runs: the owner may add servers.
     pub several: bool,
+    /// The `hub` feature runs: the panel reads the hub's nodes, which every account may.
+    pub hub: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]

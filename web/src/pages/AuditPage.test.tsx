@@ -44,6 +44,7 @@ const ONE: ServerList = {
         },
     ],
     several: false,
+    hub: false,
 };
 
 const page = async (newest: number, servers = ONE, server: string | null = null) => {
@@ -139,6 +140,7 @@ describe('AuditPage', () => {
                 },
             ],
             several: true,
+            hub: false,
         };
         const { getAllByText, getByLabelText, getByText, live } = await page(1, several, 'test');
 

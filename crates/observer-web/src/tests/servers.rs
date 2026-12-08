@@ -736,6 +736,21 @@ impl Server {
 }
 
 #[tokio::test]
+async fn the_list_of_servers_tells_every_account_whether_this_observer_is_a_hub() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let nobody = server.member(&owner, "grace", "0").await;
+
+    for session in [&owner, &nobody] {
+        let listed = server
+            .call(Method::GET, "/api/servers", Some(session), None)
+            .await;
+        assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
+        assert_eq!(listed.json()["hub"], false);
+    }
+}
+
+#[tokio::test]
 async fn servers_are_added_only_once_the_owner_turns_the_feature_on() {
     let server = Server::new().await;
     let owner = server.owner().await;

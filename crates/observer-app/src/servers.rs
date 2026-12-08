@@ -41,7 +41,7 @@ impl Servers {
     }
 
     /// Every server this Observer runs, in the panel's order: the default one alone unless `all`.
-    /// The states are the web's to fill, from the services that run.
+    /// The states and whether the hub runs are the web's to fill, from the services that run.
     pub async fn list(&self, all: bool) -> Result<ServerList, Error> {
         let rows = self.db.read(servers::list).await?;
         Ok(ServerList {
@@ -58,6 +58,7 @@ impl Servers {
                 })
                 .collect(),
             several: all,
+            hub: false,
         })
     }
 

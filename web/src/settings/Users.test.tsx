@@ -77,7 +77,7 @@ const server = (id: string, name: string) => ({
     permissions: '1',
 });
 
-const ONE_SERVER: ServerList = { servers: [server('default', 'Server')], several: false };
+const ONE_SERVER: ServerList = { servers: [server('default', 'Server')], several: false, hub: false };
 
 const serve = (servers = ONE_SERVER) => {
     const sent: { route: string; body: unknown }[] = [];
@@ -188,6 +188,7 @@ describe('Roles in Users and permissions', () => {
         const sent = serve({
             servers: [server('default', 'Los Santos'), server('test', 'Test')],
             several: true,
+            hub: false,
         });
         await openSettings('/settings/users');
 
@@ -208,7 +209,11 @@ describe('Roles in Users and permissions', () => {
     });
 
     it('should say where an account limited to some servers holds its own permissions', async () => {
-        serve({ servers: [server('default', 'Los Santos'), server('test', 'Test')], several: true });
+        serve({
+            servers: [server('default', 'Los Santos'), server('test', 'Test')],
+            several: true,
+            hub: false,
+        });
         await openSettings('/settings/users');
 
         const accounts = await screen.findByRole('table', { name: en.users.caption });
@@ -222,6 +227,7 @@ describe('Roles in Users and permissions', () => {
         const sent = serve({
             servers: [server('default', 'Los Santos'), server('test', 'Test')],
             several: true,
+            hub: false,
         });
         await openSettings('/settings/users');
 
@@ -245,6 +251,7 @@ describe('Roles in Users and permissions', () => {
         const sent = serve({
             servers: [server('default', 'Los Santos'), server('test', 'Test')],
             several: true,
+            hub: false,
         });
         await openSettings('/settings/users');
 

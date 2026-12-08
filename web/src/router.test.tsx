@@ -122,7 +122,7 @@ const panel = (path: string, cached: [readonly unknown[], unknown][]) => {
     window.history.replaceState(null, '', path);
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     // No server tells another set of permissions: each account holds what its own says. No hub.
-    client.setQueryData(serversQuery.queryKey, { servers: [], several: false });
+    client.setQueryData(serversQuery.queryKey, { servers: [], several: false, hub: false });
     client.setQueryData(nodesQuery.queryKey, null);
     for (const [key, data] of cached) {
         client.setQueryData(key, data);
@@ -233,6 +233,7 @@ describe('the panel router', () => {
                         },
                     ],
                     several: true,
+                    hub: false,
                 },
             ],
         ]);
@@ -299,7 +300,7 @@ describe('the panel router', () => {
             'fetch',
             vi.fn(async (url: string) =>
                 url === '/api/servers'
-                    ? Response.json({ servers: [], several: false })
+                    ? Response.json({ servers: [], several: false, hub: false })
                     : url === '/api/nodes'
                       ? Response.json({ code: 'feature_disabled' }, { status: 404 })
                       : Response.json({ sessionKey: 'key', me: OWNER }),

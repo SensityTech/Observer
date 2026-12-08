@@ -87,6 +87,7 @@ const json = (body: unknown, status = 200) => Response.json(body, { status });
 
 const TWO_SERVERS: ServerList = {
     several: true,
+    hub: false,
     servers: [
         {
             id: 'default',
