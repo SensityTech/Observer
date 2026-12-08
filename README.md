@@ -1448,18 +1448,19 @@ host is known are the owner's.
 
 ## Crash knowledge
 
-The Player drops page groups players' crashes into signatures, such as
-`hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff writes what
-causes it, what the player can do and what the server can do, and notes what they found on a player's
-crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it shows text the
-staff and other communities wrote.
+Statistics' Stability view, where the player drops are, groups players' crashes into signatures,
+such as `hash:GTA5_b3095.exe+1A2B3C`. The crash knowledge says what a signature means: the staff
+writes what causes it, what the player can do and what the server can do, and notes what they found
+on a player's crash. Turn it on under Settings, Features (`crashKnowledge`); it starts off, since it
+shows text the staff and other communities wrote.
 
 - **An explanation matches one signature, or a pattern.** A pattern gives one or more parts of a
   signature, and each must match: its form, code name, module (without the game build), game build, a
   range of offsets in hex, the resource whose asset failed to load, or an error or exception code. The
   narrowest explanation comes first.
 - **Where it shows.** Beside each signature on the Crash signatures card, with the share of the range's
-  crashes the base explains, and beside each crash in the drop log. The Crash knowledge page lists
+  crashes the base explains, counted over every signature of the range and not only those the card
+  lists, and beside each crash in the drop log. The Crash knowledge page lists
   every explanation, with a search and how much of the crashes over 24 hours to 90 days it explains.
 - **Findings.** From a crash in the drop log, a writer notes what they found and may name the player;
   only who sees players sees the name. Forgetting the player deletes their findings.

@@ -64,7 +64,7 @@ describe('the Overview tile of player drops', () => {
         expect(drops.getByText('9.4').textContent).toBe(`9.4${en.drops.unit}`);
         expect(drops.getByRole('button', { name: en.drops.verdicts.noClearChange })).not.toBeNull();
         expect(drops.getByRole('link', { name: en.drops.overview.open }).getAttribute('href')).toBe(
-            '/drops?range=24h',
+            '/statistics/stability?range=24h',
         );
         expect(fetch).toHaveBeenCalledWith('/api/servers/default/drops/summary?range=24h', expect.anything());
     });

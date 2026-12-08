@@ -14,6 +14,11 @@ export type CfgFinding = { kind: FindingKind,
 severity: Severity, 
 /**
  * Relative to the data folder with `/`: the line's file, or the cfg for what the whole chain
- * lacks.
+ * lacks. Empty for an extra argument.
  */
-file: string, line: number | null, params: FindingParams, };
+file: string, line: number | null, params: FindingParams, 
+/**
+ * The extra argument of the launch settings it is about, counted from 1: FXServer sets each
+ * before it runs the cfg.
+ */
+argument?: number, };

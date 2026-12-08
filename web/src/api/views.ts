@@ -2,13 +2,21 @@ import { queryOptions } from '@tanstack/react-query';
 
 import { getJson } from './client';
 import type { PlayerViews } from './generated/PlayerViews';
+import type { PlayerViewsStatus } from './generated/PlayerViewsStatus';
 import { requestTicket } from './live';
 import { serverPath } from '../servers/current';
 
 const PATH = () => serverPath('/views');
 export const VIEW_PROTOCOL = 'observer.view.v1';
 
-/** The views under way, which also says whether the feature runs: off, it answers `feature_disabled`. */
+/** Whether the views run, which the server answers while they are off. */
+export const viewsStatusQuery = queryOptions({
+    queryKey: ['views', 'status'],
+    queryFn: ({ signal }) => getJson<PlayerViewsStatus>(`${PATH()}/status`, signal),
+    retry: false,
+});
+
+/** The views under way and their limits, while the feature runs. */
 export const viewsQuery = queryOptions({
     queryKey: ['views'],
     queryFn: ({ signal }) => getJson<PlayerViews>(PATH(), signal),

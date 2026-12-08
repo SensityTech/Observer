@@ -1,7 +1,7 @@
 // The schedule's two rules on the fake. A restart whose time comes while no one is online is
 // skipped. The memory limit reads FXServer's private memory, the figure the Overview shows, which the
-// fake holds at `fake_memory_mb` megabytes from its start; the restart it plans waits for a run up an
-// hour, which only the engine's own tests see.
+// fake holds at `fake_memory_mb` megabytes from its start; the global setup has a run settled after
+// seconds rather than an hour, and the restart planned seconds ahead rather than ten minutes.
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 
@@ -67,8 +67,8 @@ export const scheduleFlows = (page: () => Page, env: (name: string) => string) =
         await save(at);
     });
 
-    test('the memory limit is set in gigabytes, and reads the private memory the Overview shows', async () => {
-        test.setTimeout(120_000);
+    test('past its memory limit for a minute, a settled run is restarted as Observer planned', async () => {
+        test.setTimeout(300_000);
         const at = page();
         const cfg = join(env('E2E_SERVER_DATA'), 'server.cfg');
         const before = readFileSync(cfg, 'utf8');
@@ -82,10 +82,8 @@ export const scheduleFlows = (page: () => Page, env: (name: string) => string) =
 
         await restart(at);
         await fromRail(at, en.nav.overview);
-        await at.getByRole('button', { name: new RegExp(`^${en.overview.details}`) }).click();
-        const memory = at
-            .getByRole('region', { name: en.overview.details, exact: true })
-            .getByRole('region', { name: en.tiles.memory.label, exact: true });
+        await at.getByRole('link', { name: en.overview.measures, exact: true }).click();
+        const memory = at.getByRole('main').getByRole('region', { name: en.tiles.memory.label, exact: true });
         await expect
             .poll(
                 async () => {
@@ -98,16 +96,26 @@ export const scheduleFlows = (page: () => Page, env: (name: string) => string) =
                 { timeout: 60_000 },
             )
             .toBeGreaterThan(512);
-        // A run this young is past its limit by what it needs from its start: nothing is planned.
+
+        // Settled, then past the limit for a minute: the restart comes a few seconds ahead.
+        const settled = Number(env('E2E_MEMORY_SETTLED'));
+        const lead = Number(env('E2E_MEMORY_LEAD'));
         await fromRail(at, en.nav.schedule);
-        await expect(at.getByRole('region', { name: words.nextTitle })).not.toContainText(
-            'Planned by Observer',
-        );
+        const next = at.getByRole('region', { name: words.nextTitle });
+        await expect(async () => {
+            await at.reload();
+            await expect(next).toContainText('Planned by Observer', { timeout: 2_000 });
+        }).toPass({ timeout: (settled + 60 + 30) * 1000, intervals: [2_000] });
+        // The next run starts at its usual memory, past no limit.
+        writeFileSync(cfg, before);
+        await fromRail(at, en.nav.overview);
+        await expect(at.getByText(en.server_state.restartedOnSchedule)).toBeVisible({
+            timeout: (lead + 60) * 1000,
+        });
 
         await at.goto('/settings/restarts');
         await restarts.getByLabel(items.memoryLimit.label, { exact: true }).uncheck();
         await save(at);
-        writeFileSync(cfg, before);
         // Left on the Overview: a settings page links its own entries under the rail's names.
         await fromRail(at, en.nav.overview);
     });

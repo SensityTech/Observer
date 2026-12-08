@@ -621,6 +621,9 @@ pub struct Coverage {
     pub missed: i64,
     /// Left open when Observer stopped.
     pub lost: i64,
+    /// Reported dropped, yet FXServer's next player list still showed them, under the same net id
+    /// and licence.
+    pub still_listed: i64,
 }
 
 /// `GET /servers/default/drops/summary`.
@@ -969,6 +972,8 @@ pub struct DropLogRow {
     /// Closed by Observer rather than reported.
     pub synthesized: bool,
     pub incident: bool,
+    /// FXServer's next player list still showed the player after this reported drop.
+    pub still_listed: bool,
 }
 
 /// `GET /servers/default/drops/log`: newest first.

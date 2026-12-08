@@ -92,6 +92,18 @@ fn drops_of(counts: &Counts, category: DropCategory) -> i64 {
         .sum()
 }
 
+/// The quarters of the hour from `from_ms`, added up.
+fn rolled_hour(conn: &Connection, from_ms: i64, now_ms: i64) -> Counts {
+    let mut hour = Counts::default();
+    for quarter in quarterly(conn, from_ms / 1000, from_ms / 1000 + 3600, now_ms)
+        .unwrap()
+        .values()
+    {
+        hour.add(quarter);
+    }
+    hour
+}
+
 #[test]
 fn an_hour_rolled_up_counts_what_its_sessions_say() {
     let mut conn = lab();
@@ -100,16 +112,9 @@ fn an_hour_rolled_up_counts_what_its_sessions_say() {
     session(&mut conn, 3, 20, None);
 
     roll(&mut conn, &[0], 70);
-    let rolled = hourly(
-        &conn,
-        START_MS / 1000,
-        START_MS / 1000 + 3600,
-        START_MS + 70 * MINUTE,
-    )
-    .unwrap();
+    let hour = &rolled_hour(&conn, START_MS, START_MS + 70 * MINUTE);
     let live = live(&conn, START_MS, START_MS + HOUR_MS, START_MS + 70 * MINUTE).unwrap();
 
-    let hour = &rolled[&(START_MS / 1000)];
     assert_eq!(drops_of(hour, DropCategory::Crash), 1);
     assert_eq!(drops_of(hour, DropCategory::Quit), 1);
     // 30 + 40 + 40 minutes played in the hour; the open session counts up to the hour's end.
@@ -127,7 +132,7 @@ fn rolling_an_hour_up_twice_gives_the_same_rows() {
     roll(&mut conn, &[0], 70);
 
     let rows: i64 = conn
-        .query_row("SELECT count(*) FROM drop_1h", [], |row| row.get(0))
+        .query_row("SELECT count(*) FROM drop_15m", [], |row| row.get(0))
         .unwrap();
     assert_eq!(rows, 1);
 }
@@ -244,13 +249,7 @@ fn classifying_a_session_gives_it_its_group_and_reopens_its_hour() {
         [START_MS / 1000]
     );
     roll(&mut conn, &[0], 70);
-    let hour = &hourly(
-        &conn,
-        START_MS / 1000,
-        START_MS / 1000 + 3600,
-        START_MS + 70 * MINUTE,
-    )
-    .unwrap()[&(START_MS / 1000)];
+    let hour = &rolled_hour(&conn, START_MS, START_MS + 70 * MINUTE);
     assert_ne!(hour.groups[0].subject, 0);
     let signature = signatures(&conn, &[hour.groups[0].subject]).unwrap();
     assert_eq!(signature[0].signature, "error:ERR_GFX_D3D_INIT");

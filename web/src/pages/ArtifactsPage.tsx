@@ -1169,6 +1169,7 @@ function AvailableCard({
                                                             {words.supportEnds(supportEnds)}
                                                         </span>
                                                     )}
+                                                    {supportEnds !== null && lifeEnds !== null && ' · '}
                                                     {lifeEnds !== null && (
                                                         <span className="whitespace-nowrap">
                                                             {words.lifeEnds(lifeEnds)}

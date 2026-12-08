@@ -555,15 +555,22 @@ export function Findings({
                                 <span className="text-small text-ink">
                                     {words.kinds[finding.kind](finding.params)}
                                 </span>
-                                <button
-                                    type="button"
-                                    className="font-mono text-meta text-ink-3 underline-offset-2 [overflow-wrap:anywhere] hover:text-ink-2 hover:underline"
-                                    onClick={() => onOpen(finding)}
-                                >
-                                    {finding.line === null
-                                        ? finding.file
-                                        : `${finding.file}:${format.number(finding.line, { useGrouping: false })}`}
-                                </button>
+                                {finding.argument === undefined ? (
+                                    <button
+                                        type="button"
+                                        className="font-mono text-meta text-ink-3 underline-offset-2 [overflow-wrap:anywhere] hover:text-ink-2 hover:underline"
+                                        onClick={() => onOpen(finding)}
+                                    >
+                                        {finding.line === null
+                                            ? finding.file
+                                            : `${finding.file}:${format.number(finding.line, { useGrouping: false })}`}
+                                    </button>
+                                ) : (
+                                    // No file to open: the arguments are set in Settings, under Launch.
+                                    <span className="text-meta text-ink-3">
+                                        {words.argument(finding.argument)}
+                                    </span>
+                                )}
                                 {fix?.applies(finding) === true && (
                                     <Button size="sm" onClick={() => fix.onFix(finding)}>
                                         {fix.label}

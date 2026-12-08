@@ -133,6 +133,7 @@ pub fn scan_cfg(
         system_resources,
         follow_outside: true,
         convars: None,
+        arguments: Vec::new(),
     };
     let resources = server_data::walk(folder);
     Ok(cfg::scan(folder, cfg_file, &text, &resources, &context))

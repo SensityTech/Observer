@@ -5,7 +5,7 @@ import type { DropsRange } from '../api/generated/DropsRange';
 import { defined, oneOf, text } from '../lib/search';
 
 // The page keeps its range, its chart and the log's filters in the address, so the profile, the
-// Diagnostics page and the cards of the page itself link to a filtered view: `/drops?run=12`.
+// Diagnostics page and the cards of the page itself link to a filtered view: `/statistics/stability?run=12`.
 
 export const RANGES: DropsRange[] = ['24h', '7d', '30d', '90d'];
 

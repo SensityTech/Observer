@@ -59,7 +59,7 @@ function Dropped({
             <span>{t.drops.crash.dropped(players)}</span>
             {withLog && players > 0 && (
                 <Link
-                    to="/drops"
+                    to="/statistics/stability"
                     search={{ range: rangeCovering(at, now), run }}
                     className="inline-flex items-center gap-1 rounded-xs font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline max-md:min-h-11"
                 >
