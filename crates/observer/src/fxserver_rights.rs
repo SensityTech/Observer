@@ -7,13 +7,14 @@
 //! start and `observer service uninstall` take back what an earlier run gave.
 
 use std::io;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use anyhow::Context;
 use observer_app::{Features, Servers};
 use observer_domain::features::Feature;
 use observer_platform::acl::{self, FolderRight};
+use observer_platform::inside;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
@@ -76,43 +77,9 @@ pub fn overlaps(folder: &Path, own: &[PathBuf]) -> bool {
         .any(|path| inside(folder, path) || inside(path, folder))
 }
 
-/// Whether `path` is `folder` or lies inside it, letter case aside on Windows, as it has it.
-pub fn inside(path: &Path, folder: &Path) -> bool {
-    let words = |path: &Path| -> Vec<String> {
-        path.components()
-            .filter(|component| !matches!(component, Component::CurDir))
-            .map(|component| {
-                let word = component.as_os_str().to_string_lossy();
-                if cfg!(windows) {
-                    word.to_lowercase()
-                } else {
-                    word.into_owned()
-                }
-            })
-            .collect()
-    };
-    let (path, folder) = (words(path), words(folder));
-    path.len() >= folder.len() && path[..folder.len()] == folder[..]
-}
-
-fn same(one: &Path, other: &Path) -> bool {
+/// Whether two paths lead to the same folder on this host.
+pub fn same(one: &Path, other: &Path) -> bool {
     inside(one, other) && inside(other, one)
-}
-
-/// A path as the file system resolves it, links followed, or made absolute while it is missing.
-pub fn resolved(path: &Path) -> PathBuf {
-    let Ok(real) = std::fs::canonicalize(path) else {
-        return std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-    };
-    // `\\?\C:\…` compares as another prefix than `C:\…`: a disk's path drops it.
-    #[cfg(windows)]
-    if let Some(text) = real.to_str()
-        && let Some(rest) = text.strip_prefix(r"\\?\")
-        && rest.as_bytes().get(1) == Some(&b':')
-    {
-        return PathBuf::from(rest);
-    }
-    real
 }
 
 /// The folders the launch settings of the servers name, each once: every server's, or the
@@ -132,7 +99,8 @@ pub async fn server_folders(servers: &Servers, all: bool) -> anyhow::Result<Vec<
         else {
             continue;
         };
-        let folder = resolved(Path::new(&stored.settings.data_path));
+        let folder = std::path::absolute(&stored.settings.data_path)
+            .with_context(|| format!("cannot resolve {}", stored.settings.data_path))?;
         if !folders.iter().any(|listed| same(listed, &folder)) {
             folders.push(folder);
         }
@@ -234,8 +202,7 @@ impl FolderRights {
     fn apply(&self, wanted: &[PathBuf]) -> anyhow::Result<()> {
         let granted =
             read_record(&self.record).with_context(|| format!("cannot read {}", self.record.display()))?;
-        let own: Vec<PathBuf> = self.own.iter().map(|path| resolved(path)).collect();
-        let changes = changes(wanted, &granted, &own);
+        let changes = changes(wanted, &granted, &self.own);
         let account = &self.account;
         for folder in &changes.refused {
             warn!(

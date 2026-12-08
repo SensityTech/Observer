@@ -26,10 +26,11 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use crate::config::{Config, DataPaths};
-use crate::fxserver_rights::{self, inside, overlaps};
+use crate::fxserver_rights::{self, overlaps, same};
 use crate::server_run::ServerLine;
 use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 use crate::{lock, run, update};
+use observer_platform::inside;
 
 pub const NAME: &str = "Observer";
 /// The account FXServer runs as, apart from Observer, unless the install names another.
@@ -624,11 +625,7 @@ pub async fn uninstall(args: &UninstallArgs) -> anyhow::Result<()> {
             }
             let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
             for folder in fxserver_rights::read_record(&record).unwrap_or_default() {
-                if !plan
-                    .grants
-                    .iter()
-                    .any(|grant| inside(&grant.folder, &folder) && inside(&folder, &grant.folder))
-                {
+                if !plan.grants.iter().any(|grant| same(&grant.folder, &folder)) {
                     println!("take {grantee}'s rights on {}", folder.display());
                 }
             }
@@ -684,10 +681,7 @@ fn revoke(plan: &Plan, sid: &Sid) {
     let given = fxserver_rights::read_record(&record).unwrap_or_default();
     let mut folders: Vec<&Path> = plan.grants.iter().map(|grant| grant.folder.as_path()).collect();
     for folder in &given {
-        if !folders
-            .iter()
-            .any(|listed| inside(listed, folder) && inside(folder, listed))
-        {
+        if !folders.iter().any(|listed| same(listed, folder)) {
             folders.push(folder);
         }
     }
