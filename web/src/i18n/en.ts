@@ -6201,6 +6201,7 @@ export const en = {
     reauth: {
         title: 'Confirm your password',
         body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        twoFactorTitle: 'Confirm it’s you',
         twoFactorBody:
             'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
         password: 'Password',

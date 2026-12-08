@@ -189,6 +189,7 @@ export const passwordChange = section('passwordChange', {
 export const reauth = section('reauth', {
     title: 'Confirmez votre mot de passe',
     body: 'Cette action demande de nouveau votre mot de passe. Une fois confirmé, il n’est plus demandé pendant 10 minutes.',
+    twoFactorTitle: 'Confirmez que c’est vous',
     twoFactorBody:
         'Cette action demande de nouveau votre mot de passe et un code de votre application d’authentification. Une fois confirmés, ils ne sont plus demandés pendant 10 minutes.',
     password: 'Mot de passe',

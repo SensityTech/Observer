@@ -160,7 +160,7 @@ function ReauthForm({ twoFactor, onDone }: { twoFactor: boolean; onDone: (confir
 
     return (
         <Dialog
-            title={t.reauth.title}
+            title={twoFactor ? t.reauth.twoFactorTitle : t.reauth.title}
             onClose={() => onDone(false)}
             onSubmit={submit}
             closeOnBackdrop={password === ''}
