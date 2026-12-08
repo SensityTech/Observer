@@ -1,5 +1,5 @@
-//! The live map: its settings and image for the panel, the owner's image from a host path, and the
-//! settings' changes. The positions come over the websocket.
+//! The live map: its settings, image and tiles for the panel, the owner's image from a host path, and
+//! the settings' changes. The positions come over the websocket.
 
 use axum::body::Body;
 use axum::http::{HeaderValue, StatusCode, header};
@@ -7,11 +7,11 @@ use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
 use observer_app::Caller;
 use observer_domain::error::ErrorCode;
-use observer_domain::map::{MapImage, MapImageRequest, MapSettings, MapView};
+use observer_domain::map::{MapImage, MapImageRequest, MapSettings, MapTileQuery, MapView};
 use tokio_util::io::ReaderStream;
 
 use crate::error::Failure;
-use crate::extract::{JsonBody, Server};
+use crate::extract::{JsonBody, Params, QueryParams, Server};
 
 pub(crate) async fn view(Server(state): Server) -> Result<Json<MapView>, Failure> {
     Ok(Json(state.map()?.view().await?))
@@ -30,6 +30,26 @@ pub(crate) async fn image(Server(state): Server) -> Result<Response, Failure> {
         header::CONTENT_TYPE,
         HeaderValue::from_static(kind.content_type()),
     );
+    headers.insert(
+        header::CACHE_CONTROL,
+        HeaderValue::from_static("private, max-age=31536000, immutable"),
+    );
+    Ok(response)
+}
+
+/// A tile of the image of the version asked, kept by the browser as the image is.
+pub(crate) async fn tile(
+    Server(state): Server,
+    Params((zoom, x, y)): Params<(u8, u32, u32)>,
+    QueryParams(query): QueryParams<MapTileQuery>,
+) -> Result<Response, Failure> {
+    let (path, content_type) = state.map()?.tile_file(&query.v, zoom, x, y)?;
+    let bytes = tokio::fs::read(&path)
+        .await
+        .map_err(|_| Failure::from(ErrorCode::NotFound))?;
+    let mut response = Body::from(bytes).into_response();
+    let headers = response.headers_mut();
+    headers.insert(header::CONTENT_TYPE, HeaderValue::from_static(content_type));
     headers.insert(
         header::CACHE_CONTROL,
         HeaderValue::from_static("private, max-age=31536000, immutable"),
