@@ -980,7 +980,9 @@ Whatever the groups say, no one reaches the cfg files (`*.cfg`, which hold the l
 database string), `cache/`, Observer's own folders and `observer.toml`, `.git`, `.env` files and key
 files. Every change is in the audit log; uploads are written to a temporary file and swapped in only
 when complete, so FXServer never reads half a file. Observer never restarts a resource after an
-upload: restart it on the [Resources](#resources) page, or let your own resource react.
+upload: restart it on the [Resources](#resources) page, or let your own resource react to
+`observer:filesChanged`, which tells the server's resources what each login changed, a few seconds of
+it at a time ([contract 11](resource/CONTRACT.md#observerfileschanged)).
 
 ## What changed since the last start
 
@@ -1698,6 +1700,12 @@ and finds players by them. Who a player is stays their licence: a label never li
 
 Your resources can write to the panel's log channels through the bridge's `log` export, in place of
 the channels of a Discord server fed by webhooks: see [Logs](#logs).
+
+Your resources can read what Observer knows of the server at any time, through the bridge's
+`getServerState`, `getNextRestart`, `getMaintenance` and `getAllowlist` exports: whether the server is
+online, when it restarts next and why, whether maintenance mode and the allowlist are on. Observer tells
+the bridge once the server is online and at each change, and the bridge raises `observer:stateChanged`
+([contract 11](resource/CONTRACT.md#server-state)).
 
 Resources written for txAdmin keep working with **Send txAdmin's events too**, in the launch settings
 and the setup's last step: from the next start of FXServer, the bridge also raises txAdmin's events,
