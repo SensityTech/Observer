@@ -471,7 +471,7 @@ impl Feature {
             Self::Restore => &["/servers/{server}/backups/restore"],
             Self::CrashKnowledge => &["/servers/{server}/crash-knowledge"],
             Self::Servers => &["/settings/servers"],
-            Self::Hub => &["/nodes"],
+            Self::Hub => &["/nodes", "/audit/nodes"],
             Self::Node => &["/settings/node"],
         }
     }

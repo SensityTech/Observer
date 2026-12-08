@@ -873,3 +873,48 @@ async fn a_ban_of_every_server_refuses_on_each_and_one_of_this_server_on_its_own
     default_task.close().await;
     test_task.close().await;
 }
+
+#[tokio::test]
+async fn a_ban_from_the_hub_is_lifted_or_changed_at_the_hub_alone() {
+    let lab = Lab::new().await;
+    let (bans, task) = lab.bans();
+    let now = lab.clock.now();
+    let hub_ban = observer_domain::bans::HubBan {
+        code: "HHHH-HHHH".to_owned(),
+        name: None,
+        license: None,
+        reason: "Aimbot".to_owned(),
+        by: "ada".to_owned(),
+        created_at: now,
+        ends_at: None,
+        held: vec![("license".to_owned(), "a".repeat(40))],
+    };
+    lab.db
+        .write(move |tx| stored::take_from_hub(tx, &[hub_ban], now))
+        .await
+        .unwrap();
+    let caller = staff(Permissions::BANS_LIFT | Permissions::BANS_EDIT);
+
+    let lift = bans
+        .lift(&caller, "HHHH-HHHH", LiftRequest { reason: None })
+        .await
+        .unwrap_err();
+    let edit = bans
+        .edit(
+            &caller,
+            "HHHH-HHHH",
+            BanEditRequest {
+                reason: Some("Other".to_owned()),
+                ends: None,
+            },
+        )
+        .await
+        .unwrap_err();
+
+    assert_eq!(refused(lift).code, ErrorCode::BanFromHub);
+    assert_eq!(refused(edit).code, ErrorCode::BanFromHub);
+    let kept = bans.by_code("HHHH-HHHH").await.unwrap();
+    assert!(kept.from_hub);
+    assert_eq!(kept.state, BanState::Active);
+    task.close().await;
+}

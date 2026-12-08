@@ -3,10 +3,11 @@
 //! through the API's own routes.
 
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, PoisonError};
 
 use jiff::Timestamp;
-use observer_domain::audit::{AuditAction, AuditEntry, Outcome as AuditOutcome};
+use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, Outcome as AuditOutcome};
+use observer_domain::bans::HubBan;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::nodes::{HubLinkState, NodeHub, NodeLink, NodePair, NodeSettings};
 use observer_link::handshake::{
@@ -61,6 +62,18 @@ struct Inner {
     paired: watch::Sender<u64>,
     /// One pairing or unpairing at a time.
     pairing: AsyncMutex<()>,
+    /// The hub's version, the account there that asked this node to run it, and where the hub
+    /// answered from, once the hub proved its key and turned the node away for its version.
+    update: std::sync::Mutex<Option<HubUpdate>>,
+}
+
+/// The hub's request to run its version.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HubUpdate {
+    pub version: String,
+    /// The hub's account that asked.
+    pub by: String,
+    pub hub: std::net::IpAddr,
 }
 
 /// A link through its handshake: numbered frames from here on.
@@ -87,6 +100,7 @@ impl Node {
                 settings: watch::Sender::new(settings),
                 paired: watch::Sender::new(0),
                 pairing: AsyncMutex::new(()),
+                update: std::sync::Mutex::default(),
             }),
         })
     }
@@ -360,7 +374,21 @@ impl Node {
             .map_err(|error| unreachable(&error))?;
         match receive::<Outcome>(&mut socket).await? {
             Outcome::Welcome { .. } => {}
-            Outcome::Refused { reason } => return Err(self.refusal(&reason)),
+            Outcome::Refused { reason } => {
+                // Past the hub's signature: what it asks now comes from the hub this node paired with.
+                if let Refusal::Version {
+                    expected,
+                    update: Some(by),
+                } = &reason
+                {
+                    *self.inner.update.lock().unwrap_or_else(PoisonError::into_inner) = Some(HubUpdate {
+                        version: expected.clone(),
+                        by: by.clone(),
+                        hub: socket.peer.ip(),
+                    });
+                }
+                return Err(self.refusal(&reason));
+            }
         }
         let peer = socket.peer;
         let (sender, receiver) = socket.numbered();
@@ -375,7 +403,7 @@ impl Node {
     /// What a refusal of the hub means for the link.
     fn refusal(&self, reason: &Refusal) -> Error {
         match reason {
-            Refusal::Version { expected } => {
+            Refusal::Version { expected, .. } => {
                 self.set_link(HubLinkState::Outdated, Some(ErrorCode::NodeOutdated));
                 ApiError::new(ErrorCode::NodeOutdated)
                     .with("version", self.inner.version.clone())
@@ -455,13 +483,81 @@ impl Node {
     pub fn version(&self) -> &str {
         &self.inner.version
     }
+
+    /// Takes every ban the hub holds on every server, as one: what it no longer holds is lifted.
+    /// Returns the codes added or brought back, which each server enforces on who plays now.
+    pub async fn take_bans(&self, bans: Vec<HubBan>) -> Result<Vec<String>, Error> {
+        let bans: Vec<HubBan> = bans.into_iter().filter_map(HubBan::checked).collect();
+        let now = self.inner.clock.now();
+        let taken = self
+            .inner
+            .db
+            .write(move |tx| -> Result<_, Error> {
+                let taken = observer_store::bans::take_from_hub(tx, &bans, now)?;
+                if !taken.added.is_empty() || !taken.changed.is_empty() || taken.lifted > 0 {
+                    Record::operator(ActorKind::Hub, AuditAction::HubBansReceived)
+                        .details(json!({
+                            "added": taken.added.len(),
+                            "changed": taken.changed.len(),
+                            "lifted": taken.lifted,
+                            "clashing": taken.clashing,
+                        }))
+                        .write(tx, now)?;
+                }
+                Ok(taken)
+            })
+            .await?;
+        if taken.clashing > 0 {
+            warn!(count = taken.clashing, "some of the hub's bans have the code of a ban made here");
+        }
+        Ok(taken.added.into_iter().chain(taken.changed).collect())
+    }
+
+    /// The hub's request to run its version, once: the link hands it to the updates.
+    pub fn take_update(&self) -> Option<HubUpdate> {
+        self.inner
+            .update
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take()
+    }
+
+    /// The hub's user that asked for an update, as the updates audit them.
+    pub fn hub_caller(update: &HubUpdate) -> Caller {
+        Caller::relayed(
+            0,
+            &update.by,
+            true,
+            observer_domain::permissions::Permissions::all(),
+            None,
+            None,
+            crate::Client::new(update.hub, Some("observer-hub")),
+        )
+    }
+
+    /// Audits that this node did not run the version its hub asked for, and why.
+    pub async fn refuse_update(&self, update: &HubUpdate, why: serde_json::Value) {
+        let record = Record::by(&Self::hub_caller(update), AuditAction::NodeUpdateRefused)
+            .target(update.version.clone())
+            .outcome(AuditOutcome::Denied)
+            .details(json!({ "why": why }));
+        let now = self.inner.clock.now();
+        if let Err(error) = self
+            .inner
+            .db
+            .write(move |tx| -> Result<_, Error> { Ok(record.write(tx, now)?) })
+            .await
+        {
+            warn!(%error, "cannot audit an update the hub asked for");
+        }
+    }
 }
 
 /// By the panel's user, or by the command line on the host.
 fn by(caller: Option<&Caller>, action: AuditAction) -> Record {
     match caller {
         Some(caller) => Record::by(caller, action),
-        None => Record::operator(observer_domain::audit::ActorKind::Cli, action),
+        None => Record::operator(ActorKind::Cli, action),
     }
 }
 

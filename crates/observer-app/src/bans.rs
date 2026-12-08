@@ -624,6 +624,9 @@ impl Bans {
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
+                if stored::from_hub(tx, &lifted)? {
+                    return Err(ErrorCode::BanFromHub.into());
+                }
                 match stored::lift(tx, &server, &lifted, &by, reason.as_deref(), now)? {
                     Lifted::Done => Ok(record.write(tx, now)?),
                     Lifted::NotFound => Err(ErrorCode::BanNotFound.into()),
@@ -656,6 +659,9 @@ impl Bans {
         self.inner
             .db
             .write(move |tx| -> Result<(), Error> {
+                if stored::from_hub(tx, &code)? {
+                    return Err(ErrorCode::BanFromHub.into());
+                }
                 let Some(standing) = stored::standing(tx, &server, &code, now)? else {
                     return Err(if stored::code_seen(tx, &server, &code)? {
                         ErrorCode::BanNotActive.into()

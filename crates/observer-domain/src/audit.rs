@@ -454,10 +454,18 @@ pub enum AuditAction {
     HubSignatureRefused,
     /// The owner of a node changed what its hub may do; `details` hold the settings before and after.
     NodeSettingsChanged,
+    /// The owner of a hub asked a node, the target, to run the hub's version; `details` hold it.
+    NodeUpdateRequested,
+    /// The hub asked this Observer to run its version and it did not; `details` hold the version and
+    /// why: the hub may not run code on this host, the update is blocked here, or not available.
+    NodeUpdateRefused,
+    /// This Observer took the bans its hub holds on every server; `details` count those added,
+    /// changed and lifted.
+    HubBansReceived,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 201] = [
+    pub const ALL: [Self; 204] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -659,6 +667,9 @@ impl AuditAction {
         Self::HubUnpaired,
         Self::HubSignatureRefused,
         Self::NodeSettingsChanged,
+        Self::NodeUpdateRequested,
+        Self::NodeUpdateRefused,
+        Self::HubBansReceived,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -865,6 +876,9 @@ impl AuditAction {
             Self::HubUnpaired => "hub_unpaired",
             Self::HubSignatureRefused => "hub_signature_refused",
             Self::NodeSettingsChanged => "node_settings_changed",
+            Self::NodeUpdateRequested => "node_update_requested",
+            Self::NodeUpdateRefused => "node_update_refused",
+            Self::HubBansReceived => "hub_bans_received",
         }
     }
 

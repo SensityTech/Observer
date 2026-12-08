@@ -73,6 +73,65 @@ pub struct Ban {
     pub refused: u32,
     /// Each change of its reason or its end since it was made, latest first.
     pub edits: Vec<BanEdit>,
+    /// It came from this Observer's hub, which alone lifts or changes it.
+    pub from_hub: bool,
+}
+
+/// A ban a hub holds on every server, as it sends it to its nodes.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub struct HubBan {
+    pub code: String,
+    pub name: Option<String>,
+    pub license: Option<String>,
+    pub reason: String,
+    /// The hub's account that made it.
+    pub by: String,
+    pub created_at: Timestamp,
+    /// `None` for a permanent ban.
+    pub ends_at: Option<Timestamp>,
+    /// `(kind, value)`, as a ban holds them: the licence without its prefix, the others in the
+    /// players' canonical form, hardware tokens as `token`.
+    pub held: Vec<(String, String)>,
+}
+
+/// The kinds of what a ban holds, as the state database allows them.
+pub const HELD_KINDS: [&str; 8] = ["license", "license2", "steam", "discord", "fivem", "xbl", "live", "token"];
+/// The longest value a ban holds.
+pub const MAX_HELD_CHARS: usize = 128;
+
+impl HubBan {
+    /// The ban as a node may keep it, or `None` when a field could not be stored: a hub's ban is
+    /// checked as one typed in the panel would be.
+    pub fn checked(self) -> Option<Self> {
+        let code = parse_ban_code(&self.code)?;
+        let reason = clean_line(&self.reason, MAX_REASON_CHARS)?;
+        let by = clean_line(&self.by, 32)?;
+        let name = self.name.and_then(|name| clean_line(&name, 64));
+        let license = self
+            .license
+            .filter(|license| license.starts_with("license:") && license.len() <= MAX_HELD_CHARS);
+        let held: Vec<(String, String)> = self
+            .held
+            .into_iter()
+            .filter(|(kind, value)| {
+                HELD_KINDS.contains(&kind.as_str())
+                    && !value.is_empty()
+                    && value.chars().count() <= MAX_HELD_CHARS
+                    && !value.chars().any(char::is_control)
+            })
+            .take(MAX_BANNED_IDENTIFIERS * 2)
+            .collect();
+        (!held.is_empty()).then_some(Self {
+            code,
+            name,
+            license,
+            reason,
+            by,
+            held,
+            ..self
+        })
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
