@@ -708,6 +708,7 @@ export const en = {
         yesterday: 'Yesterday',
         todayInline: 'today',
         yesterdayInline: 'yesterday',
+        labelled: (label: string, value: string) => `${label}: ${value}`,
     },
     nav: {
         label: 'Sidebar',

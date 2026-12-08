@@ -15,6 +15,7 @@ export const common = section('common', {
     close: 'Fermer',
     copy: 'Copier',
     copied: 'Copié',
+    labelled: (label, value) => `${label}\u00a0: ${value}`,
     copyBlocked: 'La copie est bloquée ici\u00a0: le texte est sélectionné, copiez-le au clavier.',
     copyBlockedValue: (value) => `La copie est bloquée ici. La valeur complète est ${value}.`,
     showPassword: 'Afficher le mot de passe',

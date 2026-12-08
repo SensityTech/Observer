@@ -184,7 +184,7 @@ export function WhenDialog({ view, onClose }: { view: BackupsView; onClose: () =
                 {times.map((time, index) => {
                     const problem = issue('time', index);
                     return problem === undefined ? null : (
-                        <FieldError key={time}>{`${time}: ${problem}`}</FieldError>
+                        <FieldError key={time}>{t.common.labelled(time, problem)}</FieldError>
                     );
                 })}
                 {issue('times') !== undefined && <FieldError>{issue('times')}</FieldError>}
