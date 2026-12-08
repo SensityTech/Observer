@@ -839,3 +839,136 @@ async fn a_change_is_compared_with_the_week_before_and_a_rise_is_told_from_noise
     assert!(row.trend.now.unwrap() > 6.0 * row.trend.before.unwrap());
     assert!(!row.open, "the week after has passed");
 }
+
+#[tokio::test]
+async fn every_signature_of_the_range_is_counted_beyond_the_fifty_the_table_lists() {
+    let mut lab = Lab::new().await;
+    let run = lab.run(1, NOW_MS - 2 * DAY_MS, None, 3095).await;
+    for at in 0..60_i64 {
+        let signature: &'static str = Box::leak(format!("ERR_TEST_{at:02}").into_boxed_str());
+        // The first signature crashes twice: it leads the table, the others follow by id.
+        for _ in 0..if at == 0 { 2 } else { 1 } {
+            lab.play(
+                run,
+                NOW_MS - 20 * HOUR_MS + at * 60_000,
+                30_000,
+                DropCategory::Crash,
+                Some(signature),
+                None,
+            )
+            .await;
+        }
+    }
+
+    let found = lab
+        .read(|conn| signatures(conn, DropsRange::Day, now(), &TimeZone::UTC, 0))
+        .await;
+
+    assert_eq!(found.table.crashes, 61);
+    assert_eq!(found.table.signatures.len(), SIGNATURES_SHOWN);
+    assert_eq!(found.every.len(), 60);
+    assert_eq!(found.every.iter().map(|(_, drops)| drops).sum::<i64>(), 61);
+    assert!(
+        found
+            .every
+            .iter()
+            .any(|(row, drops)| row.signature == "ERR_TEST_59" && *drops == 1)
+    );
+}
+
+#[tokio::test]
+async fn a_day_of_india_starts_at_its_own_midnight_after_its_sessions_are_gone() {
+    let mut lab = Lab::new().await;
+    let india = TimeZone::get("Asia/Kolkata").unwrap();
+    // Midnight of 2025-10-30 in India: 18:30 UTC the day before.
+    let midnight = NOW_MS - 41 * HOUR_MS - 30 * 60_000;
+    let run = lab.run(1, midnight - DAY_MS, None, 3095).await;
+    for ended in [midnight - 10 * 60_000, midnight + 10 * 60_000] {
+        lab.play(
+            run,
+            ended - 5 * 60_000,
+            5 * 60_000,
+            DropCategory::Crash,
+            None,
+            None,
+        )
+        .await;
+    }
+    let hours = lab.read(|conn| stored::pending_hours(conn, NOW_MS)).await;
+    lab.metrics
+        .write(move |tx| -> Result<(), StoreError> {
+            for hour in hours {
+                stored::roll_up(tx, hour, NOW_MS)?;
+            }
+            sessions::expire(tx, NOW_MS)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+
+    let days = lab
+        .read(move |conn| day_rates(conn, midnight - DAY_MS, midnight + DAY_MS, NOW_MS, &india))
+        .await;
+
+    let crashes: Vec<(&str, i64)> = days
+        .iter()
+        .map(|day| {
+            let crashes = day
+                .drops
+                .iter()
+                .find(|(category, _)| *category == DropCategory::Crash)
+                .map_or(0, |(_, drops)| *drops);
+            (day.day.as_str(), crashes)
+        })
+        .collect();
+    assert_eq!(crashes, [("2025-10-29", 1), ("2025-10-30", 1)]);
+}
+
+#[test]
+fn the_hours_of_a_day_chart_start_on_the_zones_own_hours() {
+    let india = TimeZone::get("Asia/Kolkata").unwrap();
+    let newfoundland = TimeZone::get("America/St_Johns").unwrap();
+
+    // 12:00 UTC is 17:30 in India and 09:30 in Newfoundland: their hour began at 11:30 UTC.
+    for zone in [&india, &newfoundland] {
+        let starts = buckets(DropsRange::Day, NOW_MS, zone);
+        assert_eq!(starts[23], NOW_MS - 30 * 60_000);
+        assert_eq!(starts[24], NOW_MS + 30 * 60_000);
+    }
+    assert_eq!(buckets(DropsRange::Day, NOW_MS, &TimeZone::UTC)[23], NOW_MS);
+}
+
+#[tokio::test]
+async fn a_drop_the_next_list_contradicted_counts_in_the_coverage_before_and_after_its_hour_rolls_up() {
+    let mut lab = Lab::new().await;
+    let run = lab.run(1, NOW_MS - DAY_MS, None, 3095).await;
+    lab.play(run, NOW_MS - 3 * HOUR_MS, HOUR_MS, DropCategory::Quit, None, None)
+        .await;
+    lab.play(run, NOW_MS - 3 * HOUR_MS, HOUR_MS, DropCategory::Quit, None, None)
+        .await;
+    lab.metrics
+        .write(|tx| sessions::still_listed(tx, 1))
+        .await
+        .unwrap();
+    let coverage = async |lab: &Lab| {
+        lab.read(|conn| summary(conn, DropsRange::Day, now(), &TimeZone::UTC, 0))
+            .await
+            .summary
+            .coverage
+    };
+
+    assert_eq!(coverage(&lab).await.still_listed, 1);
+    let hours = lab.read(|conn| stored::pending_hours(conn, NOW_MS)).await;
+    lab.metrics
+        .write(move |tx| -> Result<(), StoreError> {
+            for hour in hours {
+                stored::roll_up(tx, hour, NOW_MS)?;
+            }
+            sessions::expire(tx, NOW_MS)?;
+            Ok(())
+        })
+        .await
+        .unwrap();
+    let after = coverage(&lab).await;
+    assert_eq!((after.sessions, after.still_listed), (2, 1));
+}

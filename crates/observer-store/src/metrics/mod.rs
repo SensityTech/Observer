@@ -34,6 +34,8 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../../migrations/metrics/0004_drops.sql")),
     M::up(include_str!("../../migrations/metrics/0005_ticks.sql")),
     M::up(include_str!("../../migrations/metrics/0006_start_times.sql")),
+    M::up(include_str!("../../migrations/metrics/0007_quarter_rollups.sql")),
+    M::up(include_str!("../../migrations/metrics/0008_still_listed.sql")),
 ];
 
 const SHAPE: Shape = Shape {
@@ -363,5 +365,47 @@ mod tests {
         };
         assert_eq!(version(&dir.path().join(database)), 99);
         assert_eq!(version(&path) as usize, MIGRATIONS.len());
+    }
+
+    #[test]
+    fn hours_rolled_up_before_the_quarters_keep_their_counts_and_those_still_kept_roll_up_again() {
+        let mut conn = Connection::open_in_memory().unwrap();
+        let migrations = Migrations::from_slice(MIGRATIONS);
+        migrations.to_version(&mut conn, 6).unwrap();
+        conn.execute_batch(
+            "INSERT INTO drop_1h VALUES (3600, 'crash', '', 4, 2, 0, 0, 1, 0), (10800, 'quit', '', 0, 5, 0, 0, 0, 0);
+             INSERT INTO exposure_1h VALUES (3600, 1000, 2), (10800, 3000, 5);
+             INSERT INTO drop_rolled VALUES (3600), (7200), (10800);
+             INSERT INTO drop_kept VALUES (1, 7200001);",
+        )
+        .unwrap();
+
+        migrations.to_latest(&mut conn).unwrap();
+
+        let drops: Vec<(i64, i64)> = conn
+            .prepare("SELECT quarter, drops FROM drop_15m ORDER BY quarter")
+            .unwrap()
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        assert_eq!(drops, [(3600, 2), (10800, 5)]);
+        let rolled: Vec<i64> = conn
+            .prepare("SELECT hour FROM drop_rolled ORDER BY hour")
+            .unwrap()
+            .query_map([], |row| row.get(0))
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        // The cut fell inside 7200's hour: that hour and those before keep their single quarter.
+        assert_eq!(rolled, [3600, 7200]);
+        let old: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM sqlite_schema WHERE name IN ('drop_1h', 'exposure_1h')",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(old, 0);
     }
 }

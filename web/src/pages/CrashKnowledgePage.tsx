@@ -1,4 +1,5 @@
 import { keepPreviousData, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import { Link } from '@tanstack/react-router';
 import { BookOpen, Download, FileUp, Plus } from 'lucide-react';
 import { useState } from 'react';
 
@@ -30,6 +31,8 @@ import { formatShare } from '../drops/words';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 
+const CRUMB = 'font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline';
+
 type Open =
     | { kind: 'read'; note: CrashNote }
     | { kind: 'write'; note: CrashNote | null }
@@ -53,6 +56,20 @@ export function CrashKnowledgePage() {
     const shown = list.data?.notes.filter((note) => noteMatches(note, search)) ?? [];
     return (
         <div className="flex flex-col gap-5 max-md:gap-4">
+            <nav
+                aria-label={t.tools.hub.breadcrumb}
+                className="flex items-center gap-2 text-small text-ink-3"
+            >
+                <Link to="/statistics" className={CRUMB}>
+                    {t.statistics.title}
+                </Link>
+                <span aria-hidden="true">/</span>
+                <Link to="/statistics/stability" className={CRUMB}>
+                    {t.statistics.tabs.stability}
+                </Link>
+                <span aria-hidden="true">/</span>
+                <span>{words.title}</span>
+            </nav>
             <div className="page-head">
                 <h1 className="page-title">
                     {words.title} <span className="gloss">{words.gloss}</span>

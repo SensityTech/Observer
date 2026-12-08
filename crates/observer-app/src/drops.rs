@@ -15,8 +15,9 @@ use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use observer_domain::audit::AuditAction;
 use observer_domain::drops::{
-    ChartCategory, CrashDrops, DropCategory, DropChanges, DropKind, DropLog, DropLogRow, DropSeries,
-    DropUptime, DropsRange, DropsSettings, DropsSummary, RepeatCrasher, ResourceTable, SignatureTable,
+    ChartCategory, CrashDrops, CrashForm, DropCategory, DropChanges, DropKind, DropLog, DropLogRow,
+    DropSeries, DropUptime, DropsRange, DropsSettings, DropsSummary, RepeatCrasher, ResourceTable,
+    SignatureTable,
 };
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
@@ -84,6 +85,23 @@ impl DropsTask {
             warn!(%error, "the drops' task failed");
         }
     }
+}
+
+/// The crashes of a range, and every signature they make.
+pub(crate) struct SignatureCounts {
+    pub crashes: i64,
+    pub signatures: Vec<SignatureCount>,
+}
+
+pub(crate) struct SignatureCount {
+    pub id: i64,
+    pub signature: String,
+    pub form: CrashForm,
+    pub label: Option<String>,
+    pub module: Option<String>,
+    pub game_build: Option<u32>,
+    pub resource: Option<String>,
+    pub drops: i64,
 }
 
 /// What the drop log is narrowed to, as the page asks it.
@@ -278,15 +296,32 @@ impl Drops {
         Ok(table)
     }
 
-    /// The crash signatures as the owner reads them, for what only counts them.
-    pub(crate) async fn signatures_unredacted(&self, range: DropsRange) -> Result<SignatureTable, Error> {
+    /// Every crash signature of the range, beyond the table's, and its crashes, as the owner reads
+    /// them: for what only counts them.
+    pub(crate) async fn every_signature(&self, range: DropsRange) -> Result<SignatureCounts, Error> {
         let base = self
             .cached(
                 &format!("signatures:{}", range.name()),
                 move |conn, now, zone, kept| compute::signatures(conn, range, now, zone, kept),
             )
             .await?;
-        Ok(base.table.clone())
+        Ok(SignatureCounts {
+            crashes: base.table.crashes,
+            signatures: base
+                .every
+                .iter()
+                .map(|(row, drops)| SignatureCount {
+                    id: row.id,
+                    signature: row.signature.clone(),
+                    form: CrashForm::parse(&row.form).unwrap_or(CrashForm::Text),
+                    label: row.label.clone(),
+                    module: row.module.clone(),
+                    game_build: row.game_build,
+                    resource: row.resource.clone(),
+                    drops: *drops,
+                })
+                .collect(),
+        })
     }
 
     /// The kicking resources; their reason groups only for `PLAYERS_VIEW`.
@@ -633,6 +668,7 @@ impl Drops {
                     generation: row.generation,
                     synthesized: row.synthesized,
                     incident: row.incident.is_some(),
+                    still_listed: row.still_listed,
                 }
             })
             .collect())

@@ -408,6 +408,7 @@ fn chain(
         system_resources: None,
         follow_outside: true,
         convars: None,
+        arguments: launch.extra_arguments.clone(),
     };
     let scan = cfg::scan(data, &launch.cfg_file, &text, &resources, &context);
     let mut chain = Chain {
