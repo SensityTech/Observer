@@ -772,7 +772,11 @@ mod tests {
     /// Changing one of these on either side is a decision: the window and the panel say them alike.
     #[test]
     fn the_sentences_the_panel_also_says_are_the_panels() {
-        let catalog = include_str!("../../../../web/src/i18n/en.ts");
+        let catalog = [
+            include_str!("../../../../web/src/i18n/en.ts"),
+            include_str!("../../../../web/src/i18n/en/about.ts"),
+        ]
+        .concat();
         let shared = [
             EN.not_configured(),
             EN.invalid(),
