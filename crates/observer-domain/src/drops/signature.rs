@@ -9,7 +9,7 @@ use super::{MAX_RESOURCE_BYTES, cut};
 
 /// The rules' version, stored with each signature: bumped when a rule changes, so signatures
 /// made by older rules can be told apart and made again.
-pub const NORMALISER: u32 = 2;
+pub const NORMALISER: u32 = 3;
 /// The longest signature kept, in bytes.
 pub const MAX_SIGNATURE_BYTES: usize = 256;
 /// The longest template kept, in characters.
@@ -24,8 +24,14 @@ const ENHANCED_GAME: &str = "GTA5_Enhanced.exe";
 const MODULE_EXTENSIONS: [&str; 2] = ["exe", "dll"];
 /// What `classify` turns every translation of "Unhandled exception: " into.
 const EXCEPTION_PREFIX: &str = "Unhandled exception: ";
-/// Where the game's file system mounts the server's resources.
-const RESOURCES: &str = "resources:/";
+/// Where the game's file system mounts the server's resources, and where it streams their files
+/// from: `compcache:/vag_vehicles/r850_hi.yft` is the resource `vag_vehicles`'s.
+const MOUNTS: [&str; 2] = ["resources:/", "compcache:/"];
+/// FiveM's text when its error screen fails while it shows another: the other came first.
+const RECURSIVE_ERROR: &str = "Recursive error: ";
+const ORIGINAL_ERROR: &str = "Original error: ";
+/// A streamed file that would not decompress; the zlib state FiveM prints after differs each time.
+const INFLATE: &str = "Failed to call inflate() ";
 /// The parts of a signature that are not a template are client text too: they keep only the
 /// characters, and the lengths, the names FiveM writes have. Anything else is free text.
 const MOST_MODULE: usize = 64;
@@ -101,7 +107,7 @@ pub struct Signature {
 /// The signature of a crash's text, as `classify` gives it once redacted. The most precise form
 /// wins: a symbol, a hash, a load, an error code, an exception, then the text itself.
 pub fn signature(crash_text: &str) -> Signature {
-    let text = crash_text.trim();
+    let text = original_error(crash_text.trim());
     let named = named_blame(text);
     let label = named
         .and_then(|blame| blame.label)
@@ -369,13 +375,18 @@ fn module_before(text: &str, end: usize) -> Option<&str> {
 }
 
 /// An exception while the game loaded a file of a resource: `An exception occurred (c0000005 at
-/// 0x7ff6bb17f1c9) during loading of resources:/cars/data/...`. The resource, and the exception's
-/// code when the text has one.
+/// 0x7ff6bb17f1c9) during loading of resources:/cars/data/...`, or a streamed file of one that
+/// would not decompress. The resource, and the exception's code, or `inflate`, when the text has one.
 fn load(text: &str) -> Option<(&str, Option<String>)> {
     // ASCII lowercase keeps every byte where it was.
     let lower = text.to_ascii_lowercase();
-    lower.match_indices(RESOURCES).find_map(|(at, _)| {
-        let path = &text[at + RESOURCES.len()..];
+    let mut mounted = MOUNTS
+        .iter()
+        .flat_map(|mount| lower.match_indices(mount).map(|(at, _)| at + mount.len()))
+        .collect::<Vec<_>>();
+    mounted.sort_unstable();
+    mounted.into_iter().find_map(|start| {
+        let path = &text[start..];
         let end = path
             .find(|c: char| matches!(c, '/' | '\\') || c.is_whitespace())
             .unwrap_or(path.len());
@@ -386,8 +397,25 @@ fn load(text: &str) -> Option<(&str, Option<String>)> {
             && resource
                 .bytes()
                 .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'.' | b'-'));
-        shaped.then(|| (resource, exception_code(text)))
+        shaped.then(|| {
+            let code = exception_code(text)
+                .or_else(|| strip_ascii_prefix(text, INFLATE).map(|_| "inflate".to_owned()));
+            (resource, code)
+        })
     })
+}
+
+/// What a recursive error says the original error was, else the whole text.
+fn original_error(text: &str) -> &str {
+    strip_ascii_prefix(text, RECURSIVE_ERROR)
+        .and_then(|rest| {
+            let at = rest
+                .to_ascii_lowercase()
+                .find(&ORIGINAL_ERROR.to_ascii_lowercase())?;
+            Some(rest[at + ORIGINAL_ERROR.len()..].trim())
+        })
+        .filter(|original| !original.is_empty())
+        .unwrap_or(text)
 }
 
 /// The 8 hex digits of `(c0000005 at 0x7ff6bb17f1c9)`, lowercased.
@@ -968,8 +996,38 @@ mod tests {
         ("", "text:{empty}", None, None, None, None),
     ];
 
+    /// Crash texts FiveM clients showed their players, lines joined by spaces as the drop log stores
+    /// them; resource and file names changed.
+    const SEEN: &[(&str, &str, Option<&str>)] = &[
+        (
+            "An exception occurred (c0000005 at 0x7ff6e52d41b1) during loading of resources:/clothing_pack/mp_m_freemode_01_mp_m_c_pack_05.meta in data file mounter 0000000141a9c7b8. The game will be terminated.",
+            "load:c0000005:clothing_pack",
+            Some("clothing_pack"),
+        ),
+        (
+            "Recursive error: An exception occurred (c0000005 at 0x7ff6e52d49e9) during loading of resources:/clothing_pack/mp_f_freemode_01_mp_f_c_pack_01.meta in data file mounter 0000000141a9c7b8. The game will be terminated. Original error: RAGE error: ERR_MEM_EMBEDDEDALLOC_GUARD_1 A game error (at 00000001413449ee) caused the game to stop working.  Game memory error. Please reboot and restart the game.",
+            "error:ERR_MEM_EMBEDDEDALLOC_GUARD_1",
+            None,
+        ),
+        (
+            "TxdStore Pool Full, Size == 105500",
+            "text:TxdStore Pool Full, Size == {n}",
+            None,
+        ),
+        (
+            "Recursive error: An exception occurred (c0000005 at 0x1405d3df1) during execution of the INIT_SESSION function for CExtraContentWrapper. The game will be terminated. Original error: TxdStore Pool Full, Size == 105500",
+            "text:TxdStore Pool Full, Size == {n}",
+            None,
+        ),
+        (
+            "Failed to call inflate() for streaming file compcache:/car_pack/sedan_hi.yft. Error: -2: (null) Read bytes: 9c ce 45 4c dd 6f dc 25 Total in: 0 Available in: 524272 Next in: 0x2c540087690 Next out: (nil) Available out: 16777216 Total out: 0 Zlib stream: 0x7ff7e8a59a60 State: 0x2c53ce606f0 Mode readable: 1 Mode: 0 Request: 0x2c53ce3f0e0 Page count: 1 Page 0: memory (nil), size 16777216",
+            "load:inflate:car_pack",
+            Some("car_pack"),
+        ),
+    ];
+
     /// Texts no crash has, made to break a parser.
-    const HOSTILE: [&str; 30] = [
+    const HOSTILE: [&str; 34] = [
         "(",
         ")",
         "[",
@@ -995,6 +1053,10 @@ mod tests {
         ".dll+1",
         "resources:/",
         "resources://cars",
+        "compcache:/",
+        "Recursive error: ",
+        "Recursive error: Original error: ",
+        "Failed to call inflate() ",
         "(c0000005 at",
         "ERR_é",
         "{6F9619FF-8B86-D011-B42D-00C04FC964F",
@@ -1017,6 +1079,43 @@ mod tests {
             assert_eq!(found.label.as_deref(), label, "{text}");
             assert_eq!(found.resource.as_deref(), resource, "{text}");
         }
+    }
+
+    #[test]
+    fn crashes_seen_on_players_clients_get_their_signature() {
+        for &(text, expected, resource) in SEEN {
+            let found = signature(text);
+
+            assert_eq!(found.signature, expected, "{text}");
+            assert_eq!(found.resource.as_deref(), resource, "{text}");
+        }
+    }
+
+    #[test]
+    fn a_recursive_error_is_signed_by_the_error_that_came_first() {
+        assert_eq!(
+            signature(
+                "Recursive error: ERR_GFX_D3D_INIT Original error: kilo-ohio-lemon (GTA5_b3095.exe+1A2B3C)"
+            ),
+            signature("kilo-ohio-lemon (GTA5_b3095.exe+1A2B3C)")
+        );
+        assert_eq!(
+            signature("Recursive error: ERR_GFX_D3D_INIT").signature,
+            "error:ERR_GFX_D3D_INIT"
+        );
+        assert_eq!(
+            signature("Recursive error: ERR_GFX_D3D_INIT Original error: ").signature,
+            "error:ERR_GFX_D3D_INIT"
+        );
+    }
+
+    #[test]
+    fn a_streamed_file_that_would_not_decompress_is_signed_without_the_zlib_state() {
+        let first = "Failed to call inflate() for streaming file compcache:/car_pack/a.yft. Error: -2: (null) Read bytes: 9c ce 45 4c Next in: 0x2c540087690";
+        let second = "Failed to call inflate() for streaming file compcache:/car_pack/a.yft. Error: -3: (null) Read bytes: 01 02 03 04 Next in: 0x1d0000000";
+
+        assert_eq!(signature(first), signature(second));
+        assert_eq!(signature(first).form, SignatureForm::Load);
     }
 
     #[test]
