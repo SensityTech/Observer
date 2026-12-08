@@ -537,6 +537,20 @@ fn a_drop_whose_net_id_the_next_list_gives_another_licence_or_nobody_stands() {
 }
 
 #[test]
+fn a_licence_forgotten_before_the_next_list_is_not_looked_for_in_it() {
+    let mut bench = Bench::new();
+    bench.join(10, 4, LICENSE, "Ada");
+    bench.list(12, &[(4, LICENSE, "Ada")]);
+    bench.drop(20, 4, Some(20_000), 2, "Exiting");
+    bench.sessions.forget(LICENSE);
+    bench.sessions.take_writes();
+
+    bench.list(24, &[(4, LICENSE, "Ada")]);
+
+    assert_eq!(still_listed(&bench.sessions.take_writes()), Vec::<i64>::new());
+}
+
+#[test]
 fn a_player_who_joins_again_under_the_same_net_id_did_leave() {
     let mut bench = Bench::new();
     bench.join(10, 4, LICENSE, "Ada");

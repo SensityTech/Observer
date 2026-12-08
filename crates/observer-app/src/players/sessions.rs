@@ -801,6 +801,8 @@ impl Sessions {
                     theirs_ids.insert(*id);
                 }
             }
+            // A forgotten licence is not kept, not even to recognise it in the next list.
+            run.reported.retain(|_, (_, _, known)| known != license);
         }
         for open in self.run.iter_mut().flat_map(|run| run.open.values_mut()) {
             let theirs = match &open.identity {
