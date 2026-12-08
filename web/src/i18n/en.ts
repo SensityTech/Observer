@@ -6745,6 +6745,7 @@ export const en = {
         },
     },
     files: {
+        onNode: "File access is each Observer's own. A node's is set in the node's own panel; this hub's once one of its own servers is shown in the rail.",
         intro: 'Groups say which parts of the server folder an access reaches. People log in with their own SSH keys; pipelines with a key Observer makes. Nothing connects until SFTP has an address to listen on.',
         groups: 'Groups',
         newGroup: 'New group',
