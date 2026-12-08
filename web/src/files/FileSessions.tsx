@@ -41,19 +41,13 @@ export function FileSessionsCard({ id }: { id: string }) {
                                     {words.login}
                                 </th>
                                 <th scope="col" className={table.th}>
-                                    {words.address}
-                                </th>
-                                <th scope="col" className={table.th}>
                                     {words.servers}
                                 </th>
                                 <th scope="col" className={table.th}>
                                     {words.opened}
                                 </th>
                                 <th scope="col" className={table.th}>
-                                    {words.read}
-                                </th>
-                                <th scope="col" className={table.th}>
-                                    {words.written}
+                                    {words.moved}
                                 </th>
                                 <th scope="col" className={table.th}>
                                     <span className="sr-only">{t.files.actions}</span>
@@ -64,12 +58,14 @@ export function FileSessionsCard({ id }: { id: string }) {
                             {sessions.data.map((session) => (
                                 <tr key={session.id} className={table.row}>
                                     <td className={table.td}>
-                                        <span className="flex items-center gap-2">
-                                            <span className="font-mono text-ink">{session.login}</span>
-                                            {session.pipeline && <Chip tone="neutral">{words.pipeline}</Chip>}
+                                        <span className="font-mono whitespace-nowrap text-ink">
+                                            {session.login}
                                         </span>
+                                        <div className={cn(table.sub, 'flex flex-wrap items-center gap-2')}>
+                                            {session.pipeline && <Chip tone="neutral">{words.pipeline}</Chip>}
+                                            <span className="font-mono">{session.ip}</span>
+                                        </div>
                                     </td>
-                                    <td className={cn(table.td, table.mono)}>{session.ip}</td>
                                     <td className={cn(table.td, 'text-ink-2')}>
                                         {serverNames(session.servers)}
                                     </td>
@@ -77,10 +73,10 @@ export function FileSessionsCard({ id }: { id: string }) {
                                         {format.timestamp(session.openedAt, { seconds: false })}
                                     </td>
                                     <td className={cn(table.td, 'whitespace-nowrap text-ink-2')}>
-                                        {transfer(session.read)}
-                                    </td>
-                                    <td className={cn(table.td, 'whitespace-nowrap text-ink-2')}>
-                                        {transfer(session.written)}
+                                        {words.readLine(transfer(session.read))}
+                                        <div className={table.sub}>
+                                            {words.writtenLine(transfer(session.written))}
+                                        </div>
                                     </td>
                                     <td className={cn(table.td, 'w-[1%] text-right whitespace-nowrap')}>
                                         <Button

@@ -273,16 +273,20 @@ function GroupChoice({
     );
 }
 
-const MEGA = 1_000_000;
+/** Bytes per second in a megabit per second, as networks quote rates. */
+export const MEGABIT_RATE = 125_000;
 const pad = (value: number) => String(value).padStart(2, '0');
 /** `yyyy-mm-dd` in the browser's own time zone, as a date field reads and writes it. */
 const localDate = (at: string) => {
     const date = new Date(at);
     return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}`;
 };
-/** Megabytes as typed, in bytes; empty is none. */
-const megabytes = (typed: string) => (typed.trim() === '' ? null : Math.round(Number(typed) * MEGA));
-const typedMegabytes = (bytes: number | null) => (bytes === null ? '' : String(bytes / MEGA));
+/** A number typed in `unit`, in bytes; empty is none. */
+export const typedAmount = (typed: string, unit: number) =>
+    typed.trim() === '' ? null : Math.round(Number(typed) * unit);
+/** Bytes in `unit`, as a field shows them, to two decimals; none is empty. */
+export const amountText = (bytes: number | null, unit: number) =>
+    bytes === null ? '' : String(Math.round((bytes / unit) * 100) / 100);
 
 /**
  * A pipeline's settings, all of them saved at once. The server decides whether the change takes
@@ -299,8 +303,8 @@ export function PipelineDialog({
     const [enabled, setEnabled] = useState(service.enabled);
     const [networks, setNetworks] = useState(service.networks.join(', '));
     const [endsOn, setEndsOn] = useState(ends === null ? '' : localDate(ends));
-    const [rate, setRate] = useState(typedMegabytes(service.maxRate));
-    const [budget, setBudget] = useState(typedMegabytes(service.dailyBudget));
+    const [rate, setRate] = useState(amountText(service.maxRate, MEGABIT_RATE));
+    const [budget, setBudget] = useState(amountText(service.dailyBudget, MEGABYTE));
     const [chosen, setChosen] = useState<number[]>(service.groups.map((group) => group.id));
     const [failure, setFailure] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
@@ -319,8 +323,8 @@ export function PipelineDialog({
                 .split(/[\s,]+/)
                 .map((network) => network.trim())
                 .filter((network) => network !== ''),
-            maxRate: megabytes(rate),
-            dailyBudget: megabytes(budget),
+            maxRate: typedAmount(rate, MEGABIT_RATE),
+            dailyBudget: typedAmount(budget, MEGABYTE),
             version: service.version,
             ...(moved ? { expiresAt: new Date(`${endsOn}T23:59:59`).toISOString() } : {}),
         };

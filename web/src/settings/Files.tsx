@@ -448,7 +448,7 @@ function ServiceRow({
     const me = useMe();
     const ends = service.keys.map((key) => key.expiresAt).find((end) => end !== null) ?? null;
     const limits = [
-        service.maxRate === null ? null : t.files.rate(format.bytes(service.maxRate)),
+        service.maxRate === null ? null : format.bitRate(service.maxRate),
         service.dailyBudget === null
             ? null
             : t.files.budget(format.bytes(service.budgetUsed), format.bytes(service.dailyBudget)),

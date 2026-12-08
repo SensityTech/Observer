@@ -108,7 +108,7 @@ describe('File access', () => {
         serve(true);
         const { findByText, findByRole } = await openSettings('/settings/files');
 
-        expect(await findByText(words.rate('1.9 MB'))).not.toBeNull();
+        expect(await findByText('16 Mbit/s')).not.toBeNull();
         expect(await findByRole('heading', { name: words.sessions.title })).not.toBeNull();
         expect(await findByText(words.sessions.none)).not.toBeNull();
         expect(await findByRole('heading', { name: words.limits.title })).not.toBeNull();

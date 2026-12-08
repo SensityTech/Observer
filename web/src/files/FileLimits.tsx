@@ -12,11 +12,11 @@ import { Card } from '../components/Card';
 import { TextField } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
+import { MEGABIT_RATE, amountText, typedAmount } from './FileDialogs';
 import { useI18n } from '../i18n/I18nProvider';
 
-const MEGA = 1_000_000;
 /** The panel's gigabyte, as Task Manager counts disk space. */
-const GIGA = 1024 * 1024 * 1024;
+const GIGABYTE = 1024 * 1024 * 1024;
 
 /** What every SFTP session shares: the owner changes it, whoever manages file access reads it. */
 export function FileLimitsCard({ id }: { id: string }) {
@@ -35,8 +35,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
     const words = t.files.limits;
     const me = useMe();
     const queryClient = useQueryClient();
-    const [rate, setRate] = useState(settings.maxRate === null ? '' : String(settings.maxRate / MEGA));
-    const [floor, setFloor] = useState(String(Math.round((settings.diskFloor / GIGA) * 100) / 100));
+    const [rate, setRate] = useState(amountText(settings.maxRate, MEGABIT_RATE));
+    const [floor, setFloor] = useState(amountText(settings.diskFloor, GIGABYTE));
     const [pending, setPending] = useState(String(settings.maxPending));
     const [perNetwork, setPerNetwork] = useState(String(settings.maxPendingPerNetwork));
     const [failure, setFailure] = useState<string | null>(null);
@@ -52,8 +52,8 @@ function LimitsForm({ settings }: { settings: FileSettings }) {
         setFailure(null);
         setSaved(false);
         const change: FileSettingsChange = {
-            maxRate: rate.trim() === '' ? null : Math.round(Number(rate) * MEGA),
-            diskFloor: Math.round(Number(floor) * GIGA),
+            maxRate: typedAmount(rate, MEGABIT_RATE),
+            diskFloor: typedAmount(floor, GIGABYTE) ?? 0,
             maxPending: Number(pending),
             maxPendingPerNetwork: Number(perNetwork),
             version: settings.version,
