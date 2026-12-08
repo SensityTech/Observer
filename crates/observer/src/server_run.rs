@@ -696,10 +696,6 @@ pub async fn close(switched: Option<Switched>) {
 /// A server that runs, as the status window and systemd show it.
 #[derive(Clone)]
 pub struct ServerLine {
-    #[cfg_attr(
-        not(windows),
-        expect(dead_code, reason = "the window tells the default server by it")
-    )]
     pub id: String,
     pub name: String,
     pub status: watch::Receiver<ServerStatus>,
