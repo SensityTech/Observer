@@ -8,9 +8,26 @@ export type DetailFormat = {
     number: (value: number) => string;
     bytes: (bytes: number) => string;
     timestamp: (rfc3339: string) => string;
+    /** A server's name from its id, where the reader knows the servers. */
+    server?: (id: string) => string;
 };
 
-const IDS = new Set<string>(['userId', 'sessionId', 'pid', 'crash', 'serverId']);
+const IDS = new Set<string>([
+    'userId',
+    'sessionId',
+    'pid',
+    'crash',
+    'serverId',
+    'roleId',
+    'copy',
+    'run',
+    'safetyRun',
+    'finding',
+    'port',
+    'id',
+]);
+/** Lists of server ids: where a role's or an account's permissions hold, and the servers' order. */
+const SERVERS = new Set<string>(['servers', 'previousServers', 'ids']);
 /** FXServer build numbers, which read as they are written, not as quantities. */
 const BUILDS = new Set<string>(['build', 'from', 'to', 'previous']);
 const MASKS = new Set<string>(['permissions', 'added', 'removed']);
@@ -26,6 +43,7 @@ const TIMES = new Set<string>([
     'endsAt',
     'until',
     'since',
+    'expiresAt',
 ]);
 const ACTIONS = new Set<string>(['attempted', 'action']);
 /** The schedule's lists, the resources an order stopped, and the nested entries of the details. */
@@ -39,6 +57,15 @@ const LISTS = new Set<string>([
     'hidden',
     'dependants',
     'resources',
+    'files',
+    'groups',
+    'groupsAdded',
+    'groupsRemoved',
+    'networks',
+    'parts',
+    'filters',
+    'discordRoles',
+    'roles',
 ]);
 const NESTED = new Set<string>(['scheduled', 'dropped']);
 /** The schedule's settings counted in minutes. */
@@ -179,7 +206,7 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
         if (key === 'endsAt') {
             return t.audit.neverEnds;
         }
-        if (key === 'holdsOn') {
+        if (key === 'holdsOn' || SERVERS.has(key)) {
             return t.audit.everyServer;
         }
         return key === 'timeZone' ? t.audit.hostZone : t.audit.unset;
@@ -196,6 +223,15 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
                       ),
                   )
                   .join(', ');
+    }
+    if (SERVERS.has(key) && isNames(value)) {
+        return value.length === 0 ? t.audit.unset : value.map((id) => format.server?.(id) ?? id).join(', ');
+    }
+    if (key === 'rules' && Array.isArray(value)) {
+        return t.audit.rules(value.length);
+    }
+    if (key === 'edits' && Array.isArray(value)) {
+        return t.audit.edits(value.length);
     }
     if (HIDDEN.has(key) && value === true) {
         return t.audit.changed;
@@ -250,6 +286,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
         // Change tracking's settings, in the units its form takes them in.
         if (key === 'maxText') {
             return t.audit.megabytes(format.number(value / MIB));
+        }
+        if (key === 'budgetGib') {
+            return t.audit.gibibytes(format.number(value));
         }
         if (key === 'budget') {
             return t.audit.gigabytes(format.number(value / GB));
@@ -368,6 +407,21 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     }
     if (key === 'reason' && has(t.audit.viewEnds, value)) {
         return t.audit.viewEnds[value];
+    }
+    if (key === 'method' && has(t.audit.methods, value)) {
+        return t.audit.methods[value];
+    }
+    if (key === 'lock' && has(t.audit.locks, value)) {
+        return t.audit.locks[value];
+    }
+    if (key === 'reach' && has(t.audit.reaches, value)) {
+        return t.audit.reaches[value];
+    }
+    if (key === 'trigger' && has(t.tools.archetypes.triggers, value)) {
+        return t.tools.archetypes.triggers[value];
+    }
+    if (key === 'gender' && has(t.clothing.genders, value)) {
+        return t.clothing.genders[value];
     }
     if (key === 'language' && isLocale(value)) {
         return LOCALES[value].label;
