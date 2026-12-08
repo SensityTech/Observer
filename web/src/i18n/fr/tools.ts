@@ -635,6 +635,7 @@ export const tools = section('tools', {
         stagedNow: (textures) =>
             `${count(textures, { one: 'texture sera allégée', other: 'textures seront allégées' })} avant le prochain démarrage de FXServer.`,
         otherStaged: 'Un plan précédent est en attente\u00a0: écrire celui-ci le remplace.',
+        written: (files, when) => `Écrit dans ${file(files)} avant le démarrage du ${when}.`,
         unstage: 'Retirer',
         enhanced:
             'Observer ne réécrit pas encore les textures de FiveM pour GTAV Enhanced\u00a0: leur organisation n’est pas mesurée.',

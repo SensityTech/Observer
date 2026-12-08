@@ -65,6 +65,8 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
     const halved = reportRun?.summary?.fixable ?? 0;
     const staged = view.staged;
     const stagedHere = staged !== null && staged.plan === plan;
+    // A start wrote this plan: it says what was done, no longer what to do.
+    const written = reportRun?.mode === 'fix' ? reportRun : null;
 
     const refresh = () => void queryClient.invalidateQueries({ queryKey: toolsQuery.queryKey });
     const took = (run: ToolRun) => {
@@ -206,7 +208,14 @@ export function TexturesCard({ view, ticked }: { view: ToolView; ticked: Texture
                             <span className="mr-auto text-small text-ink-2 tabular-nums">
                                 {words.totals(halved, kept.length, format.bytes(saved))}
                             </span>
-                            {stagedHere ? (
+                            {written !== null ? (
+                                <span className="text-small text-ink-2">
+                                    {words.written(
+                                        written.summary?.filesChanged ?? 0,
+                                        format.timestamp(written.finishedAt ?? written.startedAt),
+                                    )}
+                                </span>
+                            ) : stagedHere ? (
                                 <>
                                     <span className="text-small text-ink-2">
                                         {words.staged(staged.stagedBy, format.timestamp(staged.stagedAt))}

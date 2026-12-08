@@ -5655,6 +5655,8 @@ export const en = {
             stagedNow: (textures: number) =>
                 `${count(textures, { one: 'texture', other: 'textures' })} will be made lighter before the next start of FXServer.`,
             otherStaged: 'An earlier plan is staged: writing this one takes its place.',
+            written: (files: number, when: string) =>
+                `Written in ${count(files, { one: 'file', other: 'files' })} before the start of ${when}.`,
             unstage: 'Drop',
             enhanced:
                 'Observer does not rewrite the textures of FiveM for GTAV Enhanced yet: their layout is not measured.',
