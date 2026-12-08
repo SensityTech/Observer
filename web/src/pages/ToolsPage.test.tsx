@@ -289,6 +289,96 @@ describe('ToolWarningsPage', () => {
         expect(rows()).toEqual([]);
     });
 
+    it('should plan the texture dictionaries ticked for the side picked, then stage the plan', async () => {
+        const textures = {
+            tool: 'heavyTextures',
+            settings: { atStart: 'off', differences: 'identical', escrowed: 'skip', excluded: [] },
+            version: null,
+            lastRun: null,
+            lastReport: null,
+            open: [],
+            elsewhere: [],
+            unreachable: [],
+            closed: [],
+            backupBytes: 0,
+            staged: null,
+        };
+        const planned = {
+            id: 9,
+            tool: 'heavyTextures',
+            trigger: 'panel',
+            actor: 'ada',
+            mode: 'report',
+            startedAt: '2026-11-09T20:30:00Z',
+            finishedAt: '2026-11-09T20:30:02Z',
+            outcome: 'done',
+            summary: { groups: 1, fixable: 1 },
+            plan: 'b'.repeat(64),
+            report: null,
+            textures: {
+                maxSide: 1024,
+                files: [
+                    {
+                        resource: 'maps',
+                        file: 'pier.ytd',
+                        path: 'resources/maps/stream/pier.ytd',
+                        memory: 12 * 1024 * 1024,
+                        plannedMemory: 4 * 1024 * 1024,
+                        textures: [
+                            {
+                                name: 'wall',
+                                width: 2048,
+                                height: 2048,
+                                format: 'DXT1',
+                                levels: 1,
+                                newWidth: 1024,
+                                newHeight: 1024,
+                            },
+                        ],
+                        left: null,
+                    },
+                ],
+            },
+        };
+        let latest: unknown = null;
+        const withTextures = (run: unknown, staged: unknown) => {
+            const view = tools(false);
+            return { tools: [...view.tools, { ...textures, lastRun: run, staged }] };
+        };
+        const { findByRole, getByRole, findByText, calls } = shown(<ToolWarningsPage kind="heavy" />, {
+            'GET /servers/default/tools': () => withTextures(latest, null),
+            'POST /servers/default/tools/heavy-textures/plan': () => {
+                latest = planned;
+                return planned;
+            },
+            'POST /servers/default/tools/heavy-textures/stage': () =>
+                withTextures(planned, {
+                    plan: planned.plan,
+                    fixes: 1,
+                    stagedAt: '2026-11-09T20:31:00Z',
+                    stagedBy: 'ada',
+                }),
+        });
+        const optimiser = en.tools.textures;
+
+        fireEvent.click(await findByRole('checkbox', { name: optimiser.tick('pier.ytd') }));
+        expect(() => getByRole('checkbox', { name: optimiser.tick('dock.ydr') })).toThrow();
+        fireEvent.click(getByRole('button', { name: optimiser.pixels(1024) }));
+        fireEvent.click(getByRole('button', { name: optimiser.plan }));
+
+        expect(await findByText(optimiser.planned(1, 1))).not.toBeNull();
+        expect(calls.find((call) => call.route.endsWith('/heavy-textures/plan'))?.body).toEqual({
+            files: [{ resource: 'maps', file: 'pier.ytd' }],
+            maxSide: 1024,
+        });
+        expect(await findByText(optimiser.texture(2048, 2048, 1024, 1024))).not.toBeNull();
+        fireEvent.click(getByRole('button', { name: optimiser.stage }));
+        expect(await findByText(optimiser.stagedNow(1))).not.toBeNull();
+        expect(calls.find((call) => call.route.endsWith('/heavy-textures/stage'))?.body).toEqual({
+            plan: planned.plan,
+        });
+    });
+
     it('should list the missing files by resource, with the manifest line that names each', async () => {
         const { findByRole } = shown(<ToolWarningsPage kind="missing" />);
 
