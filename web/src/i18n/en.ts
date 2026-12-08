@@ -200,6 +200,10 @@ const EDIT_NAMES: Record<string, string> = {
     replaceTexture: 'a texture replaced',
     attachEnhanced: 'Gen9 files added',
     clearEnhanced: 'Gen9 files taken off',
+    attachFirstPerson: 'a first-person model added',
+    clearFirstPerson: 'a first-person model taken off',
+    attachPhysics: 'cloth physics added',
+    clearPhysics: 'cloth physics taken off',
     addPack: 'a new pack',
     updatePack: 'a pack’s settings',
     removePack: 'a pack removed',
@@ -7580,7 +7584,7 @@ export const en = {
             },
             clothingTextureBudget: {
                 label: 'Texture dictionaries at most',
-                about: 'A finding warns when the resources together stream more, from 100 to 95,500: the game’s pool of 95,500 is shared with vehicles and interiors. Empty warns about nothing.',
+                about: 'A finding warns when the resources together stream more, from 100 to 155,500: the game’s TxdStore pool, 105,500 under FiveM Legacy and up to 50,000 more by the cfg, is shared with vehicles and maps. Empty warns about nothing.',
             },
             clothingStreamBudget: {
                 label: 'Megabytes streamed at most',
@@ -9602,6 +9606,10 @@ export const en = {
                 title: 'Streaming budget passed',
                 about: 'All clothing resources together stream more megabytes than the settings allow.',
             },
+            'txd-store-pool': {
+                title: 'Texture pool not grown',
+                about: 'Each .ytd takes a place in the game’s TxdStore pool, which the game, the vehicles and the maps fill too. When clothing streams more than the cfg adds to the pool, players can crash with “TxdStore Pool Full” as they join.',
+            },
         } satisfies Record<Issue['code'], { title: string; about: string }>,
         position: (position: number) => String(position).padStart(3, '0'),
         textures: (value: number) => count(value, { one: 'texture', other: 'textures' }),
@@ -9830,7 +9838,9 @@ export const en = {
             ymtNote: (build: number | null) =>
                 build === null ? 'Per gender' : `Per gender, game build ${build}`,
             dictionaries: 'Texture dictionaries',
-            shared: 'Shared with vehicles and interiors',
+            shared: 'Shared with vehicles and maps',
+            pool: (base: string, increase: string) => `TxdStore pool: ${base}, plus ${increase} from the cfg`,
+            poolUnmeasured: (increase: string) => `The cfg adds ${increase} to the TxdStore pool`,
             largest: 'Largest dictionary',
             gen9: 'Gen9 files',
             gen9Missing: (missing: number) =>
@@ -9872,6 +9882,14 @@ export const en = {
                 return edits > 1 ? `${what} (${formatNumber('en', edits)})` : what;
             },
             undoHint: 'Each fix is one change: Ctrl Z undoes it, and it is built like any other.',
+            txdStore: (dictionaries: number, increase: number) =>
+                increase === 0
+                    ? `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg does not grow the pool.`
+                    : `All clothing resources stream ${count(dictionaries, { one: 'texture dictionary', other: 'texture dictionaries' })}, and the cfg grows the pool by ${formatNumber('en', increase)}.`,
+            txdStoreLine: 'Add this line to the cfg, then restart the server:',
+            txdStoreCopy: 'Copy the line',
+            txdStoreMax: (left: number) =>
+                `FiveM takes no larger increase: ${count(left, { one: 'dictionary', other: 'dictionaries' })} still use the game’s own room. Take garments out, or keep their textures in fewer files.`,
         },
         importPage: {
             crumb: 'Import',
@@ -10332,6 +10350,14 @@ export const en = {
             firstPerson: 'First person',
             physics: 'Physics',
             none: 'None',
+            linkedAdd: 'Add…',
+            linkedReplace: 'Replace…',
+            linkedRemove: (file: string) => `Take off the ${file.toLowerCase()} file`,
+            linkedAbout: {
+                firstPerson:
+                    'A .ydd laid out for Legacy, the _1 model drawn in first-person view and under a mask.',
+                physics: 'A .yld, the cloth physics.',
+            },
             heels: 'Heel height',
             hair: 'Hair under it',
             hairSwitches: { keep: 'Keep', partial: 'Partly', full: 'Take off' },
@@ -10715,6 +10741,15 @@ export const en = {
                 'collection-conflict': "From a collection that is already another pack's",
                 packGone: 'In a pack that no longer exists',
             } satisfies Record<SetAsideReason | 'packGone', string>,
+        },
+        outfit: {
+            title: 'Worn with',
+            add: 'Wear with…',
+            clear: 'Take all off',
+            remove: (garment: string) => `Take off ${garment}`,
+            pickTitle: 'Wear a garment with this one',
+            pickAbout:
+                'The preview draws it with each garment of this gender you open, one per slot. Nothing in the resource changes.',
         },
         picker: {
             search: 'Name, number or file',
@@ -11215,6 +11250,8 @@ export const en = {
                 notAPed:
                     'These files are not the freemode ped: its .yft, whose skeleton must read, comes with its body parts.',
                 notClips: 'These files hold no .ycd clip dictionary Observer reads.',
+                notLinked:
+                    'Send one file: a .ydd laid out for Legacy for the first-person model, or a .yld for the physics.',
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',

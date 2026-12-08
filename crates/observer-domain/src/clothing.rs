@@ -909,6 +909,49 @@ pub enum Issue {
     /// Every clothing project together streams more megabytes than the settings allow.
     #[serde(rename_all = "camelCase")]
     StreamOverBudget { megabytes: u32, budget: u32 },
+    /// Every clothing project together streams more texture dictionaries than the cfg's
+    /// `increase_pool_size "TxdStore"` adds to the game's pool, which then gives clothing the room
+    /// the game, the vehicles and the maps count on: past it, FiveM stops with `TxdStore Pool Full`.
+    #[serde(rename_all = "camelCase")]
+    TxdStorePool {
+        dictionaries: u32,
+        increase: u32,
+        /// The increase to write: the dictionaries rounded up to a thousand, at most
+        /// [`TXD_STORE_MAX_INCREASE`].
+        suggested: u32,
+    },
+}
+
+/// The game's `TxdStore` pool under FiveM for GTA V Legacy, before any increase: the
+/// `gameconfig.xml` the FiveM client ships (`citizen/common/data/gameconfig.xml`, build `Any`,
+/// platforms `Any`), read on 2026-12-08. Under FiveM for GTAV Enhanced it was not measured.
+pub const TXD_STORE_POOL: u32 = 105_500;
+/// The largest `increase_pool_size "TxdStore"` FiveM takes, from the limits Cfx.re serves at
+/// `gss.cfx-services.net/v1/public/pool-size-limits/fivem` (2026-12-08): FXServer ignores a larger
+/// one with a warning, and the increase written before it stays.
+pub const TXD_STORE_MAX_INCREASE: u32 = 50_000;
+
+/// The increase that makes room for `dictionaries`: rounded up to a thousand, at most what FiveM
+/// takes.
+pub fn txd_store_increase_for(dictionaries: u32) -> u32 {
+    dictionaries
+        .div_ceil(1_000)
+        .saturating_mul(1_000)
+        .min(TXD_STORE_MAX_INCREASE)
+}
+
+/// The game's pool of texture dictionaries as the server's cfg grows it, and what every clothing
+/// project takes of it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub struct TxdStore {
+    /// The `.ytd` files every clothing project streams together.
+    pub clothing: u32,
+    /// What the cfg's last `increase_pool_size "TxdStore"` FiveM takes adds; 0 when none.
+    pub increase: u32,
+    /// The pool before the increase: FiveM Legacy's; none on Enhanced, where it was not measured.
+    pub base: Option<u32>,
 }
 
 /// The YMT files a pack takes per gender: an addon pack one, and one more for its creature
@@ -1179,6 +1222,21 @@ pub enum Edit {
     /// Takes a garment's Gen9 files away; they come in through an import of their own.
     #[serde(rename_all = "camelCase")]
     ClearEnhanced { item_id: String },
+    /// Takes a garment's first-person model or cloth physics away; a new one comes in through an
+    /// upload of its own.
+    #[serde(rename_all = "camelCase")]
+    ClearLinked { item_id: String, file: LinkedFile },
+}
+
+/// A file that goes with a garment's model.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "clothing/")]
+pub enum LinkedFile {
+    /// `_1.ydd`, drawn in first-person view and under a mask.
+    FirstPerson,
+    /// `.yld`, the cloth physics.
+    Physics,
 }
 
 /// What a compaction of the packs does, Vestium's « Réorganiser et compacter les packs ». It moves
@@ -1568,10 +1626,11 @@ pub struct LargestFile {
 pub struct Budgets {
     pub slots: Vec<SlotUse>,
     pub ymt: YmtBudget,
-    /// The `.ytd` files the resource streams, which share the game's texture pool of 95 500 with
-    /// vehicles and interiors.
+    /// The `.ytd` files the resource streams, which share the game's `TxdStore` pool with the
+    /// vehicles and the maps.
     pub texture_dictionaries: u32,
     pub largest_texture_file: Option<LargestFile>,
+    pub txd_store: TxdStore,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
@@ -2101,7 +2160,8 @@ pub struct ClothingSettings {
     #[serde(default)]
     pub log_builds: bool,
     /// Warn when the projects together stream more texture dictionaries than this: the game's
-    /// pool of 95 500 is shared with the vehicles and the interiors. From 100 to 95 500.
+    /// pool is shared with the vehicles and the maps. From 100 to the pool with FiveM's largest
+    /// increase.
     #[serde(default)]
     pub texture_dictionary_budget: Option<u32>,
     /// Warn when the projects together stream more megabytes than this. From 10 to 100 000.
@@ -2186,7 +2246,7 @@ impl ClothingSettings {
                 .is_none_or(|days| (1..=3_650).contains(&days))
             && self
                 .texture_dictionary_budget
-                .is_none_or(|count| (100..=95_500).contains(&count))
+                .is_none_or(|count| (100..=TXD_STORE_POOL + TXD_STORE_MAX_INCREASE).contains(&count))
             && self
                 .stream_budget_mb
                 .is_none_or(|mb| (10..=100_000).contains(&mb))

@@ -1424,6 +1424,174 @@ async fn a_built_resource_downloads_as_a_zip_unless_exports_are_off() {
 }
 
 #[tokio::test]
+async fn a_garment_takes_a_first_person_model_and_physics_from_the_panel_and_gives_them_back() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    let head = lab.clothing.view(&id).await.unwrap();
+    let item = head.project.items[0].clone();
+    let sent = |files: Vec<(&'static str, Vec<u8>)>| {
+        let clothing = lab.clothing.clone();
+        let caller = caller.clone();
+        async move {
+            let upload = clothing.new_upload(&caller).await.unwrap().id;
+            for (path, bytes) in files {
+                clothing.upload_file(&upload, path, bytes).await.unwrap();
+            }
+            upload
+        }
+    };
+    let refused = |result: Result<ClothingProjectView, Error>| {
+        assert_eq!(result.unwrap_err().code(), Some(ErrorCode::ClothingUploadRefused));
+    };
+
+    let gen9 = sent(vec![("jbib_000_u_1.ydd", build::stub_ydd_gen9().unwrap())]).await;
+    refused(lab.clothing.attach_linked(&caller, &id, &item.id, &gen9).await);
+    let two = sent(vec![
+        ("jbib_000_u_1.ydd", build::stub_ydd().unwrap()),
+        ("jbib_000_u.yld", b"RSC7 physics".to_vec()),
+    ])
+    .await;
+    refused(lab.clothing.attach_linked(&caller, &id, &item.id, &two).await);
+    let not_a_resource = sent(vec![("jbib_000_u.yld", b"physics".to_vec())]).await;
+    refused(
+        lab.clothing
+            .attach_linked(&caller, &id, &item.id, &not_a_resource)
+            .await,
+    );
+
+    let model = sent(vec![("anything.ydd", build::stub_ydd().unwrap())]).await;
+    let with_model = lab
+        .clothing
+        .attach_linked(&caller, &id, &item.id, &model)
+        .await
+        .unwrap();
+    let first_person = with_model.project.items[0].first_person.clone();
+    assert!(first_person.is_some());
+    assert_ne!(
+        first_person, item.first_person,
+        "the new model replaces the one imported"
+    );
+    let physics = sent(vec![("jbib_000_u.yld", b"RSC7 physics".to_vec())]).await;
+    let with_physics = lab
+        .clothing
+        .attach_linked(&caller, &id, &item.id, &physics)
+        .await
+        .unwrap();
+    assert!(with_physics.project.items[0].physics.is_some());
+
+    let cleared = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: with_physics.revision,
+                edits: vec![Edit::ClearLinked {
+                    item_id: item.id.clone(),
+                    file: observer_domain::clothing::LinkedFile::Physics,
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    assert_eq!(cleared.project.items[0].physics, None);
+    assert_eq!(cleared.project.items[0].first_person, first_person);
+    let again = lab
+        .clothing
+        .edit(
+            &caller,
+            &id,
+            EditBatch {
+                base_revision: cleared.revision,
+                edits: vec![Edit::ClearLinked {
+                    item_id: item.id.clone(),
+                    file: observer_domain::clothing::LinkedFile::Physics,
+                }],
+            },
+        )
+        .await;
+    assert!(again.is_err(), "nothing left to take off");
+    let undone = lab.clothing.undo(&caller, &id, None).await.unwrap();
+    assert!(undone.project.items[0].physics.is_some());
+}
+
+#[tokio::test]
+async fn clothing_that_streams_more_dictionaries_than_the_cfg_adds_to_the_pool_is_told_the_line_to_add() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let pool = |view: &ClothingProjectView| {
+        view.findings.iter().find_map(|finding| match &finding.issue {
+            issue @ Issue::TxdStorePool { .. } => Some((finding.severity, issue.clone())),
+            _ => None,
+        })
+    };
+
+    let bare = lab.clothing.view(&id).await.unwrap();
+    assert_eq!(
+        pool(&bare),
+        Some((
+            Severity::Warning,
+            Issue::TxdStorePool {
+                dictionaries: 2,
+                increase: 0,
+                suggested: 1_000,
+            }
+        ))
+    );
+    assert_eq!(
+        bare.budgets.txd_store,
+        TxdStore {
+            clothing: 2,
+            increase: 0,
+            base: Some(TXD_STORE_POOL),
+        }
+    );
+
+    // Past FiveM's limit, FXServer refuses the line and keeps the one before.
+    fs::write(
+        lab.server().join("pools.cfg"),
+        "increase_pool_size \"TxdStore\" 60000
+",
+    )
+    .unwrap();
+    fs::write(
+        lab.server().join("server.cfg"),
+        "increase_pool_size \"TxdStore\" 1
+exec pools.cfg
+",
+    )
+    .unwrap();
+    let small = lab.restarted().await.view(&id).await.unwrap();
+    assert_eq!(
+        pool(&small).map(|(_, issue)| issue),
+        Some(Issue::TxdStorePool {
+            dictionaries: 2,
+            increase: 1,
+            suggested: 1_000,
+        })
+    );
+
+    fs::write(
+        lab.server().join("pools.cfg"),
+        "increase_pool_size \"TxdStore\" 6000
+",
+    )
+    .unwrap();
+    let grown = lab.restarted().await.view(&id).await.unwrap();
+    assert_eq!(pool(&grown), None);
+    assert_eq!(grown.budgets.txd_store.increase, 6_000);
+}
+
+#[test]
+fn the_increase_offered_covers_the_dictionaries_up_to_what_fivem_takes() {
+    assert_eq!(txd_store_increase_for(1), 1_000);
+    assert_eq!(txd_store_increase_for(38_000), 38_000);
+    assert_eq!(txd_store_increase_for(38_001), 39_000);
+    assert_eq!(txd_store_increase_for(70_000), TXD_STORE_MAX_INCREASE);
+}
+
+#[tokio::test]
 async fn a_budget_of_the_settings_warns_every_project_once_passed() {
     let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
@@ -1453,10 +1621,14 @@ async fn a_budget_of_the_settings_warns_every_project_once_passed() {
     let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
     let passed = over_budget(
         &store,
-        Some(Streamed {
-            dictionaries: 150,
-            bytes: 11 * 1024 * 1024,
-        }),
+        Streamed {
+            txd_store: TxdStore {
+                clothing: 150,
+                increase: 1_000,
+                base: Some(TXD_STORE_POOL),
+            },
+            bytes: Some(11 * 1024 * 1024),
+        },
     );
     assert_eq!(
         passed,

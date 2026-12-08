@@ -718,6 +718,8 @@ export const errors = section('errors', {
             notAPed:
                 'Ces fichiers ne sont pas le ped freemode\u00a0: son .yft, dont le squelette doit se lire, vient avec ses parties du corps.',
             notClips: 'Ces fichiers ne contiennent aucun dictionnaire de clips .ycd qu’Observer lise.',
+            notLinked:
+                'Envoyez un seul fichier\u00a0: un .ydd au format Legacy pour le modèle première personne, ou un .yld pour la physique.',
         })[stringParam(params, 'reason')] ??
         'Ces fichiers ont été refusés\u00a0: un fichier fait 64 Mo au plus, et un zip ne doit contenir aucun chemin hors de lui.',
     clothing_nothing_to_roll_back: 'Aucune ressource n’est gardée d’avant le dernier déploiement.',

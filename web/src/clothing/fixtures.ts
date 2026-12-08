@@ -148,6 +148,7 @@ export const VIEW: ClothingProjectView = {
         },
         textureDictionaries: 3,
         largestTextureFile: { itemId: 'feet_001', asset: 'texture-feet_001', bytes: 30_069 },
+        txdStore: { clothing: 3, increase: 0, base: 105_500 },
     },
     findings: [
         {

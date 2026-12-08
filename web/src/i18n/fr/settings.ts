@@ -560,7 +560,7 @@ export const settings = section('settings', {
         },
         clothingTextureBudget: {
             label: 'Dictionnaires de textures au plus',
-            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 95 500\u00a0: le pool de 95 500 du jeu est partagé avec les véhicules et les intérieurs. Vide n’avertit de rien.',
+            about: 'Un constat avertit quand les ressources ensemble en streament plus, de 100 à 155 500\u00a0: le pool TxdStore du jeu, 105 500 sous FiveM Legacy et jusqu’à 50 000 de plus par le cfg, est partagé avec les véhicules et les cartes. Vide n’avertit de rien.',
         },
         clothingStreamBudget: {
             label: 'Mégaoctets streamés au plus',
