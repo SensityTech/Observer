@@ -2428,6 +2428,71 @@ async fn a_lost_file_never_comes_back_through_a_junction() {
     assert!(!store.has_blob(&model));
 }
 
+/// A take-over, a check of the store or a change to the models holds the projects for minutes: a
+/// start meanwhile goes on, and what is prepared goes in place at the next one.
+#[tokio::test]
+async fn a_start_during_a_long_change_goes_on_and_leaves_the_build_for_the_next() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let hook = lab.hook.clone().waiting(std::time::Duration::from_millis(100));
+    let change = lab.clothing.inner.writer.lock().await;
+
+    let lines = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        hook.before_spawn(&lab.server(), 1),
+    )
+    .await
+    .expect("the start waits for the change no longer than its bound");
+
+    assert!(lines[0].contains("next start"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    drop(change);
+    let lines = hook.before_spawn(&lab.server(), 2).await;
+    assert!(lines[0].contains("put in place"), "{lines:?}");
+    assert!(lab.resource().join("fxmanifest.lua").is_file());
+}
+
+/// A resource FXServer did not start must not start again: going back waits for the change.
+#[tokio::test]
+async fn a_resource_that_must_go_back_waits_for_a_long_change_then_goes_back() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, true).await;
+    let hook = lab.hook.clone().waiting(std::time::Duration::from_millis(100));
+    let server = lab.server();
+    let change = lab.clothing.inner.writer.lock().await;
+
+    let back = tokio::spawn(async move { hook.before_spawn(&server, 3).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!back.is_finished(), "going back waits for the change");
+    drop(change);
+
+    let lines = back.await.unwrap();
+    assert!(lines[0].contains("went back"), "{lines:?}");
+}
+
 /// The history of deployments is written beside and renamed over the one before: a stop halfway
 /// leaves one or the other, never a part read as no history at all.
 #[tokio::test]
