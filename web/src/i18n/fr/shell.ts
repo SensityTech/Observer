@@ -102,7 +102,7 @@ export const status = section('status', {
     build: 'Build',
     playerCount: (online, max) => (max === null ? online : `${online} / ${max}`),
     unknown: 'n/d',
-    upFor: (uptime) => `en ligne depuis ${uptime}`,
+    upFor: (uptime) => `démarré il y a ${uptime}`,
     forTime: (lasted) => `depuis ${lasted}`,
     waitingFor: (resources) => `attend ${count(resources, { one: 'ressource', other: 'ressources' })}`,
     resources: (started, of) =>
