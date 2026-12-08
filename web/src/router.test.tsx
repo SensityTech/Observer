@@ -95,6 +95,8 @@ const ANALYST: Me = {
     isOwner: false,
     permissions: (1n << 16n).toString(16),
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** An account that holds no permission: its own settings are all it opens. */

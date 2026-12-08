@@ -1701,6 +1701,7 @@ fn txd_store_increase(settings: &observer_domain::launch::LaunchSettings) -> Opt
         system_resources: None,
         follow_outside: true,
         convars: None,
+        arguments: Vec::new(),
     };
     Some(
         cfg::scan(&data, &settings.cfg_file, &text, &resources, &context)
