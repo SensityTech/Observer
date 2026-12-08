@@ -50,10 +50,11 @@ const ENVIRONMENT: [AuditAction; 6] = [
     AuditAction::ProbationFailed,
     AuditAction::LaunchSettingsChanged,
 ];
-const WRITES: [AuditAction; 3] = [
+const WRITES: [AuditAction; 4] = [
     AuditAction::FileWritten,
     AuditAction::FileDeleted,
     AuditAction::FileRenamed,
+    AuditAction::FolderRenamed,
 ];
 /// Launch settings every viewer sees before and after; the owner also sees the cfg file and the
 /// data folder.
@@ -558,9 +559,9 @@ fn environment(from: &Snapshot, to: &Snapshot, owner: bool) -> EnvironmentChange
 /// resources its paths fall in and who wrote them.
 fn grouped_writes(entries: &[AuditEntry], paths: &[(String, String)]) -> Vec<RecordedWrites> {
     let mut groups: Vec<RecordedWrites> = Vec::new();
-    let mut files: Vec<HashSet<&str>> = Vec::new();
+    let mut files: Vec<HashSet<String>> = Vec::new();
     for entry in entries {
-        let Some(target) = entry.target.as_deref() else {
+        let Some((target, wrote)) = written(entry) else {
             continue;
         };
         let joined = groups
@@ -583,10 +584,11 @@ fn grouped_writes(entries: &[AuditEntry], paths: &[(String, String)]) -> Vec<Rec
         group.until = entry.at;
         written.insert(target);
         group.files = u32::try_from(written.len()).unwrap_or(u32::MAX);
-        if let Some((_, name)) = paths.iter().find(|(path, _)| target.starts_with(path.as_str()))
-            && !group.resources.contains(name)
-        {
-            group.resources.push(name.clone());
+        for (path, name) in paths {
+            let holds = wrote.iter().any(|written| written.holds(path));
+            if holds && !group.resources.contains(name) {
+                group.resources.push(name.clone());
+            }
         }
         if let Some(by) = &entry.actor_name
             && !group.by.contains(by)
@@ -597,17 +599,103 @@ fn grouped_writes(entries: &[AuditEntry], paths: &[(String, String)]) -> Vec<Rec
     groups
 }
 
-/// Who wrote each path over SFTP between two instants, the last write winning: a hint, since a
-/// copy keeps the time it likes.
-fn last_writers(entries: &[AuditEntry]) -> HashMap<String, (String, Timestamp)> {
-    let mut writers = HashMap::new();
-    for entry in entries {
-        let (Some(target), Some(by)) = (&entry.target, &entry.actor_name) else {
-            continue;
-        };
-        writers.insert(target.clone(), (by.clone(), entry.at));
+/// A path an SFTP write changed, below the server folder as the history names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+enum Wrote {
+    File(String),
+    /// A folder moved, and everything below it.
+    Folder(String),
+}
+
+impl Wrote {
+    /// Whether it changed something below the folder `prefix`, which ends in `/`.
+    fn holds(&self, prefix: &str) -> bool {
+        match self {
+            Wrote::File(path) => path.starts_with(prefix),
+            Wrote::Folder(path) => {
+                let folder = format!("{path}/");
+                folder.starts_with(prefix) || prefix.starts_with(&folder)
+            }
+        }
     }
-    writers
+}
+
+/// What an SFTP write on this server changed: its target as the audit log names it, and the paths,
+/// both of a rename. The log writes `/resources/…`; the history names `resources/…`.
+fn written(entry: &AuditEntry) -> Option<(String, Vec<Wrote>)> {
+    if entry.server.as_deref().is_some_and(|server| server != SERVER) {
+        return None;
+    }
+    let below = |path: &str| path.trim_start_matches('/').to_owned();
+    let target = below(entry.target.as_deref()?);
+    let to = entry.details.get("to").and_then(Value::as_str).map(below);
+    let wrote = match entry.action {
+        AuditAction::FolderRenamed => [Some(target.clone()), to]
+            .into_iter()
+            .flatten()
+            .map(Wrote::Folder)
+            .collect(),
+        _ => [Some(target.clone()), to]
+            .into_iter()
+            .flatten()
+            .map(Wrote::File)
+            .collect(),
+    };
+    Some((target, wrote))
+}
+
+/// Who wrote what over SFTP between two instants, the last write winning: a hint, since a copy
+/// keeps the time it likes. A rename wrote both its paths, a folder move everything below both.
+#[derive(Debug, Default)]
+struct Writers {
+    files: HashMap<String, (String, Timestamp)>,
+    folders: Vec<(Wrote, String, Timestamp)>,
+}
+
+impl Writers {
+    fn new(entries: &[AuditEntry]) -> Self {
+        let mut writers = Self::default();
+        for entry in entries {
+            let (Some((_, wrote)), Some(by)) = (written(entry), &entry.actor_name) else {
+                continue;
+            };
+            for path in wrote {
+                match path {
+                    Wrote::File(path) => {
+                        writers.files.insert(path, (by.clone(), entry.at));
+                    }
+                    folder @ Wrote::Folder(_) => writers.folders.push((folder, by.clone(), entry.at)),
+                }
+            }
+        }
+        writers
+    }
+
+    /// Who last wrote the file at `path`, and when.
+    fn of(&self, path: &str) -> Option<(&str, Timestamp)> {
+        let file = self.files.get(path).map(|(by, at)| (by.as_str(), *at));
+        let folders = self
+            .folders
+            .iter()
+            .filter(|(folder, ..)| matches!(folder, Wrote::Folder(moved) if path.starts_with(&format!("{moved}/"))))
+            .map(|(_, by, at)| (by.as_str(), *at));
+        file.into_iter().chain(folders).max_by_key(|(_, at)| *at)
+    }
+
+    /// Everyone who wrote below the folder `prefix`, which ends in `/`, or moved a folder holding it.
+    fn under<'a>(&'a self, prefix: &'a str) -> impl Iterator<Item = &'a str> {
+        let files = self
+            .files
+            .iter()
+            .filter(move |(path, _)| path.starts_with(prefix))
+            .map(|(_, (by, _))| by.as_str());
+        let folders = self
+            .folders
+            .iter()
+            .filter(move |(folder, ..)| folder.holds(prefix))
+            .map(|(_, by, _)| by.as_str());
+        files.chain(folders)
+    }
 }
 
 /// Starts, live changes and writes the statistics read at most over one window.
@@ -951,16 +1039,11 @@ impl Changes {
             cfg.files.clear();
         }
         environment.cfg = cfg;
-        let written = last_writers(&file_entries);
+        let writers = Writers::new(&file_entries);
         let mut resources = compared.resources;
         for resource in &mut resources {
             let prefix = format!("{}/", resource.path);
-            resource.by = compare::distinct(
-                written
-                    .iter()
-                    .filter(|(path, _)| path.starts_with(&prefix))
-                    .map(|(_, (by, _))| by.clone()),
-            );
+            resource.by = compare::distinct(writers.under(&prefix).map(str::to_owned));
             resource.by.sort();
         }
         let crashed_run = |snapshot: &Snapshot| {
@@ -1002,11 +1085,11 @@ impl Changes {
             .db
             .read(move |conn| audit::of_actions(conn, &WRITES, start, end, 10_000))
             .await?;
-        let written = last_writers(&file_entries);
+        let writers = Writers::new(&file_entries);
         for file in &mut detail.files {
-            if let Some((by, at)) = written.get(&file.path) {
-                file.written_by = Some(by.clone());
-                file.written_at = Some(*at);
+            if let Some((by, at)) = writers.of(&file.path) {
+                file.written_by = Some(by.to_owned());
+                file.written_at = Some(at);
             }
         }
         detail.change.by = compare::distinct(detail.files.iter().filter_map(|file| file.written_by.clone()));
@@ -1549,6 +1632,65 @@ mod tests {
         assert_eq!(groups[0].by, ["alice", "bob"]);
         assert_eq!((groups[1].first, groups[1].files), (13, 2));
         assert_eq!(groups[1].resources, ["chat"], "the cfg is in no resource");
+    }
+
+    fn moved(id: i64, minute: i64, action: AuditAction, from: &str, to: &str, by: &str) -> AuditEntry {
+        AuditEntry {
+            action,
+            details: json!({ "to": to }),
+            ..written(id, minute, from, by)
+        }
+    }
+
+    #[test]
+    fn a_file_is_written_by_whoever_last_wrote_renamed_or_moved_a_folder_over_it_on_this_server() {
+        let entries = [
+            written(1, 0, "/resources/[cars]/garage/client.lua", "alice"),
+            moved(
+                2,
+                1,
+                AuditAction::FileRenamed,
+                "/resources/chat/old.lua",
+                "/resources/chat/new.lua",
+                "bob",
+            ),
+            moved(
+                3,
+                2,
+                AuditAction::FolderRenamed,
+                "/resources/[cars]/garage",
+                "/resources/[cars]/garage_old",
+                "carol",
+            ),
+            AuditEntry {
+                server: Some("other".to_owned()),
+                ..written(4, 3, "/resources/chat/new.lua", "dave")
+            },
+        ];
+
+        let writers = Writers::new(&entries);
+
+        let of = |path: &str| writers.of(path).map(|(by, _)| by);
+        assert_eq!(of("resources/[cars]/garage_old/client.lua"), Some("carol"));
+        assert_eq!(of("resources/[cars]/garage/client.lua"), Some("carol"));
+        assert_eq!(of("resources/chat/new.lua"), Some("bob"));
+        assert_eq!(of("resources/chat/old.lua"), Some("bob"));
+        assert_eq!(of("resources/[cars]/garage_older/client.lua"), None);
+        let under = |prefix: &str| {
+            let mut by: Vec<String> = writers.under(prefix).map(str::to_owned).collect();
+            by.sort_unstable();
+            by.dedup();
+            by
+        };
+        assert_eq!(under("resources/[cars]/garage_old/"), ["carol"]);
+        assert_eq!(under("resources/[cars]/"), ["alice", "carol"]);
+        assert_eq!(
+            under("resources/chat/"),
+            ["bob"],
+            "another server's writes are not this one's"
+        );
+        let paths = [("resources/[cars]/garage_old/".to_owned(), "garage_old".to_owned())];
+        assert_eq!(grouped_writes(&entries, &paths)[0].resources, ["garage_old"]);
     }
 
     #[test]
