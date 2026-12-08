@@ -223,7 +223,8 @@ impl PlayerLabel {
     }
 }
 
-pub(crate) fn hidden(c: char) -> bool {
+/// A character that changes how the text around it reads, or reads as nothing.
+pub fn hidden(c: char) -> bool {
     c.is_control()
         || matches!(
             c,
