@@ -123,6 +123,7 @@ export const logs = section('logs', {
         server_start_extended: 'a donné plus de temps au démarrage',
         server_stop_hold_skipped: 'a arrêté le serveur sans attendre',
     },
+    namesPlayer: ['player_banned', 'player_kicked', 'direct_message_sent'],
     fieldNames: {
         reason: 'Raison',
         message: 'Message',
