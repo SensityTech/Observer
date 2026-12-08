@@ -21,6 +21,7 @@ import { Checkbox } from '../components/Checkbox';
 import { FieldError, inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
+import type { Messages } from '../i18n/en';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
@@ -381,6 +382,18 @@ function ImportState({ state, zone }: { state: PlayersImport; zone: string }) {
                 ` ${words.bansFinished(state.bans.imported, state.bans.known, state.bans.invalid)}`}
         </Notice>
     ) : (
-        <Notice tone="warning">{words.stopped(at, state.written, state.read)}</Notice>
+        <Notice tone="warning">{stopped(words, state, at)}</Notice>
     );
 }
+
+/**
+ * How a stopped import ended: among its players, or among its bans, which it writes once every
+ * player is written.
+ */
+const stopped = (words: Messages['players']['data'], state: PlayersImport, at: string) => {
+    const players = state.read - state.forgotten - state.invalid;
+    if (state.bans === null || state.written < players) {
+        return words.stopped(at, state.written, state.read);
+    }
+    return words.stoppedBans(at, state.bans.written, state.bans.read - state.bans.invalid);
+};

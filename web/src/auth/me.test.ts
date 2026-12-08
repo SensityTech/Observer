@@ -10,6 +10,8 @@ const me = (permissions: string, isOwner = false): Me => ({
     isOwner,
     permissions,
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 });
 

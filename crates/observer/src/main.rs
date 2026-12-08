@@ -167,6 +167,12 @@ enum UserCommand {
         /// The account's username.
         name: String,
     },
+    /// Turn off an account's two-factor authentication, for a lost phone, and end its sessions.
+    /// Works for the owner too.
+    ResetTwoFactor {
+        /// The account's username.
+        name: String,
+    },
 }
 
 #[derive(Debug, Subcommand)]
@@ -240,6 +246,7 @@ async fn perform(
         Command::User(UserCommand::List) => user::list(&config).await,
         Command::User(UserCommand::ResetPassword { name }) => user::reset_password(&config, &name).await,
         Command::User(UserCommand::Unlock { name }) => user::unlock(&config, &name).await,
+        Command::User(UserCommand::ResetTwoFactor { name }) => user::reset_two_factor(&config, &name).await,
         Command::SetupLink => setup::link(&config).await,
         Command::Node(NodeCommand::Pair) => node::pair(&config).await,
         Command::Node(NodeCommand::Unpair) => node::unpair(&config).await,

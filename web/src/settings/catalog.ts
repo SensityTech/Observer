@@ -122,6 +122,8 @@ export type SettingId =
     | 'filePipelines'
     | 'language'
     | 'password'
+    | 'twoFactor'
+    | 'twoFactorRequired'
     | 'sessions'
     | 'sshKeys'
     | 'clothingExports'
@@ -410,7 +412,7 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }, { id: 'roles' }],
+        settings: [{ id: 'accounts' }, { id: 'roles' }, { id: 'twoFactorRequired' }],
     },
     {
         id: 'discord',
@@ -445,6 +447,7 @@ export const CATEGORIES: readonly Category[] = [
         settings: [
             { id: 'language' },
             { id: 'password' },
+            { id: 'twoFactor' },
             { id: 'sessions' },
             { id: 'sshKeys' },
             { id: 'notifications', applies: 'now' },

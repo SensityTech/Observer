@@ -350,7 +350,7 @@ impl Accounts {
 
 /// Lifts the login locks on `username` from every network. The failures they held still reach the
 /// audit log. Returns how many networks were locked out.
-fn lift_locks(conn: &Connection, username: &str, now: Timestamp) -> Result<usize, Error> {
+pub(crate) fn lift_locks(conn: &Connection, username: &str, now: Timestamp) -> Result<usize, Error> {
     let mut locked = 0;
     for mut row in login_failures::for_username(conn, username)? {
         locked += usize::from(throttle::locked_for(&row, now).is_some());

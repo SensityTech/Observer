@@ -29,9 +29,11 @@ pub(crate) const SERVER_ROUTES: &str = "/servers/{server}/";
 pub(crate) enum Gate {
     /// Open to anyone. Only the routes of the public allow-list may use it.
     Public,
-    /// Any session, even one whose user must change their password before anything else.
+    /// Any session, even one whose user must change their password or set up two-factor
+    /// authentication before anything else.
     Account,
-    /// Any session whose user has a password of their own.
+    /// Any session whose user has a password of their own, and two-factor authentication when
+    /// the owner asks for it.
     Session,
     Permission(Permissions),
     /// The permission, and a refused read is audited as a refused change would be: the server's
@@ -205,6 +207,9 @@ async fn admit(
 
     if caller.must_change_password && guard.gate != Gate::Account {
         return Err(ErrorCode::PasswordChangeRequired.into());
+    }
+    if caller.must_set_up_two_factor && guard.gate != Gate::Account {
+        return Err(ErrorCode::TwoFactorSetupRequired.into());
     }
     match guard.gate {
         Gate::Permission(permission) | Gate::Reauthenticated(permission) => {

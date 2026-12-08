@@ -13,11 +13,15 @@ use std::time::Duration;
 use anyhow::Context;
 use observer_app::{Features, Servers};
 use observer_domain::features::Feature;
+use observer_domain::server::ServerState;
 use observer_platform::acl::{self, FolderRight};
 use observer_platform::inside;
+use tokio::sync::watch;
 use tokio::task::JoinHandle;
 use tokio_util::sync::CancellationToken;
 use tracing::{info, warn};
+
+use crate::server_run::ServerLine;
 
 #[cfg(windows)]
 pub type Grantee = acl::Sid;
@@ -42,32 +46,54 @@ fn grantee(account: &Grantee) -> Grantee {
 /// launch settings were saved is reached.
 const EVERY: Duration = Duration::from_mins(1);
 
+/// A server's folder, given to the account for that server.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Given {
+    pub server: String,
+    pub folder: PathBuf,
+}
+
 /// What one pass changes.
 #[derive(Debug, Default, PartialEq, Eq)]
 struct Changes {
-    grant: Vec<PathBuf>,
+    grant: Vec<Given>,
+    /// Folders no server names any longer, whose server still runs from them: taken back once it
+    /// stops.
+    keep: Vec<Given>,
     revoke: Vec<PathBuf>,
     refused: Vec<PathBuf>,
 }
 
-/// From each server's folder, the folders given before and Observer's own paths.
-fn changes(wanted: &[PathBuf], granted: &[PathBuf], own: &[PathBuf]) -> Changes {
+/// From each server's folder, the folders given before, Observer's own paths and the servers
+/// whose FXServer runs.
+fn changes(wanted: &[Given], granted: &[Given], own: &[PathBuf], running: &[String]) -> Changes {
     let mut changes = Changes::default();
-    for folder in wanted {
-        let list = if overlaps(folder, own) {
-            &mut changes.refused
-        } else {
-            &mut changes.grant
-        };
-        if !list.iter().any(|listed| same(listed, folder)) {
-            list.push(folder.clone());
+    for given in wanted {
+        if overlaps(&given.folder, own) {
+            if !changes.refused.iter().any(|listed| same(listed, &given.folder)) {
+                changes.refused.push(given.folder.clone());
+            }
+        } else if !changes
+            .grant
+            .iter()
+            .any(|listed| same(&listed.folder, &given.folder))
+        {
+            changes.grant.push(given.clone());
         }
     }
-    changes.revoke = granted
-        .iter()
-        .filter(|folder| !changes.grant.iter().any(|kept| same(kept, folder)))
-        .cloned()
-        .collect();
+    for given in granted {
+        if changes.grant.iter().any(|kept| same(&kept.folder, &given.folder)) {
+            continue;
+        }
+        if running.contains(&given.server) {
+            changes.keep.push(given.clone());
+        } else if !changes.revoke.iter().any(|listed| same(listed, &given.folder)) {
+            changes.revoke.push(given.folder.clone());
+        }
+    }
+    changes
+        .revoke
+        .retain(|folder| !changes.keep.iter().any(|kept| same(&kept.folder, folder)));
     changes
 }
 
@@ -82,10 +108,10 @@ pub fn same(one: &Path, other: &Path) -> bool {
     inside(one, other) && inside(other, one)
 }
 
-/// The folders the launch settings of the servers name, each once: every server's, or the
-/// default one's alone when several servers are off.
-pub async fn server_folders(servers: &Servers, all: bool) -> anyhow::Result<Vec<PathBuf>> {
-    let mut folders: Vec<PathBuf> = Vec::new();
+/// The folder each server's launch settings name: every server's, or the default one's alone
+/// when several servers are off.
+pub async fn server_folders(servers: &Servers, all: bool) -> anyhow::Result<Vec<Given>> {
+    let mut folders = Vec::new();
     for server in servers
         .list(all)
         .await
@@ -101,37 +127,50 @@ pub async fn server_folders(servers: &Servers, all: bool) -> anyhow::Result<Vec<
         };
         let folder = std::path::absolute(&stored.settings.data_path)
             .with_context(|| format!("cannot resolve {}", stored.settings.data_path))?;
-        if !folders.iter().any(|listed| same(listed, &folder)) {
-            folders.push(folder);
-        }
+        folders.push(Given {
+            server: server.id,
+            folder,
+        });
     }
     Ok(folders)
 }
 
-/// The folders an earlier run gave, one per line.
-pub fn read_record(record: &Path) -> io::Result<Vec<PathBuf>> {
+/// The folders an earlier run gave, one per line after the server they were given for and a tab;
+/// a line of a folder alone was given by the install.
+pub fn read_record(record: &Path) -> io::Result<Vec<Given>> {
     match std::fs::read_to_string(record) {
         Ok(text) => Ok(text
             .lines()
             .filter(|line| !line.is_empty())
-            .map(PathBuf::from)
+            .map(|line| match line.split_once('\t') {
+                Some((server, folder)) => Given {
+                    server: server.to_owned(),
+                    folder: PathBuf::from(folder),
+                },
+                None => Given {
+                    server: String::new(),
+                    folder: PathBuf::from(line),
+                },
+            })
             .collect()),
         Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(Vec::new()),
         Err(error) => Err(error),
     }
 }
 
-/// Keeps `folders` as the ones given, replacing the record whole; none removes it.
-pub fn write_record(record: &Path, folders: &[PathBuf]) -> io::Result<()> {
-    if folders.is_empty() {
+/// Keeps `given` as the folders given, replacing the record whole; none removes it.
+pub fn write_record(record: &Path, given: &[Given]) -> io::Result<()> {
+    if given.is_empty() {
         return match std::fs::remove_file(record) {
             Err(error) if error.kind() != io::ErrorKind::NotFound => Err(error),
             _ => Ok(()),
         };
     }
     let mut text = String::new();
-    for folder in folders {
-        text.push_str(&folder.to_string_lossy());
+    for given in given {
+        text.push_str(&given.server);
+        text.push('\t');
+        text.push_str(&given.folder.to_string_lossy());
         text.push('\n');
     }
     let partial = record.with_extension("partial");
@@ -187,22 +226,32 @@ pub struct FolderRights {
     pub own: Vec<PathBuf>,
     pub servers: Servers,
     pub features: Features,
+    /// The servers Observer runs, whose FXServer keeps the folder it started from until it stops.
+    pub running: Option<watch::Receiver<Vec<ServerLine>>>,
 }
 
 impl FolderRights {
     /// One pass: each server's folder given, the ones no server names any longer taken back.
     pub async fn follow(&self) -> anyhow::Result<()> {
         let wanted = server_folders(&self.servers, self.features.runs(Feature::Servers)).await?;
+        let running: Vec<String> = self.running.as_ref().map_or_else(Vec::new, |lines| {
+            lines
+                .borrow()
+                .iter()
+                .filter(|line| line.status.borrow().state != ServerState::Stopped)
+                .map(|line| line.id.clone())
+                .collect()
+        });
         let rights = self.clone();
-        tokio::task::spawn_blocking(move || rights.apply(&wanted))
+        tokio::task::spawn_blocking(move || rights.apply(&wanted, &running))
             .await
             .context("the pass over the server folders' rights failed")?
     }
 
-    fn apply(&self, wanted: &[PathBuf]) -> anyhow::Result<()> {
+    fn apply(&self, wanted: &[Given], running: &[String]) -> anyhow::Result<()> {
         let granted =
             read_record(&self.record).with_context(|| format!("cannot read {}", self.record.display()))?;
-        let changes = changes(wanted, &granted, &self.own);
+        let changes = changes(wanted, &granted, &self.own, running);
         let account = &self.account;
         for folder in &changes.refused {
             warn!(
@@ -210,7 +259,7 @@ impl FolderRights {
                 "{account} is not given this server folder: it is one of Observer's folders, lies inside one or holds one; keep them apart"
             );
         }
-        let mut kept = Vec::new();
+        let mut kept = changes.keep.clone();
         for folder in &changes.revoke {
             if !folder.exists() {
                 continue;
@@ -221,25 +270,30 @@ impl FolderRights {
                 }
                 Err(error) => {
                     warn!(folder = %folder.display(), %error, "cannot take back {account}'s rights");
-                    kept.push(folder.clone());
+                    kept.push(Given {
+                        server: String::new(),
+                        folder: folder.clone(),
+                    });
                 }
             }
         }
-        for folder in &changes.grant {
+        for given in &changes.grant {
+            let folder = &given.folder;
             if !folder.is_dir() {
                 continue;
             }
             #[cfg(target_os = "linux")]
             self.pass_to(folder);
-            let given = acl::holds(folder, grantee(&self.grantee), FolderRight::Modify).and_then(|held| {
-                if !held {
-                    acl::grant(folder, grantee(&self.grantee), FolderRight::Modify)?;
-                    info!(folder = %folder.display(), "{account} may change this server folder");
-                }
-                Ok(())
-            });
-            match given {
-                Ok(()) => kept.push(folder.clone()),
+            let given_now =
+                acl::holds(folder, grantee(&self.grantee), FolderRight::Modify).and_then(|held| {
+                    if !held {
+                        acl::grant(folder, grantee(&self.grantee), FolderRight::Modify)?;
+                        info!(folder = %folder.display(), "{account} may change this server folder");
+                    }
+                    Ok(())
+                });
+            match given_now {
+                Ok(()) => kept.push(given.clone()),
                 Err(error) => {
                     warn!(folder = %folder.display(), %error, "cannot give {account} this server folder");
                 }
@@ -310,9 +364,16 @@ impl FolderRights {
         std::fs::create_dir_all(artifacts)
             .with_context(|| format!("cannot create {}", artifacts.display()))?;
         self.pass_to(artifacts);
-        acl::grant(artifacts, self.grantee, FolderRight::Modify)
-            .with_context(|| format!("cannot give {account} {}", artifacts.display()))?;
-        info!("{account} is kept out of Observer's files, and may change the builds' folder");
+        // The account may change what lies there: what it put there never keeps Observer from
+        // starting, and the next start tries again.
+        match acl::grant(artifacts, self.grantee, FolderRight::Modify) {
+            Ok(()) => info!("{account} is kept out of Observer's files, and may change the builds' folder"),
+            Err(error) => warn!(
+                folder = %artifacts.display(),
+                %error,
+                "{account} is kept out of Observer's files, but not all of the builds' folder is open to it"
+            ),
+        }
         Ok(())
     }
 
@@ -364,15 +425,29 @@ mod tests {
     #[cfg(unix)]
     const SERVERS: [&str; 3] = ["/srv/fivem/main", "/srv/fivem/test", "/srv/fivem/old"];
 
+    fn given(server: &str, folder: &str) -> Given {
+        Given {
+            server: server.to_owned(),
+            folder: PathBuf::from(folder),
+        }
+    }
+
     #[test]
     fn each_server_folder_is_given_once_and_one_no_server_names_is_taken_back() {
         let [main, test, old] = SERVERS;
-        let changes = changes(&paths(&[main, test, main]), &paths(&[main, old]), &paths(&OWN));
+        let wanted = [given("default", main), given("test", test), given("copy", main)];
+        let changes = changes(
+            &wanted,
+            &[given("default", main), given("gone", old)],
+            &paths(&OWN),
+            &[],
+        );
 
         assert_eq!(
             changes,
             Changes {
-                grant: paths(&[main, test]),
+                grant: vec![given("default", main), given("test", test)],
+                keep: Vec::new(),
                 revoke: paths(&[old]),
                 refused: Vec::new(),
             }
@@ -380,15 +455,33 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_no_server_names_stays_given_while_its_server_still_runs_from_it() {
+        let [main, _, old] = SERVERS;
+        let wanted = [given("default", main)];
+        let granted = [given("default", old)];
+
+        let running = changes(&wanted, &granted, &paths(&OWN), &["default".to_owned()]);
+        assert_eq!(running.keep, vec![given("default", old)]);
+        assert_eq!(running.revoke, Vec::<PathBuf>::new());
+
+        let stopped = changes(&wanted, &granted, &paths(&OWN), &[]);
+        assert_eq!(stopped.keep, Vec::new());
+        assert_eq!(stopped.revoke, paths(&[old]));
+    }
+
+    #[test]
     fn a_server_folder_that_is_inside_or_holds_one_of_observer_s_is_refused_and_taken_back() {
         let [data, program, config] = OWN;
         let inside_data = Path::new(data).join("server").to_string_lossy().into_owned();
         let holding = Path::new(config).parent().unwrap().to_string_lossy().into_owned();
-        let wanted = paths(&[data, &inside_data, &holding, program, SERVERS[0]]);
+        let wanted: Vec<Given> = [data, inside_data.as_str(), holding.as_str(), program, SERVERS[0]]
+            .iter()
+            .map(|folder| given("default", folder))
+            .collect();
 
-        let changes = changes(&wanted, &paths(&[&holding]), &paths(&OWN));
+        let changes = changes(&wanted, &[given("", &holding)], &paths(&OWN), &[]);
 
-        assert_eq!(changes.grant, paths(&[SERVERS[0]]));
+        assert_eq!(changes.grant, vec![given("default", SERVERS[0])]);
         assert_eq!(changes.refused, paths(&[data, &inside_data, &holding, program]));
         assert_eq!(changes.revoke, paths(&[&holding]));
     }
@@ -405,8 +498,9 @@ mod tests {
             Path::new(r"C:\Observer\data")
         ));
         let changes = changes(
-            &paths(&[r"d:\fxserver\MAIN"]),
-            &paths(&[r"D:\FXServer\main"]),
+            &[given("default", r"d:\fxserver\MAIN")],
+            &[given("default", r"D:\FXServer\main")],
+            &[],
             &[],
         );
         assert_eq!(changes.revoke, Vec::<PathBuf>::new());
@@ -416,10 +510,13 @@ mod tests {
     fn the_record_keeps_the_folders_given_and_goes_once_none_is() {
         let folder = tempfile::tempdir().unwrap();
         let record = folder.path().join("fxserver-folders.txt");
-        assert_eq!(read_record(&record).unwrap(), Vec::<PathBuf>::new());
+        assert_eq!(read_record(&record).unwrap(), Vec::new());
 
-        write_record(&record, &paths(&SERVERS[..2])).unwrap();
-        assert_eq!(read_record(&record).unwrap(), paths(&SERVERS[..2]));
+        let given_now = [given("default", SERVERS[0]), given("test", SERVERS[1])];
+        write_record(&record, &given_now).unwrap();
+        assert_eq!(read_record(&record).unwrap(), given_now);
+        std::fs::write(&record, format!("{}\n", SERVERS[2])).unwrap();
+        assert_eq!(read_record(&record).unwrap(), [given("", SERVERS[2])]);
 
         write_record(&record, &[]).unwrap();
         assert!(!record.exists());

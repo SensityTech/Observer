@@ -23,8 +23,10 @@ const UNDEFINED: u32 = u32::MAX;
 const READ: u16 = 4;
 const WRITE: u16 = 2;
 const EXECUTE: u16 = 1;
-/// Far past what a list Observer reads holds: 8 bytes an entry.
-const LIST_BYTES: usize = 8 * 1024;
+/// Past what any file system lets a list hold: 8 bytes an entry.
+const LIST_BYTES: usize = 64 * 1024;
+/// Deeper than any server folder holds: a walk that reaches it leaves the rest as it was.
+const MAX_DEPTH: usize = 128;
 
 /// A local account, by its user id.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -125,6 +127,14 @@ impl List {
             .map(|entry| entry.perm)
     }
 
+    /// What the mask lets a named entry or the group have: all of it without a mask.
+    fn mask(&self) -> u16 {
+        self.0
+            .iter()
+            .find(|entry| entry.tag == MASK)
+            .map_or(READ | WRITE | EXECUTE, |entry| entry.perm)
+    }
+
     /// Its owner's, group's and others' entries alone.
     fn base(&self) -> Self {
         Self(
@@ -176,7 +186,7 @@ impl List {
 }
 
 fn read(handle: impl AsFd, name: &str) -> io::Result<Option<List>> {
-    let mut buffer = [0_u8; LIST_BYTES];
+    let mut buffer = vec![0_u8; LIST_BYTES];
     match rustix::fs::fgetxattr(handle, name, &mut buffer[..]) {
         Ok(length) => List::parse(&buffer[..length]).map(Some),
         Err(Errno::NODATA) => Ok(None),
@@ -260,8 +270,56 @@ fn open_file(at: impl AsFd, name: &str) -> io::Result<Option<OwnedFd>> {
     Ok(is_file.then_some(handle))
 }
 
-fn walk(folder: &OwnedFd, uid: Uid, change: Change) -> io::Result<()> {
-    change_one(folder, uid, change, true, true)?;
+/// What a walk does to one entry it lists: a folder comes back open, to be walked in turn.
+fn visit(
+    parent: &OwnedFd,
+    name: &str,
+    kind: FileType,
+    uid: Uid,
+    change: Change,
+    depth: usize,
+) -> io::Result<Option<OwnedFd>> {
+    match kind {
+        FileType::Directory => {
+            let folder = open_folder(parent, name)?;
+            // The account's own: its entries never apply to its owner, and it may fill it as it likes.
+            if rustix::fs::fstat(&folder)?.st_uid == uid.0 {
+                return Ok(None);
+            }
+            if depth >= MAX_DEPTH {
+                return Err(io::Error::other(format!(
+                    "{name} lies deeper than {MAX_DEPTH} folders"
+                )));
+            }
+            change_one(&folder, uid, change, true, true)?;
+            Ok(Some(folder))
+        }
+        FileType::RegularFile => {
+            let Some(file) = open_file(parent, name)? else {
+                return Ok(None);
+            };
+            let stat = rustix::fs::fstat(&file)?;
+            if stat.st_uid == uid.0 {
+                return Ok(None);
+            }
+            // A file with several names may be one of Observer's too, as a clothing build linked into
+            // the server folder: it is never closed, and never opened to writing.
+            let change = match change {
+                Change::Set(FolderRight::Deny) if stat.st_nlink > 1 => return Ok(None),
+                Change::Set(FolderRight::Modify) if stat.st_nlink > 1 => {
+                    Change::Set(FolderRight::ReadExecute)
+                }
+                other => other,
+            };
+            change_one(&file, uid, change, false, false)?;
+            Ok(None)
+        }
+        // Links, sockets and devices keep what they have.
+        _ => Ok(None),
+    }
+}
+
+fn listed(folder: &OwnedFd) -> io::Result<Vec<(String, FileType)>> {
     let mut names = Vec::new();
     for item in Dir::read_from(folder)? {
         let item = item?;
@@ -269,38 +327,74 @@ fn walk(folder: &OwnedFd, uid: Uid, change: Change) -> io::Result<()> {
         if name == "." || name == ".." {
             continue;
         }
-        names.push((name, item.file_type()));
-    }
-    for (name, kind) in names {
-        let kind = if kind == FileType::Unknown {
+        let kind = if item.file_type() == FileType::Unknown {
             let stat = rustix::fs::statat(folder, name.as_str(), rustix::fs::AtFlags::SYMLINK_NOFOLLOW)?;
             FileType::from_raw_mode(stat.st_mode)
         } else {
-            kind
+            item.file_type()
         };
-        let done = match kind {
-            FileType::Directory => open_folder(folder, &name).and_then(|inner| walk(&inner, uid, change)),
-            FileType::RegularFile => match open_file(folder, &name) {
-                Ok(Some(file)) => change_one(&file, uid, change, false, false),
-                Ok(None) => Ok(()),
-                Err(error) => Err(error),
-            },
-            // Links, sockets and devices keep what they have.
-            _ => Ok(()),
+        names.push((name, kind));
+    }
+    Ok(names)
+}
+
+/// Gone, or swapped for a link, while the walk went.
+fn passed_over(error: &io::Error) -> bool {
+    error.raw_os_error().is_some_and(|code| {
+        [Errno::NOENT, Errno::LOOP, Errno::NOTDIR]
+            .iter()
+            .any(|errno| errno.raw_os_error() == code)
+    })
+}
+
+/// Changes the folder and all it holds, one open folder a level, and goes on past what it cannot
+/// change. The folder's own entry comes last, and only once all else took it: a walk cut short
+/// leaves it unset, so that the next pass walks again.
+fn walk(root: OwnedFd, uid: Uid, change: Change) -> io::Result<()> {
+    let mut failed = 0_usize;
+    let mut first: Option<io::Error> = None;
+    let entries = listed(&root)?;
+    let mut stack = vec![(root, entries.into_iter(), 0_usize)];
+    while let Some(top) = stack.last_mut() {
+        let depth = top.2;
+        let Some((name, kind)) = top.1.next() else {
+            if let Some((folder, _, 0)) = stack.pop()
+                && failed == 0
+            {
+                change_one(&folder, uid, change, true, true)?;
+            }
+            continue;
         };
-        match done {
-            // Gone, or swapped for a link, while the walk went: passed over.
-            Err(error) if matches!(error.raw_os_error(), Some(code) if code == Errno::NOENT.raw_os_error() || code == Errno::LOOP.raw_os_error() || code == Errno::NOTDIR.raw_os_error()) =>
-                {}
-            other => other?,
+        let parent = &stack[stack.len() - 1].0;
+        match visit(parent, &name, kind, uid, change, depth + 1).and_then(|inner| {
+            inner
+                .map(|folder| listed(&folder).map(|entries| (folder, entries)))
+                .transpose()
+        }) {
+            Ok(Some((folder, entries))) => stack.push((folder, entries.into_iter(), depth + 1)),
+            Ok(None) => {}
+            Err(error) if passed_over(&error) => {}
+            Err(error) => {
+                failed += 1;
+                first.get_or_insert(error);
+            }
         }
     }
-    Ok(())
+    match first {
+        None => Ok(()),
+        Some(error) => Err(io::Error::new(
+            error.kind(),
+            format!("{failed} entries left as they were, the first: {error}"),
+        )),
+    }
 }
 
 fn open_root(folder: &Path) -> io::Result<OwnedFd> {
+    // The folder the owner named may lie behind links, its last one too, as `ConfinedTree` lets it;
+    // nothing below it is followed.
+    let real = std::fs::canonicalize(folder)?;
     rustix::fs::open(
-        folder,
+        &real,
         OFlags::RDONLY | OFlags::NOFOLLOW | OFlags::NONBLOCK | OFlags::CLOEXEC,
         Mode::empty(),
     )
@@ -317,7 +411,7 @@ pub fn grant(folder: &Path, uid: Uid, right: FolderRight) -> io::Result<()> {
         (FileType::Directory, FolderRight::Traverse) => {
             change_one(&root, uid, Change::Set(right), true, false)
         }
-        (FileType::Directory, _) => walk(&root, uid, Change::Set(right)),
+        (FileType::Directory, _) => walk(root, uid, Change::Set(right)),
         (FileType::RegularFile, _) => change_one(&root, uid, Change::Set(right), false, false),
         _ => Err(io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -331,7 +425,7 @@ pub fn revoke(folder: &Path, uid: Uid) -> io::Result<()> {
     let root = open_root(folder)?;
     let kind = FileType::from_raw_mode(rustix::fs::fstat(&root)?.st_mode);
     match kind {
-        FileType::Directory => walk(&root, uid, Change::Take),
+        FileType::Directory => walk(root, uid, Change::Take),
         FileType::RegularFile => change_one(&root, uid, Change::Take, false, false),
         _ => Ok(()),
     }
@@ -344,8 +438,7 @@ pub fn holds(folder: &Path, uid: Uid, right: FolderRight) -> io::Result<bool> {
     let is_folder = FileType::from_raw_mode(stat.st_mode) == FileType::Directory;
     let wanted = right.bits(is_folder, stat.st_mode & 0o111 != 0);
     Ok(read(&root, ACCESS)?
-        .and_then(|list| list.user(uid))
-        .is_some_and(|perm| perm == wanted))
+        .is_some_and(|list| list.user(uid).is_some_and(|perm| perm & list.mask() == wanted)))
 }
 
 /// Whether `uid` may pass through the folder to what it holds: as its owner, by its own entry, or
@@ -360,12 +453,7 @@ pub fn passes(folder: &Path, uid: Uid) -> io::Result<bool> {
     if let Some(list) = list.as_ref()
         && let Some(perm) = list.user(uid)
     {
-        let mask = list
-            .0
-            .iter()
-            .find(|entry| entry.tag == MASK)
-            .map_or(7, |entry| entry.perm);
-        return Ok(perm & mask & EXECUTE != 0);
+        return Ok(perm & list.mask() & EXECUTE != 0);
     }
     Ok(stat.st_mode & 0o001 != 0)
 }
@@ -470,6 +558,134 @@ mod tests {
             Err(error) if error.raw_os_error() == Some(Errno::OPNOTSUPP.raw_os_error()) => false,
             Err(error) => panic!("{error}"),
         }
+    }
+
+    #[test]
+    fn a_walk_cut_short_goes_on_past_what_it_cannot_change_and_leaves_the_folder_unheld() {
+        if rustix::process::geteuid().is_root() {
+            return;
+        }
+        let folder = tempfile::tempdir().unwrap();
+        if !lists_kept(folder.path()) {
+            return;
+        }
+        let closed = folder.path().join("closed");
+        let open = folder.path().join("open");
+        fs::create_dir(&closed).unwrap();
+        fs::create_dir(&open).unwrap();
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o000)).unwrap();
+
+        assert!(grant(folder.path(), SOMEONE, FolderRight::Modify).is_err());
+        assert!(
+            !holds(folder.path(), SOMEONE, FolderRight::Modify).unwrap(),
+            "walked again next time"
+        );
+        assert!(
+            holds(&open, SOMEONE, FolderRight::Modify).unwrap(),
+            "the rest went on"
+        );
+
+        fs::set_permissions(&closed, fs::Permissions::from_mode(0o755)).unwrap();
+        grant(folder.path(), SOMEONE, FolderRight::Modify).unwrap();
+        assert!(holds(folder.path(), SOMEONE, FolderRight::Modify).unwrap());
+        assert!(holds(&closed, SOMEONE, FolderRight::Modify).unwrap());
+    }
+
+    #[test]
+    fn a_right_a_mode_masks_is_not_held() {
+        let folder = tempfile::tempdir().unwrap();
+        if !lists_kept(folder.path()) {
+            return;
+        }
+        grant(folder.path(), SOMEONE, FolderRight::Modify).unwrap();
+        assert!(holds(folder.path(), SOMEONE, FolderRight::Modify).unwrap());
+
+        // chmod writes the mask: the entry is still rwx, the account gets r-x.
+        fs::set_permissions(folder.path(), fs::Permissions::from_mode(0o755)).unwrap();
+        assert!(!holds(folder.path(), SOMEONE, FolderRight::Modify).unwrap());
+    }
+
+    #[test]
+    fn a_folder_named_through_a_link_is_reached() {
+        let place = tempfile::tempdir().unwrap();
+        let real = place.path().join("real");
+        fs::create_dir(&real).unwrap();
+        if !lists_kept(&real) {
+            return;
+        }
+        let link = place.path().join("link");
+        std::os::unix::fs::symlink(&real, &link).unwrap();
+
+        grant(&link, SOMEONE, FolderRight::Modify).unwrap();
+        assert!(holds(&real, SOMEONE, FolderRight::Modify).unwrap());
+        assert!(holds(&link, SOMEONE, FolderRight::Modify).unwrap());
+    }
+
+    #[test]
+    fn a_file_with_another_name_is_never_closed_nor_opened_to_writing() {
+        let place = tempfile::tempdir().unwrap();
+        if !lists_kept(place.path()) {
+            return;
+        }
+        let (data, server) = (place.path().join("data"), place.path().join("server"));
+        fs::create_dir(&data).unwrap();
+        fs::create_dir(&server).unwrap();
+        fs::write(data.join("blob"), "ytd").unwrap();
+        fs::hard_link(data.join("blob"), server.join("shirt.ytd")).unwrap();
+        fs::write(server.join("alone.lua"), "").unwrap();
+
+        grant(&server, SOMEONE, FolderRight::Modify).unwrap();
+        grant(&data, SOMEONE, FolderRight::Deny).unwrap();
+
+        let entry = |path: &Path| {
+            read(open_root(path).unwrap(), ACCESS)
+                .unwrap()
+                .and_then(|list| list.user(SOMEONE))
+        };
+        assert_eq!(
+            entry(&server.join("shirt.ytd")),
+            Some(READ),
+            "read, as the server reads it"
+        );
+        assert_eq!(entry(&server.join("alone.lua")), Some(READ | WRITE));
+    }
+
+    #[test]
+    fn the_account_s_own_files_and_folders_are_left_alone() {
+        let folder = tempfile::tempdir().unwrap();
+        if !lists_kept(folder.path()) {
+            return;
+        }
+        let own = Uid(rustix::process::geteuid().as_raw());
+        let inner = folder.path().join("planted");
+        fs::create_dir(&inner).unwrap();
+        fs::write(inner.join("deep.lua"), "").unwrap();
+        let below = |path: &Path| {
+            read(open_root(path).unwrap(), ACCESS)
+                .unwrap()
+                .and_then(|list| list.user(own))
+        };
+
+        grant(folder.path(), own, FolderRight::Deny).unwrap();
+        assert_eq!(below(&inner), None);
+        assert_eq!(below(&inner.join("deep.lua")), None);
+        revoke(folder.path(), own).unwrap();
+    }
+
+    #[test]
+    fn a_walk_stops_going_down_past_its_depth_and_leaves_the_folder_unheld() {
+        let folder = tempfile::tempdir().unwrap();
+        if !lists_kept(folder.path()) {
+            return;
+        }
+        let mut deep = folder.path().to_path_buf();
+        for _ in 0..=MAX_DEPTH {
+            deep.push("d");
+        }
+        fs::create_dir_all(&deep).unwrap();
+
+        assert!(grant(folder.path(), SOMEONE, FolderRight::Modify).is_err());
+        assert!(!holds(folder.path(), SOMEONE, FolderRight::Modify).unwrap());
     }
 
     #[test]

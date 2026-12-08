@@ -169,7 +169,7 @@ export function DropsPage() {
                         </Notice>
                     )}
                 {coverage !== undefined && coverage.stillListed > 0 && (
-                    <Notice live={false}>{t.drops.stillListed(coverage.stillListed)}</Notice>
+                    <Notice live={false}>{t.drops.stillListed(coverage.stillListed, withLog)}</Notice>
                 )}
                 <div aria-busy={stale} className={cn('transition-opacity', stale && 'opacity-50')}>
                     {summary.data === undefined ? (

@@ -27,6 +27,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '200',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

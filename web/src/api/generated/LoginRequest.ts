@@ -9,4 +9,9 @@ export type LoginRequest = { username: string, password: string,
  * browser does, so a sign-in on a shared computer ends with it. The session's own lifetimes
  * are the same either way.
  */
-remember: boolean, };
+remember: boolean, 
+/**
+ * The code of the account's authenticator app, or one of its recovery codes, for an account
+ * with two-factor authentication on. Without it, the right password gets `two_factor_required`.
+ */
+code?: string, };

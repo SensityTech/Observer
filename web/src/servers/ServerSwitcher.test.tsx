@@ -112,6 +112,8 @@ describe('ServerSwitcher', () => {
             isOwner: true,
             permissions: '1',
             mustChangePassword: false,
+            twoFactor: false,
+            mustSetUpTwoFactor: false,
             discord: false,
             language: null,
         };

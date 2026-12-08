@@ -175,6 +175,19 @@ export const clothingTools = piece<Clothing>()({
         open: 'Optimiser…',
         openTexture: 'Optimiser cette texture…',
     },
+    unchanged: {
+        unreadable: 'OpenRage ne lit pas le fichier',
+        unwritable: 'OpenRage ne réécrit pas le modèle',
+        nothingToDo: 'Rien à changer',
+        noTexture: 'Aucune texture embarquée de ce nom',
+        noLevel: 'Aucun niveau de détail n’a pu être fait',
+        keyedAlike:
+            'Ses textures embarquées partagent un code, et l’on ne sait pas laquelle chaque shader lie',
+        empty: 'Le dictionnaire ne contient aucune texture',
+        enhanced: 'Le dictionnaire est disposé pour Enhanced',
+        resize: 'L’image n’a pas pu être redimensionnée',
+        store: 'Observer n’a pas pu lire ou garder le fichier',
+    },
     rules: {
         title: 'Vérifications laissées de côté',
         about: 'Une vérification désactivée, ou laissée passer pour certains vêtements, n’apparaît plus parmi les constats. Les erreurs ne sont jamais laissées de côté\u00a0: le jeu casse dessus.',
@@ -310,6 +323,15 @@ export const clothingTools = piece<Clothing>()({
             'collection-conflict': 'D’une collection qui appartient déjà à un autre pack',
             packGone: 'Dans un pack qui n’existe plus',
         },
+    },
+    outfit: {
+        title: 'Porté avec',
+        add: 'Porter avec…',
+        clear: 'Tout retirer',
+        remove: (name) => `Retirer ${name}`,
+        pickTitle: 'Porter un vêtement avec celui-ci',
+        pickAbout:
+            'L’aperçu le dessine avec chaque vêtement de ce genre que vous ouvrez, un par emplacement. Rien ne change dans la ressource.',
     },
     picker: {
         search: 'Nom, numéro ou fichier',

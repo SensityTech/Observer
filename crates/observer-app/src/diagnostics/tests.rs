@@ -236,6 +236,47 @@ impl Lab {
 }
 
 #[tokio::test]
+async fn the_server_lists_failures_to_reach_the_server_are_one_alert_without_the_address() {
+    use observer_fxserver::console::{LineFlags, LineKind};
+
+    let mut lab = lab().await;
+    let mut unlisted = lab.supervision.unlisted();
+    // As FXServer prints it (`GameServer.cpp`), the address the user's cfx-server logged changed.
+    let line = "[ citizen-server-impl] Server list query returned an error: Cfx failed to reach the server at                 203.0.113.10:30120 - check if the sv_listingIpOverride or sv_listingHostOverride in the                 server config is correct";
+    let console = lab.supervision.console_hub();
+    let heard = |text: &str| console.push(1, LineKind::Stdout, None, text.to_owned(), LineFlags::default());
+
+    heard("[ citizen-server-impl] Sending heartbeat to https://servers-ingress-live.fivem.net/ingress");
+    heard(line);
+    lab.clock.advance(SignedDuration::from_secs(30));
+    heard(line);
+    tokio::time::timeout(Duration::from_secs(5), async {
+        while unlisted
+            .borrow_and_update()
+            .is_none_or(|unlisted| unlisted.count < 2)
+        {
+            unlisted.changed().await.unwrap();
+        }
+    })
+    .await
+    .expect("the findings never told the server list's failures");
+    lab.driver.unlisted = *unlisted.borrow();
+    lab.driver.refresh_alerts().await;
+
+    let alerts = lab.alerts().alerts;
+    assert_eq!(alerts.len(), 1, "{alerts:#?}");
+    assert_eq!(
+        (alerts[0].kind, alerts[0].key.as_str(), alerts[0].count),
+        (AlertKind::NotListed, "listing:1", 2)
+    );
+    assert!(
+        !serde_json::to_string(&alerts[0])
+            .unwrap()
+            .contains("203.0.113.10")
+    );
+}
+
+#[tokio::test]
 async fn a_shell_is_recorded_masked_audited_noted_and_alerted() {
     let mut lab = lab().await;
     lab.spawn(1).await;

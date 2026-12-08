@@ -142,6 +142,8 @@ fn staff(permissions: Permissions) -> Caller {
         permissions,
         must_change_password: false,
         discord: false,
+        two_factor: false,
+        must_set_up_two_factor: false,
         reauthenticated_at: None,
         client: Client {
             ip: IpAddr::from([127, 0, 0, 1]),
@@ -916,5 +918,34 @@ async fn a_ban_from_the_hub_is_lifted_or_changed_at_the_hub_alone() {
     let kept = bans.by_code("HHHH-HHHH").await.unwrap();
     assert!(kept.from_hub);
     assert_eq!(kept.state, BanState::Active);
+    task.close().await;
+}
+
+#[tokio::test]
+async fn bans_imported_while_the_server_is_stopped_refuse_no_one_from_its_last_run() {
+    let lab = Lab::new().await;
+    let (bans, task) = lab.bans();
+    // Still listed: the server crashed, and no drop came.
+    bans.connected().players.insert(3, showing(&[KAITO], &[]));
+    let imported = BanRecord {
+        id: "B1AB-7XQ2".to_owned(),
+        license: Some(KAITO.to_owned()),
+        held: vec![(stored::LICENSE.to_owned(), KAITO["license:".len()..].to_owned())],
+        name: Some("kaito".to_owned()),
+        reason: "Aimbot".to_owned(),
+        by: "tabarra".to_owned(),
+        at: lab.clock.now(),
+        ends_at: None,
+        lifted: None,
+    };
+    lab.db
+        .write(move |tx| write_imported(tx, "default", None, &[imported]))
+        .await
+        .unwrap();
+
+    bans.recheck().await;
+
+    assert_eq!(bans.by_code("B1AB-7XQ2").await.unwrap().refused, 0);
+    assert_eq!(bans.connected_players(), None);
     task.close().await;
 }

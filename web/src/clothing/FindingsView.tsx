@@ -10,6 +10,7 @@ import type { Issue } from '../api/generated/clothing/Issue';
 import type { Severity } from '../api/generated/clothing/Severity';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
+import { CopyValue } from '../components/CopyValue';
 import { Menu } from '../components/Menu';
 import { Notice } from '../components/Notice';
 import { Segmented } from '../components/Segmented';
@@ -176,6 +177,9 @@ export function FindingsView({
                                         )}
                                     </h3>
                                     <p className="text-ui text-pretty text-ink-2">{about.about}</p>
+                                    {group.findings[0]?.issue.code === 'txd-store-pool' && (
+                                        <TxdStoreAdvice issue={group.findings[0].issue} />
+                                    )}
                                     {targets.length > 0 && (
                                         <div className="mt-1.5 flex flex-wrap gap-1.5">
                                             {targets.slice(0, 12).map((id) => {
@@ -286,6 +290,29 @@ export function FindingsView({
                 </section>
             )}
             <p className="text-meta text-ink-3">{words.undoHint}</p>
+        </div>
+    );
+}
+
+/** What clothing takes of the game's texture pool, and the cfg line that makes room for it. */
+function TxdStoreAdvice({ issue }: { issue: Extract<Issue, { code: 'txd-store-pool' }> }) {
+    const { t } = useI18n();
+    const words = t.clothing.findingsView;
+    const line = `increase_pool_size "TxdStore" ${issue.suggested}`;
+    return (
+        <div className="mt-1 flex flex-col items-start gap-1.5 text-ui text-pretty text-ink-2">
+            <p>{words.txdStore(issue.dictionaries, issue.increase)}</p>
+            {issue.suggested > issue.increase && (
+                <>
+                    <p>{words.txdStoreLine}</p>
+                    <span className="rounded-sm border border-line bg-surface-2 px-2.5 py-1.5">
+                        <CopyValue value={line} shown={line} label={words.txdStoreCopy} />
+                    </span>
+                </>
+            )}
+            {issue.dictionaries > issue.suggested && (
+                <p>{words.txdStoreMax(issue.dictionaries - issue.suggested)}</p>
+            )}
         </div>
     );
 }

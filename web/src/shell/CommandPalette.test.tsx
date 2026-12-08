@@ -21,6 +21,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Sees the dashboard and nothing else. */

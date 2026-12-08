@@ -384,6 +384,12 @@ export const audit = section('audit', {
         node_update_requested: 'Mise à jour demandée à un nœud',
         node_update_refused: 'Mise à jour du hub non faite',
         hub_bans_received: 'Bans du hub reçus',
+        two_factor_enabled: 'Double authentification activée',
+        two_factor_disabled: 'Double authentification désactivée',
+        two_factor_reset: 'Double authentification réinitialisée depuis l’hôte',
+        recovery_codes_regenerated: 'Codes de secours renouvelés',
+        recovery_code_used: 'Code de secours utilisé',
+        two_factor_requirement_changed: 'Exigence de double authentification modifiée',
     },
     outcomes: {
         success: 'Réussite',

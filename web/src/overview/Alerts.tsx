@@ -1,6 +1,7 @@
 import { Link } from '@tanstack/react-router';
 import {
     ArrowRight,
+    EyeOff,
     OctagonX,
     ShieldAlert,
     SquareTerminal,
@@ -20,6 +21,7 @@ import { Code, exceptionWords, exitWords, threadWord } from '../diagnostics/word
 import type { Messages } from '../i18n/en';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
+import { ListingHelp } from '../server/ListingHelp';
 
 type Tone = 'warning' | 'danger';
 
@@ -28,7 +30,10 @@ const NODE: Record<Tone, string> = {
     danger: 'text-danger-ink shadow-[inset_0_0_0_28px_var(--danger-soft),0_0_0_4px_var(--surface)]',
 };
 
-/** The alerts of the last 24 hours, newest first, while there is any: shells the tree started, crashes and hangs. */
+/**
+ * The alerts of the last 24 hours, newest first, while there is any: shells the tree started,
+ * crashes and hangs, and a server the server list cannot reach.
+ */
 export function Alerts() {
     const { t } = useI18n();
     const alerts = useAlerts();
@@ -118,6 +123,7 @@ function AlertEvent({ alert }: { alert: Alert }) {
                     {sentence}
                 </p>
                 <p className="mt-0.5 text-meta text-ink-3">{[time, ...facts].join(' · ')}</p>
+                {alert.kind === 'notListed' && <ListingHelp />}
             </div>
         </li>
     );
@@ -129,6 +135,15 @@ const describe = (
     alert: Alert,
 ): { tone: Tone; icon: LucideIcon; chip: string; sentence: ReactNode; facts: string[] } => {
     const crash = alert.crash;
+    if (alert.kind === 'notListed') {
+        return {
+            tone: 'warning',
+            icon: EyeOff,
+            chip: t.alerts.notListed,
+            sentence: t.alerts.unreachable,
+            facts: alert.count > 1 ? [t.alerts.times(alert.count)] : [],
+        };
+    }
     if (alert.kind === 'shell' || crash === null) {
         return {
             tone: 'warning',

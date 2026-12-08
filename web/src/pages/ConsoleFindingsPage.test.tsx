@@ -99,6 +99,28 @@ describe('ConsoleFindingsPage', () => {
         expect(getByText(words.counts.notice(1))).not.toBeNull();
     });
 
+    it('should fold what to check under the server list that cannot reach the server', async () => {
+        serve({
+            ...FINDINGS,
+            findings: [
+                finding({
+                    rule: 'listingUnreachable',
+                    severity: 'error',
+                    detail: 'Cfx failed to reach the server at 203.0.113.10:30120',
+                    count: 32,
+                }),
+            ],
+            resources: [],
+        });
+        const { findByRole } = open();
+        const list = await findByRole('region', { name: words.list });
+
+        fireEvent.click(within(list).getByRole('button', { name: en.alerts.listing.show }));
+
+        within(list).getByText(en.alerts.listing.firewall(null));
+        within(list).getByText(en.alerts.listing.override);
+    });
+
     it('should keep one severity, or the findings of the resource picked', async () => {
         serve(FINDINGS);
         const { findByRole, getByRole } = open();

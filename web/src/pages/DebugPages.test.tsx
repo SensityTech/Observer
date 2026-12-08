@@ -46,6 +46,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fffffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Reads the diagnostics, and nothing else. */
@@ -55,6 +57,8 @@ const READER: Me = {
     isOwner: false,
     permissions: '1000',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

@@ -1129,10 +1129,11 @@ local function same(a, b)
 end
 
 -- One part of the state, a table of its own for each caller, the next restart with the seconds
--- left until it; nil and why before Observer told any.
+-- left until it; false and why before Observer told any. Never nil and why: a call from another
+-- resource packs the answer as an array without holes (scheduler.lua), and both values are lost.
 local function statePart(name)
     if not state then
-        return nil, 'unknown'
+        return false, 'unknown'
     end
     local part = state[name]
     if type(part) ~= 'table' then
@@ -1177,10 +1178,11 @@ local function takeState(payload)
     end
 end
 
--- From `observer:shuttingDown` on, the server is stopping: Observer tells it nothing more.
+-- From `observer:shuttingDown` on, the server is stopping: Observer tells it nothing more. True
+-- when the state moved.
 local function stateStopping()
     if not state or state.server.state == 'stopping' then
-        return
+        return false
     end
     local server = {}
     for key, value in pairs(state.server) do
@@ -1190,7 +1192,25 @@ local function stateStopping()
     server.since = os.time() * 1000
     server.problems = nil
     state.server = server
-    stateChanged({ 'server' })
+    return true
+end
+
+-- Maintenance as `observer:maintenance` tells it, which comes before Observer tells the state again.
+-- True when the state moved.
+local function stateMaintenance(payload)
+    if not state or type(payload.on) ~= 'boolean' then
+        return false
+    end
+    local maintenance = { on = payload.on }
+    if payload.on then
+        maintenance.at = payload.at
+        maintenance.by = payload.by
+    end
+    if same(state.maintenance, maintenance) then
+        return false
+    end
+    state.maintenance = maintenance
+    return true
 end
 
 -- The server as Observer sees it: `online`, `degraded` and why, or `stopping`.
@@ -1595,6 +1615,13 @@ RegisterCommand('observer_cmd', function(source, args)
     if stop then
         stopping = true
     end
+    -- Into the state before the event, so that its handlers read it there already.
+    local moved
+    if stop and stateStopping() then
+        moved = { 'server' }
+    elseif command.event == 'maintenance' and stateMaintenance(command.payload) then
+        moved = { 'maintenance' }
+    end
     TriggerEvent('observer:' .. command.event, command.payload)
     local txadmin = TXADMIN[command.event]
     if txadmin and txadminEvents() then
@@ -1606,6 +1633,8 @@ RegisterCommand('observer_cmd', function(source, args)
         -- Who holds the stop once every handler has run up to its first wait: Observer counts on
         -- this report to know the event was raised.
         reportHolds()
-        stateStopping()
+    end
+    if moved then
+        stateChanged(moved)
     end
 end, true)

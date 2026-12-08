@@ -37,6 +37,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: '7ffffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Sees the dashboard, and nothing else. */
@@ -46,6 +48,8 @@ const READER: Me = {
     isOwner: false,
     permissions: '1',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

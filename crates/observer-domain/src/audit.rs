@@ -465,10 +465,25 @@ pub enum AuditAction {
     /// This Observer took the bans its hub holds on every server; `details` count those added,
     /// changed and lifted.
     HubBansReceived,
+    /// A user turned on two-factor authentication for their account.
+    TwoFactorEnabled,
+    /// A user turned it off with their password; a wrong password is a failure.
+    TwoFactorDisabled,
+    /// Someone at the host turned it off for an account, the target, whose sessions all ended.
+    TwoFactorReset,
+    /// A user had new recovery codes made, which replace the old ones; a wrong password is a
+    /// failure.
+    RecoveryCodesRegenerated,
+    /// A user signed in or confirmed who they are with a recovery code; `details` hold how many
+    /// are `left`.
+    RecoveryCodeUsed,
+    /// The owner changed whether accounts with a password must set up two-factor authentication;
+    /// `details` hold `required`.
+    TwoFactorRequirementChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 205] = [
+    pub const ALL: [Self; 211] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -674,6 +689,12 @@ impl AuditAction {
         Self::NodeUpdateRequested,
         Self::NodeUpdateRefused,
         Self::HubBansReceived,
+        Self::TwoFactorEnabled,
+        Self::TwoFactorDisabled,
+        Self::TwoFactorReset,
+        Self::RecoveryCodesRegenerated,
+        Self::RecoveryCodeUsed,
+        Self::TwoFactorRequirementChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -884,6 +905,12 @@ impl AuditAction {
             Self::NodeUpdateRequested => "node_update_requested",
             Self::NodeUpdateRefused => "node_update_refused",
             Self::HubBansReceived => "hub_bans_received",
+            Self::TwoFactorEnabled => "two_factor_enabled",
+            Self::TwoFactorDisabled => "two_factor_disabled",
+            Self::TwoFactorReset => "two_factor_reset",
+            Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
+            Self::RecoveryCodeUsed => "recovery_code_used",
+            Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
         }
     }
 

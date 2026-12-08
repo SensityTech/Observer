@@ -62,6 +62,8 @@ const OWNER: Me = {
     isOwner: true,
     permissions: 'fffffff',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Sees the dashboard and nothing else: is told what the server does, and opens none of the pages named. */
@@ -71,6 +73,8 @@ const VIEWER: Me = {
     isOwner: false,
     permissions: '1',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 /** Holds no permission: reads the contract, and is not told what the server does. */
@@ -80,6 +84,8 @@ const READER: Me = {
     isOwner: false,
     permissions: '0',
     mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
     discord: false,
 };
 

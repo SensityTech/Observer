@@ -5,7 +5,7 @@ use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
-use crate::players::{Identifiers, Search, SearchRefusal, hidden};
+use crate::players::{Identifiers, Search, SearchRefusal, clean_name, hidden};
 
 pub const MAX_REASON_CHARS: usize = 200;
 pub const MAX_LIFT_REASON_CHARS: usize = 200;
@@ -491,7 +491,8 @@ pub fn parse_banned(texts: &[String]) -> Identifiers {
 /// What someone typed into the bans search.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum BanSearch {
-    Code(String),
+    /// A ban's code, and the same text as a name or words of a reason: `Gamer123` reads as both.
+    Code { code: String, text: String },
     /// The start of a name, or words of a reason.
     Text(String),
     /// The licence, or another identifier, which only those who see identifiers may search by.
@@ -501,7 +502,8 @@ pub enum BanSearch {
 impl BanSearch {
     pub fn parse(text: &str) -> Result<Option<Self>, SearchRefusal> {
         if let Some(code) = parse_ban_code(text) {
-            return Ok(Some(Self::Code(code)));
+            let text = clean_name(text).unwrap_or_else(|| code.clone());
+            return Ok(Some(Self::Code { code, text }));
         }
         Ok(match Search::parse(text)? {
             Some(Search::Name(name)) => Some(Self::Text(name)),
@@ -722,8 +724,18 @@ mod tests {
     #[test]
     fn a_search_reads_codes_first_then_as_the_players_search_does() {
         assert_eq!(
-            BanSearch::parse("k7qm-2xpa"),
-            Ok(Some(BanSearch::Code("K7QM-2XPA".to_owned())))
+            BanSearch::parse(" k7qm-2xpa "),
+            Ok(Some(BanSearch::Code {
+                code: "K7QM-2XPA".to_owned(),
+                text: "k7qm-2xpa".to_owned()
+            }))
+        );
+        assert_eq!(
+            BanSearch::parse("Gamer123"),
+            Ok(Some(BanSearch::Code {
+                code: "GAME-R123".to_owned(),
+                text: "Gamer123".to_owned()
+            }))
         );
         assert_eq!(
             BanSearch::parse("aimbot"),
