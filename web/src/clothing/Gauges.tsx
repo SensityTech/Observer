@@ -46,11 +46,10 @@ export function Gauges({ gauges }: { gauges: readonly Gauge[] }) {
                     </dd>
                     <dd
                         className={cn(
-                            'truncate text-meta text-ink-3',
+                            'text-pretty break-words text-meta text-ink-3',
                             gauge.tone === 'warn' && 'text-warning',
                             gauge.tone === 'over' && 'text-danger-ink',
                         )}
-                        title={gauge.note}
                     >
                         {gauge.note}
                     </dd>

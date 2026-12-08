@@ -126,7 +126,7 @@ export function ClothingProjectPage() {
                                 </span>
                             </p>
                         </div>
-                        <div className="flex items-center gap-2">
+                        <div className="flex flex-wrap items-center gap-2">
                             <Button
                                 size="sm"
                                 tone="ghost"
@@ -185,7 +185,7 @@ export function ClothingProjectPage() {
                                     <Link
                                         to="/clothing/$id/import"
                                         params={{ id }}
-                                        className="inline-flex h-8 items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
+                                        className="inline-flex h-8 whitespace-nowrap items-center gap-1.5 rounded-sm border border-transparent bg-btn px-2.5 text-ui font-medium text-btn-ink shadow-btn"
                                     >
                                         <Upload size={16} aria-hidden="true" />
                                         {words.import}
