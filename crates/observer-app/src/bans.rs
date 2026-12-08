@@ -736,7 +736,7 @@ impl Bans {
             Err(SearchRefusal::Address) => return Err(ErrorCode::AddressSearch.into()),
             Err(SearchRefusal::Malformed) => return Err(ErrorCode::InvalidSearch.into()),
             Ok(None | Some(None)) => BanMatch::All,
-            Ok(Some(Some(BanSearch::Code(code)))) => BanMatch::Code(code),
+            Ok(Some(Some(BanSearch::Code { code, text }))) => BanMatch::CodeOrText(code, text),
             Ok(Some(Some(BanSearch::Text(text)))) => BanMatch::Text(text),
             Ok(Some(Some(BanSearch::Player(Search::License(license))))) => BanMatch::License(license),
             Ok(Some(Some(BanSearch::Player(Search::Identifier(identifier))))) => {
