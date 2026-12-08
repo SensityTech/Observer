@@ -1824,6 +1824,54 @@ mod tests {
         assert!(section.contains("### `observer:stateChanged`"));
     }
 
+    #[test]
+    fn an_unknown_state_reaches_resources_as_false_and_why() {
+        let lua = FILES[1].1;
+        let start = lua
+            .find("local function statePart(name)")
+            .expect("the bridge reads its state");
+        let body = &lua[start..];
+        let body = &body[..body
+            .find(
+                "
+end
+",
+            )
+            .expect("statePart ends")];
+
+        assert!(body.contains("return false, 'unknown'"));
+        // Another resource gets the answer packed as an array without holes: nil and why reach it
+        // as nothing at all.
+        assert!(!body.contains("return nil, '"), "{body}");
+        let section = section("## Server state");
+        assert!(section.contains("returns `false` and"), "{section}");
+        assert!(section.contains("`'unknown'`"), "{section}");
+        assert!(EXAMPLE.contains("if not server then"));
+    }
+
+    #[test]
+    fn the_bridge_takes_a_stop_and_maintenance_into_the_state_before_it_raises_them() {
+        let lua = FILES[1].1;
+        let start = lua
+            .find("RegisterCommand('observer_cmd'")
+            .expect("the bridge takes Observer's commands");
+        let command = &lua[start..];
+        let raised = command
+            .find("TriggerEvent('observer:' .. command.event")
+            .expect("it raises the events");
+
+        for taken in ["stateStopping()", "stateMaintenance(command.payload)"] {
+            let at = command
+                .find(taken)
+                .unwrap_or_else(|| panic!("{taken} is not called"));
+            assert!(at < raised, "{taken} comes after the event");
+        }
+        let told = command
+            .find("stateChanged(moved)")
+            .expect("observer:stateChanged follows");
+        assert!(told > raised);
+    }
+
     fn changed(kind: FileChangeKind, path: &str, to: Option<&str>) -> FolderChange {
         let split = |path: &str| path.split('/').map(str::to_owned).collect::<Vec<_>>();
         FolderChange {
