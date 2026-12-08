@@ -57,7 +57,7 @@ export function ListingHelp() {
                     {port !== null && builds?.platform === 'windows' && (
                         <div className="flex flex-col gap-1.5">
                             <p className="text-small text-ink-2">{words.windows}</p>
-                            <CopyField label={words.rule} value={firewallRules(port)} />
+                            <CopyField label={words.rule} value={firewallRules(port)} wrapped />
                         </div>
                     )}
                 </div>

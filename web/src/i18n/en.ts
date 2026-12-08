@@ -2838,7 +2838,8 @@ export const en = {
                     : `Forward port ${port}, TCP and UDP, from the router or the host to this machine.`,
             override:
                 'If players reach the server at another address than the one it answers from, set sv_listingIpOverride to that address in the cfg.',
-            windows: 'On Windows, this lets the port in. Run it in PowerShell opened as administrator:',
+            windows:
+                'On Windows, these rules let the port in. Run them in PowerShell opened as administrator:',
             rule: 'Firewall rules',
         },
     },

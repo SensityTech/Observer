@@ -184,7 +184,7 @@ export const alerts = section('alerts', {
         override:
             'Si les joueurs atteignent le serveur à une autre adresse que celle d’où il répond, donnez cette adresse à sv_listingIpOverride dans le cfg.',
         windows:
-            'Sous Windows, ceci laisse entrer le port. Lancez-le dans PowerShell ouvert en administrateur :',
+            'Sous Windows, ces règles laissent entrer le port. Lancez-les dans PowerShell ouvert en administrateur :',
         rule: 'Règles du pare-feu',
     },
 });
