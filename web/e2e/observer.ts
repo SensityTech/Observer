@@ -35,6 +35,12 @@ const BUILD = 35245;
  * own before the flows choose the next build, and the next build is still on it when it starts.
  */
 const PROBATION_SECONDS = 30;
+/**
+ * How long a run is up before its memory may restart it, instead of an hour, and how far ahead
+ * that restart comes, instead of ten minutes: the memory flow sees it planned, then made.
+ */
+const MEMORY_SETTLED_SECONDS = 20;
+const MEMORY_LEAD_SECONDS = 20;
 
 export const panelUrl = `http://127.0.0.1:${port}`;
 
@@ -165,6 +171,8 @@ export default async function setup() {
         ...process.env,
         OBSERVER_TEST_CATALOG: String(catalogPort),
         OBSERVER_TEST_PROBATION: String(PROBATION_SECONDS),
+        OBSERVER_TEST_MEMORY_SETTLED: String(MEMORY_SETTLED_SECONDS),
+        OBSERVER_TEST_MEMORY_LEAD: String(MEMORY_LEAD_SECONDS),
         // Nothing listens on port 1: the update checks never leave the machine.
         OBSERVER_TEST_RELEASES: '1',
         // Discord is a fake one Observer starts on a port of its own.
@@ -216,6 +224,8 @@ export default async function setup() {
     process.env.E2E_SETUP_LINK = link;
     process.env.E2E_BUILD = String(BUILD);
     process.env.E2E_PROBATION = String(PROBATION_SECONDS);
+    process.env.E2E_MEMORY_SETTLED = String(MEMORY_SETTLED_SECONDS);
+    process.env.E2E_MEMORY_LEAD = String(MEMORY_LEAD_SECONDS);
     process.env.E2E_SERVER_DATA = serverData;
 
     // Windows holds the databases and the fake's copy a moment after the process ends.
