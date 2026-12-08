@@ -778,8 +778,8 @@ fn listing(folder: &Folder, whole: bool) -> Result<Vec<Entry>, TreeError> {
     let mut buffer = vec![0u64; 8192];
     let mut class: FILE_INFO_BY_HANDLE_CLASS = FileIdExtdDirectoryRestartInfo;
     loop {
-        let size = u32::try_from(buffer.len() * size_of::<u64>())
-            .map_err(|e| TreeError::Io(io::Error::other(e)))?;
+        let size =
+            u32::try_from(buffer.len() * size_of::<u64>()).map_err(|e| TreeError::Io(io::Error::other(e)))?;
         // SAFETY: the folder handle is open and synchronous, and `buffer` holds `size`
         // writable bytes, aligned for the entries the call writes there.
         let filled = unsafe {
@@ -787,8 +787,7 @@ fn listing(folder: &Folder, whole: bool) -> Result<Vec<Entry>, TreeError> {
         };
         if filled == 0 {
             let error = io::Error::last_os_error();
-            if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES)
-            {
+            if error.raw_os_error().and_then(|code| u32::try_from(code).ok()) == Some(ERROR_NO_MORE_FILES) {
                 break;
             }
             return Err(TreeError::Io(error));
