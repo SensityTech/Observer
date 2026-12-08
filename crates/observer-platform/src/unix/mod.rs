@@ -1,3 +1,5 @@
+#[cfg(target_os = "linux")]
+pub mod acl;
 pub(crate) mod confined;
 pub(crate) mod files;
 pub mod leftovers;
@@ -32,7 +34,14 @@ const TRACES_FD: i32 = 3;
 /// process group: a detached Node child, a daemon with a session of its own.
 pub(crate) const TREE_VARIABLE: &str = "OBSERVER_TREE";
 
-pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
+#[cfg(target_os = "linux")]
+type Account = acl::Account;
+#[cfg(not(target_os = "linux"))]
+type Account = std::convert::Infallible;
+
+/// `account`: a local account to run as, which only root may switch to; its supplementary
+/// groups go with Observer's.
+pub(crate) fn spawn(launch: &Launch, account: Option<&Account>) -> Result<Spawned, SpawnError> {
     let (traces, child_traces) =
         rustix::pipe::pipe_with(PipeFlags::CLOEXEC).map_err(|error| SpawnError::Pipes(error.into()))?;
     // Keep the source above the standard descriptors, which the spawn rewires before `pre_exec`.
@@ -48,6 +57,18 @@ pub(crate) fn spawn(launch: &Launch) -> Result<Spawned, SpawnError> {
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
+    #[cfg(target_os = "linux")]
+    if let Some(account) = account {
+        // The standard library drops the supplementary groups as root switches.
+        command
+            .uid(account.uid)
+            .gid(account.gid)
+            .env("HOME", &account.home)
+            .env("USER", &account.name)
+            .env("LOGNAME", &account.name);
+    }
+    #[cfg(not(target_os = "linux"))]
+    let _ = account;
     let source = child_traces.as_raw_fd();
     let parent = rustix::process::getpid();
     // SAFETY: the closure runs in the forked child before exec and only makes async-signal-safe
@@ -262,7 +283,7 @@ mod tests {
     use std::time::Duration;
 
     use super::*;
-    use crate::Launch;
+    use crate::{Launch, spawn};
 
     fn shell(script: &str) -> Launch {
         Launch {
@@ -287,6 +308,33 @@ mod tests {
         assert_eq!(read_all(&mut spawned.stdout).await, b"out\n");
         assert_eq!(read_all(&mut spawned.stderr).await, b"err\n");
         assert_eq!(read_all(&mut spawned.traces).await, br#"{"test":"test"}"#);
+        assert_eq!(spawned.exit.wait().await, Exit::Code(0));
+    }
+
+    #[cfg(target_os = "linux")]
+    #[tokio::test]
+    async fn a_child_started_as_an_account_has_its_ids_and_its_home() {
+        let account = acl::Account {
+            name: "observer-fxserver".to_owned(),
+            uid: rustix::process::getuid().as_raw(),
+            gid: rustix::process::getgid().as_raw(),
+            home: PathBuf::from("/var/lib/observer-fxserver"),
+        };
+
+        let mut spawned =
+            crate::spawn_as(&shell("id -u; id -g; echo $HOME $USER $LOGNAME"), &account).unwrap();
+
+        let output = String::from_utf8(read_all(&mut spawned.stdout).await).unwrap();
+        assert_eq!(
+            output,
+            format!(
+                "{}
+{}
+/var/lib/observer-fxserver observer-fxserver observer-fxserver
+",
+                account.uid, account.gid
+            )
+        );
         assert_eq!(spawned.exit.wait().await, Exit::Code(0));
     }
 

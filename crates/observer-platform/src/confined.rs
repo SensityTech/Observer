@@ -947,13 +947,18 @@ mod tests {
         fs::write(root.join("observer-settings.toml"), "listen").unwrap();
         let tree = ConfinedTree::open(&root).unwrap();
         let top = tree.root();
+        let short_names = root.join("OBSERV~1.TOM").exists();
 
         // Whether the volume makes short names or not, nothing happens to the long-named entries.
         assert!(tree.rename(top, "GITIGN~1", top, "public", false).is_err());
         assert!(tree.remove_file(top, "OBSERV~1.TOM").is_err());
         let mut upload = tree.create_temporary(top, ".observer-upload-h").unwrap();
         upload.file().write_all(b"x").unwrap();
-        assert!(tree.commit(top, upload, "OBSERV~1.TOM", true).is_err());
+        // Without short names, that name is a file's own, which the upload may take.
+        assert_eq!(
+            tree.commit(top, upload, "OBSERV~1.TOM", true).is_ok(),
+            !short_names
+        );
         assert_eq!(read(&tree, "observer-settings.toml").unwrap(), "listen");
         assert!(tree.entry(&path(".gitignored-repository")).is_ok());
     }
@@ -1042,6 +1047,24 @@ mod tests {
         assert!(tree.remove_link(tree.root(), "resources").is_err());
         assert!(dir.path().join("secret.cfg").exists());
         assert_eq!(names(&tree, &next), ["kept.cfg"]);
+    }
+
+    #[test]
+    fn a_file_linked_from_outside_is_told_apart_from_one_linked_inside() {
+        let (dir, root) = server();
+        let (_stream, _cached) = cached_stream_file(&root);
+        fs::hard_link(dir.path().join("secret.cfg"), root.join("innocent.txt")).unwrap();
+        let tree = ConfinedTree::open(&root).unwrap();
+        let outside = |at: &str| {
+            let (file, _) = tree.open_file_shared(&path(at)).unwrap();
+            tree.linked_from_outside(&file).unwrap()
+        };
+
+        assert!(!outside("resources/[maps]/harbour/fxmanifest.lua"));
+        assert!(!outside("resources/[maps]/harbour/stream/harbour.ytyp"));
+        assert!(!outside("cache/files/harbour/stream_cache/harbour.ytyp"));
+        // Unix lists no link, and FXServer runs there as Observer does.
+        assert_eq!(outside("innocent.txt"), cfg!(windows));
     }
 
     #[test]

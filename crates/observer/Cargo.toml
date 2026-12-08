@@ -8,9 +8,11 @@ publish.workspace = true
 [features]
 # With OBSERVER_TEST_CATALOG=<port>, builds are listed and downloaded from the fake FXServer's
 # archive server on that port instead of Cfx.re; with OBSERVER_TEST_PROBATION=<seconds>, a new
-# build passes its probation once up that long instead of ten minutes; with OBSERVER_TEST_DISCORD
-# set, Discord is a fake one on this host. For the browser tests; `cargo xtask dist` never turns it
-# on.
+# build passes its probation once up that long instead of ten minutes; with
+# OBSERVER_TEST_MEMORY_SETTLED=<seconds> and OBSERVER_TEST_MEMORY_LEAD=<seconds>, a run past its
+# memory limit may restart once up that long instead of an hour, that far ahead instead of ten
+# minutes; with OBSERVER_TEST_DISCORD set, Discord is a fake one on this host. For the browser
+# tests; `cargo xtask dist` never turns it on.
 test-catalog = ["observer-app/test-support", "observer-artifacts/test-support"]
 
 [dependencies]

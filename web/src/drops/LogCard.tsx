@@ -569,6 +569,7 @@ function Detail({ row, onFilter }: { row: DropLogRow; onFilter: OnFilter }) {
     const words = t.drops.log;
     const notes = [
         row.synthesized ? words.closedByObserver : null,
+        row.stillListed ? words.stillListed : null,
         row.incident ? words.duringIncident : null,
     ].filter((note) => note !== null);
     return (

@@ -415,6 +415,7 @@ export const serverSetup = section('serverSetup', {
             note: (value) => `${value > 1 ? 'Remarques' : 'Remarque'} · ${number(value)}`,
         },
         clean: 'Rien dans le cfg ne va contre Observer.',
+        argument: (value) => `Argument supplémentaire ${number(value)} des réglages de lancement`,
         kinds: CFG_FINDINGS,
     },
     build: {

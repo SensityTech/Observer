@@ -4,6 +4,7 @@ import { ARTIFACTS } from '../artifacts/fixtures';
 import {
     defaultMode,
     needsKvpConfirmation,
+    neverRan,
     protectionsOf,
     secondsLeft,
     settingsIssues,
@@ -65,6 +66,14 @@ describe('defaultMode', () => {
         expect(defaultMode(true, true)).toBe('scheduledRestart');
         expect(defaultMode(true, false)).toBe('nextStart');
         expect(defaultMode(false, true)).toBe('nextStart');
+    });
+});
+
+describe('neverRan', () => {
+    it('should hold only while no build of the program ever ran here', () => {
+        expect(neverRan({ ...STATUS, highestRun: null, running: null })).toBe(true);
+        expect(neverRan(STATUS)).toBe(false);
+        expect(neverRan({ ...STATUS, highestRun: 37900, running: null })).toBe(false);
     });
 });
 

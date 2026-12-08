@@ -4,7 +4,7 @@
 
 use std::fs;
 use std::net::IpAddr;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use observer_clothing::build::Manifest;
 use observer_domain::clothing::{
@@ -2477,4 +2477,326 @@ mod erased {
             serde_json::to_vec(self).map_or(0, |bytes| bytes.len())
         }
     }
+}
+
+/// Every file of `from` copied below `to`, folders made on the way.
+fn copy_folder(from: &Path, to: &Path) {
+    fs::create_dir_all(to).unwrap();
+    for entry in fs::read_dir(from).unwrap().flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            copy_folder(&path, &to.join(entry.file_name()));
+        } else {
+            fs::copy(&path, to.join(entry.file_name())).unwrap();
+        }
+    }
+}
+
+/// FXServer may run as an account that changes the server folder, Observer as the system: a
+/// junction it plants in a resource, or in its place, never leads a take-over to files elsewhere.
+#[tokio::test]
+async fn a_take_over_reads_nothing_through_a_junction() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    // One component at a time: `mklink` reads a `/` as the start of an option.
+    let taken = lab.server().join("resources").join("[taken]").join("taken");
+    copy_folder(&lab.resource(), &taken);
+    let top = "mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd";
+    assert!(
+        taken
+            .join("stream/mp_m_freemode_01_mp_m_clothes/jbib")
+            .join(top)
+            .is_file()
+    );
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(
+        outside
+            .path()
+            .join("mp_m_freemode_01_mp_m_clothes^jbib_001_u.ydd"),
+        b"a file of the host",
+    )
+    .unwrap();
+    junction(&taken.join("stream").join("planted"), outside.path());
+    let elsewhere = tempfile::tempdir().unwrap();
+    copy_folder(&taken, &elsewhere.path().join("taken"));
+    junction(
+        &lab.server().join("resources").join("[elsewhere]"),
+        elsewhere.path(),
+    );
+    let caller = owner();
+
+    let candidates: Vec<String> = lab
+        .clothing
+        .candidates()
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|candidate| candidate.path)
+        .collect();
+    assert_eq!(candidates, ["[clothes]/clothes", "[taken]/taken"]);
+    let refused = lab
+        .clothing
+        .take_over(
+            &caller,
+            TakeOver {
+                path: "[elsewhere]/taken".to_owned(),
+                single_pack: false,
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::ClothingResourceUnreadable));
+    let over = lab
+        .clothing
+        .take_over(
+            &caller,
+            TakeOver {
+                path: "[taken]/taken".to_owned(),
+                single_pack: false,
+            },
+        )
+        .await
+        .unwrap();
+
+    let garments: Vec<_> = over
+        .view
+        .project
+        .items
+        .iter()
+        .filter(|item| !item.is_dummy())
+        .collect();
+    assert_eq!(garments.len(), 1, "{garments:?}");
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    assert!(!store.has_blob(&observer_clothing::store::digest_of(b"a file of the host")));
+}
+
+/// A file another hard link leads to from outside the server folder, as FXServer's account could
+/// plant to a file of the host, is never kept; one the store holds already, as a deployed resource's
+/// files are, is.
+#[tokio::test]
+async fn a_take_over_keeps_no_file_linked_from_outside_the_server_folder() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let taken = lab.server().join("resources").join("[taken]").join("taken");
+    copy_folder(&lab.resource(), &taken);
+    let jbib = Path::new("stream/mp_m_freemode_01_mp_m_clothes/jbib");
+    let top = jbib.join("mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd");
+    fs::remove_file(taken.join(&top)).unwrap();
+    fs::hard_link(lab.resource().join(&top), taken.join(&top)).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    fs::write(outside.path().join("host.txt"), b"a file of the host").unwrap();
+    let planted = taken
+        .join(jbib)
+        .join("mp_m_freemode_01_mp_m_clothes^jbib_001_u.ydd");
+    fs::hard_link(outside.path().join("host.txt"), &planted).unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let request = || TakeOver {
+        path: "[taken]/taken".to_owned(),
+        single_pack: false,
+    };
+
+    let first = lab.clothing.take_over(&owner(), request()).await;
+
+    if cfg!(windows) {
+        let refused = first.unwrap_err();
+        assert_eq!(refused.code(), Some(ErrorCode::ClothingResourceUnreadable));
+        assert!(!store.has_blob(&observer_clothing::store::digest_of(b"a file of the host")));
+        fs::remove_file(&planted).unwrap();
+        let over = lab.clothing.take_over(&owner(), request()).await.unwrap();
+        let garments = over
+            .view
+            .project
+            .items
+            .iter()
+            .filter(|item| !item.is_dummy())
+            .count();
+        assert_eq!(garments, 1, "the top linked to the store's own file is kept");
+    } else {
+        // Unix lists no link, and FXServer runs there as Observer does.
+        first.unwrap();
+    }
+}
+
+/// A junction planted in place of the deployed resource's `stream/` is not where the store's lost
+/// files come back from.
+#[tokio::test]
+async fn a_lost_file_never_comes_back_through_a_junction() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let caller = owner();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let model = lab.clothing.view(&id).await.unwrap().project.items[0]
+        .asset
+        .clone()
+        .unwrap();
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    fs::remove_dir_all(store.project_folder(&id).unwrap().join("builds")).unwrap();
+    fs::remove_file(store.blob_path(&model).unwrap()).unwrap();
+    let outside = tempfile::tempdir().unwrap();
+    let resource = lab.server().join("resources").join("[clothes]").join("clothes");
+    fs::rename(resource.join("stream"), outside.path().join("stream")).unwrap();
+    junction(&resource.join("stream"), &outside.path().join("stream"));
+
+    let repaired = lab.clothing.check_store(&caller, true).await.unwrap();
+
+    assert_eq!(repaired.repaired, Vec::<String>::new());
+    assert_eq!(repaired.missing.len(), 1);
+    assert!(!store.has_blob(&model));
+}
+
+/// A take-over, a check of the store or a change to the models holds the projects for minutes: a
+/// start meanwhile goes on, and what is prepared goes in place at the next one.
+#[tokio::test]
+async fn a_start_during_a_long_change_goes_on_and_leaves_the_build_for_the_next() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    let hook = lab.hook.clone().waiting(std::time::Duration::from_millis(100));
+    let change = lab.clothing.inner.writer.lock().await;
+
+    let lines = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        hook.before_spawn(&lab.server(), 1),
+    )
+    .await
+    .expect("the start waits for the change no longer than its bound");
+
+    assert!(lines[0].contains("next start"), "{lines:?}");
+    assert!(!lab.resource().exists());
+    drop(change);
+    let lines = hook.before_spawn(&lab.server(), 2).await;
+    assert!(lines[0].contains("put in place"), "{lines:?}");
+    assert!(lab.resource().join("fxmanifest.lua").is_file());
+}
+
+/// A resource FXServer did not start must not start again: going back waits for the change.
+#[tokio::test]
+async fn a_resource_that_must_go_back_waits_for_a_long_change_then_goes_back() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, true).await;
+    let hook = lab.hook.clone().waiting(std::time::Duration::from_millis(100));
+    let server = lab.server();
+    let change = lab.clothing.inner.writer.lock().await;
+
+    let back = tokio::spawn(async move { hook.before_spawn(&server, 3).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!back.is_finished(), "going back waits for the change");
+    drop(change);
+
+    let lines = back.await.unwrap();
+    assert!(lines[0].contains("went back"), "{lines:?}");
+}
+
+/// The history of deployments is written beside and renamed over the one before: a stop halfway
+/// leaves one or the other, never a part read as no history at all.
+#[tokio::test]
+async fn the_deployments_are_written_whole_in_place_of_the_ones_before() {
+    use std::io::Read as _;
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let store = Store::open(&lab.dir.path().join("data").join("clothing")).unwrap();
+    let path = store.project_folder(&id).unwrap().join("deployments.json");
+    let before = fs::read(&path).unwrap();
+    let mut reader = fs::File::open(&path).unwrap();
+
+    lab.settle(1, false).await;
+
+    let mut read = Vec::new();
+    reader.read_to_end(&mut read).unwrap();
+    assert_eq!(
+        read, before,
+        "the file read before is the one written before, whole"
+    );
+    let after = fs::read(&path).unwrap();
+    assert_ne!(after, before);
+    let leftovers: Vec<_> = fs::read_dir(path.parent().unwrap())
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_name().to_string_lossy().ends_with(".tmp"))
+        .collect();
+    assert!(leftovers.is_empty(), "{leftovers:?}");
+}
+
+/// Observer stopped between importing dropped files and filing them away: the next start files
+/// them away as imported, and imports nothing twice.
+#[tokio::test]
+async fn dropped_files_imported_before_a_stop_are_filed_away_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    let watched = observer_domain::clothing::ClothingSettings {
+        drop_folder: Some(observer_domain::clothing::DropFolder {
+            path: "clothing-drop".to_owned(),
+            project_id: id.clone(),
+            pack_id: None,
+        }),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), watched).await.unwrap();
+    let drop = lab.server().join("clothing-drop");
+    let old = std::time::SystemTime::now() - std::time::Duration::from_secs(120);
+    for (path, bytes) in [
+        ("male/jbib_001_u.ydd", &b"another model"[..]),
+        ("male/jbib_diff_001_a_uni.ytd", &b"another texture"[..]),
+    ] {
+        let file = drop.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(&file, bytes).unwrap();
+        fs::File::options()
+            .write(true)
+            .open(&file)
+            .unwrap()
+            .set_modified(old)
+            .unwrap();
+    }
+    lab.clothing.take_drops_and_stop_before_filing().await;
+    let versions = lab.clothing.versions(&id).await.unwrap().len();
+    assert_eq!(lab.clothing.view(&id).await.unwrap().project.items.len(), 2);
+    assert!(drop.join("male/jbib_001_u.ydd").is_file(), "the stop left it");
+
+    lab.restarted().await.take_drops().await;
+
+    assert_eq!(
+        lab.clothing.view(&id).await.unwrap().project.items.len(),
+        2,
+        "nothing twice"
+    );
+    assert_eq!(lab.clothing.versions(&id).await.unwrap().len(), versions);
+    assert!(!drop.join("male/jbib_001_u.ydd").exists());
+    assert_eq!(
+        fs::read_dir(drop.join("refused")).map_or(0, Iterator::count),
+        0,
+        "an import is not refused for being done"
+    );
+    let filed: Vec<_> = fs::read_dir(drop.join("imported")).unwrap().flatten().collect();
+    assert_eq!(filed.len(), 1);
+    assert!(filed[0].path().join("male/jbib_001_u.ydd").is_file());
 }

@@ -7,6 +7,7 @@ import { meQuery, setupQuery } from './api/auth';
 import type { Me } from './api/generated/Me';
 import type { StoredLaunch } from './api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from './api/launch';
+import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
 import { en } from './i18n/en';
 import { I18nProvider } from './i18n/I18nProvider';
@@ -49,6 +50,9 @@ vi.mock('./shell/FocusShell', async () => {
 vi.mock('./pages/OverviewPage', () => ({ OverviewPage: () => <h1>Overview</h1> }));
 vi.mock('./pages/ServerSetupPage', () => ({ ServerSetupPage: () => <h1>Server setup</h1> }));
 vi.mock('./pages/DocsPage', () => ({ DocsPage: () => <h1>Documentation</h1> }));
+vi.mock('./pages/StatisticsPage', () => ({ StatisticsPage: () => <h1>Statistics</h1> }));
+vi.mock('./pages/DropsPage', () => ({ DropsPage: () => <h1>Stability</h1> }));
+vi.mock('./pages/CrashKnowledgePage', () => ({ CrashKnowledgePage: () => <h1>Crash knowledge</h1> }));
 vi.mock('./pages/SettingsPage', async () => {
     const { Outlet } = await import('@tanstack/react-router');
     return { SettingsPage: () => <Outlet /> };
@@ -80,6 +84,15 @@ const VIEWER: Me = {
     mustChangePassword: false,
     discord: false,
 };
+/** An analyst who views the drops and nothing else. */
+const ANALYST: Me = {
+    id: 4,
+    username: 'noor',
+    isOwner: false,
+    permissions: (1n << 16n).toString(16),
+    mustChangePassword: false,
+    discord: false,
+};
 /** An account that holds no permission: its own settings are all it opens. */
 const NOBODY: Me = {
     id: 3,
@@ -100,8 +113,9 @@ const SAVED: StoredLaunch = {
 const panel = (path: string, cached: [readonly unknown[], unknown][]) => {
     window.history.replaceState(null, '', path);
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
-    // No server tells another set of permissions: each account holds what its own says.
+    // No server tells another set of permissions: each account holds what its own says. No hub.
     client.setQueryData(serversQuery.queryKey, { servers: [], several: false });
+    client.setQueryData(nodesQuery.queryKey, null);
     for (const [key, data] of cached) {
         client.setQueryData(key, data);
     }
@@ -228,6 +242,37 @@ describe('the panel router', () => {
         expect(router.state.location.hash).toBe('bans');
     });
 
+    it("should take the drops' old address to Statistics' stability view, its filters kept", async () => {
+        const { findByRole, router } = panel('/drops?range=30d&category=kick&run=12', [
+            [meQuery.queryKey, ANALYST],
+        ]);
+
+        await findByRole('heading', { name: 'Stability' });
+        expect(router.state.location.pathname).toBe('/statistics/stability');
+        expect(router.state.location.search).toEqual({ range: '30d', category: 'kick', run: 12 });
+    });
+
+    it("should take the crash knowledge's old address to its place under the stability view", async () => {
+        const { findByRole, router } = panel('/drops/knowledge', [[meQuery.queryKey, ANALYST]]);
+
+        await findByRole('heading', { name: 'Crash knowledge' });
+        expect(router.state.location.pathname).toBe('/statistics/stability/knowledge');
+    });
+
+    it('should open the stability view for an account that sees the drops but not the dashboard', async () => {
+        const { findByRole, router } = panel('/statistics', [[meQuery.queryKey, ANALYST]]);
+
+        await findByRole('heading', { name: 'Stability' });
+        expect(router.state.location.pathname).toBe('/statistics/stability');
+    });
+
+    it('should keep an account that sees the dashboard on the statistics it asked for', async () => {
+        const { findByRole, router } = panel('/statistics?tab=measures', [[meQuery.queryKey, VIEWER]]);
+
+        await findByRole('heading', { name: 'Statistics' });
+        expect(router.state.location.search).toEqual({ tab: 'measures' });
+    });
+
     it('should say a category of the settings that does not exist is not found', async () => {
         const { findByText, queryByRole } = panel('/settings/everything', [[meQuery.queryKey, OWNER]]);
 
@@ -247,7 +292,9 @@ describe('the panel router', () => {
             vi.fn(async (url: string) =>
                 url === '/api/servers'
                     ? Response.json({ servers: [], several: false })
-                    : Response.json({ sessionKey: 'key', me: OWNER }),
+                    : url === '/api/nodes'
+                      ? Response.json({ code: 'feature_disabled' }, { status: 404 })
+                      : Response.json({ sessionKey: 'key', me: OWNER }),
             ),
         );
         const { findByRole, getByLabelText, getByRole, router } = panel('/setup#TOKEN', [

@@ -481,6 +481,7 @@ impl Feature {
         match self {
             Self::Debug => &["/servers/{server}/debug/status"],
             Self::Sftp => &["/account/files"],
+            Self::Views => &["/servers/{server}/views/status"],
             _ => &[],
         }
     }
@@ -498,6 +499,7 @@ impl Feature {
                 Topic::ServerLogAlerts,
             ],
             Self::Clothing => &[Topic::ServerClothing],
+            Self::Hub => &[Topic::Nodes],
             Self::Sftp
             | Self::Tools
             | Self::Drops
@@ -507,7 +509,6 @@ impl Feature {
             | Self::Restore
             | Self::CrashKnowledge
             | Self::Servers
-            | Self::Hub
             | Self::Node => &[],
         }
     }
@@ -671,6 +672,15 @@ mod tests {
             Feature::of_route("/servers/{server}/debug/status"),
             None,
             "it says Debug is off"
+        );
+        assert_eq!(
+            Feature::of_route("/servers/{server}/views/status"),
+            None,
+            "it says the views are off"
+        );
+        assert_eq!(
+            Feature::of_route("/servers/{server}/views/{id}"),
+            Some(Feature::Views)
         );
         assert_eq!(Feature::of_route("/account/sessions"), None);
         assert_eq!(Feature::of_route("/servers/{server}/launch"), None);

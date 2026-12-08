@@ -177,6 +177,9 @@ pub enum AuditAction {
     PlayerBanned,
     /// The target is the ban's code; `details` hold the reason given, if any.
     BanLifted,
+    /// The bans of txAdmin's players database were taken in, after its players. The target is the
+    /// server; `details` hold where they hold and the counts only.
+    BansImported,
     /// An active ban's reason or end was changed. The target is the ban's code; `details` hold
     /// `reason` and `endsAt`, whichever changed, each with its value before and after: an end is
     /// null for a permanent ban.
@@ -457,7 +460,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 201] = [
+    pub const ALL: [Self; 202] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -546,6 +549,7 @@ impl AuditAction {
         Self::PlayerDropsExported,
         Self::PlayerBanned,
         Self::BanLifted,
+        Self::BansImported,
         Self::BanEdited,
         Self::BansSettingsChanged,
         Self::MapImageChanged,
@@ -752,6 +756,7 @@ impl AuditAction {
             Self::PlayerDropsExported => "player_drops_exported",
             Self::PlayerBanned => "player_banned",
             Self::BanLifted => "ban_lifted",
+            Self::BansImported => "bans_imported",
             Self::BanEdited => "ban_edited",
             Self::BansSettingsChanged => "bans_settings_changed",
             Self::MapImageChanged => "map_image_changed",

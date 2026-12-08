@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { DEFAULT_SERVER, setCurrentServer } from '../servers/current';
+import { DEFAULT_SERVER, setCurrentPlace, setCurrentServer } from '../servers/current';
 import { Realtime, type SocketEvents } from './realtime';
 
 /** A socket Observer would have opened, driven by hand. */
@@ -158,6 +158,32 @@ describe('Realtime', () => {
             { type: 'sub', topic: 'server.status', server: 'default' },
             { type: 'sub', topic: 'audit' },
             { type: 'sub', topic: 'server.status', server: 'test' },
+            { type: 'sub', topic: 'server.status', server: 'default' },
+        ]);
+    });
+
+    it("should follow a node's server through the hub, and start over once the node is back", async () => {
+        const { live, last } = setup();
+        const refused = vi.fn();
+        const cleared = vi.fn();
+        live.watch('server.status', { refused, cleared });
+        live.watch('nodes', {});
+        live.start();
+        await after(0);
+        last().hello();
+
+        setCurrentPlace({ node: 'paris', server: 'main' });
+        last().receive({ type: 'unsubscribed', topic: 'server.status', reason: 'nodeOffline' });
+        live.refollow();
+        setCurrentServer(DEFAULT_SERVER);
+
+        expect(cleared).toHaveBeenCalledOnce();
+        expect(refused).not.toHaveBeenCalled();
+        expect(last().sent).toEqual([
+            { type: 'sub', topic: 'server.status', server: 'default' },
+            { type: 'sub', topic: 'nodes' },
+            { type: 'sub', topic: 'server.status', server: 'main', node: 'paris' },
+            { type: 'sub', topic: 'server.status', server: 'main', node: 'paris' },
             { type: 'sub', topic: 'server.status', server: 'default' },
         ]);
     });

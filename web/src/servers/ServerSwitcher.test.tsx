@@ -4,10 +4,19 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 import { meQuery } from '../api/auth';
 import type { Me } from '../api/generated/Me';
+import type { NodeEntry } from '../api/generated/NodeEntry';
+import type { NodeList } from '../api/generated/NodeList';
 import type { ServerList } from '../api/generated/ServerList';
 import { en } from '../i18n/en';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { currentServer, DEFAULT_SERVER, setCurrentServer } from './current';
+import {
+    currentPlace,
+    currentServer,
+    DEFAULT_SERVER,
+    serverPath,
+    setCurrentPlace,
+    setCurrentServer,
+} from './current';
 import { ServerSwitcher } from './ServerSwitcher';
 
 const entry = (id: string, name: string, state: ServerList['servers'][number]['state']) => ({
@@ -19,13 +28,35 @@ const entry = (id: string, name: string, state: ServerList['servers'][number]['s
     permissions: '1',
 });
 
+const node = (id: string, name: string, state: NodeEntry['state'], servers: string[]): NodeEntry => ({
+    id,
+    name,
+    state,
+    since: '2026-12-08T01:00:00Z',
+    version: '0.9.0',
+    servers: servers.map((server) => ({ id: server, name: server.toUpperCase(), state: 'online' })),
+    key: 'ab12 cd34 ef56 7890',
+    pairingExpiresAt: null,
+    createdAt: '2026-12-07T08:00:00Z',
+    permissions: '1',
+});
+
+/** The switcher, the API answering `list` for the servers and `nodes` for a hub's, or that it is none. */
 const shown = (
     list: ServerList,
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } }),
+    nodes: NodeList | null = null,
 ) => {
     vi.stubGlobal(
         'fetch',
-        vi.fn(async () => Response.json(list)),
+        vi.fn(async (url: string) => {
+            if (!url.endsWith('/api/nodes')) {
+                return Response.json(list);
+            }
+            return nodes === null
+                ? Response.json({ code: 'feature_disabled' }, { status: 404 })
+                : Response.json(nodes);
+        }),
     );
     return render(
         <I18nProvider>
@@ -114,5 +145,59 @@ describe('ServerSwitcher', () => {
 
         await findByLabelText(en.shell.serverSwitch);
         expect(currentServer()).toBe(DEFAULT_SERVER);
+    });
+
+    it("should offer a hub's nodes, then the servers of the node chosen, whose calls go through the hub", async () => {
+        const { findByLabelText, getByRole } = shown(
+            { servers: [entry('default', 'Los Santos', 'online')], several: false },
+            undefined,
+            {
+                nodes: [
+                    node('paris', 'Paris', 'online', ['main', 'test']),
+                    node('lyon', 'Lyon', 'offline', ['main']),
+                    node('nice', 'Nice', 'pairing', []),
+                ],
+            },
+        );
+
+        const nodes = (await findByLabelText(en.shell.nodeSwitch)) as HTMLSelectElement;
+        expect(getByRole('option', { name: en.shell.thisObserver })).not.toBeNull();
+        expect(getByRole('option', { name: en.shell.nodeAway('Lyon', 'offline') })).not.toBeNull();
+        expect(() => getByRole('option', { name: 'Nice' })).toThrow();
+        fireEvent.change(nodes, { target: { value: 'paris' } });
+
+        expect(currentPlace()).toEqual({ node: 'paris', server: 'main' });
+        expect(serverPath('/console')).toBe('/nodes/paris/servers/main/console');
+        const servers = (await findByLabelText(en.shell.serverSwitch)) as HTMLSelectElement;
+        fireEvent.change(servers, { target: { value: 'test' } });
+        expect(currentPlace()).toEqual({ node: 'paris', server: 'test' });
+
+        fireEvent.change(nodes, { target: { value: '' } });
+        expect(currentPlace()).toEqual({ node: null, server: 'default' });
+        expect(serverPath('/console')).toBe('/servers/default/console');
+    });
+
+    it("should show an account that holds nothing here the first node's server it holds something on", async () => {
+        const { findByLabelText, getByRole } = shown({ servers: [], several: true }, undefined, {
+            nodes: [node('paris', 'Paris', 'online', ['main'])],
+        });
+
+        await findByLabelText(en.shell.nodeSwitch);
+        await waitFor(() => expect(currentPlace()).toEqual({ node: 'paris', server: 'main' }));
+        expect(() => getByRole('option', { name: en.shell.thisObserver })).toThrow();
+    });
+
+    it("should go back to this Observer's servers once the node shown is gone, or the hub turned off", async () => {
+        setCurrentPlace({ node: 'gone', server: 'main' });
+        shown({ servers: [entry('default', 'Los Santos', 'online')], several: false }, undefined, {
+            nodes: [node('paris', 'Paris', 'online', ['main'])],
+        });
+        await waitFor(() => expect(currentPlace()).toEqual({ node: null, server: 'default' }));
+        cleanup();
+
+        setCurrentPlace({ node: 'paris', server: 'main' });
+        shown({ servers: [entry('default', 'Los Santos', 'online')], several: false });
+        await waitFor(() => expect(currentPlace()).toEqual({ node: null, server: 'default' }));
+        expect(localStorage.getItem('observer.node')).toBeNull();
     });
 });

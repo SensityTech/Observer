@@ -10,6 +10,7 @@ use std::net::{TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use observer_domain::edition::ServerProgram;
@@ -115,16 +116,22 @@ struct Observer {
     process: Child,
     /// What Observer prints, line by line: the setup link on stdout, its log on stderr.
     lines: mpsc::Receiver<String>,
+    /// The threads that copy it, which hold `observer.out` and `observer.err` open.
+    tees: Vec<JoinHandle<()>>,
 }
 
-/// Copies what Observer prints on `stream` to `file`, and passes each line on.
-fn tee(stream: impl Read + Send + 'static, mut file: fs::File, lines: mpsc::Sender<String>) {
+/// Copies what Observer prints on `stream` to `file`, and passes each line on, until Observer ends.
+fn tee(
+    stream: impl Read + Send + 'static,
+    mut file: fs::File,
+    lines: mpsc::Sender<String>,
+) -> JoinHandle<()> {
     std::thread::spawn(move || {
         for line in BufReader::new(stream).lines().map_while(Result::ok) {
             let _ = writeln!(file, "{line}");
             let _ = lines.send(line);
         }
-    });
+    })
 }
 
 impl Observer {
@@ -144,24 +151,24 @@ impl Observer {
             format!("data_dir = \"data\"\n\n[http]\nlisten = \"127.0.0.1:{port}\"\n{extra}"),
         )
         .unwrap();
-        let (process, lines) = Self::run_in(dir.path());
+        let (process, lines, tees) = Self::run_in(dir.path());
         Self {
             dir,
             port,
             process,
             lines,
+            tees,
         }
     }
 
     /// Kills this Observer and starts another on the same folder and configuration.
     fn respawn(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
-        (self.process, self.lines) = Self::run_in(self.dir.path());
+        self.kill();
+        (self.process, self.lines, self.tees) = Self::run_in(self.dir.path());
     }
 
     /// `observer run` on the configuration in `dir`, what it prints going to files there too.
-    fn run_in(dir: &Path) -> (Child, mpsc::Receiver<String>) {
+    fn run_in(dir: &Path) -> (Child, mpsc::Receiver<String>, Vec<JoinHandle<()>>) {
         let config = dir.join("observer.toml");
         let mut process = Command::new(env!("CARGO_BIN_EXE_observer"))
             .args(["--config", config.to_str().unwrap(), "run"])
@@ -176,13 +183,15 @@ impl Observer {
             .unwrap();
         let (lines, printed) = mpsc::channel();
         let file = |name| fs::File::create(dir.join(name)).unwrap();
-        tee(
-            process.stdout.take().unwrap(),
-            file("observer.out"),
-            lines.clone(),
-        );
-        tee(process.stderr.take().unwrap(), file("observer.err"), lines);
-        (process, printed)
+        let tees = vec![
+            tee(
+                process.stdout.take().unwrap(),
+                file("observer.out"),
+                lines.clone(),
+            ),
+            tee(process.stderr.take().unwrap(), file("observer.err"), lines),
+        ];
+        (process, printed, tees)
     }
 
     /// Waits for Observer to print a line holding `text`, and returns that line.
@@ -365,9 +374,22 @@ fn save_launch(port: u16, base: &str, session: &(String, String), data: &Path, c
 }
 
 impl Drop for Observer {
+    /// Kills Observer, then removes its folder, which fails the test should anything stay behind:
+    /// Windows keeps a file a process holds, and `TempDir` would say nothing.
     fn drop(&mut self) {
-        let _ = self.process.kill();
-        let _ = self.process.wait();
+        self.kill();
+        // FXServer goes with Observer's job, a moment after Observer itself.
+        let deadline = Instant::now() + WAIT;
+        while observer_platform::processes_in(self.dir.path()).is_ok_and(|left| !left.is_empty())
+            && Instant::now() < deadline
+        {
+            std::thread::sleep(Duration::from_millis(100));
+        }
+        if let Err(error) = fs::remove_dir_all(self.dir.path())
+            && !std::thread::panicking()
+        {
+            panic!("{} stays behind: {error}", self.dir.path().display());
+        }
     }
 }
 
@@ -742,10 +764,13 @@ impl Observer {
         });
     }
 
-    /// Ends this Observer at once, as a power cut or a crash would.
+    /// Ends this Observer at once, as a power cut or a crash would, and waits for what it printed.
     fn kill(&mut self) {
         let _ = self.process.kill();
         let _ = self.process.wait();
+        for tee in self.tees.drain(..) {
+            let _ = tee.join();
+        }
     }
 
     /// Turns a feature on from the panel, then starts Observer again: such a feature runs from
@@ -844,6 +869,26 @@ fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) ->
     }
 }
 
+/// A message awaited, by what it is.
+type Awaited<'a> = (&'a str, &'a dyn Fn(&Value) -> bool);
+
+/// Reads until each of `wanted` took a message, in whatever order they come.
+fn each_of(socket: &mut LiveSocket, wanted: &[Awaited<'_>]) {
+    let mut left: Vec<_> = wanted.iter().collect();
+    while !left.is_empty() {
+        let what: Vec<&str> = left.iter().map(|(what, _)| *what).collect();
+        let message = next(socket, &what.join(", "), |message| {
+            left.iter().any(|(_, wanted)| wanted(message))
+        });
+        left.retain(|(_, wanted)| !wanted(&message));
+    }
+}
+
+/// A message of the `nodes` topic whose node `paris` is in `state`.
+fn paris_is(message: &Value, kind: &str, state: &str) -> bool {
+    message["type"] == kind && message["topic"] == "nodes" && message["data"]["nodes"][0]["state"] == state
+}
+
 /// A hub and its node `paris`, each with its owner `ada`; the node runs the fake FXServer.
 struct HubAndNode {
     hub: Observer,
@@ -935,9 +980,17 @@ impl HubAndNode {
         assert_eq!(sent.body["archive"], 600 * 1024);
     }
 
-    /// The node's live topic, followed on the hub, shows a start and a stop asked through the hub.
+    /// The node's live topic, followed on the hub, shows a start and a stop asked through the hub;
+    /// the hub's list of nodes is followed beside it.
     fn follow_a_start(&self) -> LiveSocket {
         let mut socket = live(self.hub.port, &self.hub_owner);
+        let nodes = json!({ "type": "sub", "topic": "nodes" });
+        socket
+            .send(tungstenite::Message::Text(nodes.to_string().into()))
+            .unwrap();
+        next(&mut socket, "the list of nodes", |message| {
+            paris_is(message, "snapshot", "online")
+        });
         let sub = json!({ "type": "sub", "topic": "server.status", "server": "default", "node": "paris" });
         socket
             .send(tungstenite::Message::Text(sub.to_string().into()))
@@ -979,14 +1032,25 @@ impl HubAndNode {
         let refused = self.at_hub("GET", "/nodes/paris/servers/default/console/findings", None);
         assert_eq!(refused.status, 503, "{}", refused.body);
         assert_eq!(refused.body["code"], "node_offline");
-        next(socket, "the topic ending with the node", |message| {
-            message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
-        });
+        each_of(
+            socket,
+            &[
+                ("the topic ending with the node", &|message: &Value| {
+                    message["type"] == "unsubscribed" && message["reason"] == "nodeOffline"
+                }),
+                ("the node offline in the list", &|message: &Value| {
+                    paris_is(message, "event", "offline")
+                }),
+            ],
+        );
         let entry = node_at(&self.hub, &self.hub_owner);
         assert_eq!(entry["servers"][0]["id"], "default", "the last values stay");
         self.node.respawn();
         self.node.answering();
         wait_for("the node online again", || self.state() == "online");
+        next(socket, "the node online again in the list", |message| {
+            paris_is(message, "event", "online")
+        });
     }
 
     /// The hub goes away: the node goes on alone, and its audit log reaches the hub on its return.

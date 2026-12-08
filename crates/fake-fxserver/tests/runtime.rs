@@ -15,10 +15,11 @@ use common::{Port, Ports};
 use jiff::{SignedDuration, Timestamp, Unit};
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, AuditLog, Bans, BansSetup, BansTask, Caller, Client,
-    Clock, DatabaseFiles, Diagnostics, DiagnosticsSetup, DiagnosticsTask, Drops, DropsSetup, Entities,
-    EntitiesSetup, Error, Features, FeaturesSetup, LiveMap, LogQuery, Logs, LogsSetup, MapSetup, Metrics,
-    MetricsSetup, Moderation, ModerationSetup, PasswordCost, Players, PlayersSetup, PlayersTask, Running,
-    Sampling, Schedule, ScheduleSetup, ScheduleTask, Servers, Setup, Sources, Supervision,
+    Clock, ContractSetup, DatabaseFiles, Diagnostics, DiagnosticsSetup, DiagnosticsTask, Drops, DropsSetup,
+    Entities, EntitiesSetup, Error, Features, FeaturesSetup, FileChange, FileChangeKind, FolderChange,
+    LiveMap, LogQuery, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation, ModerationSetup,
+    PasswordCost, Players, PlayersSetup, PlayersTask, Running, Sampling, Schedule, ScheduleSetup,
+    ScheduleTask, Servers, Setup, Sources, Supervision, feed_bridge,
 };
 use observer_domain::allowlist::AllowlistSettings;
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome};
@@ -2047,6 +2048,122 @@ async fn maintenance_refuses_at_connection_and_tells_the_resources_at_each_start
         renames, 1,
         "without a maintenance name, only its end gives a name back"
     );
+}
+
+/// What the resources heard of the server's state in the run `generation`, in order.
+fn heard_of_state(observer: &Observer, generation: u32) -> Vec<String> {
+    observer
+        .console()
+        .into_iter()
+        .filter(|line| line.2 == generation)
+        .map(|line| plain(&line.5))
+        .filter(|line| line.contains("observer:stateChanged "))
+        .collect()
+}
+
+fn commit(server: &str, path: &str) -> FileChange {
+    FileChange {
+        server: server.to_owned(),
+        login: "+deploy".to_owned(),
+        at: Timestamp::now(),
+        change: FolderChange {
+            kind: FileChangeKind::Written,
+            path: path.split('/').map(str::to_owned).collect(),
+            to: None,
+        },
+    }
+}
+
+#[tokio::test]
+async fn the_bridge_is_told_the_state_at_each_change_and_the_resources_hear_of_the_server_s_commits() {
+    let mut observer = Observer::new(false).await;
+    let (admission, admitting, banning) = admit(&observer).await;
+    let (commits, files) = broadcast::channel(16);
+    let feeding = feed_bridge(ContractSetup {
+        supervision: observer.supervision.clone(),
+        schedule: observer.schedule.status(),
+        admission: admission.status(),
+        files,
+    });
+
+    observer.supervision.start_server(&observer.owner).await.unwrap();
+    observer.state(ServerState::Online).await;
+    eventually("the bridge was not told the state", || {
+        heard_of_state(&observer, 1).len() == 1
+    })
+    .await;
+    admission
+        .set_maintenance(&observer.owner, SetMaintenance { on: true })
+        .await
+        .unwrap();
+    eventually("maintenance did not reach the bridge", || {
+        heard_of_state(&observer, 1).len() == 2
+    })
+    .await;
+    observer
+        .schedule
+        .restart_once(
+            &observer.owner,
+            OneOffRequest {
+                in_minutes: Some(45),
+                at: None,
+            },
+        )
+        .await
+        .unwrap();
+    eventually("the restart did not reach the bridge", || {
+        heard_of_state(&observer, 1).len() == 3
+    })
+    .await;
+    commits
+        .send(commit("default", "resources/[core]/chat/server.lua"))
+        .unwrap();
+    commits.send(commit("test", "resources/elsewhere/x.lua")).unwrap();
+    commits.send(commit("default", "server.cfg")).unwrap();
+    let told = plain(&observer.console_until("observer:filesChanged ").await.5);
+    observer.supervision.stop_server(&observer.owner).await.unwrap();
+    observer.state(ServerState::Stopped).await;
+    let heard = heard_of_state(&observer, 1);
+    let since = admission.status().borrow().maintenance.since.unwrap();
+    feeding.close().await;
+    admitting.close().await;
+    banning.close().await;
+    observer.stop_observer().await;
+
+    assert_eq!(heard.len(), 4, "{heard:#?}");
+    for part in [
+        r#""changed":["server","nextRestart","maintenance","allowlist"]"#,
+        r#""allowlist":{"on":false}"#,
+        r#""maintenance":{"on":false}"#,
+        r#""state":"online""#,
+    ] {
+        assert!(heard[0].contains(part), "{part} {}", heard[0]);
+    }
+    assert!(!heard[0].contains("nextRestart\":{"), "{}", heard[0]);
+    let turned_on = format!(
+        r#""maintenance":{{"at":{},"by":"ada","on":true}}"#,
+        since.as_millisecond()
+    );
+    assert!(heard[1].contains(r#""changed":["maintenance"]"#), "{}", heard[1]);
+    assert!(heard[1].contains(&turned_on), "{}", heard[1]);
+    assert!(heard[2].contains(r#""changed":["nextRestart"]"#), "{}", heard[2]);
+    assert!(
+        heard[2].contains(r#""by":"ada","reason":"oneOff","warnings":[30,15,10,5,4,3,2,1]"#),
+        "{}",
+        heard[2]
+    );
+    assert!(heard[3].contains(r#""changed":["server"]"#), "{}", heard[3]);
+    assert!(heard[3].contains(r#""state":"stopping""#), "{}", heard[3]);
+    for part in [
+        r#""by":"+deploy""#,
+        r#""resources":["chat"]"#,
+        r#""server":"default""#,
+        r#"{"change":"written","path":"resources/[core]/chat/server.lua"},{"change":"written","path":"server.cfg"}"#,
+        r#""written":2"#,
+    ] {
+        assert!(told.contains(part), "{part} {told}");
+    }
+    assert!(!told.contains("elsewhere"), "{told}");
 }
 
 #[tokio::test]

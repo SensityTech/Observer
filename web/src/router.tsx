@@ -31,8 +31,10 @@ import { firstCategory, isCategory, type CategoryId } from './settings/catalog';
 import { AppShell } from './shell/AppShell';
 import { FocusShell } from './shell/FocusShell';
 import type { Me } from './api/generated/Me';
+import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
-import { currentServer, setCurrentServer } from './servers/current';
+import { currentPlace, setCurrentPlace } from './servers/current';
+import { resolvePlace } from './servers/places';
 
 // Pages beyond the Overview load when someone opens them: the statistics and their charts, the
 // console's virtual list and colour parser, the restart schedule, the diagnostics, the players and
@@ -209,17 +211,19 @@ const passwordRoute = createRoute({
 });
 
 /**
- * The account with what it holds on the server shown, once the list of servers is read. A server it
- * may not see gives way to the first it may, as the rail's switcher would, before the landing is
- * chosen: an account limited to some servers holds nothing on the others.
+ * The account with what it holds on the place shown, once the lists are read. A server it may not
+ * see, or a node gone, gives way to the first server it may, as the rail's switcher would, before
+ * the landing is chosen: an account limited to some servers holds nothing on the others.
  */
 const onShownServer = async (queryClient: QueryClient, me: Me) => {
     const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
-    const first = list?.servers[0]?.id;
-    if (first !== undefined && !list?.servers.some((server) => server.id === currentServer())) {
-        setCurrentServer(first);
-    }
-    return shownOn(me, list, currentServer());
+    // A node's server, or an account that holds nothing here and may hold something on a node's.
+    const nodes =
+        currentPlace().node === null && list?.servers.length !== 0
+            ? undefined
+            : await queryClient.ensureQueryData(nodesQuery).catch(() => undefined);
+    setCurrentPlace(resolvePlace(currentPlace(), list, nodes));
+    return shownOn(me, currentPlace(), list, nodes);
 };
 
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */
@@ -292,6 +296,12 @@ const statisticsRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/statistics',
     validateSearch: (search: Record<string, unknown>): StatisticsSearch => parseStatisticsSearch(search),
+    // Who sees the drops but not the dashboard opens the one view they may read.
+    beforeLoad: ({ context: { me } }) => {
+        if (!allows(me, Permission.DashboardView) && allows(me, Permission.DropsView)) {
+            throw redirect({ to: '/statistics/stability', replace: true });
+        }
+    },
     component: () => (
         <RequirePermission name="DashboardView">
             <StatisticsPage />
@@ -449,11 +459,11 @@ const playerRoute = createRoute({
     ),
 });
 
-// The range, the chart and the log's filters are in the address, so other pages link to a narrowed
-// view: the profile to a player's drops, Diagnostics to a crash's.
-const dropsRoute = createRoute({
+// Statistics' stability view. The range, the chart and the log's filters are in the address, so
+// other pages link to a narrowed view: the profile to a player's drops, Diagnostics to a crash's.
+const stabilityRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops',
+    path: '/statistics/stability',
     validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
     component: () => (
         <RequirePermission name="DropsView">
@@ -465,12 +475,30 @@ const dropsRoute = createRoute({
 // What the staff found out about crashes, read with the drops; the page says when it is off.
 const crashKnowledgeRoute = createRoute({
     getParentRoute: () => panelRoute,
-    path: '/drops/knowledge',
+    path: '/statistics/stability/knowledge',
     component: () => (
         <RequirePermission name="DropsView">
             <CrashKnowledgePage />
         </RequirePermission>
     ),
+});
+
+// The drops had a page of their own: its address, bookmarked or linked, leads to the same view.
+const dropsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops',
+    validateSearch: (search: Record<string, unknown>): DropsSearch => parseDropsSearch(search),
+    beforeLoad: ({ search }) => {
+        throw redirect({ to: '/statistics/stability', search, replace: true });
+    },
+});
+
+const dropsKnowledgeRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/drops/knowledge',
+    beforeLoad: () => {
+        throw redirect({ to: '/statistics/stability/knowledge', replace: true });
+    },
 });
 
 // The channel, the player, the search and the period are in the address, so that a profile can link
@@ -745,8 +773,10 @@ const routeTree = rootRoute.addChildren([
         allowlistRoute,
         changesRoute,
         changesResourceRoute,
-        dropsRoute,
+        stabilityRoute,
         crashKnowledgeRoute,
+        dropsRoute,
+        dropsKnowledgeRoute,
         entitiesRoute,
         logsRoute,
         serverRoute,

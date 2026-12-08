@@ -621,3 +621,38 @@ describe('the resources topic', () => {
         }
     });
 });
+
+describe('the nodes topic', () => {
+    const NODE = {
+        id: 'paris',
+        name: 'Paris',
+        state: 'offline',
+        since: '2026-12-08T01:00:00Z',
+        version: '0.9.0',
+        servers: [{ id: 'main', name: 'Main', state: null }],
+        key: 'ab12 cd34 ef56 7890',
+        pairingExpiresAt: null,
+        createdAt: '2026-12-07T08:00:00Z',
+        permissions: 'ff',
+    };
+
+    it('should accept its snapshot and its events', () => {
+        for (const type of ['snapshot', 'event']) {
+            const message = { type, topic: 'nodes', data: { nodes: [NODE] } };
+            expect(parse(message), type).toEqual(message);
+        }
+    });
+
+    it('should refuse a field out of the contract', () => {
+        for (const data of [
+            { nodes: [{ ...NODE, state: 'lost' }] },
+            { nodes: [{ ...NODE, servers: [{ id: 'main', name: 'Main', state: 'paused' }] }] },
+            { nodes: [{ ...NODE, permissions: 255 }] },
+            { nodes: [{ ...NODE, since: 'yesterday' }] },
+            { nodes: NODE },
+        ]) {
+            const message = { type: 'event', topic: 'nodes', data };
+            expect(parse(message), JSON.stringify(message)).toBeNull();
+        }
+    });
+});

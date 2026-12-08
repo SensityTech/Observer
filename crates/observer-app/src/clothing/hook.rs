@@ -2,6 +2,7 @@
 
 use std::path::Path;
 use std::sync::{Arc, OnceLock};
+use std::time::Duration;
 
 use observer_clothing::build::Manifest;
 use observer_clothing::deploy;
@@ -25,17 +26,34 @@ pub(super) struct PreparedBuild {
     pub manifest: Manifest,
 }
 
+/// How long the deployment before a spawn waits for a change of the projects already under way. A
+/// take-over, a check of the store or a change to the models holds them for minutes: past this, the
+/// start goes on with the resources as they are, and what is prepared goes in place at the next one.
+const WAIT: Duration = Duration::from_secs(15);
+
 /// The clothing service, once it exists, for the work before each spawn.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct ClothingHook {
     clothing: Arc<OnceLock<Clothing>>,
     features: Option<Features>,
+    wait: Duration,
+}
+
+impl Default for ClothingHook {
+    fn default() -> Self {
+        Self {
+            clothing: Arc::default(),
+            features: None,
+            wait: WAIT,
+        }
+    }
 }
 
 impl std::fmt::Debug for ClothingHook {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("ClothingHook")
             .field("bound", &self.clothing.get().is_some())
+            .field("wait", &self.wait)
             .field("switched", &self.features.is_some())
             .finish()
     }
@@ -45,9 +63,14 @@ impl ClothingHook {
     /// A hook that deploys only while the clothing feature runs.
     pub fn switched(features: Features) -> Self {
         Self {
-            clothing: Arc::default(),
             features: Some(features),
+            ..Self::default()
         }
+    }
+
+    #[cfg(test)]
+    pub(super) fn waiting(self, wait: Duration) -> Self {
+        Self { wait, ..self }
     }
 
     pub fn bind(&self, clothing: Clothing) {
@@ -67,7 +90,7 @@ impl ClothingHook {
         let Some(clothing) = self.clothing.get() else {
             return Vec::new();
         };
-        match clothing.deploy_all(server, generation).await {
+        match clothing.deploy_all(server, generation, self.wait).await {
             Ok(lines) => lines,
             Err(error) => {
                 warn!(%error, "the clothing deployment failed");
@@ -238,8 +261,33 @@ fn deploy_project(
 }
 
 impl Clothing {
-    async fn deploy_all(&self, server: &Path, generation: u32) -> Result<Vec<String>, Error> {
-        let _writer = self.inner.writer.lock().await;
+    /// Whether a project's latest deployment must go back before FXServer starts again.
+    async fn roll_back_due(&self) -> Result<bool, Error> {
+        self.blocking(|store| {
+            Ok(store.project_ids().map_err(store_error)?.iter().any(|id| {
+                files::deployments(store, id).first().is_some_and(|latest| {
+                    matches!(
+                        latest.outcome,
+                        DeployOutcome::Failed | DeployOutcome::RollBackAsked
+                    )
+                })
+            }))
+        })
+        .await
+    }
+
+    async fn deploy_all(&self, server: &Path, generation: u32, wait: Duration) -> Result<Vec<String>, Error> {
+        let _writer = match tokio::time::timeout(wait, self.inner.writer.lock()).await {
+            Ok(writer) => writer,
+            // A resource FXServer did not start never starts again: going back waits its turn.
+            Err(_) if self.roll_back_due().await? => self.inner.writer.lock().await,
+            Err(_) => {
+                warn!("a change of the clothing projects is under way: nothing put in place at this start");
+                return Ok(vec![
+                    "clothing: nothing put in place at this start, since a change of the projects is under way; what is prepared goes in place at the next start".to_owned(),
+                ]);
+            }
+        };
         let server = server.to_path_buf();
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();

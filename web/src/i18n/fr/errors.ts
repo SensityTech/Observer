@@ -723,8 +723,6 @@ export const errors = section('errors', {
         })[stringParam(params, 'reason')] ??
         'Ces fichiers ont été refusés\u00a0: un fichier fait 64 Mo au plus, et un zip ne doit contenir aucun chemin hors de lui.',
     clothing_nothing_to_roll_back: 'Aucune ressource n’est gardée d’avant le dernier déploiement.',
-    clothing_deploy_unavailable:
-        'FXServer tourne sous un compte à lui, qui peut modifier le dossier du serveur\u00a0: tant que c’est le cas, Observer ne met aucune ressource de vêtements en place ni ne la remet. Voir le README.',
     clothing_ped_unavailable:
         'Les vêtements ne sont pas dessinés sur le ped\u00a0: activez-le dans les réglages des vêtements, et envoyez les fichiers du ped depuis votre jeu.',
     clothing_not_exportable:

@@ -747,7 +747,6 @@ export const en = {
         entities: 'Entities',
         allowlist: 'Allowlist',
         waitingCount: (value: number) => count(value, { one: 'request waiting', other: 'requests waiting' }),
-        drops: 'Drops',
         changes: 'File changes',
         tools: 'Tools',
         cfg: 'server.cfg',
@@ -773,6 +772,25 @@ export const en = {
         serverSwitch: 'Server',
         serverIdle: (name: string) => `${name} (not running)`,
         port: (port: string) => `port ${port}`,
+        nodeSwitch: 'Node',
+        thisObserver: 'This Observer',
+        nodeAway: (name: string, state: string) => `${name} (${state})`,
+        node: {
+            offline: (name: string) => `${name} is offline.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            offlineAbout:
+                'Its servers show as they were then, and nothing can be done on them until it is back.',
+            outdated: (name: string) => `${name} needs an update.`,
+            outdatedAbout: (version: string | null) =>
+                version === null
+                    ? "It runs another version of Observer than this hub's: nothing goes through until one of them is updated."
+                    : `It runs Observer ${version}, another version than this hub's: nothing goes through until one of them is updated.`,
+            unpaired: (name: string) => `${name} is not paired.`,
+            unpairedAbout:
+                'Nothing goes through until it pairs again, with the string Settings › Nodes shows.',
+            featureThere:
+                "On a node's server, this is turned on in the node's own panel, under Settings › Features.",
+        },
     },
     status: {
         label: 'Server status',
@@ -1507,8 +1525,7 @@ export const en = {
             backOnline: (after: string) => `back after ${after}`,
             nothing: 'Nothing in the last 24 hours.',
         },
-        details: 'Details',
-        detailsHint: 'Every measure of FXServer, the host and Observer.',
+        measures: 'Every measure of FXServer, the host and Observer',
         start: {
             title: (started: number) => `${count(started, { one: 'resource', other: 'resources' })} started`,
             ofPlanned: (planned: number) => `of the ${formatNumber('en', planned)} the cfg starts`,
@@ -2366,9 +2383,13 @@ export const en = {
         tabs: {
             label: 'Statistics views',
             timeline: 'Timeline',
+            measures: 'Measures',
             insights: 'Insights',
             players: 'Players',
             stability: 'Stability',
+        },
+        measures: {
+            about: 'Every measure of FXServer, the host and Observer, as the latest samples read them.',
         },
         needsDrops: 'How long players stay and stability need the permission to view drops.',
         timeline: {
@@ -3097,6 +3118,7 @@ export const en = {
             average: 'Average',
             longest: 'Longest',
             noSession: 'None seen by Observer yet',
+            firstInProgress: 'The first one is under way',
             crashRate: 'Crashes',
             perHundredHours: 'per 100 h',
             serverRate: "The server's",
@@ -3275,6 +3297,16 @@ export const en = {
                 `Imported ${at}: ${count(imported, { one: 'new profile', other: 'new profiles' })}, ${formatNumber('en', updated)} updated, ${formatNumber('en', forgotten)} skipped as forgotten, ${formatNumber('en', invalid)} without a valid licence.`,
             stopped: (at: string, written: number, read: number) =>
                 `The import of ${at} stopped after ${formatNumber('en', written)} of ${count(read, { one: 'player', other: 'players' })}. Import the file again to finish: what was written stays.`,
+            bans: "Import txAdmin's bans too",
+            bansHint:
+                "After the players. Ended and lifted bans come in as well, for each player's history, and each keeps the ID txAdmin gave it, which banned players quote. A ban imported already is left as it is.",
+            bansScope: 'Where they hold',
+            bansEvery: 'The bans hold on every server.',
+            bansThis: (server: string) => `The bans hold on ${server} alone.`,
+            writingBans: (written: number, read: number) =>
+                `Writing ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}`,
+            bansFinished: (imported: number, known: number, invalid: number) =>
+                `Bans: ${count(imported, { one: 'new ban', other: 'new bans' })}, ${formatNumber('en', known)} imported already, ${formatNumber('en', invalid)} unreadable.`,
         },
     },
     map: {
@@ -3665,6 +3697,7 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        fromTxadmin: (by: string) => `${by} (txAdmin)`,
         scopeEvery: 'On every server',
         scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
@@ -3919,9 +3952,9 @@ export const en = {
         search: 'Search the explanations',
         searchHint: 'A title, a cause, a fix, a module, a code name or a resource.',
         noMatch: 'No explanation matches this search.',
-        empty: 'No explanation yet. Write one from a crash signature on the Player drops page, or import a file another server shared.',
+        empty: 'No explanation yet. Write one from a crash signature in Statistics › Stability, or import a file another server shared.',
         emptyReader:
-            'No explanation yet. The staff writes them from the crash signatures on the Player drops page.',
+            'No explanation yet. The staff writes them from the crash signatures in Statistics › Stability.',
         count: (notes: number) => count(notes, { one: 'explanation', other: 'explanations' }),
         coverageTitle: 'Crashes explained',
         coverageCounts: (explained: number, crashes: number, range: string) =>
@@ -4063,8 +4096,6 @@ export const en = {
         },
     },
     drops: {
-        title: 'Player drops',
-        gloss: 'How sessions end, and whether it changes.',
         range: 'Player drops range',
         ranges: { '24h': '24h', '7d': '7d', '30d': '30d', '90d': '90d' } satisfies Record<DropsRange, string>,
         over: {
@@ -4084,6 +4115,8 @@ export const en = {
         exportFailed: 'The export could not be made.',
         loading: 'Reading the player drops',
         failed: 'The player drops could not be read. They are read again in 30 s.',
+        stillListed: (drops: number) =>
+            `FXServer's next player list still showed ${count(drops, { one: 'player', other: 'players' })} after their reported drop, under the same server id and licence: ${drops === 1 ? 'that drop' : 'those drops'} may not have happened. ${drops === 1 ? 'It counts' : 'They count'} in the rates as reported; the log marks ${drops === 1 ? 'it' : 'them'} Still listed.`,
         coverage: (closed: number, sessions: number, share: string, missed: number, lost: number) =>
             `Observer closed ${formatNumber('en', closed)} of ${count(sessions, { one: 'session', other: 'sessions' })} itself (${share}): ${formatNumber('en', missed)} left FXServer's player list without a drop, ${formatNumber('en', lost)} were still open when Observer stopped. How they ended is not known, so they stay out of the rates and the breakdown.`,
         categories: {
@@ -4421,6 +4454,7 @@ export const en = {
             inGame: 'In game',
             byResource: (resource: ReactNode): ReactNode => ['by ', resource],
             closedByObserver: 'Closed by Observer',
+            stillListed: 'Still listed',
             duringIncident: 'During an incident',
             runValue: (run: number) => `Run ${run}`,
             filterRun: (run: number) => `Show run ${run} only`,
@@ -4446,7 +4480,7 @@ export const en = {
             ended: 'Ended unexpectedly',
             drops: 'Unexpected drops',
             trend: 'Unexpected drops per 100 player-hours over the last 24 hours',
-            open: 'Open Player drops',
+            open: 'Open Stability',
         },
         crash: {
             dropped: (players: number) => `${count(players, { one: 'player', other: 'players' })} dropped`,
@@ -6586,6 +6620,8 @@ export const en = {
                     `${plural('en', value, { one: 'Note', other: 'Notes' })} · ${formatNumber('en', value)}`,
             } satisfies Record<Severity, (value: number) => string>,
             clean: 'Nothing in the cfg works against Observer.',
+            argument: (number: number) =>
+                `Extra argument ${formatNumber('en', number)} of the launch settings`,
             kinds: cfgFindings,
         },
         build: {
@@ -7048,6 +7084,14 @@ export const en = {
                 name: 'Servers',
                 about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
             },
+            nodes: {
+                name: 'Nodes',
+                about: 'The other Observers whose servers this hub shows. Each pairs once, with a string shown here, then opens its own link to the hub.',
+            },
+            node: {
+                name: 'Node',
+                about: 'This Observer as the node of a hub: the hub it pairs with, the link between them, and what the hub may do here.',
+            },
             data: {
                 name: 'Data kept',
                 about: 'What Observer records, and for how long: file changes, players and their sessions, statistics.',
@@ -7258,6 +7302,14 @@ export const en = {
                 label: 'Node',
                 about: "Lets the hub this Observer pairs with use its servers' API, over a link this Observer opens itself: no port to open here. The hub's users act within the permissions the hub gives them and what this node allows. Applies at Observer's next start; turned off, the link closes at once.",
             },
+            nodeHostCode: {
+                label: 'Host code from the hub',
+                about: "Lets the hub's owner do here what only this Observer's owner may: the launch settings, the host's folders, the server tools, the crash dumps. Off, the hub is refused there, and each refusal goes in the audit log.",
+            },
+            nodeLoopbackPanel: {
+                label: 'This panel on this host only',
+                about: 'This panel answers browsers on this host only: from anywhere else, the hub is the way in. A browser on the host stays the way in while the hub is gone.',
+            },
             switchServers: {
                 label: 'Several servers',
                 about: 'More than one game server in this Observer, each with its own folder, FXServer, schedule and records, chosen at the top of the rail. The first server keeps everything it had. Turned off, the other servers keep running until Observer starts again, then only the first one runs.',
@@ -7272,7 +7324,7 @@ export const en = {
             },
             switchCrashKnowledge: {
                 label: 'Crash knowledge',
-                about: 'What the staff found out about crash signatures, shown beside each crash on the Player drops page, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
+                about: 'What the staff found out about crash signatures, shown beside each crash in Statistics › Stability, and shared with other servers as a file. Its entries are kept in observer.sqlite3. Off until you turn it on, since it shows text the staff and other communities wrote; off, the page and the explanations are gone, and the entries stay.',
             },
             switchUpdates: {
                 label: 'Updates',
@@ -7340,7 +7392,7 @@ export const en = {
             },
             playersImport: {
                 label: 'Import from txAdmin',
-                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database. Observer only reads the file; notes, bans, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
+                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database, then its bans if you ask. Observer only reads the file; notes, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
             },
             statisticsKept: {
                 label: 'Statistics',
@@ -8187,6 +8239,104 @@ export const en = {
             addButton: 'Add',
             added: (name: string) => `${name} added. Set up its folder under Launch, then choose its build.`,
         },
+        nodes: {
+            list: 'Nodes',
+            off: 'This Observer is no hub. Give observer.toml a [hub] section, turn the Hub feature on under Features, then restart Observer.',
+            loadFailed: 'The nodes could not be read.',
+            empty: 'No node yet. Add one below: the hub then shows the string to paste into it.',
+            states: {
+                pairing: 'Waiting to pair',
+                expired: 'String expired',
+                online: 'Online',
+                offline: 'Offline',
+                outdated: 'To update',
+            },
+            key: (key: string) => `key ${key}`,
+            onlineSince: (when: string) => `Online since ${when}.`,
+            lastSeen: (when: string) => `Last seen ${when}.`,
+            neverSeen: 'Not seen since it paired.',
+            runs: (version: string) => `Observer ${version}.`,
+            outdated: (version: string | null) =>
+                version === null
+                    ? 'Runs another version of Observer than this hub: update one of them.'
+                    : `Runs Observer ${version}, another version than this hub: update one of them.`,
+            waiting: (until: string) => `Its string works until ${until}.`,
+            expired: 'Its string expired unused: show a new one to pair it.',
+            servers: 'Servers',
+            lastServers: 'Servers, as last seen',
+            notRunning: 'not running',
+            serverState: (name: string, state: string) => `${name} · ${state}`,
+            newString: 'New pairing string',
+            remove: (name: string) => `Remove ${name}…`,
+            removeTitle: (name: string) => `Remove ${name}?`,
+            removeAbout:
+                'The hub forgets its key and closes its link: it can no longer connect, and the copies of its audit log kept here go. Its servers go on running on their host. To pair it again, add it anew.',
+            removeConfirm: 'Remove the node',
+            removed: 'Removed.',
+            add: 'Add a node',
+            name: 'Name',
+            id: 'ID',
+            idHint: "In the hub's addresses and in the audit log: it never changes.",
+            idRule: (max: number) =>
+                `Lowercase letters, digits and hyphens, ${max} at most, not first or last.`,
+            nameMissing: 'Give the node a name.',
+            addButton: 'Add',
+            pairing: {
+                title: (name: string) => `Pair ${name}`,
+                body: 'On the node, with its Node feature on, paste this string under Settings › Node. Or run observer node pair on its host, and paste it there.',
+                once: (until: string) =>
+                    `It is shown once, pairs once, and works until ${until}. Whoever holds it can pair as this node until then: pass it on as you would a password.`,
+                again: 'The node keeps its link until it pairs with this string; the key it brings then replaces the one before.',
+                label: 'Pairing string',
+                done: 'Done',
+            },
+        },
+        node: {
+            off: 'This Observer is no node. Turn the Node feature on under Features, then restart Observer.',
+            loadFailed: 'The link to the hub could not be read.',
+            pair: 'Pair with a hub',
+            pairing: 'Pairing string',
+            pairingHint:
+                "The hub's owner adds this Observer under Settings › Nodes, which shows the string once. It works once, for 30 minutes.",
+            pairButton: 'Pair',
+            pairingMissing: 'Paste the string the hub shows.',
+            paired: (url: string) => `Paired with ${url}.`,
+            hub: 'Hub',
+            link: 'Link',
+            links: {
+                connecting: 'Connecting',
+                online: 'Connected',
+                offline: 'Not connected',
+                outdated: 'Versions differ',
+                revoked: 'Refused by the hub',
+            },
+            since: (when: string) => `since ${when}`,
+            revokedAbout:
+                "The hub no longer knows this Observer's key: it was removed at the hub, or the key file was lost. Forget the hub, then pair again with a new string.",
+            outdatedAbout:
+                'Hub and node run different versions of Observer: nothing goes through until one of them is updated.',
+            address: 'Address',
+            nodeId: 'Known to the hub as',
+            hubKey: "Hub's key",
+            certificate: 'Certificate',
+            pinned: 'Pinned at pairing',
+            authorities: "Checked against the system's authorities",
+            pairedAt: 'Paired',
+            auditPending: 'Audit entries to send',
+            unpair: 'Forget the hub…',
+            unpairTitle: 'Forget the hub?',
+            unpairAbout:
+                "This Observer's key is erased and the link closes: the hub can no longer reach its servers. Pairing again takes a new string from the hub.",
+            unpairConfirm: 'Forget the hub',
+            unpaired: 'The hub is forgotten.',
+            limits: 'What the hub may do',
+            saved: 'Saved.',
+            discarded: 'Changes dropped.',
+            awayTitle: 'Keep this panel to its host?',
+            awayAbout:
+                'You reach this panel from another machine. Once this is saved, this browser loses it: the way in is then the hub, or a browser on the host.',
+            awayConfirm: 'Save',
+        },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,
             noHosts: 'None: the panel answers to its addresses and localhost only.',
@@ -8450,6 +8600,7 @@ export const en = {
             file_host_key_created: 'SFTP host key created',
             player_forgotten: 'Player forgotten',
             players_imported: "txAdmin's players imported",
+            bans_imported: "txAdmin's bans imported",
             players_retention_changed: 'Player retention changed',
             player_drops_exported: 'Drop log exported',
             player_banned: 'Player banned',
@@ -8592,6 +8743,7 @@ export const en = {
         // Change tracking's sizes, in the units its settings are typed in.
         megabytes: (value: string) => `${value} MB`,
         gigabytes: (value: string) => `${value} GB`,
+        gibibytes: (value: string) => `${value} GiB`,
         // How a read of changed contents showed them.
         views: { diff: 'the diff', file: 'the whole file' },
         // What a change of the schedule's settings took away with the occurrence it removed.
@@ -8789,6 +8941,7 @@ export const en = {
             updated: 'Updated',
             forgotten: 'Skipped as forgotten',
             invalid: 'Invalid',
+            known: 'Imported already',
             endsAt: 'Ends',
             refusalMessage: 'Refusal message',
             tokenMatches: 'Hardware tokens to match',
@@ -8821,7 +8974,116 @@ export const en = {
             title: 'Title',
             version: 'Version',
             language: 'Language',
+            // Where a role's permissions, or an account's own, hold: every server when it names none.
+            servers: 'Servers',
+            previousServers: 'Servers before',
+            roleId: 'Role id',
+            roles: 'Roles',
+            holders: 'Holders',
+            method: 'Signed in with',
+            discordId: 'Discord id',
+            discordRoles: 'Discord roles',
+            clientId: 'Client id',
+            guildId: 'Discord server id',
+            panelAddress: 'Panel address',
+            clientSecretChanged: 'Client secret changed',
+            botTokenChanged: 'Bot token changed',
+            signedOut: 'Accounts signed out',
+            rules: 'Rules',
+            reach: 'Reach',
+            groups: 'Groups',
+            groupsAdded: 'Groups added',
+            groupsRemoved: 'Groups removed',
+            networks: 'Networks',
+            fingerprint: 'Key fingerprint',
+            algorithm: 'Key type',
+            comment: 'Key comment',
+            expiresAt: 'Expires',
+            project: 'Project',
+            category: 'Category',
+            packs: 'Packs',
+            garments: 'Garments',
+            unresolved: 'Unresolved',
+            edits: 'Edits',
+            head: 'Version',
+            items: 'Items restored',
+            prepared: 'Prepared',
+            damaged: 'Damaged files',
+            missing: 'Missing files',
+            repair: 'Repair',
+            repaired: 'Repaired files',
+            attachEnhanced: 'Garment given an Enhanced model',
+            optimiseTextures: 'Textures optimised',
+            textures: 'Textures',
+            gender: 'Ped',
+            parts: 'Parts',
+            files: 'Files',
+            program: 'Program',
+            sha256: 'SHA-256',
+            // The name a server or a node was given, where `name` would read as a process's program.
+            called: 'Name',
+            pinned: 'Pinned',
+            budgetGib: 'Archive size limit',
+            copy: 'Copy',
+            destination: 'Destination',
+            database: 'Database',
+            stored: 'Stored',
+            failed: 'Failed',
+            error: 'Error',
+            safetyRun: 'Safety backup',
+            leftPartial: 'Left partly restored',
+            run: 'Run',
+            trigger: 'Started by',
+            count: 'Count',
+            fixes: 'Fixes',
+            planChanged: 'Report changed',
+            entries: 'Entries',
+            finding: 'Finding',
+            kept: 'Kept',
+            same: 'Unchanged',
+            skipped: 'Skipped',
+            replaced: 'Replaced',
+            filters: 'Filters',
+            rows: 'Rows',
+            days: 'Days',
+            format: 'Format',
+            filter: 'Filter',
+            id: 'Id',
+            shared: 'Shared',
+            lock: 'Locked by',
+            listen: 'Address',
+            width: 'Width',
+            height: 'Height',
+            host: 'Host',
+            hubCapped: 'Kept from the hub',
+            node: 'Node',
+            hubKey: 'Hub key',
+            key: 'Key',
+            port: 'Port',
+            maxClients: 'Player slots',
+            ids: 'Order',
+            ticks: 'Ticks',
+            fromArchive: 'From the build archive',
+            retention: 'Retention',
+            keepLast: 'Copies kept',
+            keepDays: 'Kept for',
         },
+        // How an account signed in.
+        methods: { discord: 'Discord' },
+        // Who keeps a feature as it is.
+        locks: { host: 'the host' },
+        // Which server program a build of the archive runs.
+        programs: { fxServer: 'FXServer', cfxServer: 'cfx-server' } satisfies Record<ServerProgram, string>,
+        // Where a build the archive keeps came from.
+        archiveKinds: {
+            download: 'downloaded from Cfx.re',
+            import: 'imported',
+            copy: 'copied from an installed build',
+        } satisfies Record<ArchiveJobKind, string>,
+        // What an SFTP group's rules let it do, as the Code group needs the owner.
+        reaches: { read: 'read only', assets: 'write assets', code: 'write code' },
+        rules: (value: number) => count(value, { one: 'rule', other: 'rules' }),
+        edits: (value: number) => count(value, { one: 'edit', other: 'edits' }),
         days: (value: number) => count(value, { one: 'day', other: 'days' }),
         // A profile whose retention is unset is never deleted.
         keptForGood: 'kept for good',
@@ -10961,8 +11223,6 @@ export const en = {
             })[stringParam(params, 'reason')] ??
             'These files were refused: a file is 64 MB at most, and a zip must hold no path outside it.',
         clothing_nothing_to_roll_back: 'No resource is kept from before the latest deployment.',
-        clothing_deploy_unavailable:
-            'FXServer runs as an account of its own, which can change the server folder: Observer neither puts a clothing resource in place nor back while it does. See the README.',
         clothing_ped_unavailable:
             'The garments are not drawn on the ped: turn it on in the clothing settings, and send the files of the ped from your game.',
         clothing_not_exportable:

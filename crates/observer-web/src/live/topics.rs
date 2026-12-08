@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use futures_util::Stream;
 use futures_util::stream;
+use observer_app::nodes::Hub;
 use observer_app::{Caller, ConsoleLines, Error, Features, Followed, LogFollower, Watching};
 use observer_domain::audit::AuditEntry;
 use observer_domain::diagnostics::DiagnosticsEvent;
@@ -68,6 +69,8 @@ pub(crate) fn allows(topic: Topic, held: Permissions) -> bool {
         Topic::ServerLogs | Topic::ServerLogAlerts => any(&[Permissions::LOGS_VIEW]),
         Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
         Topic::ServerClothing => any(&[Permissions::CLOTHING_VIEW]),
+        // As `GET /nodes`: every account sees which nodes there are, as it sees the servers.
+        Topic::Nodes => true,
         // Counts and a switch, no player: the rail and the status card show them everywhere.
         Topic::ServerAdmission => any(&[
             Permissions::DASHBOARD_VIEW,
@@ -79,7 +82,7 @@ pub(crate) fn allows(topic: Topic, held: Permissions) -> bool {
 
 /// Whether `topic` follows one server rather than Observer itself.
 pub(crate) fn of_server(topic: Topic) -> bool {
-    !matches!(topic, Topic::Status | Topic::Audit)
+    !matches!(topic, Topic::Status | Topic::Audit | Topic::Nodes)
 }
 
 /// Whether the feature `topic` belongs to runs; the topics of no feature always do.
@@ -191,7 +194,35 @@ pub(crate) async fn open(
             TopicSnapshot::ServerClothing,
             TopicEvent::ServerClothing,
         )),
+        Topic::Nodes => nodes_feed(state.hub()?.clone(), caller).await,
     }
+}
+
+async fn nodes_feed(hub: Hub, caller: &Caller) -> Result<Feed, Error> {
+    let mut changes = hub.changes();
+    changes.borrow_and_update();
+    let list = hub.list(caller).await?;
+    Ok(Feed {
+        snapshot: TopicSnapshot::Nodes(list),
+        events: Some(node_events(hub, caller.clone(), changes)),
+    })
+}
+
+/// The whole list again at each change of a node. Changes that come while a list is read are
+/// seen by the next one.
+fn node_events(hub: Hub, caller: Caller, changes: watch::Receiver<u64>) -> Events {
+    Box::pin(stream::unfold(
+        (hub, caller, changes),
+        |(hub, caller, mut changes)| async move {
+            changes.changed().await.ok()?;
+            changes.borrow_and_update();
+            let delivery = match hub.list(&caller).await {
+                Ok(list) => Delivery::Event(Box::new(TopicEvent::Nodes(list))),
+                Err(_) => Delivery::Missed,
+            };
+            Some((delivery, (hub, caller, changes)))
+        },
+    ))
 }
 
 /// Each change of the records as it is made. A socket that falls behind starts over from a new

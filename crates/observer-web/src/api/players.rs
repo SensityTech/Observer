@@ -2,15 +2,18 @@
 //! and the owner's retentions and erasures. Players are addressed by their row id, never by an
 //! identifier, so that request paths in logs carry none.
 
+use axum::extract::State;
 use axum::http::StatusCode;
 use axum::{Extension, Json};
-use observer_app::Caller;
+use observer_app::{BansToImport, Caller};
+use observer_domain::bans::BanScope;
 use observer_domain::players::{
     Community, OnlinePlayers, PlayerPage, PlayerProfile, PlayerSort, PlayersImport, PlayersImportRequest,
     PlayersSettings,
 };
 use serde::Deserialize;
 
+use crate::AppState;
 use crate::error::Failure;
 use crate::extract::{Id, JsonBody, QueryParams, Server};
 
@@ -73,13 +76,27 @@ pub(crate) async fn forget(
 }
 
 /// Starts the import of txAdmin's players database from a host path, once the file was read and
-/// checked whole.
+/// checked whole. Bans of every server are checked against the players of every running server
+/// once they are written.
 pub(crate) async fn import(
+    State(app): State<AppState>,
     Server(state): Server,
     Extension(caller): Extension<Caller>,
     JsonBody(request): JsonBody<PlayersImportRequest>,
 ) -> Result<(StatusCode, Json<PlayersImport>), Failure> {
-    let import = state.players()?.import(&caller, &request.path).await?;
+    let bans = request.bans.map(|scope| {
+        let mut servers = vec![state.bans.clone()];
+        if scope == BanScope::EveryServer {
+            servers.extend(
+                app.running_servers()
+                    .into_iter()
+                    .filter(|other| other.id != state.id)
+                    .map(|other| other.bans.clone()),
+            );
+        }
+        BansToImport { scope, servers }
+    });
+    let import = state.players()?.import(&caller, &request.path, bans).await?;
     Ok((StatusCode::ACCEPTED, Json(import)))
 }
 

@@ -201,6 +201,10 @@ impl Supervision {
                 Some(Layout::of(folder, Flavour::HOST, program)?.system_resources())
             });
         let others = self.inner.servers.other_endpoints(self.server()).await?;
+        // The setup keeps the extra arguments saved, which FXServer sets before the cfg runs.
+        let arguments = stored
+            .map(|stored| stored.settings.extra_arguments)
+            .unwrap_or_default();
         Ok(Context {
             edition,
             panel: Some(self.inner.panel),
@@ -210,6 +214,7 @@ impl Supervision {
             system_resources,
             follow_outside: false,
             convars: None,
+            arguments,
         })
     }
 }
@@ -248,9 +253,10 @@ pub(super) async fn blocking<T: Send + 'static>(
 )]
 pub(super) fn console_note(finding: &CfgFinding, program: ServerProgram) -> String {
     let program = program.name();
-    let at = match finding.line {
-        Some(line) => format!("{}:{line}", finding.file),
-        None => finding.file.clone(),
+    let at = match (finding.argument, finding.line) {
+        (Some(argument), _) => format!("Extra argument {argument} of the launch settings"),
+        (None, Some(line)) => format!("{}:{line}", finding.file),
+        (None, None) => finding.file.clone(),
     };
     let params = &finding.params;
     let text = |value: &Option<String>| value.clone().unwrap_or_default();
@@ -706,6 +712,38 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn the_saved_extra_arguments_count_in_the_setups_checks_before_the_cfg() {
+        let lab = Lab::new().await;
+        let live = lab.server("live", &endpoints(&free_address()));
+        let mut saved = settings(&live);
+        saved.extra_arguments.push(ExtraArgument {
+            name: "sv_maxclients".to_owned(),
+            value: "64".to_owned(),
+        });
+        lab.servers
+            .change_launch_settings(&lab.owner, Servers::DEFAULT, saved, None)
+            .await
+            .unwrap();
+        let check = CfgCheck {
+            edition: Edition::FivemLegacy,
+            data_path: live,
+            cfg_file: "server.cfg".to_owned(),
+            onesync: OneSync::Off,
+        };
+
+        let report = lab.supervision.check_cfg(check).await.unwrap();
+
+        let found: Vec<_> = report
+            .findings
+            .iter()
+            .filter(|finding| finding.kind == FindingKind::MaxClientsNeedOneSync)
+            .map(|finding| (finding.file.as_str(), finding.line, finding.argument))
+            .collect();
+        assert_eq!(found, [("", None, Some(1))]);
+        assert_eq!(report.facts.unwrap().max_clients, Some(64));
+    }
+
+    #[tokio::test]
     async fn the_selected_builds_system_resources_count_as_resources() {
         let lab = Lab::new().await;
         let live = lab.server(
@@ -754,6 +792,7 @@ mod tests {
                     file: "server.cfg".to_owned(),
                     line,
                     params,
+                    argument: None,
                 },
                 ServerProgram::FxServer,
             )
@@ -780,10 +819,26 @@ mod tests {
             file: "server.cfg".to_owned(),
             line: None,
             params: FindingParams::default(),
+            argument: None,
         };
         assert_eq!(
             console_note(&missing, ServerProgram::CfxServer),
             "server.cfg sets no licence key: cfx-server stops at start"
+        );
+        let argument = CfgFinding {
+            kind: FindingKind::MaxClientsNeedOneSync,
+            severity: FindingKind::MaxClientsNeedOneSync.severity(),
+            file: String::new(),
+            line: None,
+            params: FindingParams {
+                count: Some(64),
+                ..FindingParams::default()
+            },
+            argument: Some(2),
+        };
+        assert_eq!(
+            console_note(&argument, ServerProgram::FxServer),
+            "Extra argument 2 of the launch settings allows 64 players, which needs OneSync on"
         );
         assert_eq!(
             note(

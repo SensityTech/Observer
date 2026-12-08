@@ -199,9 +199,9 @@ pub struct Settings {
     pub counting: Option<Switch>,
     /// Whether a start has the player views' resource; `None` never does.
     pub views: Option<Switch>,
-    /// The account FXServer runs as, logged on; `None` runs it as Observer's.
-    #[cfg(windows)]
-    pub run_as: Option<Arc<observer_platform::account::Logon>>,
+    /// The account FXServer runs as; `None` runs it as Observer's.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub run_as: Option<Arc<observer_platform::RunAs>>,
     /// The resources the other servers of this Observer drew names for, which may share the build.
     pub bridges: bridge::Bridges,
 }
@@ -223,7 +223,7 @@ impl Settings {
             pre_launch_limit: pre_launch::DEFAULT_LIMIT,
             counting: None,
             views: None,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             run_as: None,
             bridges: bridge::Bridges::default(),
         }
@@ -357,6 +357,9 @@ pub enum EventKind {
         waited_ms: u64,
         end: HoldEnd,
     },
+    /// The bridge is ready, once the cfg has run: at each start of FXServer, and again whenever
+    /// someone starts the bridge anew, which then holds nothing it was told before.
+    BridgeReady,
 }
 
 /// How the wait for the resources that held a stop ended.
@@ -2432,9 +2435,12 @@ impl Actor {
             return;
         };
         let event = match Report::from_trace(&trace.kind, &run.bridge) {
-            Some(Report::Ready { .. } | Report::Heartbeat) => {
+            Some(report @ (Report::Ready { .. } | Report::Heartbeat)) => {
                 run.health.heartbeat(Instant::now());
                 run.bridge_ready = true;
+                if matches!(report, Report::Ready { .. }) {
+                    self.emit(EventKind::BridgeReady);
+                }
                 return;
             }
             Some(Report::Holds {
@@ -2760,19 +2766,19 @@ impl Actor {
 
     /// FXServer's process, as Observer's account or the one it was given.
     #[cfg_attr(
-        not(windows),
+        not(any(windows, target_os = "linux")),
         expect(
             clippy::unused_self,
-            reason = "only Windows runs FXServer as an account of its own"
+            reason = "only Windows and Linux run FXServer as an account of its own"
         )
     )]
     fn start_process(&self, launch: &Launch) -> Result<observer_platform::Spawned, SpawnError> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "linux"))]
         let spawned = match &self.settings.run_as {
             Some(account) => observer_platform::spawn_as(launch, account),
             None => observer_platform::spawn(launch),
         };
-        #[cfg(not(windows))]
+        #[cfg(not(any(windows, target_os = "linux")))]
         let spawned = observer_platform::spawn(launch);
         spawned.map_err(|error| SpawnError::new(SpawnFailure::Spawn, error.to_string()))
     }

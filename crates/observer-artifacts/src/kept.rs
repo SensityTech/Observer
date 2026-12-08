@@ -1116,16 +1116,16 @@ mod tests {
             )
             .await;
 
-        assert!(
-            steps.iter().any(|step| step.starts_with("Extracting")),
-            "{steps:?}"
-        );
+        let extracted = steps.iter().any(|step| step.starts_with("Extracting"));
         if cfg!(windows) {
             // Extracted from the 7z, then refused for the sample's unsigned FXServer.exe; the 7z's
             // checksum is not held to the first zip's.
+            assert!(extracted, "{steps:?}");
             assert!(matches!(result, Err(Error::Signature { .. })), "{result:?}");
         } else {
-            // A tar.xz is the archive an install downloads: held to the first fingerprint.
+            // A tar.xz is the archive an install downloads: held to the first fingerprint, before
+            // anything is extracted.
+            assert!(!extracted, "{steps:?}");
             assert!(matches!(result, Err(Error::ArchiveChanged { .. })), "{result:?}");
         }
         assert!(!lab.dir.path().join("artifacts/37872").exists());

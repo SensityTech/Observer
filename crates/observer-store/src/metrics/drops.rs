@@ -1,6 +1,6 @@
 //! Players' drops grouped and counted: the crash signature or reason group of each closed session,
-//! bursts of drops, and the hourly rollups that long ranges and every trend read. Hours are Unix
-//! seconds; session and run times are Unix milliseconds.
+//! bursts of drops, and the rollups by quarter of an hour that long ranges and every trend read.
+//! Hours and quarters are Unix seconds; session and run times are Unix milliseconds.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write as _;
@@ -12,6 +12,9 @@ use rusqlite::{Connection, OptionalExtension, Row, Transaction, params, params_f
 use crate::database::StoreError;
 
 pub const HOUR_MS: i64 = 3_600_000;
+/// What the rollups count by, so that a day starts where its time zone starts it: every zone in use
+/// is on quarters of an hour.
+pub const QUARTER_MS: i64 = 900_000;
 /// Drops this close together may belong to one burst.
 pub const BURST_MS: i64 = 10_000;
 /// A burst is an incident from this many drops...
@@ -345,6 +348,8 @@ pub struct Group {
     /// Of the drops, those whose phase FXServer could tell, and those of a player still loading.
     pub phased: i64,
     pub loading: i64,
+    /// Of the drops, those FXServer's next player list contradicted.
+    pub still_listed: i64,
 }
 
 impl Group {
@@ -390,6 +395,7 @@ impl Counts {
             known.incidents += group.incidents;
             known.phased += group.phased;
             known.loading += group.loading;
+            known.still_listed += group.still_listed;
         } else {
             self.index.insert(key, self.groups.len());
             self.groups.push(group);
@@ -420,7 +426,7 @@ pub fn live(conn: &Connection, from_ms: i64, to_ms: i64, now_ms: i64) -> Result<
                 CASE category WHEN 'crash' THEN coalesce(signature, 0) WHEN 'kick' THEN coalesce(resource, 0)
                     ELSE 0 END AS subject,
                 count(*), count(incident), count(*) FILTER (WHERE incident_first = 1),
-                count(phase), count(*) FILTER (WHERE phase = 'loading')
+                count(phase), count(*) FILTER (WHERE phase = 'loading'), count(*) FILTER (WHERE still_listed = 1)
          FROM player_session WHERE ended_ms >= ?1 AND ended_ms < ?2
          GROUP BY category, coalesce(kind, ''), subject",
     )?;
@@ -464,6 +470,7 @@ fn group(row: &Row<'_>) -> rusqlite::Result<Group> {
         incidents: row.get(5)?,
         phased: row.get(6)?,
         loading: row.get(7)?,
+        still_listed: row.get(8)?,
     })
 }
 
@@ -497,66 +504,78 @@ pub fn pending_hours(conn: &Connection, now_ms: i64) -> Result<Vec<i64>, StoreEr
         .collect())
 }
 
-/// Writes a closed hour's rollups from its sessions, and marks it rolled.
+/// Writes a closed hour's rollups from its sessions, a quarter at a time, and marks it rolled.
 pub fn roll_up(tx: &Transaction<'_>, hour: i64, now_ms: i64) -> Result<(), StoreError> {
-    let from_ms = hour * 1000;
-    let counts = live(tx, from_ms, from_ms + HOUR_MS, now_ms)?;
-    tx.execute("DELETE FROM drop_1h WHERE hour = ?1", [hour])?;
-    tx.execute("DELETE FROM exposure_1h WHERE hour = ?1", [hour])?;
-    for group in counts.groups() {
-        tx.execute(
-            "INSERT INTO drop_1h (hour, category, kind, subject, drops, incident_drops, incidents, phased, loading)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
-            params![
-                hour,
-                group.category.as_str(),
-                group.kind.map_or("", DropKind::as_str),
-                group.subject,
-                group.drops,
-                group.incident_drops,
-                group.incidents,
-                group.phased,
-                group.loading,
-            ],
-        )?;
-    }
-    if counts.player_ms > 0 || counts.sessions > 0 {
-        tx.execute(
-            "INSERT INTO exposure_1h (hour, player_ms, sessions) VALUES (?1, ?2, ?3)",
-            params![hour, counts.player_ms, counts.sessions],
-        )?;
+    tx.execute(
+        "DELETE FROM drop_15m WHERE quarter >= ?1 AND quarter < ?1 + 3600",
+        [hour],
+    )?;
+    tx.execute(
+        "DELETE FROM exposure_15m WHERE quarter >= ?1 AND quarter < ?1 + 3600",
+        [hour],
+    )?;
+    for quarter in (hour..hour + 3600).step_by(900) {
+        let from_ms = quarter * 1000;
+        let counts = live(tx, from_ms, from_ms + QUARTER_MS, now_ms)?;
+        for group in counts.groups() {
+            tx.execute(
+                "INSERT INTO drop_15m (quarter, category, kind, subject, drops, incident_drops, incidents, phased,
+                     loading, still_listed)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+                params![
+                    quarter,
+                    group.category.as_str(),
+                    group.kind.map_or("", DropKind::as_str),
+                    group.subject,
+                    group.drops,
+                    group.incident_drops,
+                    group.incidents,
+                    group.phased,
+                    group.loading,
+                    group.still_listed,
+                ],
+            )?;
+        }
+        if counts.player_ms > 0 || counts.sessions > 0 {
+            tx.execute(
+                "INSERT INTO exposure_15m (quarter, player_ms, sessions) VALUES (?1, ?2, ?3)",
+                params![quarter, counts.player_ms, counts.sessions],
+            )?;
+        }
     }
     tx.execute("INSERT OR IGNORE INTO drop_rolled (hour) VALUES (?1)", [hour])?;
     Ok(())
 }
 
-/// The counts of each hour from `from` to `to` (Unix seconds, on hours): the rollups of the hours
-/// rolled, the sessions for the others, the hour under way up to `now_ms`.
-pub fn hourly(
+/// The counts of each quarter from `from` to `to` (Unix seconds, on quarters): the rollups of the
+/// hours rolled, the sessions for the others, the quarter under way up to `now_ms`. An hour rolled
+/// up before the rollups were by quarter has all its counts on its first.
+pub fn quarterly(
     conn: &Connection,
     from: i64,
     to: i64,
     now_ms: i64,
 ) -> Result<BTreeMap<i64, Counts>, StoreError> {
-    let mut hours: BTreeMap<i64, Counts> = BTreeMap::new();
+    let mut quarters: BTreeMap<i64, Counts> = BTreeMap::new();
     let rolled: HashSet<i64> = {
         let mut statement =
             conn.prepare_cached("SELECT hour FROM drop_rolled WHERE hour >= ?1 AND hour < ?2")?;
-        let rows = statement.query_map(params![from, to], |row| row.get(0))?;
+        let rows = statement.query_map(params![from.div_euclid(3600) * 3600, to], |row| row.get(0))?;
         rows.collect::<Result<_, _>>()?
     };
     {
         let mut statement = conn.prepare_cached(
-            "SELECT d.hour, d.category, d.kind, d.subject, d.drops, d.incident_drops, d.incidents, d.phased,
-                 d.loading
-             FROM drop_1h d JOIN drop_rolled r ON r.hour = d.hour WHERE d.hour >= ?1 AND d.hour < ?2",
+            "SELECT d.quarter, d.category, d.kind, d.subject, d.drops, d.incident_drops, d.incidents, d.phased,
+                 d.loading, d.still_listed
+             FROM drop_15m d JOIN drop_rolled r ON r.hour = d.quarter - d.quarter % 3600
+             WHERE d.quarter >= ?1 AND d.quarter < ?2",
         )?;
         let mut rows = statement.query(params![from, to])?;
         while let Some(row) = rows.next()? {
-            let hour: i64 = row.get(0)?;
+            let quarter: i64 = row.get(0)?;
             let category: String = row.get(1)?;
             let kind: String = row.get(2)?;
-            hours.entry(hour).or_default().push(Group {
+            quarters.entry(quarter).or_default().push(Group {
                 category: category_of(1, &category)?,
                 kind: DropKind::from_name(&kind),
                 subject: row.get(3)?,
@@ -565,53 +584,55 @@ pub fn hourly(
                 incidents: row.get(6)?,
                 phased: row.get(7)?,
                 loading: row.get(8)?,
+                still_listed: row.get(9)?,
             });
         }
     }
     {
         let mut statement = conn.prepare_cached(
-            "SELECT e.hour, e.player_ms, e.sessions FROM exposure_1h e JOIN drop_rolled r ON r.hour = e.hour
-             WHERE e.hour >= ?1 AND e.hour < ?2",
+            "SELECT e.quarter, e.player_ms, e.sessions FROM exposure_15m e
+                 JOIN drop_rolled r ON r.hour = e.quarter - e.quarter % 3600
+             WHERE e.quarter >= ?1 AND e.quarter < ?2",
         )?;
         let mut rows = statement.query(params![from, to])?;
         while let Some(row) = rows.next()? {
-            let counts = hours.entry(row.get(0)?).or_default();
+            let counts = quarters.entry(row.get(0)?).or_default();
             counts.player_ms = row.get(1)?;
             counts.sessions = row.get(2)?;
         }
     }
-    let now_hour = hour_of(now_ms);
-    let mut hour = from;
-    while hour < to && hour <= now_hour {
-        if !rolled.contains(&hour) {
-            let from_ms = hour * 1000;
-            let counts = live(conn, from_ms, (from_ms + HOUR_MS).min(now_ms), now_ms)?;
+    let now_quarter = now_ms.div_euclid(QUARTER_MS) * 900;
+    let mut quarter = from;
+    while quarter < to && quarter <= now_quarter {
+        if !rolled.contains(&(quarter - quarter.rem_euclid(3600))) {
+            let from_ms = quarter * 1000;
+            let counts = live(conn, from_ms, (from_ms + QUARTER_MS).min(now_ms), now_ms)?;
             if counts != Counts::default() {
-                hours.insert(hour, counts);
+                quarters.insert(quarter, counts);
             }
         }
-        hour += 3600;
+        quarter += 900;
     }
-    Ok(hours)
+    Ok(quarters)
 }
 
-/// The counts from `from_ms` to `to_ms`: whole hours as [`hourly`] reads them, the edges from the
-/// sessions.
+/// The counts from `from_ms` to `to_ms`: whole quarters as [`quarterly`] reads them, the edges from
+/// the sessions.
 pub fn window(conn: &Connection, from_ms: i64, to_ms: i64, now_ms: i64) -> Result<Counts, StoreError> {
     let mut counts = Counts::default();
     if to_ms <= from_ms {
         return Ok(counts);
     }
-    let first = (from_ms + HOUR_MS - 1).div_euclid(HOUR_MS) * HOUR_MS;
-    let last = to_ms.div_euclid(HOUR_MS) * HOUR_MS;
+    let first = (from_ms + QUARTER_MS - 1).div_euclid(QUARTER_MS) * QUARTER_MS;
+    let last = to_ms.div_euclid(QUARTER_MS) * QUARTER_MS;
     if first >= last {
         return live(conn, from_ms, to_ms, now_ms);
     }
     if from_ms < first {
         counts.add(&live(conn, from_ms, first, now_ms)?);
     }
-    for hour in hourly(conn, first / 1000, last / 1000, now_ms)?.values() {
-        counts.add(hour);
+    for quarter in quarterly(conn, first / 1000, last / 1000, now_ms)?.values() {
+        counts.add(quarter);
     }
     if last < to_ms {
         counts.add(&live(conn, last, to_ms, now_ms)?);
@@ -1005,6 +1026,7 @@ pub struct LogRow {
     pub player: Option<[u8; 16]>,
     pub synthesized: bool,
     pub incident: Option<i64>,
+    pub still_listed: bool,
 }
 
 pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogRow>, StoreError> {
@@ -1013,7 +1035,7 @@ pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogR
     }
     let mut sql = String::from(
         "SELECT s.id, s.ended_ms, s.length_ms, s.category, s.kind, r.name, s.signature, s.reason_text, s.phase,
-                s.run, sr.generation, s.player, s.synthesized, s.incident
+                s.run, sr.generation, s.player, s.synthesized, s.incident, s.still_listed
          FROM player_session s JOIN server_run sr ON sr.id = s.run LEFT JOIN resource_name r ON r.id = s.resource
          WHERE s.ended_ms IS NOT NULL AND s.ended_ms >= ? AND s.ended_ms < ?",
     );
@@ -1069,6 +1091,7 @@ pub fn log(conn: &Connection, filter: &LogFilter, limit: u32) -> Result<Vec<LogR
             player: row.get(11)?,
             synthesized: row.get(12)?,
             incident: row.get(13)?,
+            still_listed: row.get(14)?,
         })
     })?;
     Ok(rows.collect::<Result<_, _>>()?)

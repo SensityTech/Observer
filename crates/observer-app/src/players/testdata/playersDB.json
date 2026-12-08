@@ -1,0 +1,188 @@
+{
+    "version": 5,
+    "actions": [
+        {
+            "id": "BXQ2-7KAD",
+            "type": "ban",
+            "ids": [
+                "license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "discord:302050872383242240",
+                "fivem:1234567",
+                "license2:dddddddddddddddddddddddddddddddddddddddd"
+            ],
+            "hwids": [
+                "2:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "4:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            ],
+            "playerName": "Kaito",
+            "reason": "Aimbot on stream",
+            "author": "maxime",
+            "timestamp": 1720000000,
+            "expiration": false,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "B4M9-PL2E",
+            "type": "ban",
+            "ids": [
+                "license:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "hwids": [],
+            "playerName": "Rin",
+            "reason": "Combat logging,\nthird time",
+            "author": "sarah",
+            "timestamp": 1730000000,
+            "expiration": 1900000000,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "B7C3-1Z9Q",
+            "type": "ban",
+            "ids": [
+                "license:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "hwids": [],
+            "playerName": "Rin",
+            "reason": "Insults",
+            "author": "sarah",
+            "timestamp": 1720000000,
+            "expiration": 1720086400,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "BR8T-W3NE",
+            "type": "ban",
+            "ids": [
+                "discord:302050872383242241"
+            ],
+            "hwids": [
+                "4:9999999999999999999999999999999999999999999999999999999999999999"
+            ],
+            "playerName": "Yuna",
+            "reason": "Ban evasion",
+            "author": "maxime",
+            "timestamp": 1721000000,
+            "expiration": false,
+            "revocation": {
+                "timestamp": 1722000000,
+                "author": "sarah"
+            }
+        },
+        {
+            "id": "WH2K-9DFA",
+            "type": "warn",
+            "ids": [
+                "license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "playerName": "Kaito",
+            "reason": "Speeding in the city",
+            "author": "sarah",
+            "timestamp": 1719000000,
+            "expiration": false,
+            "acked": true,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "BL5G-Q7YV",
+            "type": "ban",
+            "ids": [
+                "license:cccccccccccccccccccccccccccccccccccccccc",
+                "license:0000000000000000000000000000000000000001",
+                "steam:110000112345678"
+            ],
+            "playerName": false,
+            "reason": "Cheat menu seller",
+            "author": "maxime",
+            "timestamp": 1733000000,
+            "expiration": false,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "BZ3N-4XKM",
+            "type": "ban",
+            "ids": [
+                "license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "hwids": [],
+            "playerName": "Kaito",
+            "reason": "",
+            "author": "maxime",
+            "timestamp": 1733000000,
+            "expiration": false,
+            "revocation": {
+                "timestamp": null,
+                "author": null
+            }
+        },
+        {
+            "id": "BV6P-8HJW",
+            "type": "ban",
+            "ids": [
+                "license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+            ],
+            "hwids": [],
+            "playerName": "Kaito",
+            "reason": "Exploit",
+            "author": "maxime",
+            "timestamp": 1733000000,
+            "expiration": false,
+            "revocation": {
+                "timestamp": 1733500000,
+                "author": null
+            }
+        }
+    ],
+    "players": [
+        {
+            "license": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "ids": [
+                "license:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+                "discord:302050872383242240",
+                "fivem:1234567"
+            ],
+            "hwids": [
+                "2:eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+                "4:ffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+            ],
+            "displayName": "Kaito",
+            "pureName": "kaito",
+            "playTime": 3120,
+            "tsJoined": 1700000000,
+            "tsLastConnection": 1719990000,
+            "notes": {
+                "text": "Streams on Twitch",
+                "lastAdmin": "maxime",
+                "tsLastEdit": 1715000000
+            }
+        },
+        {
+            "license": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "ids": [
+                "license:bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+            ],
+            "hwids": [],
+            "displayName": "Rin",
+            "pureName": "rin",
+            "playTime": 845,
+            "tsJoined": 1710000000,
+            "tsLastConnection": 1733990000
+        }
+    ],
+    "whitelistApprovals": [],
+    "whitelistRequests": []
+}

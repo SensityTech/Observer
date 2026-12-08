@@ -16,9 +16,9 @@ export const crashKnowledge = section('crashKnowledge', {
     search: 'Chercher dans les explications',
     searchHint: 'Un titre, une cause, un correctif, un module, un nom de code ou une ressource.',
     noMatch: 'Aucune explication ne correspond à cette recherche.',
-    empty: 'Aucune explication pour l’instant. Écrivez-en une depuis une signature de crash de la page Déconnexions, ou importez un fichier partagé par un autre serveur.',
+    empty: 'Aucune explication pour l’instant. Écrivez-en une depuis une signature de crash dans Statistiques › Stabilité, ou importez un fichier partagé par un autre serveur.',
     emptyReader:
-        'Aucune explication pour l’instant. Le staff les écrit depuis les signatures de crash de la page Déconnexions.',
+        'Aucune explication pour l’instant. Le staff les écrit depuis les signatures de crash dans Statistiques › Stabilité.',
     count: (notes) => explanation(notes),
     coverageTitle: 'Crashs expliqués',
     coverageCounts: (explained, crashes, range) =>

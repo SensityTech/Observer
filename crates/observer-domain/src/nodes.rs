@@ -98,7 +98,7 @@ pub struct NodePairing {
     pub expires_at: Timestamp,
 }
 
-/// `GET /api/node`: this Observer as a node, and the hub it paired with.
+/// `GET /api/settings/node`: this Observer as a node, and the hub it paired with.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct NodeLink {
@@ -162,7 +162,7 @@ impl Default for NodeSettings {
     }
 }
 
-/// `POST /api/node/pair`.
+/// `POST /api/settings/node/pair`.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize, TS)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
