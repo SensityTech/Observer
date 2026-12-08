@@ -234,22 +234,15 @@ impl Sftp {
         path: &[String],
         details: serde_json::Value,
     ) {
-        let target = display(path);
-        let server = Some(self.reached[at].site.server.as_str());
-        if let Err(error) = self
-            .files
-            .record_session(
-                &self.grant,
-                server,
-                self.ip.clone(),
-                action,
-                outcome,
-                target,
-                details,
-            )
-            .await
-        {
-            tracing::error!(%error, "an SFTP audit entry could not be written");
+        self.recorder(at).record(action, outcome, path, details).await;
+    }
+
+    fn recorder(&self, at: usize) -> Recorder {
+        Recorder {
+            files: self.files.clone(),
+            grant: self.grant.clone(),
+            ip: self.ip.clone(),
+            server: self.reached[at].site.server.clone(),
         }
     }
 
@@ -539,21 +532,64 @@ impl Sftp {
         if within {
             return Err(StatusCode::Failure);
         }
-        let gate = self.files.commit_gate().exclusive().await;
+        let gate = self.files.commit_gate();
         let reached = self.reached[at].clone();
-        let (from, to) = (source.clone(), target.clone());
-        let moved = tokio::task::spawn_blocking(move || move_whole(&reached, &from, &to)).await;
-        drop(gate);
-        let entries = moved.map_err(|_| StatusCode::Failure)??;
-        self.audit(
-            at,
-            AuditAction::FolderRenamed,
-            Outcome::Success,
-            &source,
-            json!({ "to": display(&target), "entries": entries }),
-        )
-        .await;
-        Ok(())
+        let recorder = self.recorder(at);
+        let session = self.session.clone();
+        // A task of its own, which the server waits for when it stops: a session that ends mid-move
+        // neither lets go of the gate before the move is over nor leaves it out of the audit log.
+        let moving = tokio::spawn(async move {
+            let held = gate.exclusive().await;
+            let (from, to) = (source.clone(), target.clone());
+            let moved = tokio::task::spawn_blocking(move || move_whole(&reached, &from, &to))
+                .await
+                .map_err(|_| StatusCode::Failure)
+                .and_then(|moved| moved);
+            drop(held);
+            if let Ok(entries) = moved {
+                let details = json!({ "to": display(&target), "entries": entries });
+                recorder
+                    .record(AuditAction::FolderRenamed, Outcome::Success, &source, details)
+                    .await;
+            }
+            drop(session);
+            moved
+        });
+        moving.await.map_err(|_| StatusCode::Failure)?.map(drop)
+    }
+}
+
+/// What writes a session's audit entries in one server's folder, apart from the session.
+struct Recorder {
+    files: Files,
+    grant: Grant,
+    ip: String,
+    server: String,
+}
+
+impl Recorder {
+    async fn record(
+        &self,
+        action: AuditAction,
+        outcome: Outcome,
+        path: &[String],
+        details: serde_json::Value,
+    ) {
+        if let Err(error) = self
+            .files
+            .record_session(
+                &self.grant,
+                Some(self.server.as_str()),
+                self.ip.clone(),
+                action,
+                outcome,
+                display(path),
+                details,
+            )
+            .await
+        {
+            tracing::error!(%error, "an SFTP audit entry could not be written");
+        }
     }
 }
 
