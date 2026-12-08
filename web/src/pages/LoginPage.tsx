@@ -16,7 +16,7 @@ import {
 } from '../api/discord';
 import type { LoginRequest } from '../api/generated/LoginRequest';
 import type { LoginResponse } from '../api/generated/LoginResponse';
-import { landing } from '../auth/me';
+import { landing, pendingStep } from '../auth/me';
 import { Button } from '../components/Button';
 import { Checkbox } from '../components/Checkbox';
 import { DiscordMark } from '../components/DiscordMark';
@@ -27,6 +27,7 @@ import { useI18n } from '../i18n/I18nProvider';
 import { numberParam, stringParam } from '../i18n/params';
 import { SignInLayout } from '../signin/SignInLayout';
 import { useCountdown } from '../signin/useCountdown';
+import { CodeField } from '../twoFactor/SetupDialog';
 
 // The refusal shows under the username and describes the password too.
 const USERNAME_ID = 'login-username';
@@ -54,6 +55,11 @@ export function LoginPage() {
         back !== null && 'code' in back ? errorMessage(t, new ApiError(0, back.code, back.params)) : null,
     );
     const [pending, setPending] = useState(false);
+    // The password was right and the account asks for a code from its authenticator app.
+    const [second, setSecond] = useState(false);
+    const [code, setCode] = useState('');
+    const [codeProblem, setCodeProblem] = useState<string | null>(null);
+    const codeInput = useRef<HTMLInputElement>(null);
     const [helpOpen, setHelpOpen] = useState(false);
     const pause = useCountdown();
     const discord = useQuery(discordSignInQuery);
@@ -74,7 +80,7 @@ export function LoginPage() {
         finishDiscordSignIn(back.grant, rememberedAcrossDiscord())
             .then(async (response) => {
                 signIn(queryClient, response);
-                await navigate({ to: landing(response.me) });
+                await navigate({ to: pendingStep(response.me) ?? landing(response.me) });
             })
             .catch((error: unknown) => {
                 setDiscordPending(false);
@@ -106,6 +112,13 @@ export function LoginPage() {
     };
     const offersDiscord = discord.data?.enabled === true;
 
+    const backToPassword = () => {
+        setSecond(false);
+        setCode('');
+        setCodeProblem(null);
+        setPassword('');
+    };
+
     const submit = async (event: FormEvent) => {
         event.preventDefault();
         if (pending || pause.seconds > 0) {
@@ -116,6 +129,10 @@ export function LoginPage() {
         if (blank.username || blank.password) {
             return;
         }
+        if (second && code.trim() === '') {
+            setCodeProblem(t.validation.required);
+            return;
+        }
         setPending(true);
         setRefusal(null);
         setFailure(null);
@@ -124,16 +141,34 @@ export function LoginPage() {
                 username,
                 password,
                 remember,
+                ...(second ? { code } : {}),
             } satisfies LoginRequest);
             signIn(queryClient, response);
-            await navigate({ to: response.me.mustChangePassword ? '/password' : landing(response.me) });
+            await navigate({ to: pendingStep(response.me) ?? landing(response.me) });
         } catch (error) {
             setPending(false);
-            setPassword('');
-            const code = error instanceof ApiError ? error.code : null;
-            if (code === 'too_many_attempts' && error instanceof ApiError) {
+            const reason = error instanceof ApiError ? error.code : null;
+            if (reason === 'two_factor_required') {
+                setSecond(true);
+                setCode('');
+                setCodeProblem(null);
+                return;
+            }
+            if (reason === 'invalid_two_factor_code') {
+                setCode('');
+                setCodeProblem(errorMessage(t, error));
+                codeInput.current?.focus();
+                return;
+            }
+            if (reason === 'too_many_attempts' && error instanceof ApiError) {
                 pause.start(numberParam(error.params, 'retryAfter'));
-            } else if (code === 'invalid_credentials' || code === 'temporary_password_expired') {
+                if (!second) {
+                    setPassword('');
+                }
+                return;
+            }
+            backToPassword();
+            if (reason === 'invalid_credentials' || reason === 'temporary_password_expired') {
                 setRefusal(errorMessage(t, error));
                 passwordInput.current?.focus();
             } else {
@@ -141,6 +176,61 @@ export function LoginPage() {
             }
         }
     };
+
+    useEffect(() => {
+        if (second) {
+            codeInput.current?.focus();
+        }
+    }, [second]);
+
+    if (second) {
+        return (
+            <SignInLayout
+                eyebrow={t.login.second.eyebrow}
+                title={t.login.second.title}
+                tone={t.login.second.tone}
+                lead={t.login.second.lead}
+            >
+                <form className="signin-form" aria-label={t.login.second.form} onSubmit={submit} noValidate>
+                    {pause.seconds > 0 && <Notice tone="warning">{t.login.throttled(pause.seconds)}</Notice>}
+                    {failure && <Notice tone="danger">{failure}</Notice>}
+                    <CodeField
+                        inputRef={codeInput}
+                        label={t.login.second.code}
+                        hint={t.login.second.codeHint}
+                        inputClassName="h-11 font-mono tracking-[0.12em]"
+                        value={code}
+                        error={codeProblem}
+                        onChange={(value) => {
+                            setCode(value);
+                            setCodeProblem(null);
+                        }}
+                    />
+                    <Button
+                        type="submit"
+                        tone="ink"
+                        pending={pending}
+                        disabled={pause.seconds > 0}
+                        className="h-11 w-full px-4.5 text-[15px]"
+                    >
+                        {pause.seconds > 0 ? t.login.wait(pause.seconds) : t.login.second.submit}
+                        {!pending && pause.seconds === 0 && (
+                            <ArrowRight size={16} strokeWidth={1.5} aria-hidden="true" />
+                        )}
+                    </Button>
+                    <Button tone="ghost" className="h-11 w-full" onClick={backToPassword}>
+                        {t.login.second.back}
+                    </Button>
+                </form>
+                <div className="flex flex-col gap-2.5 text-ink-3">
+                    <p className="signin-xs signin-guard">
+                        <Shield size={14} strokeWidth={1.5} aria-hidden="true" />
+                        <span>{t.login.guard}</span>
+                    </p>
+                </div>
+            </SignInLayout>
+        );
+    }
 
     return (
         <SignInLayout eyebrow={t.login.eyebrow} title={t.login.title} tone={t.login.tone} lead={t.login.lead}>

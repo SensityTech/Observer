@@ -6123,6 +6123,45 @@ export const en = {
         discordElsewhere: 'Discord sign-in works at the panel’s own address.',
         discordOpen: (address: string) => `Open ${address}`,
         guard: 'After 5 failed attempts in 15 minutes, this username is paused from your network, for longer each time, up to 15 minutes. Failed attempts are written to the audit log.',
+        second: {
+            eyebrow: 'Two-factor authentication',
+            title: 'One more step.',
+            tone: 'Your password was right.',
+            lead: 'Your account asks for a code from your authenticator app. Open it and enter the code it shows for Observer.',
+            form: 'Enter your code',
+            code: 'Code',
+            codeHint: 'The 6 digits from your app. Lost your phone? Enter one of your recovery codes.',
+            submit: 'Verify',
+            back: 'Use another account',
+        },
+    },
+    twoFactorRequired: {
+        eyebrow: 'Two-factor authentication',
+        title: 'Protect your account.',
+        tone: 'The server owner asks for a second step.',
+        lead: 'Every account with a password needs two-factor authentication here. Set it up with an authenticator app on your phone to open the panel.',
+        signOut: 'Sign out instead',
+    },
+    twoFactorSetup: {
+        title: 'Set up two-factor authentication',
+        passwordBody:
+            'You need an authenticator app on your phone, such as 2FAS, Aegis, Google Authenticator or a password manager. Enter your password to begin.',
+        password: 'Password',
+        continue: 'Continue',
+        scan: 'Scan this QR code with your authenticator app.',
+        qr: 'QR code to scan with your authenticator app',
+        manual: 'Cannot scan it? Enter this key in the app instead.',
+        key: 'Key',
+        code: 'Code from the app',
+        codeHint: 'The 6 digits the app now shows for Observer.',
+        verify: 'Turn on',
+        codesTitle: 'Save your recovery codes',
+        codesBody:
+            'If you lose your phone, each code signs you in once in place of the app. Keep them somewhere safe, away from your phone: they are not shown again.',
+        codesLabel: 'Your recovery codes',
+        copy: 'Copy the codes',
+        copied: 'Copied',
+        saved: 'I have saved them',
     },
     setup: {
         eyebrow: 'First run',
@@ -6162,7 +6201,11 @@ export const en = {
     reauth: {
         title: 'Confirm your password',
         body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        twoFactorBody:
+            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
         password: 'Password',
+        code: 'Code',
+        codeHint: 'From your authenticator app, or one of your recovery codes.',
         submit: 'Confirm',
         discordTitle: 'Confirm it’s you',
         discordBody:
@@ -6801,6 +6844,16 @@ export const en = {
         owner: 'Owner',
         you: 'You',
         temporary: 'Temporary password',
+        twoFactorChip: 'Two-factor',
+        twoFactor: {
+            title: 'Two-factor authentication',
+            require: 'Require it for every account with a password',
+            about: 'An account without it can only set it up, from its own page, until it does. Accounts that sign in with Discord are not asked: Discord checks who they are.',
+            ownerFirst: 'Turn it on for your own account first, in My account.',
+            on: 'Every account with a password now needs two-factor authentication.',
+            off: 'Accounts no longer need two-factor authentication.',
+            loadFailed: 'The requirement could not be loaded.',
+        },
         allPermissions: 'Every permission',
         permissionCount: (value: number) =>
             value === 0 ? 'No permission' : count(value, { one: 'permission', other: 'permissions' }),
@@ -6953,6 +7006,34 @@ export const en = {
             submit: 'Change the password',
             changed: 'Password changed. Your other sessions were signed out.',
         },
+        twoFactor: {
+            title: 'Two-factor authentication',
+            on: 'On',
+            off: 'Off',
+            aboutOff:
+                'After your password, Observer asks for a code from an authenticator app on your phone. Someone who learns your password still cannot sign in.',
+            aboutOn: (date: string) =>
+                `On since ${date}. Each sign-in, and each time the panel asks for your password again, takes a code from your authenticator app.`,
+            required: 'The server owner asks every account with a password for it: it stays on.',
+            codesLeft: (left: number) =>
+                left === 1 ? '1 recovery code left.' : `${left} recovery codes left.`,
+            codesLow: 'Few recovery codes are left: make new ones before you run out.',
+            setUp: 'Set up',
+            newCodes: 'New recovery codes',
+            turnOff: 'Turn off',
+            discord:
+                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings.',
+            loadFailed: 'Two-factor authentication could not be loaded.',
+            turnedOn: 'Two-factor authentication is on.',
+            turnedOff: 'Two-factor authentication is off.',
+            renewed: 'New recovery codes are ready. The old ones no longer work.',
+            turnOffTitle: 'Turn off two-factor authentication',
+            turnOffBody: 'Your password alone will sign you in again. Enter it to confirm.',
+            newCodesTitle: 'Make new recovery codes',
+            newCodesBody: 'Your current recovery codes stop working. Enter your password to confirm.',
+            newCodesSubmit: 'Make new codes',
+            password: 'Password',
+        },
         sessions: {
             title: 'Sessions',
             meta: 'Where your account is signed in.',
@@ -7070,7 +7151,7 @@ export const en = {
             },
             account: {
                 name: 'My account',
-                about: 'Your language, your password, where you are signed in, and your SSH keys.',
+                about: 'Your language, your password, two-factor authentication, where you are signed in, and your SSH keys.',
             },
         } satisfies Record<CategoryId, { name: string; about: string }>,
         items: {
@@ -7378,6 +7459,10 @@ export const en = {
                 label: 'Roles',
                 about: 'Named sets of permissions, given to accounts by hand or through their roles on Discord.',
             },
+            twoFactorRequired: {
+                label: 'Require two-factor authentication',
+                about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
+            },
             discordApplication: {
                 label: 'Application ID',
                 about: 'On Discord’s developer portal, under General Information.',
@@ -7433,6 +7518,10 @@ export const en = {
             password: {
                 label: 'Password',
                 about: 'Change your password. Your other sessions are signed out.',
+            },
+            twoFactor: {
+                label: 'Two-factor authentication',
+                about: 'A code from an authenticator app after your password, and recovery codes for a lost phone.',
             },
             sessions: {
                 label: 'Sessions',

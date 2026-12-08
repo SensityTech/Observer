@@ -10,7 +10,7 @@ import {
 import { meQuery, setupQuery } from './api/auth';
 import { Permission } from './api/generated/Permission';
 import { launchQuery } from './api/launch';
-import { allows, landing, shownOn } from './auth/me';
+import { allows, landing, pendingStep, shownOn } from './auth/me';
 import { ReauthDialog } from './auth/ReauthDialog';
 import { RequireOwner, RequirePermission } from './auth/RequirePermission';
 import { changesSearch, resourceSearch } from './changes/search';
@@ -25,6 +25,7 @@ import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
 import { OverviewPage } from './pages/OverviewPage';
 import { PasswordChangePage } from './pages/PasswordChangePage';
+import { TwoFactorSetupPage } from './pages/TwoFactorSetupPage';
 import { RouteError } from './pages/RouteError';
 import { SetupPage } from './pages/SetupPage';
 import { firstCategory, isCategory, type CategoryId } from './settings/catalog';
@@ -183,7 +184,7 @@ const loginRoute = createRoute({
         const me = await queryClient.ensureQueryData(meQuery);
         if (me !== null) {
             throw redirect({
-                to: me.mustChangePassword ? '/password' : landing(await onShownServer(queryClient, me)),
+                to: pendingStep(me) ?? landing(await onShownServer(queryClient, me)),
             });
         }
         if ((await queryClient.ensureQueryData(setupQuery)).required) {
@@ -202,10 +203,26 @@ const passwordRoute = createRoute({
             throw await signedOut(queryClient);
         }
         if (!me.mustChangePassword) {
-            throw redirect({ to: landing(await onShownServer(queryClient, me)) });
+            throw redirect({ to: pendingStep(me) ?? landing(await onShownServer(queryClient, me)) });
         }
     },
     component: PasswordChangePage,
+});
+
+const twoFactorRoute = createRoute({
+    getParentRoute: () => rootRoute,
+    path: '/two-factor',
+    beforeLoad: async ({ context: { queryClient } }) => {
+        const me = await queryClient.ensureQueryData(meQuery);
+        if (me === null) {
+            throw await signedOut(queryClient);
+        }
+        const step = pendingStep(me);
+        if (step !== '/two-factor') {
+            throw redirect({ to: step ?? landing(await onShownServer(queryClient, me)) });
+        }
+    },
+    component: TwoFactorSetupPage,
 });
 
 /**
@@ -229,8 +246,9 @@ const signedIn = async ({ context: { queryClient } }: { context: RouterContext }
         throw await signedOut(queryClient);
     }
     // The API refuses everything else until then; the panel goes straight to the form.
-    if (account.mustChangePassword) {
-        throw redirect({ to: '/password' });
+    const step = pendingStep(account);
+    if (step !== null) {
+        throw redirect({ to: step });
     }
     const me = await onShownServer(queryClient, account);
     return { me };
@@ -723,6 +741,7 @@ const routeTree = rootRoute.addChildren([
     setupRoute,
     loginRoute,
     passwordRoute,
+    twoFactorRoute,
     panelRoute.addChildren([
         overviewRoute,
         statisticsRoute,

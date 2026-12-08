@@ -11,6 +11,7 @@ import { Dialog } from '../components/Dialog';
 import { PasswordField } from '../components/Field';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { CodeField } from '../twoFactor/SetupDialog';
 
 /**
  * Asks for the password when the API wants a recent one, then lets the refused request go again.
@@ -60,7 +61,11 @@ export function ReauthDialog() {
     if (!open) {
         return null;
     }
-    return me.data?.discord === true ? <DiscordForm onDone={finish} /> : <ReauthForm onDone={finish} />;
+    return me.data?.discord === true ? (
+        <DiscordForm onDone={finish} />
+    ) : (
+        <ReauthForm twoFactor={me.data?.twoFactor === true} onDone={finish} />
+    );
 }
 
 /** A Discord account has no password: it confirms who it is at Discord, and comes back here. */
@@ -120,25 +125,36 @@ function DiscordRefusal({ error, onClose }: { error: ApiError; onClose: () => vo
     );
 }
 
-function ReauthForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
+/** The password again and, for an account with two-factor authentication on, a code from its app. */
+function ReauthForm({ twoFactor, onDone }: { twoFactor: boolean; onDone: (confirmed: boolean) => void }) {
     const { t } = useI18n();
     const [password, setPassword] = useState('');
+    const [code, setCode] = useState('');
     const [error, setError] = useState<string | null>(null);
+    const [codeError, setCodeError] = useState<string | null>(null);
     const [pending, setPending] = useState(false);
 
     const submit = async () => {
-        if (password === '') {
-            setError(t.validation.required);
+        const blank = { password: password === '', code: twoFactor && code.trim() === '' };
+        setError(blank.password ? t.validation.required : null);
+        setCodeError(blank.code ? t.validation.required : null);
+        if (blank.password || blank.code) {
             return;
         }
         setPending(true);
         try {
-            await send('POST', '/auth/reauth', { password });
+            await send('POST', '/auth/reauth', twoFactor ? { password, code } : { password });
             onDone(true);
         } catch (failure) {
+            setPending(false);
+            if (failure instanceof ApiError && failure.code === 'invalid_two_factor_code') {
+                setCodeError(errorMessage(t, failure));
+                setCode('');
+                return;
+            }
             setError(errorMessage(t, failure));
             setPassword('');
-            setPending(false);
+            setCode('');
         }
     };
 
@@ -159,7 +175,7 @@ function ReauthForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
                 </>
             }
         >
-            <p>{t.reauth.body}</p>
+            <p>{twoFactor ? t.reauth.twoFactorBody : t.reauth.body}</p>
             <PasswordField
                 label={t.reauth.password}
                 autoComplete="current-password"
@@ -170,6 +186,18 @@ function ReauthForm({ onDone }: { onDone: (confirmed: boolean) => void }) {
                     setError(null);
                 }}
             />
+            {twoFactor && (
+                <CodeField
+                    label={t.reauth.code}
+                    hint={t.reauth.codeHint}
+                    value={code}
+                    error={codeError}
+                    onChange={(value) => {
+                        setCode(value);
+                        setCodeError(null);
+                    }}
+                />
+            )}
         </Dialog>
     );
 }

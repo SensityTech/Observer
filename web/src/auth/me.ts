@@ -37,6 +37,17 @@ export const useShownAccount = () => {
     return useMemo(() => (account ? shownOn(account, servers, server) : account), [account, servers, server]);
 };
 
+/**
+ * The page the account must go through before any other, as the API refuses the rest: a new
+ * password, then two-factor authentication when the owner asks for it.
+ */
+export const pendingStep = (me: Me) => {
+    if (me.mustChangePassword) {
+        return '/password';
+    }
+    return me.mustSetUpTwoFactor ? '/two-factor' : null;
+};
+
 /** Whether the user holds a permission. The owner's set holds them all. */
 export const allows = (me: Me, permission: bigint) => holds(parsePermissions(me.permissions), permission);
 

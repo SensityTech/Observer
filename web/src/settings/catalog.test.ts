@@ -89,7 +89,7 @@ describe('search', () => {
         expect(found(MANAGER, 'onesync')).toEqual([]);
         expect(found(MANAGER, 'accounts')).toContain('accounts');
         expect(found(NOBODY, 'restart')).toEqual([]);
-        expect(found(NOBODY, 'password')).toEqual(['password']);
+        expect(found(NOBODY, 'password')).toEqual(['password', 'twoFactor']);
     });
 
     it('should find nothing for an empty query', () => {
