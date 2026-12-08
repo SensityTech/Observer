@@ -619,11 +619,15 @@ impl Sftp {
         target: Vec<String>,
     ) -> Result<(), StatusCode> {
         self.reached[at].may_move(&source, &target, true)?;
-        let within = target.len() > source.len()
-            && source
-                .iter()
-                .zip(&target)
-                .all(|(a, b)| a.to_lowercase() == b.to_lowercase());
+        // Names compare as the host's file system does: without case on Windows only.
+        let same = |a: &String, b: &String| {
+            if cfg!(windows) {
+                a.to_lowercase() == b.to_lowercase()
+            } else {
+                a == b
+            }
+        };
+        let within = target.len() > source.len() && source.iter().zip(&target).all(|(a, b)| same(a, b));
         if within {
             return Err(StatusCode::Failure);
         }
