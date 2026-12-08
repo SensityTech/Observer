@@ -82,7 +82,7 @@ pub use metrics::{DatabaseFiles, Metrics, MetricsSetup, Sampling, Sources};
 pub use moderation::{Moderation, ModerationSetup};
 pub use own_paths::{OwnPaths, paths_inside};
 pub use passwords::PasswordCost;
-pub use players::{Players, PlayersSetup, PlayersTask};
+pub use players::{BansToImport, Players, PlayersSetup, PlayersTask};
 pub use schedule::{Schedule, ScheduleSetup, ScheduleTask, ScheduleTimings};
 pub use servers::Servers;
 pub use sessions::{Caller, Client, SignedIn};

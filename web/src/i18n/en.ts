@@ -3274,6 +3274,16 @@ export const en = {
                 `Imported ${at}: ${count(imported, { one: 'new profile', other: 'new profiles' })}, ${formatNumber('en', updated)} updated, ${formatNumber('en', forgotten)} skipped as forgotten, ${formatNumber('en', invalid)} without a valid licence.`,
             stopped: (at: string, written: number, read: number) =>
                 `The import of ${at} stopped after ${formatNumber('en', written)} of ${count(read, { one: 'player', other: 'players' })}. Import the file again to finish: what was written stays.`,
+            bans: "Import txAdmin's bans too",
+            bansHint:
+                "After the players. Ended and lifted bans come in as well, for each player's history, and each keeps the ID txAdmin gave it, which banned players quote. A ban imported already is left as it is.",
+            bansScope: 'Where they hold',
+            bansEvery: 'The bans hold on every server.',
+            bansThis: (server: string) => `The bans hold on ${server} alone.`,
+            writingBans: (written: number, read: number) =>
+                `Writing ${formatNumber('en', written)} of ${count(read, { one: 'ban', other: 'bans' })}`,
+            bansFinished: (imported: number, known: number, invalid: number) =>
+                `Bans: ${count(imported, { one: 'new ban', other: 'new bans' })}, ${formatNumber('en', known)} imported already, ${formatNumber('en', invalid)} unreadable.`,
         },
     },
     map: {
@@ -3664,6 +3674,7 @@ export const en = {
         by: 'By',
         code: 'Ban ID',
         noProfile: 'No profile',
+        fromTxadmin: (by: string) => `${by} (txAdmin)`,
         scopeEvery: 'On every server',
         scopeOnly: (server: string) => `On ${server} only`,
         held: (identifiers: number, tokens: number) =>
@@ -7342,7 +7353,7 @@ export const en = {
             },
             playersImport: {
                 label: 'Import from txAdmin',
-                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database. Observer only reads the file; notes, bans, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
+                about: "Takes in the play time, first and last visits, names and identifiers of txAdmin's players database, then its bans if you ask. Observer only reads the file; notes, warnings and the whitelist stay out. Importing it again changes nothing, and forgotten players stay forgotten.",
             },
             statisticsKept: {
                 label: 'Statistics',
@@ -8452,6 +8463,7 @@ export const en = {
             file_host_key_created: 'SFTP host key created',
             player_forgotten: 'Player forgotten',
             players_imported: "txAdmin's players imported",
+            bans_imported: "txAdmin's bans imported",
             players_retention_changed: 'Player retention changed',
             player_drops_exported: 'Drop log exported',
             player_banned: 'Player banned',
@@ -8792,6 +8804,7 @@ export const en = {
             updated: 'Updated',
             forgotten: 'Skipped as forgotten',
             invalid: 'Invalid',
+            known: 'Imported already',
             endsAt: 'Ends',
             refusalMessage: 'Refusal message',
             tokenMatches: 'Hardware tokens to match',
