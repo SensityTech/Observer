@@ -554,3 +554,44 @@ fn built_in_refusals_take_every_cfg_the_cache_and_observers_own_folders() {
     assert!(!built_in_refusal(&path("observer/readme.txt"), &observer));
     assert!(!built_in_refusal(&path("resources/config.lua"), &observer));
 }
+
+#[test]
+fn allowed_networks_narrow_only_when_every_new_block_sits_inside_an_old_one() {
+    let blocks = |list: &[&str]| list.iter().map(|&block| block.to_owned()).collect::<Vec<_>>();
+    assert!(networks_narrow(&[], &blocks(&["192.0.2.0/24"])));
+    assert!(networks_narrow(&[], &[]));
+    assert!(
+        !networks_narrow(&blocks(&["192.0.2.0/24"]), &[]),
+        "none is anywhere"
+    );
+    assert!(networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.2.128/25", "192.0.2.7"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["192.0.0.0/16"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["192.0.2.0/24"]),
+        &blocks(&["198.51.100.0/24"])
+    ));
+    assert!(networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["2001:db8:1::/48"])
+    ));
+    assert!(!networks_narrow(
+        &blocks(&["2001:db8::/32"]),
+        &blocks(&["192.0.2.1"])
+    ));
+}
+
+#[test]
+fn a_cap_narrows_when_it_appears_or_goes_down() {
+    assert!(cap_narrows(None, Some(10)));
+    assert!(cap_narrows(None, None));
+    assert!(cap_narrows(Some(10), Some(10)));
+    assert!(cap_narrows(Some(10), Some(5)));
+    assert!(!cap_narrows(Some(10), Some(11)));
+    assert!(!cap_narrows(Some(10), None));
+}

@@ -60,8 +60,7 @@ use crate::{live, security};
 pub(crate) const RELAY: &str = "/nodes/{node}/servers/{server}/{*rest}";
 
 pub(crate) struct Route {
-    /// The handler already routes it; the tests that walk the table read it here.
-    #[cfg_attr(not(test), expect(dead_code))]
+    /// The handler already routes it; the feature gate and the tests that walk the table read it.
     pub method: Method,
     /// Relative to `/api`.
     pub path: &'static str,
@@ -277,7 +276,20 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::PUT,    "/files/accesses/users/{id}",         change_files, files::set_user_groups),
         route(M::GET,    "/files/accesses",                    read_files,   files::accesses),
         route(M::POST,   "/files/services",                    edit_launch,  files::create_service),
+        // Taking from a pipeline is any manager's; giving it more, a new key included, the
+        // owner's, which the service checks on what changes. Its keys are revoked even while SFTP
+        // is off.
+        route(M::PATCH,  "/files/services/{id}",               change_files, files::update_service),
         route(M::DELETE, "/files/services/{id}",               change_files, files::delete_service),
+        route(M::POST,   "/files/services/{id}/key",           edit_launch,  files::rotate_service_key),
+        route(M::DELETE, "/files/services/{id}/key",           change_files, files::revoke_service_key),
+        // Who is logged in over SFTP now, and ending one of them: a manager of file access's.
+        route(M::GET,    "/files/sessions",                    read_files,   files::sessions),
+        route(M::DELETE, "/files/sessions/{id}",               change_files, files::close_session),
+        // What every session shares: the upload rate, the disk floor, the connections before
+        // login. The owner's, as the groups are.
+        route(M::GET,    "/files/settings",                    read_files,   files::settings),
+        route(M::PUT,    "/files/settings",                    edit_launch,  files::change_settings),
         // Every account sees which servers there are, to choose one in the panel. A server more
         // is code run on the host, as launch settings are: the owner's, with the password again.
         route(M::GET,    "/servers",                     Session,      servers::list),
@@ -603,7 +615,7 @@ fn add(router: Router<AppState>, route: Route, state: &AppState) -> Router<AppSt
         state: state.clone(),
         gate: route.gate,
         path: route.path,
-        feature: Feature::of_route(route.path),
+        feature: Feature::of_route(route.method.as_str(), route.path),
     };
     let handler = route
         .handler

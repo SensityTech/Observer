@@ -10699,7 +10699,17 @@ export const en = {
                 ? 'A pipeline name is 1 to 32 lowercase letters, digits and dashes.'
                 : params.field === 'networks'
                   ? 'Each network is an address or a block such as 192.0.2.0/24.'
-                  : 'A pipeline key lasts 1 to 365 days.',
+                  : params.field === 'rate'
+                    ? 'A rate is at least 1 byte per second, or none.'
+                    : params.field === 'budget'
+                      ? 'A daily budget is at least 1 byte, or none.'
+                      : 'A pipeline key lasts 1 to 365 days.',
+        invalid_file_settings: (params) =>
+            params.field === 'maxRate'
+                ? 'The shared upload rate is at least 1 byte per second and 10 GB/s at most, or none.'
+                : params.field === 'maxPending'
+                  ? `Connections not logged in yet: 1 to ${String(params.max)}.`
+                  : `Per network: 1 to ${String(params.max)}, no more than in all.`,
         too_many_keys: (params) =>
             typeof params.max === 'number' ? `An access holds ${params.max} keys at most.` : 'Too many keys.',
         player_not_found: 'This player is no longer recorded: they were forgotten, or their profile expired.',

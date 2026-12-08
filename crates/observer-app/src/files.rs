@@ -11,17 +11,24 @@ use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::features::Feature;
 use observer_domain::files::{
     self, AccessChange, AccessHolder, AccessKey, CreateServiceRequest, CreatedServiceAccess, FileAccesses,
-    FileGroup, FileGroupRequest, MyFileAccess, Reach, Rule, ServiceAccess, UserAccess,
+    FileGroup, FileGroupRequest, FileSession, FileSettings, FileSettingsChange, MyFileAccess, Reach,
+    RotateKeyRequest, Rule, ServiceAccess, ServiceChange, UserAccess,
 };
 use observer_store::files::{self as store, FileAccessRow, FileGroupRow, FileKeyRow, HostKeyRow};
 use observer_store::login_failures::FILES;
-use observer_store::{Connection, Database, StoreError, launch, servers, users};
+use observer_store::{Connection, Database, StoreError, launch, servers, settings, users};
 use serde_json::{Value, json};
 use tokio::sync::{OwnedRwLockReadGuard, OwnedRwLockWriteGuard, RwLock, watch};
 
 use crate::audit::Record;
 use crate::throttle;
 use crate::{Accounts, Caller, Clock, Error, Features, Servers};
+
+mod live;
+#[cfg(test)]
+mod service_tests;
+
+pub use live::{Counts, LiveSession, Opened, Rate};
 
 const MAX_GROUP_NAME: usize = 64;
 const MAX_RULES: usize = 64;
@@ -42,6 +49,14 @@ const SERVICE_KEY_DAYS: u32 = 90;
 const MAX_SERVICE_KEY_DAYS: u32 = 365;
 /// A row of SFTP login failures with no lock and no failure for this long is forgotten.
 const FORGET_FAILURES_AFTER: jiff::SignedDuration = jiff::SignedDuration::from_hours(24);
+/// The highest shared upload cap the settings take, in bytes per second (10 GB/s).
+const MAX_SHARED_RATE: u64 = 10_000_000_000;
+/// The Files settings, one `settings` row each.
+const SETTING_MAX_RATE: &str = "files.max_rate";
+const SETTING_DISK_FLOOR: &str = "files.disk_floor";
+const SETTING_MAX_PENDING: &str = "files.max_pending";
+const SETTING_MAX_PENDING_NETWORK: &str = "files.max_pending_network";
+const SETTING_VERSION: &str = "files.version";
 
 /// What a login came to.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -93,6 +108,13 @@ pub struct Files {
     /// Bumped on every change to groups and accesses, so that live sessions check theirs again.
     changes: Arc<watch::Sender<()>>,
     gate: CommitGate,
+    /// Whose additions, removals and folders end the sessions that reach them.
+    servers: Option<Servers>,
+    live: live::Registry,
+    /// The Files settings in force, read from the state database by `load_settings`.
+    settings: Arc<watch::Sender<FileSettings>>,
+    /// The cap every upload shares.
+    upload_rate: Arc<Rate>,
 }
 
 /// What every SFTP commit under the server folder takes shared, and the server tools' writes take
@@ -130,7 +152,26 @@ impl Files {
             features: None,
             changes: Arc::new(watch::Sender::new(())),
             gate: CommitGate::default(),
+            servers: None,
+            live: live::Registry::default(),
+            settings: Arc::new(watch::Sender::new(FileSettings::default())),
+            upload_rate: Arc::new(Rate::new(FileSettings::default().max_rate)),
         }
+    }
+
+    /// Ends the sessions of a server once it is removed or its folder moves, at once rather than at
+    /// the next periodic check.
+    #[must_use]
+    pub fn with_servers(mut self, servers: Servers) -> Self {
+        self.servers = Some(servers);
+        self
+    }
+
+    /// Changes to the servers and their launch settings; nothing without `with_servers`.
+    pub fn server_changes(&self) -> Option<(watch::Receiver<()>, watch::Receiver<()>)> {
+        self.servers
+            .as_ref()
+            .map(|servers| (servers.registry_changes(), servers.launch_changes()))
     }
 
     /// Serves the servers besides the first only while `features` runs several servers.
@@ -155,6 +196,162 @@ impl Files {
     /// Changes to groups and accesses, for the sessions they may end.
     pub fn changes(&self) -> watch::Receiver<()> {
         self.changes.subscribe()
+    }
+
+    /// The client network the pre-login caps count by: an IPv4 address, an IPv6 /64.
+    pub fn network(ip: IpAddr) -> String {
+        throttle::network(ip)
+    }
+
+    /// Reads the Files settings from the state database and puts them in force.
+    pub async fn load_settings(&self) -> Result<FileSettings, Error> {
+        let loaded = self.db.read(load_settings).await?;
+        self.apply(loaded);
+        Ok(loaded)
+    }
+
+    fn apply(&self, settings: FileSettings) {
+        self.upload_rate.set(settings.max_rate);
+        self.settings.send_replace(settings);
+    }
+
+    /// The Files settings in force, as they change.
+    pub fn settings_watch(&self) -> watch::Receiver<FileSettings> {
+        self.settings.subscribe()
+    }
+
+    /// The cap every upload shares.
+    pub fn upload_rate(&self) -> Arc<Rate> {
+        Arc::clone(&self.upload_rate)
+    }
+
+    /// Saves the Files settings at the version they were read at, audited with what changed. They
+    /// apply at once: to the next write for the rate and the floor, to the next connection for the
+    /// caps.
+    pub async fn change_settings(
+        &self,
+        caller: &Caller,
+        change: FileSettingsChange,
+    ) -> Result<FileSettings, Error> {
+        owner(caller)?;
+        let invalid = |field: &str, max: u64| {
+            Err(ApiError::new(ErrorCode::InvalidFileSettings)
+                .with("field", field)
+                .with("max", max)
+                .into())
+        };
+        if change
+            .max_rate
+            .is_some_and(|rate| rate == 0 || rate > MAX_SHARED_RATE)
+        {
+            return invalid("maxRate", MAX_SHARED_RATE);
+        }
+        if change.max_pending == 0 || change.max_pending > FileSettings::MAX_PENDING {
+            return invalid("maxPending", u64::from(FileSettings::MAX_PENDING));
+        }
+        if change.max_pending_per_network == 0 || change.max_pending_per_network > change.max_pending {
+            return invalid("maxPendingPerNetwork", u64::from(change.max_pending));
+        }
+        let now = self.clock.now();
+        let record = Record::by(caller, AuditAction::FileSettingsChanged);
+        let saved = self
+            .db
+            .write(move |tx| {
+                let before = load_settings(tx)?;
+                if before.version != change.version {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                let after = FileSettings {
+                    max_rate: change.max_rate,
+                    disk_floor: change.disk_floor,
+                    max_pending: change.max_pending,
+                    max_pending_per_network: change.max_pending_per_network,
+                    version: before.version + 1,
+                };
+                settings::set(tx, SETTING_MAX_RATE, &after.max_rate.unwrap_or(0).to_string())?;
+                settings::set(tx, SETTING_DISK_FLOOR, &after.disk_floor.to_string())?;
+                settings::set(tx, SETTING_MAX_PENDING, &after.max_pending.to_string())?;
+                settings::set(
+                    tx,
+                    SETTING_MAX_PENDING_NETWORK,
+                    &after.max_pending_per_network.to_string(),
+                )?;
+                settings::set(tx, SETTING_VERSION, &after.version.to_string())?;
+                record
+                    .details(json!({ "before": before, "after": after }))
+                    .write(tx, now)?;
+                Ok::<_, Error>(after)
+            })
+            .await?;
+        self.apply(saved);
+        Ok(saved)
+    }
+
+    /// Lists a session as live until what is returned drops. It shares its access's rate with the
+    /// access's other sessions.
+    pub fn open_session(&self, grant: &Grant, ip: IpAddr) -> LiveSession {
+        self.live.open(
+            Opened {
+                access_id: grant.access_id,
+                login: grant.login.clone(),
+                pipeline: grant.user_id.is_none(),
+                ip: ip.to_string(),
+                servers: grant.sites.iter().map(|site| site.server.clone()).collect(),
+                opened_at: self.clock.now(),
+            },
+            grant.max_rate,
+        )
+    }
+
+    /// The SFTP sessions logged in now, oldest first.
+    pub fn sessions(&self) -> Vec<FileSession> {
+        self.live.list()
+    }
+
+    /// Ends a live session, audited. Its client may log in again: taking the access away is what
+    /// keeps it out.
+    pub async fn close_session(&self, caller: &Caller, id: u64) -> Result<(), Error> {
+        let session = self.live.end(id).ok_or(ErrorCode::NotFound)?;
+        let now = self.clock.now();
+        let record = Record::by(caller, AuditAction::FileSessionDisconnected)
+            .target(session.login.clone())
+            .details(json!({
+                "ip": session.ip,
+                "servers": session.servers,
+                "read": session.read,
+                "written": session.written,
+            }));
+        self.db.write(move |tx| record.write(tx, now)).await?;
+        Ok(())
+    }
+
+    /// Whether `access_id` may upload more today: always without a budget.
+    pub async fn budget_left(&self, access_id: i64) -> Result<bool, Error> {
+        let day = day(self.clock.now());
+        Ok(self
+            .db
+            .read(move |conn| {
+                let Some(access) = store::access(conn, access_id)? else {
+                    return Ok::<_, StoreError>(false);
+                };
+                Ok(access.daily_budget.is_none_or(|budget| {
+                    store::budget_used(conn, access_id, &day).is_ok_and(|used| used < budget)
+                }))
+            })
+            .await?)
+    }
+
+    /// Counts `bytes` uploaded by `access_id` today; whether it stays within its budget.
+    pub async fn spend(&self, access_id: i64, bytes: u64) -> Result<bool, Error> {
+        let day = day(self.clock.now());
+        Ok(self
+            .db
+            .write(move |tx| {
+                let total = store::add_to_budget(tx, access_id, &day, bytes)?;
+                let budget = store::access(tx, access_id)?.and_then(|access| access.daily_budget);
+                Ok::<_, StoreError>(budget.is_none_or(|budget| total <= budget))
+            })
+            .await?)
     }
 
     /// Changes to accounts' sessions: a sign-out everywhere, a password changed or reset.
@@ -454,6 +651,7 @@ impl Files {
                     }
                 }
                 FILES.delete_quiet(tx, now - FORGET_FAILURES_AFTER, now)?;
+                store::trim_budget(tx, &day(now))?;
                 Ok::<_, Error>(())
             })
             .await
@@ -564,9 +762,10 @@ impl Files {
 
     /// Every account and every pipeline, for a manager of file access.
     pub async fn accesses(&self) -> Result<FileAccesses, Error> {
+        let today = day(self.clock.now());
         Ok(self
             .db
-            .read(|conn| {
+            .read(move |conn| {
                 let mut people = Vec::new();
                 for user in users::list(conn)? {
                     let (groups, keys) = match store::user_access(conn, user.id)? {
@@ -593,7 +792,7 @@ impl Files {
                     .into_iter()
                     .filter(|access| access.service_name.is_some())
                 {
-                    services.push(service_access(conn, access)?);
+                    services.push(service_access(conn, access, &today)?);
                 }
                 Ok::<_, StoreError>(FileAccesses {
                     users: people,
@@ -622,33 +821,9 @@ impl Files {
                 .with("field", "name")
                 .into());
         }
-        if request
-            .networks
-            .iter()
-            .any(|network| !files::network_allows(std::slice::from_ref(network), network_address(network)))
-        {
-            return Err(ApiError::new(ErrorCode::InvalidAccess)
-                .with("field", "networks")
-                .into());
-        }
-        let days = request.expires_in_days.unwrap_or(SERVICE_KEY_DAYS);
-        if days == 0 || days > MAX_SERVICE_KEY_DAYS {
-            return Err(ApiError::new(ErrorCode::InvalidAccess)
-                .with("field", "expiry")
-                .into());
-        }
-        let mut seed = [0u8; 32];
-        getrandom::fill(&mut seed).map_err(Error::Random)?;
-        let private = ssh_key::PrivateKey::new(
-            ssh_key::private::KeypairData::Ed25519(ssh_key::private::Ed25519Keypair::from_seed(&seed)),
-            format!("+{name}"),
-        )
-        .map_err(|_| Error::Hashing("the pipeline key could not be made".to_owned()))?;
-        let private_text = private
-            .to_openssh(ssh_key::LineEnding::LF)
-            .map_err(|_| Error::Hashing("the pipeline key could not be written".to_owned()))?
-            .to_string();
-        let public = private.public_key().clone();
+        check_networks(&request.networks)?;
+        let days = key_days(request.expires_in_days)?;
+        let (private_text, public) = pipeline_key(&name)?;
         let now = self.clock.now();
         let expires_at = now + jiff::SignedDuration::from_hours(24 * i64::from(days));
         let record = Record::by(caller, AuditAction::ServiceAccessCreated).target(format!("+{name}"));
@@ -677,18 +852,7 @@ impl Files {
                     names.push(store::group(tx, *group_id)?.ok_or(ErrorCode::NotFound)?.name);
                 }
                 store::set_access_groups(tx, id, &group_ids)?;
-                let key = FileKeyRow {
-                    id: 0,
-                    access_id: id,
-                    algorithm: public.algorithm().to_string(),
-                    public_key: public.to_bytes().map_err(|_| ErrorCode::Internal)?,
-                    fingerprint: public.fingerprint(ssh_key::HashAlg::Sha256).to_string(),
-                    comment: format!("+{name}"),
-                    created_at: now,
-                    expires_at: Some(expires_at),
-                    last_used_at: None,
-                    last_used_ip: None,
-                };
+                let key = key_row(id, &name, &public, now, expires_at)?;
                 store::insert_key(tx, &key)?;
                 record
                     .details(json!({
@@ -699,7 +863,7 @@ impl Files {
                     }))
                     .write(tx, now)?;
                 let access = store::access(tx, id)?.ok_or(ErrorCode::NotFound)?;
-                Ok::<_, Error>(service_access(tx, access)?)
+                Ok::<_, Error>(service_access(tx, access, &day(now))?)
             })
             .await?;
         self.changed();
@@ -723,6 +887,179 @@ impl Files {
                 Ok::<_, Error>(())
             })
             .await?;
+        self.live.end_access(id);
+        self.changed();
+        Ok(())
+    }
+
+    /// Saves a pipeline's settings at the version they were read at. Taking away is any
+    /// manager's; giving the pipeline more than it had (enabled again, a group, a wider network, a
+    /// higher cap, a later end) is the owner's.
+    pub async fn update_service(
+        &self,
+        caller: &Caller,
+        id: i64,
+        change: ServiceChange,
+    ) -> Result<ServiceAccess, Error> {
+        let now = self.clock.now();
+        check_service_change(&change, now)?;
+        let editor = caller.account();
+        let record = Record::by(caller, AuditAction::ServiceAccessChanged);
+        let max_rate = change.max_rate;
+        let result = self
+            .db
+            .write(move |tx| {
+                let before = store::access(tx, id)?
+                    .filter(|access| access.service_name.is_some())
+                    .ok_or(ErrorCode::NotFound)?;
+                if before.version != change.version {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                let name = before.service_name.clone().unwrap_or_default();
+                let held = store::access_groups(tx, id)?;
+                let mut after: Vec<FileGroupRow> = Vec::with_capacity(change.groups.len());
+                for group_id in &change.groups {
+                    let group = store::group(tx, *group_id)?.ok_or(ErrorCode::NotFound)?;
+                    if !after.iter().any(|kept| kept.id == group.id) {
+                        after.push(group);
+                    }
+                }
+                let added: Vec<&FileGroupRow> = after
+                    .iter()
+                    .filter(|group| !held.iter().any(|old| old.id == group.id))
+                    .collect();
+                let removed: Vec<&FileGroupRow> = held
+                    .iter()
+                    .filter(|group| !after.iter().any(|new| new.id == group.id))
+                    .collect();
+                let keys = store::keys(tx, id)?;
+                files::may_manage(&editor, None, service_change(&before, &change, &added, &removed, &after, &keys))?;
+                let saved = FileAccessRow {
+                    enabled: change.enabled,
+                    networks: change.networks.clone(),
+                    max_rate: change.max_rate,
+                    daily_budget: change.daily_budget,
+                    ..before.clone()
+                };
+                if !store::update_access(tx, &saved)? {
+                    return Err(ErrorCode::Conflict.into());
+                }
+                let ids: Vec<i64> = after.iter().map(|group| group.id).collect();
+                store::set_access_groups(tx, id, &ids)?;
+                if let Some(at) = change.expires_at {
+                    for key in &keys {
+                        store::set_key_expiry(tx, key.id, at)?;
+                    }
+                }
+                record
+                    .target(format!("+{name}"))
+                    .details(json!({
+                        "before": {
+                            "enabled": before.enabled,
+                            "networks": before.networks,
+                            "maxRate": before.max_rate,
+                            "dailyBudget": before.daily_budget,
+                            "expiresAt": keys.iter().find_map(|key| key.expires_at),
+                        },
+                        "after": {
+                            "enabled": change.enabled,
+                            "networks": change.networks,
+                            "maxRate": change.max_rate,
+                            "dailyBudget": change.daily_budget,
+                            "expiresAt": change.expires_at.or_else(|| keys.iter().find_map(|key| key.expires_at)),
+                        },
+                        "groupsAdded": added.iter().map(|group| &group.name).collect::<Vec<_>>(),
+                        "groupsRemoved": removed.iter().map(|group| &group.name).collect::<Vec<_>>(),
+                    }))
+                    .write(tx, now)?;
+                let access = store::access(tx, id)?.ok_or(ErrorCode::NotFound)?;
+                Ok::<_, Error>(service_access(tx, access, &day(now))?)
+            })
+            .await;
+        match result {
+            Ok(access) => {
+                self.live.set_rate(id, max_rate);
+                self.changed();
+                Ok(access)
+            }
+            Err(error) => {
+                self.audit_service_refusal(caller, id, AuditAction::ServiceAccessChanged, error)
+                    .await
+            }
+        }
+    }
+
+    /// Gives a pipeline a new key pair, its old keys revoked at once: the owner's, as making one is.
+    /// The private key leaves only in the answer.
+    pub async fn rotate_service_key(
+        &self,
+        caller: &Caller,
+        id: i64,
+        request: RotateKeyRequest,
+    ) -> Result<CreatedServiceAccess, Error> {
+        if let Err(error) = owner(caller) {
+            return self
+                .audit_service_refusal(caller, id, AuditAction::ServiceAccessChanged, error)
+                .await;
+        }
+        let days = key_days(request.expires_in_days)?;
+        let now = self.clock.now();
+        let expires_at = now + jiff::SignedDuration::from_hours(24 * i64::from(days));
+        let record = Record::by(caller, AuditAction::ServiceAccessChanged);
+        let (private_text, access) = self
+            .db
+            .write(move |tx| {
+                let access = store::access(tx, id)?
+                    .filter(|access| access.service_name.is_some())
+                    .ok_or(ErrorCode::NotFound)?;
+                let name = access.service_name.clone().unwrap_or_default();
+                let (private_text, public) = pipeline_key(&name)?;
+                let revoked = store::delete_keys(tx, id)?;
+                let key = key_row(id, &name, &public, now, expires_at)?;
+                store::insert_key(tx, &key)?;
+                record
+                    .target(format!("+{name}"))
+                    .details(json!({
+                        "keyRotated": {
+                            "revoked": revoked.iter().map(|key| &key.fingerprint).collect::<Vec<_>>(),
+                            "fingerprint": key.fingerprint,
+                            "expiresAt": expires_at,
+                        },
+                    }))
+                    .write(tx, now)?;
+                Ok::<_, Error>((private_text, service_access(tx, access, &day(now))?))
+            })
+            .await?;
+        self.live.end_access(id);
+        self.changed();
+        Ok(CreatedServiceAccess {
+            login: format!("+{}", access.name),
+            access,
+            private_key: private_text,
+        })
+    }
+
+    /// Revokes a pipeline's keys, which keeps it from logging in until a new key is made: taking
+    /// away, so any manager's, and answered while SFTP is off.
+    pub async fn revoke_service_key(&self, caller: &Caller, id: i64) -> Result<(), Error> {
+        let now = self.clock.now();
+        let record = Record::by(caller, AuditAction::ServiceAccessChanged);
+        self.db
+            .write(move |tx| {
+                let access = store::access(tx, id)?
+                    .filter(|access| access.service_name.is_some())
+                    .ok_or(ErrorCode::NotFound)?;
+                let revoked = store::delete_keys(tx, id)?;
+                record
+                    .target(format!("+{}", access.service_name.unwrap_or_default()))
+                    .details(json!({
+                        "keyRevoked": revoked.iter().map(|key| &key.fingerprint).collect::<Vec<_>>(),
+                    }))
+                    .write(tx, now)?;
+                Ok::<_, Error>(())
+            })
+            .await?;
+        self.live.end_access(id);
         self.changed();
         Ok(())
     }
@@ -752,6 +1089,10 @@ impl Files {
             keys: keys.into_iter().map(access_key).collect(),
             groups: groups.into_iter().map(|row| file_group(group(row))).collect(),
             folders,
+            running: self
+                .features
+                .as_ref()
+                .is_none_or(|features| features.runs(Feature::Sftp)),
         })
     }
 
@@ -848,6 +1189,37 @@ impl Files {
         }
         self.accounts
             .record_denial(caller, format!("file_access_changed {user_id}"), record)
+            .await?;
+        Err(error)
+    }
+
+    /// Passes a refusal through, after auditing it when only the owner may make the change.
+    async fn audit_service_refusal<T>(
+        &self,
+        caller: &Caller,
+        id: i64,
+        attempted: AuditAction,
+        error: Error,
+    ) -> Result<T, Error> {
+        let Error::Refused(refusal) = &error else {
+            return Err(error);
+        };
+        if refusal.code != ErrorCode::OwnerOnly {
+            return Err(error);
+        }
+        let name = self
+            .db
+            .read(move |conn| store::access(conn, id))
+            .await?
+            .and_then(|access| access.service_name);
+        let mut record = Record::by(caller, AuditAction::PermissionDenied)
+            .outcome(Outcome::Denied)
+            .details(json!({ "attempted": attempted, "refusal": refusal.code, "serviceId": id }));
+        if let Some(name) = name {
+            record = record.target(format!("+{name}"));
+        }
+        self.accounts
+            .record_denial(caller, format!("service_access_changed {id}"), record)
             .await?;
         Err(error)
     }
@@ -962,8 +1334,15 @@ fn network_address(block: &str) -> IpAddr {
         .unwrap_or(IpAddr::from([255, 255, 255, 255]))
 }
 
-fn service_access(conn: &Connection, access: FileAccessRow) -> Result<ServiceAccess, StoreError> {
+fn service_access(
+    conn: &Connection,
+    access: FileAccessRow,
+    today: &str,
+) -> Result<ServiceAccess, StoreError> {
     Ok(ServiceAccess {
+        max_rate: access.max_rate,
+        daily_budget: access.daily_budget,
+        budget_used: store::budget_used(conn, access.id, today)?,
         id: access.id,
         name: access.service_name.unwrap_or_default(),
         enabled: access.enabled,
@@ -979,6 +1358,151 @@ fn service_access(conn: &Connection, access: FileAccessRow) -> Result<ServiceAcc
         last_login_at: access.last_login_at,
         last_login_ip: access.last_login_ip,
         version: access.version,
+    })
+}
+
+/// The UTC day a budget counts in.
+fn day(now: jiff::Timestamp) -> String {
+    now.strftime("%Y-%m-%d").to_string()
+}
+
+/// The stored Files settings, each missing or unreadable one at its default.
+fn load_settings(conn: &Connection) -> Result<FileSettings, StoreError> {
+    let defaults = FileSettings::default();
+    let read = |key: &str| -> Result<Option<u64>, StoreError> {
+        Ok(settings::get(conn, key)?.and_then(|value| value.trim().parse::<u64>().ok()))
+    };
+    let pending = |key: &str, default: u32| -> Result<u32, StoreError> {
+        Ok(read(key)?
+            .and_then(|value| u32::try_from(value).ok())
+            .filter(|&value| value > 0 && value <= FileSettings::MAX_PENDING)
+            .unwrap_or(default))
+    };
+    let max_pending = pending(SETTING_MAX_PENDING, defaults.max_pending)?;
+    Ok(FileSettings {
+        max_rate: match read(SETTING_MAX_RATE)? {
+            Some(0) => None,
+            Some(rate) => Some(rate.min(MAX_SHARED_RATE)),
+            None => defaults.max_rate,
+        },
+        disk_floor: read(SETTING_DISK_FLOOR)?.unwrap_or(defaults.disk_floor),
+        max_pending,
+        max_pending_per_network: pending(SETTING_MAX_PENDING_NETWORK, defaults.max_pending_per_network)?
+            .min(max_pending),
+        version: read(SETTING_VERSION)?
+            .and_then(|version| i64::try_from(version).ok())
+            .unwrap_or(defaults.version),
+    })
+}
+
+fn check_service_change(change: &ServiceChange, now: jiff::Timestamp) -> Result<(), Error> {
+    check_networks(&change.networks)?;
+    let invalid = |field: &str| {
+        Err(ApiError::new(ErrorCode::InvalidAccess)
+            .with("field", field)
+            .into())
+    };
+    if change.max_rate == Some(0) {
+        return invalid("rate");
+    }
+    if change.daily_budget == Some(0) {
+        return invalid("budget");
+    }
+    let last = now + jiff::SignedDuration::from_hours(24 * i64::from(MAX_SERVICE_KEY_DAYS));
+    if change.expires_at.is_some_and(|at| at <= now || at > last) {
+        return invalid("expiry");
+    }
+    Ok(())
+}
+
+/// Whether `change` gives a pipeline more than it had: enabled again, a group more, a removed
+/// group's denial lifted, a wider network, a higher cap, a later end of its keys.
+fn service_change(
+    before: &FileAccessRow,
+    change: &ServiceChange,
+    added: &[&FileGroupRow],
+    removed: &[&FileGroupRow],
+    after: &[FileGroupRow],
+    keys: &[FileKeyRow],
+) -> AccessChange {
+    let kept: Vec<&[Rule]> = after.iter().map(|group| group.rules.as_slice()).collect();
+    let later = change
+        .expires_at
+        .is_some_and(|at| keys.iter().any(|key| key.expires_at.is_none_or(|end| at > end)));
+    let gives = (change.enabled && !before.enabled)
+        || !added.is_empty()
+        || removed
+            .iter()
+            .any(|group| files::lifts_denial(&group.rules, &kept))
+        || !files::networks_narrow(&before.networks, &change.networks)
+        || !files::cap_narrows(before.max_rate, change.max_rate)
+        || !files::cap_narrows(before.daily_budget, change.daily_budget)
+        || later;
+    if gives {
+        AccessChange::Give
+    } else {
+        AccessChange::TakeAway
+    }
+}
+
+fn check_networks(networks: &[String]) -> Result<(), Error> {
+    if networks
+        .iter()
+        .any(|network| !files::network_allows(std::slice::from_ref(network), network_address(network)))
+    {
+        return Err(ApiError::new(ErrorCode::InvalidAccess)
+            .with("field", "networks")
+            .into());
+    }
+    Ok(())
+}
+
+/// A pipeline key's life in days, 90 unless asked.
+fn key_days(asked: Option<u32>) -> Result<u32, Error> {
+    let days = asked.unwrap_or(SERVICE_KEY_DAYS);
+    if days == 0 || days > MAX_SERVICE_KEY_DAYS {
+        return Err(ApiError::new(ErrorCode::InvalidAccess)
+            .with("field", "expiry")
+            .into());
+    }
+    Ok(days)
+}
+
+/// A new Ed25519 pair for pipeline `name`, from the OS random source: its private half in
+/// OpenSSH's format, and its public half.
+fn pipeline_key(name: &str) -> Result<(String, ssh_key::PublicKey), Error> {
+    let mut seed = [0u8; 32];
+    getrandom::fill(&mut seed).map_err(Error::Random)?;
+    let private = ssh_key::PrivateKey::new(
+        ssh_key::private::KeypairData::Ed25519(ssh_key::private::Ed25519Keypair::from_seed(&seed)),
+        format!("+{name}"),
+    )
+    .map_err(|_| Error::Hashing("the pipeline key could not be made".to_owned()))?;
+    let text = private
+        .to_openssh(ssh_key::LineEnding::LF)
+        .map_err(|_| Error::Hashing("the pipeline key could not be written".to_owned()))?
+        .to_string();
+    Ok((text, private.public_key().clone()))
+}
+
+fn key_row(
+    access_id: i64,
+    name: &str,
+    public: &ssh_key::PublicKey,
+    now: jiff::Timestamp,
+    expires_at: jiff::Timestamp,
+) -> Result<FileKeyRow, Error> {
+    Ok(FileKeyRow {
+        id: 0,
+        access_id,
+        algorithm: public.algorithm().to_string(),
+        public_key: public.to_bytes().map_err(|_| ErrorCode::Internal)?,
+        fingerprint: public.fingerprint(ssh_key::HashAlg::Sha256).to_string(),
+        comment: format!("+{name}"),
+        created_at: now,
+        expires_at: Some(expires_at),
+        last_used_at: None,
+        last_used_ip: None,
     })
 }
 

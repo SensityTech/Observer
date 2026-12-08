@@ -214,8 +214,12 @@ pub enum ErrorCode {
     KeyInUse,
     /// Params: `max`, the most keys an access holds.
     TooManyKeys,
-    /// A pipeline's settings are unusable. Params: `field`, `name`, `networks` or `expiry`.
+    /// A pipeline's settings are unusable. Params: `field`, `name`, `networks`, `expiry`, `rate`
+    /// or `budget`.
     InvalidAccess,
+    /// The Files settings are out of range. Params: `field`, `maxRate`, `maxPending` or
+    /// `maxPendingPerNetwork`; `max`, the most it takes.
+    InvalidFileSettings,
     /// No player has this id: never seen, forgotten, or past the profiles' retention.
     PlayerNotFound,
     /// A players search never takes an address: the panel must not tell which licences used an

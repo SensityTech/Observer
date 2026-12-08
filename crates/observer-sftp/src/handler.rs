@@ -1,16 +1,18 @@
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom, Write};
+use std::path::PathBuf;
 use std::sync::Arc;
 
-use observer_app::{Files, Grant, Site};
+use observer_app::{Files, Grant, LiveSession, Rate, Site};
 use observer_domain::audit::{AuditAction, Outcome};
-use observer_domain::files::{self, CaseRules, Decision, Right, Rule, RuleSet};
+use observer_domain::files::{self, CaseRules, Decision, FileSettings, Right, Rule, RuleSet};
 use observer_platform::{ConfinedTree, Entry, EntryKind, Folder, RelativePath, TemporaryFile, TreeError};
 use russh_sftp::protocol::{
     Attrs, Data, File as Listed, FileAttributes, Handle, Name, OpenFlags, Packet, Status, StatusCode, Version,
 };
 use serde_json::json;
+use tokio::sync::watch;
 use tokio_util::sync::DropGuard;
 use tokio_util::task::task_tracker::TaskTrackerToken;
 
@@ -22,6 +24,11 @@ const MAX_HANDLES: usize = 32;
 /// Entries per directory read, as OpenSSH's server sends them: a whole large folder in one packet
 /// would pass the size clients accept.
 const LISTING_BATCH: usize = 100;
+/// Uploaded bytes counted against the daily budget at once, at most: an upload passes its budget
+/// by no more before it fails.
+const BUDGET_STEP: u64 = 4 * 1024 * 1024;
+/// Bytes written between two looks at the volume's free space.
+const DISK_STEP: u64 = 8 * 1024 * 1024;
 
 /// A server folder a session reaches: its tree, under the rules of the groups the access holds on
 /// that server.
@@ -92,6 +99,11 @@ pub(crate) struct Sftp {
     _watch: DropGuard,
     /// Counts the session among those the server waits for when it stops.
     session: TaskTrackerToken,
+    /// Lists the session as live, with what it moved, and its access's rate.
+    live: LiveSession,
+    /// The cap every upload shares.
+    upload_rate: Arc<Rate>,
+    settings: watch::Receiver<FileSettings>,
 }
 
 enum Open {
@@ -117,6 +129,10 @@ struct Upload {
     size: u64,
     record: i64,
     state: Progress,
+    /// Written but not counted against the daily budget yet.
+    unspent: u64,
+    /// Written since the last look at the free space.
+    unchecked: u64,
 }
 
 /// What an upload came to so far.
@@ -144,7 +160,10 @@ impl Sftp {
         reached: Vec<Reached>,
         watch: DropGuard,
         session: TaskTrackerToken,
+        live: LiveSession,
     ) -> Self {
+        let upload_rate = files.upload_rate();
+        let settings = files.settings_watch();
         Self {
             files,
             grant,
@@ -154,6 +173,60 @@ impl Sftp {
             next: 0,
             _watch: watch,
             session,
+            live,
+            upload_rate,
+            settings,
+        }
+    }
+
+    /// Whether the volume of folder `at` keeps more free space than the floor; yes when the host
+    /// does not say.
+    async fn disk_has_room(&self, at: usize) -> bool {
+        let root = PathBuf::from(&self.reached[at].site.root);
+        let floor = self.settings.borrow().disk_floor;
+        tokio::task::spawn_blocking(move || observer_platform::available_space(&root))
+            .await
+            .ok()
+            .and_then(Result::ok)
+            .is_none_or(|free| free > floor)
+    }
+
+    /// Refuses an upload, audited, when the access spent its budget for the day or the volume is
+    /// down to its floor.
+    async fn room_to_upload(&self, at: usize, path: &[String]) -> Result<(), StatusCode> {
+        let reason = match self.files.budget_left(self.grant.access_id).await {
+            Err(_) => return Err(StatusCode::Failure),
+            Ok(false) => Some("budget"),
+            Ok(true) if !self.disk_has_room(at).await => Some("diskFloor"),
+            Ok(true) => None,
+        };
+        let Some(reason) = reason else {
+            return Ok(());
+        };
+        self.audit(
+            at,
+            AuditAction::FileRefused,
+            Outcome::Denied,
+            path,
+            json!({ "operation": "write", "reason": reason }),
+        )
+        .await;
+        Err(StatusCode::Failure)
+    }
+
+    /// Counts what `upload` wrote since the last count against its access's budget; whether the
+    /// day stays within it.
+    async fn spend(&self, upload: &mut Upload) -> bool {
+        let bytes = std::mem::take(&mut upload.unspent);
+        if bytes == 0 {
+            return true;
+        }
+        match self.files.spend(self.grant.access_id, bytes).await {
+            Ok(within) => within,
+            Err(error) => {
+                tracing::warn!(%error, "an SFTP upload's bytes could not be counted against its budget");
+                true
+            }
         }
     }
 
@@ -271,6 +344,7 @@ impl Sftp {
         if kept && existing.as_ref().is_some_and(|entry| entry.size > limit) {
             return Err(StatusCode::Failure);
         }
+        self.room_to_upload(at, &path).await?;
         let relative = relative(&path)?;
         let (parent, _) = relative.split_last().ok_or(StatusCode::NoSuchFile)?;
         let temporary_name = upload_name()?;
@@ -311,6 +385,8 @@ impl Sftp {
             size,
             record,
             state: Progress::Untouched,
+            unspent: 0,
+            unchecked: 0,
         }))))
     }
 
@@ -489,6 +565,37 @@ impl Drop for Sftp {
                 });
             }
         }
+        let files = self.files.clone();
+        let grant = self.grant.clone();
+        let ip = self.ip.clone();
+        let session = self.session.clone();
+        let only = match self.reached.as_slice() {
+            [one] => Some(one.site.server.clone()),
+            _ => None,
+        };
+        let details = json!({
+            "servers": self.live.opened.servers,
+            "openedAt": self.live.opened.opened_at,
+            "read": self.live.counts.read_so_far(),
+            "written": self.live.counts.written_so_far(),
+        });
+        runtime.spawn(async move {
+            if let Err(error) = files
+                .record_session(
+                    &grant,
+                    only.as_deref(),
+                    ip,
+                    AuditAction::FileSessionClosed,
+                    Outcome::Success,
+                    grant.login.clone(),
+                    details,
+                )
+                .await
+            {
+                tracing::error!(%error, "an SFTP audit entry could not be written");
+            }
+            drop(session);
+        });
     }
 }
 
@@ -691,6 +798,7 @@ impl russh_sftp::server::Handler for Sftp {
             self.reached[at].allow(&path, Right::Read)?;
             let relative = relative(&path)?;
             let file = self.blocking(at, move |tree| tree.open_file(&relative)).await?;
+            self.live.counts.opened_to_read();
             self.handle(Open::Read(file))
         };
         Ok(Handle { id, handle })
@@ -727,6 +835,8 @@ impl russh_sftp::server::Handler for Sftp {
             Ok(0) => Err(StatusCode::Eof),
             Ok(count) => {
                 data.truncate(count);
+                self.live.counts.read(count as u64);
+                self.live.rate.take(count as u64).await;
                 Ok(Data { id, data })
             }
             Err(_) => Err(StatusCode::Failure),
@@ -749,12 +859,15 @@ impl russh_sftp::server::Handler for Sftp {
             None => return Err(StatusCode::Failure),
         };
         let offset = if upload.append { upload.size } else { offset };
-        let end = offset.saturating_add(data.len() as u64);
+        let bytes = data.len() as u64;
+        let end = offset.saturating_add(bytes);
         if upload.state == Progress::Failed || end > upload.limit {
             upload.state = Progress::Failed;
             self.handles.insert(handle, Open::Write(upload));
             return Err(StatusCode::Failure);
         }
+        self.upload_rate.take(bytes).await;
+        self.live.rate.take(bytes).await;
         let written = tokio::task::spawn_blocking(move || {
             let file = upload.temporary.file();
             let written = file
@@ -772,14 +885,40 @@ impl russh_sftp::server::Handler for Sftp {
         };
         if written.is_ok() {
             upload.size = upload.size.max(end);
+            upload.unspent += bytes;
+            upload.unchecked += bytes;
+            self.live.counts.wrote(bytes);
         }
+        if upload.unspent >= BUDGET_STEP && !self.spend(&mut upload).await {
+            upload.state = Progress::Failed;
+        }
+        if upload.unchecked >= DISK_STEP {
+            upload.unchecked = 0;
+            if !self.disk_has_room(upload.at).await {
+                upload.state = Progress::Failed;
+            }
+        }
+        let failed = upload.state == Progress::Failed;
         self.handles.insert(handle, Open::Write(upload));
-        written.map(|()| ok(id)).map_err(|_| StatusCode::Failure)
+        match written {
+            Ok(()) if !failed => Ok(ok(id)),
+            _ => Err(StatusCode::Failure),
+        }
     }
 
     async fn close(&mut self, id: u32, handle: String) -> Result<Status, StatusCode> {
         match self.handles.remove(&handle) {
-            Some(Open::Write(upload)) => self.finish(*upload).await.map(|()| ok(id)),
+            Some(Open::Write(mut upload)) => {
+                if !self.spend(&mut upload).await {
+                    upload.state = Progress::Failed;
+                }
+                let changed = upload.state == Progress::Written;
+                let finished = self.finish(*upload).await;
+                if finished.is_ok() && changed {
+                    self.live.counts.committed();
+                }
+                finished.map(|()| ok(id))
+            }
             Some(_) => Ok(ok(id)),
             None => Err(StatusCode::Failure),
         }
