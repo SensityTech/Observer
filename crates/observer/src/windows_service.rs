@@ -5,7 +5,7 @@
 
 use std::ffi::OsString;
 use std::fmt::Write as _;
-use std::path::{Component, Path, PathBuf};
+use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -26,6 +26,7 @@ use tokio_util::sync::CancellationToken;
 use tracing::{error, info};
 
 use crate::config::{Config, DataPaths};
+use crate::fxserver_rights::{self, inside, overlaps};
 use crate::server_run::ServerLine;
 use crate::shutdown::{EXTEND_BY, EXTEND_EVERY, StopTime, holding};
 use crate::{lock, run, update};
@@ -153,8 +154,8 @@ struct Plan {
     /// The rights of the account that needs them: Observer's when FXServer runs as it; FXServer's
     /// own otherwise, since Observer then runs as the system.
     grants: Vec<Grant>,
-    /// Unset until the panel's setup names it.
-    server: Option<PathBuf>,
+    /// Each server's folder, as its launch settings name it: none before the panel's setup.
+    servers: Vec<PathBuf>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -166,14 +167,14 @@ struct Grant {
 impl Plan {
     async fn for_config(config: &Config, fxserver: Option<&str>) -> anyhow::Result<Self> {
         let program = std::env::current_exe().context("cannot tell where this executable is")?;
-        let server = server_folder(config).await?;
-        Self::new(&program, config, server, fxserver)
+        let servers = server_folders(config).await?;
+        Self::new(&program, config, &servers, fxserver)
     }
 
     fn new(
         program: &Path,
         config: &Config,
-        server: Option<PathBuf>,
+        servers: &[PathBuf],
         fxserver: Option<&str>,
     ) -> anyhow::Result<Self> {
         let absolute = |path: &Path| {
@@ -182,7 +183,10 @@ impl Plan {
         let program = absolute(program)?;
         let config_file = absolute(&config.path)?;
         let data_dir = absolute(&config.data_dir)?;
-        let server = server.map(|server| absolute(&server)).transpose()?;
+        let servers = servers
+            .iter()
+            .map(|server| absolute(server))
+            .collect::<anyhow::Result<Vec<_>>>()?;
         let program_dir = program.parent().unwrap_or(&program).to_path_buf();
         let config_dir = config_file.parent().unwrap_or(&config_file).to_path_buf();
         let paths = DataPaths::new(data_dir.clone());
@@ -197,14 +201,14 @@ impl Plan {
         let grants = match fxserver {
             None => {
                 let mut modify = vec![program_dir, data_dir.clone()];
-                modify.extend(server.clone());
+                modify.extend(servers.iter().cloned());
                 grants(&modify, &[config_dir], &[])
             }
             Some(name) => {
                 args.extend(["--fxserver-account".into(), name.into()]);
                 // FXServer writes its crash dumps and TLS files into its build's folder.
                 let mut modify = vec![paths.artifacts.clone()];
-                modify.extend(server.clone());
+                modify.extend(servers.iter().cloned());
                 grants(
                     &modify,
                     &[],
@@ -220,7 +224,7 @@ impl Plan {
             args,
             fxserver: fxserver.map(str::to_owned),
             grants,
-            server,
+            servers,
         })
     }
 
@@ -305,10 +309,20 @@ impl Plan {
                 "the {NAME} service installed now is stopped, FXServer first, and replaced"
             );
         }
-        if self.server.is_none() {
+        if self.servers.is_empty() {
             let _ = writeln!(
                 text,
-                "note: the server folder is not set yet; once the panel's setup has set it, run `observer service install` again so that {grantee} may write it"
+                "note: no server folder is set yet; once the panel's setup has set it, run `observer service install` again so that {grantee} may write it"
+            );
+        } else if self.fxserver.is_some() {
+            let _ = writeln!(
+                text,
+                "          while the service runs, {grantee} is given the folder of each server the panel adds, and loses it once no server names it"
+            );
+        } else {
+            let _ = writeln!(
+                text,
+                "note: a server added in the panel later needs `observer service install` again, so that {grantee} may write its folder"
             );
         }
         text
@@ -340,18 +354,17 @@ impl Plan {
                 "{name:?} cannot name a Windows account: up to 20 letters, digits, dots, dashes and underscores"
             ));
         }
-        if let Some(server) = &self.server {
-            let denied = self
-                .grants
-                .iter()
-                .filter(|grant| grant.right == FolderRight::Deny)
-                .find(|grant| inside(server, &grant.folder) && inside(&grant.folder, server));
-            if let Some(denied) = denied {
-                return Err(format!(
-                    "the server folder is {}, which {name} must not reach: keep Observer's folders and the server's apart",
-                    denied.folder.display()
-                ));
-            }
+        let denied: Vec<PathBuf> = self
+            .grants
+            .iter()
+            .filter(|grant| grant.right == FolderRight::Deny)
+            .map(|grant| grant.folder.clone())
+            .collect();
+        if let Some(server) = self.servers.iter().find(|server| overlaps(server, &denied)) {
+            return Err(format!(
+                "the server folder {} is one of Observer's folders, lies inside one or holds one, which {name} must not reach: keep Observer's folders and the servers' apart",
+                server.display()
+            ));
         }
         let mut warnings = Vec::new();
         let program_dir = self.program.parent().unwrap_or(&self.program);
@@ -414,18 +427,6 @@ fn at_least(held: FolderRight, asked: FolderRight) -> bool {
     held == asked || (held == FolderRight::Modify && asked == FolderRight::ReadExecute)
 }
 
-/// Whether `path` is `folder` or lies inside it, letter case aside as Windows has it.
-fn inside(path: &Path, folder: &Path) -> bool {
-    let words = |path: &Path| -> Vec<String> {
-        path.components()
-            .filter(|component| !matches!(component, Component::CurDir))
-            .map(|component| component.as_os_str().to_string_lossy().to_lowercase())
-            .collect()
-    };
-    let (path, folder) = (words(path), words(folder));
-    path.len() >= folder.len() && path[..folder.len()] == folder[..]
-}
-
 /// What Windows accepts as a local account's name, kept to what needs no quoting anywhere.
 fn valid_account_name(name: &str) -> bool {
     (1..=20).contains(&name.chars().count())
@@ -435,21 +436,18 @@ fn valid_account_name(name: &str) -> bool {
             .all(|character| character.is_ascii_alphanumeric() || "._-".contains(character))
 }
 
-/// The server folder the launch settings name, once the setup saved them.
-async fn server_folder(config: &Config) -> anyhow::Result<Option<PathBuf>> {
+/// The folder of each server whose launch settings the setup saved.
+async fn server_folders(config: &Config) -> anyhow::Result<Vec<PathBuf>> {
     let paths = config.paths();
     if !paths.database.exists() {
-        return Ok(None);
+        return Ok(Vec::new());
     }
     let db = Database::open_existing(&paths.database, &paths.backups)
         .await
         .with_context(|| format!("cannot open {}", paths.database.display()))?;
-    let stored = Servers::new(db.clone(), Clock::system())
-        .launch_settings(Servers::DEFAULT)
-        .await
-        .context("cannot read the launch settings");
+    let folders = fxserver_rights::server_folders(&Servers::new(db.clone(), Clock::system()), true).await;
     db.close().await?;
-    Ok(stored?.map(|stored| PathBuf::from(stored.settings.data_path)))
+    folders
 }
 
 /// `observer service install`.
@@ -588,6 +586,9 @@ fn set_up(plan: &Plan) -> anyhow::Result<()> {
                 .with_context(|| format!("cannot set {grantee}'s rights on {}", grant.folder.display()));
         }
     }
+    let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
+    fxserver_rights::write_record(&record, &plan.servers)
+        .with_context(|| format!("cannot write {}", record.display()))?;
     observer_platform::register_event_source(NAME, &plan.program)
         .context("cannot register Observer in the Application event log")?;
     Ok(())
@@ -620,6 +621,16 @@ pub async fn uninstall(args: &UninstallArgs) -> anyhow::Result<()> {
             let grantee = plan.grantee();
             for grant in &plan.grants {
                 println!("take {grantee}'s rights on {}", grant.folder.display());
+            }
+            let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
+            for folder in fxserver_rights::read_record(&record).unwrap_or_default() {
+                if !plan
+                    .grants
+                    .iter()
+                    .any(|grant| inside(&grant.folder, &folder) && inside(&folder, &grant.folder))
+                {
+                    println!("take {grantee}'s rights on {}", folder.display());
+                }
             }
             if let Some(name) = &plan.fxserver {
                 println!("delete the account {name}, with its password, its rights and its profile");
@@ -666,27 +677,42 @@ async fn remove(installed: &InstalledService) -> anyhow::Result<()> {
     Ok(())
 }
 
-/// Takes the account's rights back; a folder that went is passed over.
+/// Takes the account's rights back, on the plan's folders and on every server folder a run gave;
+/// a folder that went is passed over.
 fn revoke(plan: &Plan, sid: &Sid) {
-    for grant in &plan.grants {
-        if grant.folder.exists()
-            && let Err(error) = acl::revoke(&grant.folder, sid)
+    let record = DataPaths::new(plan.data_dir.clone()).fxserver_folders;
+    let given = fxserver_rights::read_record(&record).unwrap_or_default();
+    let mut folders: Vec<&Path> = plan.grants.iter().map(|grant| grant.folder.as_path()).collect();
+    for folder in &given {
+        if !folders
+            .iter()
+            .any(|listed| inside(listed, folder) && inside(folder, listed))
+        {
+            folders.push(folder);
+        }
+    }
+    for folder in folders {
+        if folder.exists()
+            && let Err(error) = acl::revoke(folder, sid)
         {
             eprintln!(
                 "warning: cannot take the service's rights on {}: {error}",
-                grant.folder.display()
+                folder.display()
             );
         }
+    }
+    if let Err(error) = fxserver_rights::write_record(&record, &[]) {
+        eprintln!("warning: cannot remove {}: {error}", record.display());
     }
 }
 
 /// The plan the installed service was set up with, from the configuration its command names.
 async fn installed_plan(installed: &InstalledService) -> Option<Plan> {
     let config = Config::load(&configured(installed)?).ok()?;
-    let server = server_folder(&config).await.ok().flatten();
+    let servers = server_folders(&config).await.unwrap_or_default();
     let program = PathBuf::from(installed.args.first()?);
     let fxserver = argument(installed, "--fxserver-account").map(|name| name.to_string_lossy().into_owned());
-    Plan::new(&program, &config, server, fxserver.as_deref()).ok()
+    Plan::new(&program, &config, &servers, fxserver.as_deref()).ok()
 }
 
 /// The configuration the installed service runs with: its `--config`.
@@ -943,7 +969,7 @@ mod tests {
         let plan = Plan::new(
             Path::new(r"C:\Observer\observer.exe"),
             &config(r"C:\Observer\observer.toml", r"C:\Observer\data"),
-            Some(PathBuf::from(r"D:\FXServer\server")),
+            &[PathBuf::from(r"D:\FXServer\server")],
             None,
         )
         .unwrap();
@@ -966,7 +992,7 @@ mod tests {
         let plan = Plan::new(
             Path::new(r"C:\Program Files\Observer\observer.exe"),
             &config(r"C:\Game Servers\observer.toml", r"C:\Game Servers\observer-data"),
-            Some(PathBuf::from(r"c:\game servers\observer-data\server")),
+            &[PathBuf::from(r"c:\game servers\observer-data\server")],
             None,
         )
         .unwrap();
@@ -1000,7 +1026,7 @@ mod tests {
         Plan::new(
             Path::new(r"C:\Program Files\Observer\observer.exe"),
             &config(r"C:\Observer\observer.toml", r"C:\Observer\data"),
-            Some(PathBuf::from(server)),
+            &[PathBuf::from(server)],
             Some("observer-fxserver"),
         )
         .unwrap()
@@ -1030,6 +1056,29 @@ mod tests {
         let definition = plan.definition();
         assert_eq!(definition.account, ServiceAccount::LocalSystem);
         assert!(definition.privileges.contains(&"SeAssignPrimaryTokenPrivilege"));
+    }
+
+    #[test]
+    fn every_server_s_folder_is_given_and_said_to_follow_the_panel() {
+        let plan = Plan::new(
+            Path::new(r"C:\Program Files\Observer\observer.exe"),
+            &config(r"C:\Observer\observer.toml", r"C:\Observer\data"),
+            &[PathBuf::from(r"D:\FXServer\main"), PathBuf::from(r"E:\Test")],
+            Some("observer-fxserver"),
+        )
+        .unwrap();
+
+        for server in [r"D:\FXServer\main", r"E:\Test"] {
+            assert!(
+                plan.grants.contains(&grant(server, FolderRight::Modify)),
+                "{server}"
+            );
+        }
+        let described = plan.describe(false);
+        assert!(
+            described.contains("is given the folder of each server the panel adds"),
+            "{described}"
+        );
     }
 
     #[test]
@@ -1063,9 +1112,14 @@ mod tests {
         let refused = plan.separation(|_| vec![users.clone()]).unwrap_err();
         assert!(refused.contains("only administrators can change"), "{refused}");
 
-        let inside_observer = separate(r"c:\observer\data");
-        let refused = inside_observer.separation(|_| Vec::new()).unwrap_err();
-        assert!(refused.contains("apart"), "{refused}");
+        for overlapping in [
+            r"c:\observer\data",
+            r"C:\Observer\data\server",
+            r"C:\Program Files",
+        ] {
+            let refused = separate(overlapping).separation(|_| Vec::new()).unwrap_err();
+            assert!(refused.contains("apart"), "{overlapping}: {refused}");
+        }
 
         let mut badly_named = separate(r"D:\FXServer\server");
         badly_named.fxserver = Some("fx/server".to_owned());
@@ -1092,7 +1146,7 @@ mod tests {
         let plan = Plan::new(
             Path::new(r"C:\Observer\observer.exe"),
             &config(r"C:\Observer\observer.toml", r"C:\Observer\data"),
-            None,
+            &[],
             None,
         )
         .unwrap();
@@ -1102,10 +1156,7 @@ mod tests {
             described.contains(r"account:  NT SERVICE\Observer"),
             "{described}"
         );
-        assert!(
-            described.contains("the server folder is not set yet"),
-            "{described}"
-        );
+        assert!(described.contains("no server folder is set yet"), "{described}");
         assert!(!described.contains("replaced"), "{described}");
         assert!(
             plan.describe(true)

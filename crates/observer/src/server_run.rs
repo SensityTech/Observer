@@ -51,9 +51,10 @@ pub struct Shared {
     pub panel: SocketAddr,
     /// The bridge each server drew: servers on the same build leave each other's in place.
     pub bridges: Bridges,
-    /// The account FXServer runs as, apart from Observer's, when the Windows service says so.
-    #[cfg(windows)]
-    pub run_as: Option<Arc<observer_platform::account::Logon>>,
+    /// The account FXServer runs as, apart from Observer's, when the Windows service or
+    /// `--fxserver-account` says so.
+    #[cfg(any(windows, target_os = "linux"))]
+    pub run_as: Option<Arc<observer_platform::RunAs>>,
     pub fxserver_apart: bool,
 }
 
@@ -114,7 +115,7 @@ impl ServerRun {
             archive,
             panel,
             bridges,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "linux"))]
             run_as,
             fxserver_apart,
         } = shared;
@@ -151,7 +152,7 @@ impl ServerRun {
                     backups: backups_hook.clone(),
                 }));
                 settings.pre_launch_limit = PRE_LAUNCH_LIMIT;
-                #[cfg(windows)]
+                #[cfg(any(windows, target_os = "linux"))]
                 {
                     settings.run_as.clone_from(run_as);
                 }
