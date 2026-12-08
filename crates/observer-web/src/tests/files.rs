@@ -259,14 +259,16 @@ async fn a_leaked_key_is_revoked_while_sftp_is_off_and_nothing_else_about_files_
     let revoked = server
         .call(Method::DELETE, &format!("{service}/key"), Some(&owner), None)
         .await;
-    let deleted = server
-        .call(Method::DELETE, &service, Some(&owner), None)
-        .await;
+    let deleted = server.call(Method::DELETE, &service, Some(&owner), None).await;
 
     assert_eq!(mine["running"], false);
     assert_eq!(mine["keys"].as_array().unwrap().len(), 1);
     assert_eq!(removed.status, StatusCode::NO_CONTENT, "{}", removed.text);
-    assert_eq!(mine_after, json!(null), "with no key left there is nothing to show");
+    assert_eq!(
+        mine_after,
+        json!(null),
+        "with no key left there is nothing to show"
+    );
     assert_eq!(listed.status, StatusCode::OK, "{}", listed.text);
     assert_eq!(listed.json()["services"][0]["name"], "deploy");
     for refused in [added, changed, turned, sessions] {
@@ -299,7 +301,12 @@ async fn the_files_settings_and_sessions_answer_their_gates() {
         "version": settings["version"],
     });
     let by_manager = server
-        .call(Method::PUT, "/api/files/settings", Some(&manager), Some(change.clone()))
+        .call(
+            Method::PUT,
+            "/api/files/settings",
+            Some(&manager),
+            Some(change.clone()),
+        )
         .await;
     let by_owner = server
         .call(Method::PUT, "/api/files/settings", Some(&owner), Some(change))

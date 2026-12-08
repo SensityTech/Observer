@@ -876,7 +876,9 @@ async fn a_turned_over_pipeline_key_logs_in_and_the_old_one_no_longer_does() {
         .rotate_service_key(
             &owner(),
             pipeline.id,
-            observer_domain::files::RotateKeyRequest { expires_in_days: None },
+            observer_domain::files::RotateKeyRequest {
+                expires_in_days: None,
+            },
         )
         .await
         .unwrap();
@@ -935,7 +937,10 @@ async fn a_live_session_shows_what_it_read_and_ends_when_a_manager_closes_it() {
     assert_eq!(lab.entries(AuditAction::FileSessionOpened).await, 1);
     assert_eq!(lab.entries(AuditAction::FileSessionDisconnected).await, 1);
     assert!(lab.files.sessions().is_empty());
-    assert!(lab.connect("linus", Arc::clone(&lab.key)).await.is_some(), "it may log in again");
+    assert!(
+        lab.connect("linus", Arc::clone(&lab.key)).await.is_some(),
+        "it may log in again"
+    );
     lab.close().await;
 }
 
@@ -950,13 +955,20 @@ async fn a_session_ends_at_once_when_a_server_it_reaches_is_removed() {
 
     let mut ended = false;
     for _ in 0..50 {
-        if sftp.read("/default/resources/[maps]/harbour/fxmanifest.lua").await.is_err() {
+        if sftp
+            .read("/default/resources/[maps]/harbour/fxmanifest.lua")
+            .await
+            .is_err()
+        {
             ended = true;
             break;
         }
         tokio::time::sleep(std::time::Duration::from_millis(20)).await;
     }
-    assert!(ended, "the session reached the removed server's folder for another 15 s");
+    assert!(
+        ended,
+        "the session reached the removed server's folder for another 15 s"
+    );
     assert_eq!(names(&lab.connect_linus().await, "/").await, ["resources"]);
     lab.close().await;
 }
@@ -965,7 +977,8 @@ async fn a_session_ends_at_once_when_a_server_it_reaches_is_removed() {
 async fn an_upload_past_the_daily_budget_fails_and_the_next_is_refused() {
     let lab = Lab::new().await;
     let (pipeline, key) = lab.pipeline().await;
-    lab.change_pipeline(&pipeline, |change| change.daily_budget = Some(1_000)).await;
+    lab.change_pipeline(&pipeline, |change| change.daily_budget = Some(1_000))
+        .await;
     let sftp = lab.connect("+deploy", key).await.unwrap();
 
     let mut small = sftp.create("/resources/[maps]/harbour/a.ytd").await.unwrap();
@@ -979,7 +992,10 @@ async fn an_upload_past_the_daily_budget_fails_and_the_next_is_refused() {
 
     let harbour = lab.root.join("resources/[maps]/harbour");
     assert_eq!(std::fs::read(harbour.join("a.ytd")).unwrap().len(), 600);
-    assert!(!harbour.join("b.ytd").exists(), "1,200 bytes of 1,000 were committed");
+    assert!(
+        !harbour.join("b.ytd").exists(),
+        "1,200 bytes of 1,000 were committed"
+    );
     assert!(sftp.create("/resources/[maps]/harbour/c.ytd").await.is_err());
     assert_eq!(lab.files.accesses().await.unwrap().services[0].budget_used, 1_200);
     lab.close().await;
@@ -990,7 +1006,8 @@ async fn an_access_rate_holds_its_reads_back_and_the_shared_rate_its_uploads() {
     let lab = Lab::new().await;
     std::fs::write(lab.root.join("resources/big.bin"), vec![0u8; 900_000]).unwrap();
     let (pipeline, key) = lab.pipeline().await;
-    lab.change_pipeline(&pipeline, |change| change.max_rate = Some(300_000)).await;
+    lab.change_pipeline(&pipeline, |change| change.max_rate = Some(300_000))
+        .await;
     let sftp = lab.connect("+deploy", key).await.unwrap();
     let started = std::time::Instant::now();
     let read = sftp.read("/resources/big.bin").await.unwrap();
@@ -1001,7 +1018,8 @@ async fn an_access_rate_holds_its_reads_back_and_the_shared_rate_its_uploads() {
         "900 kB at 300 kB/s took {reading:?}"
     );
 
-    lab.change_settings(|change| change.max_rate = Some(300_000)).await;
+    lab.change_settings(|change| change.max_rate = Some(300_000))
+        .await;
     let linus = lab.connect_linus().await;
     let started = std::time::Instant::now();
     let mut upload = linus.create("/resources/upload.bin").await.unwrap();
@@ -1019,7 +1037,8 @@ async fn an_access_rate_holds_its_reads_back_and_the_shared_rate_its_uploads() {
 #[tokio::test]
 async fn an_upload_that_would_leave_less_than_the_disk_floor_is_refused_audited() {
     let lab = Lab::new().await;
-    lab.change_settings(|change| change.disk_floor = u64::MAX / 2).await;
+    lab.change_settings(|change| change.disk_floor = u64::MAX / 2)
+        .await;
     let sftp = lab.connect_linus().await;
 
     assert!(sftp.create("/resources/[maps]/harbour/client.lua").await.is_err());
@@ -1063,7 +1082,10 @@ async fn connections_past_the_caps_before_login_are_closed_as_they_come() {
     let (read, first, waiting) = banner(waiting).await;
     assert_eq!((read, &first), (4, b"SSH-"));
     let (read, _, _) = banner(tokio::net::TcpStream::connect(lab.address).await.unwrap()).await;
-    assert_eq!(read, 0, "a second connection from the network that has not logged in yet is closed");
+    assert_eq!(
+        read, 0,
+        "a second connection from the network that has not logged in yet is closed"
+    );
 
     drop(waiting);
     tokio::time::sleep(std::time::Duration::from_millis(100)).await;

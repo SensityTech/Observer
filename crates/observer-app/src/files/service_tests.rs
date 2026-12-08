@@ -2,7 +2,7 @@ use jiff::SignedDuration;
 use observer_domain::audit::AuditAction;
 use observer_domain::error::ErrorCode;
 use observer_domain::files::{
-    CreateServiceRequest, Depth, Effect, FileSettings, FileSettingsChange, RotateKeyRequest, Rights, Rule,
+    CreateServiceRequest, Depth, Effect, FileSettings, FileSettingsChange, Rights, RotateKeyRequest, Rule,
     ServiceAccess, ServiceChange,
 };
 use observer_domain::permissions::Permissions as P;
@@ -21,7 +21,13 @@ async fn pipeline(lab: &Lab, owner: &Caller) -> ServiceAccess {
     };
     let group = lab
         .files
-        .create_group(owner, Servers::DEFAULT, "Mappers".to_owned(), String::new(), vec![rule])
+        .create_group(
+            owner,
+            Servers::DEFAULT,
+            "Mappers".to_owned(),
+            String::new(),
+            vec![rule],
+        )
         .await
         .unwrap();
     lab.files
@@ -132,7 +138,11 @@ async fn a_manager_takes_from_a_pipeline_while_giving_it_more_stays_the_owners()
     assert!(enabled.enabled);
     assert_eq!(enabled.max_rate, None);
     assert_eq!(
-        code(lab.files.update_service(&owner, created.id, change(&narrowed)).await),
+        code(
+            lab.files
+                .update_service(&owner, created.id, change(&narrowed))
+                .await
+        ),
         ErrorCode::Conflict,
         "saved over a change made since it was read"
     );
@@ -203,14 +213,26 @@ async fn a_turned_over_key_replaces_the_old_one_and_only_the_owner_turns_it() {
     assert_eq!(
         code(
             lab.files
-                .rotate_service_key(&manager, created.id, RotateKeyRequest { expires_in_days: None })
+                .rotate_service_key(
+                    &manager,
+                    created.id,
+                    RotateKeyRequest {
+                        expires_in_days: None
+                    }
+                )
                 .await
         ),
         ErrorCode::OwnerOnly
     );
     let turned = lab
         .files
-        .rotate_service_key(&owner, created.id, RotateKeyRequest { expires_in_days: Some(10) })
+        .rotate_service_key(
+            &owner,
+            created.id,
+            RotateKeyRequest {
+                expires_in_days: Some(10),
+            },
+        )
         .await
         .unwrap();
     assert_eq!(turned.access.keys.len(), 1);
@@ -223,11 +245,17 @@ async fn a_turned_over_key_replaces_the_old_one_and_only_the_owner_turns_it() {
     );
     let ip = "192.0.2.9".parse().unwrap();
     assert_eq!(
-        lab.files.login("+deploy".to_owned(), old.clone(), ip).await.unwrap(),
+        lab.files
+            .login("+deploy".to_owned(), old.clone(), ip)
+            .await
+            .unwrap(),
         Login::Refused
     );
     assert_eq!(
-        lab.files.login("+deploy".to_owned(), new.clone(), ip).await.unwrap(),
+        lab.files
+            .login("+deploy".to_owned(), new.clone(), ip)
+            .await
+            .unwrap(),
         Login::NoServer,
         "the new key is the pipeline's: only the server folder is missing here"
     );
