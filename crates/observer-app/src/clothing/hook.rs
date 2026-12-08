@@ -1,6 +1,7 @@
 //! The deployment before each spawn of FXServer, and what FXServer then says of the resource.
 
 use std::path::Path;
+use std::sync::atomic::Ordering;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -279,8 +280,11 @@ impl Clothing {
     async fn deploy_all(&self, server: &Path, generation: u32, wait: Duration) -> Result<Vec<String>, Error> {
         let _writer = match tokio::time::timeout(wait, self.inner.writer.lock()).await {
             Ok(writer) => writer,
-            // A resource FXServer did not start never starts again: going back waits its turn.
-            Err(_) if self.roll_back_due().await? => self.inner.writer.lock().await,
+            // A resource FXServer did not start, or one asked back, never starts again: going back
+            // waits its turn, behind a roll back still waiting for the writer.
+            Err(_) if self.inner.rolling_back.load(Ordering::SeqCst) > 0 || self.roll_back_due().await? => {
+                self.inner.writer.lock().await
+            }
             Err(_) => {
                 warn!("a change of the clothing projects is under way: nothing put in place at this start");
                 return Ok(vec![

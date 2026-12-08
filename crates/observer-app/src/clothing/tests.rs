@@ -2674,3 +2674,49 @@ async fn a_resource_whose_manifest_shares_a_hard_link_is_offered() {
 
     assert_eq!(candidates, ["[taken]/taken"]);
 }
+
+/// A roll back asked while a long change holds the projects waits behind it, and so does the start
+/// that comes meanwhile: the resource asked back never starts again.
+#[tokio::test]
+async fn a_roll_back_asked_behind_a_long_change_goes_back_at_the_next_start() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    lab.settle(1, false).await;
+    let head = lab.clothing.view(&id).await.unwrap();
+    let options = ProjectOptions {
+        skip_alternate_variations: true,
+        ..head.project.options.clone()
+    };
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: head.revision,
+                edits: vec![Edit::SetOptions { options }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 2).await;
+    lab.settle(2, false).await;
+    let change = lab.clothing.inner.writer.lock().await;
+    let clothing = lab.clothing.clone();
+    let project = id.clone();
+    let asked = tokio::spawn(async move { clothing.roll_back(&owner(), &project).await });
+    tokio::time::sleep(std::time::Duration::from_millis(200)).await;
+    let hook = lab.hook.clone().waiting(std::time::Duration::from_millis(100));
+    let server = lab.server();
+
+    let start = tokio::spawn(async move { hook.before_spawn(&server, 3).await });
+    tokio::time::sleep(std::time::Duration::from_millis(500)).await;
+    assert!(!start.is_finished(), "the start waits for the roll back asked");
+    drop(change);
+
+    asked.await.unwrap().unwrap();
+    let lines = start.await.unwrap();
+    assert!(lines[0].contains("went back"), "{lines:?}");
+}

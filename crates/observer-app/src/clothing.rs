@@ -26,7 +26,7 @@ mod uploads;
 
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex as SyncMutex, PoisonError};
 
 use jiff::Timestamp;
@@ -106,6 +106,8 @@ struct Inner {
     own_paths: OwnPaths,
     fxserver_apart: bool,
     writer: Mutex<()>,
+    /// Roll backs asked and waiting for the writer, which the deployment before a spawn waits for.
+    rolling_back: AtomicUsize,
     builds: SyncMutex<HashMap<String, Build>>,
     wake: Notify,
     stopping: AtomicBool,
@@ -152,6 +154,22 @@ fn ids() -> impl FnMut() -> String {
     }
 }
 
+/// One more of what waits, for as long as it lives.
+struct Waiting<'a>(&'a AtomicUsize);
+
+impl<'a> Waiting<'a> {
+    fn count(waiting: &'a AtomicUsize) -> Self {
+        waiting.fetch_add(1, Ordering::SeqCst);
+        Self(waiting)
+    }
+}
+
+impl Drop for Waiting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 /// Who a version Observer made itself is by: a name no account may take.
 const BY_OBSERVER: &str = "observer";
 
@@ -177,6 +195,7 @@ impl Clothing {
                 own_paths: setup.own_paths,
                 fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
+                rolling_back: AtomicUsize::new(0),
                 builds: SyncMutex::new(HashMap::new()),
                 wake: Notify::new(),
                 stopping: AtomicBool::new(false),
@@ -869,6 +888,7 @@ impl Clothing {
 
     /// Asks for the resource before the latest deployment to come back at the next start.
     pub async fn roll_back(&self, caller: &Caller, id: &str) -> Result<ClothingProjectView, Error> {
+        let _asked = Waiting::count(&self.inner.rolling_back);
         let _writer = self.inner.writer.lock().await;
         let (_, project) = self.head(id).await?;
         let project_id = id.to_owned();
