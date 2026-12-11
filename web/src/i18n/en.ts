@@ -6541,6 +6541,11 @@ export const en = {
             notAvailable: "the hub's version is not the latest release",
             failed: 'the install could not start',
         } as Record<string, string>,
+        updateBlocks: {
+            developmentBuild: 'a build from source',
+            noReleaseKey: 'a build without the release key',
+            readOnly: "an executable's folder it cannot write to",
+        } satisfies Record<UpdateBlock, string> as Record<string, string>,
         // A failed sign-in whose username names no account: it may have been a password.
         unknownUsername: 'Unknown username',
         noPermission: 'none',
