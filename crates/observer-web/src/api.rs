@@ -490,6 +490,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/{server}/kicks/all",         control,  moderation::kick_all),
         route(M::GET,    "/servers/{server}/kicks/settings",    read_ban_settings,   moderation::settings),
         route(M::PUT,    "/servers/{server}/kicks/settings",    change_ban_settings, moderation::change_settings),
+        route(M::GET,    "/servers/{server}/moderation/counts", dashboard, moderation::counts),
         route(M::POST,   "/servers/{server}/announcements",     announce, moderation::announce),
         route(M::POST,   "/servers/{server}/messages",          message,  moderation::message),
         route(M::GET,    "/servers/{server}/allowlist/requests",                allowlist, allowlist::requests),

@@ -4,12 +4,34 @@
 use axum::http::StatusCode;
 use axum::{Extension, Json};
 use observer_app::Caller;
+use observer_domain::drops::DropsRange;
 use observer_domain::moderation::{
     AnnouncementRequest, DirectMessageRequest, KickAllRequest, KickRequest, KickSettings, KickedAll,
+    ModerationCounts,
 };
+use serde::Deserialize;
 
 use crate::error::Failure;
-use crate::extract::{JsonBody, Server};
+use crate::extract::{JsonBody, QueryParams, Server};
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct CountsQuery {
+    #[serde(default = "day")]
+    range: DropsRange,
+}
+
+fn day() -> DropsRange {
+    DropsRange::Day
+}
+
+/// `?range=24h`: the players the staff kicked and the bans it made, as counts only.
+pub(crate) async fn counts(
+    Server(state): Server,
+    QueryParams(query): QueryParams<CountsQuery>,
+) -> Result<Json<ModerationCounts>, Failure> {
+    Ok(Json(state.moderation.counts(query.range).await?))
+}
 
 pub(crate) async fn kick(
     Server(state): Server,

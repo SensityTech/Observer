@@ -4,17 +4,20 @@
 
 use std::sync::Arc;
 
+use jiff::SignedDuration;
 use observer_domain::audit::AuditAction;
 use observer_domain::bans::clean_line;
+use observer_domain::drops::DropsRange;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::moderation::{
     AnnouncementRequest, DirectMessageRequest, KickAllRequest, KickRequest, KickSettings, KickedAll,
-    MAX_KICK_MESSAGE_CHARS, MAX_KICK_REASON_CHARS, MAX_TEXT_CHARS, clean_text, kick_message,
+    MAX_KICK_MESSAGE_CHARS, MAX_KICK_REASON_CHARS, MAX_TEXT_CHARS, ModerationCounts, clean_text,
+    kick_message,
 };
 use observer_fxserver::bridge::{BridgeAction, BridgeEvent, KickCause, KickEvent};
 use observer_fxserver::supervisor::Supervisor;
-use observer_store::Database;
 use observer_store::moderation as stored;
+use observer_store::{Database, audit};
 use serde_json::json;
 
 use crate::audit::Record;
@@ -39,6 +42,7 @@ pub struct Moderation {
 struct Inner {
     db: Database,
     clock: Clock,
+    server: Arc<str>,
     supervisor: Supervisor,
     bans: Bans,
 }
@@ -70,10 +74,28 @@ impl Moderation {
             inner: Arc::new(Inner {
                 db: setup.db,
                 clock: setup.clock,
+                server: setup.supervision.server_id(),
                 supervisor: setup.supervision.supervisor().clone(),
                 bans: setup.bans,
             }),
         }
+    }
+
+    /// The players the staff kicked and the bans it made on this server over `range`.
+    pub async fn counts(&self, range: DropsRange) -> Result<ModerationCounts, Error> {
+        let to = self.inner.clock.now();
+        let from = to - SignedDuration::from_hours(24 * range.days());
+        let server = Arc::clone(&self.inner.server);
+        let (kicks, bans) = self
+            .inner
+            .db
+            .read(move |conn| audit::moderation(conn, &server, from, to))
+            .await?;
+        Ok(ModerationCounts {
+            range,
+            kicks: u32::try_from(kicks).unwrap_or(u32::MAX),
+            bans: u32::try_from(bans).unwrap_or(u32::MAX),
+        })
     }
 
     /// Kicks one connected player, who reads the owner's kick message.

@@ -3,10 +3,12 @@ import { queryOptions } from '@tanstack/react-query';
 import { getJson, send } from './client';
 import type { AnnouncementRequest } from './generated/AnnouncementRequest';
 import type { DirectMessageRequest } from './generated/DirectMessageRequest';
+import type { DropsRange } from './generated/DropsRange';
 import type { KickAllRequest } from './generated/KickAllRequest';
 import type { KickedAll } from './generated/KickedAll';
 import type { KickRequest } from './generated/KickRequest';
 import type { KickSettings } from './generated/KickSettings';
+import type { ModerationCounts } from './generated/ModerationCounts';
 import { serverPath } from '../servers/current';
 
 const PATH = () => serverPath('');
@@ -46,3 +48,12 @@ export const MAX_KICK_REASON = 200;
 export const MAX_KICK_MESSAGE = 600;
 /** The longest announcement or direct message, in characters. */
 export const MAX_TEXT = 400;
+
+/** The players the staff kicked and the bans it made over a range ending now, as counts. */
+export const moderationCountsQuery = (range: DropsRange) =>
+    queryOptions({
+        queryKey: ['moderation', 'counts', range],
+        queryFn: ({ signal }) =>
+            getJson<ModerationCounts>(`${PATH()}/moderation/counts?range=${range}`, signal),
+        refetchInterval: 60_000,
+    });
