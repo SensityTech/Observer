@@ -3,6 +3,7 @@ import { parsePermissions, permissionKeys } from '../auth/permissions';
 import { GB, MB, MIB } from '../changes/units';
 import type { Messages } from '../i18n/en';
 import { isLocale, LOCALES } from '../i18n/locales';
+import '../i18n/en/users';
 
 export type DetailFormat = {
     number: (value: number) => string;
@@ -246,6 +247,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     }
     if (key === 'updateRefusal' && typeof value === 'string') {
         return t.audit.updateRefusals[value] ?? value;
+    }
+    if (key === 'window' && has(t.users.reauthentication.windows, value)) {
+        return t.users.reauthentication.windows[value];
     }
     if (key === 'rules' && Array.isArray(value)) {
         return t.audit.rules(value.length);

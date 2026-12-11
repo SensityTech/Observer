@@ -434,6 +434,10 @@ export const settings = section('settings', {
             label: 'Exiger la double authentification',
             about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
         },
+        reauthentication: {
+            label: 'Redemander le mot de passe',
+            about: 'Combien de temps le mot de passe ressaisi garde les actions sensibles ouvertes\u00a0: 10 minutes, une heure, huit heures, ou seulement à la connexion. Les comptes, les rôles et les accès le redemandent toujours après 10 minutes.',
+        },
         discordApplication: {
             label: 'ID de l’application',
             about: 'Sur le portail développeur de Discord, sous General Information.',

@@ -126,6 +126,7 @@ export type SettingId =
     | 'password'
     | 'twoFactor'
     | 'twoFactorRequired'
+    | 'reauthentication'
     | 'sessions'
     | 'sshKeys'
     | 'clothingExports'
@@ -417,7 +418,12 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }, { id: 'roles' }, { id: 'twoFactorRequired', owner: true }],
+        settings: [
+            { id: 'accounts' },
+            { id: 'roles' },
+            { id: 'twoFactorRequired', owner: true },
+            { id: 'reauthentication', owner: true },
+        ],
     },
     {
         id: 'discord',

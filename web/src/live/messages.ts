@@ -403,6 +403,7 @@ const AUDIT_ACTIONS = {
     recovery_codes_regenerated: true,
     recovery_code_used: true,
     two_factor_requirement_changed: true,
+    reauth_window_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

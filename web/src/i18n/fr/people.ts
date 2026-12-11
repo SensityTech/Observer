@@ -296,6 +296,30 @@ export const users = section('users', {
         notHeld: 'Vous n’avez pas cette permission\u00a0: vous ne pouvez pas la changer.',
         loadFailed: 'Le catalogue des permissions n’a pas pu être chargé.',
     },
+    reauthentication: {
+        title: 'Actions sensibles',
+        label: 'Redemander le mot de passe',
+        windows: {
+            tenMinutes: 'Après 10 minutes',
+            oneHour: 'Après 1 heure',
+            eightHours: 'Après 8 heures',
+            signIn: 'Seulement à la connexion',
+        },
+        byDefault: (window) => `${window} (par défaut)`,
+        about: 'Les actions sensibles redemandent le mot de passe, et le code de double authentification d’un compte qui en a une, une fois ce délai passé depuis sa dernière saisie. La connexion compte comme une saisie. Le réglage vaut pour tous les comptes.',
+        removes: {
+            oneHour:
+                'Pendant une heure après la dernière saisie du mot de passe, quiconque a accès à un panel connecté peut changer sans lui les paramètres, les builds, les sauvegardes et les redémarrages, et, sur votre propre session, les réglages de lancement et le server.cfg, qui font tourner du code sur l’hôte.',
+            eightHours:
+                'Pendant huit heures après la dernière saisie du mot de passe, quiconque a accès à un panel connecté peut changer sans lui les paramètres, les builds, les sauvegardes et les redémarrages, et, sur votre propre session, les réglages de lancement et le server.cfg, qui font tourner du code sur l’hôte.',
+            signIn: 'Un panel connecté ne le redemande plus avant la fin de sa session, après 12 heures sans activité ou 7 jours. Quiconque y accède, sur un ordinateur resté déverrouillé ou avec une session volée, peut changer sans le mot de passe les paramètres, les builds, les sauvegardes et les redémarrages, et, sur votre propre session, les réglages de lancement et le server.cfg, qui font tourner du code sur l’hôte.',
+        },
+        alwaysAsked:
+            'Quel que soit votre choix, ceci le redemande toujours après 10 minutes\u00a0: les comptes et les rôles, la connexion par Discord, l’accès aux fichiers et les clés SSH, le hub et ses nœuds, la double authentification et ce réglage. Changer votre propre mot de passe ou votre double authentification le demande toujours.',
+        save: 'Enregistrer',
+        saved: 'Enregistré. Chaque session le suit dès sa prochaine action.',
+        loadFailed: 'Le réglage n’a pas pu être chargé.',
+    },
 });
 
 export const myAccount = section('myAccount', {

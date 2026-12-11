@@ -5183,6 +5183,10 @@ export const en = {
                 label: 'Require two-factor authentication',
                 about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
             },
+            reauthentication: {
+                label: 'Ask for the password again',
+                about: 'How long the password entered again keeps sensitive actions open: 10 minutes, an hour, eight hours, or only at sign-in. Accounts, roles and access always ask again after 10 minutes.',
+            },
             discordApplication: {
                 label: 'Application ID',
                 about: 'On Discord’s developer portal, under General Information.',
@@ -6509,6 +6513,7 @@ export const en = {
             recovery_codes_regenerated: 'Recovery codes renewed',
             recovery_code_used: 'Recovery code used',
             two_factor_requirement_changed: 'Two-factor requirement changed',
+            reauth_window_changed: 'Password re-entry delay changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -6619,6 +6624,7 @@ export const en = {
         yes: 'yes',
         no: 'no',
         detail: {
+            window: 'Ask for the password again',
             updateRefusal: 'Not run because',
             block: 'Blocked by',
             latest: 'Latest release',

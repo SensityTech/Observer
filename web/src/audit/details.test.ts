@@ -33,6 +33,16 @@ describe('auditDetails', () => {
         expect(auditDetails(en, format, { language: 'fr' })).toBe('Language: Français');
     });
 
+    it('should word how long the password entered again lasts, before and after', () => {
+        const change = { window: { before: 'tenMinutes', after: 'signIn' } };
+        expect(auditDetails(en, format, change, 'reauth_window_changed')).toBe(
+            'Ask for the password again: After 10 minutes → Only at sign-in',
+        );
+        expect(auditDetails(completed(en, fr), format, change, 'reauth_window_changed')).toBe(
+            'Redemander le mot de passe\u00a0: Après 10 minutes → Seulement à la connexion',
+        );
+    });
+
     it('should name the servers a role or an account holds on, every server when it names none', () => {
         const named = { ...format, server: (id: string) => ({ default: 'Main', test: 'Test' })[id] ?? id };
         expect(auditDetails(en, named, { roleId: 4, servers: ['test', 'gone'], previousServers: null })).toBe(
