@@ -5,6 +5,8 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import type { Me } from '../api/generated/Me';
 import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
+import { Permission } from '../api/generated/Permission';
+import type { RecordingMark } from '../api/generated/RecordingMark';
 import { onlineQuery } from '../api/players';
 import { viewsStatusQuery } from '../api/views';
 import { MeContext } from '../auth/me';
@@ -50,6 +52,11 @@ const MODERATOR: Me = {
 const KICKER: Me = { ...MODERATOR, permissions: 'a0014000' };
 /** A moderator who may also watch a player's view. */
 const WATCHER: Me = { ...MODERATOR, permissions: (0x4000n | (1n << 39n)).toString(16) };
+/** A moderator who may also mark players, so that their deaths are recorded. */
+const RECORDER: Me = {
+    ...MODERATOR,
+    permissions: (0x4000n | Permission.RecordingsView | Permission.RecordingsManage).toString(16),
+};
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
 const player = (fields: Partial<OnlinePlayer> & Pick<OnlinePlayer, 'netId'>): OnlinePlayer => ({
@@ -314,6 +321,73 @@ describe('the players column', () => {
         expect(withoutPermission).toBeNull();
         expect(getByRole('dialog', { name: en.views.title('Ruby Vex') })).not.toBeNull();
         expect(getByRole('button', { name: en.views.watchName(en.online.someone(5)) })).not.toBeNull();
+    });
+
+    it("should record a player's deaths from their row's menu, and stop it for one already marked", async () => {
+        const marked: RecordingMark = {
+            license: 'license:ffffffffffffffffffffffffffffffffffffffff',
+            name: 'Bastos',
+            player: 9,
+            markedBy: 'grace',
+            markedAt: ago(MINUTE),
+            note: null,
+        };
+        const sent: string[] = [];
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async (input: string, init: RequestInit) => {
+                const route = `${init.method ?? 'GET'} ${String(input).replace(/^\/api/, '')}`;
+                if (route === 'GET /servers/default/recordings/marks') {
+                    return Response.json([marked]);
+                }
+                if (route.startsWith('PUT /servers/default/recordings/marks/')) {
+                    sent.push(`${route} ${String(init.body)}`);
+                    return Response.json({ ...marked, license: PLAYERS[0]?.license, note: 'RDM' });
+                }
+                return Response.json({ code: 'not_found', params: {} }, { status: 404 });
+            }),
+        );
+        const unseen = column({ me: KICKER });
+        const items = (name: string) => {
+            const opener = unseen.queryByRole('button', { name: en.moderation.actions(name) });
+            return opener === null
+                ? []
+                : within(document.getElementById(opener.getAttribute('aria-controls') ?? '')!)
+                      .getAllByRole('menuitem', { hidden: true })
+                      .map((item) => item.textContent);
+        };
+        const withoutPermission = items('Ruby Vex');
+        cleanup();
+
+        const { getByRole, getByLabelText } = column({ me: RECORDER });
+        const menuOf = (name: string) =>
+            within(
+                document.getElementById(
+                    getByRole('button', { name: en.moderation.actions(name) }).getAttribute(
+                        'aria-controls',
+                    ) ?? '',
+                )!,
+            );
+        await waitFor(() =>
+            expect(
+                menuOf('Bastos').getByRole('menuitem', { name: en.recordings.mark.stopAction, hidden: true }),
+            ).not.toBeNull(),
+        );
+        fireEvent.click(
+            menuOf('Ruby Vex').getByRole('menuitem', { name: en.recordings.mark.action, hidden: true }),
+        );
+        const dialog = within(getByRole('dialog', { name: en.recordings.mark.title('Ruby Vex') }));
+        fireEvent.change(dialog.getByLabelText(en.recordings.mark.note, { exact: false }), {
+            target: { value: ' RDM ' },
+        });
+        fireEvent.click(dialog.getByRole('button', { name: en.recordings.mark.submit }));
+
+        await waitFor(() => expect(dialog.getByText(en.recordings.mark.marked('Ruby Vex'))).not.toBeNull());
+        expect(withoutPermission).not.toContain(en.recordings.mark.action);
+        expect(sent).toEqual([
+            `PUT /servers/default/recordings/marks/${encodeURIComponent(PLAYERS[0]?.license ?? '')} {"note":"RDM"}`,
+        ]);
+        expect(getByLabelText(en.recordings.mark.recorded)).not.toBeNull();
     });
 
     it('should leave the page alone while the players feature is turned off', async () => {
