@@ -5360,6 +5360,18 @@ export const en = {
                 label: 'Sweep the store',
                 about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
             },
+            recordingsMinutes: {
+                label: 'Minutes kept before a death',
+                about: 'How much of what a marked player saw is saved when they die or kill. Their game keeps it in memory, at 640 × 360 and 15 frames a second, about 3 MB a minute.',
+            },
+            recordingsKeep: {
+                label: 'Recordings kept',
+                about: 'Beyond this, the oldest recordings that are not kept go first, their files with them.',
+            },
+            recordingsKiller: {
+                label: "Save the killer's view too",
+                about: "When the killer is marked, their view of the death is saved beside the victim's. Off, a marked player's kills are not recorded.",
+            },
             entitiesCadence: {
                 label: 'Entities listed every',
                 about: 'Only while someone has the Entities page or the map layer open. Shorter is fresher and costs the server more; it spaces its sweeps out by itself when one costs it too much. They need OneSync.',
@@ -8563,7 +8575,7 @@ export const en = {
             discarded: 'The changes were dropped.',
             loadFailed: 'The recordings settings could not be read.',
             readOnly: 'Your account can read these settings, not change them.',
-            keepInvalid: 'Between 10 and 1,000.',
+            keepInvalid: (min: string, max: string) => `Between ${min} and ${max}.`,
         },
     },
     permissionAreas: {

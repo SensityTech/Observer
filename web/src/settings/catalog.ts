@@ -58,6 +58,9 @@ export type SettingId =
     | 'mapTiers'
     | 'mapCadence'
     | 'entitiesCadence'
+    | 'recordingsMinutes'
+    | 'recordingsKeep'
+    | 'recordingsKiller'
     | 'logsRetention'
     | 'logsPrivate'
     | 'logsChannels'
@@ -345,6 +348,9 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchServers' },
             { id: 'switchHub' },
             { id: 'switchNode' },
+            { id: 'recordingsMinutes', applies: 'now' },
+            { id: 'recordingsKeep', applies: 'now' },
+            { id: 'recordingsKiller', applies: 'now' },
         ],
     },
     {
