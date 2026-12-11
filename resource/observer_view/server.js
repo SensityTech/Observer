@@ -188,6 +188,12 @@ function reconcileBuffers(asked) {
   }
 }
 
+// Half the player's round trip, as FXServer measures it: the way a message takes to or from them.
+function oneWayMs(player) {
+  const ping = Number(GetPlayerPing(String(player)));
+  return Number.isFinite(ping) && ping > 0 ? Math.round(ping / 2) : 0;
+}
+
 function recordingHasNews(known) {
   if (!known.told) return true;
   for (const part of known.parts.values()) {
@@ -459,7 +465,11 @@ onNet(`${RESOURCE}:died`, (death) => {
   }
   const cause = typeof told.cause === 'number' && Number.isFinite(told.cause) ? told.cause >>> 0 : null;
   recordings.set(id, { id, victim, killer, cause, at: now, told: false, parts });
-  for (const [role, player] of roles) emitNet(`${RESOURCE}:dump`, player, { recording: id, role });
+  // The victim's game saw its death one way before the server heard of it.
+  const diedAt = now - oneWayMs(victim);
+  for (const [role, player] of roles) {
+    emitNet(`${RESOURCE}:dump`, player, { recording: id, role, at: now, death: diedAt, delayMs: oneWayMs(player) });
+  }
   if (hasNews()) release();
 });
 

@@ -30,6 +30,8 @@
       const CLIP_TRIES = 3;
       // The death itself, and what follows it, are in the clip.
       const CLIP_TAIL_MS = 2000;
+      // A death the game saw longer ago than this is not the one a victim's clip is asked for.
+      const DIED_RECENT_MS = 10000;
       // How far over its bitrate the buffer may weigh before its oldest frames go, whatever their age.
       const BUFFER_SLACK = 3;
 
@@ -37,6 +39,7 @@
       let buffer = null;
       let clips = Promise.resolve();
       let clipAt = 0;
+      let diedAt = null;
 
       const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
       const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -191,8 +194,8 @@
         current = session;
         capture(session, ask, {
           started(settings) {
-            session.settings = settings;
-            queue(session, settings);
+            session.settings = record(SETTINGS, 0, text(settings));
+            queue(session, session.settings);
             const uploader = setInterval(() => upload(session), UPLOAD_EVERY_MS);
             session.cleanups.push(() => clearInterval(uploader));
             const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
@@ -279,6 +282,7 @@
         if (!config) return sink.fail('unsupported', 'encoder');
 
         const started = performance.now();
+        session.started = started;
         const encoder = new VideoEncoder({
           output(chunk) {
             const key = chunk.type === 'key';
@@ -296,7 +300,7 @@
           if (encoder.state !== 'closed') encoder.close();
         });
         encoder.configure(config);
-        sink.started(record(SETTINGS, 0, text({ codec: 'vp8', width, height, fps: ask.fps })));
+        sink.started({ codec: 'vp8', width, height, fps: ask.fps });
 
         let last = -Infinity;
         let lastKey = -Infinity;
@@ -338,7 +342,7 @@
           ended: false,
           needKey: true,
           cleanups: [],
-          settings: null,
+          config: null,
           runs: [],
           bytes: 0,
         };
@@ -347,7 +351,7 @@
         // A buffer that cannot run stays empty: the clips it is asked for say so by being empty.
         capture(session, ask, {
           started(settings) {
-            session.settings = settings;
+            session.config = settings;
           },
           chunk(key, timestamp, bytes) {
             keep(session, key, timestamp, bytes);
@@ -378,13 +382,16 @@
         }
       }
 
-      // The buffer as it is, from its first key frame, timed from it, in parts of whole records.
-      function clipParts(session) {
+      // The buffer as it is, from its first key frame, in parts of whole records. Its frames are
+      // timed in microseconds since the epoch on the server's clock, from one moment of this page
+      // whose time on that clock is known, and its settings say when the death was: the victim's
+      // and the killer's clips line up whatever their players' clocks say.
+      function clipParts(session, pageMs, serverMs, deathMs) {
         const frames = session.runs.flatMap((run) => run.frames);
-        if (frames.length === 0 || !session.settings) return [new Uint8Array(0)];
-        const base = frames[0].timestamp;
-        const records = [session.settings];
-        for (const frame of frames) records.push(record(frame.key ? KEY : DELTA, frame.timestamp - base, frame.bytes));
+        if (frames.length === 0 || !session.config) return [new Uint8Array(0)];
+        const offset = Math.round(serverMs * 1000 - (pageMs - session.started) * 1000);
+        const records = [record(SETTINGS, 0, text({ ...session.config, death: Math.round(deathMs * 1000) }))];
+        for (const frame of frames) records.push(record(frame.key ? KEY : DELTA, frame.timestamp + offset, frame.bytes));
         const parts = [];
         let part = [];
         let bytes = 0;
@@ -438,8 +445,19 @@
       function dump(asked) {
         const session = buffer;
         if (!session || typeof asked.recording !== 'string' || typeof asked.role !== 'string') return;
+        const askedAt = performance.now();
+        const number = (value, fallback) => (Number.isFinite(value) ? value : fallback);
+        const at = number(asked.at, Date.now());
+        const death = number(asked.death, at);
+        const delay = number(asked.delayMs, 0);
+        // Where this page's clock meets the server's: for the victim, the moment its game saw the
+        // death, which reached the server one way later; otherwise, the moment the ask got here,
+        // one way after the server sent it.
+        const victim = asked.role === 'victim' && diedAt !== null && askedAt - diedAt < DIED_RECENT_MS;
+        const pageMs = victim ? diedAt : askedAt;
+        const serverMs = victim ? death : at + delay;
         setTimeout(() => {
-          const parts = clipParts(session);
+          const parts = clipParts(session, pageMs, serverMs, death);
           clips = clips.then(() => sendClip(session, asked, parts)).catch(() => {});
         }, CLIP_TAIL_MS);
       }
@@ -457,6 +475,8 @@
           endBuffer();
         } else if (message.type === 'dump' && message.dump) {
           dump(message.dump);
+        } else if (message.type === 'died') {
+          diedAt = performance.now();
         }
       });
 

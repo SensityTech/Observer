@@ -76,6 +76,7 @@ local function tellDeath(ped)
         return
     end
     toldDeath = true
+    SendNUIMessage({ type = 'died' })
     local cause = GetPedCauseOfDeath(ped)
     TriggerServerEvent(RESOURCE .. ':died', {
         killer = playerBehind(GetPedSourceOfDeath(ped)),
