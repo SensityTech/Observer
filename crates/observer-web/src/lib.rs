@@ -27,7 +27,7 @@ use observer_app::nodes::{Hub, Node};
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, BuildArchive, Changes, Clothing, CrashNotes,
     DebugCounts, Diagnostics, Drops, Entities, Error, Features, Files, LiveMap, Logs, Metrics, Moderation,
-    Players, Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
+    Players, Recordings, Schedule, Servers, Statistics, Supervision, Tools, Updates, Views,
 };
 use observer_domain::about::Build;
 use observer_domain::error::ErrorCode;
@@ -130,6 +130,8 @@ pub struct ServerServices {
     pub debug: DebugCounts,
     /// Refused through the feature's routes while it does not run: it runs nothing until a view.
     pub views: Views,
+    /// Refused through the feature's routes while it does not run.
+    pub recordings: Recordings,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -158,6 +160,7 @@ pub(crate) struct Scope {
     pub debug: DebugCounts,
     /// Refused through the feature's routes while it does not run: it runs nothing until a view.
     pub views: Views,
+    pub recordings: Recordings,
     pub backups: Backups,
     pub bans: Bans,
     pub moderation: Moderation,
@@ -231,6 +234,7 @@ impl AppState {
             statistics,
             debug,
             views,
+            recordings,
             backups,
             bans,
             moderation,
@@ -254,6 +258,7 @@ impl AppState {
             statistics,
             debug,
             views,
+            recordings,
             backups,
             bans,
             moderation,

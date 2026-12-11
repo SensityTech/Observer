@@ -27,6 +27,7 @@ mod moderation;
 mod nodes;
 mod players;
 mod proxy;
+mod recordings;
 mod resources;
 mod roles;
 mod schedule;
@@ -418,6 +419,15 @@ impl Server {
             fxserver_apart: false,
         })
         .unwrap();
+        let recordings = observer_app::Recordings::new(observer_app::RecordingsSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            server: "default".into(),
+            data_dir: dir.path().join("data"),
+            features: features.clone(),
+        })
+        .await
+        .unwrap();
         let services = Services {
             accounts: accounts.clone(),
             audit: audit.clone(),
@@ -450,7 +460,9 @@ impl Server {
                 supervision: supervision.clone(),
                 bans: bans.clone(),
                 features: features.clone(),
+                recordings: recordings.clone(),
             }),
+            recordings,
             backups,
             bans,
             moderation,

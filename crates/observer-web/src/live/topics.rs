@@ -69,6 +69,7 @@ pub(crate) fn allows(topic: Topic, held: Permissions) -> bool {
         Topic::ServerLogs | Topic::ServerLogAlerts => any(&[Permissions::LOGS_VIEW]),
         Topic::ServerLogsPrivate => any(&[Permissions::LOGS_PRIVATE]),
         Topic::ServerClothing => any(&[Permissions::CLOTHING_VIEW]),
+        Topic::ServerRecordings => any(&[Permissions::RECORDINGS_VIEW]),
         // As `GET /nodes`: every account sees which nodes there are, as it sees the servers.
         Topic::Nodes => true,
         // Counts and a switch, no player: the rail and the status card show them everywhere.
@@ -193,6 +194,11 @@ pub(crate) async fn open(
             scope()?.clothing()?.live(),
             TopicSnapshot::ServerClothing,
             TopicEvent::ServerClothing,
+        )),
+        Topic::ServerRecordings => Ok(followed(
+            scope()?.recordings.live(),
+            TopicSnapshot::ServerRecordings,
+            TopicEvent::ServerRecordings,
         )),
         Topic::Nodes => nodes_feed(state.hub()?.clone(), caller).await,
     }
