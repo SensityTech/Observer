@@ -4532,6 +4532,9 @@ export const en = {
         tone: 'The server owner asks for a second step.',
         lead: 'Every account with a password needs two-factor authentication here. Set it up with an authenticator app on your phone to open the panel.',
         signOut: 'Sign out instead',
+        discordLead:
+            'Every account needs two-factor authentication here, and Discord has not said yours has it on. Turn it on in Discord’s own settings, then sign out and sign in with Discord again: Observer checks it each time.',
+        discordSignOut: 'Sign out',
     },
     twoFactorSetup: {
         title: 'Set up two-factor authentication',
@@ -4724,7 +4727,7 @@ export const en = {
             newCodes: 'New recovery codes',
             turnOff: 'Turn off',
             discord:
-                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings.',
+                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings: when the owner asks for it, Observer checks it each time you sign in with Discord.',
             loadFailed: 'Two-factor authentication could not be loaded.',
             turnedOn: 'Two-factor authentication is on.',
             turnedOff: 'Two-factor authentication is off.',
@@ -5181,7 +5184,7 @@ export const en = {
             },
             twoFactorRequired: {
                 label: 'Require two-factor authentication',
-                about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
+                about: 'Every account with a password needs a code from an authenticator app, and every account that signs in with Discord needs two-factor authentication on in Discord.',
             },
             discordApplication: {
                 label: 'Application ID',

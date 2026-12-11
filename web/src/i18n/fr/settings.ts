@@ -432,7 +432,7 @@ export const settings = section('settings', {
         },
         twoFactorRequired: {
             label: 'Exiger la double authentification',
-            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
+            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification, et chaque compte qui se connecte avec Discord a besoin de la double authentification activée sur Discord.',
         },
         discordApplication: {
             label: 'ID de l’application',
