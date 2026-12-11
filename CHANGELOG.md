@@ -7,6 +7,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
 - **Ask a node to update, from the hub's panel.** Under Settings → Nodes, a node that runs an older version than the hub has **Ask to update…**, for the hub's owner. A dialog says what the node then does, and when it does not; the row then says when the node was asked, and whether it heard the request yet. A node that runs a newer version than the hub is no longer offered a request the hub refuses.
+- **Two-factor authentication for Discord accounts.** While the owner requires two-factor authentication, an account that signs in with Discord needs it on in Discord itself. Discord says so at each sign-in and each confirmation through it, and Observer refuses them without it. An account already signed in without it can only sign out, and its live connections close. The users list marks the Discord accounts that Discord said have it on.
 
 ### Fixes
 

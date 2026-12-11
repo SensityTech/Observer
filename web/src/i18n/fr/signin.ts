@@ -125,6 +125,9 @@ export const twoFactorRequired = section('twoFactorRequired', {
     tone: 'Le propriétaire du serveur demande une seconde étape.',
     lead: 'Ici, chaque compte à mot de passe a besoin de la double authentification. Configurez-la avec une application d’authentification sur votre téléphone pour ouvrir le panel.',
     signOut: 'Me déconnecter',
+    discordLead:
+        'Ici, chaque compte a besoin de la double authentification, et Discord n’a pas dit que la vôtre est activée. Activez-la dans les réglages de Discord, puis déconnectez-vous et reconnectez-vous avec Discord\u00a0: Observer la vérifie à chaque fois.',
+    discordSignOut: 'Me déconnecter',
 });
 
 export const twoFactorSetup = section('twoFactorSetup', {

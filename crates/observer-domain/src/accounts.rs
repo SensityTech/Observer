@@ -79,8 +79,9 @@ pub struct Me {
     pub discord: bool,
     /// The account asks for a code from an authenticator app after its password.
     pub two_factor: bool,
-    /// The owner asks every account with a password for two-factor authentication and this one
-    /// has none yet: until it sets it up, the API refuses everything but its own pages.
+    /// The owner asks every account for two-factor authentication and this one has none yet, or
+    /// for an account that signs in with Discord, Discord has not said it has: until then, the API
+    /// refuses everything but its own pages.
     pub must_set_up_two_factor: bool,
     /// The language the account reads the panel in; `None` until it picks one, when the panel
     /// keeps the browser's choice.
@@ -140,7 +141,7 @@ pub struct ReauthRequest {
 pub struct TwoFactorStatus {
     pub enabled: bool,
     pub enabled_at: Option<Timestamp>,
-    /// The owner asks every account with a password for it.
+    /// The owner asks every account for it: an account that signs in with Discord, on Discord.
     pub required: bool,
     pub recovery_codes_left: u32,
 }
@@ -205,8 +206,9 @@ pub struct RecoveryCodes {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct TwoFactorSettings {
-    /// Every account with a password must set up two-factor authentication. Accounts that sign in
-    /// with Discord are not asked: Discord checks who they are.
+    /// Every account must have two-factor authentication: an account with a password sets it up
+    /// here, an account that signs in with Discord turns it on in Discord, which says so at each of
+    /// its sign-ins.
     pub required: bool,
 }
 
@@ -256,7 +258,8 @@ pub struct User {
     /// The Discord user an account made by a Discord sign-in belongs to. It has no password.
     pub discord_id: Option<String>,
     pub must_change_password: bool,
-    /// The account asks for a code from an authenticator app after its password.
+    /// The account asks for a code from an authenticator app after its password, or for an account
+    /// that signs in with Discord, Discord said at its last sign-in that it asks for one.
     pub two_factor: bool,
     /// Sent back with an edit, which fails with `conflict` if the account changed in between.
     pub version: i64,

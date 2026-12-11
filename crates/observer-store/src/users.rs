@@ -43,8 +43,11 @@ pub struct UserRow {
     pub language: Option<Language>,
     /// Two-factor authentication is on. Read only: `two_factor` writes it.
     pub two_factor: bool,
-    /// The owner asks every account with a password for two-factor authentication. Read only.
+    /// The owner asks every account for two-factor authentication. Read only.
     pub two_factor_required: bool,
+    /// Discord said at the account's last sign-in or confirmation through it that the Discord user
+    /// has two-factor authentication on. Read only: `set_discord_two_factor` writes it.
+    pub discord_two_factor: bool,
 }
 
 #[derive(Debug, Clone)]
@@ -69,7 +72,8 @@ const COLUMNS: &str = "id, username, password_hash, is_owner, permissions, must_
     (SELECT group_concat(hex(permissions) || ':' || CASE WHEN every_server THEN '*' ELSE \
         coalesce((SELECT group_concat(server_id, '+') FROM role_servers WHERE role_id = roles.id), '') \
         END) FROM roles WHERE id IN (SELECT role_id FROM user_roles WHERE user_id = users.id)), \
-    discord_id, language, every_server,     (SELECT group_concat(server_id) FROM (SELECT server_id FROM user_servers         WHERE user_id = users.id ORDER BY server_id)),     EXISTS (SELECT 1 FROM user_two_factor WHERE user_id = users.id AND enabled_at IS NOT NULL),     EXISTS (SELECT 1 FROM settings WHERE key = 'two_factor_required' AND value = 'true')";
+    discord_id, language, every_server,     (SELECT group_concat(server_id) FROM (SELECT server_id FROM user_servers         WHERE user_id = users.id ORDER BY server_id)),     EXISTS (SELECT 1 FROM user_two_factor WHERE user_id = users.id AND enabled_at IS NOT NULL),     EXISTS (SELECT 1 FROM settings WHERE key = 'two_factor_required' AND value = 'true'), \
+    discord_two_factor";
 
 /// Whether no account exists yet, which is when the owner must be created.
 pub fn none(conn: &Connection) -> Result<bool, StoreError> {
@@ -158,6 +162,14 @@ pub fn set_language(conn: &Connection, id: i64, language: Language) -> Result<()
     Ok(())
 }
 
+pub fn set_discord_two_factor(conn: &Connection, id: i64, on: bool) -> Result<(), StoreError> {
+    conn.execute(
+        "UPDATE users SET discord_two_factor = ?2 WHERE id = ?1",
+        params![id, on],
+    )?;
+    Ok(())
+}
+
 /// Has the account's own permissions hold on every server for `None`, else on `servers` alone.
 pub fn set_servers(conn: &Connection, id: i64, servers: Option<&[String]>) -> Result<(), StoreError> {
     conn.execute(
@@ -213,6 +225,7 @@ fn read(row: &Row<'_>) -> rusqlite::Result<UserRow> {
             .and_then(Language::from_name),
         two_factor: row.get(18)?,
         two_factor_required: row.get(19)?,
+        discord_two_factor: row.get(20)?,
     })
 }
 

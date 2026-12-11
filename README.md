@@ -234,9 +234,12 @@ one every 30 seconds, SHA-1.
   alone never stands for the phone.
 - The owner can require it in **Settings › Users and permissions**, once it is on for their own
   account. An account with a password and without it can then only set it up, from the page the panel
-  opens on, and the API refuses everything else until it does.
-- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
-  turn on two-factor authentication in Discord itself.
+  opens on, and the API refuses everything else until it does. Its live connections close at once.
+- **Accounts that sign in with Discord need it on in Discord itself** while the owner requires it.
+  Discord says whether it is on each time they sign in or confirm who they are with Discord, and only
+  then: without it, Discord's sign-in is refused, and an account already signed in can only sign out,
+  to sign in again once it is on. Turning it off in Discord later shows at the next Discord sign-in.
+  The users list marks each account Discord said has it.
 - A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
   host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
   it works for the owner too. Each change, and each recovery code used, is in the audit log.
@@ -2352,8 +2355,8 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
   own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
   `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
   database included, and so take the owner account. Run only resources you trust.
-- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
-  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+- **Two-factor authentication covers the panel only.** Accounts that sign in with Discord rely on
+  Discord's own, as Discord last said at a sign-in, and SFTP logs in with SSH keys. The authenticator keys are kept in
   `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and
