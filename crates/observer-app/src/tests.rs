@@ -599,7 +599,13 @@ async fn a_manager_can_neither_escalate_nor_touch_a_stronger_account() {
     assert_eq!(
         code(
             lab.accounts
-                .create_user(&manager, "eve", P::from_hex("80000000000").unwrap(), None, &[])
+                .create_user(
+                    &manager,
+                    "eve",
+                    P::from_hex("1000000000000000000000000000000").unwrap(),
+                    None,
+                    &[]
+                )
                 .await
         ),
         ErrorCode::UnknownPermissions
