@@ -41,6 +41,8 @@ async fn the_recordings_run_once_the_owner_turns_them_on_with_the_player_views()
     server.turn(&owner, "views", true).await;
     server.turn(&owner, "recordings", true).await;
     let on = server.call(Method::GET, RECORDINGS, Some(&owner), None).await;
+    server.turn(&owner, "players", false).await;
+    let without_players = server.call(Method::GET, RECORDINGS, Some(&owner), None).await;
 
     assert_eq!(off.status, StatusCode::NOT_FOUND);
     assert_eq!(off.code(), "feature_disabled");
@@ -56,6 +58,11 @@ async fn the_recordings_run_once_the_owner_turns_them_on_with_the_player_views()
     assert_eq!(
         on.json(),
         json!({ "recordings": [], "keep": 100, "usedBytes": 0 })
+    );
+    assert_eq!(
+        without_players.status,
+        StatusCode::NOT_FOUND,
+        "the players off stop the views, and the recordings with them"
     );
 }
 
