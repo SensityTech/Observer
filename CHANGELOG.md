@@ -5,6 +5,8 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+
 ### Fixes
 
 - The status window could hang for good when the server's status changed while it read it. From then on, the panel's pages stayed empty after sign-in, scheduled restarts no longer came, and the status window stopped answering, while FXServer ran on. Each status is now read alone, there and wherever two were read at once.
