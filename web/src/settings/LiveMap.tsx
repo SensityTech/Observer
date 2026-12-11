@@ -1,6 +1,6 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Check, ChevronDown, Grid3x3, Image as ImageIcon, Trash2 } from 'lucide-react';
-import { useState, type MouseEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type MouseEvent } from 'react';
 
 import type { MapBounds } from '../api/generated/MapBounds';
 import type { MapImage } from '../api/generated/MapImage';
@@ -10,7 +10,7 @@ import type { MapSettings } from '../api/generated/MapSettings';
 import type { MapTiles } from '../api/generated/MapTiles';
 import type { MapView } from '../api/generated/MapView';
 import { Permission } from '../api/generated/Permission';
-import { CADENCES, mapQuery, removeMapImage, saveMapSettings, setMapImage, useMapImage } from '../api/map';
+import { CADENCES, mapQuery, removeMapImage, saveMapSettings, setMapImage } from '../api/map';
 import { allows, useMe } from '../auth/me';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
@@ -22,6 +22,8 @@ import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { useTopic } from '../live/context';
 import { boundsFrom, type Spot } from '../map/geometry';
+import { ImageTiles, useImageDrawn } from '../map/ImageTiles';
+import type { Pyramid } from '../map/tiles';
 import { useVisit } from '../players/words';
 import { useSchedule } from '../schedule/context';
 import { SettingsForm, useSection } from './Form';
@@ -186,6 +188,7 @@ function MapForm({ view }: { view: MapView }) {
                             <Placement
                                 labelledBy={ids.label}
                                 image={view.image}
+                                tiles={view.tiles}
                                 edges={edges}
                                 placed={bounds !== null}
                                 wrong={tried && edgesWrong}
@@ -361,6 +364,7 @@ const EMPTY: Mark = { player: null, world: null, pixel: null };
 function Placement({
     labelledBy,
     image,
+    tiles,
     edges,
     placed,
     wrong,
@@ -368,6 +372,7 @@ function Placement({
 }: {
     labelledBy: string;
     image: MapImage | null;
+    tiles: MapTiles | null;
     edges: Edges;
     placed: boolean;
     wrong: boolean;
@@ -393,6 +398,7 @@ function Placement({
             {way === 'players' && image !== null && (
                 <BySpots
                     image={image}
+                    tiles={tiles}
                     onPlaced={(bounds) => {
                         onEdges(edgesOf(bounds));
                         setWay('edges');
@@ -425,7 +431,15 @@ function Placement({
 }
 
 /** Two spots: a connected player picked, then clicked where they stand on the image. */
-function BySpots({ image, onPlaced }: { image: MapImage; onPlaced: (bounds: MapBounds) => void }) {
+function BySpots({
+    image,
+    tiles,
+    onPlaced,
+}: {
+    image: MapImage;
+    tiles: MapTiles | null;
+    onPlaced: (bounds: MapBounds) => void;
+}) {
     const { t } = useI18n();
     const words = t.settings.map;
     const [players, setPlayers] = useState<MapPlayer[]>([]);
@@ -435,7 +449,7 @@ function BySpots({ image, onPlaced }: { image: MapImage; onPlaced: (bounds: MapB
         event: (live) => setPlayers(live.players),
         cleared: () => setPlayers([]),
     });
-    const url = useMapImage(image.version);
+    const drawn = useImageDrawn(image, tiles);
     const [marks, setMarks] = useState<[Mark, Mark]>([EMPTY, EMPTY]);
     const [active, setActive] = useState<0 | 1>(0);
     const [tooClose, setTooClose] = useState(false);
@@ -446,12 +460,7 @@ function BySpots({ image, onPlaced }: { image: MapImage; onPlaced: (bounds: MapB
         setMarks(next);
         setTooClose(false);
     };
-    const click = (event: MouseEvent<HTMLButtonElement>) => {
-        const rect = event.currentTarget.getBoundingClientRect();
-        const pixel = {
-            x: Math.round(((event.clientX - rect.left) / rect.width) * image.width),
-            y: Math.round(((event.clientY - rect.top) / rect.height) * image.height),
-        };
+    const pick = (pixel: { x: number; y: number }) => {
         update(active, { ...marks[active], pixel });
         if (active === 0) {
             setActive(1);
@@ -519,34 +528,16 @@ function BySpots({ image, onPlaced }: { image: MapImage; onPlaced: (bounds: MapB
                 })}
             </div>
             <p className="text-small text-ink-3">{words.clickWhere}</p>
-            {url !== null && (
-                <button
-                    type="button"
-                    aria-label={words.clickWhere}
-                    className="relative block w-full cursor-crosshair overflow-hidden rounded-box border border-line bg-surface-2"
-                    style={{ aspectRatio: `${image.width} / ${image.height}`, maxHeight: '28rem' }}
-                    onClick={click}
-                >
-                    <img src={url} alt="" draggable={false} className="block size-full object-fill" />
-                    {(['first', 'second'] as const).map((name, index) => {
-                        const mark = marks[index];
-                        return (
-                            mark?.pixel != null && (
-                                <span
-                                    key={name}
-                                    aria-hidden="true"
-                                    className="absolute grid size-5 -translate-1/2 place-items-center rounded-full border-2 border-surface bg-accent font-mono text-micro font-semibold text-on-accent"
-                                    style={{
-                                        left: `${(mark.pixel.x / image.width) * 100}%`,
-                                        top: `${(mark.pixel.y / image.height) * 100}%`,
-                                    }}
-                                >
-                                    {index + 1}
-                                </span>
-                            )
-                        );
-                    })}
-                </button>
+            {drawn.pyramid !== null || drawn.url !== null ? (
+                <SpotPicker
+                    image={image}
+                    pyramid={drawn.pyramid}
+                    url={drawn.url}
+                    marks={marks}
+                    onPick={pick}
+                />
+            ) : (
+                drawn.cutting && <Notice>{t.map.cutting}</Notice>
             )}
             {tooClose && <FieldError>{words.tooClose}</FieldError>}
             <Button
@@ -577,5 +568,89 @@ function BySpots({ image, onPlaced }: { image: MapImage; onPlaced: (bounds: MapB
                 {words.apply}
             </Button>
         </div>
+    );
+}
+
+/**
+ * The image to click on, as wide as there is room for and in its own proportions, from the tiles as
+ * fine as that when it has them: a spot is read in the pixels of the image at its own size.
+ */
+function SpotPicker({
+    image,
+    pyramid,
+    url,
+    marks,
+    onPick,
+}: {
+    image: MapImage;
+    pyramid: Pyramid | null;
+    url: string | null;
+    marks: [Mark, Mark];
+    onPick: (pixel: { x: number; y: number }) => void;
+}) {
+    const { t } = useI18n();
+    const box = useRef<HTMLButtonElement>(null);
+    const [size, setSize] = useState({ width: 0, height: 0 });
+    useLayoutEffect(() => {
+        const element = box.current;
+        if (element === null) {
+            return;
+        }
+        const observer = new ResizeObserver(([entry]) => {
+            if (entry !== undefined) {
+                setSize({ width: entry.contentRect.width, height: entry.contentRect.height });
+            }
+        });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, []);
+    const click = (event: MouseEvent<HTMLButtonElement>) => {
+        const rect = event.currentTarget.getBoundingClientRect();
+        onPick({
+            x: Math.round(((event.clientX - rect.left) / rect.width) * image.width),
+            y: Math.round(((event.clientY - rect.top) / rect.height) * image.height),
+        });
+    };
+    return (
+        <button
+            ref={box}
+            type="button"
+            aria-label={t.settings.map.clickWhere}
+            className="relative block w-full cursor-crosshair overflow-hidden rounded-box bg-surface-2 ring-1 ring-line"
+            // The whole width, the height following: a cap would narrow a tall image, and a click on it land coarser.
+            style={{ aspectRatio: `${image.width} / ${image.height}` }}
+            onClick={click}
+        >
+            {pyramid !== null
+                ? size.width > 0 && (
+                      <ImageTiles
+                          key={image.version}
+                          pyramid={pyramid}
+                          view={{ scale: size.width / image.width, x: 0, y: 0 }}
+                          size={size}
+                      />
+                  )
+                : url !== null && (
+                      <img src={url} alt="" draggable={false} className="block size-full object-fill" />
+                  )}
+            {(['first', 'second'] as const).map((name, index) => {
+                const mark = marks[index];
+                return (
+                    mark?.pixel != null && (
+                        <span
+                            key={name}
+                            aria-hidden="true"
+                            className="absolute grid size-5 -translate-1/2 place-items-center rounded-full border-2 border-surface bg-accent font-mono text-micro font-semibold text-on-accent"
+                            style={{
+                                left: `${(mark.pixel.x / image.width) * 100}%`,
+                                top: `${(mark.pixel.y / image.height) * 100}%`,
+                            }}
+                        >
+                            {index + 1}
+                        </span>
+                    )
+                );
+            })}
+        </button>
     );
 }

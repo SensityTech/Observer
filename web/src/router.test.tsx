@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { RouterProvider } from '@tanstack/react-router';
 import { cleanup, fireEvent, render, waitFor } from '@testing-library/react';
+import { StrictMode } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { meQuery, setupQuery } from './api/auth';
@@ -9,6 +10,7 @@ import type { StoredLaunch } from './api/generated/StoredLaunch';
 import { DEFAULT_LAUNCH, launchQuery } from './api/launch';
 import { nodesQuery } from './api/nodes';
 import { serversQuery } from './api/servers';
+import { AccountLanguage } from './i18n/AccountLanguage';
 import { en } from './i18n/english';
 import { I18nProvider } from './i18n/I18nProvider';
 import { createPanelRouter } from './router';
@@ -117,8 +119,11 @@ const SAVED: StoredLaunch = {
     legacyBuildPath: null,
 };
 
-/** The panel at `path`, its queries already answered as `cached` says. */
-const panel = (path: string, cached: [readonly unknown[], unknown][]) => {
+/**
+ * The panel at `path`, its queries already answered as `cached` says. `strict` renders it as
+ * `main.tsx` does in development: under StrictMode, the account's language read beside the router.
+ */
+const panel = (path: string, cached: [readonly unknown[], unknown][], strict = false) => {
     window.history.replaceState(null, '', path);
     const client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
     // No server tells another set of permissions: each account holds what its own says. No hub.
@@ -128,15 +133,27 @@ const panel = (path: string, cached: [readonly unknown[], unknown][]) => {
         client.setQueryData(key, data);
     }
     const router = createPanelRouter(client);
-    const view = render(
+    const tree = (
         <I18nProvider>
             <QueryClientProvider client={client}>
+                {strict && <AccountLanguage />}
                 <RouterProvider router={router} />
             </QueryClientProvider>
-        </I18nProvider>,
+        </I18nProvider>
     );
+    const view = render(strict ? <StrictMode>{tree}</StrictMode> : tree);
     return { ...view, router };
 };
+
+/** The account as the API answers it a moment later; an aborted request rejects as fetch does. */
+const answering = (answer: () => Promise<Response>) =>
+    vi.fn(
+        (_url: string, { signal }: RequestInit) =>
+            new Promise<Response>((resolve, reject) => {
+                signal?.addEventListener('abort', () => reject(new DOMException('', 'AbortError')));
+                setTimeout(() => answer().then(resolve, reject), 20);
+            }),
+    );
 
 describe('the panel router', () => {
     beforeEach(() => {
@@ -287,6 +304,34 @@ describe('the panel router', () => {
 
         await findByText(en.notFound.title);
         expect(queryByRole('heading', { name: /^Settings/ })).toBeNull();
+    });
+
+    // StrictMode mounts the language's reader of the account twice; leaving, the reader cancels the
+    // account's first request, which the route's guard is waiting on.
+    it('should open a first visit under strict mode, its account read once its request is cancelled', async () => {
+        localStorage.setItem('observer.sessionKey', 'key');
+        vi.stubGlobal(
+            'fetch',
+            answering(async () => Response.json(OWNER)),
+        );
+
+        const { findByRole, queryByText } = panel('/', [[launchQuery.queryKey, SAVED]], true);
+
+        await findByRole('heading', { name: 'Overview' });
+        expect(queryByText(en.failure.unknown)).toBeNull();
+    });
+
+    it('should still say so when the account cannot be read on a first visit under strict mode', async () => {
+        localStorage.setItem('observer.sessionKey', 'key');
+        vi.stubGlobal(
+            'fetch',
+            answering(() => Promise.reject(new TypeError('Failed to fetch'))),
+        );
+
+        const { findByText, queryByRole } = panel('/', [[launchQuery.queryKey, SAVED]], true);
+
+        await findByText(en.failure.network);
+        expect(queryByRole('heading', { name: 'Overview' })).toBeNull();
     });
 
     it('should take the new owner from the account setup to the server setup', async () => {
