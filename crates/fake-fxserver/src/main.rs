@@ -118,7 +118,9 @@
 //! - a started folder of `system_resources` holding the player views' resource answers Observer's
 //!   asks on `/<resource>/pull`, behind the key Observer sets in `observer_view_key`, and plays
 //!   each watched player as a test card in a loop; `fake_view silent|unsupported|stalls` (see
-//!   `views.rs`) makes the watched games never upload, report they cannot encode, or stop.
+//!   `views.rs`) makes the watched games never upload, report they cannot encode, or stop. The
+//!   players an ask's `buffer` names keep their view, and on stdin `fake_die <victim> [killer]` is a
+//!   death, which the next answer sends as a recording of the views kept.
 //!
 //! The main loop runs in a thread named `UV loop: svMain`, as FXServer's does.
 //!
@@ -743,6 +745,12 @@ impl Fake {
             ("fake_hold", Some(resource)) => self.hold(resource),
             ("fake_release", Some(resource)) => self.release(resource),
             ("fake_drop_before_join", Some(id)) => self.drop_before_join(id),
+            ("fake_die", Some(victim)) => {
+                if let Ok(victim) = victim.parse() {
+                    let killer = args.get(1).and_then(|killer| killer.parse().ok());
+                    self.server.views.die(victim, killer);
+                }
+            }
             ("observer_cmd", Some(hex)) if self.bridge.is_some() => self.bridge_command(hex),
             // A convar's name followed by a value sets it, as FXServer's console does for a convar
             // that exists: `sv_` ones are declared, any other once something set it.

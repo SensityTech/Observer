@@ -436,6 +436,105 @@ fn observer_run_restarts_a_crashed_server_with_the_settings_saved_meanwhile_and_
     stops_gracefully_on_sigterm(observer);
 }
 
+/// The bytes a route answers, which need not be text.
+fn download(port: u16, path: &str, session: &(String, String)) -> (u16, Vec<u8>) {
+    let (cookie, key) = session;
+    let request = format!(
+        "GET /api{path} HTTP/1.1\r\nHost: 127.0.0.1:{port}\r\nOrigin: http://127.0.0.1:{port}\r\n\
+         Cookie: {cookie}\r\nX-Observer-Session-Key: {key}\r\nConnection: close\r\n\r\n"
+    );
+    let mut stream = TcpStream::connect(("127.0.0.1", port)).unwrap();
+    stream.write_all(request.as_bytes()).unwrap();
+    let mut response = Vec::new();
+    stream.read_to_end(&mut response).unwrap();
+    let end = response
+        .windows(4)
+        .position(|window| window == b"\r\n\r\n")
+        .unwrap();
+    let head = String::from_utf8_lossy(&response[..end]).into_owned();
+    let status = head.split(' ').nth(1).unwrap().parse().unwrap();
+    (status, response[end + 4..].to_vec())
+}
+
+const KAITO: &str = "license:00000000000000000000000000000000000000a1";
+const MIRA: &str = "license:00000000000000000000000000000000000000b2";
+
+#[test]
+fn a_death_between_marked_players_is_recorded_with_both_views_and_read_from_the_panel() {
+    let (observer, owner) = Observer::start();
+    let (_, data) = observer.lay_out_fake();
+    observer.select(35245);
+    observer.save(&owner, &data, "a.cfg");
+    let send =
+        |method: &str, path: &str, body: Option<Value>| call(observer.port, method, path, Some(&owner), body);
+    for feature in ["views", "recordings"] {
+        let on = send(
+            "PUT",
+            &format!("/features/{feature}"),
+            Some(json!({ "enabled": true })),
+        );
+        assert_eq!(on.status, 200, "{}", on.body);
+    }
+    for license in [KAITO, MIRA] {
+        let path = format!("/servers/default/recordings/marks/{license}");
+        let marked = send("PUT", &path, Some(json!({ "note": null })));
+        assert_eq!(marked.status, 200, "{}", marked.body);
+    }
+    let started = send("POST", "/servers/default/start", None);
+    assert_eq!(started.status, 204, "{}", started.body);
+    wait_for("a.cfg running", || {
+        observer.console_log().contains("] running a.cfg")
+    });
+    for (name, license) in [("Kaito", KAITO), ("Mira", MIRA)] {
+        let line = json!({ "line": format!("fake_join {name} {license}") });
+        let joined = send("POST", "/servers/default/console", Some(line));
+        assert_eq!(joined.status, 200, "{}", joined.body);
+    }
+    wait_for("both marked players keeping their view", || {
+        let log = observer.console_log();
+        log.contains("buffering 1") && log.contains("buffering 2")
+    });
+    let died = send(
+        "POST",
+        "/servers/default/console",
+        Some(json!({ "line": "fake_die 1 2" })),
+    );
+    assert_eq!(died.status, 200, "{}", died.body);
+    wait_for("the recording in the list", || {
+        send("GET", "/servers/default/recordings", None).body["recordings"]
+            .as_array()
+            .is_some_and(|list| !list.is_empty())
+    });
+
+    let list = send("GET", "/servers/default/recordings", None).body;
+    let recording = &list["recordings"][0];
+    assert_eq!(recording["victim"]["name"], "Kaito", "{list}");
+    assert_eq!(recording["victim"]["license"], KAITO);
+    assert_eq!(recording["killer"]["name"], "Mira");
+    assert_eq!(recording["parts"], json!(["victim", "killer"]));
+    assert_eq!(recording["complete"], true);
+    assert_eq!(recording["cause"], "-1569615261");
+    assert_eq!(list["usedBytes"], recording["bytes"]);
+    let id = recording["id"].as_str().unwrap();
+    let (status, bytes) = download(
+        observer.port,
+        &format!("/servers/default/recordings/{id}/victim"),
+        &owner,
+    );
+    assert_eq!(status, 200);
+    assert_eq!(bytes.len() as u64 * 2, recording["bytes"].as_u64().unwrap());
+    assert_eq!(bytes[0], 2, "the stream's settings first");
+    assert!(
+        observer
+            .dir
+            .path()
+            .join(format!("data/recordings/{id}/killer.pov"))
+            .is_file()
+    );
+    let audit = send("GET", "/audit?action=recording_viewed", None).body;
+    assert!(audit.to_string().contains("recording_viewed"), "{audit}");
+}
+
 /// What a service manager does to stop Observer, and FXServer with it.
 #[cfg(unix)]
 fn stops_gracefully_on_sigterm(mut observer: Observer) {
