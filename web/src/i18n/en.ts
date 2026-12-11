@@ -4799,7 +4799,7 @@ export const en = {
             },
             clothing: {
                 name: 'Clothing',
-                about: 'What the clothing resources keep, what they offer, and the budgets they warn about.',
+                about: 'What the clothing resources keep, what they offer, the budgets they warn about, and the share of the processor their work takes.',
             },
             entities: {
                 name: 'Entities',
@@ -5331,6 +5331,10 @@ export const en = {
                 label: 'Megabytes streamed at most',
                 about: 'A finding warns when the resources together stream more, from 10 to 100,000. Empty warns about nothing.',
             },
+            clothingWorkThreads: {
+                label: 'Threads for the clothing work',
+                about: 'Builds, texture conversions, deployments and imports take this many threads at once, from 1 to 64, never more than the machine has. Empty takes a quarter of them, at most eight. These threads always give way to FXServer, and keep to one while it reports hitches.',
+            },
             clothingDropFolder: {
                 label: 'Drop folder',
                 about: 'A folder under the server data folder, which SFTP reaches: files left there go into a resource once they stop changing, then move to imported/ or refused/.',
@@ -5690,6 +5694,8 @@ export const en = {
             offered: 'Offered',
             kept: 'Kept and warned about',
             none: 'No limit',
+            processor: 'Processor',
+            automatic: 'Automatic',
             prune: 'Sweep now',
             pedAbout:
                 'These are files of your own game install: the freemode ped’s .yft, with its skeleton, and its body parts, such as uppr_000_r.ydd, with their textures. Observer ships none of them and keeps them for the previews only. Send the folder that holds them.',
