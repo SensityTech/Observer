@@ -495,22 +495,32 @@ impl ConfinedTree {
         set_rename(&source, &to.handle, new_name, FileLinkInformation, 0).map_err(status_error)
     }
 
-    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
-    /// never replacing. Only the folder is the tree's: the name is made through its held handle.
-    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
-        child(to, new_name)?;
-        let source = File::options()
-            .access_mode(FILE_WRITE_ATTRIBUTES | FILE_READ_ATTRIBUTES | SYNCHRONIZE)
+    /// Whether the file `name` of the folder is the file at `outside`, a path the caller trusts,
+    /// reached by another hard link. Links, reparse points and folders are refused on both sides.
+    pub fn same_file(&self, folder: &Folder, name: &str, outside: &Path) -> Result<bool, TreeError> {
+        child(folder, name)?;
+        let inside = nt_open(
+            &folder.handle,
+            name,
+            FILE_READ_ATTRIBUTES | SYNCHRONIZE,
+            FILE_SHARE,
+            FILE_OPEN,
+            FILE_NON_DIRECTORY_FILE,
+            0,
+        )?;
+        attributes(&inside).map_err(TreeError::Io)?.refuse_reparse()?;
+        let outside = File::options()
+            .access_mode(FILE_READ_ATTRIBUTES | SYNCHRONIZE)
             .share_mode(FILE_SHARE)
             .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(source)
+            .open(outside)
             .map_err(TreeError::Io)?;
-        let attributes = attributes(&source).map_err(TreeError::Io)?;
+        let attributes = attributes(&outside).map_err(TreeError::Io)?;
         attributes.refuse_reparse()?;
         if attributes.is_folder() {
             return Err(TreeError::IsAFolder);
         }
-        set_rename(&source, &to.handle, new_name, FileLinkInformation, 0).map_err(status_error)
+        Ok(file_id(&inside)? == file_id(&outside)?)
     }
 
     /// Where the folder is now, read back from its handle: a folder renamed since it was opened

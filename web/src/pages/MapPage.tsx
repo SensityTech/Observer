@@ -20,7 +20,7 @@ import type { MapLive } from '../api/generated/MapLive';
 import type { MapPlayer } from '../api/generated/MapPlayer';
 import type { MapSettings } from '../api/generated/MapSettings';
 import { Permission } from '../api/generated/Permission';
-import { mapQuery, useMapImage } from '../api/map';
+import { mapQuery } from '../api/map';
 import type { Target } from '../api/moderation';
 import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
@@ -41,7 +41,7 @@ import { WIDE, useMedia } from '../lib/useMedia';
 import { useNow } from '../lib/useNow';
 import { useTopic } from '../live/context';
 import { tierOf, type Tier } from '../map/geometry';
-import { imagePyramid } from '../map/ImageTiles';
+import { useImageDrawn } from '../map/ImageTiles';
 import { MapCanvas, TIER_MARK, type Dot, type MapImageShown } from '../map/MapCanvas';
 import type { MapSearch } from '../map/search';
 import { KickDialog, MessageDialog } from '../moderation/dialogs';
@@ -144,10 +144,7 @@ export function MapPage() {
     // Rockstar's map is the owner's choice; which of its styles shows is each viewer's.
     const imagery = isTileStyle(settings.imagery) ? (style ?? settings.imagery) : settings.imagery;
     const tiles = isTileStyle(imagery) && unsent !== imagery ? imagery : null;
-    // The image's tiles once cut; the image whole only when it cannot be.
-    const cut = view.data?.tiles ?? null;
-    const whole = imagery === 'image' && (cut?.state === 'tooLarge' || cut?.state === 'failed');
-    const imageUrl = useMapImage(whole && image !== null ? image.version : null);
+    const drawn = useImageDrawn(imagery === 'image' ? image : null, view.data?.tiles ?? null);
     const pings = new Map(online.data?.players.map((player) => [player.netId, player.ping]));
     const wanted = find.trim().toLowerCase();
     const listed = players
@@ -167,13 +164,13 @@ export function MapPage() {
         imagery === 'image' &&
         image !== null &&
         settings.bounds !== null &&
-        (cut?.state === 'ready' || imageUrl !== null)
+        (drawn.pyramid !== null || drawn.url !== null)
             ? {
                   width: image.width,
                   height: image.height,
                   version: image.version,
-                  tiles: cut?.state === 'ready' ? imagePyramid(image, cut) : null,
-                  url: imageUrl,
+                  tiles: drawn.pyramid,
+                  url: drawn.url,
               }
             : null;
     const imageNote =
@@ -183,7 +180,7 @@ export function MapPage() {
               ? 'none'
               : settings.bounds === null
                 ? 'unplaced'
-                : cut?.state === 'cutting'
+                : drawn.cutting
                   ? 'cutting'
                   : null;
     const running = status !== null && ['starting', 'online', 'degraded', 'hung'].includes(status.state);

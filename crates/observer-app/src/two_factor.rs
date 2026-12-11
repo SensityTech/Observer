@@ -178,7 +178,7 @@ impl Accounts {
                 Ok(TwoFactorStatus {
                     enabled: user.two_factor,
                     enabled_at: row.and_then(|row| row.enabled_at),
-                    required: user.two_factor_required && user.discord_id.is_none(),
+                    required: user.two_factor_required,
                     recovery_codes_left: two_factor::recovery_codes_left(conn, user_id)?,
                 })
             })
@@ -381,8 +381,9 @@ impl Accounts {
         Ok(TwoFactorSettings { required })
     }
 
-    /// Asks every account with a password for two-factor authentication, or stops asking. The owner
-    /// turns theirs on first: asking it of everyone would otherwise stop them at their next page.
+    /// Asks every account for two-factor authentication, or stops asking: its own, or Discord's for
+    /// an account that signs in with Discord. The owner turns theirs on first: asking it of everyone
+    /// would otherwise stop them at their next page.
     pub async fn set_two_factor_settings(
         &self,
         caller: &Caller,

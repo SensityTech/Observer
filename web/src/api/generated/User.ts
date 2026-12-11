@@ -30,7 +30,8 @@ discordRoles: Array<number>,
  */
 discordId: string | null, mustChangePassword: boolean, 
 /**
- * The account asks for a code from an authenticator app after its password.
+ * The account asks for a code from an authenticator app after its password, or for an account
+ * that signs in with Discord, Discord said at its last sign-in that it asks for one.
  */
 twoFactor: boolean, 
 /**

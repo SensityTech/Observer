@@ -55,6 +55,7 @@ describe('shownOn', () => {
                     createdAt: '2026-12-08T00:00:00Z',
                     permissions: '3',
                     updateRequestedAt: null,
+                    updateTo: null,
                 },
             ],
         };

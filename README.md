@@ -128,8 +128,8 @@ Windows 10 or Windows Server 2016 and later, x64.
 1. From the release, download `observer-<version>-windows-x86_64.zip` and `SHA256SUMS`, and check the
    archive: `Get-FileHash .\observer-<version>-windows-x86_64.zip` must print the hash written next to
    its name in `SHA256SUMS`.
-2. Extract it into a folder of its own, such as `C:\Observer`. It holds `observer.exe` and
-   `THIRD-PARTY-LICENCES.txt`. Keep the path short: FXServer fails on paths over 260 characters, and its
+2. Extract it into a folder of its own, such as `C:\Observer`. It holds `observer.exe`,
+   `start-observer.bat` and `THIRD-PARTY-LICENCES.txt`. Keep the path short: FXServer fails on paths over 260 characters, and its
    deepest files sit 125 characters below the build folders Observer keeps under `data\artifacts\`.
 3. Start `observer.exe` from that folder. Observer reads `observer.toml` from the folder it is started
    from, or the file `--config` names, and keeps `data\` next to it: from a terminal elsewhere, run
@@ -157,7 +157,42 @@ watches the desktop. The panel listens on every interface by default: allow Obse
 firewall only on the networks your staff use, or see [HTTPS](#https).
 
 To start FXServer with Windows, whether or not anyone signs in, install Observer as a
-[Windows service](#windows-service).
+[Windows service](#windows-service). Without the service, `start-observer.bat` starts Observer again
+after an update and after a crash: see [Keep it running](#keep-it-running).
+
+### Keep it running
+
+Observer runs on Windows in one of three ways:
+
+| | `observer.exe` in a console | `start-observer.bat` | [Windows service](#windows-service) |
+|---|---|---|---|
+| Starts | when you start it | when you start it, or as you sign in | with Windows, whether or not anyone signs in |
+| Once it has installed a release | starts again in the same console; a terminal gets its prompt back while Observer goes on in it | starts again in the same console | Windows starts it again |
+| When Observer itself crashes | stays stopped | starts again 5 seconds later, up to 5 crashes in 2 minutes | Windows starts it again 5 seconds later |
+| Stops for good on | **Quit Observer**, Ctrl+C, closing the console, signing out | **Quit Observer**, Ctrl+C, closing the console, signing out | `net stop Observer`, `observer service uninstall` |
+| Status window and tray icon | yes | yes | no: `observer.exe` started in a session shows an icon that opens the panel |
+| Needs | nothing | nothing | a terminal run as administrator, once |
+
+In all three, Observer restarts FXServer after FXServer's own crashes; the table is about Observer.
+
+`start-observer.bat` sits next to `observer.exe` and runs `observer.exe run --keep-running` from its
+own folder. `--keep-running` starts Observer as a process of its own in the same console, and watches
+it:
+
+- Once Observer has installed a release, it exits with 75, and the new executable starts at once. When
+  the new release does not start, the previous one comes back as usual (see [Updates](#updates)).
+- When Observer crashes, it starts again 5 seconds later. After 5 crashes in 2 minutes it stays
+  stopped, and the console says so; `data\logs\` has the reason.
+- **Quit Observer…**, Ctrl+C and closing the console stop FXServer gracefully, then Observer, as
+  always, and nothing starts it again. After Ctrl+C, the console asks `Terminate batch job (Y/N)?`:
+  Observer has stopped already, and either answer closes the console.
+
+To start Observer as you sign in, put a shortcut to the script in the Startup folder: press Win+R,
+run `shell:startup`, and drag `start-observer.bat` into the folder that opens with Alt held, which
+makes a shortcut. A copy of the script would look for `observer.toml` in the Startup folder. Task
+Scheduler does the same with a task that runs the script **At log on** of your account. Either way,
+Observer runs only while that account is signed in; to run it with nobody signed in, install the
+service.
 
 ## Install on Linux
 
@@ -234,9 +269,12 @@ one every 30 seconds, SHA-1.
   alone never stands for the phone.
 - The owner can require it in **Settings › Users and permissions**, once it is on for their own
   account. An account with a password and without it can then only set it up, from the page the panel
-  opens on, and the API refuses everything else until it does.
-- **Accounts that sign in with Discord are never asked:** Discord checks who they are. Ask your staff to
-  turn on two-factor authentication in Discord itself.
+  opens on, and the API refuses everything else until it does. Its live connections close at once.
+- **Accounts that sign in with Discord need it on in Discord itself** while the owner requires it.
+  Discord says whether it is on each time they sign in or confirm who they are with Discord, and only
+  then: without it, Discord's sign-in is refused, and an account already signed in can only sign out,
+  to sign in again once it is on. Turning it off in Discord later shows at the next Discord sign-in.
+  The users list marks each account Discord said has it.
 - A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
   host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
   it works for the owner too. Each change, and each recovery code used, is in the audit log.
@@ -611,8 +649,8 @@ its configuration, or change its executable:
   leaves everything as it was, and a take-over reads no file behind one. Nor does a take-over keep a
   file that another hard link leads to from outside the server folder, unless the store holds that file
   already: such a link may name any file of the host, which the panel would then serve. A clothing
-  resource's files are copied into the server folder in this mode, never linked to Observer's own,
-  which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
+  resource's files are copied into the server folder, as in every mode, never linked to Observer's
+  own, which the account may not read. Crash dumps are not taken from a build's `crashes\` that is a junction.
 - Since the service runs as LocalSystem, the install refuses an executable that Users, Authenticated
   Users or Everyone can change, and warns when another account can: keep Observer in a folder only
   administrators can change, such as `C:\Program Files\Observer`. It also refuses a server folder that is
@@ -779,7 +817,7 @@ Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server
 
 | Command | |
 |---|---|
-| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. `--fxserver-account <name>` on Linux, as root: FXServer runs as that local account, see [FXServer as an account of its own under systemd](#fxserver-as-an-account-of-its-own-under-systemd). |
+| `observer [run]` | Run Observer in the foreground. `--no-window` on Windows: no status window, no tray. `--keep-running` on Windows: start it again in the same console once it has installed a release, and after a crash, see [Keep it running](#keep-it-running). `--fxserver-account <name>` on Linux, as root: FXServer runs as that local account, see [FXServer as an account of its own under systemd](#fxserver-as-an-account-of-its-own-under-systemd). |
 | `observer setup-link` | A new link that creates the owner, while no account exists. |
 | `observer user list` | Accounts, roles and permissions. |
 | `observer user reset-password <name>` | A temporary password, and the account's sessions end. |
@@ -1170,7 +1208,11 @@ is in the audit log.
   16 MB the game streams. An error holds the build back; the version built before stays ready.
 - **The build.** After every change, Observer builds the project in the background as Vestium
   does, with the same file names, the same YMT values and the same metas, and prepares it beside the
-  server's resource. Before the next start of FXServer, two renames swap it in, and the resource it
+  server's resource. The resource holds its own copies of the project's files: an editor, `cp` or an
+  SFTP server that writes one of them in place changes that file alone, never a version of the
+  project. The first deployment copies the whole pack into the server folder, which then holds it a
+  second time on the disk; the ones after copy only the files that changed. Before the next start of
+  FXServer, two renames swap it in, and the resource it
   replaces is kept whole. If FXServer then says it could not start the resource, the one before goes
   back at the start after; **Roll back** asks for that by hand. A start that comes during a long change
   of the projects, such as a take-over or a check of the store, waits for it 15 seconds at most: the
@@ -1770,7 +1812,9 @@ takes its servers out of every list, which never widens a role or an account to 
   (`ban_from_hub`): that is done at the hub. A ban the hub limits to one of its own servers stays
   there, and a ban made on a node, through the hub or not, stays the node's, on the servers it names.
 - **Updates.** Once the hub runs a newer version, its owner can ask an outdated node to run it, with
-  the password again (`POST /api/nodes/{node}/update`). The node hears it as it next tries to connect,
+  **Ask to update…** on its row under **Settings › Nodes** and the password again
+  (`POST /api/nodes/{node}/update`); the row then says when it was asked and whether the node heard
+  it. The node hears it as it next tries to connect,
   and installs that release as its own Updates page would, now, if its owner lets the hub run code on
   the host and the release is the latest GitHub has; otherwise its audit log says why it did not
   (`node_update_refused`). The request holds until the node connects with the hub's version.
@@ -2113,14 +2157,14 @@ elsewhere than Observer; the two other choices load nothing from outside.
 on the host they have the right to use, PNG, JPEG or WebP, up to 16,384 pixels a side and 64 MB.
 Observer keeps a copy in its data folder (`map/`) and serves it only to accounts that see the map.
 Once, in the background, it cuts the image into tiles of 256 pixels at every zoom down to the image's
-own pixels, kept beside it: the map then loads only the tiles it shows, whatever the image's size. A
-PNG without interlacing is read a few rows at a time, so any size is cut in a few tens of megabytes; a
-JPEG, a WebP or an interlaced PNG is decoded whole, so one too large to fit 256 MB that way is not cut,
-and the map loads it whole, as the settings say. One image is cut at a time, whichever server it is
-for. To place it in the game, stand at two spots you know on the image, far apart, pick yourself in
-the list and click where you stand, or type the game coordinates of the image's four edges. **Grid**
-draws a grid of game coordinates, which also stands in for an image not placed yet and for tiles
-Rockstar's servers did not send.
+own pixels, kept beside it: the map, and the settings where the owner places it, then load only the
+tiles they show, whatever the image's size. A PNG without interlacing is read a few rows at a time, so
+any size is cut in a few tens of megabytes; a JPEG, a WebP or an interlaced PNG is decoded whole, so
+one too large to fit 256 MB that way is not cut, and the map loads it whole, as the settings say. One
+image is cut at a time, whichever server it is for. To place it in the game, stand at two spots you
+know on the image, far apart, pick yourself in the list and click where you stand, or type the game
+coordinates of the image's four edges. **Grid** draws a grid of game coordinates, which also stands in
+for an image not placed yet and for tiles Rockstar's servers did not send.
 
 The map moves from the keyboard too: once it has the focus, the arrow keys move it, by a larger step
 with Shift, `+` and `-` zoom in and out at its centre, and `0` or Home shows the whole map. Keys typed
@@ -2270,11 +2314,15 @@ Only the owner installs a release, with the password asked again, and each step 
 - **The swap.** Observer keeps the previous executable beside the new one, as `observer.previous`
   (`observer.previous.exe`), and backs up its database (`pre-update`). The account running Observer
   must be able to write next to its executable: under systemd, keep it out of `/usr` and `/etc`.
+  Under `--keep-running`, the watching process runs from the executable it was started as until it
+  stops: when a later update finds it still running, it becomes `observer.retired.exe`, removed at the
+  first start after it has stopped.
 - **The restart.** Under systemd, Observer exits with 75 and the unit starts it again. On Linux
   otherwise, the new executable takes the place of the old in the same process. On Windows, the new
   executable starts in the same console; a terminal Observer was started from gets its prompt back
-  while Observer goes on in it. As the Windows service, Observer stops with 75 and Windows starts it
-  again.
+  while Observer goes on in it. Under `observer run --keep-running` and as the Windows service,
+  Observer exits with 75 and the process watching it, or Windows, starts it again (see
+  [Keep it running](#keep-it-running)).
 - **When the new release does not start**, Observer puts the previous executable back, and its
   database too if the new release had changed the database's schema, then starts it again. The
   Updates card says so, with the reason. Once a new release has started, it stays: going back is done
@@ -2355,8 +2403,8 @@ and flags. What the sources do not say stays empty. `--commit <sha> --build <n>`
   own: under the [Windows service](#windows-service), or under [systemd](#systemd) with
   `--fxserver-account`. Otherwise any resource FXServer runs can read and change Observer's files, the
   database included, and so take the owner account. Run only resources you trust.
-- **Two-factor authentication covers the panel's passwords only.** Accounts that sign in with Discord
-  rely on Discord's own, and SFTP logs in with SSH keys. The authenticator keys are kept in
+- **Two-factor authentication covers the panel only.** Accounts that sign in with Discord rely on
+  Discord's own, as Discord last said at a sign-in, and SFTP logs in with SSH keys. The authenticator keys are kept in
   `observer.sqlite3` and its backups as the other secrets are, readable by whoever reads the database.
 - **Signing out of Windows stops everything,** unless Observer runs as the Windows service. Observer
   runs in the Windows session it was started from: signing out, over RDP too, stops FXServer and

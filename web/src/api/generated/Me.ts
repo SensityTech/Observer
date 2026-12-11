@@ -25,8 +25,9 @@ discord: boolean,
  */
 twoFactor: boolean, 
 /**
- * The owner asks every account with a password for two-factor authentication and this one
- * has none yet: until it sets it up, the API refuses everything but its own pages.
+ * The owner asks every account for two-factor authentication and this one has none yet, or
+ * for an account that signs in with Discord, Discord has not said it has: until then, the API
+ * refuses everything but its own pages.
  */
 mustSetUpTwoFactor: boolean, 
 /**

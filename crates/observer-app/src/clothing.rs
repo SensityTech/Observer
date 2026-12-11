@@ -66,9 +66,6 @@ pub struct ClothingSetup {
     pub data_dir: PathBuf,
     pub servers: Servers,
     pub own_paths: OwnPaths,
-    /// FXServer runs as an account of its own, which may change the server folder while Observer
-    /// runs as the system: no resource is prepared, put in place or put back there.
-    pub fxserver_apart: bool,
 }
 
 /// Where a project's build stands, as the builder left it.
@@ -107,7 +104,6 @@ struct Inner {
     store: Arc<Store>,
     servers: Servers,
     own_paths: OwnPaths,
-    fxserver_apart: bool,
     writer: Mutex<()>,
     /// Roll backs asked and waiting for the writer, which the deployment before a spawn waits for.
     rolling_back: AtomicUsize,
@@ -204,7 +200,6 @@ impl Clothing {
                 store: Arc::new(store),
                 servers: setup.servers,
                 own_paths: setup.own_paths,
-                fxserver_apart: setup.fxserver_apart,
                 writer: Mutex::new(()),
                 rolling_back: AtomicUsize::new(0),
                 builds: SyncMutex::new(HashMap::new()),
@@ -1409,13 +1404,6 @@ impl Clothing {
     ) -> Result<bool, Error> {
         let _writer = self.inner.writer.lock().await;
         let server = self.server_folder().await.ok();
-        // FXServer under an account of its own reads none of Observer's data folder: the build's
-        // files are copied, not linked.
-        let from_build = if self.inner.fxserver_apart {
-            observer_clothing::deploy::FromBuild::Copy
-        } else {
-            observer_clothing::deploy::FromBuild::Link
-        };
         self.work(move |store| {
             let deployed = store.record(&project.id).map_err(store_error)?.deployed;
             files::sweep_builds(store, &project.id, version, deployed);
@@ -1424,7 +1412,7 @@ impl Clothing {
                 return Ok(false);
             }
             Ok(server.as_ref().is_some_and(|server| {
-                files::prepare(store, server, &project, version, &folder, &manifest, from_build)
+                files::prepare(store, server, &project, version, &folder, &manifest)
                     .inspect_err(|error| warn!(%error, "a clothing build could not be prepared"))
                     .is_ok()
             }))

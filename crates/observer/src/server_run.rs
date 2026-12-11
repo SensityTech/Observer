@@ -55,7 +55,6 @@ pub struct Shared {
     /// `--fxserver-account` says so.
     #[cfg(any(windows, target_os = "linux"))]
     pub run_as: Option<Arc<observer_platform::RunAs>>,
-    pub fxserver_apart: bool,
     /// Observer's own, but in the browser tests.
     pub schedule: ScheduleTimings,
 }
@@ -120,7 +119,6 @@ impl ServerRun {
             bridges,
             #[cfg(any(windows, target_os = "linux"))]
             run_as,
-            fxserver_apart,
             schedule: timings,
         } = shared;
         let place = paths.server(id);
@@ -416,7 +414,6 @@ impl ServerRun {
                 data_dir: place.dir.clone(),
                 servers: servers.clone(),
                 own_paths: own_paths.clone(),
-                fxserver_apart: *fxserver_apart,
             })?;
             clothing_hook.bind(clothing.clone());
             let builder = tokio::spawn({

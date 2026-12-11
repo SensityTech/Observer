@@ -356,6 +356,8 @@ impl Hub {
         let permissions = servers
             .iter()
             .fold(Permissions::NONE, |held, server| held | server.permissions);
+        let update_to = (row.public_key.is_some() && behind(row.version.as_deref(), &self.inner.version))
+            .then(|| self.inner.version.clone());
         NodeEntry {
             key: row.public_key.map(|key| PublicKey::from_bytes(key).fingerprint()),
             pairing_expires_at: row.pairing_expires_at.filter(|_| row.public_key.is_none()),
@@ -368,6 +370,7 @@ impl Hub {
             created_at: row.created_at,
             permissions,
             update_requested_at: row.update_requested_at,
+            update_to,
         }
     }
 
