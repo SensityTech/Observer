@@ -34,6 +34,7 @@ import { secondsSince, useNow } from '../lib/useNow';
 import { KickDialog, MessageDialog } from '../moderation/dialogs';
 import { nameOf } from '../players/words';
 import { useServerStatus } from '../server/context';
+import { WatchButton } from '../views/WatchButton';
 
 /** Where the column's folding is kept, per browser. */
 export const COLUMN_KEY = 'observer.playersColumn';
@@ -532,6 +533,11 @@ function PlayerRow({ player, onAct }: { player: OnlinePlayer; onAct: (acting: Ac
                     {cells}
                 </Link>
             )}
+            <WatchButton
+                iconOnly
+                watched={{ netId: target.netId, name: target.name }}
+                className="flex-none text-ink-3"
+            />
             {actions.length > 0 && (
                 <Menu
                     label={t.moderation.actions(target.name)}

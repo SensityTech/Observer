@@ -6,6 +6,7 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 import type { Me } from '../api/generated/Me';
 import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { onlineQuery } from '../api/players';
+import { viewsStatusQuery } from '../api/views';
 import { MeContext } from '../auth/me';
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
@@ -47,6 +48,8 @@ const MODERATOR: Me = {
 };
 /** A moderator who also kicks and messages players, with what those permissions imply. */
 const KICKER: Me = { ...MODERATOR, permissions: 'a0014000' };
+/** A moderator who may also watch a player's view. */
+const WATCHER: Me = { ...MODERATOR, permissions: (0x4000n | (1n << 39n)).toString(16) };
 const ago = (ms: number) => new Date(NOW - ms).toISOString();
 
 const player = (fields: Partial<OnlinePlayer> & Pick<OnlinePlayer, 'netId'>): OnlinePlayer => ({
@@ -90,12 +93,15 @@ const column = ({
     onOpen = () => {},
     listed = true,
     me = MODERATOR,
+    views = false,
 }: {
     wide?: boolean;
     onOpen?: () => void;
     /** Whether the list is already read; otherwise it is asked of the API. */
     listed?: boolean;
     me?: Me;
+    /** Whether the player views run. */
+    views?: boolean;
 } = {}) => {
     vi.stubGlobal('matchMedia', (query: string) => ({
         matches: wide && query === COLUMN_WIDE,
@@ -106,6 +112,7 @@ const column = ({
     if (listed) {
         client.setQueryData(onlineQuery.queryKey, { players: PLAYERS });
     }
+    client.setQueryData(viewsStatusQuery.queryKey, { running: views });
     return render(
         <I18nProvider>
             <QueryClientProvider client={client}>
@@ -290,6 +297,23 @@ describe('the players column', () => {
         expect(offered).toEqual([en.moderation.message, en.moderation.kick]);
         expect(dialog.getByText(en.moderation.player(3, PLAYERS[0]?.license ?? null))).not.toBeNull();
         expect(getByRole('button', { name: en.moderation.actions(en.online.someone(5)) })).not.toBeNull();
+    });
+
+    it('should watch a player from their row, only while the views run and the account may watch', () => {
+        const off = column({ me: WATCHER });
+        const whileOff = off.queryByRole('button', { name: en.views.watchName('Ruby Vex') });
+        cleanup();
+        const denied = column({ views: true });
+        const withoutPermission = denied.queryByRole('button', { name: en.views.watchName('Ruby Vex') });
+        cleanup();
+
+        const { getByRole } = column({ me: WATCHER, views: true });
+        fireEvent.click(getByRole('button', { name: en.views.watchName('Ruby Vex') }));
+
+        expect(whileOff).toBeNull();
+        expect(withoutPermission).toBeNull();
+        expect(getByRole('dialog', { name: en.views.title('Ruby Vex') })).not.toBeNull();
+        expect(getByRole('button', { name: en.views.watchName(en.online.someone(5)) })).not.toBeNull();
     });
 
     it('should leave the page alone while the players feature is turned off', async () => {
