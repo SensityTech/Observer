@@ -99,6 +99,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::PassNotFound
         | ErrorCode::NoMapImage
         | ErrorCode::CrashNoteNotFound
+        | ErrorCode::RecordingNotFound
         | ErrorCode::FeatureDisabled => StatusCode::NOT_FOUND,
         ErrorCode::ContentNotKept => StatusCode::GONE,
         ErrorCode::Conflict
@@ -244,6 +245,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidMapSettings
         | ErrorCode::TooManyEntities
         | ErrorCode::InvalidEntitiesSettings
+        | ErrorCode::InvalidRecordingsSettings
         | ErrorCode::InvalidLogQuery
         | ErrorCode::InvalidCrashNote
         | ErrorCode::InvalidLogsSettings

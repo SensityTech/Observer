@@ -44,6 +44,7 @@ pub mod nodes;
 pub mod permissions;
 pub mod players;
 pub mod readiness;
+pub mod recordings;
 pub mod resources;
 pub mod schedule;
 pub mod server;
