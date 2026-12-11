@@ -8555,7 +8555,6 @@ export const en = {
             unreadable: 'This recording holds no picture the panel can read.',
             browser:
                 'This browser cannot play the recording: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
-            picture: (role: string, name: string) => `${role}'s view: what ${name} saw`,
             noView: (role: string) =>
                 `No ${role.toLowerCase()}'s view: their game had not been asked to keep one.`,
             notYet: 'Their view starts later.',
@@ -8586,11 +8585,8 @@ export const en = {
             stopTitle: (name: string) => `Stop recording ${name}'s deaths?`,
             stopBody: 'Their game drops the minutes it keeps, at once. The recordings already made stay.',
             stopSubmit: 'Stop recording',
-            noLicence: 'This player has no licence to mark.',
             recorded: 'Recorded',
             markedBy: (name: string, when: string) => `Marked by ${name}, ${when}`,
-            recordings: (count: number) =>
-                `${formatNumber('en', count)} ${plural('en', count, { one: 'recording', other: 'recordings' })}`,
         },
         settings: {
             minutes: (minutes: number) => `${formatNumber('en', minutes)} min`,

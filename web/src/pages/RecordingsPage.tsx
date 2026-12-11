@@ -320,30 +320,16 @@ function Marks({ onDone }: { onDone: (outcome: Outcome) => void }) {
     const canManage = allows(me, Permission.RecordingsManage);
     const marks = useQuery(marksQuery);
     const unmark = useUnmark(onDone);
-    const nameOfMark = (mark: RecordingMark) => mark.name ?? shortLicence(mark.license);
     const stop = (mark: RecordingMark) => (
         <Button
             size="sm"
-            aria-label={words.stopName(nameOfMark(mark))}
+            aria-label={words.stopName(markName(mark))}
             pending={unmark.isPending && unmark.variables.license === mark.license}
-            onClick={() => unmark.mutate({ license: mark.license, name: nameOfMark(mark) })}
+            onClick={() => unmark.mutate({ license: mark.license, name: markName(mark) })}
         >
             {phone ? words.stopShort : words.stop}
         </Button>
     );
-    const player = (mark: RecordingMark) =>
-        mark.player === null ? (
-            <span className="text-ink">{nameOfMark(mark)}</span>
-        ) : (
-            <Link
-                to="/players/$id"
-                params={{ id: String(mark.player) }}
-                className="text-ink underline-offset-2 hover:underline"
-            >
-                {nameOfMark(mark)}
-            </Link>
-        );
-
     return (
         <Card
             id="recordings-marks"
@@ -373,7 +359,9 @@ function Marks({ onDone }: { onDone: (outcome: Outcome) => void }) {
                                 className="flex items-start gap-3 border-b border-line px-4 py-3 last:border-b-0"
                             >
                                 <div className="min-w-0 flex-1">
-                                    <div className="text-ui">{player(mark)}</div>
+                                    <div className="text-ui">
+                                        <MarkName mark={mark} />
+                                    </div>
                                     <MarkedWhen mark={mark} />
                                     {mark.note !== null && (
                                         <div className="mt-1 text-small text-ink-2 [overflow-wrap:anywhere]">
@@ -404,7 +392,9 @@ function Marks({ onDone }: { onDone: (outcome: Outcome) => void }) {
                                 {marks.data.map((mark) => (
                                     <tr key={mark.license} className={table.row}>
                                         <td className={table.td}>
-                                            <div>{player(mark)}</div>
+                                            <div>
+                                                <MarkName mark={mark} />
+                                            </div>
                                             <div className={cn(table.sub, 'font-mono')}>
                                                 {shortLicence(mark.license)}
                                             </div>
@@ -428,6 +418,22 @@ function Marks({ onDone }: { onDone: (outcome: Outcome) => void }) {
                 {words.footer}
             </p>
         </Card>
+    );
+}
+
+const markName = (mark: RecordingMark) => mark.name ?? shortLicence(mark.license);
+
+function MarkName({ mark }: { mark: RecordingMark }) {
+    return mark.player === null ? (
+        <span className="text-ink">{markName(mark)}</span>
+    ) : (
+        <Link
+            to="/players/$id"
+            params={{ id: String(mark.player) }}
+            className="text-ink underline-offset-2 hover:underline"
+        >
+            {markName(mark)}
+        </Link>
     );
 }
 

@@ -4,13 +4,9 @@ import { allRecordings } from '../api/recordings';
 import { useTopic } from '../live/context';
 
 /** Reads the recordings and the marks again whenever `server.recordings` says they changed. */
-export function useRecordingsLive(enabled = true) {
+export function useRecordingsLive() {
     const client = useQueryClient();
-    useTopic(
-        'server.recordings',
-        {
-            event: () => void client.invalidateQueries(allRecordings),
-        },
-        enabled,
-    );
+    useTopic('server.recordings', {
+        event: () => void client.invalidateQueries(allRecordings),
+    });
 }

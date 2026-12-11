@@ -31,29 +31,40 @@ function usePart(recording: Recording, role: RecordingRole) {
     return { has, part, clip };
 }
 
+/** Both views, read, then placed on one clock once neither is still loading. */
+function useTimeline(recording: Recording) {
+    const victim = usePart(recording, 'victim');
+    const killer = usePart(recording, 'killer');
+    const loading = (victim.has && victim.part.isPending) || (killer.has && killer.part.isPending);
+    const victimClip = victim.clip;
+    const killerClip = killer.clip;
+    const at = recording.at;
+    const timeline = useMemo(() => {
+        if (loading) {
+            return null;
+        }
+        const clips: { role: RecordingRole; clip: Clip }[] = [];
+        if (victimClip !== null) {
+            clips.push({ role: 'victim', clip: victimClip });
+        }
+        if (killerClip !== null) {
+            clips.push({ role: 'killer', clip: killerClip });
+        }
+        return lineUp(clips, at);
+    }, [loading, victimClip, killerClip, at]);
+    return { parts: { victim, killer }, loading, timeline };
+}
+
 /** The recording's views side by side, on one clock, with the death marked at its moment on the time bar. */
 export function RecordingPlayer({ recording }: { recording: Recording }) {
     const { t, format } = useI18n();
     const words = t.recordings.player;
-    const victim = usePart(recording, 'victim');
-    const killer = usePart(recording, 'killer');
-    const parts = { victim, killer };
+    const { parts, loading, timeline } = useTimeline(recording);
     const victimCanvas = useRef<HTMLCanvasElement>(null);
     const killerCanvas = useRef<HTMLCanvasElement>(null);
     const canvases = useMemo(() => ({ victim: victimCanvas, killer: killerCanvas }), []);
     const screen = useRef<HTMLDivElement>(null);
     const supported = typeof VideoDecoder !== 'undefined';
-    const loading = ROLES.some((role) => parts[role].has && parts[role].part.isPending);
-    const timeline = useMemo<Timeline | null>(() => {
-        if (loading) {
-            return null;
-        }
-        const clips = ROLES.flatMap((role) => {
-            const clip: Clip | null = role === 'victim' ? victim.clip : killer.clip;
-            return clip === null ? [] : [{ role, clip }];
-        });
-        return lineUp(clips, recording.at);
-    }, [loading, victim.clip, killer.clip, recording.at]);
     const playback = usePlayback(supported ? timeline : null, canvases);
     const at = (position: number) =>
         timeline === null
@@ -201,11 +212,7 @@ function Pane({
                     </Link>
                 )}
             </figcaption>
-            <div
-                role="img"
-                aria-label={words.player.picture(words.roles[role], name)}
-                className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-box border border-line bg-bg-subtle"
-            >
+            <div className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-box border border-line bg-bg-subtle">
                 <canvas
                     ref={canvas}
                     aria-hidden="true"

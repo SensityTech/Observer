@@ -1,37 +1,17 @@
 import { queryOptions } from '@tanstack/react-query';
 
 import { getJson, request, send } from './client';
+import type { Recording } from './generated/Recording';
+import type { RecordingKept } from './generated/RecordingKept';
+import type { RecordingList } from './generated/RecordingList';
+import type { RecordingMark } from './generated/RecordingMark';
+import type { RecordingMarkNote } from './generated/RecordingMarkNote';
+import type { RecordingRole } from './generated/RecordingRole';
+import type { RecordingsSettings } from './generated/RecordingsSettings';
 import { serverPath } from '../servers/current';
 
-export type RecordingRole = 'victim' | 'killer';
-
-export type RecordingPlayer = { license: string | null; name: string | null; player: number | null };
-
-export type Recording = {
-    id: string;
-    at: string;
-    victim: RecordingPlayer;
-    killer: RecordingPlayer | null;
-    cause: string | null;
-    seconds: number;
-    bytes: number;
-    parts: RecordingRole[];
-    kept: boolean;
-    complete: boolean;
-};
-
-export type RecordingList = { recordings: Recording[]; keep: number; usedBytes: number };
-
-export type RecordingMark = {
-    license: string;
-    name: string | null;
-    player: number | null;
-    markedBy: string;
-    markedAt: string;
-    note: string | null;
-};
-
-export type RecordingsSettings = { minutes: number; keep: number; killer: boolean };
+export type { Recording, RecordingMark, RecordingRole, RecordingsSettings };
+export type { RecordingPlayer } from './generated/RecordingPlayer';
 
 const PATH = () => serverPath('/recordings');
 
@@ -61,7 +41,7 @@ export const recordingViewQuery = (id: string, role: RecordingRole) =>
     });
 
 export const keepRecording = (id: string, kept: boolean) =>
-    send<Recording>('PUT', `${PATH()}/${encodeURIComponent(id)}/kept`, { kept });
+    send<Recording>('PUT', `${PATH()}/${encodeURIComponent(id)}/kept`, { kept } satisfies RecordingKept);
 
 export const deleteRecording = (id: string) => send('DELETE', `${PATH()}/${encodeURIComponent(id)}`);
 
@@ -73,7 +53,9 @@ export const marksQuery = queryOptions({
 });
 
 export const markPlayer = (license: string, note: string | null) =>
-    send<RecordingMark>('PUT', `${PATH()}/marks/${encodeURIComponent(license)}`, { note });
+    send<RecordingMark>('PUT', `${PATH()}/marks/${encodeURIComponent(license)}`, {
+        note,
+    } satisfies RecordingMarkNote);
 
 export const unmarkPlayer = (license: string) =>
     send('DELETE', `${PATH()}/marks/${encodeURIComponent(license)}`);

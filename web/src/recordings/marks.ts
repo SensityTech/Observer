@@ -4,7 +4,6 @@ import { useMemo } from 'react';
 import { Permission } from '../api/generated/Permission';
 import { marksQuery, recordingsSettingsQuery } from '../api/recordings';
 import { allows, useMe } from '../auth/me';
-import { useRecordingsLive } from './live';
 
 /**
  * The marked players by licence, for an account that may see them; null while unknown, as when the
@@ -14,7 +13,6 @@ export function useMarks() {
     const me = useMe();
     const allowed = allows(me, Permission.RecordingsView);
     const marks = useQuery({ ...marksQuery, enabled: allowed });
-    useRecordingsLive(allowed);
     return useMemo(
         () => (marks.data === undefined ? null : new Map(marks.data.map((mark) => [mark.license, mark]))),
         [marks.data],
