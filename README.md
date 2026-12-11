@@ -2259,6 +2259,13 @@ Every 6 hours, Observer asks GitHub for the newest stable release. When it is ne
 menu) shows it with its notes. **Install** downloads it, verifies it, then restarts Observer into it.
 Only the owner installs a release, with the password asked again, and each step is in the audit log.
 
+When the owner opens the panel, a window shows the new release and its notes, and asks: install it
+at the next restart or now, **Later** (it asks again the next time the panel opens), or **Not this
+version**, which leaves that release to the owner for good (`POST /api/updates/decline`): it never
+installs by itself and the window no longer offers it, while a newer release is offered as usual.
+The window can also turn on automatic installs, below. A release that installs by itself shows the
+same window once, with when it will install.
+
 - **What is verified, before anything runs.** A release carries `SHA256SUMS` and `SHA256SUMS.sig`,
   the Ed25519 signature of the checksums by the release key, whose public half every Observer is
   built with. The archive must match the signed checksum and the digest GitHub computed when it was
