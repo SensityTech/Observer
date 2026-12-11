@@ -3,6 +3,13 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
+## Unreleased
+
+### Fixes
+
+- The status window could hang for good when the server's status changed while it read it. From then on, the panel's pages stayed empty after sign-in, scheduled restarts no longer came, and the status window stopped answering, while FXServer ran on. Each status is now read alone, there and wherever two were read at once.
+- The console window of Windows Server shows the log's colours instead of their codes as text.
+
 ## 1.0.0
 
 The first stable release. It holds everything since 0.1.0-rc.6: 0.1.0-rc.7 was built but never
