@@ -177,9 +177,9 @@ async fn only_the_owner_chooses_with_the_password_again_and_each_change_is_audit
     let manager = server.member(&owner, "grace", USERS_MANAGE).await;
 
     let read = server.call(Method::GET, SETTINGS, Some(&manager), None).await;
-    let changed = server.choose(&manager, "signIn").await;
+    let chosen = server.choose(&manager, "signIn").await;
     assert_eq!(read.code(), "owner_only");
-    assert_eq!(changed.code(), "owner_only");
+    assert_eq!(chosen.code(), "owner_only");
 
     assert_eq!(
         server.choose(&owner, "signIn").await.status,

@@ -4594,17 +4594,17 @@ export const en = {
     },
     reauth: {
         title: 'Confirm your password',
-        body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes, or longer if the owner chose so.',
         twoFactorTitle: 'Confirm it’s you',
         twoFactorBody:
-            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
+            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes, or longer if the owner chose so.',
         password: 'Password',
         code: 'Code',
         codeHint: 'From your authenticator app, or one of your recovery codes.',
         submit: 'Confirm',
         discordTitle: 'Confirm it’s you',
         discordBody:
-            'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes.',
+            'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes, or longer if the owner chose so.',
         discordSubmit: 'Continue with Discord',
         discordFailed: 'Discord did not confirm who you are',
     },
