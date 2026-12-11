@@ -14,6 +14,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - A player's view plays smoothly. The game sends its frames four times a second, and the panel showed each batch at once, so the picture moved in jumps; each frame now shows at its own time, 0.4 seconds behind. Tried with a real player in GTA V for the first time: 20 frames a second at 960 × 540, under a megabit a second.
 - The panel asks for a hub's nodes only on an Observer that runs the hub, which the list of servers now says to every account. Elsewhere the request answered 404, which the browser logged on every page.
 - French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
+- A player's view stops within twenty seconds once `observer user reset-password` or `observer user reset-two-factor` ends the session watching it. These commands run apart from the Observer that runs, and the view went on until it ended by itself.
 
 ## 1.0.0
 
