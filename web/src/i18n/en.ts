@@ -404,6 +404,16 @@ const permissions = {
         description:
             'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
     },
+    recordingsView: {
+        name: 'Watch the death recordings',
+        description:
+            'Play what marked players saw in the minutes before a death they took part in, and see who is marked. Each recording played is in the audit log.',
+    },
+    recordingsManage: {
+        name: 'Manage the death recordings',
+        description:
+            'Mark and unmark the players whose game keeps its last minutes, keep a recording from the retention, and delete one. The player is not told.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -430,6 +440,7 @@ const features = {
     servers: 'Several servers',
     hub: 'Hub',
     node: 'Node',
+    recordings: 'Death recordings',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -5063,6 +5074,10 @@ export const en = {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
             },
+            switchRecordings: {
+                label: 'Death recordings',
+                about: "The players the staff mark keep the last minutes of their view in their game, through the player views' resource; a death where one of them is the victim or the killer sends Observer those minutes. The player is not told. Needs the player views. Off, no game keeps anything, and the recordings stay.",
+            },
             switchViews: {
                 label: 'Player views',
                 about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
@@ -5937,6 +5952,8 @@ export const en = {
                 viewRelay: "relaying a player's view while someone watches it",
                 nodesPort: "taking the nodes' connections on the hub's port",
                 hubLink: 'keeping the link to the hub open',
+                recordingBuffers:
+                    "keeping the marked players' last minutes and the recordings of their deaths",
             } satisfies Record<FeatureTask, string>,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
@@ -6509,6 +6526,13 @@ export const en = {
             recovery_codes_regenerated: 'Recovery codes renewed',
             recovery_code_used: 'Recovery code used',
             two_factor_requirement_changed: 'Two-factor requirement changed',
+            recording_made: 'Death recorded',
+            recording_viewed: 'Death recording played',
+            recording_kept: 'Death recording kept or released',
+            recording_deleted: 'Death recording deleted',
+            recording_mark_set: 'Player marked for death recordings',
+            recording_mark_removed: 'Player unmarked for death recordings',
+            recordings_settings_changed: 'Death recordings settings changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -9021,6 +9045,9 @@ export const en = {
         node_up_to_date: (params) =>
             `This node runs Observer ${stringParam(params, 'version')}, the hub's version or a newer one: there is nothing to ask it.`,
         ban_from_hub: 'This ban came from the hub: lift or change it there.',
+        recording_not_found: 'This recording no longer exists. The retention or someone may have deleted it.',
+        invalid_recordings_settings:
+            'A game keeps 1 to 5 minutes, and the server keeps 10 to 1,000 recordings.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

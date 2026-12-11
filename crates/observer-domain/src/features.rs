@@ -66,6 +66,10 @@ pub enum Feature {
     /// Lets the hub this Observer paired with use its servers' API, over a link this Observer
     /// opens itself. Off until the owner turns it on.
     Node,
+    /// The deaths of the players the staff mark: their game keeps the last minutes of their view,
+    /// and a death where one of them is the victim or the killer leaves a recording of it. Off
+    /// until the owner turns it on: it records players' screens.
+    Recordings,
 }
 
 /// When a change of a switch takes effect.
@@ -162,6 +166,8 @@ pub enum FeatureTask {
     /// While someone watches a player, asks FXServer for what the player's game uploaded and
     /// sends it to the panels that watch.
     ViewRelay,
+    /// While a marked player plays, has their game keep its view, and keeps what a death sends.
+    RecordingBuffers,
 }
 
 /// When a task of a feature runs.
@@ -202,7 +208,7 @@ pub enum ServerFolder {
 }
 
 impl Feature {
-    pub const ALL: [Self; 18] = [
+    pub const ALL: [Self; 19] = [
         Self::Sftp,
         Self::Changes,
         Self::Tools,
@@ -221,6 +227,7 @@ impl Feature {
         Self::Servers,
         Self::Hub,
         Self::Node,
+        Self::Recordings,
     ];
 
     /// The name on the wire, in the store and in `observer.toml`.
@@ -244,14 +251,15 @@ impl Feature {
             Self::Servers => "servers",
             Self::Hub => "hub",
             Self::Node => "node",
+            Self::Recordings => "recordings",
         }
     }
 
     /// Whether it is on until the owner says otherwise. Debug waits to be asked for, since it
     /// changes a file of the build, and so do the player views, which record players' screens,
     /// the restores, which write over the game database, the crash knowledge, since it shows what
-    /// others wrote, the servers, while running several is new, and the hub and the node, which
-    /// let another host run this one's servers.
+    /// others wrote, the servers, while running several is new, the hub and the node, which let
+    /// another host run this one's servers, and the recordings, which keep players' screens.
     pub const fn on_by_default(self) -> bool {
         !matches!(
             self,
@@ -262,6 +270,7 @@ impl Feature {
                 | Self::Servers
                 | Self::Hub
                 | Self::Node
+                | Self::Recordings
         )
     }
 
@@ -276,6 +285,8 @@ impl Feature {
             Self::Drops => &[Self::Players, Self::Metrics],
             // A view is of a connected player, whom the players' sessions name and see leave.
             Self::Views => &[Self::Players],
+            // The view's resource keeps the marked players' views.
+            Self::Recordings => &[Self::Views],
             _ => &[],
         }
     }
@@ -287,7 +298,7 @@ impl Feature {
         match self {
             // The crash knowledge runs nothing: its routes are all it has.
             Self::Sftp | Self::Restore | Self::CrashKnowledge | Self::Servers => Applies::Now,
-            Self::Tools | Self::Debug | Self::Views => Applies::NextServerStart,
+            Self::Tools | Self::Debug | Self::Views | Self::Recordings => Applies::NextServerStart,
             _ => Applies::ObserverRestart,
         }
     }
@@ -351,6 +362,7 @@ impl Feature {
             run(T::ViewResource, C::ServerStart),
             run(T::ViewRelay, C::Continuous),
         ];
+        const RECORDINGS: &[FeatureTaskRun] = &[run(T::RecordingBuffers, C::Continuous)];
         const HUB: &[FeatureTaskRun] = &[run(T::NodesPort, C::Continuous)];
         const NODE: &[FeatureTaskRun] = &[run(T::HubLink, C::Continuous)];
         match self {
@@ -367,6 +379,7 @@ impl Feature {
             Self::Logs => LOGS,
             Self::Clothing => CLOTHING,
             Self::Views => VIEWS,
+            Self::Recordings => RECORDINGS,
             Self::Hub => HUB,
             Self::Node => NODE,
             Self::Restore | Self::CrashKnowledge | Self::Servers => &[],
@@ -428,6 +441,7 @@ impl Feature {
             Self::Servers => &["servers"],
             Self::Hub => &["hub"],
             Self::Node => &["node"],
+            Self::Recordings => &["recordings"],
         }
     }
 
@@ -448,7 +462,8 @@ impl Feature {
             | Self::Logs
             | Self::Views
             | Self::Restore
-            | Self::CrashKnowledge => ServerFolder::Untouched,
+            | Self::CrashKnowledge
+            | Self::Recordings => ServerFolder::Untouched,
         }
     }
 
@@ -473,6 +488,7 @@ impl Feature {
             Self::Servers => &["/settings/servers"],
             Self::Hub => &["/nodes", "/audit/nodes"],
             Self::Node => &["/settings/node"],
+            Self::Recordings => &["/servers/{server}/recordings"],
         }
     }
 
@@ -507,6 +523,7 @@ impl Feature {
             ],
             Self::Clothing => &[Topic::ServerClothing],
             Self::Hub => &[Topic::Nodes],
+            Self::Recordings => &[Topic::ServerRecordings],
             Self::Sftp
             | Self::Tools
             | Self::Drops

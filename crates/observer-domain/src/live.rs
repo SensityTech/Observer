@@ -105,13 +105,17 @@ pub enum Topic {
     /// deployment. Needs the clothing permission.
     #[serde(rename = "server.clothing")]
     ServerClothing,
+    /// A number that moves whenever the server's recordings or its marked players change. Needs
+    /// the recordings permission.
+    #[serde(rename = "server.recordings")]
+    ServerRecordings,
     /// A hub's nodes, whenever one changes: added, paired, connected, gone, its servers. Every
     /// account follows it, as every account reads the list.
     Nodes,
 }
 
 impl Topic {
-    pub const ALL: [Self; 19] = [
+    pub const ALL: [Self; 20] = [
         Self::Status,
         Self::Audit,
         Self::ServerStatus,
@@ -130,6 +134,7 @@ impl Topic {
         Self::ServerLogsPrivate,
         Self::ServerLogAlerts,
         Self::ServerClothing,
+        Self::ServerRecordings,
         Self::Nodes,
     ];
 }
@@ -232,6 +237,8 @@ pub enum TopicSnapshot {
     ServerLogAlerts(LogAlerts),
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),
+    #[serde(rename = "server.recordings")]
+    ServerRecordings(crate::recordings::RecordingsLive),
     Nodes(crate::nodes::NodeList),
 }
 
@@ -284,6 +291,9 @@ pub enum TopicEvent {
     /// Every project again, whenever one moves: during a build, at most a few times a second.
     #[serde(rename = "server.clothing")]
     ServerClothing(crate::clothing::ClothingLive),
+    /// The number again, whenever the recordings or the marks change.
+    #[serde(rename = "server.recordings")]
+    ServerRecordings(crate::recordings::RecordingsLive),
     /// The whole list again, whenever a node changes.
     Nodes(crate::nodes::NodeList),
 }

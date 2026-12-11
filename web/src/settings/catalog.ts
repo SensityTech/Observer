@@ -80,6 +80,7 @@ export type SettingId =
     | 'switchServers'
     | 'switchHub'
     | 'switchNode'
+    | 'switchRecordings'
     | 'nodeHostCode'
     | 'nodeLoopbackPanel'
     | 'changesEnabled'
@@ -340,6 +341,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchLogs' },
             { id: 'switchClothing' },
             { id: 'switchViews' },
+            { id: 'switchRecordings' },
             { id: 'switchRestore' },
             { id: 'switchCrashKnowledge' },
             { id: 'switchServers' },
@@ -484,6 +486,7 @@ export const SWITCH_OF = {
     servers: 'switchServers',
     hub: 'switchHub',
     node: 'switchNode',
+    recordings: 'switchRecordings',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

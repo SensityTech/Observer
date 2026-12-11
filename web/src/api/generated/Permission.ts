@@ -44,4 +44,6 @@ export const Permission = {
     BackupsRestore: 1n << 40n,
     CrashNotesWrite: 1n << 41n,
     LogsExport: 1n << 42n,
+    RecordingsView: 1n << 43n,
+    RecordingsManage: 1n << 44n,
 } as const;
