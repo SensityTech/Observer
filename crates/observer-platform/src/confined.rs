@@ -1126,6 +1126,25 @@ mod tests {
     }
 
     #[test]
+    fn a_file_is_the_same_as_one_outside_only_through_a_hard_link_between_them() {
+        let (dir, root) = server();
+        let outside = dir.path().join("secret.cfg");
+        fs::hard_link(&outside, root.join("linked.cfg")).unwrap();
+        fs::copy(&outside, root.join("copied.cfg")).unwrap();
+        link_folder(&root.join("junction"), dir.path());
+        let tree = ConfinedTree::open(&root).unwrap();
+
+        assert!(tree.same_file(tree.root(), "linked.cfg", &outside).unwrap());
+        assert!(!tree.same_file(tree.root(), "copied.cfg", &outside).unwrap());
+        for refused in ["resources", "junction", "missing.cfg", "../secret.cfg"] {
+            let answer = tree.same_file(tree.root(), refused, &outside);
+            assert!(answer.is_err(), "{refused}: {answer:?}");
+        }
+        let folder = tree.same_file(tree.root(), "linked.cfg", dir.path());
+        assert!(folder.is_err(), "{folder:?}");
+    }
+
+    #[test]
     fn a_file_linked_from_outside_is_told_apart_from_one_linked_inside() {
         let (dir, root) = server();
         let (_stream, _cached) = cached_stream_file(&root);
