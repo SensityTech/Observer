@@ -266,11 +266,23 @@ impl Features {
             } else if applies == Applies::ObserverRestart {
                 false
             } else {
-                stopped = running
-                    .iter()
-                    .copied()
-                    .filter(|&other| other == feature || other.requires().contains(&feature))
-                    .collect();
+                // What requires a feature that stops, directly or not, stops with it.
+                let mut gone = vec![feature];
+                loop {
+                    let more: Vec<Feature> = running
+                        .iter()
+                        .copied()
+                        .filter(|other| {
+                            !gone.contains(other)
+                                && other.requires().iter().any(|required| gone.contains(required))
+                        })
+                        .collect();
+                    if more.is_empty() {
+                        break;
+                    }
+                    gone.extend(more);
+                }
+                stopped = gone.into_iter().filter(|other| running.contains(other)).collect();
                 running.retain(|other| !stopped.contains(other));
                 !stopped.is_empty()
             }

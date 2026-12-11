@@ -80,7 +80,7 @@ pub fn set_order(conn: &Connection, ids: &[String]) -> Result<(), StoreError> {
 }
 
 /// The tables that keep rows per server, those that others point at last.
-const SERVER_TABLES: [&str; 28] = [
+const SERVER_TABLES: [&str; 30] = [
     "role_servers",
     "user_servers",
     "ban",
@@ -109,6 +109,8 @@ const SERVER_TABLES: [&str; 28] = [
     "tree_process",
     "crash",
     "connection_seen",
+    "recording_marks",
+    "recordings",
 ];
 
 /// Removes the server and everything the state database kept for it alone, its settings included.

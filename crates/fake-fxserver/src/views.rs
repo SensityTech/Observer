@@ -7,10 +7,14 @@
 //! `fake_view` says what the watched games do: `live` (the default), `silent` (they never upload),
 //! `unsupported` (they report they cannot encode), `stalls` (they upload three seconds, then
 //! nothing). Nothing here was measured on a real FXServer with a real player.
+//!
+//! The players an ask's `buffer` names keep their view, which the script says on the console
+//! (`buffering <id>`, `unbuffered <id>`); `fake_die <victim> [killer]` is a death, which the next
+//! answer reports with the clip, whole, as the view of each of the two that keeps one.
 
-use std::collections::HashMap;
+use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
-use std::time::Instant;
+use std::time::{Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Value, json};
 
@@ -64,11 +68,23 @@ struct Running {
     ended: Option<&'static str>,
 }
 
+/// A death the next answer reports.
+struct Death {
+    id: String,
+    victim: u32,
+    killer: Option<u32>,
+    at_ms: u128,
+    roles: Vec<&'static str>,
+}
+
 #[derive(Default)]
 pub struct Views {
     resource: Mutex<Option<String>>,
     running: Mutex<HashMap<String, Running>>,
     clip: Mutex<Option<Clip>>,
+    buffered: Mutex<BTreeSet<u32>>,
+    deaths: Mutex<Vec<Death>>,
+    recorded: Mutex<u32>,
 }
 
 impl Views {
@@ -78,6 +94,97 @@ impl Views {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clear();
+        self.buffered
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clear();
+        self.deaths.lock().unwrap_or_else(PoisonError::into_inner).clear();
+    }
+
+    /// A death the script hears of from the victim's game: a recording of the views kept, or
+    /// none when neither of the two keeps one. Says which on the console.
+    pub fn die(&self, victim: u32, killer: Option<u32>) {
+        let buffered = self.buffered.lock().unwrap_or_else(PoisonError::into_inner);
+        let mut roles = Vec::new();
+        if buffered.contains(&victim) {
+            roles.push("victim");
+        }
+        if killer.is_some_and(|killer| buffered.contains(&killer)) {
+            roles.push("killer");
+        }
+        drop(buffered);
+        if roles.is_empty() {
+            crate::console::script("observer_view", &format!("no recording of {victim}"));
+            return;
+        }
+        let id = {
+            let mut recorded = self.recorded.lock().unwrap_or_else(PoisonError::into_inner);
+            *recorded += 1;
+            format!("fake{}", *recorded)
+        };
+        crate::console::script("observer_view", &format!("recording {id}"));
+        let at_ms = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .map_or(0, |since| since.as_millis());
+        self.deaths
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(Death {
+                id,
+                victim,
+                killer,
+                at_ms,
+                roles,
+            });
+    }
+
+    /// Follows the players the ask names, those connected, and says who begins or stops.
+    fn buffer(&self, asked: &Value, holds: &dyn Fn(u32, Option<&str>) -> bool) {
+        let named: BTreeSet<u32> = asked["buffer"]["players"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter_map(|player| u32::try_from(player.as_u64()?).ok())
+            .filter(|&player| holds(player, None))
+            .collect();
+        let mut buffered = self.buffered.lock().unwrap_or_else(PoisonError::into_inner);
+        for player in named.difference(&buffered) {
+            crate::console::script("observer_view", &format!("buffering {player}"));
+        }
+        for player in buffered.difference(&named) {
+            crate::console::script("observer_view", &format!("unbuffered {player}"));
+        }
+        *buffered = named;
+    }
+
+    /// The deaths heard of since the last ask, each view kept a part sent whole.
+    fn recordings(&self, clip: &Clip) -> Vec<Value> {
+        let mut records = clip.settings.clone();
+        for (kind, timestamp, bytes) in &clip.frames {
+            records.push(*kind);
+            records.extend_from_slice(&timestamp.to_le_bytes());
+            records.extend_from_slice(&u32::try_from(bytes.len()).unwrap_or(0).to_le_bytes());
+            records.extend_from_slice(bytes);
+        }
+        let encoded = crate::http::base64(&records);
+        std::mem::take(&mut *self.deaths.lock().unwrap_or_else(PoisonError::into_inner))
+            .into_iter()
+            .map(|death| {
+                let parts: Vec<Value> = death
+                    .roles
+                    .iter()
+                    .map(|role| json!({ "role": role, "done": true, "records": encoded }))
+                    .collect();
+                json!({
+                    "id": death.id,
+                    "victim": death.victim,
+                    "killer": death.killer,
+                    "cause": -1_569_615_261,
+                    "at": u64::try_from(death.at_ms).unwrap_or(u64::MAX),
+                    "parts": parts,
+                })
+            })
+            .collect()
     }
 
     pub fn stopped(&self, resource: &str) {
@@ -113,6 +220,7 @@ impl Views {
             return (400, "{}".to_owned());
         };
         let asks = asked["views"].as_array().cloned().unwrap_or_default();
+        self.buffer(&asked, holds);
         let mut running = self.running.lock().unwrap_or_else(PoisonError::into_inner);
         running.retain(|view, _| asks.iter().any(|ask| ask["view"] == view.as_str()));
         for ask in &asks {
@@ -156,7 +264,11 @@ impl Views {
                 })
             })
             .collect();
-        (200, json!({ "views": views }).to_string())
+        let recordings = self.recordings(clip);
+        (
+            200,
+            json!({ "views": views, "recordings": recordings }).to_string(),
+        )
     }
 }
 

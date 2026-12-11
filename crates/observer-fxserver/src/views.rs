@@ -5,6 +5,9 @@
 //!
 //! What a game uploads is a run of records: the kind on one byte, the timestamp in microseconds on
 //! eight, the length on four, little-endian, then the bytes. The panel reads the same records.
+//!
+//! The same ask names the marked players whose game keeps the last minutes of its view, and the
+//! answer brings what those games sent of a death since the last ask, in the same records.
 
 use std::fs;
 use std::io;
@@ -15,7 +18,10 @@ use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 pub use hyper::body::Bytes;
 use hyper::{Method, StatusCode};
+use jiff::Timestamp;
+use observer_domain::recordings::RecordingRole;
 use serde::{Deserialize, Serialize};
+use serde_json::Value;
 
 use crate::health::{self, ProbeError};
 use crate::layout::Layout;
@@ -31,6 +37,15 @@ pub const QUALITY: Quality = Quality {
     height: 540,
     fps: 20,
     kbps: 1000,
+};
+
+/// What a marked player's game keeps of its view, for minutes on end: enough to tell what happened
+/// around a death, at half a megabit a second.
+pub const BUFFER_QUALITY: Quality = Quality {
+    width: 640,
+    height: 360,
+    fps: 15,
+    kbps: 500,
 };
 
 const FILES: [(&str, &str); 4] = [
@@ -188,9 +203,25 @@ pub struct ViewAsk {
     pub for_ms: u64,
 }
 
+/// The marked players whose game keeps its view, by server id, and how. Absent, or without
+/// players, no game keeps anything and those that did stop.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct BufferAsk {
+    pub players: Vec<u32>,
+    pub minutes: u8,
+    /// Whether the killer's game is asked for its view too, when it keeps one.
+    pub killer: bool,
+    pub width: u32,
+    pub height: u32,
+    pub fps: u32,
+    pub kbps: u32,
+}
+
 #[derive(Serialize)]
 struct Ask<'a> {
     views: &'a [ViewAsk],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    buffer: Option<&'a BufferAsk>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -214,8 +245,130 @@ pub enum FeedEnd {
 }
 
 #[derive(Deserialize)]
-struct Answer {
+struct RawAnswer {
+    #[serde(default)]
     views: Vec<RawFeed>,
+    #[serde(default)]
+    recordings: Vec<Value>,
+    #[serde(default)]
+    dropped: u64,
+}
+
+/// What the script answered: the views, and what the games sent of deaths since the last ask.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Answer {
+    pub feeds: Vec<Feed>,
+    pub deaths: Vec<Death>,
+    /// The recordings the script let go, holding more than it keeps.
+    pub dropped: u64,
+    /// The entries of `recordings` Observer could not read, left out.
+    pub refused: usize,
+}
+
+/// A death the script made a recording of, and what came of each player's view since the last
+/// ask: a part comes over several answers, until it is `done`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Death {
+    pub id: String,
+    /// The server ids of the victim and the killer.
+    pub victim: u32,
+    pub killer: Option<u32>,
+    pub cause: Option<String>,
+    pub at: Option<Timestamp>,
+    pub parts: Vec<DeathPart>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeathPart {
+    pub role: RecordingRole,
+    pub done: bool,
+    /// Records, as the game wrote them.
+    pub bytes: Bytes,
+}
+
+/// Whether `id` may name a recording: it becomes a folder's name.
+pub fn is_recording_id(id: &str) -> bool {
+    (1..=64).contains(&id.len())
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'_')
+}
+
+fn server_id(value: &Value) -> Option<u32> {
+    match value {
+        Value::Number(number) => number.as_u64().and_then(|id| u32::try_from(id).ok()),
+        Value::String(text) => text.parse().ok(),
+        _ => None,
+    }
+}
+
+fn death(value: &Value) -> Option<Death> {
+    let id = value.get("id")?.as_str()?.to_owned();
+    if !is_recording_id(&id) {
+        return None;
+    }
+    let victim = server_id(value.get("victim")?)?;
+    let killer = match value.get("killer") {
+        None | Some(Value::Null) => None,
+        Some(killer) => Some(server_id(killer)?),
+    };
+    let cause = match value.get("cause") {
+        Some(Value::Number(number)) => Some(number.to_string()),
+        Some(Value::String(text)) if !text.is_empty() => Some(text.chars().take(64).collect()),
+        _ => None,
+    };
+    let at = match value.get("at") {
+        Some(Value::Number(number)) => number
+            .as_i64()
+            .and_then(|ms| Timestamp::from_millisecond(ms).ok()),
+        Some(Value::String(text)) => text.parse().ok(),
+        _ => None,
+    };
+    let mut parts = Vec::new();
+    for part in value.get("parts").and_then(Value::as_array).into_iter().flatten() {
+        let role = RecordingRole::from_name(part.get("role")?.as_str()?)?;
+        let records = part.get("records").and_then(Value::as_str).unwrap_or_default();
+        parts.push(DeathPart {
+            role,
+            done: part.get("done").and_then(Value::as_bool).unwrap_or(false),
+            bytes: Bytes::from(STANDARD.decode(records.as_bytes()).ok()?),
+        });
+    }
+    Some(Death {
+        id,
+        victim,
+        killer,
+        cause,
+        at,
+        parts,
+    })
+}
+
+/// The whole records at the head of `bytes`: their length, and the timestamps of the first and the
+/// last, when there is one.
+pub fn whole_records(bytes: &[u8]) -> (usize, Option<(i64, i64)>) {
+    let mut at = 0;
+    let mut span: Option<(i64, i64)> = None;
+    while let Some(head) = bytes.get(at..at + RECORD_HEAD) {
+        if RecordKind::of(head[0]).is_none() {
+            break;
+        }
+        let mut stamp = [0; 8];
+        stamp.copy_from_slice(&head[1..9]);
+        let mut length = [0; 4];
+        length.copy_from_slice(&head[9..13]);
+        let Ok(length) = usize::try_from(u32::from_le_bytes(length)) else {
+            break;
+        };
+        let end = at + RECORD_HEAD + length;
+        if length > MAX_RECORD || end > bytes.len() {
+            break;
+        }
+        let timestamp = i64::from_le_bytes(stamp);
+        span = Some(span.map_or((timestamp, timestamp), |(first, _)| (first, timestamp)));
+        at = end;
+    }
+    (at, span)
 }
 
 #[derive(Deserialize)]
@@ -260,11 +413,16 @@ impl std::fmt::Debug for ViewEndpoint {
     }
 }
 
-/// Asks the script for `asks`, which starts those it does not run and stops the others, and takes
-/// what their games uploaded since the last ask.
-pub async fn pull(endpoint: &ViewEndpoint, asks: &[ViewAsk]) -> Result<Vec<Feed>, ProbeError> {
-    let body =
-        serde_json::to_vec(&Ask { views: asks }).map_err(|error| ProbeError::Invalid(error.to_string()))?;
+/// Asks the script for `asks`, which starts those it does not run and stops the others, and for
+/// the marked players of `buffer` to keep their view; takes what their games uploaded since the
+/// last ask.
+pub async fn pull(
+    endpoint: &ViewEndpoint,
+    asks: &[ViewAsk],
+    buffer: Option<&BufferAsk>,
+) -> Result<Answer, ProbeError> {
+    let body = serde_json::to_vec(&Ask { views: asks, buffer })
+        .map_err(|error| ProbeError::Invalid(error.to_string()))?;
     let path = format!("/{}/pull", endpoint.resource);
     let headers = [
         (KEY_HEADER, endpoint.key.as_str()),
@@ -287,10 +445,12 @@ pub async fn pull(endpoint: &ViewEndpoint, asks: &[ViewAsk]) -> Result<Vec<Feed>
     read_answer(&body)
 }
 
-fn read_answer(body: &[u8]) -> Result<Vec<Feed>, ProbeError> {
+fn read_answer(body: &[u8]) -> Result<Answer, ProbeError> {
     let invalid = |reason: String| ProbeError::Invalid(reason);
-    let answer: Answer = serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?;
-    answer
+    let answer: RawAnswer = serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?;
+    let total = answer.recordings.len();
+    let deaths: Vec<Death> = answer.recordings.iter().filter_map(death).collect();
+    let feeds = answer
         .views
         .into_iter()
         .map(|feed| {
@@ -307,7 +467,13 @@ fn read_answer(body: &[u8]) -> Result<Vec<Feed>, ProbeError> {
                 records: records(&bytes).map_err(|error| invalid(error.to_string()))?,
             })
         })
-        .collect()
+        .collect::<Result<_, ProbeError>>()?;
+    Ok(Answer {
+        feeds,
+        refused: total - deaths.len(),
+        deaths,
+        dropped: answer.dropped,
+    })
 }
 
 #[cfg(test)]
@@ -358,13 +524,110 @@ mod tests {
                 { "view": "c", "state": "asking", "reason": null, "records": "" },
             ]
         });
-        let feeds = read_answer(body.to_string().as_bytes()).unwrap();
+        let feeds = read_answer(body.to_string().as_bytes()).unwrap().feeds;
         assert_eq!(feeds[0].state, FeedState::Live);
         assert!(feeds[0].gap);
         assert_eq!(feeds[0].records[0].payload(), &[4, 5]);
         assert_eq!(feeds[1].reason, Some(FeedEnd::Left));
         assert_eq!(feeds[1].records, []);
         assert_eq!(feeds[2].state, FeedState::Asking);
+    }
+
+    #[test]
+    fn an_answer_brings_each_death_and_what_came_of_its_parts() {
+        let records = encode_record(RecordKind::KeyFrame, 7, &[4, 5]);
+        let body = serde_json::json!({
+            "views": [],
+            "recordings": [
+                {
+                    "id": "r1", "victim": 3, "killer": "12", "cause": -1_569_615_261, "at": 1_800_000_000_000_i64,
+                    "parts": [
+                        { "role": "victim", "done": true, "records": STANDARD.encode(&records) },
+                        { "role": "killer", "done": false, "records": "" },
+                    ],
+                },
+                { "id": "r2", "victim": 4, "killer": null, "cause": null, "at": "2027-01-15T08:00:00Z", "parts": [] },
+                { "id": "../up", "victim": 4, "parts": [] },
+                { "id": "r3", "victim": "nobody", "parts": [] },
+                { "id": "r4", "victim": 4, "parts": [{ "role": "witness", "records": "" }] },
+            ],
+            "dropped": 2,
+        });
+        let answer = read_answer(body.to_string().as_bytes()).unwrap();
+        assert_eq!(answer.dropped, 2);
+        assert_eq!(answer.refused, 3);
+        let first = &answer.deaths[0];
+        assert_eq!(
+            (first.id.as_str(), first.victim, first.killer),
+            ("r1", 3, Some(12))
+        );
+        assert_eq!(first.cause.as_deref(), Some("-1569615261"));
+        assert_eq!(
+            first.at,
+            Some(Timestamp::from_millisecond(1_800_000_000_000).unwrap())
+        );
+        assert_eq!(first.parts[0].role, RecordingRole::Victim);
+        assert!(first.parts[0].done);
+        assert_eq!(first.parts[0].bytes, Bytes::from(records));
+        assert_eq!(first.parts[1].role, RecordingRole::Killer);
+        assert!(!first.parts[1].done);
+        let second = &answer.deaths[1];
+        assert_eq!((second.killer, second.cause.as_deref()), (None, None));
+        assert_eq!(second.at, Some("2027-01-15T08:00:00Z".parse().unwrap()));
+    }
+
+    #[test]
+    fn an_answer_of_an_older_script_has_no_deaths() {
+        let answer = read_answer(br#"{ "views": [] }"#).unwrap();
+        assert_eq!(answer, Answer::default());
+    }
+
+    #[test]
+    fn whole_records_stop_before_one_cut_short() {
+        let mut bytes = encode_record(RecordKind::Settings, 0, b"{}");
+        bytes.extend(encode_record(RecordKind::KeyFrame, 1_000_000, &[1; 8]));
+        bytes.extend(encode_record(RecordKind::Frame, 3_500_000, &[2; 8]));
+        let whole = bytes.len();
+        bytes.extend(&encode_record(RecordKind::Frame, 4_000_000, &[3; 8])[..10]);
+        assert_eq!(whole_records(&bytes), (whole, Some((0, 3_500_000))));
+        assert_eq!(whole_records(&[]), (0, None));
+        assert_eq!(whole_records(&[9; 20]), (0, None));
+    }
+
+    #[test]
+    fn an_ask_names_the_marked_players_only_when_there_is_a_buffer() {
+        let buffer = BufferAsk {
+            players: vec![3, 12],
+            minutes: 2,
+            killer: true,
+            width: BUFFER_QUALITY.width,
+            height: BUFFER_QUALITY.height,
+            fps: BUFFER_QUALITY.fps,
+            kbps: BUFFER_QUALITY.kbps,
+        };
+        let with = serde_json::to_value(Ask {
+            views: &[],
+            buffer: Some(&buffer),
+        })
+        .unwrap();
+        assert_eq!(
+            with,
+            serde_json::json!({ "views": [], "buffer": { "players": [3, 12], "minutes": 2, "killer": true, "width": 640, "height": 360, "fps": 15, "kbps": 500 } })
+        );
+        let without = serde_json::to_value(Ask {
+            views: &[],
+            buffer: None,
+        })
+        .unwrap();
+        assert_eq!(without, serde_json::json!({ "views": [] }));
+    }
+
+    #[test]
+    fn a_recording_id_never_leaves_its_folder() {
+        assert!(is_recording_id("a1B2-c_3"));
+        for id in ["", "..", "a/b", "a\\b", "a.b", &"a".repeat(65)] {
+            assert!(!is_recording_id(id), "{id}");
+        }
     }
 
     #[test]

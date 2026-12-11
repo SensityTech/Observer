@@ -763,11 +763,10 @@ mod tests {
     }
 
     #[test]
-    fn a_feature_requires_only_earlier_ones_that_require_nothing() {
+    fn a_feature_requires_only_earlier_ones() {
         for (position, feature) in Feature::ALL.into_iter().enumerate() {
             for required in feature.requires() {
                 assert!(Feature::ALL[..position].contains(required), "{feature:?}");
-                assert_eq!(required.requires(), &[], "{feature:?}");
             }
         }
     }

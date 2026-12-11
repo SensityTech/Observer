@@ -5,6 +5,10 @@
 //!
 //! Every viewer is audited twice: when they begin, and when they stop, with how long they watched
 //! and why it ended for them.
+//!
+//! The same asks carry the death recordings: while a marked player is connected, the relay runs
+//! without a viewer, names them for their game to keep its view, and hands what deaths sent to
+//! [`Recordings`].
 
 mod book;
 
@@ -30,13 +34,15 @@ pub use self::book::Packet;
 use self::book::{Book, Left, Player};
 use crate::audit::Record;
 use crate::secrets::{hex, random};
-use crate::{Bans, Caller, Clock, Error, Features, Supervision};
+use crate::{Bans, Caller, Clock, Error, Features, Recordings, Supervision};
 
 /// The least time between two asks: FXServer lets one address make 10 requests a second to a
 /// resource's handler before it refuses it for 15 seconds.
 const ASK_EVERY: Duration = Duration::from_millis(250);
 /// After FXServer refused for asking too often, the time it refuses for, and a little more.
 const REFUSED_FOR: Duration = Duration::from_secs(16);
+/// How often, while the recordings run, Observer looks for a marked player among those connected.
+const MARKED_EVERY: Duration = Duration::from_secs(2);
 
 pub struct ViewsSetup {
     pub db: Database,
@@ -44,6 +50,7 @@ pub struct ViewsSetup {
     pub supervision: Supervision,
     pub bans: Bans,
     pub features: Features,
+    pub recordings: Recordings,
 }
 
 /// The player views service. Clones share it.
@@ -58,6 +65,7 @@ struct Inner {
     supervisor: Supervisor,
     bans: Bans,
     features: Features,
+    recordings: Recordings,
     shared: Mutex<Shared>,
     stop: CancellationToken,
     tasks: TaskTracker,
@@ -107,6 +115,7 @@ impl Views {
                 supervisor: setup.supervision.supervisor().clone(),
                 bans: setup.bans,
                 features: setup.features,
+                recordings: setup.recordings,
                 shared: Mutex::default(),
                 stop: CancellationToken::new(),
                 tasks: TaskTracker::new(),
@@ -151,11 +160,7 @@ impl Views {
                 Instant::now(),
                 inner.clock.now(),
             )?;
-            if !shared.relaying {
-                shared.relaying = true;
-                let relay = self.clone();
-                inner.tasks.spawn(async move { relay.relay().await });
-            }
+            self.relay_from(&mut shared);
             joined
         };
         let viewer = Viewer {
@@ -192,14 +197,52 @@ impl Views {
         inner.tasks.wait().await;
     }
 
+    /// Starts the relay unless it runs.
+    fn relay_from(&self, shared: &mut Shared) {
+        if !shared.relaying {
+            shared.relaying = true;
+            let relay = self.clone();
+            self.inner.tasks.spawn(async move { relay.relay().await });
+        }
+    }
+
+    /// Starts the relay whenever a marked player is connected while the recordings run: at once
+    /// when a mark changes, otherwise every [`MARKED_EVERY`]. Waits for the feature while it is off.
+    pub fn follow_marks(&self) {
+        let views = self.clone();
+        self.inner.tasks.spawn(async move { views.marks().await });
+    }
+
+    async fn marks(self) {
+        let inner = &self.inner;
+        let mut running = inner.features.running();
+        loop {
+            let on = inner.features.runs(Feature::Recordings);
+            if on && self.endpoint().is_some() {
+                let connected = inner.bans.connected_players().unwrap_or_default();
+                if inner.recordings.wants_relay(&connected) {
+                    self.relay_from(&mut inner.shared());
+                }
+            }
+            tokio::select! {
+                () = inner.stop.cancelled() => return,
+                changed = running.changed() => if changed.is_err() {
+                    return;
+                },
+                () = inner.recordings.marks_changed(), if on => {}
+                () = tokio::time::sleep(MARKED_EVERY), if on => {}
+            }
+        }
+    }
+
     fn endpoint(&self) -> Option<ViewEndpoint> {
         let readings = self.inner.supervisor.readings();
         let readings = readings.borrow();
         readings.run.as_ref().and_then(|run| run.view.clone())
     }
 
-    /// Asks FXServer for the views under way as long as there are any, then once more for none,
-    /// so that the last player's game stops at once.
+    /// Asks FXServer for the views under way and the marked players' views as long as there are
+    /// any, then once more for none, so that the last player's game stops at once.
     async fn relay(self) {
         let inner = &self.inner;
         let mut failing = false;
@@ -207,6 +250,9 @@ impl Views {
         loop {
             let began = Instant::now();
             let endpoint = self.endpoint();
+            let connected = inner.bans.connected_players().unwrap_or_default();
+            let buffer = inner.recordings.buffer(&connected);
+            let mut deaths = Vec::new();
             let asks = {
                 let mut shared = inner.shared();
                 if !inner.features.runs(Feature::Views) {
@@ -223,12 +269,20 @@ impl Views {
             if let Some(endpoint) = endpoint {
                 let answer = tokio::select! {
                     () = inner.stop.cancelled() => return,
-                    answer = resource::pull(&endpoint, &asks) => answer,
+                    answer = resource::pull(&endpoint, &asks, buffer.as_ref()) => answer,
                 };
                 match answer {
-                    Ok(feeds) => {
+                    Ok(answer) => {
                         failing = false;
-                        inner.shared().book.apply(feeds, Instant::now());
+                        inner.shared().book.apply(answer.feeds, Instant::now());
+                        if answer.dropped > 0 || answer.refused > 0 {
+                            warn!(
+                                dropped = answer.dropped,
+                                refused = answer.refused,
+                                "the player views' resource let recordings go, or sent some Observer could not read"
+                            );
+                        }
+                        deaths = answer.deaths;
                     }
                     Err(ProbeError::Status(429)) => {
                         warn!("FXServer refused the player views for asking too often; they wait");
@@ -243,14 +297,15 @@ impl Views {
                 }
                 asked = Some(endpoint);
             }
+            inner.recordings.take(deaths, &connected, Instant::now());
             let empty = {
                 let mut shared = inner.shared();
                 shared.book.tick(Instant::now());
                 shared.book.is_empty()
             };
-            if empty {
+            if empty && !inner.recordings.wants_relay(&connected) {
                 if let Some(endpoint) = asked.take() {
-                    let _ = resource::pull(&endpoint, &[]).await;
+                    let _ = resource::pull(&endpoint, &[], None).await;
                 }
                 // A view that began meanwhile keeps the relay going: it is still the one running.
                 let mut shared = inner.shared();
