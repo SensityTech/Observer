@@ -217,7 +217,11 @@ pub fn hand_over(takeover: &Takeover, others: Vec<String>, paths: &DataPaths, ex
     }
 }
 
-pub(crate) fn roll_back(data_dir: &Path, mut handover: Handover, reason: RollbackReason) -> anyhow::Result<Relaunch> {
+pub(crate) fn roll_back(
+    data_dir: &Path,
+    mut handover: Handover,
+    reason: RollbackReason,
+) -> anyhow::Result<Relaunch> {
     swap::restore(&handover.executable, &handover.previous)
         .with_context(|| format!("cannot put {} back", handover.previous.display()))?;
     handover.state = HandoverState::RolledBack {

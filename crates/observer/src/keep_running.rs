@@ -169,8 +169,16 @@ mod tests {
         assert_eq!(crashes.next(Some(0), false, now), Next::Stop);
         assert_eq!(crashes.next(Some(75), false, now), Next::StartNow);
         assert_eq!(crashes.next(Some(1), false, now), Next::StartAfterCrash);
-        assert_eq!(crashes.next(Some(75), true, now), Next::Stop, "Ctrl+C before the update's exit");
-        assert_eq!(crashes.next(Some(1), true, now), Next::Stop, "a crash in the middle of a stop");
+        assert_eq!(
+            crashes.next(Some(75), true, now),
+            Next::Stop,
+            "Ctrl+C before the update's exit"
+        );
+        assert_eq!(
+            crashes.next(Some(1), true, now),
+            Next::Stop,
+            "a crash in the middle of a stop"
+        );
     }
 
     #[test]
@@ -188,7 +196,10 @@ mod tests {
             );
         }
         for crash in 0..4 {
-            assert_eq!(fast.next(Some(-1_073_741_819), false, at(crash * 25)), Next::StartAfterCrash);
+            assert_eq!(
+                fast.next(Some(-1_073_741_819), false, at(crash * 25)),
+                Next::StartAfterCrash
+            );
         }
         assert_eq!(fast.next(None, false, at(110)), Next::GiveUp);
     }

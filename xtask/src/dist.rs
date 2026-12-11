@@ -502,7 +502,10 @@ mod tests {
             .unwrap()
             .read_to_string(&mut script)
             .unwrap();
-        assert_eq!(script, "@cd /d \"%~dp0\" && \"%~dp0observer.exe\" run --keep-running\r\n");
+        assert_eq!(
+            script,
+            "@cd /d \"%~dp0\" && \"%~dp0observer.exe\" run --keep-running\r\n"
+        );
     }
 
     #[test]
