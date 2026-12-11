@@ -71,20 +71,24 @@ local function playerBehind(entity)
     return GetPlayerServerId(player)
 end
 
-local function tellDeath(ped)
+local function tellDeath(ped, weapon)
     if toldDeath then
         return
     end
     toldDeath = true
     SendNUIMessage({ type = 'died' })
     local cause = GetPedCauseOfDeath(ped)
+    if cause == 0 then
+        cause = weapon or 0
+    end
     TriggerServerEvent(RESOURCE .. ':died', {
         killer = playerBehind(GetPedSourceOfDeath(ped)),
         cause = cause ~= 0 and cause or nil,
     })
 end
 
--- The first value of CEventNetworkEntityDamage is the damaged entity.
+-- CEventNetworkEntityDamage's values, as measured on game build 3889: the damaged entity first, the
+-- weapon seventh. GET_PED_CAUSE_OF_DEATH gave 0 for a fall the event named.
 AddEventHandler('gameEventTriggered', function(name, data)
     if name ~= 'CEventNetworkEntityDamage' or type(data) ~= 'table' then
         return
@@ -93,7 +97,7 @@ AddEventHandler('gameEventTriggered', function(name, data)
     if data[1] ~= ped or not IsEntityDead(ped) then
         return
     end
-    tellDeath(ped)
+    tellDeath(ped, data[7])
 end)
 
 CreateThread(function()
