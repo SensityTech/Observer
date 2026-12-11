@@ -125,6 +125,7 @@ function Offer({ view, release, onClose }: PromptProps) {
             title={words.title(version)}
             className="max-w-2xl"
             closeOnBackdrop={false}
+            focusField={false}
             onClose={later}
             onSubmit={() => install.mutate()}
             footer={
@@ -186,6 +187,7 @@ function Planned({ view, release, job, onClose }: PromptProps & { job: UpdateJob
             title={words.title(release.version)}
             className="max-w-2xl"
             closeOnBackdrop={false}
+            focusField={false}
             onClose={seen}
             footer={
                 <>
