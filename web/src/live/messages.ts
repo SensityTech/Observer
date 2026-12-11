@@ -317,6 +317,7 @@ const AUDIT_ACTIONS = {
     observer_update_cancelled: true,
     observer_update_finished: true,
     observer_update_settings_changed: true,
+    observer_update_declined: true,
     resource_started: true,
     resource_stopped: true,
     resource_restarted: true,

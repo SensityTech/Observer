@@ -23,6 +23,7 @@ import { OnlineButton, OnlineColumn } from './OnlineColumn';
 import { ServerControls } from './ServerControls';
 import { SignedIn } from './SignedIn';
 import { StatusBar } from './StatusBar';
+import { UpdatePrompt } from '../updates/UpdatePrompt';
 import { UpdateSignal } from '../updates/UpdateSignal';
 import { CommandPalette } from './CommandPalette';
 import { navSections, opensEntry, type NavEntry } from './nav';
@@ -157,6 +158,7 @@ export function AppShell() {
 
                 {players && <OnlineColumn open={playersOpen} onOpen={openPlayers} onClose={closePlayers} />}
                 <CommandPalette me={me} open={paletteOpen} onOpen={openPalette} onClose={closePalette} />
+                {me.isOwner && <UpdatePrompt />}
             </div>
         </SignedIn>
     );

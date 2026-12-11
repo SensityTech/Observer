@@ -5,6 +5,8 @@ import { useState } from 'react';
 import { ApiError } from '../api/client';
 import type { UpdatesView } from '../api/generated/UpdatesView';
 import { changeUpdateSettings, updatesQuery } from '../api/updates';
+import { Button } from '../components/Button';
+import { Dialog } from '../components/Dialog';
 import { Notice } from '../components/Notice';
 import { Switch } from '../components/Switch';
 import { errorMessage } from '../i18n/errors';
@@ -59,21 +61,27 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
     const client = useQueryClient();
     const [autoInstall, setAutoInstall] = useState(view.autoInstall);
     const [outcome, setOutcome] = useState<Outcome | null>(null);
+    const [asking, setAsking] = useState(false);
     const save = useMutation({
         mutationFn: () => changeUpdateSettings({ autoInstall }),
         onMutate: () => setOutcome(null),
         onSuccess: (next) => {
+            setAsking(false);
             client.setQueryData(updatesQuery.queryKey, next);
             setAutoInstall(next.autoInstall);
             setOutcome({ tone: 'success', message: words.saved });
         },
-        onError: (error) => setOutcome({ tone: 'danger', message: errorMessage(t, error) }),
+        onError: (error) => {
+            setAsking(false);
+            setOutcome({ tone: 'danger', message: errorMessage(t, error) });
+        },
     });
     const changed = autoInstall !== view.autoInstall;
+    // Turned on, releases replace Observer's executable without a click: the owner reads that first.
     useSection({
         changed: changed ? ['autoInstall'] : [],
         pending: save.isPending,
-        save: () => save.mutate(),
+        save: () => (autoInstall ? setAsking(true) : save.mutate()),
         discard: () => {
             setAutoInstall(view.autoInstall);
             if (keyboardLeft()) {
@@ -107,6 +115,24 @@ function AutoInstallForm({ view }: { view: UpdatesView }) {
                     )}
                 </SettingRow>
             </SettingsGroup>
+            {asking && (
+                <Dialog
+                    title={words.confirmTitle}
+                    role="alertdialog"
+                    onClose={() => setAsking(false)}
+                    footer={
+                        <>
+                            <Button onClick={() => setAsking(false)}>{t.common.cancel}</Button>
+                            <Button tone="ink" pending={save.isPending} onClick={() => save.mutate()}>
+                                {words.confirm}
+                            </Button>
+                        </>
+                    }
+                >
+                    <p className="text-body text-pretty text-ink-2">{t.settings.items.autoInstall.about}</p>
+                    <p className="text-small text-pretty text-ink-3">{words.confirmNote}</p>
+                </Dialog>
+            )}
         </div>
     );
 }

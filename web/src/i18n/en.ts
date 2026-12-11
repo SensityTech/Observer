@@ -6149,6 +6149,10 @@ export const en = {
                 `Observer ${version} is verified and waits for a scheduled restart.`,
             underWay: (version: string) => `Observer ${version} is being downloaded and verified.`,
             seeIt: 'See it on the About page, where you can cancel it',
+            confirmTitle: 'Let new releases install by themselves?',
+            confirmNote:
+                'The About page says what is planned and when, and cancels it; a window says so when you open the panel. Turn this off here at any time.',
+            confirm: 'Turn on',
         },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,
@@ -6465,6 +6469,7 @@ export const en = {
             observer_update_cancelled: 'Observer update cancelled',
             observer_update_finished: 'Observer update finished',
             observer_update_settings_changed: 'Automatic Observer updates changed',
+            observer_update_declined: 'Observer update declined',
             resource_started: 'Resource started',
             resource_stopped: 'Resource stopped',
             resource_restarted: 'Resource restarted',
@@ -7089,7 +7094,22 @@ export const en = {
                     `Observer does not install ${version} by itself: its install was cancelled. Install it here, or wait for a newer release.`,
                 rolledBack: (version: string) =>
                     `Observer does not install ${version} by itself: it did not start. Install it here, or wait for a newer release.`,
+                declined: (version: string) =>
+                    `Observer does not install ${version} by itself: you chose not to. Install it here, or wait for a newer release.`,
             } satisfies Record<HoldReason, (version: string) => string>,
+        },
+        prompt: {
+            title: (version: string) => `Observer ${version} is out`,
+            intro: (current: string, version: string) =>
+                `This Observer runs ${current}. Here is what ${version} changes, as its release notes say.`,
+            byItself: (version: string, time: string) =>
+                `Observer verified ${version} and installs it by itself at the next scheduled restart, ${time}, as Settings › Updates has it. Here is what it changes.`,
+            byItselfNone: (version: string) =>
+                `Observer verified ${version} and installs it by itself at the next scheduled restart, as Settings › Updates has it; none is planned while FXServer runs. Here is what it changes.`,
+            alsoAuto: 'From now on, install new stable releases by themselves',
+            later: 'Later',
+            decline: 'Not this version',
+            ok: 'OK',
         },
         restarting: (version: string) =>
             `Observer is restarting into ${version}. The panel reconnects and reloads by itself.`,

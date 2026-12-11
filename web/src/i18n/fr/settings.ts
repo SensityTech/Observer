@@ -1397,6 +1397,10 @@ export const settings = section('settings', {
         plannedNoRestart: (version) => `Observer ${version} est vérifié et attend un redémarrage planifié.`,
         underWay: (version) => `Observer ${version} est en cours de téléchargement et de vérification.`,
         seeIt: 'Le voir sur la page À propos, où vous pouvez l’annuler',
+        confirmTitle: 'Laisser les nouvelles versions s’installer d’elles-mêmes\u202f?',
+        confirmNote:
+            'La page À propos dit ce qui est prévu et quand, et l’annule\u202f; une fenêtre le dit quand vous ouvrez le panel. Désactivez ceci ici à tout moment.',
+        confirm: 'Activer',
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

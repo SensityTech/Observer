@@ -305,6 +305,7 @@ export const audit = section('audit', {
         observer_update_cancelled: 'Mise à jour d’Observer annulée',
         observer_update_finished: 'Mise à jour d’Observer terminée',
         observer_update_settings_changed: 'Mises à jour automatiques d’Observer modifiées',
+        observer_update_declined: 'Mise à jour d’Observer refusée',
         resource_started: 'Ressource démarrée',
         resource_stopped: 'Ressource arrêtée',
         resource_restarted: 'Ressource redémarrée',

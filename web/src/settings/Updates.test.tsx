@@ -1,11 +1,21 @@
-import { cleanup, fireEvent, screen } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { cleanup, fireEvent, screen, within } from '@testing-library/react';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { UpdatesView } from '../api/generated/UpdatesView';
 import { en } from '../i18n/english';
 import { openSettings } from './fixtures';
 
 const words = en.settings.updates;
+
+beforeAll(() => {
+    // jsdom has the element but not its modal methods.
+    HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+        this.open = true;
+    };
+    HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+        this.open = false;
+    };
+});
 
 /** The API, answering each `METHOD /path` from `routes`; anything else is not found. */
 const serve = (routes: Record<string, (body: unknown) => Response>) => {
@@ -52,6 +62,9 @@ describe('Update settings', () => {
 
         fireEvent.click(screen.getByRole('switch', { name: en.settings.items.autoInstall.label }));
         fireEvent.click(screen.getByRole('button', { name: en.settings.bar.save }));
+        const asked = await screen.findByRole('alertdialog', { name: words.confirmTitle });
+        expect(sent.some(({ route }) => route === 'PUT /updates/settings')).toBe(false);
+        fireEvent.click(within(asked).getByRole('button', { name: words.confirm }));
 
         await screen.findByText(words.saved);
         expect(sent.find(({ route }) => route === 'PUT /updates/settings')?.body).toEqual({
