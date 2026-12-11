@@ -428,6 +428,38 @@ fn party(player: &ConnectedPlayer) -> Party {
     }
 }
 
+/// The parts of a recording, each cut to its whole records, and what they last and weigh.
+struct Whole {
+    parts: Vec<(RecordingRole, Vec<u8>)>,
+    seconds: u32,
+    bytes: u64,
+}
+
+/// `None` when no part holds a whole record.
+fn whole(parts: Vec<(RecordingRole, Vec<u8>)>) -> Option<Whole> {
+    let mut kept = Whole {
+        parts: Vec::new(),
+        seconds: 0,
+        bytes: 0,
+    };
+    for (role, mut records) in parts {
+        let (length, span) = whole_records(&records);
+        records.truncate(length);
+        if records.is_empty() {
+            continue;
+        }
+        let seconds = span.map_or(0, |(first, last)| {
+            u64::try_from(last.saturating_sub(first))
+                .unwrap_or(0)
+                .div_ceil(1_000_000)
+        });
+        kept.seconds = kept.seconds.max(u32::try_from(seconds).unwrap_or(u32::MAX));
+        kept.bytes += u64::try_from(records.len()).unwrap_or(u64::MAX);
+        kept.parts.push((role, records));
+    }
+    (!kept.parts.is_empty()).then_some(kept)
+}
+
 impl State {
     fn is_marked(&self, player: &ConnectedPlayer) -> bool {
         player
@@ -449,50 +481,21 @@ impl Inner {
 
     /// Writes a recording's parts, its row and the retention's removals, then the files of what
     /// the retention removed. A recording of which nothing came is left out.
-    async fn write(self: &Arc<Self>, recording: Finished) {
+    async fn write(self: &Arc<Self>, mut recording: Finished) {
         if !is_recording_id(&recording.id) {
             return;
         }
-        let mut parts = Vec::new();
-        let mut seconds = 0;
-        let mut bytes = 0;
-        for (role, mut records) in recording.parts {
-            let (whole, span) = whole_records(&records);
-            records.truncate(whole);
-            if records.is_empty() {
-                continue;
-            }
-            let length = span.map_or(0, |(first, last)| {
-                u64::try_from(last.saturating_sub(first))
-                    .unwrap_or(0)
-                    .div_ceil(1_000_000)
-            });
-            seconds = seconds.max(u32::try_from(length).unwrap_or(u32::MAX));
-            bytes += records.len() as u64;
-            parts.push((role, records));
-        }
-        if parts.is_empty() {
+        let Some(Whole {
+            parts,
+            seconds,
+            bytes,
+        }) = whole(std::mem::take(&mut recording.parts))
+        else {
             warn!(recording = %recording.id, "a death sent nothing of the marked players' views; no recording is kept");
             return;
-        }
-        let folder = self.dir.join(&recording.id);
-        let files: Vec<(PathBuf, Vec<u8>)> = parts
-            .into_iter()
-            .map(|(role, records)| (folder.join(format!("{}.pov", role.as_str())), records))
-            .collect();
-        let roles: Vec<RecordingRole> = files
-            .iter()
-            .filter_map(|(path, _)| path.file_stem()?.to_str().and_then(RecordingRole::from_name))
-            .collect();
-        let written = tokio::task::spawn_blocking(move || -> std::io::Result<()> {
-            std::fs::create_dir_all(&folder)?;
-            for (path, records) in files {
-                std::fs::write(path, records)?;
-            }
-            Ok(())
-        })
-        .await;
-        if let Err(error) = written.map_err(std::io::Error::other).and_then(|written| written) {
+        };
+        let roles: Vec<RecordingRole> = parts.iter().map(|(role, _)| *role).collect();
+        if let Err(error) = self.write_files(&recording.id, parts).await {
             warn!(recording = %recording.id, %error, "a recording could not be written");
             self.remove_files(vec![recording.id]).await;
             return;
@@ -560,6 +563,19 @@ impl Inner {
                 self.remove_files(vec![id]).await;
             }
         }
+    }
+
+    async fn write_files(&self, id: &str, parts: Vec<(RecordingRole, Vec<u8>)>) -> std::io::Result<()> {
+        let folder = self.dir.join(id);
+        tokio::task::spawn_blocking(move || {
+            std::fs::create_dir_all(&folder)?;
+            for (role, records) in parts {
+                std::fs::write(folder.join(format!("{}.pov", role.as_str())), records)?;
+            }
+            Ok(())
+        })
+        .await
+        .map_err(std::io::Error::other)?
     }
 
     async fn remove_files(&self, ids: Vec<String>) {
