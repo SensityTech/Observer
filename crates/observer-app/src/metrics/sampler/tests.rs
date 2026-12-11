@@ -1355,3 +1355,38 @@ async fn a_write_that_outlasts_the_next_slot_does_not_cost_that_slot() {
     assert_eq!(published, slots);
     assert_eq!(written, slots);
 }
+
+#[test]
+fn a_degraded_slot_counts_its_seconds_and_those_of_each_problem_behind_it() {
+    let mut values = Values::default();
+    health_seconds(
+        &mut values,
+        ServerState::Degraded,
+        &[Problem::MainThreadStalled, Problem::HeartbeatLate],
+    );
+    assert_eq!(values.get(Column::Degraded), Some(5.0));
+    assert_eq!(values.get(Column::Stalled), Some(5.0));
+    assert_eq!(values.get(Column::HeartbeatLate), Some(5.0));
+    assert_eq!(values.get(Column::WatchdogBark), Some(0.0));
+    assert_eq!(values.get(Column::HttpLate), Some(0.0));
+}
+
+#[test]
+fn an_online_slot_counts_no_degraded_seconds_and_a_stopped_one_measures_none() {
+    let mut online = Values::default();
+    health_seconds(&mut online, ServerState::Online, &[]);
+    assert_eq!(online.get(Column::Degraded), Some(0.0));
+    assert_eq!(online.get(Column::Stalled), Some(0.0));
+
+    for state in [
+        ServerState::Stopped,
+        ServerState::Starting,
+        ServerState::Hung,
+        ServerState::Crashed,
+    ] {
+        let mut values = Values::default();
+        health_seconds(&mut values, state, &[Problem::MainThreadStalled]);
+        assert_eq!(values.get(Column::Degraded), None, "{state:?}");
+        assert_eq!(values.get(Column::Stalled), None, "{state:?}");
+    }
+}

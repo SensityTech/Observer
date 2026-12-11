@@ -125,13 +125,19 @@ pub enum Series {
     HostPressureCpu,
     HostPressureMemory,
     HostPressureIo,
+    /// Seconds the server was degraded, then those of each health problem behind it.
+    Degraded,
+    MainThreadStalled,
+    HeartbeatLate,
+    WatchdogBark,
+    HttpLate,
 }
 
 /// The most series one request may ask for.
 pub const MAX_SERIES: usize = 16;
 
 impl Series {
-    pub const ALL: [Self; 68] = [
+    pub const ALL: [Self; 73] = [
         Self::Players,
         Self::Slots,
         Self::PingAvg,
@@ -200,6 +206,11 @@ impl Series {
         Self::HostPressureCpu,
         Self::HostPressureMemory,
         Self::HostPressureIo,
+        Self::Degraded,
+        Self::MainThreadStalled,
+        Self::HeartbeatLate,
+        Self::WatchdogBark,
+        Self::HttpLate,
     ];
 
     pub fn name(self) -> &'static str {
@@ -272,6 +283,11 @@ impl Series {
             Self::HostPressureCpu => "hostPressureCpu",
             Self::HostPressureMemory => "hostPressureMemory",
             Self::HostPressureIo => "hostPressureIo",
+            Self::Degraded => "degraded",
+            Self::MainThreadStalled => "mainThreadStalled",
+            Self::HeartbeatLate => "heartbeatLate",
+            Self::WatchdogBark => "watchdogBark",
+            Self::HttpLate => "httpLate",
         }
     }
 

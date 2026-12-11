@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 use observer_domain::metrics::{
     ChildProcess, LiveSample, SLOT_MS, Series, ThreadGroup, next_slot_end, slot_of,
 };
+use observer_domain::server::ServerState;
+use observer_fxserver::health::Problem;
 use observer_fxserver::perf::{Thread, TickReport};
 use observer_fxserver::supervisor::{Event, EventKind, RunReadings};
 use observer_platform::{
@@ -114,9 +116,14 @@ impl Sampler {
             let measured_at = Instant::now();
             let woke_ms = clock.now().as_millisecond();
             let ts = slot_just_ended(woke_ms);
-            let (state, generation, build) = {
+            let (state, generation, build, problems) = {
                 let status = status.borrow();
-                (server_state(status.state), status.generation, status.build)
+                (
+                    server_state(status.state),
+                    status.generation,
+                    status.build,
+                    status.problems.clone(),
+                )
             };
             let run = readings.borrow().run.clone();
             if let (Some(build), true) = (
@@ -128,7 +135,7 @@ impl Sampler {
             let measures = measure(&mut busy, run.as_ref(), &sources.data_dir, &sources.databases).await;
             let collect_ms = u64::try_from(measured_at.elapsed().as_millis()).unwrap_or(u64::MAX);
             let Assembled {
-                values,
+                mut values,
                 children,
                 threads,
                 frames,
@@ -139,6 +146,7 @@ impl Sampler {
                 sockets: *sources.sockets.borrow(),
                 collect_ms,
             });
+            health_seconds(&mut values, state, &problems);
             let sample = Sample {
                 ts,
                 state,
@@ -156,6 +164,32 @@ impl Sampler {
         while let Ok(event) = events.try_recv() {
             fold(&mut assembler, &mut runs, &event).await;
         }
+    }
+}
+
+/// The seconds of the slot the server was degraded, and those of each problem behind it; none
+/// while it was neither online nor degraded.
+fn health_seconds(values: &mut Values, state: ServerState, problems: &[Problem]) {
+    let degraded = match state {
+        ServerState::Online => false,
+        ServerState::Degraded => true,
+        _ => return,
+    };
+    let seconds = |on: bool| {
+        Some(if on {
+            real((SLOT_MS / 1000).unsigned_abs())
+        } else {
+            0.0
+        })
+    };
+    values.set(Column::Degraded, seconds(degraded));
+    for (column, problem) in [
+        (Column::Stalled, Problem::MainThreadStalled),
+        (Column::HeartbeatLate, Problem::HeartbeatLate),
+        (Column::WatchdogBark, Problem::WatchdogBark),
+        (Column::HttpLate, Problem::HttpLate),
+    ] {
+        values.set(column, seconds(degraded && problems.contains(&problem)));
     }
 }
 

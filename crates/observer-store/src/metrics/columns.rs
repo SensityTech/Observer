@@ -91,10 +91,17 @@ pub enum Column {
     HostPsiCpu,
     HostPsiMemory,
     HostPsiIo,
+    /// Seconds of the slot the server was degraded; `None` while it was neither online nor degraded.
+    Degraded,
+    /// Of those, the seconds of each health problem.
+    Stalled,
+    HeartbeatLate,
+    WatchdogBark,
+    HttpLate,
 }
 
 impl Column {
-    pub const ALL: [Self; 71] = [
+    pub const ALL: [Self; 76] = [
         Self::Players,
         Self::Slots,
         Self::PingAvgMs,
@@ -166,6 +173,11 @@ impl Column {
         Self::HostPsiCpu,
         Self::HostPsiMemory,
         Self::HostPsiIo,
+        Self::Degraded,
+        Self::Stalled,
+        Self::HeartbeatLate,
+        Self::WatchdogBark,
+        Self::HttpLate,
     ];
 
     pub fn name(self) -> &'static str {
@@ -241,6 +253,11 @@ impl Column {
             Self::HostPsiCpu => "host_psi_cpu",
             Self::HostPsiMemory => "host_psi_memory",
             Self::HostPsiIo => "host_psi_io",
+            Self::Degraded => "degraded_s",
+            Self::Stalled => "stalled_s",
+            Self::HeartbeatLate => "heartbeat_late_s",
+            Self::WatchdogBark => "watchdog_s",
+            Self::HttpLate => "http_late_s",
         }
     }
 
@@ -264,7 +281,12 @@ impl Column {
             | Self::FxsFaults
             | Self::FxsHardFaults
             | Self::TreeStarted
-            | Self::HostDiskOps => Kind::Count,
+            | Self::HostDiskOps
+            | Self::Degraded
+            | Self::Stalled
+            | Self::HeartbeatLate
+            | Self::WatchdogBark
+            | Self::HttpLate => Kind::Count,
             _ => Kind::Gauge,
         }
     }
