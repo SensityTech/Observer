@@ -15,10 +15,15 @@ const RECORDINGS_VIEW: &str = "80000004000";
 const RECORDINGS_MANAGE: &str = "180000004000";
 
 impl Server {
-    async fn turn_on(&self, owner: &Session, feature: &str) {
+    async fn turn(&self, owner: &Session, feature: &str, enabled: bool) {
         let path = format!("/api/features/{feature}");
         let reply = self
-            .call(Method::PUT, &path, Some(owner), Some(json!({ "enabled": true })))
+            .call(
+                Method::PUT,
+                &path,
+                Some(owner),
+                Some(json!({ "enabled": enabled })),
+            )
             .await;
         assert_eq!(reply.status, StatusCode::OK, "{}", reply.text);
     }
@@ -30,9 +35,11 @@ async fn the_recordings_run_once_the_owner_turns_them_on_with_the_player_views()
     let owner = server.owner().await;
 
     let off = server.call(Method::GET, RECORDINGS, Some(&owner), None).await;
-    server.turn_on(&owner, "recordings").await;
+    server.turn(&owner, "recordings", true).await;
     let without_views = server.call(Method::GET, RECORDINGS, Some(&owner), None).await;
-    server.turn_on(&owner, "views").await;
+    server.turn(&owner, "recordings", false).await;
+    server.turn(&owner, "views", true).await;
+    server.turn(&owner, "recordings", true).await;
     let on = server.call(Method::GET, RECORDINGS, Some(&owner), None).await;
 
     assert_eq!(off.status, StatusCode::NOT_FOUND);
@@ -44,6 +51,7 @@ async fn the_recordings_run_once_the_owner_turns_them_on_with_the_player_views()
         "{}",
         without_views.text
     );
+    assert_eq!(without_views.json()["params"]["held"], "requires");
     assert_eq!(on.status, StatusCode::OK, "{}", on.text);
     assert_eq!(
         on.json(),
@@ -55,8 +63,8 @@ async fn the_recordings_run_once_the_owner_turns_them_on_with_the_player_views()
 async fn seeing_the_recordings_and_marking_a_player_take_two_permissions() {
     let server = Server::new().await;
     let owner = server.owner().await;
-    server.turn_on(&owner, "views").await;
-    server.turn_on(&owner, "recordings").await;
+    server.turn(&owner, "views", true).await;
+    server.turn(&owner, "recordings", true).await;
     let player_viewer = server.member(&owner, "grace", PLAYERS_VIEW).await;
     let viewer = server.member(&owner, "hopper", RECORDINGS_VIEW).await;
     let manager = server.member(&owner, "lovelace", RECORDINGS_MANAGE).await;
@@ -105,8 +113,8 @@ async fn seeing_the_recordings_and_marking_a_player_take_two_permissions() {
 async fn the_recordings_settings_are_read_and_changed_under_the_settings_permissions() {
     let server = Server::new().await;
     let owner = server.owner().await;
-    server.turn_on(&owner, "views").await;
-    server.turn_on(&owner, "recordings").await;
+    server.turn(&owner, "views", true).await;
+    server.turn(&owner, "recordings", true).await;
     let manager = server.member(&owner, "lovelace", RECORDINGS_MANAGE).await;
 
     let refused = server.call(Method::GET, SETTINGS, Some(&manager), None).await;
