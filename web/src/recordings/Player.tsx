@@ -93,6 +93,7 @@ export function RecordingPlayer({ recording }: { recording: Recording }) {
                         recording={recording}
                         canvas={canvases[role]}
                         loading={parts[role].part.isPending}
+                        empty={parts[role].part.isSuccess && parts[role].clip === null}
                         startsAt={startOf(timeline, role)}
                         position={playback.position}
                     />
@@ -181,6 +182,7 @@ function Pane({
     recording,
     canvas,
     loading,
+    empty,
     startsAt,
     position,
 }: {
@@ -188,6 +190,7 @@ function Pane({
     recording: Recording;
     canvas: RefObject<HTMLCanvasElement | null>;
     loading: boolean;
+    empty: boolean;
     startsAt: number | null;
     position: number;
 }) {
@@ -216,9 +219,12 @@ function Pane({
                 <canvas
                     ref={canvas}
                     aria-hidden="true"
-                    className={waiting || loading ? 'hidden' : 'size-full object-contain'}
+                    className={waiting || loading || empty ? 'hidden' : 'size-full object-contain'}
                 />
                 {loading && <span className="skeleton absolute inset-0 rounded-none" />}
+                {empty && (
+                    <span className="px-4 text-center text-small text-ink-3">{words.player.empty}</span>
+                )}
                 {waiting && (
                     <span className="px-4 text-center text-small text-ink-3">{words.player.notYet}</span>
                 )}

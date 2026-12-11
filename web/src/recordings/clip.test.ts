@@ -29,13 +29,13 @@ describe('readClip', () => {
     it('reads every record of a recording, one after the other, with its settings', () => {
         const read = readClip(
             join(
-                settingsRecord({ codec: 'vp8', width: 1280, height: 720 }),
+                settingsRecord({ codec: 'vp8', width: 1280, height: 720, fps: 15, death: 99_000 }),
                 frame(1, 1_000),
                 frame(0, 67_000),
                 frame(0, 133_000),
             ),
         );
-        expect(read?.settings).toEqual({ codec: 'vp8', width: 1280, height: 720 });
+        expect(read?.settings).toEqual({ codec: 'vp8', width: 1280, height: 720, death: 99_000 });
         expect(read?.frames.map(({ type, timestamp }) => [type, timestamp])).toEqual([
             ['key', 1_000],
             ['delta', 67_000],
@@ -58,6 +58,24 @@ describe('readClip', () => {
 });
 
 describe('lineUp', () => {
+    it('lines the views up on the death each game reports, and draws the death there', () => {
+        // The victim's game kept 20 s before its death, the killer's 12 s: both count from 0.
+        const victim = { ...clip(0, 330), settings: { ...RECORDED, death: 20_000_000 } };
+        const killer = { ...clip(0, 210), settings: { ...RECORDED, death: 12_000_000 } };
+        const timeline = lineUp(
+            [
+                { role: 'victim', clip: victim },
+                { role: 'killer', clip: killer },
+            ],
+            '2026-12-11T21:42:07Z',
+        );
+
+        expect(timeline?.death).toBe(20_000_000);
+        expect(timeline?.tracks.map(({ shift }) => shift)).toEqual([0, 8_000_000]);
+        expect(timeline?.length).toBe(8_000_000 + 209 * 66_000);
+        expect(timeline?.startsAt).toBe(Date.parse('2026-12-11T21:42:07Z') - 20_000);
+    });
+
     const epoch = Date.parse('2026-12-11T21:42:07Z') * 1000;
 
     it('puts views stamped on the epoch on one clock, the death at its moment', () => {

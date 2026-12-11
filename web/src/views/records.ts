@@ -7,7 +7,8 @@ export type ViewRecord =
     | { kind: 'frame' | 'key'; timestamp: number; data: Uint8Array }
     | { kind: 'settings'; settings: StreamSettings };
 
-export type StreamSettings = { codec: string; width: number; height: number };
+/** `death`: in a recording, when the player died, in µs on the clock of its frames. */
+export type StreamSettings = { codec: string; width: number; height: number; death?: number };
 
 const HEAD = 13;
 
@@ -79,7 +80,8 @@ const readSettings = (data: Uint8Array): StreamSettings | null => {
             value.width > 0 &&
             value.height > 0
         ) {
-            return { codec: value.codec, width: value.width, height: value.height };
+            const death = 'death' in value && typeof value.death === 'number' ? { death: value.death } : {};
+            return { codec: value.codec, width: value.width, height: value.height, ...death };
         }
     } catch {
         return null;

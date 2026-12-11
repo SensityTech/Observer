@@ -8559,6 +8559,7 @@ export const en = {
             browser:
                 'This browser cannot play the recording: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
             notYet: 'Their view starts later.',
+            empty: 'Their game could not keep its view.',
             pause: 'Pause',
             play: 'Play',
             replay: 'Play again',

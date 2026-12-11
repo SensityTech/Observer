@@ -436,6 +436,7 @@ export const recordings = section('recordings', {
         browser:
             'Ce navigateur ne peut pas lire l’enregistrement\u00a0: il n’a pas WebCodecs. Un Chrome, Edge, Firefox ou Safari récent les a.',
         notYet: 'Sa vue commence plus tard.',
+        empty: 'Son jeu n’a pas pu garder sa vue.',
         pause: 'Pause',
         play: 'Lire',
         replay: 'Relire',
