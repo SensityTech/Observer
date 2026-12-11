@@ -21,6 +21,14 @@ export type ViewStream = {
     bytesPerSecond: number | null;
 };
 
+// The game sends its frames four times a second. Each is decoded at its own time, this long after the
+// first one came, so that the next batch is in before the last frame of one is due.
+const PLAYOUT_DELAY_MS = 400;
+// Further behind or ahead than this, the view takes its time from the frames it holds again.
+const RESYNC_AFTER_MS = 1000;
+
+type Chunk = { type: 'key' | 'delta'; timestamp: number; data: Uint8Array };
+
 const START: ViewStream = {
     phase: 'connecting',
     until: null,
@@ -55,6 +63,10 @@ export function useViewStream(netId: number, canvas: RefObject<HTMLCanvasElement
         let waitingKey = true;
         let frames = 0;
         let bytes = 0;
+        let pending: Chunk[] = [];
+        // What to add to a frame's timestamp, in milliseconds, to get the moment it is due.
+        let offset: number | null = null;
+        let painting = 0;
         const update = (change: Partial<ViewStream>) => setStream((current) => ({ ...current, ...change }));
 
         const draw = (frame: VideoFrame) => {
@@ -87,9 +99,11 @@ export function useViewStream(netId: number, canvas: RefObject<HTMLCanvasElement
             });
             decoder.configure(config);
             waitingKey = true;
+            pending = [];
+            offset = null;
             update({ size: { width: settings.width, height: settings.height } });
         };
-        const decode = (type: 'key' | 'delta', timestamp: number, data: Uint8Array) => {
+        const decode = ({ type, timestamp, data }: Chunk) => {
             if (type === 'delta' && waitingKey) {
                 return;
             }
@@ -103,6 +117,27 @@ export function useViewStream(netId: number, canvas: RefObject<HTMLCanvasElement
             waitingKey = false;
             decoder.decode(new EncodedVideoChunk({ type, timestamp, data }));
         };
+        const play = (now: number) => {
+            painting = requestAnimationFrame(play);
+            const first = pending[0];
+            if (first === undefined) {
+                return;
+            }
+            let base = offset;
+            if (base === null || first.timestamp / 1000 + base - now > PLAYOUT_DELAY_MS + RESYNC_AFTER_MS) {
+                base = now + PLAYOUT_DELAY_MS - first.timestamp / 1000;
+            } else if (now - (first.timestamp / 1000 + base) > RESYNC_AFTER_MS) {
+                base = now + PLAYOUT_DELAY_MS - (pending.at(-1) ?? first).timestamp / 1000;
+            }
+            offset = base;
+            let next = pending[0];
+            while (next !== undefined && next.timestamp / 1000 + base <= now) {
+                pending.shift();
+                decode(next);
+                next = pending[0];
+            }
+        };
+        painting = requestAnimationFrame(play);
         const message = (text: string) => {
             let parsed: PlayerViewMessage;
             try {
@@ -145,8 +180,12 @@ export function useViewStream(netId: number, canvas: RefObject<HTMLCanvasElement
             }
             if (record.kind === 'settings') {
                 configure(record.settings);
-            } else {
-                decode(record.kind === 'key' ? 'key' : 'delta', record.timestamp, record.data);
+            } else if (config !== null) {
+                pending.push({
+                    type: record.kind === 'key' ? 'key' : 'delta',
+                    timestamp: record.timestamp,
+                    data: record.data,
+                });
             }
         };
 
@@ -189,6 +228,7 @@ export function useViewStream(netId: number, canvas: RefObject<HTMLCanvasElement
 
         return () => {
             gone = true;
+            cancelAnimationFrame(painting);
             window.clearInterval(tally);
             socket?.close();
             if (decoder !== null && decoder.state !== 'closed') {

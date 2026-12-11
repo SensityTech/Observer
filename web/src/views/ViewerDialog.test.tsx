@@ -58,6 +58,19 @@ class FakeChunk {
     }
 }
 
+/** The animation frames asked for, which the test runs at the time it picks. */
+let painters: FrameRequestCallback[] = [];
+
+const paintAt = (now: number) => {
+    const due = painters;
+    painters = [];
+    act(() => {
+        for (const painter of due) {
+            painter(now);
+        }
+    });
+};
+
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
 const open = async () => {
@@ -97,6 +110,9 @@ describe('ViewerDialog', () => {
     beforeEach(() => {
         FakeSocket.opened = [];
         decoded = [];
+        painters = [];
+        vi.stubGlobal('requestAnimationFrame', (painter: FrameRequestCallback) => painters.push(painter));
+        vi.stubGlobal('cancelAnimationFrame', () => {});
         vi.stubGlobal('WebSocket', FakeSocket);
         vi.stubGlobal('VideoDecoder', FakeDecoder);
         vi.stubGlobal('EncodedVideoChunk', FakeChunk);
@@ -125,10 +141,48 @@ describe('ViewerDialog', () => {
         socket?.say(record(0, 1, new Uint8Array([2])));
         socket?.say(record(1, 2, new Uint8Array([3])));
         socket?.say(record(0, 3, new Uint8Array([4])));
+        paintAt(0);
+        paintAt(1000);
 
         expect(decoded).toEqual(['key', 'delta']);
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
         expect(screen.getByText(en.views.size(960, 540))).toBeTruthy();
+    });
+
+    it('shows the frames of a batch each at its own time, not all at once', async () => {
+        const socket = await open();
+        socket?.say(settingsRecord({ codec: 'vp8', width: 960, height: 540 }));
+        socket?.say(record(1, 0, new Uint8Array([1])));
+        socket?.say(record(0, 50_000, new Uint8Array([2])));
+        socket?.say(record(0, 100_000, new Uint8Array([3])));
+        socket?.say(record(0, 150_000, new Uint8Array([4])));
+
+        paintAt(1000);
+        expect(decoded).toEqual([]);
+        paintAt(1400);
+        expect(decoded).toEqual(['key']);
+        paintAt(1460);
+        expect(decoded).toEqual(['key', 'delta']);
+        paintAt(1550);
+        expect(decoded).toEqual(['key', 'delta', 'delta', 'delta']);
+    });
+
+    it('catches up at once when it falls more than a second behind', async () => {
+        const socket = await open();
+        socket?.say(settingsRecord({ codec: 'vp8', width: 960, height: 540 }));
+        socket?.say(record(1, 0, new Uint8Array([1])));
+        paintAt(0);
+        paintAt(400);
+        socket?.say(record(0, 50_000, new Uint8Array([2])));
+        socket?.say(record(0, 3_000_000, new Uint8Array([3])));
+        socket?.say(record(0, 3_050_000, new Uint8Array([4])));
+
+        paintAt(4000);
+        expect(decoded).toEqual(['key', 'delta']);
+        paintAt(4360);
+        expect(decoded).toEqual(['key', 'delta', 'delta']);
+        paintAt(4400);
+        expect(decoded).toEqual(['key', 'delta', 'delta', 'delta']);
     });
 
     it('says why a view could not begin, and why it ended', async () => {
