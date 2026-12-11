@@ -148,6 +148,10 @@ const answers = (overrides: Record<string, () => Response> = {}) => {
     );
 };
 
+/** Ten sessions of which `ended` were ended by their player, too few to reach a median. */
+const unfinished = (ended: number) => () =>
+    Response.json({ ...SURVIVAL, now: { ...SURVIVAL.now, sessions: 10, ended, median: null } });
+
 const featureOff = () => Response.json({ code: 'feature_disabled', params: {} }, { status: 409 });
 
 const ACCOUNT: Me = {
@@ -258,6 +262,17 @@ describe('Key figures', () => {
 
         expect(figure(words.drops)).toEqual([words.unknown, words.dropsOff]);
         expect(figure(words.session)).toEqual([words.unknown, words.dropsOff]);
+    });
+
+    it('should write a session past four hours only when most sessions ended, and leave it unknown while most are open', async () => {
+        answers({ '/drops/sessions': unfinished(6) });
+        await figures();
+        expect(figure(en.overview.figures.session)?.[0]).toBe(en.overview.figures.sessionLonger('4h'));
+        cleanup();
+
+        answers({ '/drops/sessions': unfinished(3) });
+        await figures();
+        expect(figure(en.overview.figures.session)?.[0]).toBe(en.overview.figures.unknown);
     });
 
     it('should count crashes among unexpected drops only, and none without any', () => {

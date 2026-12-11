@@ -147,11 +147,11 @@ function SessionsFigure({ period }: { period: Period }) {
     const survival = useQuery({ ...sessionsQuery(period), placeholderData: keepPreviousData });
     const now = survival.data?.now ?? null;
     let value: string = words.unknown;
-    if (now !== null && now.sessions > 0) {
-        value =
-            now.median === null
-                ? words.sessionLonger(format.duration(FOLLOWED_MINUTES * 60))
-                : format.duration(now.median * 60);
+    // Without a median, half the sessions lasted past what is followed, unless most are still open.
+    if (now !== null && now.median !== null) {
+        value = format.duration(now.median * 60);
+    } else if (now !== null && now.sessions > 0 && now.ended * 2 >= now.sessions) {
+        value = words.sessionLonger(format.duration(FOLLOWED_MINUTES * 60));
     }
     let line = missing;
     if (summary !== null) {
