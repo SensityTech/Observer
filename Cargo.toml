@@ -59,6 +59,9 @@ glam = "0.27"
 image = { version = "0.25", default-features = false }
 # The map image read a band of rows at a time: the version `image` already builds.
 png = "0.18.1"
+# The pool the clothing texture encodes run on, rather than rayon's own on every core: the version
+# `or-io`'s encoder already builds.
+rayon = "1.12.0"
 reqwest = { version = "0.13.5", default-features = false, features = ["rustls"] }
 # The hub's own port for its nodes: a certificate it draws itself, pinned by each node, and the only
 # TLS Observer serves. The versions reqwest already brings.

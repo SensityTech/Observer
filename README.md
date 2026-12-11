@@ -1234,6 +1234,11 @@ is in the audit log.
   back at the start after; **Roll back** asks for that by hand. A start that comes during a long change
   of the projects, such as a take-over or a check of the store, waits for it 15 seconds at most: the
   build then goes in place at the start after, while a resource that must go back always waits.
+- **Beside a running server.** Builds, texture conversions, deployments and imports take a few
+  threads at once, a quarter of the machine's processors and at most eight unless **Threads for the
+  clothing work** says otherwise, and each of them runs below FXServer: the lowest priority of its
+  class on Windows, nice 10 on Linux. While FXServer reports hitches, and for 30 seconds after the
+  last one, the work goes on one thread.
 - **What the resource exposes.** The generated resource carries `observer_clothing.lua`, which
   exports `GetHiddenIndexes()`, `GetDump()` and `GetCollections()` on the server and on the clients:
   `exports['<resource>']:GetHiddenIndexes()` returns the places a clothing shop must not offer, keyed

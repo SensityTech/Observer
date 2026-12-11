@@ -4,12 +4,14 @@
 //! FXServer.exe, the processes a build runs, files opened where they were listed, and folders held
 //! while they are swept; for the statistics, what the tree, Observer and the host use; for the
 //! diagnostics, the processes the tree starts, the sockets they hold and a picture of a hung server;
-//! and where a path leads once links and short names resolve, for the folders Observer keeps clear of.
+//! where a path leads once links and short names resolve, for the folders Observer keeps clear of;
+//! and a thread put below FXServer, for the work that must leave it the processor.
 //! The only crate allowed to use `unsafe` outside test tools.
 #![allow(unsafe_code)]
 
 mod confined;
 mod paths;
+mod priority;
 mod sockets;
 mod stream;
 #[cfg(any(test, feature = "test-support"))]
@@ -31,6 +33,7 @@ use tokio::sync::watch;
 
 pub use confined::{Entry, EntryKind, FileId, InvalidName, RelativePath, TreeError};
 pub use paths::{below, inside};
+pub use priority::{lower_this_thread, this_thread_is_lowered};
 pub use sockets::{Listener, Protocol, Socket, SocketState, sockets, tcp_listeners};
 pub use stream::{Output, Stdin};
 pub use tree::{ProcessInfo, TreeChange, TreeChanges};

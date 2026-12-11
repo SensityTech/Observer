@@ -3074,3 +3074,49 @@ async fn files_dropped_for_a_deleted_project_are_filed_away_as_refused() {
     assert!(refused[0].path().join("reason.txt").is_file());
     assert!(refused[0].path().join("male").join("jbib_001_u.ydd").is_file());
 }
+
+#[tokio::test]
+async fn the_clothing_work_runs_below_fxserver_on_the_threads_the_settings_give() {
+    let lab = Lab::new().await;
+    let lowered = lab
+        .clothing
+        .work(|_| Ok(observer_platform::this_thread_is_lowered()?))
+        .await
+        .unwrap();
+    assert!(lowered);
+    let read = lab
+        .clothing
+        .blocking(|_| Ok(observer_platform::this_thread_is_lowered()?))
+        .await
+        .unwrap();
+    assert!(!read, "a read the panel waits on keeps the normal priority");
+    assert_eq!(
+        lab.clothing.inner.workers.threads(),
+        observer_clothing::work::default_threads()
+    );
+
+    let one = observer_domain::clothing::ClothingSettings {
+        work_threads: Some(1),
+        ..Default::default()
+    };
+    lab.clothing.change_settings(&owner(), one).await.unwrap();
+    assert_eq!(lab.clothing.inner.workers.threads(), 1);
+    let too_many = observer_domain::clothing::ClothingSettings {
+        work_threads: Some(observer_domain::clothing::MAX_WORK_THREADS + 1),
+        ..Default::default()
+    };
+    let refused = lab
+        .clothing
+        .change_settings(&owner(), too_many)
+        .await
+        .unwrap_err();
+    assert_eq!(refused.code(), Some(ErrorCode::InvalidClothingSettings));
+    assert_eq!(lab.clothing.inner.workers.threads(), 1);
+
+    let restarted = lab.restarted().await;
+    assert_eq!(
+        restarted.inner.workers.threads(),
+        1,
+        "the setting holds after a restart"
+    );
+}

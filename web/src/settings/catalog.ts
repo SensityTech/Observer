@@ -136,6 +136,7 @@ export type SettingId =
     | 'clothingKeepTrash'
     | 'clothingTextureBudget'
     | 'clothingStreamBudget'
+    | 'clothingWorkThreads'
     | 'clothingPrune'
     | 'clothingDropFolder'
     | 'clothingStore'
@@ -312,6 +313,7 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'clothingPedClips' },
             { id: 'clothingPrune' },
             { id: 'clothingStore' },
+            { id: 'clothingWorkThreads', applies: 'now' },
         ],
     },
     {

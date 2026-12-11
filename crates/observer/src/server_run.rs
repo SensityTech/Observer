@@ -425,10 +425,16 @@ impl ServerRun {
                 let resources = supervision.resources();
                 async move { clothing.follow_starts(resources).await }
             });
+            let hitches = tokio::spawn({
+                let clothing = clothing.clone();
+                let supervision = supervision.clone();
+                async move { clothing.follow_hitches(supervision).await }
+            });
             let stopping = clothing.clone();
             let switched = features.switched(Feature::Clothing, move || async move {
                 stopping.stop();
                 follower.abort();
+                hitches.abort();
                 let _ = builder.await;
             });
             (Some(clothing), Some(switched))

@@ -39,6 +39,10 @@ const NUMBERS = {
     clothingStreamBudget: 'streamBudgetMb',
 } as const satisfies Partial<Record<SettingId, keyof Settings>>;
 
+const THREADS = {
+    clothingWorkThreads: 'workThreads',
+} as const satisfies Partial<Record<SettingId, keyof Settings>>;
+
 const SWITCHES = {
     clothingExports: 'exports',
     clothingLogBuilds: 'logBuilds',
@@ -100,14 +104,12 @@ function ClothingForm({ stored }: { stored: Settings }) {
     const dropChanged = JSON.stringify(draft.dropFolder) !== JSON.stringify(stored.dropFolder);
     const changed = [
         ...(dropChanged ? (['clothingDropFolder'] as SettingId[]) : []),
-        ...(Object.keys({ ...NUMBERS, ...SWITCHES }) as SettingId[]),
+        ...(Object.keys({ ...NUMBERS, ...THREADS, ...SWITCHES }) as SettingId[]),
     ].filter((id) => {
         if (id === 'clothingDropFolder') {
             return true;
         }
-        const key =
-            (NUMBERS as Record<string, keyof Settings>)[id] ??
-            (SWITCHES as Record<string, keyof Settings>)[id];
+        const key = ({ ...NUMBERS, ...THREADS, ...SWITCHES } as Record<string, keyof Settings>)[id];
         return key !== undefined && draft[key] !== stored[key];
     });
     useSection({
@@ -150,25 +152,12 @@ function ClothingForm({ stored }: { stored: Settings }) {
                 {(Object.entries(NUMBERS) as [SettingId, keyof typeof RANGES][]).map(([id, key]) => (
                     <SettingRow key={id} id={id} field changed={changed.includes(id)}>
                         {(ids) => (
-                            <input
-                                id={ids.control}
-                                type="number"
-                                inputMode="numeric"
-                                min={RANGES[key][0]}
-                                max={RANGES[key][1]}
+                            <NumberInput
+                                ids={ids}
+                                range={RANGES[key]}
                                 placeholder={words.none}
-                                aria-describedby={ids.about}
-                                className={cn(inputClass, 'max-w-40')}
-                                value={draft[key] === null ? '' : String(draft[key])}
-                                onChange={(event) =>
-                                    setDraft({
-                                        ...draft,
-                                        [key]:
-                                            event.currentTarget.value === ''
-                                                ? null
-                                                : Number(event.currentTarget.value),
-                                    })
-                                }
+                                value={draft[key]}
+                                onChange={(value) => setDraft({ ...draft, [key]: value })}
                             />
                         )}
                     </SettingRow>
@@ -206,6 +195,19 @@ function ClothingForm({ stored }: { stored: Settings }) {
                     )}
                 </SettingRow>
             </SettingsGroup>
+            <SettingsGroup title={words.processor}>
+                <SettingRow id="clothingWorkThreads" field changed={changed.includes('clothingWorkThreads')}>
+                    {(ids) => (
+                        <NumberInput
+                            ids={ids}
+                            range={RANGES.workThreads}
+                            placeholder={words.automatic}
+                            value={draft.workThreads}
+                            onChange={(workThreads) => setDraft({ ...draft, workThreads })}
+                        />
+                    )}
+                </SettingRow>
+            </SettingsGroup>
         </fieldset>
     );
 }
@@ -215,7 +217,40 @@ const RANGES = {
     keepTrashDays: [1, 3650],
     textureDictionaryBudget: [100, 155_500],
     streamBudgetMb: [10, 100_000],
+    workThreads: [1, 64],
 } as const;
+
+/** A whole number within its range, or none when the field is empty. */
+function NumberInput({
+    ids,
+    range,
+    placeholder,
+    value,
+    onChange,
+}: {
+    ids: { control: string; about: string };
+    range: readonly [number, number];
+    placeholder: string;
+    value: number | null;
+    onChange: (value: number | null) => void;
+}) {
+    return (
+        <input
+            id={ids.control}
+            type="number"
+            inputMode="numeric"
+            min={range[0]}
+            max={range[1]}
+            placeholder={placeholder}
+            aria-describedby={ids.about}
+            className={cn(inputClass, 'max-w-40')}
+            value={value === null ? '' : String(value)}
+            onChange={(event) =>
+                onChange(event.currentTarget.value === '' ? null : Number(event.currentTarget.value))
+            }
+        />
+    );
+}
 
 function DropFolderField({
     ids,

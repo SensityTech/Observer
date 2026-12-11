@@ -296,7 +296,7 @@ impl Clothing {
         let own = self.inner.own_paths.clone();
         let now = self.inner.clock.now();
         let done = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let mut done = Vec::new();
                 for id in store.project_ids().map_err(store_error)? {
                     let Ok((_, project)) = store.head(&id) else {

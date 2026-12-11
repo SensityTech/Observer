@@ -50,7 +50,7 @@ export const settings = section('settings', {
         },
         clothing: {
             name: 'Vêtements',
-            about: 'Ce que gardent les ressources de vêtements, ce qu’elles proposent, et les budgets dont elles avertissent.',
+            about: 'Ce que gardent les ressources de vêtements, ce qu’elles proposent, les budgets dont elles avertissent, et la part du processeur que prend leur travail.',
         },
         entities: {
             name: 'Entités',
@@ -594,6 +594,10 @@ export const settings = section('settings', {
             label: 'Mégaoctets streamés au plus',
             about: 'Un constat avertit quand les ressources ensemble en streament plus, de 10 à 100 000. Vide n’avertit de rien.',
         },
+        clothingWorkThreads: {
+            label: 'Threads du travail des vêtements',
+            about: 'Les constructions, conversions de textures, déploiements et imports prennent au plus ce nombre de threads à la fois, de 1 à 64, jamais plus que la machine n’en a. Vide en prend le quart, huit au plus. Ces threads passent toujours après FXServer, et se limitent à un tant qu’il signale des ticks en retard.',
+        },
         clothingDropFolder: {
             label: 'Dossier de dépôt',
             about: 'Un dossier sous le dossier de données du serveur, que SFTP atteint\u00a0: les fichiers qui y sont déposés vont dans une ressource une fois qu’ils ne changent plus, puis passent dans imported/ ou refused/.',
@@ -955,6 +959,8 @@ export const settings = section('settings', {
         offered: 'Proposé',
         kept: 'Gardé et signalé',
         none: 'Sans limite',
+        processor: 'Processeur',
+        automatic: 'Automatique',
         prune: 'Nettoyer maintenant',
         pedAbout:
             'Ce sont des fichiers de votre propre installation du jeu\u00a0: le .yft du ped freemode, avec son squelette, et ses parties du corps, comme uppr_000_r.ydd, avec leurs textures. Observer n’en fournit aucun et ne les garde que pour les aperçus. Envoyez le dossier qui les contient.',

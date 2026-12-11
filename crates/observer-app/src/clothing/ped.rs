@@ -228,7 +228,7 @@ impl Clothing {
     pub async fn set_ped(&self, caller: &Caller, gender: Gender, upload_id: &str) -> Result<PedView, Error> {
         let upload_id = upload_id.to_owned();
         let sent = self
-            .blocking(move |store| {
+            .work(move |store| {
                 if !store.settings().ped_preview {
                     return Err(unavailable("off"));
                 }
@@ -288,7 +288,7 @@ impl Clothing {
     pub async fn set_ped_clips(&self, caller: &Caller, upload_id: &str) -> Result<Vec<String>, Error> {
         let upload_id = upload_id.to_owned();
         let sent = self
-            .blocking(move |store| {
+            .work(move |store| {
                 if !(store.settings().ped_preview && store.settings().ped_animations) {
                     return Err(unavailable("off"));
                 }
@@ -340,7 +340,7 @@ impl Clothing {
         parts: Vec<(Slot, u16)>,
         clip: Option<ClipRef>,
     ) -> Result<Vec<u8>, Error> {
-        self.blocking(move |store| {
+        self.work(move |store| {
             let bones = skeleton(store, gender)?;
             let held = view(store, gender).parts;
             let wanted: Vec<(Slot, u16)> = if parts.is_empty() {
@@ -387,7 +387,7 @@ impl Clothing {
         clip: Option<ClipRef>,
     ) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;
-        self.blocking(move |store| {
+        self.work(move |store| {
             let bones = skeleton(store, gender)?;
             let part = Part {
                 name: "garment",
