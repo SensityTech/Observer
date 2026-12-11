@@ -1765,7 +1765,9 @@ takes its servers out of every list, which never widens a role or an account to 
   (`ban_from_hub`): that is done at the hub. A ban the hub limits to one of its own servers stays
   there, and a ban made on a node, through the hub or not, stays the node's, on the servers it names.
 - **Updates.** Once the hub runs a newer version, its owner can ask an outdated node to run it, with
-  the password again (`POST /api/nodes/{node}/update`). The node hears it as it next tries to connect,
+  **Ask to update…** on its row under **Settings › Nodes** and the password again
+  (`POST /api/nodes/{node}/update`); the row then says when it was asked and whether the node heard
+  it. The node hears it as it next tries to connect,
   and installs that release as its own Updates page would, now, if its owner lets the hub run code on
   the host and the release is the latest GitHub has; otherwise its audit log says why it did not
   (`node_update_refused`). The request holds until the node connects with the hub's version.

@@ -54,6 +54,8 @@ pub struct NodeEntry {
     pub permissions: Permissions,
     /// When the hub's owner asked it to run the hub's version, until it does.
     pub update_requested_at: Option<Timestamp>,
+    /// The hub's version, while the node runs an older one: what asking it to update has it run.
+    pub update_to: Option<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
