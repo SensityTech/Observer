@@ -2193,9 +2193,10 @@ streaming server, no relay outside the host.
   picture in GTA V only. In the panel, a browser with WebCodecs: a recent Chrome, Edge, Firefox or Safari.
   The feature applies from the next start of FXServer.
 
-Not measured yet on a real server with a real player: the game's picture read by the page, the encode
-in FiveM's browser, and the cost to the player's frame rate. FiveM for GTAV Enhanced is not known to
-give a page the game's picture.
+Measured with one real player, on GTA V and a fast computer: the page reads the game's picture, the
+game's browser encodes a frame in about 4 ms, and the game kept its frame rate within 6 % while it
+was watched. Not measured yet: a slower computer, several views at once, and FiveM for GTAV
+Enhanced, which is not known to give a page the game's picture.
 
 ## Logs
 
