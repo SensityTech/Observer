@@ -22,9 +22,9 @@ use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::schedule::ScheduleStatus;
 use observer_domain::server::ServerState;
 use observer_domain::updates::{
-    CheckFailure, HeldBack, HoldReason, InstallUpdate, MAX_NOTES_BYTES, Release, ReleaseAsset, UpdateBlock,
-    UpdateFailure, UpdateJob, UpdateJobState, UpdateOutcome, UpdateResult, UpdateSettings, UpdateStep,
-    UpdateWhen, UpdatesView,
+    CheckFailure, DeclineUpdate, HeldBack, HoldReason, InstallUpdate, MAX_NOTES_BYTES, Release, ReleaseAsset,
+    UpdateBlock, UpdateFailure, UpdateJob, UpdateJobState, UpdateOutcome, UpdateResult, UpdateSettings,
+    UpdateStep, UpdateWhen, UpdatesView,
 };
 use observer_store::{BackupKind, Database, StoreError};
 use serde_json::json;
@@ -393,6 +393,38 @@ impl Updates {
         let record = Record::by(caller, AuditAction::ObserverUpdateCancelled)
             .target(version)
             .details(json!({ "step": step }));
+        self.inner.audit(record, Some(held)).await;
+        Ok(self.view())
+    }
+
+    /// Leaves the release the owner saw to them: it no longer installs by itself, and an install
+    /// of it that has not begun to restart stops.
+    pub async fn decline(&self, caller: &Caller, request: DeclineUpdate) -> Result<UpdatesView, Error> {
+        let (known, restarting) = {
+            let state = self.inner.state();
+            let known = state.latest.as_ref().is_some_and(|release| {
+                release.version > self.inner.current && release.version.to_string() == request.version
+            });
+            let restarting = state.job.as_ref().is_some_and(|slot| {
+                slot.view.state == UpdateJobState::Running && slot.view.step == UpdateStep::Restart
+            });
+            (known, restarting)
+        };
+        if !known {
+            return Err(ErrorCode::UpdateNotAvailable.into());
+        }
+        if restarting {
+            return Err(ErrorCode::UpdateRestarting.into());
+        }
+        let stopped = self.stop_job(|job| job.version == request.version);
+        let held = HeldBack {
+            version: request.version.clone(),
+            reason: HoldReason::Declined,
+        };
+        self.inner.state().held_back = Some(held.clone());
+        let record = Record::by(caller, AuditAction::ObserverUpdateDeclined)
+            .target(request.version)
+            .details(json!({ "step": stopped.map(|(_, step)| step) }));
         self.inner.audit(record, Some(held)).await;
         Ok(self.view())
     }

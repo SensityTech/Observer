@@ -4,7 +4,7 @@
 use axum::extract::State;
 use axum::{Extension, Json};
 use observer_app::Caller;
-use observer_domain::updates::{InstallUpdate, UpdateSettings, UpdatesView};
+use observer_domain::updates::{DeclineUpdate, InstallUpdate, UpdateSettings, UpdatesView};
 
 use crate::AppState;
 use crate::error::Failure;
@@ -31,6 +31,14 @@ pub(crate) async fn cancel(
     Extension(caller): Extension<Caller>,
 ) -> Result<Json<UpdatesView>, Failure> {
     Ok(Json(state.updates()?.cancel(&caller).await?))
+}
+
+pub(crate) async fn decline(
+    State(state): State<AppState>,
+    Extension(caller): Extension<Caller>,
+    JsonBody(request): JsonBody<DeclineUpdate>,
+) -> Result<Json<UpdatesView>, Failure> {
+    Ok(Json(state.updates()?.decline(&caller, request).await?))
 }
 
 pub(crate) async fn change_settings(

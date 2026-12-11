@@ -504,6 +504,50 @@ async fn turning_it_off_stops_the_install_that_began_by_itself_and_holds_nothing
 }
 
 #[tokio::test]
+async fn a_declined_release_stops_waiting_and_never_installs_by_itself_while_a_newer_one_does() {
+    let lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    lab.job_at(UpdateStep::Wait).await;
+
+    let view = lab
+        .updates
+        .decline(
+            &lab.owner,
+            DeclineUpdate {
+                version: "0.2.0".to_owned(),
+            },
+        )
+        .await
+        .unwrap();
+
+    assert_eq!(view.job.unwrap().state, UpdateJobState::Cancelled);
+    assert_eq!(view.held_back.unwrap().reason, HoldReason::Declined);
+    let view = lab.updates.check().await;
+    assert_eq!(
+        view.job.unwrap().state,
+        UpdateJobState::Cancelled,
+        "not begun again"
+    );
+    let declined = lab.entries(AuditAction::ObserverUpdateDeclined).await;
+    assert_eq!(declined[0].actor_name.as_deref(), Some("ada"));
+    assert_eq!(declined[0].details["step"], "wait");
+    let unknown = lab
+        .updates
+        .decline(
+            &lab.owner,
+            DeclineUpdate {
+                version: "0.9.0".to_owned(),
+            },
+        )
+        .await
+        .unwrap_err();
+    assert_eq!(unknown.code(), Some(ErrorCode::UpdateNotAvailable));
+    lab.publish(FakeRelease::new("0.3.0", EXECUTABLE));
+    assert_eq!(lab.updates.check().await.job.unwrap().version, "0.3.0");
+}
+
+#[tokio::test]
 async fn an_install_asked_now_hurries_the_one_waiting_for_the_scheduled_restart() {
     let mut lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
     lab.auto_install(true).await;

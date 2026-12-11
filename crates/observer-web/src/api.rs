@@ -600,6 +600,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/updates/check",    read_updates,   updates::check),
         route(M::POST,   "/updates/install",  install_update, updates::install),
         route(M::DELETE, "/updates/install",  install_update, updates::cancel),
+        route(M::POST,   "/updates/decline",  install_update, updates::decline),
         route(M::PUT,    "/updates/settings", install_update, updates::change_settings),
     ]
 }

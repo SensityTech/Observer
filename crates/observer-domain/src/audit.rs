@@ -289,6 +289,9 @@ pub enum AuditAction {
     /// The owner changed whether newer stable releases install by themselves at the next
     /// scheduled restart; `details` hold `autoInstall`.
     ObserverUpdateSettingsChanged,
+    /// The owner chose not to install a release: it no longer installs by itself, and an install
+    /// of it that waited stopped, at the `step` it was at.
+    ObserverUpdateDeclined,
     /// Someone started a resource from the panel. The target is the resource; `details` hold the
     /// `command` written to FXServer's console.
     ResourceStarted,
@@ -491,7 +494,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 213] = [
+    pub const ALL: [Self; 214] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -618,6 +621,7 @@ impl AuditAction {
         Self::ObserverUpdateCancelled,
         Self::ObserverUpdateFinished,
         Self::ObserverUpdateSettingsChanged,
+        Self::ObserverUpdateDeclined,
         Self::ResourceStarted,
         Self::ResourceStopped,
         Self::ResourceRestarted,
@@ -836,6 +840,7 @@ impl AuditAction {
             Self::ObserverUpdateCancelled => "observer_update_cancelled",
             Self::ObserverUpdateFinished => "observer_update_finished",
             Self::ObserverUpdateSettingsChanged => "observer_update_settings_changed",
+            Self::ObserverUpdateDeclined => "observer_update_declined",
             Self::ResourceStarted => "resource_started",
             Self::ResourceStopped => "resource_stopped",
             Self::ResourceRestarted => "resource_restarted",

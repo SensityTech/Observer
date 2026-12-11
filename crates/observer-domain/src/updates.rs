@@ -272,6 +272,17 @@ pub enum HoldReason {
     Cancelled,
     /// It did not finish starting: the previous version came back.
     RolledBack,
+    /// The owner chose not to install it.
+    Declined,
+}
+
+/// `POST /api/updates/decline`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DeclineUpdate {
+    /// The version the owner saw.
+    pub version: String,
 }
 
 /// `PUT /api/updates/settings`.
