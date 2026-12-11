@@ -13,6 +13,8 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - The console window of Windows Server shows the log's colours instead of their codes as text.
 - A deployed clothing resource's files were the very files of the project in Observer's store. A tool that wrote one of them in place, such as an editor, `cp` or an SFTP server, changed the store as well, and every version that holds the file. Deployments now copy the files into the server folder: the first copies the whole pack, the next ones only what changed, and a resource deployed before this release is copied at its next deployment.
 - A player's view plays smoothly. The game sends its frames four times a second, and the panel showed each batch at once, so the picture moved in jumps; each frame now shows at its own time, 0.4 seconds behind. Tried with a real player in GTA V for the first time: 20 frames a second at 960 × 540, under a megabit a second.
+- The panel asks for a hub's nodes only on an Observer that runs the hub, which the list of servers now says to every account. Elsewhere the request answered 404, which the browser logged on every page.
+- French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
 
 ## 1.0.0
 
