@@ -209,6 +209,8 @@ pub struct ViewAsk {
 pub struct BufferAsk {
     pub players: Vec<u32>,
     pub minutes: u8,
+    /// Whether the killer's game is asked for its view too, when it keeps one.
+    pub killer: bool,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
@@ -597,6 +599,7 @@ mod tests {
         let buffer = BufferAsk {
             players: vec![3, 12],
             minutes: 2,
+            killer: true,
             width: BUFFER_QUALITY.width,
             height: BUFFER_QUALITY.height,
             fps: BUFFER_QUALITY.fps,
@@ -609,7 +612,7 @@ mod tests {
         .unwrap();
         assert_eq!(
             with,
-            serde_json::json!({ "views": [], "buffer": { "players": [3, 12], "minutes": 2, "width": 640, "height": 360, "fps": 15, "kbps": 500 } })
+            serde_json::json!({ "views": [], "buffer": { "players": [3, 12], "minutes": 2, "killer": true, "width": 640, "height": 360, "fps": 15, "kbps": 500 } })
         );
         let without = serde_json::to_value(Ask {
             views: &[],

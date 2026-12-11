@@ -3019,6 +3019,7 @@ async fn a_death_of_a_player_who_keeps_their_view_comes_with_the_next_answer() {
     let buffer = BufferAsk {
         players: vec![1],
         minutes: 2,
+        killer: true,
         width: BUFFER_QUALITY.width,
         height: BUFFER_QUALITY.height,
         fps: BUFFER_QUALITY.fps,

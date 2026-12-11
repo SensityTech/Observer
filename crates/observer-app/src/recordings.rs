@@ -368,6 +368,7 @@ impl Recordings {
         Some(BufferAsk {
             players: state.buffered.iter().map(|party| party.net_id).collect(),
             minutes: state.settings.minutes,
+            killer: state.settings.killer,
             width: BUFFER_QUALITY.width,
             height: BUFFER_QUALITY.height,
             fps: BUFFER_QUALITY.fps,
