@@ -11,6 +11,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 - The status window could hang for good when the server's status changed while it read it. From then on, the panel's pages stayed empty after sign-in, scheduled restarts no longer came, and the status window stopped answering, while FXServer ran on. Each status is now read alone, there and wherever two were read at once.
 - The console window of Windows Server shows the log's colours instead of their codes as text.
+- Placing the owner's map image loads only its tiles, as the map does, instead of the image whole: for an image of 16,384 pixels a side, five to seventeen tiles of under 200 KB together, where the browser fetched the whole 29 MB file. The image also keeps its proportions there, across the whole width: it was stretched to 28rem high.
 - A player's view plays smoothly. The game sends its frames four times a second, and the panel showed each batch at once, so the picture moved in jumps; each frame now shows at its own time, 0.4 seconds behind. Tried with a real player in GTA V for the first time: 20 frames a second at 960 × 540, under a megabit a second.
 
 ## 1.0.0
