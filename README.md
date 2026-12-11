@@ -64,7 +64,10 @@ server events, and your own resources decide what to do with them.
 ### See what happens
 
 - **Statistics and diagnostics.** Players, tick times, CPU and memory of FXServer and the host,
-  FXServer's threads and connections, crash dumps and hangs.
+  FXServer's threads and connections, crash dumps and hangs. The Overview sums up the last day or
+  week: players and newcomers, session length, ping, unexpected drops and the share of crashes,
+  kicks and bans by the staff, the share of time online, how long the server ran degraded and why,
+  and what got worse.
 - **Live map.** Where the connected players stand, over Rockstar's map of GTA V or an image you add,
   coloured by play time, a click away from their profile, a message, a kick and a ban.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and

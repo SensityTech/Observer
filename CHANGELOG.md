@@ -5,6 +5,9 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **The Overview as a dashboard.** Over the last day or week, chosen at the top and kept in the address: players online now and the peak, players and newcomers, the typical session, ping; unexpected drops as a share of sessions with their trend and the share of crashes, kicks with those of the staff and the bans made, the share of time online with the crashes, hangs and restarts, and the tick under which 95 % of ticks fall. A card lists what needs a look: the alerts, unexpected drops that rise, a new crash signature and the change it followed, players who crash again and again, a resource that kicks more, errors in the console since the start, memory that keeps growing. Below, the server's availability hour by hour, then the players, drop rate and tick charts over the same period. CPU and memory stay under Statistics → Measures.
+- **How long the server ran degraded.** Observer now keeps, minute by minute, the seconds FXServer was degraded and those of each problem behind it: the main thread stalled, the bridge's heartbeat late, the watchdog barking, the HTTP endpoint late. Measured from this version on.
+- **Kicks and bans by the staff, counted.** `GET /api/servers/{server}/moderation/counts?range=24h` gives the players the staff kicked and the bans it made over a range, from the audit log, without names.
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
 
 ### Fixes
