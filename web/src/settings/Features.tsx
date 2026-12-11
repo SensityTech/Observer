@@ -232,6 +232,14 @@ function FeatureCard({
                 (view.held === 'notConfigured' || view.held === 'portRefused') && (
                     <SftpWaits refused={view.held === 'portRefused'} />
                 )}
+            {view.enabled && view.held === 'requires' && (
+                <p className="rounded-box bg-warning-soft px-3 py-2 text-small text-warning">
+                    {words.requiresThen(
+                        view.requires.map((feature) => t.settings.items[SWITCH_OF[feature]].label),
+                        label,
+                    )}
+                </p>
+            )}
             {reach.whileOff.length > 0 && !view.enabled && (
                 <p className="text-small text-ink-3">
                     {words.whileOff(reach.whileOff.map(({ task }) => words.tasks[task]))}

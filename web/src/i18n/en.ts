@@ -5968,6 +5968,8 @@ export const en = {
                 recordingBuffers:
                     "keeping the marked players' last minutes and the recordings of their deaths",
             } satisfies Record<FeatureTask, string>,
+            requiresThen: (names: string[], name: string) =>
+                `Once ${list(names)} is on, switch ${name} off and on again, or restart Observer: it does not start on its own.`,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
             turnedOff: (name: string) => `${name} is off: its tasks have stopped.`,

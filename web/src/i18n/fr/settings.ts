@@ -1135,6 +1135,8 @@ export const settings = section('settings', {
         alwaysOnBody:
             'la supervision de FXServer, la console en direct et ses journaux, les comptes et la connexion, le journal d’audit, le planning des redémarrages et les builds de FXServer. Observer ne peut pas tourner sans eux.',
         loadFailed: 'Les fonctionnalités n’ont pas pu être lues.',
+        requiresThen: (names, name) =>
+            `Après avoir activé ${list(names)}, désactivez puis réactivez ${name}, ou redémarrez Observer\u00a0: elle ne démarre pas d’elle-même.`,
         states: {
             on: 'Activée',
             off: 'Désactivée',
