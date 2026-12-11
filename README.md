@@ -1811,10 +1811,12 @@ anywhere but loopback, on both sides.
 File access over SFTP (`sftp`), file changes (`changes`), the server tools (`tools`), the diagnostics
 (`diagnostics`), the statistics (`metrics`), the players (`players`), the player drops (`drops`), the
 update checks (`updates`), Debug (`debug`), the entities (`entities`), the log channels (`logs`), the
-clothing projects (`clothing`), the [player views](#player-views) (`views`), the database restores
-(`restore`), the crash knowledge (`crashKnowledge`), [several servers](#several-servers-on-one-host)
-(`servers`), the [hub and the node](#nodes-and-a-hub) (`hub`, `node`) can each be turned off; Debug,
-the player views, the restores, the crash knowledge, several servers, the hub and the node start off.
+clothing projects (`clothing`), the [player views](#player-views) (`views`), the
+[death recordings](#death-recordings) (`recordings`), the database restores (`restore`), the crash
+knowledge (`crashKnowledge`), [several servers](#several-servers-on-one-host) (`servers`), the
+[hub and the node](#nodes-and-a-hub) (`hub`, `node`) can each be turned off; Debug, the player views,
+the death recordings, the restores, the crash knowledge, several servers, the hub and the node start
+off.
 A feature that is off runs none of its code: Observer does not open its port, start
 its tasks or open its database, and its API routes answer `feature_disabled`. What it recorded stays
 on disk, and its retention waits until it runs again. Supervision, the console, accounts, the audit
@@ -1830,7 +1832,8 @@ what it opens: its port, its tasks, its files, its routes. Only the owner turns 
   servers is the exception: the servers past the first keep running until Observer starts again,
   rather than stop under their players.
 - **On applies at the next start of Observer,** which restarts FXServer, with these exceptions: the
-  server tools, Debug and the player views apply from the next start of FXServer, SFTP opens its port
+  server tools, Debug, the player views and the death recordings apply from the next start of
+  FXServer, SFTP opens its port
   at once, the restores are offered at once, the crash knowledge, which runs no task, answers at
   once, and with several servers on, each server starts as it is added.
 - **What a feature left behind is still finished.** With SFTP off, the failed logins it counted still
@@ -2194,6 +2197,34 @@ Measured with one real player, on GTA V and a fast computer: the page reads the 
 game's browser encodes a frame in about 4 ms, and the game kept its frame rate within 6 % while it
 was watched. Not measured yet: a slower computer, several views at once, and FiveM for GTAV
 Enhanced, which is not known to give a page the game's picture.
+
+## Death recordings
+
+The staff mark the players they want to keep an eye on. While a marked player plays, their game keeps
+the last minutes of its view, through the player views' resource: 640 × 360 at 15 frames a second and
+about half a megabit a second, kept in the game's memory only. When a marked player dies, or kills
+another player, the resource asks the games of the two for what they kept, and Observer stores it as a
+recording: the victim's view, the killer's, or both. The panel plays a recording as it plays a live
+view, and keeps it from the retention or deletes it.
+
+- **Two permissions.** **Watch the death recordings** lists and plays them and shows who is marked;
+  **Manage the death recordings** marks and unmarks players, keeps a recording and deletes one. A
+  player is marked by their licence, on one server, and stays marked from one connection to the next.
+- **Every action is in the audit log:** each recording made, each part played, each mark set or taken
+  off, each recording kept, released or deleted, by hand or by the retention.
+- **Settings** (Settings, **View settings** to read, **Manage settings** and the password again to
+  change): the minutes a game keeps, 1 to 5 (2 by default), how many recordings the server keeps, 10 to
+  1,000 (100 by default), and whether the killer's view goes into a recording (yes by default).
+- **Retention.** As each recording is made, the oldest ones past the number kept go, their files
+  with them, but for those the staff kept: a kept recording never goes by itself.
+- **Where they are.** `data/recordings/<id>/victim.pov` and `killer.pov` (`data/servers/<id>/recordings/`
+  for another server), each the records the game sent, in the player views' format; their list is in
+  `observer.sqlite3`. A recording whose parts stop coming is kept with what came after a minute.
+- **The player is not told,** as with a live view. It needs the player views on: the feature applies
+  from the next start of FXServer.
+
+Not measured yet: a real FXServer and a real player's death. The resource's side of the recordings is
+checked against the fake FXServer only.
 
 ## Logs
 

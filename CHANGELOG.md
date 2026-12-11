@@ -5,6 +5,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **Death recordings.** The staff mark players, whose game keeps the last minutes of its view while they play; a death where a marked player is the victim or the killer leaves a recording of each of their views, which the panel plays. Two permissions, settings for the minutes kept, how many recordings stay and the killer's view, and a retention that spares the recordings kept by hand. Off by default; it needs the player views.
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
 
 ### Fixes
