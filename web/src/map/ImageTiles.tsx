@@ -1,7 +1,8 @@
 import { useEffect, useState, useSyncExternalStore } from 'react';
 
 import type { MapImage } from '../api/generated/MapImage';
-import { fetchMapTile, mapTilePath } from '../api/map';
+import type { MapTiles } from '../api/generated/MapTiles';
+import { fetchMapTile, mapTilePath, useMapImage } from '../api/map';
 import { TileLoader } from './tileLoader';
 import { pyramidTiles, tilesAt, type Pyramid } from './tiles';
 
@@ -18,6 +19,20 @@ export const imagePyramid = (image: MapImage, tiles: { deepest: number; size: nu
     cut: true,
     url: (zoom, x, y) => mapTilePath(image.version, zoom, x, y),
 });
+
+/**
+ * How the owner's image can be drawn: its tiles once cut, or a `blob:` address of the image whole
+ * only when it cannot be cut. Neither while it is being cut.
+ */
+export const useImageDrawn = (image: MapImage | null, tiles: MapTiles | null) => {
+    const whole = tiles?.state === 'tooLarge' || tiles?.state === 'failed';
+    const url = useMapImage(whole && image !== null ? image.version : null);
+    return {
+        pyramid: image !== null && tiles?.state === 'ready' ? imagePyramid(image, tiles) : null,
+        url,
+        cutting: image !== null && tiles?.state === 'cutting',
+    };
+};
 
 /**
  * The owner's image as the tiles it was cut into, only those in view fetched. While the finer
