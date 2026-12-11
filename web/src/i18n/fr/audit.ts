@@ -392,6 +392,13 @@ export const audit = section('audit', {
         recovery_codes_regenerated: 'Codes de secours renouvelés',
         recovery_code_used: 'Code de secours utilisé',
         two_factor_requirement_changed: 'Exigence de double authentification modifiée',
+        recording_made: 'Mort enregistrée',
+        recording_viewed: 'Enregistrement d’une mort lu',
+        recording_kept: 'Enregistrement d’une mort gardé ou rendu à la rétention',
+        recording_deleted: 'Enregistrement d’une mort supprimé',
+        recording_mark_set: 'Joueur marqué pour l’enregistrement de ses morts',
+        recording_mark_removed: 'Joueur plus marqué pour l’enregistrement de ses morts',
+        recordings_settings_changed: 'Réglages des enregistrements des morts modifiés',
     },
     outcomes: {
         success: 'Réussite',

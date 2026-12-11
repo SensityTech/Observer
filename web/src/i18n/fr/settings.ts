@@ -314,6 +314,10 @@ export const settings = section('settings', {
             label: 'Vêtements',
             about: 'Des projets de vêtements pour les peds freemode, gardés avec leurs versions dans le dossier de données d’Observer et construits en une ressource du dossier serveur, mise en place avant le prochain démarrage. Désactivé, rien n’est construit ni déployé, et les ressources restent telles quelles.',
         },
+        switchRecordings: {
+            label: 'Enregistrements des morts',
+            about: 'Les joueurs que le staff marque gardent les dernières minutes de leur vue dans leur jeu, par la ressource des vues des joueurs\u00a0; une mort dont l’un d’eux est la victime ou le tueur envoie ces minutes à Observer. Le joueur n’est pas averti. Il faut les vues des joueurs. Désactivé, aucun jeu ne garde rien, et les enregistrements restent.',
+        },
         switchViews: {
             label: 'Vues des joueurs',
             about: 'Ce que voit un joueur connecté, regardé en direct depuis le panel. À chaque démarrage, une ressource d’Observer fait encoder sa vue par le jeu du joueur regardé et l’envoie au port de FXServer lui-même. Le joueur n’est pas averti. Désactivé, aucune ressource de ce genre n’est écrite et aucun joueur n’est jamais sollicité.',
@@ -1179,6 +1183,8 @@ export const settings = section('settings', {
         tasks: {
             nodesPort: 'l’accueil des connexions des nœuds sur le port du hub',
             hubLink: 'la liaison ouverte vers le hub',
+            recordingBuffers:
+                'les dernières minutes des joueurs marqués et les enregistrements de leurs morts',
             sftpServer: 'le serveur SFTP',
             sftpUpkeep: 'le compte des connexions SFTP échouées',
             uploadsSweep: 'le nettoyage des envois inachevés',

@@ -201,6 +201,16 @@ const PERMISSIONS = {
         description:
             'Écrire et modifier ce que signifie un crash, noter ce qui a été trouvé sur le crash d’un joueur, et importer ou exporter le fichier d’explications partagé avec d’autres serveurs.',
     },
+    recordingsView: {
+        name: 'Regarder les enregistrements des morts',
+        description:
+            'Lire ce que les joueurs marqués ont vu dans les minutes avant une mort à laquelle ils ont pris part, et voir qui est marqué. Chaque enregistrement lu est dans le journal d’audit.',
+    },
+    recordingsManage: {
+        name: 'Gérer les enregistrements des morts',
+        description:
+            'Marquer et démarquer les joueurs dont le jeu garde ses dernières minutes, mettre un enregistrement à l’abri de la rétention, et en supprimer un. Le joueur n’est pas averti.',
+    },
 };
 
 const isPermissionKey = (key: string): key is keyof typeof PERMISSIONS => Object.hasOwn(PERMISSIONS, key);
@@ -229,6 +239,7 @@ const FEATURES: Partial<Record<Feature, string>> = {
     restore: 'Les restaurations de la base',
     crashKnowledge: 'Les explications des crashs',
     servers: 'Plusieurs serveurs',
+    recordings: 'Les enregistrements des morts',
 };
 
 const featureName = (key: string) =>
@@ -776,6 +787,10 @@ export const errors = section('errors', {
     node_up_to_date: (params) =>
         `Ce nœud fait tourner Observer ${stringParam(params, 'version')}, la version du hub ou une plus récente : il n’y a rien à lui demander.`,
     ban_from_hub: 'Ce ban vient du hub : levez-le ou modifiez-le là-bas.',
+    recording_not_found:
+        'Cet enregistrement n’existe plus. La rétention ou quelqu’un l’a peut-être supprimé.',
+    invalid_recordings_settings:
+        'Un jeu garde de 1 à 5 minutes, et le serveur garde de 10 à 1\u202f000 enregistrements.',
     invalid_server_id: (params) =>
         `L’ID d’un serveur fait ${number(numberParam(params, 'max'))} caractères au plus\u00a0: lettres minuscules, chiffres et tirets, ni au début ni à la fin.`,
     invalid_server_name: (params) =>
