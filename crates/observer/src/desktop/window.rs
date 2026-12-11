@@ -151,9 +151,10 @@ impl eframe::App for StatusWindow {
         if asked.is_some() {
             self.ask(asked);
         }
+        let (status, servers) = self.shared.statuses();
         let shown = Shown {
-            status: self.shared.status.borrow().clone(),
-            servers: self.shared.servers(),
+            status,
+            servers,
             stopping: self.shared.stopping(),
             in_flight,
             now: Timestamp::now(),

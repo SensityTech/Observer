@@ -715,6 +715,15 @@ pub struct ServerLine {
     pub status: watch::Receiver<ServerStatus>,
 }
 
+impl ServerLine {
+    /// The servers that run as `lines` holds them now. The list is let go before any server's
+    /// status is read: a second read asked while a first is held waits for good once a sender
+    /// waits between them.
+    pub fn now(lines: &watch::Receiver<Vec<Self>>) -> Vec<Self> {
+        lines.borrow().clone()
+    }
+}
+
 /// The servers Observer runs, the default one first, each with its services.
 #[derive(Default)]
 pub struct Runs {

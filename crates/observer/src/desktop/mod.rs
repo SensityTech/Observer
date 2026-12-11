@@ -386,18 +386,32 @@ impl Shared {
         open(&self.data_dir.display().to_string());
     }
 
-    /// Each server that runs, by its name, with its status as it stands.
-    fn servers(&self) -> Vec<Running> {
-        self.servers
-            .borrow()
-            .iter()
-            .map(|line| Running {
-                first: line.id == observer_app::Servers::DEFAULT,
-                name: line.name.clone(),
-                status: line.status.borrow().clone(),
-            })
-            .collect()
+    /// The default server's status, and each server that runs with its own.
+    fn statuses(&self) -> (ServerStatus, Vec<Running>) {
+        statuses(&self.status, &self.servers)
     }
+}
+
+/// The default server's status, and each server that runs, by its name, with its status as it
+/// stands. The default server's line reads the same channel as `status`: each read is let go before
+/// the next.
+fn statuses(
+    status: &watch::Receiver<ServerStatus>,
+    servers: &watch::Receiver<Vec<ServerLine>>,
+) -> (ServerStatus, Vec<Running>) {
+    let default = status.borrow().clone();
+    let running = ServerLine::now(servers)
+        .into_iter()
+        .map(|line| {
+            let status = line.status.borrow().clone();
+            Running {
+                first: line.id == observer_app::Servers::DEFAULT,
+                name: line.name,
+                status,
+            }
+        })
+        .collect();
+    (default, running)
 }
 
 /// A server that runs, as one frame of the window shows it.
@@ -453,6 +467,9 @@ async fn feed(shared: Arc<Shared>, stop: CancellationToken) {
 
 #[cfg(test)]
 mod tests {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::time::Instant;
+
     use observer_domain::server::{LaunchReadiness as L, ServerState as S};
 
     use super::*;
@@ -589,5 +606,45 @@ mod tests {
             cause: Some(StateCause::Restart { by: local() }),
             ..status(S::Starting, L::Ready)
         }));
+    }
+
+    /// The window reads the status about once a second, and the status changes with every player
+    /// that joins or leaves.
+    #[test]
+    fn a_frame_reads_each_status_alone_while_it_changes() {
+        let (sender, default) = watch::channel(status(S::Starting, L::Ready));
+        let line = ServerLine {
+            id: observer_app::Servers::DEFAULT.to_owned(),
+            name: "Default".to_owned(),
+            status: default.clone(),
+        };
+        let (_lines, lines) = watch::channel(vec![line]);
+        let stop = Arc::new(AtomicBool::new(false));
+        let changing = {
+            let stop = Arc::clone(&stop);
+            std::thread::spawn(move || {
+                let mut generation = 0;
+                while !stop.load(Ordering::Relaxed) {
+                    generation += 1;
+                    sender.send_modify(|status| status.generation = generation);
+                }
+            })
+        };
+        let (done, finished) = mpsc::channel();
+        std::thread::spawn(move || {
+            let until = Instant::now() + Duration::from_secs(2);
+            let mut frames = 0_u64;
+            while Instant::now() < until {
+                let (_, running) = statuses(&default, &lines);
+                assert_eq!(running.len(), 1);
+                frames += 1;
+            }
+            let _ = done.send(frames);
+        });
+        let frames = finished.recv_timeout(Duration::from_secs(20));
+        stop.store(true, Ordering::Relaxed);
+        let frames = frames.expect("a read waited for good on another");
+        assert!(frames > 0);
+        changing.join().expect("the sender panicked");
     }
 }

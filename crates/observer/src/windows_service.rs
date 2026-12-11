@@ -965,7 +965,7 @@ async fn ask_for_time(
 ) {
     let mut time = StopTime::default();
     loop {
-        let held = !holding(&servers.borrow()).is_empty();
+        let held = !holding(&ServerLine::now(&servers)).is_empty();
         if time.asks(held, Instant::now()) {
             service.stopping(EXTEND_BY);
         }

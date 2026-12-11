@@ -359,7 +359,7 @@ async fn ask_for_time(
     let mut time = StopTime::default();
     let mut told = String::new();
     loop {
-        let holding = holding(&servers.borrow()).join(", ");
+        let holding = holding(&ServerLine::now(&servers)).join(", ");
         if time.asks(!holding.is_empty(), std::time::Instant::now()) {
             notifier.notify(&format!("EXTEND_TIMEOUT_USEC={}", EXTEND_BY.as_micros()));
         }
