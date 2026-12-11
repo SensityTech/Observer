@@ -54,6 +54,15 @@ const serve = (routes: Record<string, (body: unknown) => Response>) => {
     return sent;
 };
 
+/** The row of the node of that name. */
+const rowOf = (name: string) => {
+    const row = screen.getByText(name).closest('li');
+    if (row === null) {
+        throw new Error(`no row for ${name}`);
+    }
+    return row;
+};
+
 describe('Nodes settings', () => {
     afterEach(() => {
         cleanup();
@@ -144,21 +153,107 @@ describe('Nodes settings', () => {
         expect(screen.queryByDisplayValue(/observer-pair/)).toBeNull();
     });
 
-    it("should ask only an outdated node to run the hub's version, then say when it was asked", async () => {
-        const outdated = entry({ state: 'outdated', version: '0.0.9' });
+    it('should offer to update only a node behind the hub, and ask it once confirmed', async () => {
+        const behind = entry({
+            state: 'outdated',
+            version: '0.0.9',
+            since: '2026-12-08T04:00:00Z',
+            updateTo: '0.1.0',
+        });
+        const newer = entry({ id: 'nice', name: 'Nice', state: 'outdated', version: '0.2.0' });
         const sent = serve({
-            'GET /nodes': () => Response.json({ nodes: [outdated, entry({ id: 'lyon', name: 'Lyon' })] }),
+            'GET /nodes': () =>
+                Response.json({ nodes: [behind, newer, entry({ id: 'lyon', name: 'Lyon' })] }),
             'POST /nodes/paris/update': () =>
-                Response.json({ ...outdated, updateRequestedAt: '2026-12-08T05:00:00Z' }),
+                Response.json({ ...behind, updateRequestedAt: '2026-12-08T05:00:00Z' }),
         });
         await openSettings('/settings/nodes');
 
         const asks = screen.getAllByRole('button', { name: nodes.askUpdate });
         expect(asks).toHaveLength(1);
+        expect(within(rowOf('Paris')).getByText(nodes.behind('0.0.9', '0.1.0'))).not.toBeNull();
+        expect(within(rowOf('Nice')).getByText(nodes.outdated('0.2.0'))).not.toBeNull();
         fireEvent.click(asks[0]!);
 
+        const dialog = await screen.findByRole('dialog', { name: nodes.updateTitle('Paris', '0.1.0') });
+        expect(within(dialog).getByText(nodes.updateAbout('Paris', '0.0.9', '0.1.0'))).not.toBeNull();
+        expect(within(dialog).getByText(nodes.updateOnly('0.1.0'))).not.toBeNull();
+        expect(sent.some(({ route }) => route === 'POST /nodes/paris/update')).toBe(false);
+        fireEvent.click(within(dialog).getByRole('button', { name: nodes.updateConfirm }));
+
         await screen.findByText(nodes.updateAsked('Paris'));
-        expect(sent.some(({ route }) => route === 'POST /nodes/paris/update')).toBe(true);
+        expect(sent.filter(({ route }) => route === 'POST /nodes/paris/update')).toHaveLength(1);
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        // The row says so at once, the live topic or not, and offers no second request.
+        expect(
+            within(rowOf('Paris')).getByText(/^Asked on .* to run Observer 0\.1\.0: the node hears it/),
+        ).not.toBeNull();
+        expect(screen.queryByRole('button', { name: nodes.askUpdate })).toBeNull();
+    });
+
+    it('should ask nothing when the request is cancelled', async () => {
+        const sent = serve({
+            'GET /nodes': () =>
+                Response.json({ nodes: [entry({ state: 'outdated', version: '0.0.9', updateTo: '0.1.0' })] }),
+        });
+        await openSettings('/settings/nodes');
+
+        fireEvent.click(screen.getByRole('button', { name: nodes.askUpdate }));
+        const dialog = await screen.findByRole('dialog', { name: nodes.updateTitle('Paris', '0.1.0') });
+        fireEvent.click(within(dialog).getByRole('button', { name: en.common.cancel }));
+
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+        expect(sent.some(({ route }) => route.startsWith('POST'))).toBe(false);
+    });
+
+    it("should say in the panel's words why the hub refused the request", async () => {
+        serve({
+            'GET /nodes': () =>
+                Response.json({ nodes: [entry({ state: 'outdated', version: '0.0.9', updateTo: '0.1.0' })] }),
+            'POST /nodes/paris/update': () =>
+                Response.json({ code: 'node_up_to_date', params: { version: '0.1.0' } }, { status: 409 }),
+        });
+        await openSettings('/settings/nodes');
+
+        fireEvent.click(screen.getByRole('button', { name: nodes.askUpdate }));
+        const dialog = await screen.findByRole('dialog', { name: nodes.updateTitle('Paris', '0.1.0') });
+        fireEvent.click(within(dialog).getByRole('button', { name: nodes.updateConfirm }));
+
+        expect(await screen.findByText(en.errors.node_up_to_date({ version: '0.1.0' }))).not.toBeNull();
+        await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    });
+
+    it('should tell a request the node has yet to hear from one it was told at its last try', async () => {
+        serve({
+            'GET /nodes': () =>
+                Response.json({
+                    nodes: [
+                        entry({
+                            state: 'outdated',
+                            version: '0.0.9',
+                            updateTo: '0.1.0',
+                            since: '2026-12-08T04:00:00Z',
+                            updateRequestedAt: '2026-12-08T05:00:00Z',
+                        }),
+                        entry({
+                            id: 'lyon',
+                            name: 'Lyon',
+                            state: 'outdated',
+                            version: '0.0.9',
+                            updateTo: '0.1.0',
+                            since: '2026-12-08T05:01:00Z',
+                            updateRequestedAt: '2026-12-08T05:00:00Z',
+                        }),
+                    ],
+                }),
+        });
+        await openSettings('/settings/nodes');
+
+        expect(
+            within(rowOf('Paris')).getByText(/the node hears it as it next tries to connect/),
+        ).not.toBeNull();
+        expect(within(rowOf('Lyon')).getByText(/and last told on .*its audit log says why/)).not.toBeNull();
+        expect(screen.queryByRole('button', { name: nodes.askUpdate })).toBeNull();
     });
 
     it('should remove a node only once asked again', async () => {

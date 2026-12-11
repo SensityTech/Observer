@@ -6036,10 +6036,20 @@ export const en = {
             notRunning: 'not running',
             serverState: (name: string, state: string) => `${name} · ${state}`,
             newString: 'New pairing string',
-            askUpdate: "Ask to run this hub's version",
-            updateAsked: (name: string) =>
-                `${name} runs this hub's version at its next attempt to connect, if its owner lets the hub run code on its host. Its audit log says why not otherwise.`,
-            updateAskedAt: (when: string) => `Asked to run this hub's version ${when}.`,
+            behind: (version: string, hub: string) =>
+                `Runs Observer ${version}, older than this hub's ${hub}.`,
+            askUpdate: 'Ask to update…',
+            updateTitle: (name: string, version: string) => `Ask ${name} to run Observer ${version}?`,
+            updateAbout: (name: string, from: string | null, to: string) =>
+                `${name} ${from === null ? 'runs an older version' : `runs Observer ${from}`}. As it next tries to connect, it installs ${to} now, as an install from its own panel would: its running servers stop with the usual notice, then start again under the new release.`,
+            updateOnly: (to: string) =>
+                `It does so only if its owner lets this hub run code on its host, its Updates feature is on, it can install releases (a build from source cannot), and ${to} is the latest release. Otherwise it writes why in its audit log, which reaches the Audit log here, under Nodes, once it runs ${to}. The request holds until then.`,
+            updateConfirm: 'Ask to update',
+            updateAsked: (name: string) => `Asked. ${name} hears it as it next tries to connect.`,
+            updateWaiting: (version: string, asked: string) =>
+                `Asked on ${asked} to run Observer ${version}: the node hears it as it next tries to connect.`,
+            updateTold: (version: string, asked: string, told: string) =>
+                `Asked on ${asked} to run Observer ${version}, and last told on ${told}: if it has not updated, its audit log says why.`,
             remove: (name: string) => `Remove ${name}…`,
             removeTitle: (name: string) => `Remove ${name}?`,
             removeAbout:
