@@ -123,6 +123,11 @@ fn source(series: Series) -> Source {
         Series::HostPressureCpu => Gauge(C::HostPsiCpu),
         Series::HostPressureMemory => Gauge(C::HostPsiMemory),
         Series::HostPressureIo => Gauge(C::HostPsiIo),
+        Series::Degraded => Count(C::Degraded),
+        Series::MainThreadStalled => Count(C::Stalled),
+        Series::HeartbeatLate => Count(C::HeartbeatLate),
+        Series::WatchdogBark => Count(C::WatchdogBark),
+        Series::HttpLate => Count(C::HttpLate),
     }
 }
 

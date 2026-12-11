@@ -48,9 +48,11 @@ const options = (element: HTMLElement, locale: string) => {
     };
 };
 
-export default function TickChart() {
+/** `range`, when given, is the page's and the chart shows no choice of its own. */
+export default function TickChart({ range: fixed }: { range?: Range }) {
     const { t, format } = useI18n();
-    const [range, setRange] = useState<Range>('6h');
+    const [chosen, setRange] = useState<Range>('6h');
+    const range = fixed ?? chosen;
     const query = useQuery({ ...seriesQuery(range, TICK_SERIES), placeholderData: keepPreviousData });
     const { recent } = useLiveMetrics();
     const page = useMemo(() => (query.data ? mergeLive(query.data, recent) : null), [query.data, recent]);
@@ -82,7 +84,9 @@ export default function TickChart() {
                     {t.charts.tick.title}
                 </h2>
                 <span className="text-meta text-ink-3">{t.charts.tick.meta}</span>
-                <RangeControl label={t.charts.tick.range} value={range} onChange={setRange} />
+                {fixed === undefined && (
+                    <RangeControl label={t.charts.tick.range} value={range} onChange={setRange} />
+                )}
             </div>
             <div
                 className="flex flex-wrap gap-x-4 gap-y-1.5 border-b border-line px-5 py-2.5 text-small text-ink-2 max-md:px-4"

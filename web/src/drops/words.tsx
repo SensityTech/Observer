@@ -1,6 +1,7 @@
 import { CircleDashed, Minus, TrendingDown, TrendingUp, type LucideIcon } from 'lucide-react';
 import type { ReactNode } from 'react';
 
+import type { ChartCategory } from '../api/generated/ChartCategory';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropsSummary } from '../api/generated/DropsSummary';
 import type { Trend } from '../api/generated/Trend';
@@ -46,6 +47,20 @@ export const keptSince = (locale: string, keptFrom: string, from: string | undef
     from !== undefined && Date.parse(keptFrom) > Date.parse(from)
         ? formatDay(locale, keptFrom, zone, { weekday: false })
         : null;
+
+/** The range's rate of the drops the chart shows, as the summary has it. */
+export const chartRate = (summary: DropsSummary | undefined, category: ChartCategory) => {
+    if (summary === undefined) {
+        return null;
+    }
+    if (category === 'security') {
+        return summary.categories.find((each) => each.category === 'security')?.rate ?? null;
+    }
+    const kind = (
+        { unexpected: 'unexpected', crash: 'crashes', timeout: 'timeouts', kick: 'kicks' } as const
+    )[category];
+    return summary.tiles.find((tile) => tile.kind === kind)?.rate ?? null;
+};
 
 /** What the chip says: the verdict, with its change once the test called it. */
 export const verdictText = (t: Messages, locale: string, trend: Trend) => {

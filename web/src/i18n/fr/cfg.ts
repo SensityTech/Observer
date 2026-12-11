@@ -1,5 +1,5 @@
 import { section } from '../translation';
-import { count, number } from './words';
+import { count, list, number } from './words';
 
 export const cfg = section('cfg', {
     title: 'server.cfg',
@@ -146,21 +146,6 @@ export const overview = section('overview', {
         starting: 'le serveur démarre',
         stopping: 'le serveur s’arrête',
     },
-    tiles: {
-        players: 'Joueurs',
-        of: (max) => `/ ${max}`,
-        peak: (players, time) => `Pic de ${players} à ${time}, sur 24 h`,
-        noPeak: 'Personne sur les dernières 24 h',
-        tick: 'Tick du serveur',
-        overBudget: (share, budget) => `${share} des ticks au-delà de ${budget}`,
-        cpu: 'Processeur',
-        ofCores: (cores) => `sur ${count(cores, { one: 'cœur', other: 'cœurs' })}`,
-        ofOneCore: 'd’un cœur',
-        memory: 'Mémoire',
-        growing: (rate) => `${rate} par heure depuis le démarrage`,
-        possibleLeak: (rate) => `Fuite possible, ${rate} par heure`,
-        unknown: 'n/d',
-    },
     comingUp: {
         title: 'À venir',
         recovery: 'Redémarrage après la panne',
@@ -187,6 +172,142 @@ export const overview = section('overview', {
         nothing: 'Rien sur les dernières 24 heures.',
     },
     measures: 'Toutes les mesures de FXServer, de l’hôte et d’Observer',
+    period: {
+        label: 'Période',
+        choices: { '24h': 'Dernières 24 h', '7d': '7 derniers jours' },
+        over: { '24h': 'les dernières 24 h', '7d': 'les 7 derniers jours' },
+    },
+    sections: { players: 'Joueurs', stability: 'Stabilité' },
+    dropsChart: {
+        unavailable: 'Le graphique du taux de départs n’a pas pu s’afficher. Rechargez la page pour le voir.',
+        loading: 'Chargement du graphique du taux de départs',
+    },
+    figures: {
+        unknown: 'n/d',
+        failed: 'Lecture impossible',
+        dropsOff: 'Les départs des joueurs sont désactivés',
+        online: 'En ligne',
+        of: (max) => `/ ${max}`,
+        peak: (players, when) => `Pic de ${players} ${when}`,
+        peakAt: (time) => `à ${time}`,
+        peakOn: (day, time) => `le ${day} à ${time}`,
+        noPeak: (over) => `Personne sur ${over}`,
+        playersToday: 'Joueurs aujourd’hui',
+        playersWeek: 'Joueurs, 7 jours',
+        newToday: (fresh, yesterday) =>
+            `${count(fresh, { one: 'nouveau', other: 'nouveaux' })} · ${number(yesterday)} hier`,
+        newWeek: (fresh, before) =>
+            `${count(fresh, { one: 'nouveau', other: 'nouveaux' })} · ${number(before)} la semaine d’avant`,
+        session: 'Session typique',
+        sessionLonger: (limit) => `${limit}+`,
+        sessions: (sessions, played) =>
+            `${count(sessions, { one: 'session', other: 'sessions' })} · ${played} joués`,
+        noSession: 'Aucune session terminée',
+        ping: 'Ping',
+        ms: 'ms',
+        slowest: (ms) => `Les 5 % les plus lents : ${ms} ms ou plus`,
+        noPing: 'Personne de connecté',
+        drops: 'Départs inattendus',
+        ofSessions: 'des sessions',
+        crashShare: (share) => `Dont ${share} de crashs`,
+        noDrop: 'Aucun départ inattendu',
+        kicks: 'Kicks et bans',
+        kicksUnit: (kicks) => (kicks < 2 ? 'kick' : 'kicks'),
+        byStaff: (kicks, bans) =>
+            `${number(kicks)} par le staff · ${count(bans, { one: 'ban', other: 'bans' })}`,
+        staffKicks: 'par le staff',
+        bansOnly: (bans) => count(bans, { one: 'ban', other: 'bans' }),
+        server: 'Serveur',
+        onlineUnit: 'en ligne',
+        runs: (crashes, hangs, restarts) =>
+            [
+                count(crashes, { one: 'crash', other: 'crashs' }),
+                count(hangs, { one: 'blocage', other: 'blocages' }),
+                count(restarts, { one: 'redémarrage', other: 'redémarrages' }),
+            ].join(' · '),
+        notWatched: 'Observer ne tournait pas',
+        tick: 'Tick du serveur',
+        faster: '95 % des ticks plus rapides',
+        overBudget: (share, budget) => `${share} au-delà du budget de ${budget} ms`,
+        noTick: 'Aucun tick mesuré',
+    },
+    attention: {
+        title: 'À regarder',
+        meta: (items, over) => `${number(items)} sur ${over}`,
+        nothing: (over) => `Rien à regarder sur ${over}.`,
+        foot: 'Les crashs, blocages et alertes des dernières 24 h, puis ce qui s’est dégradé sur la période.',
+        chips: {
+            rising: 'En hausse',
+            newCrash: 'Nouveau crash',
+            crashAgain: 'Crashs répétés',
+            kicks: 'Kicks',
+            errors: 'Erreurs',
+            memory: 'Mémoire',
+            handles: 'Handles',
+        },
+        dropsRising: (change, now, before) =>
+            `Les départs inattendus ont augmenté de ${change} : ${now} pour 100 heures-joueur, contre ${before} avant.`,
+        newCrash: (crashes, players) =>
+            `${count(crashes, { one: 'crash', other: 'crashs' })}, ${count(players, { one: 'joueur', other: 'joueurs' })}.`,
+        afterChange: (after, names) =>
+            names === null
+                ? `Il a commencé ${after} après un changement.`
+                : `Il a commencé ${after} après un changement de ${names}.`,
+        repeat: (players) =>
+            `${count(players, { one: 'joueur a', other: 'joueurs ont' })} crashé 3 fois ou plus sur les 7 derniers jours.`,
+        kicking: (kicks, change) =>
+            `a kické ${count(kicks, { one: 'joueur', other: 'joueurs' })}, ${change} par rapport à avant.`,
+        errors: (errors, resources) =>
+            resources.length === 0
+                ? `${count(errors, { one: 'erreur', other: 'erreurs' })} dans la console depuis le démarrage de FXServer.`
+                : `${count(errors, { one: 'erreur', other: 'erreurs' })} dans la console depuis le démarrage de FXServer, dans ${list(resources)}.`,
+        memory: (rate) =>
+            `La mémoire de FXServer augmente de ${rate} par heure depuis le démarrage : fuite possible.`,
+        handles: (rate) =>
+            `Les handles de FXServer augmentent de ${rate} par heure depuis le démarrage : fuite possible.`,
+        links: {
+            diagnostics: 'Diagnostics',
+            stability: 'Stabilité',
+            signatures: 'Signatures de crash',
+            kicking: 'Ressources qui kickent',
+            findings: 'Constats de la console',
+            measures: 'Mesures',
+        },
+    },
+    availability: {
+        title: 'Disponibilité',
+        online: (share, over) => `En ligne ${share} sur ${over}`,
+        notWatched: (over) => `Observer n’a pas tourné sur ${over}`,
+        states: {
+            up: 'En ligne toute l’heure',
+            part: 'Hors ligne une partie de l’heure',
+            down: 'Hors ligne la plus grande partie de l’heure',
+            none: 'Observer ne tournait pas',
+        },
+        cell: (hour, state) => `${hour} · ${state}`,
+        offlineFor: (cell, offline) => `${cell}, hors ligne ${offline}`,
+        caption: 'Les heures où le serveur n’a pas été en ligne tout du long',
+        allOnline: (over) => `Le serveur a été en ligne tout du long sur ${over}.`,
+        restart: (time) => `Redémarrage ${time}`,
+        crash: (time) => `Crash ${time}`,
+        crashBack: (time, after) => `Crash ${time}, de retour après ${after}`,
+        hang: (time) => `Blocage ${time}`,
+        stop: (time) => `Arrêt ${time}`,
+        restarts: (value) => count(value, { one: 'redémarrage', other: 'redémarrages' }),
+        crashes: (value) => count(value, { one: 'crash', other: 'crashs' }),
+        hangs: (value) => count(value, { one: 'blocage', other: 'blocages' }),
+        stops: (value) => count(value, { one: 'arrêt', other: 'arrêts' }),
+        degraded: (total, parts) =>
+            parts.length === 0 ? `Dégradé ${total}` : `Dégradé ${total} : ${parts.join(', ')}`,
+        neverDegraded: 'Jamais dégradé',
+        problem: (word, duration) => `${word} ${duration}`,
+        problems: {
+            mainThreadStalled: 'thread principal figé',
+            heartbeatLate: 'heartbeat en retard',
+            watchdogBark: 'watchdog en alerte',
+            httpLate: 'endpoint HTTP en retard',
+        },
+    },
     start: {
         title: (started) => `${count(started, { one: 'ressource démarrée', other: 'ressources démarrées' })}`,
         ofPlanned: (planned) => `sur les ${number(planned)} que lance le cfg`,

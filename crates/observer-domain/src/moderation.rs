@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use crate::bans::{clean_message, fill};
+use crate::drops::DropsRange;
 
 pub const MAX_KICK_REASON_CHARS: usize = 200;
 pub const MAX_KICK_MESSAGE_CHARS: usize = 600;
@@ -44,6 +45,19 @@ pub struct KickAllRequest {
 pub struct KickedAll {
     /// The players Observer counted as connected when it asked the server to kick everyone.
     pub players: u32,
+}
+
+/// `GET /api/servers/default/moderation/counts`: what the staff did to players over a range that
+/// ends now, as the audit log keeps it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct ModerationCounts {
+    pub range: DropsRange,
+    /// Players the staff kicked, one at a time or everyone at once.
+    pub kicks: u32,
+    /// Bans the staff made on this server, lifted since or not.
+    pub bans: u32,
 }
 
 /// `POST /api/servers/default/announcements`: raised for the server's resources to show.

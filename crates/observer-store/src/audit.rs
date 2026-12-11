@@ -121,6 +121,40 @@ pub fn of_actions(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
+/// What the staff did on `server` from `from` to `to`, both included, successes only: the players it
+/// kicked, one at a time or all at once, and the bans it made.
+pub fn moderation(
+    conn: &Connection,
+    server: &str,
+    from: Timestamp,
+    to: Timestamp,
+) -> Result<(u64, u64), StoreError> {
+    Ok(conn.query_row(
+        "SELECT
+             coalesce(sum(CASE action
+                 WHEN ?4 THEN 1
+                 WHEN ?5 THEN max(0, coalesce(json_extract(details, '$.players'), 0))
+                 ELSE 0 END), 0),
+             coalesce(sum(action = ?6), 0)
+         FROM audit_log
+         WHERE server = ?1 AND at >= ?2 AND at <= ?3 AND outcome = 'success' AND action IN (?4, ?5, ?6)",
+        params![
+            server,
+            Utc(from),
+            Utc(to),
+            AuditAction::PlayerKicked.as_str(),
+            AuditAction::EveryoneKicked.as_str(),
+            AuditAction::PlayerBanned.as_str(),
+        ],
+        |row| {
+            Ok((
+                row.get::<_, i64>(0)?.unsigned_abs(),
+                row.get::<_, i64>(1)?.unsigned_abs(),
+            ))
+        },
+    )?)
+}
+
 /// The entries written after `after`, oldest first.
 pub fn after(conn: &Connection, after: i64, limit: u32) -> Result<Vec<AuditEntry>, StoreError> {
     let mut statement = conn.prepare(
@@ -442,5 +476,104 @@ mod tests {
         assert_eq!(entry.action, AuditAction::PermissionDenied);
         assert_eq!(entry.details, json!({ "sessionId": 4 }));
         assert_eq!(entry.at, at("2026-01-10T12:00:00Z"));
+    }
+
+    #[test]
+    fn the_staff_s_kicks_and_bans_of_one_server_are_counted_over_the_window_its_end_included() {
+        let conn = memory();
+        let write = |written: &str, action, outcome, server: Option<&str>, details: Value| {
+            insert(
+                &conn,
+                &NewAuditEntry {
+                    server: server.map(str::to_owned),
+                    details,
+                    ..entry(written, action, "ada", outcome)
+                },
+            )
+            .unwrap();
+        };
+        let none = json!({});
+        write(
+            "2026-12-10T21:00:00Z",
+            AuditAction::PlayerKicked,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-10T22:00:00Z",
+            AuditAction::PlayerKicked,
+            Outcome::Denied,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-10T23:00:00Z",
+            AuditAction::EveryoneKicked,
+            Outcome::Success,
+            Some("default"),
+            json!({ "players": 12 }),
+        );
+        write(
+            "2026-12-11T01:00:00Z",
+            AuditAction::PlayerBanned,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-11T02:00:00Z",
+            AuditAction::PlayerBanned,
+            Outcome::Success,
+            Some("second"),
+            none.clone(),
+        );
+        write(
+            "2026-12-11T03:00:00Z",
+            AuditAction::BanLifted,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-09T23:00:00Z",
+            AuditAction::PlayerBanned,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-11T20:00:00Z",
+            AuditAction::PlayerBanned,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-11T20:00:01Z",
+            AuditAction::PlayerKicked,
+            Outcome::Success,
+            Some("default"),
+            none,
+        );
+
+        let counted = moderation(
+            &conn,
+            "default",
+            at("2026-12-10T20:00:00Z"),
+            at("2026-12-11T20:00:00Z"),
+        )
+        .unwrap();
+        assert_eq!(counted, (13, 2));
+        assert_eq!(
+            moderation(
+                &conn,
+                "third",
+                at("2026-12-10T20:00:00Z"),
+                at("2026-12-11T20:00:00Z")
+            )
+            .unwrap(),
+            (0, 0)
+        );
     }
 }

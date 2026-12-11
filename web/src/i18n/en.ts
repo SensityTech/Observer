@@ -799,21 +799,6 @@ export const en = {
             starting: 'the server is starting',
             stopping: 'the server is stopping',
         },
-        tiles: {
-            players: 'Players',
-            of: (max: string) => `/ ${max}`,
-            peak: (players: string, time: string) => `Peak ${players} at ${time}, last 24 h`,
-            noPeak: 'Nobody in the last 24 h',
-            tick: 'Server tick',
-            overBudget: (share: string, budget: string) => `${share} of ticks over ${budget}`,
-            cpu: 'CPU',
-            ofCores: (cores: number) => `of ${count(cores, { one: 'core', other: 'cores' })}`,
-            ofOneCore: 'of one core',
-            memory: 'Memory',
-            growing: (rate: string) => `${rate} per hour since the start`,
-            possibleLeak: (rate: string) => `Possible leak, ${rate} per hour`,
-            unknown: 'n/a',
-        },
         comingUp: {
             title: 'Coming up',
             recovery: 'Restart after the failure',
@@ -842,6 +827,142 @@ export const en = {
             nothing: 'Nothing in the last 24 hours.',
         },
         measures: 'Every measure of FXServer, the host and Observer',
+        period: {
+            label: 'Period',
+            choices: { '24h': 'Last 24 h', '7d': 'Last 7 days' } satisfies Record<'24h' | '7d', string>,
+            over: { '24h': 'the last 24 h', '7d': 'the last 7 days' } satisfies Record<'24h' | '7d', string>,
+        },
+        sections: { players: 'Players', stability: 'Stability' },
+        dropsChart: {
+            unavailable: 'The drop rate chart could not be shown. Reload the page to see it.',
+            loading: 'Loading the drop rate chart',
+        },
+        figures: {
+            unknown: 'n/a',
+            failed: 'Could not be read',
+            dropsOff: 'Player drops are off',
+            online: 'Online now',
+            of: (max: string) => `/ ${max}`,
+            peak: (players: string, when: string) => `Peak ${players} ${when}`,
+            peakAt: (time: string) => `at ${time}`,
+            peakOn: (day: string, time: string) => `on ${day} at ${time}`,
+            noPeak: (over: string) => `Nobody over ${over}`,
+            playersToday: 'Players today',
+            playersWeek: 'Players, 7 days',
+            newToday: (fresh: number, yesterday: number) =>
+                `${formatNumber('en', fresh)} new · ${formatNumber('en', yesterday)} yesterday`,
+            newWeek: (fresh: number, before: number) =>
+                `${formatNumber('en', fresh)} new · ${formatNumber('en', before)} the week before`,
+            session: 'Typical session',
+            sessionLonger: (limit: string) => `${limit}+`,
+            sessions: (sessions: number, played: string) =>
+                `${count(sessions, { one: 'session', other: 'sessions' })} · ${played} played`,
+            noSession: 'No session ended',
+            ping: 'Ping',
+            ms: 'ms',
+            slowest: (ms: string) => `Slowest 5 %: ${ms} ms or more`,
+            noPing: 'Nobody connected',
+            drops: 'Unexpected drops',
+            ofSessions: 'of sessions',
+            crashShare: (share: string) => `Crashes are ${share} of them`,
+            noDrop: 'None',
+            kicks: 'Kicks and bans',
+            kicksUnit: (kicks: number) => plural('en', kicks, { one: 'kick', other: 'kicks' }),
+            byStaff: (kicks: number, bans: number) =>
+                `${formatNumber('en', kicks)} by the staff · ${count(bans, { one: 'ban', other: 'bans' })}`,
+            staffKicks: 'kicked by the staff',
+            bansOnly: (bans: number) => count(bans, { one: 'ban', other: 'bans' }),
+            server: 'Server',
+            onlineUnit: 'online',
+            runs: (crashes: number, hangs: number, restarts: number) =>
+                [
+                    count(crashes, { one: 'crash', other: 'crashes' }),
+                    count(hangs, { one: 'hang', other: 'hangs' }),
+                    count(restarts, { one: 'restart', other: 'restarts' }),
+                ].join(' · '),
+            notWatched: 'Observer was not running',
+            tick: 'Server tick',
+            faster: '95 % of ticks faster',
+            overBudget: (share: string, budget: string) => `${share} over the ${budget} ms budget`,
+            noTick: 'No tick measured',
+        },
+        attention: {
+            title: 'Needs attention',
+            meta: (items: number, over: string) => `${formatNumber('en', items)} over ${over}`,
+            nothing: (over: string) => `Nothing needs a look over ${over}.`,
+            foot: 'Crashes, hangs and alerts of the last 24 h, then what got worse over the period.',
+            chips: {
+                rising: 'Rising',
+                newCrash: 'New crash',
+                crashAgain: 'Crash again',
+                kicks: 'Kicks',
+                errors: 'Errors',
+                memory: 'Memory',
+                handles: 'Handles',
+            },
+            dropsRising: (change: string, now: string, before: string) =>
+                `Unexpected drops rose ${change}: ${now} per 100 player-hours, against ${before} before.`,
+            newCrash: (crashes: number, players: number) =>
+                `${count(crashes, { one: 'crash', other: 'crashes' })}, ${count(players, { one: 'player', other: 'players' })}.`,
+            afterChange: (after: string, names: string | null) =>
+                names === null
+                    ? `It began ${after} after a change.`
+                    : `It began ${after} after ${names} changed.`,
+            repeat: (players: number) =>
+                `${count(players, { one: 'player', other: 'players' })} crashed 3 times or more in the last 7 days.`,
+            kicking: (kicks: number, change: string) =>
+                `kicked ${count(kicks, { one: 'player', other: 'players' })}, ${change} against before.`,
+            errors: (errors: number, resources: string[]) =>
+                resources.length === 0
+                    ? `${count(errors, { one: 'error', other: 'errors' })} in the console since FXServer started.`
+                    : `${count(errors, { one: 'error', other: 'errors' })} in the console since FXServer started, in ${list(resources)}.`,
+            memory: (rate: string) =>
+                `FXServer's memory grows ${rate} an hour since the start: a possible leak.`,
+            handles: (rate: string) =>
+                `FXServer's handles grow by ${rate} an hour since the start: a possible leak.`,
+            links: {
+                diagnostics: 'Diagnostics',
+                stability: 'Stability',
+                signatures: 'Crash signatures',
+                kicking: 'Kicking resources',
+                findings: 'Console findings',
+                measures: 'Measures',
+            },
+        },
+        availability: {
+            title: 'Availability',
+            online: (share: string, over: string) => `Online ${share} of ${over}`,
+            notWatched: (over: string) => `Observer did not run over ${over}`,
+            states: {
+                up: 'Online all hour',
+                part: 'Offline part of the hour',
+                down: 'Offline most of the hour',
+                none: 'Observer was not running',
+            },
+            cell: (hour: string, state: string) => `${hour} · ${state}`,
+            offlineFor: (cell: string, offline: string) => `${cell}, offline ${offline}`,
+            caption: 'Hours the server was not online all along',
+            allOnline: (over: string) => `The server was online all along over ${over}.`,
+            restart: (time: string) => `Restart ${time}`,
+            crash: (time: string) => `Crash ${time}`,
+            crashBack: (time: string, after: string) => `Crash ${time}, back after ${after}`,
+            hang: (time: string) => `Hang ${time}`,
+            stop: (time: string) => `Stopped ${time}`,
+            restarts: (value: number) => count(value, { one: 'restart', other: 'restarts' }),
+            crashes: (value: number) => count(value, { one: 'crash', other: 'crashes' }),
+            hangs: (value: number) => count(value, { one: 'hang', other: 'hangs' }),
+            stops: (value: number) => count(value, { one: 'stop', other: 'stops' }),
+            degraded: (total: string, parts: string[]) =>
+                parts.length === 0 ? `Degraded ${total}` : `Degraded ${total}: ${parts.join(', ')}`,
+            neverDegraded: 'Never degraded',
+            problem: (word: string, duration: string) => `${word} ${duration}`,
+            problems: {
+                mainThreadStalled: 'main thread stalled',
+                heartbeatLate: 'heartbeat late',
+                watchdogBark: 'watchdog barked',
+                httpLate: 'HTTP endpoint late',
+            },
+        },
         start: {
             title: (started: number) => `${count(started, { one: 'resource', other: 'resources' })} started`,
             ofPlanned: (planned: number) => `of the ${formatNumber('en', planned)} the cfg starts`,

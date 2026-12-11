@@ -11,10 +11,18 @@ export class CodeLoadError extends Error {
     }
 }
 
-/** `lazy` for a component without props, with a failed load told apart from an error of it. */
-export const lazyCode = (load: () => Promise<{ default: ComponentType }>) =>
-    lazy(() =>
+const loaded =
+    <T>(load: () => Promise<T>) =>
+    () =>
         load().catch((cause: unknown) => {
             throw new CodeLoadError(cause);
-        }),
-    );
+        });
+
+/** `lazy` for a component without props, with a failed load told apart from an error of it. */
+export const lazyCode = (load: () => Promise<{ default: ComponentType }>) => lazy(loaded(load));
+
+/** `lazyCode` for a component that takes `Props`: `lazyCodeOf<{ range: Range }>()(() => import(…))`. */
+export const lazyCodeOf =
+    <Props extends object>() =>
+    (load: () => Promise<{ default: ComponentType<Props> }>) =>
+        lazy(loaded(load));

@@ -178,6 +178,11 @@ export const SERIES = {
     hostPressureCpu: true,
     hostPressureMemory: true,
     hostPressureIo: true,
+    degraded: true,
+    mainThreadStalled: true,
+    heartbeatLate: true,
+    watchdogBark: true,
+    httpLate: true,
 } satisfies Record<Series, true>;
 
 const ACTOR_KINDS = {

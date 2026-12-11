@@ -59,9 +59,11 @@ type Overlay = {
     slots: { x: number; y: number; value: number } | null;
 };
 
-export default function PlayersChart() {
+/** `range`, when given, is the page's and the chart shows no choice of its own. */
+export default function PlayersChart({ range: fixed }: { range?: Range }) {
     const { t, format } = useI18n();
-    const [range, setRange] = useState<Range>('24h');
+    const [chosen, setRange] = useState<Range>('24h');
+    const range = fixed ?? chosen;
     const query = useQuery({ ...seriesQuery(range, SERIES), placeholderData: keepPreviousData });
     const { recent, latest } = useLiveMetrics();
     const page = useMemo(() => (query.data ? mergeLive(query.data, recent) : null), [query.data, recent]);
@@ -116,7 +118,9 @@ export default function PlayersChart() {
                         {t.charts.players.every(format.duration(page.step))}
                     </span>
                 )}
-                <RangeControl label={t.charts.players.range} value={range} onChange={setRange} />
+                {fixed === undefined && (
+                    <RangeControl label={t.charts.players.range} value={range} onChange={setRange} />
+                )}
             </div>
             <div
                 className="flex flex-wrap gap-x-4 gap-y-1.5 border-b border-line px-5 py-2.5 text-small text-ink-2 max-md:px-4"
