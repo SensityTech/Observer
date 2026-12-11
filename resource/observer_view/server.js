@@ -2,6 +2,10 @@
 // wants and takes what the watched players' games uploaded; this script tells each game to start
 // or stop, and keeps what it uploads until Observer takes it.
 //
+// Observer also names the players whose games keep the last minutes of their view. When one of
+// them dies or kills, as the victim's game tells it, this script asks each of their games for
+// those minutes and keeps the clips until Observer takes them, as one recording of that death.
+//
 // Both go through this resource's HTTP handler, on the server's own endpoint: FXServer serves it
 // at `/<resource>/` (citizen-server-impl's ResourceHttpHandler.cpp), and lets one address make 10
 // requests a second to it, with a burst of 25, before it refuses that address for 15 seconds
@@ -24,6 +28,13 @@ const HOLD_MS = 1000;
 const ORPHANED_MS = 15000;
 const VIEWS_MAX = 8;
 const VIEW_FOR_MAX_MS = 30 * 60 * 1000;
+// What one part of a clip may carry, and what the recordings keep for Observer before the oldest go.
+const CLIP_PART_MAX_BYTES = 1024 * 1024;
+const RECORDINGS_PENDING_MAX_BYTES = 32 * 1024 * 1024;
+// Observer gives up on a recording's missing clips after a minute: this script, a little later.
+const RECORDING_KEPT_MS = 90 * 1000;
+// A game tells one death of its player in this time at most.
+const DEATH_EVERY_MS = 3000;
 const CORS = {
   'Access-Control-Allow-Origin': '*',
   'Access-Control-Allow-Methods': 'POST, OPTIONS',
@@ -32,6 +43,14 @@ const CORS = {
 
 const views = new Map();
 const tokens = new Map();
+// The players whose games keep a buffer, with what they were told; each player's clip token, for as
+// long as they are connected; the recordings not yet all taken; when each player last died.
+const buffers = new Map();
+const clipTokens = new Map();
+const recordings = new Map();
+const deaths = new Map();
+let killerClips = true;
+let dropped = 0;
 let askedAt = 0;
 let held = null;
 
@@ -130,11 +149,105 @@ function reconcile(asks) {
   }
 }
 
+function clipTokenOf(player) {
+  for (const [token, holder] of clipTokens) {
+    if (holder === player) return token;
+  }
+  const token = crypto.randomBytes(16).toString('hex');
+  clipTokens.set(token, player);
+  return token;
+}
+
+// Tells the games Observer names to keep a buffer, with its settings, and the others to stop.
+function reconcileBuffers(asked) {
+  const settings = asked && typeof asked === 'object' ? asked : {};
+  const players = Array.isArray(settings.players) ? settings.players : [];
+  killerClips = settings.killer !== false;
+  const wanted = new Set();
+  for (const id of players) {
+    const player = Number(id);
+    if (!Number.isInteger(player) || player <= 0 || !GetPlayerName(String(player))) continue;
+    wanted.add(player);
+    const ask = {
+      token: clipTokenOf(player),
+      minutes: bounded(settings.minutes, 1, 5),
+      width: bounded(settings.width, 160, 1280),
+      height: bounded(settings.height, 90, 720),
+      fps: bounded(settings.fps, 1, 30),
+      kbps: bounded(settings.kbps, 100, 2500),
+    };
+    const told = buffers.get(player);
+    if (told && JSON.stringify(told) === JSON.stringify(ask)) continue;
+    buffers.set(player, ask);
+    emitNet(`${RESOURCE}:buffer`, player, ask);
+  }
+  for (const player of [...buffers.keys()]) {
+    if (wanted.has(player)) continue;
+    buffers.delete(player);
+    if (GetPlayerName(String(player))) emitNet(`${RESOURCE}:unbuffer`, player);
+  }
+}
+
+// Half the player's round trip, as FXServer measures it: the way a message takes to or from them.
+function oneWayMs(player) {
+  const ping = Number(GetPlayerPing(String(player)));
+  return Number.isFinite(ping) && ping > 0 ? Math.round(ping / 2) : 0;
+}
+
+function recordingHasNews(known) {
+  if (!known.told) return true;
+  for (const part of known.parts.values()) {
+    if (part.pending.length > 0 || (part.done && !part.toldDone)) return true;
+  }
+  return false;
+}
+
 function hasNews() {
   for (const known of views.values()) {
     if (known.pending.length > 0 || !known.told) return true;
   }
-  return false;
+  for (const known of recordings.values()) {
+    if (recordingHasNews(known)) return true;
+  }
+  return dropped > 0;
+}
+
+function recordingsPendingBytes() {
+  let bytes = 0;
+  for (const known of recordings.values()) {
+    for (const part of known.parts.values()) bytes += part.pendingBytes;
+  }
+  return bytes;
+}
+
+// Drops the oldest recordings that hold clips Observer has not taken, until `bytes` more fit.
+function makeRoom(bytes) {
+  for (const [id, known] of recordings) {
+    if (recordingsPendingBytes() + bytes <= RECORDINGS_PENDING_MAX_BYTES) return;
+    if ([...known.parts.values()].every((part) => part.pendingBytes === 0)) continue;
+    recordings.delete(id);
+    dropped += 1;
+  }
+}
+
+function takeRecordings() {
+  const out = [];
+  for (const known of recordings.values()) {
+    if (!recordingHasNews(known)) continue;
+    const parts = [];
+    for (const [role, part] of known.parts) {
+      parts.push({ role, done: part.done, records: Buffer.concat(part.pending).toString('base64') });
+      part.pending = [];
+      part.pendingBytes = 0;
+      part.toldDone = part.done;
+    }
+    out.push({ id: known.id, victim: known.victim, killer: known.killer, cause: known.cause, at: known.at, parts });
+    known.told = true;
+  }
+  for (const [id, known] of recordings) {
+    if ([...known.parts.values()].every((part) => part.toldDone)) recordings.delete(id);
+  }
+  return out;
 }
 
 function answer(res) {
@@ -152,7 +265,9 @@ function answer(res) {
     known.gap = false;
     known.told = true;
   }
-  reply(res, 200, { views: out });
+  const made = takeRecordings();
+  reply(res, 200, { views: out, recordings: made, dropped });
+  dropped = 0;
 }
 
 function release() {
@@ -181,6 +296,47 @@ function records(body) {
     at += RECORD_HEAD + length;
   }
   return found;
+}
+
+// A part of a clip, in order: one the script already has is taken again without being kept twice.
+function clip(req, res, token, query) {
+  const player = clipTokens.get(token);
+  const recording = recordings.get(query.get('recording') || '');
+  const part = recording && recording.parts.get(query.get('role') || '');
+  if (player === undefined || !part || part.player !== player || part.done) {
+    reply(res, 410, {}, CORS);
+    return;
+  }
+  const index = Number(query.get('part'));
+  req.setDataHandler((data) => {
+    const body = Buffer.from(data);
+    if (!Number.isInteger(index) || index > part.next) {
+      reply(res, 409, {}, CORS);
+      return;
+    }
+    if (index < part.next) {
+      reply(res, 200, {}, CORS);
+      return;
+    }
+    const found = body.length <= CLIP_PART_MAX_BYTES ? records(body) : null;
+    if (!found || found.some(({ kind }) => kind === REPORT)) {
+      reply(res, 400, {}, CORS);
+      return;
+    }
+    makeRoom(body.length);
+    if (!recordings.has(recording.id) || recordingsPendingBytes() + body.length > RECORDINGS_PENDING_MAX_BYTES) {
+      if (recordings.delete(recording.id)) dropped += 1;
+      reply(res, 410, {}, CORS);
+      if (hasNews()) release();
+      return;
+    }
+    part.pending.push(body);
+    part.pendingBytes += body.length;
+    part.next += 1;
+    if (query.get('last') === '1') part.done = true;
+    reply(res, 200, {}, CORS);
+    if (hasNews()) release();
+  }, 'binary');
 }
 
 function ingest(into, body) {
@@ -215,7 +371,9 @@ SetHttpHandler((req, res) => {
     res.send('');
     return;
   }
-  const [, kind, token] = String(req.path || '').split('/');
+  // FXServer hands the path as it was asked, query included.
+  const url = new URL(String(req.path || '/'), 'http://resource');
+  const [, kind, token] = url.pathname.split('/');
   if (req.method !== 'POST') {
     reply(res, 404, {});
     return;
@@ -237,6 +395,10 @@ SetHttpHandler((req, res) => {
     }, 'binary');
     return;
   }
+  if (kind === 'clip') {
+    clip(req, res, token || '', url.searchParams);
+    return;
+  }
   if (kind !== 'pull' || !isObserver(req)) {
     reply(res, 404, {});
     return;
@@ -253,6 +415,7 @@ SetHttpHandler((req, res) => {
     // One ask waits at a time: a new one answers the one before.
     release();
     reconcile(Array.isArray(asked && asked.views) ? asked.views : []);
+    reconcileBuffers(asked && asked.buffer);
     if (hasNews()) {
       answer(res);
       return;
@@ -263,10 +426,16 @@ SetHttpHandler((req, res) => {
 
 setInterval(() => {
   const now = Date.now();
-  if (views.size > 0 && now - askedAt > ORPHANED_MS) {
+  if ((views.size > 0 || buffers.size > 0 || recordings.size > 0) && now - askedAt > ORPHANED_MS) {
     for (const known of [...views.values()]) end(known, 'stopped');
     views.clear();
+    reconcileBuffers(null);
+    recordings.clear();
+    dropped = 0;
     return;
+  }
+  for (const [id, known] of recordings) {
+    if (now - known.at > RECORDING_KEPT_MS) recordings.delete(id);
   }
   for (const known of views.values()) {
     if (known.state !== 'ended' && now > known.until) end(known, 'timeUp');
@@ -274,10 +443,58 @@ setInterval(() => {
   if (hasNews()) release();
 }, 1000);
 
+// The victim's game tells its death, and who killed them if that was a player, who must still be
+// connected. A recording is made only when one of them keeps a buffer.
+onNet(`${RESOURCE}:died`, (death) => {
+  const victim = Number(global.source);
+  const now = Date.now();
+  if (!victim || now - (deaths.get(victim) || 0) < DEATH_EVERY_MS) return;
+  deaths.set(victim, now);
+  const told = death && typeof death === 'object' ? death : {};
+  const named = Number(told.killer);
+  const killer =
+    Number.isInteger(named) && named > 0 && named !== victim && GetPlayerName(String(named)) ? named : null;
+  const roles = [];
+  if (buffers.has(victim)) roles.push(['victim', victim]);
+  if (killer !== null && killerClips && buffers.has(killer)) roles.push(['killer', killer]);
+  if (roles.length === 0) return;
+  const id = crypto.randomBytes(12).toString('hex');
+  const parts = new Map();
+  for (const [role, player] of roles) {
+    parts.set(role, { player, next: 0, done: false, toldDone: false, pending: [], pendingBytes: 0 });
+  }
+  const cause = typeof told.cause === 'number' && Number.isFinite(told.cause) ? told.cause >>> 0 : null;
+  recordings.set(id, { id, victim, killer, cause, at: now, told: false, parts });
+  // The victim's game saw its death one way before the server heard of it.
+  const diedAt = now - oneWayMs(victim);
+  for (const [role, player] of roles) {
+    emitNet(`${RESOURCE}:dump`, player, { recording: id, role, at: now, death: diedAt, delayMs: oneWayMs(player) });
+  }
+  if (hasNews()) release();
+});
+
+// A game whose script started after it was told to keep a buffer is told again.
+onNet(`${RESOURCE}:ready`, () => {
+  const player = Number(global.source);
+  const ask = buffers.get(player);
+  if (ask) emitNet(`${RESOURCE}:buffer`, player, ask);
+});
+
 on('playerDropped', () => {
   const player = Number(global.source);
   for (const known of views.values()) {
     if (known.player === player) end(known, 'left');
+  }
+  buffers.delete(player);
+  deaths.delete(player);
+  for (const [token, holder] of clipTokens) {
+    if (holder === player) clipTokens.delete(token);
+  }
+  // What a leaving game had sent of its clip is all there will be.
+  for (const known of recordings.values()) {
+    for (const part of known.parts.values()) {
+      if (part.player === player) part.done = true;
+    }
   }
   if (hasNews()) release();
 });
