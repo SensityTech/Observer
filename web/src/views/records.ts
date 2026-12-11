@@ -12,17 +12,45 @@ export type StreamSettings = { codec: string; width: number; height: number };
 const HEAD = 13;
 
 export const readRecord = (buffer: ArrayBuffer): ViewRecord | null => {
-    if (buffer.byteLength < HEAD) {
+    const found = recordAt(buffer, 0);
+    return found === null || found.end !== buffer.byteLength ? null : found.record;
+};
+
+/** The records one after the other, as a recording keeps them, up to the first one it cannot read. */
+export const readRecords = (buffer: ArrayBuffer): ViewRecord[] => {
+    const records: ViewRecord[] = [];
+    let offset = 0;
+    while (offset < buffer.byteLength) {
+        const found = recordAt(buffer, offset);
+        if (found === null) {
+            break;
+        }
+        records.push(found.record);
+        offset = found.end;
+    }
+    return records;
+};
+
+const recordAt = (buffer: ArrayBuffer, offset: number): { record: ViewRecord; end: number } | null => {
+    if (buffer.byteLength - offset < HEAD) {
         return null;
     }
-    const head = new DataView(buffer);
+    const head = new DataView(buffer, offset, HEAD);
     const length = head.getUint32(9, true);
-    if (HEAD + length !== buffer.byteLength) {
+    const end = offset + HEAD + length;
+    if (end > buffer.byteLength) {
         return null;
     }
-    const data = new Uint8Array(buffer, HEAD, length);
-    const timestamp = Number(head.getBigInt64(1, true));
-    switch (head.getUint8(0)) {
+    const record = recordOf(
+        head.getUint8(0),
+        Number(head.getBigInt64(1, true)),
+        new Uint8Array(buffer, offset + HEAD, length),
+    );
+    return record === null ? null : { record, end };
+};
+
+const recordOf = (kind: number, timestamp: number, data: Uint8Array): ViewRecord | null => {
+    switch (kind) {
         case 0:
             return { kind: 'frame', timestamp, data };
         case 1:
