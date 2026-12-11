@@ -29,6 +29,7 @@ import { ServersSettings } from './Servers';
 import { CategoryHead } from './Row';
 import { LogsSettings } from './Logs';
 import { ToolSettings } from './Tools';
+import { UpdateSettings } from './Updates';
 import { UsersSettings } from './Users';
 
 const CONTENT = {
@@ -44,6 +45,7 @@ const CONTENT = {
     clothing: ClothingSettings,
     logs: LogsSettings,
     features: FeatureSettings,
+    updates: UpdateSettings,
     servers: ServersSettings,
     nodes: NodesSettings,
     node: NodeSettings,

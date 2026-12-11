@@ -41,6 +41,8 @@ const VIEW: UpdatesView = {
     last: null,
     blocked: null,
     nextRestartAt: null,
+    autoInstall: false,
+    heldBack: null,
 };
 
 const card = async (view: UpdatesView) => {
@@ -104,6 +106,7 @@ describe('UpdatesCard', () => {
                 step: 'download',
                 state: 'running',
                 startedBy: 'ada',
+                automatic: false,
                 startedAt: '2026-11-09T11:00:00Z',
                 finishedAt: null,
                 download: { received: 7_100_000, total: 14_200_000, rate: 2_000_000 },
@@ -136,6 +139,51 @@ describe('UpdatesCard', () => {
             ),
         ).toBeTruthy();
         expect(view.getByText(en.updates.upToDate('0.1.0'))).toBeTruthy();
+    });
+
+    it('says whether new releases install by themselves, with the way to change it', async () => {
+        const off = await card(VIEW);
+        expect(off.getByText(en.updates.auto.off, { exact: false })).toBeTruthy();
+        cleanup();
+
+        const on = await card({ ...VIEW, autoInstall: true });
+        expect(on.getByText(en.updates.auto.on, { exact: false })).toBeTruthy();
+        expect(on.getByRole('link', { name: en.updates.auto.change })).toBeTruthy();
+    });
+
+    it('says an install that began by itself waits for a scheduled restart, and lets the owner cancel it', async () => {
+        const view = await card({
+            ...VIEW,
+            autoInstall: true,
+            job: {
+                version: '0.2.0',
+                when: 'scheduledRestart',
+                step: 'wait',
+                state: 'running',
+                startedBy: '',
+                automatic: true,
+                startedAt: '2026-11-09T11:00:00Z',
+                finishedAt: null,
+                download: null,
+                restartAt: null,
+                failure: null,
+            },
+        });
+
+        expect(view.getByText(en.updates.auto.began)).toBeTruthy();
+        expect(view.getByText(en.updates.auto.waitingNone)).toBeTruthy();
+        expect(view.getByRole('button', { name: en.updates.cancel })).toBeTruthy();
+    });
+
+    it('says a release whose install failed is left to the owner, who can still install it', async () => {
+        const view = await card({
+            ...VIEW,
+            autoInstall: true,
+            heldBack: { version: '0.2.0', reason: 'failed' },
+        });
+
+        expect(view.getByText(en.updates.auto.heldBack.failed('0.2.0'))).toBeTruthy();
+        expect(view.getByRole('button', { name: en.updates.install('0.2.0') })).toBeTruthy();
     });
 
     it('tells a failed check apart from a release that is not there', async () => {

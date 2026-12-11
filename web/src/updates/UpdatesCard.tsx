@@ -140,6 +140,18 @@ function Body({ view }: { view: UpdatesView }) {
     const recent = view.last !== null && now - Date.parse(view.last.at) < OUTCOME_DAYS * 24 * 3600 * 1000;
     return (
         <div className="flex flex-col gap-4">
+            {view.blocked === null && (
+                <p className="text-small text-ink-3">
+                    {view.autoInstall ? t.updates.auto.on : t.updates.auto.off}{' '}
+                    <Link
+                        to="/settings/$category"
+                        params={{ category: 'updates' }}
+                        className="font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+                    >
+                        {t.updates.auto.change}
+                    </Link>
+                </p>
+            )}
             {recent && view.last !== null && <Outcome last={view.last} />}
             {job !== null && job.state === 'running' ? (
                 <JobProgress job={job} />
@@ -223,6 +235,9 @@ function ReleaseView({ release, view }: { release: Release; view: UpdatesView })
                 )}
                 {release.notesCut && <p className="mt-3 text-small text-ink-3">{t.updates.notesCut}</p>}
             </section>
+            {view.autoInstall && view.heldBack?.version === release.version && (
+                <Notice live={false}>{t.updates.auto.heldBack[view.heldBack.reason](release.version)}</Notice>
+            )}
             {view.blocked !== null ? (
                 <Notice tone="warning" live={false}>
                     {t.updates.blocked[view.blocked]}
@@ -243,7 +258,7 @@ function ReleaseView({ release, view }: { release: Release; view: UpdatesView })
 }
 
 /** A restart's time in the schedule's zone, which the panel says. */
-function useRestartTime() {
+export function useRestartTime() {
     const { t, locale } = useI18n();
     const { schedule } = useSchedule();
     return (at: string) => {
@@ -375,11 +390,16 @@ function JobProgress({ job }: { job: UpdateJob }) {
                 </>
             )}
             {job.step === 'verify' && <p className="text-small text-ink-2">{t.updates.verifying}</p>}
+            {job.automatic && <p className="text-small text-ink-3">{t.updates.auto.began}</p>}
             {job.step === 'wait' && (
                 <p className="text-small text-ink-2">
-                    {job.restartAt === null
-                        ? t.updates.waitingUnknown
-                        : t.updates.waiting(restartTime(job.restartAt))}
+                    {job.automatic
+                        ? job.restartAt === null
+                            ? t.updates.auto.waitingNone
+                            : t.updates.auto.waiting(restartTime(job.restartAt))
+                        : job.restartAt === null
+                          ? t.updates.waitingUnknown
+                          : t.updates.waiting(restartTime(job.restartAt))}
                 </p>
             )}
             {job.step !== 'restart' && (

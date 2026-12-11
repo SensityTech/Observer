@@ -70,6 +70,7 @@ export type SettingId =
     | 'switchPlayers'
     | 'switchDrops'
     | 'switchUpdates'
+    | 'autoInstall'
     | 'switchDebug'
     | 'switchEntities'
     | 'switchLogs'
@@ -155,6 +156,7 @@ export type CategoryId =
     | 'clothing'
     | 'logs'
     | 'features'
+    | 'updates'
     | 'servers'
     | 'nodes'
     | 'node'
@@ -346,6 +348,12 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchHub' },
             { id: 'switchNode' },
         ],
+    },
+    {
+        id: 'updates',
+        group: 'observer',
+        access: 'owner',
+        settings: [{ id: 'autoInstall', applies: 'now' }],
     },
     {
         id: 'data',
