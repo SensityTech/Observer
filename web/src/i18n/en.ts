@@ -4653,6 +4653,9 @@ export const en = {
         tone: 'The server owner asks for a second step.',
         lead: 'Every account with a password needs two-factor authentication here. Set it up with an authenticator app on your phone to open the panel.',
         signOut: 'Sign out instead',
+        discordLead:
+            'Every account needs two-factor authentication here, and Discord has not said yours has it on. Turn it on in Discord’s own settings, then sign out and sign in with Discord again: Observer checks it each time.',
+        discordSignOut: 'Sign out',
     },
     twoFactorSetup: {
         title: 'Set up two-factor authentication',
@@ -4845,7 +4848,7 @@ export const en = {
             newCodes: 'New recovery codes',
             turnOff: 'Turn off',
             discord:
-                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings.',
+                'You sign in with Discord, which checks who you are. Turn on two-factor authentication in Discord’s own settings: when the owner asks for it, Observer checks it each time you sign in with Discord.',
             loadFailed: 'Two-factor authentication could not be loaded.',
             turnedOn: 'Two-factor authentication is on.',
             turnedOff: 'Two-factor authentication is off.',
@@ -5302,7 +5305,7 @@ export const en = {
             },
             twoFactorRequired: {
                 label: 'Require two-factor authentication',
-                about: 'Every account with a password needs a code from an authenticator app. Accounts that sign in with Discord are not asked.',
+                about: 'Every account with a password needs a code from an authenticator app, and every account that signs in with Discord needs two-factor authentication on in Discord.',
             },
             discordApplication: {
                 label: 'Application ID',
@@ -6157,10 +6160,20 @@ export const en = {
             notRunning: 'not running',
             serverState: (name: string, state: string) => `${name} · ${state}`,
             newString: 'New pairing string',
-            askUpdate: "Ask to run this hub's version",
-            updateAsked: (name: string) =>
-                `${name} runs this hub's version at its next attempt to connect, if its owner lets the hub run code on its host. Its audit log says why not otherwise.`,
-            updateAskedAt: (when: string) => `Asked to run this hub's version ${when}.`,
+            behind: (version: string, hub: string) =>
+                `Runs Observer ${version}, older than this hub's ${hub}.`,
+            askUpdate: 'Ask to update…',
+            updateTitle: (name: string, version: string) => `Ask ${name} to run Observer ${version}?`,
+            updateAbout: (name: string, from: string | null, to: string) =>
+                `${name} ${from === null ? 'runs an older version' : `runs Observer ${from}`}. As it next tries to connect, it installs ${to} now, as an install from its own panel would: its running servers stop with the usual notice, then start again under the new release.`,
+            updateOnly: (to: string) =>
+                `It does so only if its owner lets this hub run code on its host, its Updates feature is on, it can install releases (a build from source cannot), and ${to} is the latest release. Otherwise it writes why in its audit log, which reaches the Audit log here, under Nodes, once it runs ${to}. The request holds until then.`,
+            updateConfirm: 'Ask to update',
+            updateAsked: (name: string) => `Asked. ${name} hears it as it next tries to connect.`,
+            updateWaiting: (version: string, asked: string) =>
+                `Asked on ${asked} to run Observer ${version}: the node hears it as it next tries to connect.`,
+            updateTold: (version: string, asked: string, told: string) =>
+                `Asked on ${asked} to run Observer ${version}, and last told on ${told}: if it has not updated, its audit log says why.`,
             remove: (name: string) => `Remove ${name}…`,
             removeTitle: (name: string) => `Remove ${name}?`,
             removeAbout:
@@ -6652,6 +6665,11 @@ export const en = {
             notAvailable: "the hub's version is not the latest release",
             failed: 'the install could not start',
         } as Record<string, string>,
+        updateBlocks: {
+            developmentBuild: 'a build from source',
+            noReleaseKey: 'a build without the release key',
+            readOnly: "an executable's folder it cannot write to",
+        } satisfies Record<UpdateBlock, string> as Record<string, string>,
         // A failed sign-in whose username names no account: it may have been a password.
         unknownUsername: 'Unknown username',
         noPermission: 'none',
@@ -8701,6 +8719,8 @@ export const en = {
         two_factor_enforced:
             'The server owner asks every account with a password for two-factor authentication: it stays on.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
+        discord_two_factor_required:
+            'The server owner asks for two-factor authentication. Turn it on for your Discord account, in Discord’s own settings, then sign in with Discord again.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
         launch_not_configured:

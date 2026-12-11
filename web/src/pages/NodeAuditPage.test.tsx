@@ -49,6 +49,7 @@ const NODES: NodeList = {
             createdAt: '2026-12-08T00:00:00Z',
             permissions: '2',
             updateRequestedAt: null,
+            updateTo: null,
         },
     ],
 };

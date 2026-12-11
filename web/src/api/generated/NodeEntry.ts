@@ -35,4 +35,8 @@ permissions: Permissions,
 /**
  * When the hub's owner asked it to run the hub's version, until it does.
  */
-updateRequestedAt: string | null, };
+updateRequestedAt: string | null, 
+/**
+ * The hub's version, while the node runs an older one: what asking it to update has it run.
+ */
+updateTo: string | null, };

@@ -9,6 +9,8 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - **How long the server ran degraded.** Observer now keeps, minute by minute, the seconds FXServer was degraded and those of each problem behind it: the main thread stalled, the bridge's heartbeat late, the watchdog barking, the HTTP endpoint late. Measured from this version on.
 - **Kicks and bans by the staff, counted.** `GET /api/servers/{server}/moderation/counts?range=24h` gives the players the staff kicked and the bans it made over a range, from the audit log, without names.
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+- **Ask a node to update, from the hub's panel.** Under Settings → Nodes, a node that runs an older version than the hub has **Ask to update…**, for the hub's owner. A dialog says what the node then does, and when it does not; the row then says when the node was asked, and whether it heard the request yet. A node that runs a newer version than the hub is no longer offered a request the hub refuses.
+- **Two-factor authentication for Discord accounts.** While the owner requires two-factor authentication, an account that signs in with Discord needs it on in Discord itself. Discord says so at each sign-in and each confirmation through it, and Observer refuses them without it. An account already signed in without it can only sign out, and its live connections close. The users list marks the Discord accounts that Discord said have it on.
 
 ### Fixes
 
@@ -17,6 +19,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - Placing the owner's map image loads only its tiles, as the map does, instead of the image whole: for an image of 16,384 pixels a side, five to seventeen tiles of under 200 KB together, where the browser fetched the whole 29 MB file. The image also keeps its proportions there, across the whole width: it was stretched to 28rem high.
 - A player's view plays smoothly. The game sends its frames four times a second, and the panel showed each batch at once, so the picture moved in jumps; each frame now shows at its own time, 0.4 seconds behind. Tried with a real player in GTA V for the first time: 20 frames a second at 960 × 540, under a megabit a second.
 - The panel asks for a hub's nodes only on an Observer that runs the hub, which the list of servers now says to every account. Elsewhere the request answered 404, which the browser logged on every page.
+- An update the hub asked of a node, and that the node did not run, names in the audit log what blocked it, such as a build from source, instead of its code.
 - French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
 
 ## 1.0.0

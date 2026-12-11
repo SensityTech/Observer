@@ -89,8 +89,8 @@ pub enum ErrorCode {
     /// The code is not the authenticator app's for now, was already used, or is no recovery code
     /// of the account's.
     InvalidTwoFactorCode,
-    /// The owner asks every account with a password to set up two-factor authentication: the API
-    /// refuses everything but the account's own pages until it does.
+    /// The owner asks every account to set up two-factor authentication: the API refuses everything
+    /// but the account's own pages until it does, in Discord for an account that signs in with it.
     TwoFactorSetupRequired,
     TwoFactorAlreadyEnabled,
     /// The account has no two-factor authentication on, or has not started setting it up.
@@ -99,6 +99,8 @@ pub enum ErrorCode {
     TwoFactorEnforced,
     /// The Discord user who confirmed is not the one this account belongs to.
     DiscordOtherAccount,
+    /// The owner asks for two-factor authentication, and Discord says the Discord user has none on.
+    DiscordTwoFactorRequired,
     /// Params: `links`, the ids that are not Discord ids.
     InvalidDiscordLinks,
     /// Params: `issues`, the `LaunchIssue`s found, one per field at most.
