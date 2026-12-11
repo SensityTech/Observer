@@ -25,6 +25,19 @@ export default defineConfig({
         assetsInlineLimit: 0,
         // three.js, which only the clothing preview loads on demand, is one chunk of about 640 kB.
         chunkSizeWarningLimit: 700,
+        rolldownOptions: {
+            output: {
+                codeSplitting: {
+                    // Without it, Rolldown puts all the entry imports in one file of about 980 kB.
+                    groups: [
+                        {
+                            name: 'vendor',
+                            test: /node_modules[\\/](react|react-dom|scheduler|use-sync-external-store|@tanstack[\\/](react-router|router-core|history|store|react-store|react-query|query-core))[\\/]/,
+                        },
+                    ],
+                },
+            },
+        },
     },
     test: {
         environment: 'jsdom',

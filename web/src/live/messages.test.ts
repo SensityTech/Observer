@@ -635,6 +635,7 @@ describe('the nodes topic', () => {
         createdAt: '2026-12-07T08:00:00Z',
         permissions: 'ff',
         updateRequestedAt: null,
+        updateTo: null,
     };
 
     it('should accept its snapshot and its events', () => {
@@ -654,6 +655,7 @@ describe('the nodes topic', () => {
             },
             { nodes: [{ ...NODE, servers: [{ id: 'main', name: 'Main', state: null }] }] },
             { nodes: [{ ...NODE, updateRequestedAt: 'yesterday' }] },
+            { nodes: [{ ...NODE, updateTo: 1 }] },
             { nodes: [{ ...NODE, permissions: 255 }] },
             { nodes: [{ ...NODE, since: 'yesterday' }] },
             { nodes: NODE },

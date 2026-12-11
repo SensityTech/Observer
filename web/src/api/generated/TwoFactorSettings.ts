@@ -5,7 +5,8 @@
  */
 export type TwoFactorSettings = { 
 /**
- * Every account with a password must set up two-factor authentication. Accounts that sign in
- * with Discord are not asked: Discord checks who they are.
+ * Every account must have two-factor authentication: an account with a password sets it up
+ * here, an account that signs in with Discord turns it on in Discord, which says so at each of
+ * its sign-ins.
  */
 required: boolean, };

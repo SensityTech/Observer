@@ -477,6 +477,17 @@ describe('auditDetails', () => {
         );
     });
 
+    it("should word why a node did not run the hub's version, what blocked it included", () => {
+        const refusal = { updateRefusal: 'blocked', block: 'developmentBuild' };
+
+        expect(auditDetails(en, format, refusal, 'node_update_refused')).toBe(
+            'Not run because: updates are blocked on the node · Blocked by: a build from source',
+        );
+        expect(auditDetails(completed(en, fr), format, refusal, 'node_update_refused')).toBe(
+            'Pas fait parce que : les mises à jour sont bloquées sur le nœud · Bloqué par : un build compilé depuis les sources',
+        );
+    });
+
     it('should leave a file group changed as the log stores it, not as changed settings', () => {
         const before = { name: 'scripts', rules: [], reach: 'read' };
         const after = { name: 'assets', rules: [], reach: 'assets' };

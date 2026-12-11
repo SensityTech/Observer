@@ -415,6 +415,11 @@ export const audit = section('audit', {
         notAvailable: 'la version du hub n’est pas la dernière publiée',
         failed: 'l’installation n’a pas pu commencer',
     },
+    updateBlocks: {
+        developmentBuild: 'un build compilé depuis les sources',
+        noReleaseKey: 'un build sans la clé des versions publiées',
+        readOnly: 'un dossier de l’exécutable en lecture seule',
+    },
     unknownUsername: 'Nom d’utilisateur inconnu',
     noPermission: 'aucune',
     unset: 'non défini',

@@ -53,6 +53,10 @@ impl Failure {
 pub(crate) struct DiscordUser {
     pub id: String,
     pub username: String,
+    /// The user has two-factor authentication on for their Discord account. Discord may leave it
+    /// out, which proves nothing.
+    #[serde(default)]
+    pub mfa_enabled: bool,
 }
 
 /// The application's credentials for one call.

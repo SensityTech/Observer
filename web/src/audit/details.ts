@@ -251,6 +251,9 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     if (key === 'window' && has(t.users.reauthentication.windows, value)) {
         return t.users.reauthentication.windows[value];
     }
+    if (key === 'block' && typeof value === 'string') {
+        return t.audit.updateBlocks[value] ?? value;
+    }
     if (key === 'rules' && Array.isArray(value)) {
         return t.audit.rules(value.length);
     }

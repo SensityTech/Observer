@@ -205,11 +205,15 @@ async fn the_discord_settings_are_the_owners_and_never_show_a_secret() {
 }
 
 #[tokio::test]
-async fn a_discord_account_is_never_asked_for_two_factor_authentication() {
+async fn a_discord_account_needs_two_factor_on_discord_once_the_owner_requires_it() {
     let server = Server::behind_proxy().await;
     let owner = server.owner().await;
     server.with_discord(&owner).await;
     server.enroll(&owner, OWNER_PASSWORD).await;
+    let kenji = FakeUser::new("500000000000000003", "kenji");
+    server.discord.set_member(&kenji, Some(&[MODERATOR]));
+    let (binding, location) = through_discord(&server, &kenji, None).await;
+    let kenjis = server.send(finish(&binding, &location)).await.session();
     let required = server
         .call(
             Method::PUT,
@@ -219,15 +223,30 @@ async fn a_discord_account_is_never_asked_for_two_factor_authentication() {
         )
         .await;
     assert_eq!(required.status, StatusCode::NO_CONTENT, "{}", required.text);
+
+    let held = server
+        .call(Method::GET, "/api/account/sessions", Some(&kenjis), None)
+        .await;
+    assert_eq!(held.code(), "two_factor_setup_required");
+    let me = server
+        .call(Method::GET, "/api/auth/me", Some(&kenjis), None)
+        .await;
+    assert_eq!(me.json()["mustSetUpTwoFactor"], true);
     let grace = FakeUser::new("500000000000000002", "grace.hopper");
     server.discord.set_member(&grace, Some(&[MODERATOR]));
+    let (_, refused) = through_discord(&server, &grace, None).await;
+    assert_eq!(
+        refused,
+        format!("{PANEL}/login#discord-error=discord_two_factor_required")
+    );
 
+    let grace = grace.with_two_factor(true);
     let (binding, location) = through_discord(&server, &grace, None).await;
     let finished = server.send(finish(&binding, &location)).await;
     assert_eq!(finished.status, StatusCode::OK, "{}", finished.text);
     let session = finished.session();
-
     assert_eq!(finished.json()["me"]["mustSetUpTwoFactor"], false);
+    assert_eq!(finished.json()["me"]["twoFactor"], false);
     let sessions = server
         .call(Method::GET, "/api/account/sessions", Some(&session), None)
         .await;
@@ -235,7 +254,7 @@ async fn a_discord_account_is_never_asked_for_two_factor_authentication() {
     let status = server
         .call(Method::GET, "/api/account/two-factor", Some(&session), None)
         .await;
-    assert_eq!(status.json()["required"], false);
+    assert_eq!(status.json()["required"], true);
     let setup = server
         .call(
             Method::POST,
@@ -245,4 +264,17 @@ async fn a_discord_account_is_never_asked_for_two_factor_authentication() {
         )
         .await;
     assert_eq!(setup.code(), "discord_account");
+    let users = server.call(Method::GET, "/api/users", Some(&owner), None).await;
+    let second_factor = |name: &str| {
+        users
+            .json()
+            .as_array()
+            .unwrap()
+            .iter()
+            .find(|user| user["username"] == name)
+            .unwrap()["twoFactor"]
+            .clone()
+    };
+    assert_eq!(second_factor("grace.hopper"), true);
+    assert_eq!(second_factor("kenji"), false);
 }

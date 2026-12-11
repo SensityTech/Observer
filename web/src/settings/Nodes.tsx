@@ -121,7 +121,9 @@ function NodeRows({
 }) {
     const { t } = useI18n();
     const words = t.settings.nodes;
+    const client = useQueryClient();
     const [removing, setRemoving] = useState<NodeEntry | null>(null);
+    const [updating, setUpdating] = useState<NodeEntry | null>(null);
     const failed = (error: unknown) => onOutcome({ tone: 'danger', message: errorMessage(t, error) });
     const renew = useMutation({
         mutationFn: (id: string) => renewPairing(id),
@@ -132,8 +134,17 @@ function NodeRows({
     const update = useMutation({
         mutationFn: (id: string) => requestNodeUpdate(id),
         onMutate: () => onOutcome(null),
-        onSuccess: (asked) => onOutcome({ tone: 'success', message: words.updateAsked(asked.name) }),
-        onError: failed,
+        onSuccess: (asked) => {
+            setUpdating(null);
+            client.setQueryData(nodesQuery.queryKey, (list) =>
+                list ? { nodes: list.nodes.map((node) => (node.id === asked.id ? asked : node)) } : list,
+            );
+            onOutcome({ tone: 'success', message: words.updateAsked(asked.name) });
+        },
+        onError: (error) => {
+            setUpdating(null);
+            failed(error);
+        },
     });
     const remove = useMutation({
         mutationFn: (id: string) => removeNode(id),
@@ -162,12 +173,20 @@ function NodeRows({
                             node={node}
                             renewing={renew.isPending && renew.variables === node.id}
                             onRenew={() => renew.mutate(node.id)}
-                            updating={update.isPending && update.variables === node.id}
-                            onUpdate={() => update.mutate(node.id)}
+                            onUpdate={() => setUpdating(node)}
                             onRemove={() => setRemoving(node)}
                         />
                     ))}
                 </ul>
+            )}
+            {updating !== null && updating.updateTo !== null && (
+                <UpdateDialog
+                    node={updating}
+                    to={updating.updateTo}
+                    pending={update.isPending}
+                    onConfirm={() => update.mutate(updating.id)}
+                    onClose={() => setUpdating(null)}
+                />
             )}
             {removing !== null && (
                 <Dialog
@@ -194,18 +213,65 @@ function NodeRows({
     );
 }
 
+/** What asking a node behind the hub to update does, before it is asked. */
+function UpdateDialog({
+    node,
+    to,
+    pending,
+    onConfirm,
+    onClose,
+}: {
+    node: NodeEntry;
+    to: string;
+    pending: boolean;
+    onConfirm: () => void;
+    onClose: () => void;
+}) {
+    const { t } = useI18n();
+    const words = t.settings.nodes;
+    return (
+        <Dialog
+            title={words.updateTitle(node.name, to)}
+            onClose={onClose}
+            footer={
+                <>
+                    <Button onClick={onClose}>{t.common.cancel}</Button>
+                    <Button tone="ink" icon={ArrowUpCircle} pending={pending} onClick={onConfirm}>
+                        {words.updateConfirm}
+                    </Button>
+                </>
+            }
+        >
+            <p className="text-body text-pretty text-ink-2">
+                {words.updateAbout(node.name, node.version, to)}
+            </p>
+            <p className="text-body text-pretty text-ink-2">{words.updateOnly(to)}</p>
+        </Dialog>
+    );
+}
+
+/** A request to update: waiting for the node to try to connect, or told it at its last try since. */
+const updateState = (node: NodeEntry) => {
+    if (node.updateTo === null || node.updateRequestedAt === null) {
+        return null;
+    }
+    const told =
+        node.state === 'outdated' &&
+        node.since !== null &&
+        Date.parse(node.since) >= Date.parse(node.updateRequestedAt);
+    return { to: node.updateTo, asked: node.updateRequestedAt, told: told ? node.since : null };
+};
+
 function NodeRow({
     node,
     renewing,
     onRenew,
-    updating,
     onUpdate,
     onRemove,
 }: {
     node: NodeEntry;
     renewing: boolean;
     onRenew: () => void;
-    updating: boolean;
     onUpdate: () => void;
     onRemove: () => void;
 }) {
@@ -226,7 +292,9 @@ function NodeRow({
             case 'offline':
                 return node.since === null ? words.neverSeen : words.lastSeen(when(node.since));
             case 'outdated':
-                return words.outdated(node.version);
+                return node.updateTo !== null && node.version !== null
+                    ? words.behind(node.version, node.updateTo)
+                    : words.outdated(node.version);
             case 'pairing':
                 return node.pairingExpiresAt === null ? null : words.waiting(when(node.pairingExpiresAt));
             case 'expired':
@@ -234,6 +302,7 @@ function NodeRow({
         }
     })();
     const paired = node.key !== null;
+    const request = updateState(node);
 
     return (
         <li className="flex flex-wrap items-start gap-x-4 gap-y-3 px-5 py-4 max-md:px-4">
@@ -249,9 +318,11 @@ function NodeRow({
                 {about !== null && about !== '' && (
                     <p className="text-small text-pretty text-ink-2">{about}</p>
                 )}
-                {state === 'outdated' && node.updateRequestedAt !== null && (
+                {request !== null && (
                     <p className="text-small text-pretty text-ink-3">
-                        {words.updateAskedAt(when(node.updateRequestedAt))}
+                        {request.told === null
+                            ? words.updateWaiting(request.to, when(request.asked))
+                            : words.updateTold(request.to, when(request.asked), when(request.told))}
                     </p>
                 )}
                 {node.servers.length > 0 && (
@@ -283,14 +354,8 @@ function NodeRow({
                 )}
             </div>
             <div className="flex flex-wrap items-center gap-1">
-                {state === 'outdated' && (
-                    <Button
-                        size="sm"
-                        tone="secondary"
-                        icon={ArrowUpCircle}
-                        pending={updating}
-                        onClick={onUpdate}
-                    >
+                {node.updateTo !== null && request === null && (
+                    <Button size="sm" tone="secondary" icon={ArrowUpCircle} onClick={onUpdate}>
                         {words.askUpdate}
                     </Button>
                 )}

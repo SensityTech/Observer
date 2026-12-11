@@ -16,10 +16,10 @@ export const users = {
     twoFactorChip: 'Two-factor',
     twoFactor: {
         title: 'Two-factor authentication',
-        require: 'Require it for every account with a password',
-        about: 'An account without it can only set it up, from its own page, until it does. Accounts that sign in with Discord are not asked: Discord checks who they are.',
+        require: 'Require it for every account',
+        about: 'An account without it can only set it up, from its own page, until it does. An account that signs in with Discord needs it on in Discord, which Observer checks each time it signs in with Discord.',
         ownerFirst: 'Turn it on for your own account first, in My account.',
-        on: 'Every account with a password now needs two-factor authentication.',
+        on: 'Every account now needs two-factor authentication.',
         off: 'Accounts no longer need two-factor authentication.',
         loadFailed: 'The requirement could not be loaded.',
     },

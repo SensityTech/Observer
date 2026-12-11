@@ -1321,7 +1321,8 @@ const isNodeList = (value: unknown): value is NodeList =>
             orNull(isTimestamp)(node.pairingExpiresAt) &&
             isTimestamp(node.createdAt) &&
             isText(node.permissions) &&
-            orNull(isTimestamp)(node.updateRequestedAt),
+            orNull(isTimestamp)(node.updateRequestedAt) &&
+            orNull(isText)(node.updateTo),
     );
 
 const isSnapshotData = (topic: Topic, data: unknown) => {
