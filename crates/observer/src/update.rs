@@ -217,7 +217,11 @@ pub fn hand_over(takeover: &Takeover, others: Vec<String>, paths: &DataPaths, ex
     }
 }
 
-fn roll_back(data_dir: &Path, mut handover: Handover, reason: RollbackReason) -> anyhow::Result<Relaunch> {
+pub(crate) fn roll_back(
+    data_dir: &Path,
+    mut handover: Handover,
+    reason: RollbackReason,
+) -> anyhow::Result<Relaunch> {
     swap::restore(&handover.executable, &handover.previous)
         .with_context(|| format!("cannot put {} back", handover.previous.display()))?;
     handover.state = HandoverState::RolledBack {
@@ -254,6 +258,10 @@ async fn restore_if_migrated(paths: &DataPaths, backup: &Path) -> anyhow::Result
 /// Starts what `relaunch` names, the way this host starts Observer again.
 pub fn relaunch(relaunch: &Relaunch) -> ExitCode {
     if std::env::var_os("NOTIFY_SOCKET").is_some() {
+        return ExitCode::from(RESTART_CODE);
+    }
+    #[cfg(windows)]
+    if crate::keep_running::watched() {
         return ExitCode::from(RESTART_CODE);
     }
     let args: Vec<OsString> = std::env::args_os().skip(1).collect();

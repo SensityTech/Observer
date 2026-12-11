@@ -73,7 +73,7 @@ pub fn swap(staged: &Path, sha256_hex: &str, executable: &Path) -> io::Result<Pa
         use std::os::unix::fs::PermissionsExt;
         fs::set_permissions(&new, fs::Permissions::from_mode(0o755))?;
     }
-    remove_if_there(&previous)?;
+    set_aside(&previous, executable)?;
     #[cfg(windows)]
     {
         fs::rename(executable, &previous)?;
@@ -115,9 +115,23 @@ pub fn restore(executable: &Path, previous: &Path) -> io::Result<()> {
 
 /// Removes what a swap or a return leaves next to the executable, once nothing runs from it.
 pub fn sweep(executable: &Path) {
-    for tag in ["new", "failed"] {
+    for tag in ["new", "failed", "retired"] {
         let _ = remove_if_there(&sibling(executable, tag));
     }
+}
+
+/// Removes the executable kept from the last swap, or renames it out of the way while it still
+/// runs, which Windows refuses to delete: `observer run --keep-running` runs from the executable it
+/// was started as until it stops.
+fn set_aside(previous: &Path, executable: &Path) -> io::Result<()> {
+    let Err(error) = remove_if_there(previous) else {
+        return Ok(());
+    };
+    let retired = sibling(executable, "retired");
+    if remove_if_there(&retired).is_ok() && fs::rename(previous, &retired).is_ok() {
+        return Ok(());
+    }
+    Err(error)
 }
 
 fn remove_if_there(path: &Path) -> io::Result<()> {
@@ -165,6 +179,37 @@ mod tests {
         assert!(!previous.exists());
         sweep(&executable);
         assert!(!sibling(&executable, "failed").exists());
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_previous_executable_that_still_runs_is_set_aside_and_swept_once_it_has_stopped() {
+        let dir = tempfile::tempdir().unwrap();
+        let executable = dir.path().join("observer.exe");
+        let previous = previous_of(&executable);
+        let system = std::env::var_os("SystemRoot").unwrap();
+        fs::copy(Path::new(&system).join("System32").join("ping.exe"), &previous).unwrap();
+        let mut running = std::process::Command::new(&previous)
+            .args(["-n", "30", "127.0.0.1"])
+            .stdout(std::process::Stdio::null())
+            .spawn()
+            .unwrap();
+        fs::write(&executable, b"version 2").unwrap();
+        let staged = dir.path().join("staged");
+        fs::write(&staged, b"version 3").unwrap();
+
+        let swapped = swap(&staged, &sha256(&staged).unwrap(), &executable);
+        sweep(&executable);
+        let kept_while_running = sibling(&executable, "retired").exists();
+        running.kill().unwrap();
+        running.wait().unwrap();
+
+        assert_eq!(swapped.unwrap(), previous);
+        assert_eq!(fs::read(&executable).unwrap(), b"version 3");
+        assert_eq!(fs::read(&previous).unwrap(), b"version 2");
+        assert!(kept_while_running);
+        sweep(&executable);
+        assert!(!sibling(&executable, "retired").exists());
     }
 
     #[test]

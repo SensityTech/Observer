@@ -1308,3 +1308,75 @@ fn a_hub_s_accounts_bans_and_audit_reach_its_node_within_what_each_holds() {
     lab.spread_the_hub_s_bans();
     lab.ask_for_an_update();
 }
+
+/// `observer run` on a data folder where a new release was swapped in and never finished starting:
+/// the previous executable comes back and, when `observer run --keep-running` watches, Observer
+/// leaves its start to the watcher. Says how Observer ended and what the executable holds then.
+#[cfg(windows)]
+fn after_a_start_that_never_finished(watched: bool) -> (std::process::Output, Vec<u8>) {
+    use observer_app::updates::handover::{self, Handover, HandoverState};
+
+    let dir = tempfile::tempdir().unwrap();
+    let executable = dir.path().join("observer.exe");
+    let previous = dir.path().join("observer.previous.exe");
+    fs::write(&executable, b"the new release").unwrap();
+    fs::write(&previous, b"the previous release").unwrap();
+    let handover = Handover {
+        from: "1.0.0".to_owned(),
+        to: "1.0.1".to_owned(),
+        executable: executable.clone(),
+        previous,
+        database_backup: None,
+        fxserver: false,
+        others: Vec::new(),
+        at: jiff::Timestamp::now(),
+        attempts: 1,
+        state: HandoverState::Swapped,
+    };
+    handover::write(&dir.path().join("data"), &handover).unwrap();
+    let config = dir.path().join("observer.toml");
+    fs::write(
+        &config,
+        format!(
+            "data_dir = \"data\"\n\n[http]\nlisten = \"127.0.0.1:{}\"\n\n[features]\nupdates = \"off\"\n",
+            free_port()
+        ),
+    )
+    .unwrap();
+    let mut command = Command::new(env!("CARGO_BIN_EXE_observer"));
+    command
+        .args(["--config", config.to_str().unwrap(), "run", "--no-window"])
+        .env_remove("OBSERVER_KEEP_RUNNING")
+        .stdin(Stdio::null());
+    if watched {
+        command.env("OBSERVER_KEEP_RUNNING", "1");
+    }
+    let output = command.output().unwrap();
+    (output, fs::read(&executable).unwrap())
+}
+
+#[cfg(windows)]
+#[test]
+fn a_watched_observer_exits_with_75_for_its_watcher_to_start_the_previous_release_again() {
+    let (output, executable) = after_a_start_that_never_finished(true);
+
+    assert_eq!(
+        output.status.code(),
+        Some(75),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    assert_eq!(executable, b"the previous release");
+}
+
+#[cfg(windows)]
+#[test]
+fn an_observer_nothing_watches_starts_the_previous_release_itself() {
+    let (output, executable) = after_a_start_that_never_finished(false);
+    let printed = String::from_utf8_lossy(&output.stderr);
+
+    // The executable here is no program: Observer's own attempt to start it fails.
+    assert_eq!(output.status.code(), Some(1), "{printed}");
+    assert!(printed.contains("cannot start"), "{printed}");
+    assert_eq!(executable, b"the previous release");
+}

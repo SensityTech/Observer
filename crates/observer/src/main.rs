@@ -6,6 +6,8 @@ mod desktop;
 mod fxserver;
 #[cfg(any(windows, target_os = "linux"))]
 mod fxserver_rights;
+#[cfg(windows)]
+mod keep_running;
 mod lock;
 mod logging;
 mod node;
@@ -64,7 +66,7 @@ struct Cli {
 #[derive(Debug, Subcommand)]
 enum Command {
     /// Run Observer in the foreground. This is the default.
-    Run(run::RunArgs),
+    Run(RunCommand),
     /// Maintain the state database while Observer is stopped.
     #[command(subcommand)]
     Db(DbCommand),
@@ -117,6 +119,17 @@ enum ServiceCommand {
     /// What the Windows service manager starts; not for a terminal.
     #[command(hide = true)]
     Run(windows_service::ServiceArgs),
+}
+
+#[derive(Debug, Default, Args)]
+struct RunCommand {
+    /// Start Observer again in this console once it has installed a release, and 5 seconds after a
+    /// crash, up to 5 crashes in 2 minutes. Quit, Ctrl+C and closing the console stop it for good.
+    #[cfg(windows)]
+    #[arg(long)]
+    keep_running: bool,
+    #[command(flatten)]
+    run: run::RunArgs,
 }
 
 #[derive(Debug, Args)]
@@ -209,7 +222,7 @@ async fn main() -> ExitCode {
 
     let result = match Config::load(&cli.config) {
         Ok(config) => {
-            let command = cli.command.unwrap_or(Command::Run(run::RunArgs::default()));
+            let command = cli.command.unwrap_or(Command::Run(RunCommand::default()));
             perform(config, command, &cli.config).await
         }
         Err(error) => Err(error),
@@ -235,8 +248,13 @@ async fn perform(
     let _ = config_path;
     let done = match command {
         Command::Tools(command) => return tools::command(&config, command).await,
-        Command::Run(args) => {
-            return match run::run(config, args).await? {
+        Command::Run(command) => {
+            // With the service running, `run` only shows the icon that opens its panel.
+            #[cfg(windows)]
+            if command.keep_running && !keep_running::watched() && !windows_service::runs(&config) {
+                return keep_running::keep(&config).await;
+            }
+            return match run::run(config, command.run).await? {
                 run::Exit::Stopped => Ok(ExitCode::SUCCESS),
                 run::Exit::Relaunch(relaunch) => Ok(update::relaunch(&relaunch)),
             };
