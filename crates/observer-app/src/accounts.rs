@@ -2,7 +2,7 @@ use std::sync::Arc;
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::access::{Access, EVERY_SERVER_OF_NODE, Grant, split_node_server, unlimitable};
-use observer_domain::accounts::{Me, User};
+use observer_domain::accounts::{Me, ReauthWindow, User};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::permissions::Permissions;
@@ -37,11 +37,16 @@ pub struct Accounts {
     pub(crate) denials: Arc<Denials>,
     pub(crate) tickets: Arc<Tickets>,
     pub(crate) session_changes: Arc<watch::Sender<()>>,
+    /// As stored, read on every gated request.
+    pub(crate) reauth_window: Arc<watch::Sender<ReauthWindow>>,
 }
 
 impl Accounts {
     /// Prepares the password hasher, whose dummy hash takes one full Argon2 run.
     pub async fn new(db: Database, clock: Clock, cost: PasswordCost) -> Result<Self, Error> {
+        let reauth_window = db
+            .read(|conn| Ok::<_, Error>(sessions::reauth_window(conn)?))
+            .await?;
         Ok(Self {
             db,
             passwords: Arc::new(Passwords::new(cost).await?),
@@ -49,6 +54,7 @@ impl Accounts {
             denials: Arc::default(),
             tickets: Arc::default(),
             session_changes: Arc::new(watch::Sender::new(())),
+            reauth_window: Arc::new(watch::Sender::new(reauth_window)),
             clock,
         })
     }

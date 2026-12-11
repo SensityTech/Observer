@@ -1,7 +1,7 @@
 //! What the panel sends and receives for setup, sign-in, the user's own account and user
 //! management. Requests that carry a password do not derive `Debug`, so it never reaches a log.
 
-use jiff::Timestamp;
+use jiff::{SignedDuration, Timestamp};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
@@ -356,6 +356,56 @@ pub struct TemporaryPassword {
     pub temporary_password: String,
 }
 
+/// How long the password entered again keeps sensitive actions open, as the owner chooses. What
+/// gives or takes a way in that outlives a session asks for it after ten minutes whatever the choice.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum ReauthWindow {
+    #[default]
+    TenMinutes,
+    OneHour,
+    EightHours,
+    /// Signing in is enough for as long as the session lives.
+    SignIn,
+}
+
+impl ReauthWindow {
+    pub const ALL: [Self; 4] = [Self::TenMinutes, Self::OneHour, Self::EightHours, Self::SignIn];
+
+    /// `None` when signing in is enough.
+    pub const fn duration(self) -> Option<SignedDuration> {
+        match self {
+            Self::TenMinutes => Some(SignedDuration::from_mins(10)),
+            Self::OneHour => Some(SignedDuration::from_hours(1)),
+            Self::EightHours => Some(SignedDuration::from_hours(8)),
+            Self::SignIn => None,
+        }
+    }
+
+    /// As the panel and the database name it.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::TenMinutes => "tenMinutes",
+            Self::OneHour => "oneHour",
+            Self::EightHours => "eightHours",
+            Self::SignIn => "signIn",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|window| window.as_str() == name)
+    }
+}
+
+/// `GET` and `PUT /api/settings/reauthentication`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct ReauthSettings {
+    pub window: ReauthWindow,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -370,5 +420,21 @@ mod tests {
             );
         }
         assert_eq!(Language::from_name("de"), None);
+    }
+
+    #[test]
+    fn a_reauthentication_window_reads_back_from_the_name_it_is_stored_under() {
+        for window in ReauthWindow::ALL {
+            assert_eq!(ReauthWindow::from_name(window.as_str()), Some(window));
+            assert_eq!(
+                serde_json::to_value(window).unwrap(),
+                serde_json::Value::from(window.as_str())
+            );
+        }
+        assert_eq!(ReauthWindow::from_name("forever"), None);
+        assert_eq!(
+            ReauthWindow::default().duration(),
+            Some(SignedDuration::from_mins(10))
+        );
     }
 }

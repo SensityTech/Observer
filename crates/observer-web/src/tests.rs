@@ -27,6 +27,7 @@ mod moderation;
 mod nodes;
 mod players;
 mod proxy;
+mod reauthentication;
 mod resources;
 mod roles;
 mod schedule;

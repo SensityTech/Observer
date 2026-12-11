@@ -69,14 +69,15 @@ fn reached_as(headers: &axum::http::HeaderMap) -> Option<&str> {
 }
 
 /// The hub's user, as the hub vouches for them to a node for one of its servers: what they hold
-/// on that server here, and whether they entered their password again lately.
+/// on that server here, and whether they entered their password again in the last ten minutes,
+/// whatever this hub's owner chose for its own sessions: the node's owner chose nothing of it.
 pub(crate) fn who(state: &AppState, caller: &Caller, node: &str, server: &str) -> Who {
     Who {
         id: caller.user_id,
         name: caller.username.clone(),
         owner: caller.is_owner,
         permissions: caller.access.on(Some(&node_server(node, server))),
-        reauthenticated: state.accounts.require_reauthentication(caller).is_ok(),
+        reauthenticated: state.accounts.require_recent_reauthentication(caller).is_ok(),
     }
 }
 

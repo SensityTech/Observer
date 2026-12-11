@@ -208,3 +208,31 @@ async fn a_hub_cannot_write_lines_of_its_own_into_the_node_s_audit_log() {
     assert!(!name.contains('\n'), "{name}");
     assert!(name.starts_with("hub:eve"), "{name}");
 }
+
+#[tokio::test]
+async fn the_node_s_owner_choosing_sign_in_only_never_spares_a_hub_user_the_password() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let chosen = server
+        .call(
+            Method::PUT,
+            "/api/settings/reauthentication",
+            Some(&owner),
+            Some(json!({ "window": "signIn" })),
+        )
+        .await;
+    assert_eq!(chosen.status, StatusCode::NO_CONTENT, "{}", chosen.text);
+
+    let stale = server
+        .relayed(
+            Method::PUT,
+            LAUNCH,
+            who("ada", true, P::all(), false),
+            true,
+            Some(json!({})),
+        )
+        .await;
+
+    assert_eq!(stale.status, StatusCode::FORBIDDEN);
+    assert_eq!(stale.json()["code"], "reauth_required");
+}

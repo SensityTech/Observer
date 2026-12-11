@@ -71,22 +71,28 @@ pub(crate) struct Route {
 #[rustfmt::skip]
 #[expect(clippy::too_many_lines, reason = "every route of the API, read best as one table")]
 pub(crate) fn routes() -> Vec<Route> {
-    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, Ticket, TicketPermission};
+    use Gate::{Account, Owner, Permission, PermissionReadsAudited, Public, Reauthenticated, ReauthenticatedOwner, Session, StrictlyReauthenticated, StrictlyReauthenticatedOwner, Ticket, TicketPermission};
     use Method as M;
     use Permissions as P;
 
+    // What gives or takes a way in that outlives a session (accounts, roles, Discord's sign-in, file
+    // access and its keys, a hub's nodes and this node's hub, two-factor authentication and how long
+    // the password entered again lasts) takes it within the last ten minutes, whatever the owner
+    // chose for the rest: a panel left signed in is never enough for it.
     // Listing accounts needs the permission; changing one needs the password again as well.
     let read_users = Permission(P::USERS_MANAGE);
-    let change_users = Reauthenticated(P::USERS_MANAGE);
+    let change_users = StrictlyReauthenticated(P::USERS_MANAGE);
     let read_audit = Permission(P::AUDIT_VIEW);
     // The Discord application decides who outside Observer gets in, and with which roles: the
     // owner's alone, with the password again to change it or a role's links.
     let read_discord = Owner;
-    let change_discord = ReauthenticatedOwner;
+    let change_discord = StrictlyReauthenticatedOwner;
     // Groups decide which parts of the host are reachable, so they are the owner's to write, with
     // the launch settings' gate; a manager of file access gives and takes them away.
     let read_files = Permission(P::FILES_MANAGE);
-    let change_files = Reauthenticated(P::FILES_MANAGE);
+    let change_files = StrictlyReauthenticated(P::FILES_MANAGE);
+    // A pipeline's new key logs in as the pipeline.
+    let issue_file_keys = StrictlyReauthenticatedOwner;
     // Launch settings choose what the host runs: the owner's alone, and their password again to
     // change them. The setup's checks, its folder listing and its search for servers read the
     // host's folders, which is the owner's alone too: posted, so a path never goes in an address
@@ -253,7 +259,7 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::GET,    "/account/sessions",           Session,      account::sessions),
         route(M::GET,    "/account/files",              Session,      files::my_access),
         // A key added logs in as its holder: the password again first.
-        route(M::POST,   "/account/files/keys",         Reauthenticated(P::NONE), files::add_key),
+        route(M::POST,   "/account/files/keys",         StrictlyReauthenticated(P::NONE), files::add_key),
         route(M::DELETE, "/account/files/keys/{id}",    Session,      files::remove_key),
         route(M::DELETE, "/account/sessions/{id}",      Session,      account::revoke_session),
         // Setting two-factor authentication up stays open to an account the owner asks to: it
@@ -265,7 +271,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/account/two-factor/recovery-codes", Session, account::recovery_codes),
         route(M::POST,   "/account/two-factor/disable", Session,      account::disable_two_factor),
         route(M::GET,    "/settings/two-factor",        Owner,        account::two_factor_settings),
-        route(M::PUT,    "/settings/two-factor",        ReauthenticatedOwner, account::change_two_factor_settings),
+        route(M::PUT,    "/settings/two-factor",        StrictlyReauthenticatedOwner, account::change_two_factor_settings),
+        route(M::GET,    "/settings/reauthentication",  Owner,        account::reauth_settings),
+        route(M::PUT,    "/settings/reauthentication",  StrictlyReauthenticatedOwner, account::change_reauth_settings),
         route(M::GET,    "/permissions",                read_users,   users::catalog),
         route(M::GET,    "/users",                      read_users,   users::list),
         route(M::POST,   "/users",                      change_users, users::create),
@@ -286,13 +294,13 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::DELETE, "/servers/{server}/files/groups/{id}", edit_launch,  files::delete_group),
         route(M::PUT,    "/files/accesses/users/{id}",         change_files, files::set_user_groups),
         route(M::GET,    "/files/accesses",                    read_files,   files::accesses),
-        route(M::POST,   "/files/services",                    edit_launch,  files::create_service),
+        route(M::POST,   "/files/services",                    issue_file_keys, files::create_service),
         // Taking from a pipeline is any manager's; giving it more, a new key included, the
         // owner's, which the service checks on what changes. Its keys are revoked even while SFTP
         // is off.
         route(M::PATCH,  "/files/services/{id}",               change_files, files::update_service),
         route(M::DELETE, "/files/services/{id}",               change_files, files::delete_service),
-        route(M::POST,   "/files/services/{id}/key",           edit_launch,  files::rotate_service_key),
+        route(M::POST,   "/files/services/{id}/key",           issue_file_keys, files::rotate_service_key),
         route(M::DELETE, "/files/services/{id}/key",           change_files, files::revoke_service_key),
         // Who is logged in over SFTP now, and ending one of them: a manager of file access's.
         route(M::GET,    "/files/sessions",                    read_files,   files::sessions),
@@ -312,9 +320,9 @@ pub(crate) fn routes() -> Vec<Route> {
         // code another host runs for this one: the owner's, with the password again. What goes to
         // a node's server is decided by the node, which runs the route's own gate there.
         route(M::GET,    "/nodes",                       Session,      nodes::list),
-        route(M::POST,   "/nodes",                       ReauthenticatedOwner, nodes::add),
-        route(M::POST,   "/nodes/{node}/pairing",        ReauthenticatedOwner, nodes::renew),
-        route(M::DELETE, "/nodes/{node}",                ReauthenticatedOwner, nodes::remove),
+        route(M::POST,   "/nodes",                       StrictlyReauthenticatedOwner, nodes::add),
+        route(M::POST,   "/nodes/{node}/pairing",        StrictlyReauthenticatedOwner, nodes::renew),
+        route(M::DELETE, "/nodes/{node}",                StrictlyReauthenticatedOwner, nodes::remove),
         route(M::POST,   "/nodes/{node}/update",         ReauthenticatedOwner, nodes::request_update),
         route(M::GET,    RELAY,                          Session,      nodes::relay),
         route(M::POST,   RELAY,                          Session,      nodes::relay),
@@ -323,9 +331,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::DELETE, RELAY,                          Session,      nodes::relay),
         // This Observer as a node: what its hub may do is the owner's, with the password again.
         route(M::GET,    "/settings/node",               Owner,        nodes::link),
-        route(M::POST,   "/settings/node/pair",          ReauthenticatedOwner, nodes::pair),
-        route(M::DELETE, "/settings/node/pair",          ReauthenticatedOwner, nodes::unpair),
-        route(M::PUT,    "/settings/node",               ReauthenticatedOwner, nodes::change_settings),
+        route(M::POST,   "/settings/node/pair",          StrictlyReauthenticatedOwner, nodes::pair),
+        route(M::DELETE, "/settings/node/pair",          StrictlyReauthenticatedOwner, nodes::unpair),
+        route(M::PUT,    "/settings/node",               StrictlyReauthenticatedOwner, nodes::change_settings),
         route(M::GET,    "/servers/{server}/launch",     read_launch,  servers::launch_settings),
         route(M::PUT,    "/servers/{server}/launch",     edit_launch,  servers::change_launch_settings),
         route(M::GET,    "/servers/{server}/launch/cfg-convars", read_launch, servers::cfg_convars),
