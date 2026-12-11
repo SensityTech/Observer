@@ -14,7 +14,9 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use observer_domain::edition::ServerProgram;
+use observer_domain::live::{self, CLOSE_SESSION_ENDED};
 use observer_domain::permissions::Permissions;
+use observer_domain::views;
 use observer_fxserver::hook;
 use observer_fxserver::layout::{Flavour, Layout};
 use observer_store::Database;
@@ -273,8 +275,9 @@ impl Observer {
         (build, data)
     }
 
-    /// Makes the fake's build the one FXServer starts, in the database of the running Observer.
-    fn select(&self, build: u32) {
+    /// `work` on the database of the running Observer, opened from this process as `observer user`
+    /// opens it: the running Observer hears nothing of it.
+    fn on_database<T, F: Future<Output = T>>(&self, work: impl FnOnce(Database) -> F) -> T {
         let runtime = tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()
@@ -284,10 +287,19 @@ impl Observer {
             let db = Database::open(data.join("observer.sqlite3"), data.join("backups"))
                 .await
                 .unwrap();
-            let state = ArtifactState {
-                selected: Some(build),
-                ..ArtifactState::default()
-            };
+            let done = work(db.clone()).await;
+            db.close().await.unwrap();
+            done
+        })
+    }
+
+    /// Makes the fake's build the one FXServer starts, in the database of the running Observer.
+    fn select(&self, build: u32) {
+        let state = ArtifactState {
+            selected: Some(build),
+            ..ArtifactState::default()
+        };
+        self.on_database(|db| async move {
             db.write(move |tx| {
                 artifacts::save_state(
                     tx,
@@ -299,7 +311,6 @@ impl Observer {
             })
             .await
             .unwrap();
-            db.close().await.unwrap();
         });
     }
 
@@ -758,6 +769,40 @@ ensure clothes
     assert_eq!(page["totals"]["toClients"], json!({ "count": 4, "bytes": 1240 }));
 }
 
+/// `observer user reset-password` and `reset-two-factor` run in a process of their own: they end
+/// the account's sessions in the database, and the Observer that runs hears nothing of it. A view
+/// the account watches ends all the same, at its socket's next ping.
+#[test]
+fn a_view_ends_by_its_next_ping_once_another_process_ends_the_viewer_s_session() {
+    let (observer, owner) = Observer::start();
+    let (_, data) = observer.lay_out_fake();
+    observer.select(35245);
+    observer.save(&owner, &data, "a.cfg");
+    let api =
+        |method: &str, path: &str, body: Option<Value>| call(observer.port, method, path, Some(&owner), body);
+    let turned_on = api("PUT", "/features/views", Some(json!({ "enabled": true })));
+    assert_eq!(turned_on.status, 200, "{}", turned_on.body);
+    let started = api("POST", "/servers/default/start", None);
+    assert_eq!(started.status, 204, "{}", started.body);
+    let join = json!({ "line": "fake_join Grace" });
+    wait_for("the console taking a line", || {
+        api("POST", "/servers/default/console", Some(join.clone())).status == 200
+    });
+    let mut view = view(observer.port, &owner, 1);
+
+    let ended = observer.on_database(|db| async move {
+        db.write(|tx| {
+            let ada = observer_store::users::find(tx, "ada")?.unwrap();
+            observer_store::sessions::delete_for_user(tx, ada.id, None)
+        })
+        .await
+        .unwrap()
+    });
+
+    assert_eq!(ended, 1);
+    assert_eq!(closed(&mut view), Some(CLOSE_SESSION_ENDED));
+}
+
 impl Observer {
     fn answering(&self) {
         let port = self.port;
@@ -793,25 +838,15 @@ impl Observer {
 
     /// The hub's audit copies of node `paris`: each entry's action and actor.
     fn copied(&self) -> Vec<(String, Option<String>)> {
-        let runtime = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let data = self.dir.path().join("data");
-        runtime.block_on(async move {
-            let db = Database::open(data.join("observer.sqlite3"), data.join("backups"))
+        let copies = self.on_database(|db| async move {
+            db.read(|conn| observer_store::nodes::copies(conn, "paris"))
                 .await
-                .unwrap();
-            let copies = db
-                .read(|conn| observer_store::nodes::copies(conn, "paris"))
-                .await
-                .unwrap();
-            db.close().await.unwrap();
-            copies
-                .into_iter()
-                .map(|entry| (entry.action, entry.actor_name))
-                .collect()
-        })
+                .unwrap()
+        });
+        copies
+            .into_iter()
+            .map(|entry| (entry.action, entry.actor_name))
+            .collect()
     }
 }
 
@@ -824,12 +859,12 @@ fn node_at(hub: &Observer, session: &(String, String)) -> Value {
 
 type LiveSocket = tungstenite::WebSocket<TcpStream>;
 
-/// The panel's websocket on `port`, past its `hello`.
-fn live(port: u16, session: &(String, String)) -> LiveSocket {
+/// A websocket the panel opens on `port`, at `path` under `/api`, in `protocol`.
+fn socket(port: u16, session: &(String, String), path: &str, protocol: &str) -> LiveSocket {
     let ticket = call(port, "POST", "/auth/ws-ticket", Some(session), None);
     assert_eq!(ticket.status, 200, "{}", ticket.body);
     let url = format!(
-        "ws://127.0.0.1:{port}/api/ws?ticket={}",
+        "ws://127.0.0.1:{port}/api{path}?ticket={}",
         ticket.body["ticket"].as_str().unwrap()
     );
     let mut request = url.into_client_request().unwrap();
@@ -837,36 +872,74 @@ fn live(port: u16, session: &(String, String)) -> LiveSocket {
     let header = |value: &str| tungstenite::http::HeaderValue::from_str(value).unwrap();
     headers.insert("origin", header(&format!("http://127.0.0.1:{port}")));
     headers.insert("cookie", header(&session.0));
-    headers.insert("sec-websocket-protocol", header("observer.v1"));
-    let (mut socket, _) =
-        tungstenite::client(request, TcpStream::connect(("127.0.0.1", port)).unwrap()).unwrap();
+    headers.insert("sec-websocket-protocol", header(protocol));
+    let (socket, _) = tungstenite::client(request, TcpStream::connect(("127.0.0.1", port)).unwrap()).unwrap();
     socket
         .get_ref()
         .set_read_timeout(Some(Duration::from_millis(200)))
         .unwrap();
+    socket
+}
+
+/// The panel's websocket on `port`, past its `hello`.
+fn live(port: u16, session: &(String, String)) -> LiveSocket {
+    let mut socket = socket(port, session, "/ws", live::PROTOCOL);
     next(&mut socket, "hello", |message| message["type"] == "hello");
     socket
 }
 
-/// The next message `wanted` takes, skipping the others.
-fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+/// The view of the player under `net_id` on `port`, past its `hello`, once there is one to watch.
+fn view(port: u16, session: &(String, String), net_id: u32) -> LiveSocket {
+    let path = format!("/servers/default/views/{net_id}");
+    let mut refused = Value::Null;
     let deadline = Instant::now() + WAIT;
+    while Instant::now() < deadline {
+        let mut socket = socket(port, session, &path, views::PROTOCOL);
+        let first = next(&mut socket, "where the view stands", |_| true);
+        if first["type"] == "hello" {
+            return socket;
+        }
+        refused = first;
+        std::thread::sleep(Duration::from_millis(200));
+    }
+    panic!("the view never began: {refused}");
+}
+
+/// The next frame `socket` receives before `deadline`.
+fn frame(socket: &mut LiveSocket, what: &str, deadline: Instant) -> tungstenite::Message {
     loop {
         assert!(Instant::now() < deadline, "the socket never said {what}");
         match socket.read() {
-            Ok(tungstenite::Message::Text(text)) => {
-                let message: Value = serde_json::from_str(text.as_str()).unwrap();
-                if wanted(&message) {
-                    return message;
-                }
-            }
-            Ok(_) => {}
+            Ok(frame) => return frame,
             Err(tungstenite::Error::Io(error))
                 if matches!(
                     error.kind(),
                     std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
                 ) => {}
             Err(error) => panic!("the socket failed before {what}: {error}"),
+        }
+    }
+}
+
+/// The next message `wanted` takes, skipping the others.
+fn next(socket: &mut LiveSocket, what: &str, wanted: impl Fn(&Value) -> bool) -> Value {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let tungstenite::Message::Text(text) = frame(socket, what, deadline) {
+            let message: Value = serde_json::from_str(text.as_str()).unwrap();
+            if wanted(&message) {
+                return message;
+            }
+        }
+    }
+}
+
+/// The code `socket` closes with, past whatever it sends before.
+fn closed(socket: &mut LiveSocket) -> Option<u16> {
+    let deadline = Instant::now() + WAIT;
+    loop {
+        if let tungstenite::Message::Close(close) = frame(socket, "its close", deadline) {
+            return close.map(|close| u16::from(close.code));
         }
     }
 }

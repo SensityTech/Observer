@@ -140,6 +140,18 @@ function Body({ view }: { view: UpdatesView }) {
     const recent = view.last !== null && now - Date.parse(view.last.at) < OUTCOME_DAYS * 24 * 3600 * 1000;
     return (
         <div className="flex flex-col gap-4">
+            {view.blocked === null && (
+                <p className="text-small text-ink-3">
+                    {view.autoInstall ? t.updates.auto.on : t.updates.auto.off}{' '}
+                    <Link
+                        to="/settings/$category"
+                        params={{ category: 'updates' }}
+                        className="font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline"
+                    >
+                        {t.updates.auto.change}
+                    </Link>
+                </p>
+            )}
             {recent && view.last !== null && <Outcome last={view.last} />}
             {job !== null && job.state === 'running' ? (
                 <JobProgress job={job} />
@@ -184,7 +196,8 @@ function Outcome({ last }: { last: UpdateOutcome }) {
     );
 }
 
-function ReleaseView({ release, view }: { release: Release; view: UpdatesView }) {
+/** The release beside the version this Observer runs: its date, its size, its signature, its page. */
+export function ReleaseFacts({ release, current }: { release: Release; current: string }) {
     const { t, format } = useI18n();
     const facts = [
         release.publishedAt === null
@@ -199,30 +212,48 @@ function ReleaseView({ release, view }: { release: Release; view: UpdatesView })
         release.signed ? t.updates.signed : t.updates.unsigned,
     ].filter((fact) => fact !== null);
     return (
+        <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
+            <span className="font-mono text-body font-medium text-ink">
+                {t.updates.from(current, release.version)}
+            </span>
+            <span className="text-meta text-ink-3">{facts.join(' · ')}</span>
+            <a
+                href={release.url}
+                target="_blank"
+                rel="noreferrer noopener"
+                className="inline-flex items-center gap-1 text-small font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline md:ml-auto max-md:min-h-11"
+            >
+                {t.updates.onGithub}
+                <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
+            </a>
+        </div>
+    );
+}
+
+/** What the release changes, as its notes say. */
+export function ReleaseNotes({ release }: { release: Release }) {
+    const { t } = useI18n();
+    return (
+        <section aria-label={t.updates.notes} className="rounded-box border border-line px-4 py-3">
+            {release.notes.trim() === '' ? (
+                <p className="text-body text-ink-3">{t.updates.noNotes}</p>
+            ) : (
+                <Markdown source={release.notes} />
+            )}
+            {release.notesCut && <p className="mt-3 text-small text-ink-3">{t.updates.notesCut}</p>}
+        </section>
+    );
+}
+
+function ReleaseView({ release, view }: { release: Release; view: UpdatesView }) {
+    const { t } = useI18n();
+    return (
         <div className="flex flex-col gap-4">
-            <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1">
-                <span className="font-mono text-body font-medium text-ink">
-                    {t.updates.from(view.current, release.version)}
-                </span>
-                <span className="text-meta text-ink-3">{facts.join(' · ')}</span>
-                <a
-                    href={release.url}
-                    target="_blank"
-                    rel="noreferrer noopener"
-                    className="inline-flex items-center gap-1 text-small font-medium text-ink-2 underline-offset-2 hover:text-ink hover:underline md:ml-auto max-md:min-h-11"
-                >
-                    {t.updates.onGithub}
-                    <ExternalLink size={12} strokeWidth={1.75} aria-hidden="true" />
-                </a>
-            </div>
-            <section aria-label={t.updates.notes} className="rounded-box border border-line px-4 py-3">
-                {release.notes.trim() === '' ? (
-                    <p className="text-body text-ink-3">{t.updates.noNotes}</p>
-                ) : (
-                    <Markdown source={release.notes} />
-                )}
-                {release.notesCut && <p className="mt-3 text-small text-ink-3">{t.updates.notesCut}</p>}
-            </section>
+            <ReleaseFacts release={release} current={view.current} />
+            <ReleaseNotes release={release} />
+            {view.autoInstall && view.heldBack?.version === release.version && (
+                <Notice live={false}>{t.updates.auto.heldBack[view.heldBack.reason](release.version)}</Notice>
+            )}
             {view.blocked !== null ? (
                 <Notice tone="warning" live={false}>
                     {t.updates.blocked[view.blocked]}
@@ -243,7 +274,7 @@ function ReleaseView({ release, view }: { release: Release; view: UpdatesView })
 }
 
 /** A restart's time in the schedule's zone, which the panel says. */
-function useRestartTime() {
+export function useRestartTime() {
     const { t, locale } = useI18n();
     const { schedule } = useSchedule();
     return (at: string) => {
@@ -375,11 +406,16 @@ function JobProgress({ job }: { job: UpdateJob }) {
                 </>
             )}
             {job.step === 'verify' && <p className="text-small text-ink-2">{t.updates.verifying}</p>}
+            {job.automatic && <p className="text-small text-ink-3">{t.updates.auto.began}</p>}
             {job.step === 'wait' && (
                 <p className="text-small text-ink-2">
-                    {job.restartAt === null
-                        ? t.updates.waitingUnknown
-                        : t.updates.waiting(restartTime(job.restartAt))}
+                    {job.automatic
+                        ? job.restartAt === null
+                            ? t.updates.auto.waitingNone
+                            : t.updates.auto.waiting(restartTime(job.restartAt))
+                        : job.restartAt === null
+                          ? t.updates.waitingUnknown
+                          : t.updates.waiting(restartTime(job.restartAt))}
                 </p>
             )}
             {job.step !== 'restart' && (

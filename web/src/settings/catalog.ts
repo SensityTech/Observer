@@ -70,6 +70,7 @@ export type SettingId =
     | 'switchPlayers'
     | 'switchDrops'
     | 'switchUpdates'
+    | 'autoInstall'
     | 'switchDebug'
     | 'switchEntities'
     | 'switchLogs'
@@ -126,6 +127,7 @@ export type SettingId =
     | 'password'
     | 'twoFactor'
     | 'twoFactorRequired'
+    | 'reauthentication'
     | 'sessions'
     | 'sshKeys'
     | 'clothingExports'
@@ -155,6 +157,7 @@ export type CategoryId =
     | 'clothing'
     | 'logs'
     | 'features'
+    | 'updates'
     | 'servers'
     | 'nodes'
     | 'node'
@@ -348,6 +351,12 @@ export const CATEGORIES: readonly Category[] = [
         ],
     },
     {
+        id: 'updates',
+        group: 'observer',
+        access: 'owner',
+        settings: [{ id: 'autoInstall', applies: 'now' }],
+    },
+    {
         id: 'data',
         group: 'observer',
         access: 'owner',
@@ -417,7 +426,12 @@ export const CATEGORIES: readonly Category[] = [
         id: 'users',
         group: 'people',
         access: ['UsersManage'],
-        settings: [{ id: 'accounts' }, { id: 'roles' }, { id: 'twoFactorRequired', owner: true }],
+        settings: [
+            { id: 'accounts' },
+            { id: 'roles' },
+            { id: 'twoFactorRequired', owner: true },
+            { id: 'reauthentication', owner: true },
+        ],
     },
     {
         id: 'discord',

@@ -31,6 +31,7 @@ import { cn } from '../lib/cn';
 import { useServerNames } from '../servers/ServersChoice';
 import { RequirementCard } from '../twoFactor/RequirementCard';
 import { anchorOf } from './catalog';
+import { ReauthenticationCard } from './ReauthenticationCard';
 import { CategoryHead } from './Row';
 import { DeleteRoleDialog, DiscordRoleName, RoleDialog } from '../users/RoleDialogs';
 import {
@@ -106,6 +107,8 @@ export function UsersSettings() {
             />
 
             {me.isOwner && <RequirementCard id={anchorOf('twoFactorRequired')} />}
+
+            {me.isOwner && <ReauthenticationCard id={anchorOf('reauthentication')} />}
 
             <section id={anchorOf('accounts')} className="card flex flex-col" aria-labelledby="users-title">
                 <div className="card-head">

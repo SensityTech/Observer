@@ -274,16 +274,24 @@ pub enum AuditAction {
     StatisticsLinkDismissed,
     /// The link was taken back.
     StatisticsLinkRestored,
-    /// The owner asked to install a release of Observer. The target is its version; `details`
-    /// hold when it `applies` (`now` or `scheduledRestart`).
+    /// The owner asked to install a release of Observer, or Observer began one by itself
+    /// (`byItself`). The target is its version; `details` hold when it `applies` (`now` or
+    /// `scheduledRestart`).
     ObserverUpdateStarted,
     /// The install was cancelled before Observer restarted, at the `step` it was at: by the owner,
-    /// or by the system when the restart it waited for did not come.
+    /// as they turned automatic installs off (`autoInstallOff`) or not, or by the system when the
+    /// restart it waited for did not come.
     ObserverUpdateCancelled,
     /// How an install ended, by the system. A success once the new version started (`from`,
     /// `to`); a failure when the release could not be downloaded or verified (`reason`), or when
     /// the new version did not finish starting and the previous one came back (`rolledBack`).
     ObserverUpdateFinished,
+    /// The owner changed whether newer stable releases install by themselves at the next
+    /// scheduled restart; `details` hold `autoInstall`.
+    ObserverUpdateSettingsChanged,
+    /// The owner chose not to install a release: it no longer installs by itself, and an install
+    /// of it that waited stopped, at the `step` it was at.
+    ObserverUpdateDeclined,
     /// Someone started a resource from the panel. The target is the resource; `details` hold the
     /// `command` written to FXServer's console.
     ResourceStarted,
@@ -483,10 +491,13 @@ pub enum AuditAction {
     /// The owner changed whether accounts with a password must set up two-factor authentication;
     /// `details` hold `required`.
     TwoFactorRequirementChanged,
+    /// The owner changed how long the password entered again keeps sensitive actions open;
+    /// `details` hold the `window`, `before` and `after`.
+    ReauthWindowChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 212] = [
+    pub const ALL: [Self; 215] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -612,6 +623,8 @@ impl AuditAction {
         Self::ObserverUpdateStarted,
         Self::ObserverUpdateCancelled,
         Self::ObserverUpdateFinished,
+        Self::ObserverUpdateSettingsChanged,
+        Self::ObserverUpdateDeclined,
         Self::ResourceStarted,
         Self::ResourceStopped,
         Self::ResourceRestarted,
@@ -699,6 +712,7 @@ impl AuditAction {
         Self::RecoveryCodesRegenerated,
         Self::RecoveryCodeUsed,
         Self::TwoFactorRequirementChanged,
+        Self::ReauthWindowChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -829,6 +843,8 @@ impl AuditAction {
             Self::ObserverUpdateStarted => "observer_update_started",
             Self::ObserverUpdateCancelled => "observer_update_cancelled",
             Self::ObserverUpdateFinished => "observer_update_finished",
+            Self::ObserverUpdateSettingsChanged => "observer_update_settings_changed",
+            Self::ObserverUpdateDeclined => "observer_update_declined",
             Self::ResourceStarted => "resource_started",
             Self::ResourceStopped => "resource_stopped",
             Self::ResourceRestarted => "resource_restarted",
@@ -916,6 +932,7 @@ impl AuditAction {
             Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
             Self::RecoveryCodeUsed => "recovery_code_used",
             Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
+            Self::ReauthWindowChanged => "reauth_window_changed",
         }
     }
 

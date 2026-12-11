@@ -1,8 +1,10 @@
 //! Observer's own updates: the check for a newer release on GitHub, and its install, which stages
 //! and verifies the release's executable, then hands it to the binary, which stops Observer, swaps
 //! the executable and starts the new one. When the owner chooses, it waits for the next scheduled
-//! restart, so that resources hear the schedule's warnings. Whether the new version started, and
-//! the return to the previous one when it did not, are the binary's: see [`handover`].
+//! restart, so that resources hear the schedule's warnings. With automatic installs on, a newer
+//! stable release found by a check installs that way by itself, unless an install of it already
+//! failed, was cancelled or came back. Whether the new version started, and the return to the
+//! previous one when it did not, are the binary's: see [`handover`].
 
 pub mod handover;
 pub mod swap;
@@ -20,10 +22,11 @@ use observer_domain::error::{ApiError, ErrorCode};
 use observer_domain::schedule::ScheduleStatus;
 use observer_domain::server::ServerState;
 use observer_domain::updates::{
-    CheckFailure, InstallUpdate, MAX_NOTES_BYTES, Release, ReleaseAsset, UpdateBlock, UpdateFailure,
-    UpdateJob, UpdateJobState, UpdateOutcome, UpdateResult, UpdateStep, UpdateWhen, UpdatesView,
+    CheckFailure, DeclineUpdate, HeldBack, HoldReason, InstallUpdate, MAX_NOTES_BYTES, Release, ReleaseAsset,
+    UpdateBlock, UpdateFailure, UpdateJob, UpdateJobState, UpdateOutcome, UpdateResult, UpdateSettings,
+    UpdateStep, UpdateWhen, UpdatesView,
 };
-use observer_store::{BackupKind, Database};
+use observer_store::{BackupKind, Database, StoreError};
 use serde_json::json;
 use tokio::sync::{Mutex as AsyncMutex, mpsc, oneshot, watch};
 use tokio::task::JoinHandle;
@@ -117,18 +120,31 @@ struct State {
     latest: Option<Published>,
     job: Option<Slot>,
     last: Option<UpdateOutcome>,
+    auto_install: bool,
+    held_back: Option<HeldBack>,
 }
 
 struct Slot {
     view: UpdateJob,
     cancel: CancellationToken,
+    /// Cancelled once the install no longer waits for the scheduled restart.
+    hurry: CancellationToken,
     rate: DownloadRate,
+}
+
+/// A job put in the slot, which [`run_job`] carries out.
+struct Begun {
+    release: Published,
+    when: UpdateWhen,
+    automatic: bool,
+    cancel: CancellationToken,
+    hurry: CancellationToken,
 }
 
 impl Updates {
     /// Starts the checks. The receiver gets the executable that must take over, once an install
     /// is verified and its time has come.
-    pub fn start(setup: UpdatesSetup) -> (Self, UpdatesTask, mpsc::Receiver<Takeover>) {
+    pub async fn start(setup: UpdatesSetup) -> (Self, UpdatesTask, mpsc::Receiver<Takeover>) {
         let (takeovers, receiver) = mpsc::channel(1);
         let writable = setup.executable.parent().is_some_and(swap::writable);
         let blocked = if setup.development {
@@ -140,8 +156,23 @@ impl Updates {
         } else {
             None
         };
+        let (auto_install, held_back) = setup
+            .db
+            .read(|conn| -> Result<_, StoreError> {
+                Ok((
+                    observer_store::updates::auto_install(conn)?,
+                    observer_store::updates::held_back(conn)?,
+                ))
+            })
+            .await
+            .unwrap_or_else(|error| {
+                warn!(%error, "cannot read whether releases install by themselves: they do not");
+                (false, None)
+            });
         let state = State {
             last: handover::read_last(&setup.data_dir),
+            auto_install,
+            held_back,
             ..State::default()
         };
         let stop = CancellationToken::new();
@@ -186,6 +217,8 @@ impl Updates {
             last: state.last.clone(),
             blocked: self.inner.blocked,
             next_restart_at: self.inner.next_restart(),
+            auto_install: state.auto_install,
+            held_back: state.held_back.clone(),
         }
     }
 
@@ -209,41 +242,13 @@ impl Updates {
         };
         let answer = self.inner.releases.latest(etag.as_deref()).await;
         let now = self.inner.clock.now();
-        let mut state = self.inner.state();
-        state.checking = false;
-        match answer {
-            Ok(Latest::Unchanged) => {
-                state.checked_at = Some(now);
-                state.failure = None;
-            }
-            Ok(Latest::Found { release, etag }) => {
-                if release.version > self.inner.current
-                    && state
-                        .latest
-                        .as_ref()
-                        .is_none_or(|latest| latest.version != release.version)
-                {
-                    info!(version = %release.version, "a newer release of Observer is out");
-                }
-                state.checked_at = Some(now);
-                state.failure = None;
-                state.etag = etag;
-                state.latest = Some(release);
-            }
-            Ok(Latest::None) => {
-                state.failure = Some(CheckFailure::NoRelease);
-                state.etag = None;
-                state.latest = None;
-            }
-            Err(error) => {
-                warn!(%error, "cannot check for a newer release of Observer");
-                state.failure = Some(check_failure(&error));
-            }
-        }
+        self.inner.record_answer(answer, now);
+        self.install_by_itself().await;
     }
 
     /// Downloads and verifies the release the owner saw, then hands it over now or at the next
-    /// scheduled restart. The job runs on: the answer comes once it has begun.
+    /// scheduled restart. The job runs on: the answer comes once it has begun. Asked now of the
+    /// release an install waits with, that one goes now.
     pub async fn install(&self, caller: &Caller, request: InstallUpdate) -> Result<UpdatesView, Error> {
         if let Some(reason) = self.inner.blocked {
             return Err(ApiError::new(ErrorCode::UpdateBlocked)
@@ -253,75 +258,194 @@ impl Updates {
         if request.when == UpdateWhen::ScheduledRestart && self.inner.next_restart().is_none() {
             return Err(ErrorCode::NoScheduledRestart.into());
         }
-        let now = self.inner.clock.now();
-        let (release, cancel) = {
+        let begun = {
             let mut state = self.inner.state();
-            if state
+            if let Some(slot) = state
                 .job
-                .as_ref()
-                .is_some_and(|slot| slot.view.state == UpdateJobState::Running)
+                .as_mut()
+                .filter(|slot| slot.view.state == UpdateJobState::Running)
             {
-                return Err(ErrorCode::UpdateRunning.into());
+                let hurried = request.when == UpdateWhen::Now
+                    && slot.view.when == UpdateWhen::ScheduledRestart
+                    && slot.view.version == request.version
+                    && slot.view.step != UpdateStep::Restart;
+                if !hurried {
+                    return Err(ErrorCode::UpdateRunning.into());
+                }
+                slot.view.when = UpdateWhen::Now;
+                slot.hurry.cancel();
+                None
+            } else {
+                let release = state
+                    .latest
+                    .clone()
+                    .filter(|release| release.version > self.inner.current)
+                    .filter(|release| release.version.to_string() == request.version)
+                    .ok_or(ErrorCode::UpdateNotAvailable)?;
+                Some(self.inner.begin(&mut state, release, request.when, Some(caller)))
             }
-            let release = state
-                .latest
-                .clone()
-                .filter(|release| release.version > self.inner.current)
-                .filter(|release| release.version.to_string() == request.version)
-                .ok_or(ErrorCode::UpdateNotAvailable)?;
-            let cancel = self.inner.stop.child_token();
-            state.job = Some(Slot {
-                view: UpdateJob {
-                    version: request.version.clone(),
-                    when: request.when,
-                    step: UpdateStep::Download,
-                    state: UpdateJobState::Running,
-                    started_by: caller.username.clone(),
-                    started_at: now,
-                    finished_at: None,
-                    download: None,
-                    restart_at: None,
-                    failure: None,
-                },
-                cancel: cancel.clone(),
-                rate: DownloadRate::default(),
-            });
-            (release, cancel)
         };
         let record = Record::by(caller, AuditAction::ObserverUpdateStarted)
             .target(request.version.clone())
             .details(json!({ "applies": request.when }));
-        self.inner.audit(record).await;
-        let job = tokio::spawn(run_job(Arc::clone(&self.inner), release, request.when, cancel));
-        *self.inner.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+        self.inner.audit(record, None).await;
+        if let Some(begun) = begun {
+            self.launch(begun);
+        }
         Ok(self.view())
     }
 
-    /// Stops the install under way, until Observer begins to restart.
-    pub async fn cancel(&self, caller: &Caller) -> Result<UpdatesView, Error> {
-        let (version, step) = {
+    /// Begins the install of a newer stable release, while releases install by themselves and an
+    /// install of it never failed, was cancelled or came back: it waits for the next scheduled
+    /// restart, as one the owner began would.
+    async fn install_by_itself(&self) {
+        if self.inner.blocked.is_some() {
+            return;
+        }
+        let begun = {
             let mut state = self.inner.state();
-            let Some(slot) = state
+            let idle = state
                 .job
-                .as_mut()
-                .filter(|slot| slot.view.state == UpdateJobState::Running)
-            else {
-                return Err(ErrorCode::NoUpdate.into());
+                .as_ref()
+                .is_none_or(|slot| slot.view.state != UpdateJobState::Running);
+            let Some(release) = state.latest.clone().filter(|release| {
+                state.auto_install
+                    && idle
+                    && installs_by_itself(release, &self.inner.current, state.held_back.as_ref())
+            }) else {
+                return;
             };
-            if slot.view.step == UpdateStep::Restart {
-                return Err(ErrorCode::UpdateRestarting.into());
-            }
+            self.inner
+                .begin(&mut state, release, UpdateWhen::ScheduledRestart, None)
+        };
+        let version = begun.release.version.to_string();
+        info!(
+            version,
+            "a newer release of Observer installs by itself at the next scheduled restart"
+        );
+        let record = Record::operator(ActorKind::System, AuditAction::ObserverUpdateStarted)
+            .target(version)
+            .details(json!({ "applies": UpdateWhen::ScheduledRestart, "byItself": true }));
+        self.inner.audit(record, None).await;
+        self.launch(begun);
+    }
+
+    fn launch(&self, begun: Begun) {
+        let job = tokio::spawn(run_job(Arc::clone(&self.inner), begun));
+        *self.inner.job.lock().unwrap_or_else(PoisonError::into_inner) = Some(job);
+    }
+
+    /// Whether newer stable releases install by themselves. Turned on, a release already found
+    /// begins at once; turned off, an install that began by itself stops.
+    pub async fn change_settings(
+        &self,
+        caller: &Caller,
+        settings: UpdateSettings,
+    ) -> Result<UpdatesView, Error> {
+        let on = settings.auto_install;
+        if self.inner.state().auto_install == on {
+            return Ok(self.view());
+        }
+        let record = Record::by(caller, AuditAction::ObserverUpdateSettingsChanged)
+            .details(json!({ "autoInstall": on }));
+        let now = self.inner.clock.now();
+        self.inner
+            .db
+            .write(move |tx| -> Result<(), StoreError> {
+                observer_store::updates::set_auto_install(tx, on)?;
+                record.write(tx, now)
+            })
+            .await?;
+        self.inner.state().auto_install = on;
+        if on {
+            self.install_by_itself().await;
+        } else if let Some((version, step)) =
+            self.stop_job(|job| job.automatic && job.when == UpdateWhen::ScheduledRestart)
+        {
+            let record = Record::by(caller, AuditAction::ObserverUpdateCancelled)
+                .target(version)
+                .details(json!({ "step": step, "autoInstallOff": true }));
+            self.inner.audit(record, None).await;
+        }
+        Ok(self.view())
+    }
+
+    /// Stops the install under way, until Observer begins to restart. Its release no longer
+    /// installs by itself: a newer one does.
+    pub async fn cancel(&self, caller: &Caller) -> Result<UpdatesView, Error> {
+        let running = self
+            .inner
+            .state()
+            .job
+            .as_ref()
+            .is_some_and(|slot| slot.view.state == UpdateJobState::Running);
+        if !running {
+            return Err(ErrorCode::NoUpdate.into());
+        }
+        let Some((version, step)) = self.stop_job(|job| job.step != UpdateStep::Restart) else {
+            return Err(ErrorCode::UpdateRestarting.into());
+        };
+        let held = HeldBack {
+            version: version.clone(),
+            reason: HoldReason::Cancelled,
+        };
+        self.inner.state().held_back = Some(held.clone());
+        let record = Record::by(caller, AuditAction::ObserverUpdateCancelled)
+            .target(version)
+            .details(json!({ "step": step }));
+        self.inner.audit(record, Some(held)).await;
+        Ok(self.view())
+    }
+
+    /// Leaves the release the owner saw to them: it no longer installs by itself, and an install
+    /// of it that has not begun to restart stops.
+    pub async fn decline(&self, caller: &Caller, request: DeclineUpdate) -> Result<UpdatesView, Error> {
+        let (known, restarting) = {
+            let state = self.inner.state();
+            let known = state.latest.as_ref().is_some_and(|release| {
+                release.version > self.inner.current && release.version.to_string() == request.version
+            });
+            let restarting = state.job.as_ref().is_some_and(|slot| {
+                slot.view.state == UpdateJobState::Running && slot.view.step == UpdateStep::Restart
+            });
+            (known, restarting)
+        };
+        if !known {
+            return Err(ErrorCode::UpdateNotAvailable.into());
+        }
+        if restarting {
+            return Err(ErrorCode::UpdateRestarting.into());
+        }
+        let stopped = self.stop_job(|job| job.version == request.version);
+        let held = HeldBack {
+            version: request.version.clone(),
+            reason: HoldReason::Declined,
+        };
+        self.inner.state().held_back = Some(held.clone());
+        let record = Record::by(caller, AuditAction::ObserverUpdateDeclined)
+            .target(request.version)
+            .details(json!({ "step": stopped.map(|(_, step)| step) }));
+        self.inner.audit(record, Some(held)).await;
+        Ok(self.view())
+    }
+
+    /// Cancels the install under way when `which` takes it, before Observer begins to restart:
+    /// its version and the step it was at.
+    fn stop_job(&self, which: impl FnOnce(&UpdateJob) -> bool) -> Option<(String, UpdateStep)> {
+        let stopped = {
+            let mut state = self.inner.state();
+            let slot = state.job.as_mut().filter(|slot| {
+                slot.view.state == UpdateJobState::Running
+                    && slot.view.step != UpdateStep::Restart
+                    && which(&slot.view)
+            })?;
             slot.cancel.cancel();
             slot.view.state = UpdateJobState::Cancelled;
             slot.view.finished_at = Some(self.inner.clock.now());
             (slot.view.version.clone(), slot.view.step)
         };
         self.inner.supervision.keep_next_restart();
-        let record = Record::by(caller, AuditAction::ObserverUpdateCancelled)
-            .target(version)
-            .details(json!({ "step": step }));
-        self.inner.audit(record).await;
-        Ok(self.view())
+        Some(stopped)
     }
 }
 
@@ -356,20 +480,103 @@ impl Inner {
             .flatten()
     }
 
+    /// Keeps what a check answered.
+    fn record_answer(&self, answer: Result<Latest, observer_artifacts::Error>, now: Timestamp) {
+        let mut state = self.state();
+        state.checking = false;
+        match answer {
+            Ok(Latest::Unchanged) => {
+                state.checked_at = Some(now);
+                state.failure = None;
+            }
+            Ok(Latest::Found { release, etag }) => {
+                if release.version > self.current
+                    && state
+                        .latest
+                        .as_ref()
+                        .is_none_or(|latest| latest.version != release.version)
+                {
+                    info!(version = %release.version, "a newer release of Observer is out");
+                }
+                state.checked_at = Some(now);
+                state.failure = None;
+                state.etag = etag;
+                state.latest = Some(release);
+            }
+            Ok(Latest::None) => {
+                state.failure = Some(CheckFailure::NoRelease);
+                state.etag = None;
+                state.latest = None;
+            }
+            Err(error) => {
+                warn!(%error, "cannot check for a newer release of Observer");
+                state.failure = Some(check_failure(&error));
+            }
+        }
+    }
+
+    /// Puts a new job for `release` in the slot, by `caller`, or by Observer itself.
+    fn begin(
+        &self,
+        state: &mut State,
+        release: Published,
+        when: UpdateWhen,
+        caller: Option<&Caller>,
+    ) -> Begun {
+        let cancel = self.stop.child_token();
+        let hurry = CancellationToken::new();
+        state.job = Some(Slot {
+            view: UpdateJob {
+                version: release.version.to_string(),
+                when,
+                step: UpdateStep::Download,
+                state: UpdateJobState::Running,
+                started_by: caller.map(|caller| caller.username.clone()).unwrap_or_default(),
+                automatic: caller.is_none(),
+                started_at: self.clock.now(),
+                finished_at: None,
+                download: None,
+                restart_at: None,
+                failure: None,
+            },
+            cancel: cancel.clone(),
+            hurry: hurry.clone(),
+            rate: DownloadRate::default(),
+        });
+        Begun {
+            release,
+            when,
+            automatic: caller.is_none(),
+            cancel,
+            hurry,
+        }
+    }
+
     fn update_job(&self, change: impl FnOnce(&mut Slot)) {
         if let Some(slot) = self.state().job.as_mut() {
             change(slot);
         }
     }
 
-    async fn audit(&self, record: Record) {
+    /// Audits `record`, and keeps `held` as the release that no longer installs by itself.
+    async fn audit(&self, record: Record, held: Option<HeldBack>) {
         let now = self.clock.now();
-        if let Err(error) = self.db.write(move |tx| record.write(tx, now)).await {
+        let written = self
+            .db
+            .write(move |tx| -> Result<(), StoreError> {
+                if let Some(held) = &held {
+                    observer_store::updates::hold_back(tx, held)?;
+                }
+                record.write(tx, now)
+            })
+            .await;
+        if let Err(error) = written {
             warn!(%error, "cannot audit an update of Observer");
         }
     }
 
-    /// Marks the job failed with `failure`, and audits it.
+    /// Marks the job failed with `failure`, and audits it. Its release no longer installs by
+    /// itself, unless Observer was only stopping.
     async fn fail(&self, version: &str, failure: UpdateFailure, error: &(dyn std::fmt::Display + Sync)) {
         warn!(%error, version, "the update of Observer stopped");
         let now = self.clock.now();
@@ -378,11 +585,18 @@ impl Inner {
             slot.view.finished_at = Some(now);
             slot.view.failure = Some(failure.clone());
         });
+        let held = (failure != UpdateFailure::Interrupted).then(|| HeldBack {
+            version: version.to_owned(),
+            reason: HoldReason::Failed,
+        });
+        if let Some(held) = &held {
+            self.state().held_back = Some(held.clone());
+        }
         let record = Record::operator(ActorKind::System, AuditAction::ObserverUpdateFinished)
             .target(version.to_owned())
             .outcome(Outcome::Failure)
             .details(json!({ "from": self.current.to_string(), "to": version, "reason": failure }));
-        self.audit(record).await;
+        self.audit(record, held).await;
     }
 }
 
@@ -407,7 +621,14 @@ async fn check_regularly(updates: Updates, stop: CancellationToken) {
     }
 }
 
-async fn run_job(inner: Arc<Inner>, release: Published, when: UpdateWhen, cancel: CancellationToken) {
+async fn run_job(inner: Arc<Inner>, begun: Begun) {
+    let Begun {
+        release,
+        when,
+        automatic,
+        cancel,
+        hurry,
+    } = begun;
     let version = release.version.to_string();
     let Some(staged) = stage(&inner, &release, &cancel).await else {
         return;
@@ -429,17 +650,28 @@ async fn run_job(inner: Arc<Inner>, release: Published, when: UpdateWhen, cancel
         Err(error) => return inner.fail(&version, UpdateFailure::Io, &error).await,
     };
     let scheduled = match when {
-        UpdateWhen::Now => false,
-        UpdateWhen::ScheduledRestart => match wait_for_restart(&inner, &cancel).await {
-            Some(scheduled) => scheduled,
-            None => return,
-        },
+        UpdateWhen::ScheduledRestart if !hurry.is_cancelled() => {
+            match wait_for_restart(&inner, &cancel, &hurry, automatic).await {
+                Some(scheduled) => scheduled,
+                None => return,
+            }
+        }
+        _ => false,
     };
-    if cancel.is_cancelled() {
+    // Under the lock a cancel takes: past this, nothing stops the restart.
+    let restarting = {
+        let mut state = inner.state();
+        state
+            .job
+            .as_mut()
+            .filter(|slot| !slot.cancel.is_cancelled())
+            .map(|slot| slot.view.step = UpdateStep::Restart)
+            .is_some()
+    };
+    if !restarting {
         return;
     }
     let fxserver = scheduled || runs(inner.supervision.status().borrow().state);
-    inner.update_job(|slot| slot.view.step = UpdateStep::Restart);
     let database_backup = match inner.db.backup(BackupKind::PreUpdate).await {
         Ok(backup) => backup,
         Err(error) => return inner.fail(&version, UpdateFailure::Io, &error).await,
@@ -536,24 +768,34 @@ async fn stage(
 }
 
 /// Waits for the next scheduled restart, which the supervision hands over in its place: `true`
-/// then. Should FXServer stop meanwhile, nobody plays, and the install goes on at once: `false`.
-/// `None` once cancelled.
-async fn wait_for_restart(inner: &Arc<Inner>, cancel: &CancellationToken) -> Option<bool> {
+/// then. Should FXServer stop meanwhile, nobody plays, and the install goes on at once, unless it
+/// began by itself: that one only ever takes the place of a scheduled restart. Once hurried, it
+/// goes on at once too: `false`. `None` once cancelled.
+async fn wait_for_restart(
+    inner: &Arc<Inner>,
+    cancel: &CancellationToken,
+    hurry: &CancellationToken,
+    automatic: bool,
+) -> Option<bool> {
     let (sender, mut takeover) = oneshot::channel();
     inner.supervision.hand_next_restart(sender);
     let mut status = inner.supervision.status();
     let mut schedule = inner.schedule.clone();
-    inner.update_job(|slot| {
-        slot.view.step = UpdateStep::Wait;
-        slot.view.restart_at = inner.next_restart();
-    });
+    inner.update_job(|slot| slot.view.step = UpdateStep::Wait);
     loop {
-        if !runs(status.borrow_and_update().state) {
+        let running = runs(status.borrow_and_update().state);
+        if !running && !automatic {
             inner.supervision.keep_next_restart();
             return Some(false);
         }
+        let at = inner.next_restart();
+        inner.update_job(|slot| slot.view.restart_at = at);
         tokio::select! {
             taken = &mut takeover => return taken.is_ok().then_some(true),
+            () = hurry.cancelled() => {
+                inner.supervision.keep_next_restart();
+                return Some(false);
+            }
             () = cancel.cancelled() => {
                 inner.supervision.keep_next_restart();
                 if inner.stop.is_cancelled() {
@@ -571,11 +813,21 @@ async fn wait_for_restart(inner: &Arc<Inner>, cancel: &CancellationToken) -> Opt
                 if changed.is_err() {
                     return None;
                 }
-                let at = inner.next_restart();
-                inner.update_job(|slot| slot.view.restart_at = at);
             }
         }
     }
+}
+
+/// Whether `release` installs by itself on an Observer that runs `current`: a stable release newer
+/// than this one and than the one `held` back, with a signed archive for this platform.
+fn installs_by_itself(release: &Published, current: &semver::Version, held: Option<&HeldBack>) -> bool {
+    release.version > *current
+        && release.version.pre.is_empty()
+        && held
+            .and_then(|held| held.version.parse::<semver::Version>().ok())
+            .is_none_or(|held| release.version > held)
+        && release.archive().is_some()
+        && release.signed()
 }
 
 fn release_view(release: &Published) -> Release {
@@ -661,6 +913,10 @@ pub async fn record_outcome(
     if let Err(error) = handover::write_last(data_dir, outcome) {
         warn!(%error, "cannot keep how the update of Observer ended");
     }
+    let held = matches!(outcome.result, UpdateResult::RolledBack { .. }).then(|| HeldBack {
+        version: outcome.to.clone(),
+        reason: HoldReason::RolledBack,
+    });
     let (result, details) = match outcome.result {
         UpdateResult::Installed => (
             Outcome::Success,
@@ -676,7 +932,15 @@ pub async fn record_outcome(
         .outcome(result)
         .details(details);
     let now = clock.now();
-    if let Err(error) = db.write(move |tx| record.write(tx, now)).await {
+    let written = db
+        .write(move |tx| -> Result<(), StoreError> {
+            if let Some(held) = &held {
+                observer_store::updates::hold_back(tx, held)?;
+            }
+            record.write(tx, now)
+        })
+        .await;
+    if let Err(error) = written {
         warn!(%error, "cannot audit how the update of Observer ended");
     }
 }

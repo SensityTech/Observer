@@ -76,6 +76,10 @@ export const settings = section('settings', {
             name: 'Fonctionnalités',
             about: 'Désactivez ce que vous n’utilisez pas. Une fonctionnalité désactivée n’exécute rien\u00a0: aucune tâche en arrière-plan, aucun port ouvert, aucune page, et ses routes répondent qu’elle est désactivée. Ce qu’elle a gardé reste jusqu’à ce que vous le supprimiez.',
         },
+        updates: {
+            name: 'Mises à jour',
+            about: 'Comment s’installent les versions d’Observer lui-même. Chercher une version et l’installer à la main se fait sur la page À propos.',
+        },
         servers: {
             name: 'Serveurs',
             about: 'Les serveurs de jeu que fait tourner cet Observer, chacun avec son dossier, son FXServer, son planning et ses enregistrements. Le premier garde tout ce qu’Observer avait avant qu’il y en ait d’autres.',
@@ -326,6 +330,10 @@ export const settings = section('settings', {
             label: 'Mises à jour',
             about: 'Toutes les 6 heures, Observer demande à GitHub s’il existe une version plus récente, que le propriétaire installe depuis la page À propos. Désactivé, Observer ne contacte jamais GitHub.',
         },
+        autoInstall: {
+            label: 'Installer les nouvelles versions d’elles-mêmes',
+            about: 'Une version stable plus récente est téléchargée et vérifiée dès qu’Observer la trouve, puis installée au prochain redémarrage planifié, dont vos ressources entendent les avertissements. Jamais une préversion. Une version dont l’installation a échoué, a été annulée ou n’a pas démarré vous est laissée\u202f; une plus récente s’installe.',
+        },
         changesEnabled: {
             label: 'Prendre un instantané à chaque démarrage',
             about: 'Observer liste le dossier serveur pendant le démarrage de FXServer, puis lit ce qui a changé une fois qu’il est en ligne\u00a0: la page Fichiers modifiés compare deux démarrages avec.',
@@ -433,6 +441,10 @@ export const settings = section('settings', {
         twoFactorRequired: {
             label: 'Exiger la double authentification',
             about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification, et chaque compte qui se connecte avec Discord a besoin de la double authentification activée sur Discord.',
+        },
+        reauthentication: {
+            label: 'Redemander le mot de passe',
+            about: 'Combien de temps le mot de passe ressaisi garde les actions sensibles ouvertes\u00a0: 10 minutes, une heure, huit heures, ou seulement à la connexion. Les comptes, les rôles et les accès le redemandent toujours après 10 minutes.',
         },
         discordApplication: {
             label: 'ID de l’application',
@@ -1372,6 +1384,27 @@ export const settings = section('settings', {
         awayAbout:
             'Vous atteignez ce panel depuis une autre machine. Une fois ceci enregistré, ce navigateur le perd : on y entre alors par le hub, ou par un navigateur sur l’hôte.',
         awayConfirm: 'Enregistrer',
+    },
+    updates: {
+        off: 'Les vérifications de mises à jour sont désactivées\u00a0: Observer ne contacte jamais GitHub, et rien ne s’installe.',
+        turnOn: 'Les activer dans Fonctionnalités',
+        loadFailed: 'Les mises à jour n’ont pas pu être lues.',
+        group: 'Versions d’Observer',
+        saved: 'Enregistré.',
+        discarded: 'Modifications abandonnées.',
+        nextRestart: (time) =>
+            `Le prochain redémarrage planifié est ${time}\u00a0: une version trouvée d’ici là s’installe à ce moment.`,
+        noRestart:
+            'Aucun redémarrage n’est planifié tant que FXServer tourne\u00a0: une version trouvée attend qu’il y en ait un. Planifiez des redémarrages dans Redémarrages.',
+        planned: (version, time) =>
+            `Observer ${version} est vérifié et s’installe au prochain redémarrage planifié, ${time}.`,
+        plannedNoRestart: (version) => `Observer ${version} est vérifié et attend un redémarrage planifié.`,
+        underWay: (version) => `Observer ${version} est en cours de téléchargement et de vérification.`,
+        seeIt: 'Le voir sur la page À propos, où vous pouvez l’annuler',
+        confirmTitle: 'Laisser les nouvelles versions s’installer d’elles-mêmes\u202f?',
+        confirmNote:
+            'La page À propos dit ce qui est prévu et quand, et l’annule\u202f; une fenêtre le dit quand vous ouvrez le panel. Désactivez ceci ici à tout moment.',
+        confirm: 'Activer',
     },
     panel: {
         file: (path) => `Lu dans ${path} au démarrage d’Observer.`,

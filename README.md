@@ -115,8 +115,9 @@ server events, and your own resources decide what to do with them.
 - **Accounts and audit.** An owner and sub-users with fine-grained permissions, two-factor
   authentication that the owner can require, and an audit log of every action.
 - **Updates.** A newer release shows in the panel with its notes; the owner installs it in one click,
-  now or at the next scheduled restart, and Observer restarts into it, or back into the previous
-  version if the new one does not start.
+  now or at the next scheduled restart, or lets newer stable releases install by themselves at the
+  next scheduled restart. Observer restarts into it, or back into the previous version if the new one
+  does not start.
 - **Discord.** The staff signs in with Discord, and Discord roles give panel roles, read again every
   2 minutes.
 - **English and French.** Each account picks the panel's language; English is the default. The status
@@ -281,6 +282,22 @@ one every 30 seconds, SHA-1.
 - A lost phone: sign in with a recovery code, or run `observer user reset-two-factor <name>` on the
   host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
   it works for the owner too. Each change, and each recovery code used, is in the audit log.
+
+### Asking for the password again
+
+Sensitive actions ask for the password again, and for the code of an account with two-factor
+authentication, once 10 minutes have passed since it was last entered; signing in counts. The owner
+can make that **1 hour**, **8 hours** or **Only at sign-in** in **Settings › Users and permissions**,
+for every account, with the password again; each change is in the audit log. With **Only at sign-in**,
+a signed-in panel is never asked again until its session ends (12 hours unused, or 7 days): anyone who
+reaches it can then change settings, builds, backups and restarts, and on the owner's session the launch
+settings and the server.cfg, without the password.
+
+Whatever the owner chooses, what gives or takes a way in that outlives a session still asks for it after
+10 minutes: accounts and roles, the Discord sign-in and its role links, file access, SSH keys and
+pipeline keys, a hub's nodes and this node's hub, the two-factor requirement and this setting.
+Changing one's own password or two-factor authentication asks for the password every time. A hub
+vouches to its nodes only for a password entered in the last 10 minutes, whatever either owner chose.
 
 ## The server setup page
 
@@ -1815,7 +1832,11 @@ takes its servers out of every list, which never widens a role or an account to 
   it. The node hears it as it next tries to connect,
   and installs that release as its own Updates page would, now, if its owner lets the hub run code on
   the host and the release is the latest GitHub has; otherwise its audit log says why it did not
-  (`node_update_refused`). The request holds until the node connects with the hub's version.
+  (`node_update_refused`). The request holds until the node connects with the hub's version. A node
+  that installs new releases by itself does so at its own next scheduled restart, and the hub's
+  request makes an install that waits for it go now. Hub and nodes that install by themselves each
+  do so at their own scheduled restart, and the link between them waits until they run the same
+  version again: give them the same restart times.
 
 **What a node keeps from its hub.** By default the hub's owner may do on a node all that the node's
 owner may. The node's owner can keep from the hub what runs code on the host, every route only the
@@ -2296,6 +2317,13 @@ Every 6 hours, Observer asks GitHub for the newest stable release. When it is ne
 menu) shows it with its notes. **Install** downloads it, verifies it, then restarts Observer into it.
 Only the owner installs a release, with the password asked again, and each step is in the audit log.
 
+When the owner opens the panel, a window shows the new release and its notes, and asks: install it
+at the next restart or now, **Later** (it asks again the next time the panel opens), or **Not this
+version**, which leaves that release to the owner for good (`POST /api/updates/decline`): it never
+installs by itself and the window no longer offers it, while a newer release is offered as usual.
+The window can also turn on automatic installs, below. A release that installs by itself shows the
+same window once, with when it will install.
+
 - **What is verified, before anything runs.** A release carries `SHA256SUMS` and `SHA256SUMS.sig`,
   the Ed25519 signature of the checksums by the release key, whose public half every Observer is
   built with. The archive must match the signed checksum and the digest GitHub computed when it was
@@ -2325,9 +2353,20 @@ Only the owner installs a release, with the password asked again, and each step 
   database too if the new release had changed the database's schema, then starts it again. The
   Updates card says so, with the reason. Once a new release has started, it stays: going back is done
   by hand, as below.
+- **By themselves.** Under **Settings › Updates**, the owner can let newer stable releases install by
+  themselves, with the password again (`PUT /api/updates/settings`); it starts off. Then, once a check
+  finds one, Observer downloads and verifies it at once, and installs it at the next scheduled
+  restart, as **At the next restart** would: a server restarted at 6 a.m. runs the new release when
+  it comes back. It only ever takes the place of a scheduled restart: with none planned, or FXServer
+  stopped, the release waits, and the Updates card and Settings › Updates say so. The card shows what
+  is planned, and **Cancel** stops it. A pre-release never installs by itself. A release whose install
+  failed, was cancelled, or did not start and was undone is not tried again by itself: the panel says
+  it is left to the owner, who can still install it, and a newer release installs as usual. Each
+  step is in the audit log, under Observer itself. Under systemd and as the Windows service, nothing
+  else is needed: the restart goes as described above.
 
-Updates never install by themselves. A build from source is not updated: it says so. Turn the checks
-off on the Settings page (**Features**), or in `observer.toml`: Observer then never contacts GitHub.
+A build from source is not updated: it says so. Turn the checks off on the Settings page
+(**Features**), or in `observer.toml`: Observer then never contacts GitHub, and nothing installs.
 
 To verify a release by hand, with OpenSSL 3 and the release key's public half in PEM:
 

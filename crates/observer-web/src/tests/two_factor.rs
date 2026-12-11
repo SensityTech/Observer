@@ -61,7 +61,7 @@ impl Server {
         self.call(Method::POST, "/api/auth/login", None, Some(body)).await
     }
 
-    async fn actions(&self, session: &Session, action: &str) -> Vec<Value> {
+    pub(super) async fn actions(&self, session: &Session, action: &str) -> Vec<Value> {
         let page = self
             .call(
                 Method::GET,

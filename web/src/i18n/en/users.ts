@@ -1,3 +1,4 @@
+import type { ReauthWindow } from '../../api/generated/ReauthWindow';
 import { addWords } from '../catalog';
 import { count, list } from '../en';
 
@@ -144,6 +145,30 @@ export const users = {
         grantedWith: (names: string[]) => `Granted with ${list(names)}.`,
         notHeld: 'You do not hold this permission, so you cannot change it.',
         loadFailed: 'The permission catalog could not be loaded.',
+    },
+    reauthentication: {
+        title: 'Sensitive actions',
+        label: 'Ask for the password again',
+        windows: {
+            tenMinutes: 'After 10 minutes',
+            oneHour: 'After 1 hour',
+            eightHours: 'After 8 hours',
+            signIn: 'Only at sign-in',
+        } satisfies Record<ReauthWindow, string>,
+        byDefault: (window: string) => `${window} (default)`,
+        about: 'Sensitive actions ask for the password again, and for the two-factor code of an account that has one, once this long has passed since it was last entered. Signing in counts. This holds for every account.',
+        removes: {
+            oneHour:
+                'For an hour after the password was last entered, anyone at a signed-in panel can change settings, builds, backups and restarts without it, and on your own session the launch settings and the server.cfg, which run code on the host.',
+            eightHours:
+                'For eight hours after the password was last entered, anyone at a signed-in panel can change settings, builds, backups and restarts without it, and on your own session the launch settings and the server.cfg, which run code on the host.',
+            signIn: 'A signed-in panel no longer asks for it until its session ends, after 12 hours unused or 7 days. Anyone who reaches one, on a computer left unlocked or with a stolen session, can change settings, builds, backups and restarts without the password, and on your own session the launch settings and the server.cfg, which run code on the host.',
+        },
+        alwaysAsked:
+            'Whatever you choose, these still ask for it after 10 minutes: accounts and roles, Discord sign-in, file access and SSH keys, the hub and its nodes, two-factor authentication and this setting. Changing your own password or two-factor authentication always asks for it.',
+        save: 'Save',
+        saved: 'Saved. Every session follows it from its next action.',
+        loadFailed: 'The setting could not be loaded.',
     },
 };
 

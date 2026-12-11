@@ -321,6 +321,8 @@ const AUDIT_ACTIONS = {
     observer_update_started: true,
     observer_update_cancelled: true,
     observer_update_finished: true,
+    observer_update_settings_changed: true,
+    observer_update_declined: true,
     resource_started: true,
     resource_stopped: true,
     resource_restarted: true,
@@ -408,6 +410,7 @@ const AUDIT_ACTIONS = {
     recovery_codes_regenerated: true,
     recovery_code_used: true,
     two_factor_requirement_changed: true,
+    reauth_window_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;

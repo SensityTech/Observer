@@ -1,8 +1,12 @@
 use jiff::Timestamp;
+use observer_domain::accounts::ReauthWindow;
 use rusqlite::{Connection, OptionalExtension, Row, params};
 
 use crate::database::StoreError;
+use crate::settings;
 use crate::time::Utc;
+
+const REAUTH_WINDOW: &str = "reauth_window";
 
 /// A signed-in browser. Both of its secrets are stored as SHA-256 hashes only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -112,6 +116,18 @@ pub fn delete_expired(
     )?)
 }
 
+/// How long the password entered again keeps sensitive actions open, as the owner chose it: ten
+/// minutes until they do, or when what is stored is no window this version knows.
+pub fn reauth_window(conn: &Connection) -> Result<ReauthWindow, StoreError> {
+    Ok(settings::get(conn, REAUTH_WINDOW)?
+        .and_then(|name| ReauthWindow::from_name(&name))
+        .unwrap_or_default())
+}
+
+pub fn set_reauth_window(conn: &Connection, window: ReauthWindow) -> Result<(), StoreError> {
+    settings::set(conn, REAUTH_WINDOW, window.as_str())
+}
+
 fn read(row: &Row<'_>) -> rusqlite::Result<SessionRow> {
     Ok(SessionRow {
         id: row.get(0)?,
@@ -175,5 +191,17 @@ mod tests {
         delete(&conn, ended).unwrap();
 
         assert!(open(&conn, user, 3) > ended);
+    }
+
+    #[test]
+    fn the_reauthentication_window_is_ten_minutes_until_the_owner_chooses_another() {
+        let conn = memory();
+        assert_eq!(reauth_window(&conn).unwrap(), ReauthWindow::TenMinutes);
+
+        set_reauth_window(&conn, ReauthWindow::SignIn).unwrap();
+        assert_eq!(reauth_window(&conn).unwrap(), ReauthWindow::SignIn);
+
+        settings::set(&conn, REAUTH_WINDOW, "forever").unwrap();
+        assert_eq!(reauth_window(&conn).unwrap(), ReauthWindow::TenMinutes);
     }
 }
