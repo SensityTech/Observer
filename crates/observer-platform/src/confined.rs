@@ -1109,10 +1109,6 @@ mod tests {
             "fx_version 'cerulean'"
         );
 
-        tree.link_in(&dir.path().join("secret.cfg"), &next, "kept.cfg")
-            .unwrap();
-        assert_eq!(names(&tree, &next), ["kept.cfg"]);
-
         link_folder(&root.join("outside"), dir.path());
         assert!(tree.hard_link(tree.root(), "outside", &next, "outside").is_err());
         assert!(
@@ -1122,7 +1118,26 @@ mod tests {
         assert!(tree.remove_link(tree.root(), "outside").is_err());
         assert!(tree.remove_link(tree.root(), "resources").is_err());
         assert!(dir.path().join("secret.cfg").exists());
-        assert_eq!(names(&tree, &next), ["kept.cfg"]);
+        assert_eq!(names(&tree, &next), Vec::<String>::new());
+    }
+
+    #[test]
+    fn a_file_is_the_same_as_one_outside_only_through_a_hard_link_between_them() {
+        let (dir, root) = server();
+        let outside = dir.path().join("secret.cfg");
+        fs::hard_link(&outside, root.join("linked.cfg")).unwrap();
+        fs::copy(&outside, root.join("copied.cfg")).unwrap();
+        link_folder(&root.join("junction"), dir.path());
+        let tree = ConfinedTree::open(&root).unwrap();
+
+        assert!(tree.same_file(tree.root(), "linked.cfg", &outside).unwrap());
+        assert!(!tree.same_file(tree.root(), "copied.cfg", &outside).unwrap());
+        for refused in ["resources", "junction", "missing.cfg", "../secret.cfg"] {
+            let answer = tree.same_file(tree.root(), refused, &outside);
+            assert!(answer.is_err(), "{refused}: {answer:?}");
+        }
+        let folder = tree.same_file(tree.root(), "linked.cfg", dir.path());
+        assert!(folder.is_err(), "{folder:?}");
     }
 
     #[test]

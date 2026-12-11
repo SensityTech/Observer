@@ -6,7 +6,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 
 use observer_clothing::build::Manifest;
-use observer_clothing::deploy::{self, FromBuild, Places};
+use observer_clothing::deploy::{self, Places};
 use observer_clothing::resource::ReparsePoints;
 use observer_clothing::store::{Record as StoredRecord, Store};
 use observer_domain::clothing::{Deployment, Project, ResourceCandidate};
@@ -225,7 +225,6 @@ pub fn prepare(
     version: u32,
     build: &Path,
     manifest: &Manifest,
-    from_build: FromBuild,
 ) -> Result<(), Error> {
     let places = places(server, project);
     let (record, _) = store.head(&project.id).map_err(store_error)?;
@@ -245,7 +244,6 @@ pub fn prepare(
         manifest,
         deployed.as_ref(),
         held.as_ref(),
-        from_build,
         &cancel,
     )
     .map_err(deploy_error)?;

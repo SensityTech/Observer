@@ -422,13 +422,16 @@ impl ConfinedTree {
         rustix::fs::linkat(&from.handle, name, &to.handle, new_name, AtFlags::empty()).map_err(errno)
     }
 
-    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
-    /// never replacing. Only the folder is the tree's: the name is made through its held descriptor.
-    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
-        self.in_place(to, new_name)?;
-        let stat = rustix::fs::statat(rustix::fs::CWD, source, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
-        refuse_unless_file(&stat)?;
-        rustix::fs::linkat(rustix::fs::CWD, source, &to.handle, new_name, AtFlags::empty()).map_err(errno)
+    /// Whether the file `name` of the folder is the file at `outside`, a path the caller trusts,
+    /// reached by another hard link. Links and folders are refused on both sides.
+    pub fn same_file(&self, folder: &Folder, name: &str, outside: &Path) -> Result<bool, TreeError> {
+        folder.path.join(name).map_err(|_| TreeError::Escaped)?;
+        let inside = rustix::fs::statat(&folder.handle, name, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
+        refuse_unless_file(&inside)?;
+        let outside =
+            rustix::fs::statat(rustix::fs::CWD, outside, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
+        refuse_unless_file(&outside)?;
+        Ok(file_id(&inside) == file_id(&outside))
     }
 
     /// Checks that `name` is one component and that the folder is still where it was opened: a
