@@ -3,7 +3,7 @@ import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { NodeEntry } from '../api/generated/NodeEntry';
 import { en } from '../i18n/english';
-import { openSettings } from './fixtures';
+import { openSettings, OWNER } from './fixtures';
 
 const nodes = en.settings.nodes;
 
@@ -189,6 +189,20 @@ describe('Nodes settings', () => {
             within(rowOf('Paris')).getByText(/^Asked on .* to run Observer 0\.1\.0: the node hears it/),
         ).not.toBeNull();
         expect(screen.queryByRole('button', { name: nodes.askUpdate })).toBeNull();
+    });
+
+    it("should offer no update to an account that is not the hub's owner, whatever it holds", async () => {
+        const sent = serve({
+            'GET /nodes': () =>
+                Response.json({ nodes: [entry({ state: 'outdated', version: '0.0.9', updateTo: '0.1.0' })] }),
+        });
+        await openSettings('/settings/nodes', {
+            me: { ...OWNER, id: 2, username: 'grace', isOwner: false, permissions: '7ffffffffff' },
+        });
+
+        expect(await screen.findByText(en.settings.ownerOnly)).not.toBeNull();
+        expect(screen.queryByRole('button', { name: nodes.askUpdate })).toBeNull();
+        expect(sent.some(({ route }) => route.startsWith('POST'))).toBe(false);
     });
 
     it('should ask nothing when the request is cancelled', async () => {
