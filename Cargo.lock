@@ -3940,6 +3940,7 @@ dependencies = [
  "or-anim",
  "or-interchange",
  "or-io",
+ "rayon",
  "serde",
  "serde_json",
  "sha2 0.11.1",

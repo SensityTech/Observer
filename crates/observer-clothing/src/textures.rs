@@ -132,7 +132,7 @@ fn encode(
         allow_npot: true,
         ..TextureBuildOptions::default()
     };
-    texture.set_pixels(format, image, &options)?;
+    crate::work::encode(|| texture.set_pixels(format, image, &options))?;
     Ok(())
 }
 

@@ -20,6 +20,7 @@ observer-platform.workspace = true
 or-anim.workspace = true
 or-interchange.workspace = true
 or-io.workspace = true
+rayon.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
