@@ -2,6 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { use, useId, type ReactNode } from 'react';
 
 import { backupsQuery, copiesOf } from '../api/backups';
+import { seriesQuery } from '../api/metrics';
 import type { BackupRun } from '../api/generated/BackupRun';
 import type { RunMarker } from '../api/generated/RunMarker';
 import { Permission } from '../api/generated/Permission';
@@ -16,7 +17,9 @@ import { useSchedule } from '../schedule/context';
 import { useServerStatus } from '../server/context';
 import { buildFact, causeText, isRunning } from '../server/state';
 import { ChangesFact } from './ChangesFact';
-import { DAY } from './Summary';
+
+/** The day whose markers the Recent card lists. */
+export const DAY = seriesQuery('24h', ['players']);
 
 /** How many of the day's runs the Recent card lists before the run under way. */
 const EARLIER_RUNS = 3;

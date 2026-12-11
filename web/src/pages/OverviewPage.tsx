@@ -1,32 +1,45 @@
 import { useQuery } from '@tanstack/react-query';
-import { Link } from '@tanstack/react-router';
+import { Link, useNavigate, useSearch } from '@tanstack/react-router';
 import { ArrowRight } from 'lucide-react';
-import { Suspense } from 'react';
+import { Suspense, useState, type ComponentProps } from 'react';
 
+import type { ChartCategory } from '../api/generated/ChartCategory';
+import { Permission } from '../api/generated/Permission';
+import type { Range } from '../api/generated/Range';
 import type { ServerState } from '../api/generated/ServerState';
 import type { ServerStatus } from '../api/generated/ServerStatus';
+import { summaryQuery } from '../api/drops';
+import type { DropsChart as DropsChartCode } from '../drops/DropsChart';
+import { chartRate } from '../drops/words';
 import { launchQuery } from '../api/launch';
-import { growthQuery } from '../api/metrics';
-import { useMe } from '../auth/me';
+import { allows, useMe } from '../auth/me';
 import { ChartFailed, ChartPlaceholder } from '../charts/ChartFallback';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-import { useAlerts } from '../diagnostics/alerts';
+import { Segmented } from '../components/Segmented';
 import { useI18n } from '../i18n/I18nProvider';
 import { useLinkState } from '../live/context';
 import { cn } from '../lib/cn';
-import { lazyCode } from '../lib/lazyCode';
+import { lazyCodeOf } from '../lib/lazyCode';
 import { useNow } from '../lib/useNow';
 import { LiveMetricsProvider } from '../metrics/live';
 import { ComingUp, Recent } from '../overview/Agenda';
-import { Alerts } from '../overview/Alerts';
+import { Attention, useAttention } from '../overview/Attention';
+import { Availability } from '../overview/Availability';
+import { PlayerFigures, StabilityFigures } from '../overview/KeyFigures';
+import { DEFAULT_PERIOD, PERIODS, type OverviewSearch, type Period } from '../overview/period';
 import { StartCard } from '../overview/StartCard';
-import { Summary } from '../overview/Summary';
+import { ZoneNote } from '../players/words';
+import { useSchedule } from '../schedule/context';
 import { useServerStatus } from '../server/context';
 import { HangAdvice } from '../server/HangAdvice';
 import { STATE_INK, STATE_LED, causeText } from '../server/state';
 
 // The chart library is the heaviest part of the panel: it loads after the page has painted.
-const PlayersChart = lazyCode(() => import('../charts/PlayersChart'));
+const PlayersChart = lazyCodeOf<{ range?: Range }>()(() => import('../charts/PlayersChart'));
+const TickChart = lazyCodeOf<{ range?: Range }>()(() => import('../charts/TickChart'));
+const DropsChart = lazyCodeOf<ComponentProps<typeof DropsChartCode>>()(() =>
+    import('../drops/DropsChart').then((module) => ({ default: module.DropsChart })),
+);
 
 /** States that are a problem in themselves, whatever caused them. */
 const TROUBLED: ReadonlySet<ServerState> = new Set(['degraded', 'hung', 'crashed', 'crashLoop']);
@@ -35,29 +48,65 @@ const TROUBLED: ReadonlySet<ServerState> = new Set(['degraded', 'hung', 'crashed
 const needsNotice = (status: ServerStatus | null) =>
     status !== null && (TROUBLED.has(status.state) || status.launch !== 'ready');
 
+/**
+ * The server at a glance over the last day or week: its players, how it held up, what needs a look,
+ * hour by hour whether it was online, then the players, drops and tick charts.
+ */
 export function OverviewPage() {
     const { t } = useI18n();
+    const me = useMe();
     const { status } = useServerStatus();
+    const zone = useSchedule().zone;
+    const search: OverviewSearch = useSearch({ strict: false });
+    const navigate = useNavigate();
+    const period: Period = search.period ?? DEFAULT_PERIOD;
     const notice = needsNotice(status);
 
     return (
         <LiveMetricsProvider>
             <div className="page-head">
                 <h1 className="page-title">
-                    {t.overview.title} <Verdict />
+                    {t.overview.title} <Verdict period={period} />
                 </h1>
+                <div className="flex flex-wrap items-center gap-x-3.5 gap-y-2.5 max-md:w-full">
+                    <Segmented
+                        label={t.overview.period.label}
+                        choices={PERIODS}
+                        value={period}
+                        words={t.overview.period.choices}
+                        onChange={(choice) =>
+                            void navigate({
+                                to: '/',
+                                search: choice === DEFAULT_PERIOD ? {} : { period: choice },
+                                replace: true,
+                            })
+                        }
+                        className="max-md:w-full max-md:[&>button]:flex-1"
+                    />
+                    {zone !== null && <ZoneNote zone={zone} />}
+                </div>
             </div>
-            <Alerts />
             {status !== null && notice && <StateNotice status={status} />}
             {status !== null && status.state === 'starting' && status.start !== null && (
                 <StartCard status={status} start={status.start} />
             )}
-            <Summary />
+            <PlayerFigures period={period} />
+            <StabilityFigures period={period} />
+            <Attention period={period} />
+            <Availability period={period} />
             <ErrorBoundary
                 fallback={<ChartFailed title={t.charts.players.title} text={t.charts.players.unavailable} />}
             >
                 <Suspense fallback={<ChartPlaceholder label={t.charts.players.loading} height="h-[260px]" />}>
-                    <PlayersChart />
+                    <PlayersChart range={period} />
+                </Suspense>
+            </ErrorBoundary>
+            {allows(me, Permission.DropsView) && <DropRate period={period} />}
+            <ErrorBoundary
+                fallback={<ChartFailed title={t.charts.tick.title} text={t.charts.tick.unavailable} />}
+            >
+                <Suspense fallback={<ChartPlaceholder label={t.charts.tick.loading} height="h-[240px]" />}>
+                    <TickChart range={period} />
                 </Suspense>
             </ErrorBoundary>
             <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
@@ -76,25 +125,45 @@ export function OverviewPage() {
     );
 }
 
+/** The Stability page's drop rate over the period, its category chosen here. */
+function DropRate({ period }: { period: Period }) {
+    const { t } = useI18n();
+    const [category, setCategory] = useState<ChartCategory>('unexpected');
+    const summary = useQuery(summaryQuery(period));
+    const zone = useSchedule().zone ?? summary.data?.zone ?? 'UTC';
+    return (
+        <ErrorBoundary
+            fallback={<ChartFailed title={t.drops.chart.title} text={t.overview.dropsChart.unavailable} />}
+        >
+            <Suspense
+                fallback={<ChartPlaceholder label={t.overview.dropsChart.loading} height="h-[260px]" />}
+            >
+                <DropsChart
+                    range={period}
+                    category={category}
+                    onCategory={setCategory}
+                    rate={chartRate(summary.data, category)}
+                    zone={zone}
+                />
+            </Suspense>
+        </ErrorBoundary>
+    );
+}
+
 /**
- * The page title's gloss: everything is fine, how many things need a look (live alerts, a troubled
- * state, launch settings to fix, a possible leak), or the state the server is passing through.
+ * The page title's gloss: everything is fine, how many things need a look (what the attention card
+ * lists, a troubled state, launch settings to fix), or the state the server is passing through.
  */
-function Verdict() {
+function Verdict({ period }: { period: Period }) {
     const { t } = useI18n();
     const words = t.overview.verdict;
     const { status } = useServerStatus();
-    const alerts = useAlerts();
-    const growth = useQuery(growthQuery);
-    const leaking = growth.data?.private?.leak === true || growth.data?.handles?.leak === true;
+    const attention = useAttention(period);
 
     let gloss: string = words.unknown;
     if (status !== null) {
         const things =
-            alerts.length +
-            Number(TROUBLED.has(status.state)) +
-            Number(status.launch !== 'ready') +
-            Number(leaking);
+            attention.length + Number(TROUBLED.has(status.state)) + Number(status.launch !== 'ready');
         if (things > 0) {
             gloss = words.look(things);
         } else if (status.state === 'stopped' || status.state === 'starting' || status.state === 'stopping') {

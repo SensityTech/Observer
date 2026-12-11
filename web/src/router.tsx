@@ -20,6 +20,7 @@ import { parseEntitiesSearch, type EntitiesSearch } from './entities/search';
 import { parseLogsSearch, type LogsSearch } from './logs/search';
 import { parseMapSearch, type MapSearch } from './map/search';
 import { parseStatisticsSearch, type StatisticsSearch } from './statistics/search';
+import { parseOverviewSearch, type OverviewSearch } from './overview/period';
 import { lazyCode } from './lib/lazyCode';
 import { LoginPage } from './pages/LoginPage';
 import { NotFoundPage } from './pages/NotFoundPage';
@@ -279,6 +280,7 @@ const focusRoute = createRoute({
 const overviewRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/',
+    validateSearch: (search: Record<string, unknown>): OverviewSearch => parseOverviewSearch(search),
     beforeLoad: async ({ context: { me, queryClient } }) => {
         if (!allows(me, Permission.DashboardView)) {
             throw redirect({ to: landing(me) });

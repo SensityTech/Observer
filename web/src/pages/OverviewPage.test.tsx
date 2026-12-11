@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { act, cleanup, render, within } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 
@@ -19,18 +19,24 @@ import { DEFAULT_LAUNCH, launchQuery } from '../api/launch';
 import { MeContext } from '../auth/me';
 import { growthQuery, seriesQuery, threadsQuery } from '../api/metrics';
 import { en } from '../i18n/english';
-import { formatClock } from '../i18n/format';
+import { formatClock, formatDay, zoneDate } from '../i18n/format';
 import { I18nProvider } from '../i18n/I18nProvider';
 import { LiveContext } from '../live/context';
 import { LiveMetricsProvider } from '../metrics/live';
 import { Realtime, type SocketEvents } from '../live/realtime';
-import { DAY } from '../overview/Summary';
+import { DAY } from '../overview/Agenda';
+import { PERIOD_SERIES } from '../overview/period';
 import { TILE_SERIES } from '../overview/Tiles';
 import { ServerStatusProvider } from '../server/context';
 import { MeasuresTab } from '../statistics/MeasuresTab';
 import { OverviewPage } from './OverviewPage';
 
-// The state card links to other pages; no router runs here.
+const route = vi.hoisted(() => ({
+    search: {} as Record<string, string>,
+    navigate: (() => undefined) as (options: unknown) => void,
+}));
+
+// The state card links to other pages; no router runs here. The page reads its period in the address.
 vi.mock('@tanstack/react-router', () => ({
     Link: ({
         to,
@@ -55,6 +61,8 @@ vi.mock('@tanstack/react-router', () => ({
             </a>
         );
     },
+    useSearch: () => route.search,
+    useNavigate: () => route.navigate,
 }));
 
 const chart = vi.hoisted(() => ({ fails: false }));
@@ -69,6 +77,7 @@ vi.mock('../charts/PlayersChart', () => ({
     },
 }));
 vi.mock('../charts/TickChart', () => ({ default: () => null }));
+vi.mock('../drops/DropsChart', () => ({ DropsChart: () => null }));
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
 
@@ -252,7 +261,9 @@ const page = async (
             <I18nProvider>
                 <LiveContext value={live}>
                     {me === null ? (
-                        <OverviewPage />
+                        <MeContext value={DASHBOARD}>
+                            <OverviewPage />
+                        </MeContext>
                     ) : (
                         <MeContext value={me}>
                             <ServerStatusProvider>
@@ -289,18 +300,18 @@ const MEASURES = `section[aria-label="${en.statistics.tabs.measures}"]`;
 const figure = (label: string) =>
     document.querySelector(`${MEASURES} section[aria-label="${label}"] p`)?.textContent;
 
-/** One of the four figures above the chart: its value with its unit, then its line. */
-const summary = (label: string) =>
-    [...document.querySelectorAll(`section[aria-label="${label}"]`)]
-        .filter((section) => section.closest(MEASURES) === null)
-        .flatMap((section) => [...section.querySelectorAll('p')].map((line) => line.textContent));
-
 const tile = (label: string) => {
     const section = document.querySelector<HTMLElement>(`${MEASURES} section[aria-label="${label}"]`);
     if (section === null) {
         throw new Error(`no ${label} tile`);
     }
     return within(section);
+};
+
+/** A key figure as it reads, found by its label: its value with its unit, then its lines. */
+const keyFigure = (label: string) => {
+    const link = [...document.querySelectorAll('a')].find((anchor) => anchor.textContent === label);
+    return [...(link?.closest('section')?.querySelectorAll('p') ?? [])].map((line) => line.textContent);
 };
 
 /** A card of the second row, by its title. */
@@ -311,6 +322,18 @@ const card = (title: string) => {
         throw new Error(`no ${title} card`);
     }
     return within(section);
+};
+
+/** An account that sees the dashboard only. */
+const DASHBOARD: Me = {
+    id: 3,
+    username: 'mira',
+    isOwner: false,
+    permissions: '1',
+    mustChangePassword: false,
+    twoFactor: false,
+    mustSetUpTwoFactor: false,
+    discord: false,
 };
 
 const OWNER: Me = {
@@ -356,6 +379,24 @@ const hungFor = async (me: Me) => {
     return view;
 };
 
+const ONLINE: ServerStatus = {
+    state: 'online',
+    cause: { kind: 'ready' },
+    since: new Date().toISOString(),
+    startedAt: new Date(Date.now() - 600_000).toISOString(),
+    generation: 1,
+    problems: [],
+    build: 35245,
+    players: { online: 3, max: 8 },
+    restartAt: null,
+    launch: 'ready',
+    name: null,
+    port: null,
+    start: null,
+    stopHolders: [],
+    stop: null,
+};
+
 const lastHitch = () =>
     tile(en.tiles.tick.label).getByText(en.tiles.tick.lastHitch).nextElementSibling?.textContent;
 
@@ -373,7 +414,7 @@ describe('OverviewPage', () => {
 
         expect(await findByText(en.charts.players.unavailable)).not.toBeNull();
         expect(tile(en.tiles.players.label).queryByText('187')).not.toBeNull();
-        expect(document.querySelector('button')?.textContent).toBe(en.common.reload);
+        expect(document.querySelector('.card button')?.textContent).toBe(en.common.reload);
         vi.restoreAllMocks();
         live.stop();
     });
@@ -838,54 +879,57 @@ describe('OverviewPage', () => {
         live.stop();
     });
 
-    it('should sum the server up in four figures, each with its line', async () => {
-        const growth: RunGrowth = {
-            startedAt: NOW - 7200,
-            from: NOW - 7200,
-            to: NOW,
-            private: {
-                perHour: 12 * 1024 ** 2,
-                fit: 0.9,
-                start: 9 * 1024 ** 3,
-                points: 120,
-                leak: false,
-                residual: null,
-                slopeError: null,
-                center: 0,
-            },
-            handles: null,
-        };
-        const { say, live } = await page(hour(), { growth, measures: false });
-        say({ type: 'snapshot', topic: 'metrics.live', data: { latest: SAMPLE } });
+    it('should read the whole page over the period the address holds, and change it there', async () => {
+        const navigate = vi.fn();
+        route.navigate = navigate;
+        route.search = { period: '7d' };
+        const { client, getByRole, live } = await page(hour(), { measures: false });
 
-        expect(summary(en.overview.tiles.players)).toEqual([
-            `187${en.overview.tiles.of('256')}`,
-            en.overview.tiles.peak('187', formatClock('en', NOW * 1000, 'UTC')),
-        ]);
-        expect(summary(en.overview.tiles.tick)).toEqual([
-            '6.8ms',
-            en.overview.tiles.overBudget('0.4%', '50 ms'),
-        ]);
-        expect(summary(en.overview.tiles.cpu)).toEqual(['11.4%', en.overview.tiles.ofCores(16)]);
-        expect(summary(en.overview.tiles.memory)).toEqual(['9.4GB', en.overview.tiles.growing('+12 MB')]);
+        const observed = (key: readonly unknown[]) =>
+            client.getQueryCache().find({ queryKey: key })?.getObserversCount() ?? 0;
+        expect(observed(seriesQuery('7d', PERIOD_SERIES).queryKey)).toBeGreaterThan(0);
+        expect(observed(seriesQuery('24h', PERIOD_SERIES).queryKey)).toBe(0);
+        expect(
+            getByRole('button', { name: en.overview.period.choices['7d'] }).getAttribute('aria-pressed'),
+        ).toBe('true');
+
+        fireEvent.click(getByRole('button', { name: en.overview.period.choices['24h'] }));
+        expect(navigate).toHaveBeenCalledWith({ to: '/', search: {}, replace: true });
+        route.search = {};
+        route.navigate = () => undefined;
         live.stop();
     });
 
-    it("should take the players' peak from the day, unless the latest sample beats it", async () => {
-        const { say, live } = await page(hour(), { measures: false });
+    it("should take the players' peak from the period, unless the latest sample beats it", async () => {
+        const { client, say, live } = await page(hour(), { measures: false });
+        const period = day();
+        client.setQueryData(seriesQuery('24h', PERIOD_SERIES).queryKey, {
+            ...period,
+            series: [{ ...period.series[0]!, max: period.series[0]!.values }],
+        });
         say({
             type: 'snapshot',
             topic: 'metrics.live',
             data: { latest: { ...SAMPLE, values: { ...SAMPLE.values, players: 90 } } },
         });
+        await settle();
 
-        expect(summary(en.overview.tiles.players)[1]).toBe(
-            en.overview.tiles.peak('112', formatClock('en', (DAY_FROM + 100 * DAY_STEP) * 1000, 'UTC')),
-        );
+        const at = (DAY_FROM + 100 * DAY_STEP) * 1000;
+        const clock = formatClock('en', at, 'UTC');
+        const words = en.overview.figures;
+        const when =
+            zoneDate(at, 'UTC') === zoneDate(Date.now(), 'UTC')
+                ? words.peakAt(clock)
+                : words.peakOn(formatDay('en', at, 'UTC'), clock);
+        expect(keyFigure(words.online)).toEqual([`90${words.of('256')}`, words.peak('112', when)]);
         live.stop();
     });
 
-    it('should word a growing memory as a possible leak, with an icon and not by colour alone', async () => {
+    it('should list a possible leak among what needs a look, and count it in the title', async () => {
+        vi.stubGlobal(
+            'fetch',
+            vi.fn(async () => Response.json({ code: 'not_found' }, { status: 404 })),
+        );
         const growth: RunGrowth = {
             startedAt: NOW - 7200,
             from: NOW - 7200,
@@ -902,13 +946,19 @@ describe('OverviewPage', () => {
             },
             handles: null,
         };
-        const { say, live } = await page(hour(), { growth, measures: false });
-        say({ type: 'snapshot', topic: 'metrics.live', data: { latest: SAMPLE } });
+        const { say, live, getByRole } = await page(hour(), { growth, me: OWNER, measures: false });
+        say({ type: 'snapshot', topic: 'server.status', data: ONLINE });
 
-        const memory = document.querySelector(`section[aria-label="${en.overview.tiles.memory}"]`);
-        expect(summary(en.overview.tiles.memory)[1]).toBe(en.overview.tiles.possibleLeak('+300 MB'));
-        expect(memory?.querySelector('svg')).not.toBeNull();
+        const attention = card(en.overview.attention.title);
+        expect(attention.getByText(en.overview.attention.memory('300 MB'))).not.toBeNull();
+        expect(
+            attention.getByRole('link', { name: en.overview.attention.links.measures }).getAttribute('href'),
+        ).toBe('/statistics?tab=measures');
+        expect(getByRole('heading', { level: 1 }).textContent).toBe(
+            `${en.overview.title} · ${en.overview.verdict.look(1)}`,
+        );
         live.stop();
+        vi.unstubAllGlobals();
     });
 
     it('should leave every measure to Statistics, with a link to them at the foot of the page', async () => {

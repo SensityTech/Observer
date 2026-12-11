@@ -1,0 +1,61 @@
+import { Link, type LinkProps } from '@tanstack/react-router';
+import type { ReactNode } from 'react';
+
+/**
+ * One key figure of the Overview: its label, which opens the page that details it, the figure and
+ * its unit, a chip that tells more on demand, and a line or two that put it in context. The label's
+ * link covers the card, the chip stays above it.
+ */
+export function Figure({
+    label,
+    to,
+    search,
+    value,
+    unit,
+    chip,
+    lines,
+}: {
+    label: string;
+    to: LinkProps['to'];
+    search?: LinkProps['search'];
+    value: string;
+    unit?: string;
+    chip?: ReactNode;
+    lines: readonly string[];
+}) {
+    return (
+        <section className="card relative flex min-w-0 flex-col items-start gap-1.5 px-4 pt-3.5 pb-3 transition-colors hover:bg-surface-2 max-md:px-3.25 max-md:py-3">
+            <Link
+                to={to}
+                search={search}
+                className="eyebrow underline-offset-2 after:absolute after:inset-0 after:rounded-card hover:text-ink-2"
+            >
+                {label}
+            </Link>
+            <p className="text-figure whitespace-nowrap text-ink tabular-nums">
+                {value}
+                {unit !== undefined && (
+                    <span className="ml-1.25 text-body font-normal tracking-normal text-ink-3">{unit}</span>
+                )}
+            </p>
+            {chip !== undefined && <div className="relative z-1">{chip}</div>}
+            {lines.map((line) => (
+                <p key={line} className="text-small text-pretty text-ink-3">
+                    {line}
+                </p>
+            ))}
+        </section>
+    );
+}
+
+/** A row of key figures under its name, four wide, two on a phone. */
+export function FigureRow({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+    return (
+        <section className="flex flex-col gap-2.5" aria-labelledby={id}>
+            <h2 id={id} className="eyebrow">
+                {title}
+            </h2>
+            <div className="grid grid-cols-2 gap-2.5 lg:grid-cols-4 lg:gap-3">{children}</div>
+        </section>
+    );
+}

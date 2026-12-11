@@ -16,7 +16,7 @@ import { LiveContext } from '../live/context';
 import { Realtime, type SocketEvents } from '../live/realtime';
 import { ServerStatusProvider } from '../server/context';
 import { firewallRules } from '../server/ListingHelp';
-import { Alerts } from './Alerts';
+import { Attention } from './Attention';
 
 vi.mock('@tanstack/react-router', async (original) => ({
     ...(await original<typeof import('@tanstack/react-router')>()),
@@ -59,7 +59,7 @@ const card = async (alerts: Alert[], permissions = '1001') => {
                         <ServerStatusProvider>
                             <ArtifactsProvider>
                                 <AlertsProvider>
-                                    <Alerts />
+                                    <Attention period="24h" />
                                 </AlertsProvider>
                             </ArtifactsProvider>
                         </ServerStatusProvider>
@@ -111,7 +111,7 @@ const NOT_LISTED: Alert = {
     crash: null,
 };
 
-describe('Alerts', () => {
+describe('Attention', () => {
     afterEach(cleanup);
 
     it("should say the server list cannot reach the server, and fold what to check with Windows' rules for its port", async () => {
@@ -209,10 +209,14 @@ describe('Alerts', () => {
         live.stop();
     });
 
-    it('should show nothing while no alert is live', async () => {
+    it('should say nothing needs a look while no alert is live and nothing got worse', async () => {
         const { container, live } = await card([]);
 
-        expect(container.textContent).toBe('');
+        expect(container.querySelector('li')).toBeNull();
+        expect(container.textContent).toContain(
+            en.overview.attention.nothing(en.overview.period.over['24h']),
+        );
+        expect(container.textContent).not.toContain(en.alerts.open);
         live.stop();
     });
 });
