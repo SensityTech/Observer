@@ -4594,17 +4594,17 @@ export const en = {
     },
     reauth: {
         title: 'Confirm your password',
-        body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes.',
+        body: 'This needs your password again. Once confirmed, it is not asked again for 10 minutes, or longer if the owner chose so.',
         twoFactorTitle: 'Confirm it’s you',
         twoFactorBody:
-            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes.',
+            'This needs your password and a code from your authenticator app again. Once confirmed, they are not asked again for 10 minutes, or longer if the owner chose so.',
         password: 'Password',
         code: 'Code',
         codeHint: 'From your authenticator app, or one of your recovery codes.',
         submit: 'Confirm',
         discordTitle: 'Confirm it’s you',
         discordBody:
-            'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes.',
+            'This needs you to confirm who you are. You signed in with Discord: confirm with Discord, then try again. You come back to this page, and it is not asked again for 10 minutes, or longer if the owner chose so.',
         discordSubmit: 'Continue with Discord',
         discordFailed: 'Discord did not confirm who you are',
     },
@@ -5185,6 +5185,10 @@ export const en = {
             twoFactorRequired: {
                 label: 'Require two-factor authentication',
                 about: 'Every account with a password needs a code from an authenticator app, and every account that signs in with Discord needs two-factor authentication on in Discord.',
+            },
+            reauthentication: {
+                label: 'Ask for the password again',
+                about: 'How long the password entered again keeps sensitive actions open: 10 minutes, an hour, eight hours, or only at sign-in. Accounts, roles and access always ask again after 10 minutes.',
             },
             discordApplication: {
                 label: 'Application ID',
@@ -6522,6 +6526,7 @@ export const en = {
             recovery_codes_regenerated: 'Recovery codes renewed',
             recovery_code_used: 'Recovery code used',
             two_factor_requirement_changed: 'Two-factor requirement changed',
+            reauth_window_changed: 'Password re-entry delay changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -6637,6 +6642,7 @@ export const en = {
         yes: 'yes',
         no: 'no',
         detail: {
+            window: 'Ask for the password again',
             updateRefusal: 'Not run because',
             block: 'Blocked by',
             latest: 'Latest release',

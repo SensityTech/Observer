@@ -1,7 +1,7 @@
 //! The services end to end, over a real database in a temporary directory.
 
 use jiff::{SignedDuration, Timestamp};
-use observer_domain::accounts::{Language, TwoFactorSettings};
+use observer_domain::accounts::{Language, ReauthSettings, ReauthWindow, TwoFactorSettings};
 use observer_domain::audit::{ActorKind, AuditAction, AuditEntry, AuditFilter, Outcome, StopSource};
 use observer_domain::edition::Edition;
 use observer_domain::error::ErrorCode;
@@ -906,6 +906,40 @@ async fn sensitive_actions_need_the_password_within_the_last_ten_minutes() {
     lab.accounts
         .require_reauthentication(&lab.caller(&owner).await)
         .unwrap();
+}
+
+#[tokio::test]
+async fn the_owner_s_window_holds_after_a_restart_and_never_stretches_the_ten_minutes_of_what_stays_guarded()
+{
+    let lab = Lab::new().await;
+    let owner = lab.owner().await;
+    let caller = lab.caller(&owner).await;
+    lab.accounts
+        .set_reauth_settings(
+            &caller,
+            ReauthSettings {
+                window: ReauthWindow::SignIn,
+            },
+        )
+        .await
+        .unwrap();
+    let restarted = Accounts::new(lab.db.clone(), lab.clock.clone(), PasswordCost::TEST)
+        .await
+        .unwrap();
+    assert_eq!(restarted.reauth_settings().window, ReauthWindow::SignIn);
+
+    lab.clock.advance(SignedDuration::from_hours(11));
+    let caller = lab.caller(&owner).await;
+    restarted.require_reauthentication(&caller).unwrap();
+    lab.accounts.require_reauthentication(&caller).unwrap();
+    assert_eq!(
+        lab.accounts
+            .require_recent_reauthentication(&caller)
+            .err()
+            .unwrap()
+            .code(),
+        Some(ErrorCode::ReauthRequired)
+    );
 }
 
 #[tokio::test]

@@ -483,10 +483,13 @@ pub enum AuditAction {
     /// The owner changed whether accounts with a password must set up two-factor authentication;
     /// `details` hold `required`.
     TwoFactorRequirementChanged,
+    /// The owner changed how long the password entered again keeps sensitive actions open;
+    /// `details` hold the `window`, `before` and `after`.
+    ReauthWindowChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 212] = [
+    pub const ALL: [Self; 213] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -699,6 +702,7 @@ impl AuditAction {
         Self::RecoveryCodesRegenerated,
         Self::RecoveryCodeUsed,
         Self::TwoFactorRequirementChanged,
+        Self::ReauthWindowChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -916,6 +920,7 @@ impl AuditAction {
             Self::RecoveryCodesRegenerated => "recovery_codes_regenerated",
             Self::RecoveryCodeUsed => "recovery_code_used",
             Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
+            Self::ReauthWindowChanged => "reauth_window_changed",
         }
     }
 

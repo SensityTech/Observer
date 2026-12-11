@@ -392,6 +392,7 @@ export const audit = section('audit', {
         recovery_codes_regenerated: 'Codes de secours renouvelés',
         recovery_code_used: 'Code de secours utilisé',
         two_factor_requirement_changed: 'Exigence de double authentification modifiée',
+        reauth_window_changed: 'Délai avant de redemander le mot de passe modifié',
     },
     outcomes: {
         success: 'Réussite',
@@ -488,6 +489,7 @@ export const audit = section('audit', {
     yes: 'oui',
     no: 'non',
     detail: {
+        window: 'Redemander le mot de passe',
         updateRefusal: 'Pas fait parce que',
         block: 'Bloqué par',
         latest: 'Dernière version publiée',

@@ -6,7 +6,7 @@ use axum::extract::{RawPathParams, Request, State};
 use axum::http::{HeaderMap, Uri, header};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
-use observer_app::{Caller, Client};
+use observer_app::{Accounts, Caller, Client};
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::permissions::Permissions;
@@ -39,14 +39,22 @@ pub(crate) enum Gate {
     /// The permission, and a refused read is audited as a refused change would be: the server's
     /// code is read behind it.
     PermissionReadsAudited(Permissions),
-    /// The permission, and the password entered within the last ten minutes.
+    /// The permission, and the password entered within the time the owner chose: ten minutes
+    /// unless they changed it.
     Reauthenticated(Permissions),
+    /// The permission, and the password entered within the last ten minutes whatever the owner
+    /// chose: for what gives or takes a way in that outlives the session, which a session left
+    /// open must never be enough for.
+    StrictlyReauthenticated(Permissions),
     /// The owner, whatever anyone else holds: launch configuration amounts to running code on the
     /// host, which no permission grants.
     Owner,
-    /// The owner, with the password entered within the last ten minutes. A refusal is audited,
-    /// a read's too: a crash's dumps are read behind it.
+    /// The owner, with the password entered within the time they chose. A refusal is audited, a
+    /// read's too: a crash's dumps are read behind it.
     ReauthenticatedOwner,
+    /// The owner, with the password entered within the last ten minutes whatever they chose, as
+    /// [`Gate::StrictlyReauthenticated`].
+    StrictlyReauthenticatedOwner,
     /// A websocket ticket in the query, with the cookie of the session it was issued to, from the
     /// panel's own origin. A browser sends no header of its choosing with a websocket request, so
     /// the ticket stands in for the session key.
@@ -212,7 +220,9 @@ async fn admit(
         return Err(ErrorCode::TwoFactorSetupRequired.into());
     }
     match guard.gate {
-        Gate::Permission(permission) | Gate::Reauthenticated(permission) => {
+        Gate::Permission(permission)
+        | Gate::Reauthenticated(permission)
+        | Gate::StrictlyReauthenticated(permission) => {
             accounts.authorize(&caller, permission, method, path).await?;
         }
         Gate::PermissionReadsAudited(permission) => {
@@ -221,13 +231,24 @@ async fn admit(
                 .await?;
         }
         Gate::Owner => accounts.authorize_owner(&caller, method, path, false).await?,
-        Gate::ReauthenticatedOwner => accounts.authorize_owner(&caller, method, path, true).await?,
+        Gate::ReauthenticatedOwner | Gate::StrictlyReauthenticatedOwner => {
+            accounts.authorize_owner(&caller, method, path, true).await?;
+        }
         Gate::Public | Gate::Account | Gate::Session | Gate::Ticket | Gate::TicketPermission(_) => {}
     }
-    if let Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner = guard.gate {
-        accounts.require_reauthentication(&caller)?;
-    }
+    require_reauthentication(accounts, guard.gate, &caller)?;
     Ok(caller)
+}
+
+fn require_reauthentication(accounts: &Accounts, gate: Gate, caller: &Caller) -> Result<(), Failure> {
+    match gate {
+        Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner => accounts.require_reauthentication(caller)?,
+        Gate::StrictlyReauthenticated(_) | Gate::StrictlyReauthenticatedOwner => {
+            accounts.require_recent_reauthentication(caller)?;
+        }
+        _ => {}
+    }
+    Ok(())
 }
 
 /// A request a hub relays for one of its users: the gate runs as for this Observer's own users,
@@ -258,10 +279,14 @@ async fn admit_relayed(
     );
     let caller = on_server(caller, server);
     match guard.gate {
-        Gate::Owner | Gate::ReauthenticatedOwner if who.owner && !relayed.host_code => {
+        Gate::Owner | Gate::ReauthenticatedOwner | Gate::StrictlyReauthenticatedOwner
+            if who.owner && !relayed.host_code =>
+        {
             accounts.refuse_capped(&caller, method, path).await?;
         }
-        Gate::Permission(permission) | Gate::Reauthenticated(permission) => {
+        Gate::Permission(permission)
+        | Gate::Reauthenticated(permission)
+        | Gate::StrictlyReauthenticated(permission) => {
             accounts.authorize(&caller, permission, method, path).await?;
         }
         Gate::PermissionReadsAudited(permission) => {
@@ -270,12 +295,12 @@ async fn admit_relayed(
                 .await?;
         }
         Gate::Owner => accounts.authorize_owner(&caller, method, path, false).await?,
-        Gate::ReauthenticatedOwner => accounts.authorize_owner(&caller, method, path, true).await?,
+        Gate::ReauthenticatedOwner | Gate::StrictlyReauthenticatedOwner => {
+            accounts.authorize_owner(&caller, method, path, true).await?;
+        }
         Gate::Public | Gate::Account | Gate::Session | Gate::Ticket | Gate::TicketPermission(_) => {}
     }
-    if let Gate::Reauthenticated(_) | Gate::ReauthenticatedOwner = guard.gate {
-        accounts.require_reauthentication(&caller)?;
-    }
+    require_reauthentication(accounts, guard.gate, &caller)?;
     Ok(caller)
 }
 

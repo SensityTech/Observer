@@ -2,7 +2,7 @@ use std::net::IpAddr;
 
 use jiff::{SignedDuration, Timestamp};
 use observer_domain::access::{Access, Grant};
-use observer_domain::accounts::{AccountSession, Language, Me};
+use observer_domain::accounts::{AccountSession, Language, Me, ReauthSettings};
 use observer_domain::audit::{AuditAction, Outcome};
 use observer_domain::delegation::Account;
 use observer_domain::error::{ApiError, ErrorCode};
@@ -22,7 +22,8 @@ use crate::{Error, passwords, secrets, throttle};
 pub(crate) const IDLE: SignedDuration = SignedDuration::from_hours(12);
 /// And after this long whatever happens.
 const LIFETIME: SignedDuration = SignedDuration::from_hours(7 * 24);
-/// How long entering the password again unlocks sensitive actions.
+/// How long entering the password again unlocks what gives or takes a way in that outlives a
+/// session, whatever the owner chose for the rest; and how long a hub vouches for it to its nodes.
 const REAUTHENTICATION: SignedDuration = SignedDuration::from_mins(10);
 /// `last_seen_at` is written at most this often, rather than on every request.
 const TOUCH_EVERY: SignedDuration = SignedDuration::from_mins(1);
@@ -481,17 +482,57 @@ impl Accounts {
         self.clock.now()
     }
 
-    /// Refuses a caller who has not entered their password in the last ten minutes.
+    /// Refuses a caller who has not entered their password within the time the owner chose: ten
+    /// minutes unless they changed it. Signing in counts as entering it.
     pub fn require_reauthentication(&self, caller: &Caller) -> Result<(), Error> {
+        let window = *self.reauth_window.borrow();
+        self.reauthenticated_within(caller, window.duration())
+    }
+
+    /// Refuses a caller who has not entered their password in the last ten minutes, whatever the
+    /// owner chose.
+    pub fn require_recent_reauthentication(&self, caller: &Caller) -> Result<(), Error> {
+        self.reauthenticated_within(caller, Some(REAUTHENTICATION))
+    }
+
+    fn reauthenticated_within(&self, caller: &Caller, window: Option<SignedDuration>) -> Result<(), Error> {
         let now = self.clock.now();
-        if caller
+        let open = caller
             .reauthenticated_at
-            .is_some_and(|at| now < at + REAUTHENTICATION)
-        {
+            .is_some_and(|at| window.is_none_or(|window| now < at + window));
+        if open {
             Ok(())
         } else {
             Err(ErrorCode::ReauthRequired.into())
         }
+    }
+
+    pub fn reauth_settings(&self) -> ReauthSettings {
+        ReauthSettings {
+            window: *self.reauth_window.borrow(),
+        }
+    }
+
+    /// Changes how long the password entered again keeps sensitive actions open, for every session
+    /// from their next request.
+    pub async fn set_reauth_settings(&self, caller: &Caller, settings: ReauthSettings) -> Result<(), Error> {
+        let window = settings.window;
+        let record = Record::by(caller, AuditAction::ReauthWindowChanged);
+        let now = self.clock.now();
+        self.db
+            .write(move |tx| -> Result<_, Error> {
+                let previous = sessions::reauth_window(tx)?;
+                if previous == window {
+                    return Ok(());
+                }
+                sessions::set_reauth_window(tx, window)?;
+                let change = json!({ "before": previous.as_str(), "after": window.as_str() });
+                record.details(json!({ "window": change })).write(tx, now)?;
+                Ok(())
+            })
+            .await?;
+        self.reauth_window.send_replace(window);
+        Ok(())
     }
 
     /// Confirms who the caller is: their password and, with two-factor authentication on, `code`,
