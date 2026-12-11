@@ -411,7 +411,7 @@ export const recordings = section('recordings', {
     loadFailed: 'Les enregistrements n’ont pas pu être lus.',
     marks: {
         title: 'Joueurs marqués',
-        meta: (players) => count(players, { one: 'joueur', other: 'joueurs' }),
+        meta: (marked) => count(marked, { one: 'joueur', other: 'joueurs' }),
         player: 'Joueur',
         marked: 'Marqué',
         note: 'Note',
