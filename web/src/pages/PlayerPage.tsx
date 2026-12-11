@@ -4,6 +4,7 @@ import {
     ArrowLeft,
     ArrowRight,
     Ban as BanIcon,
+    Clapperboard,
     ChartColumn,
     Clock,
     Fingerprint,
@@ -58,6 +59,9 @@ import { KickDialog, MessageDialog } from '../moderation/dialogs';
 import { WatchButton } from '../views/WatchButton';
 import { Tile, type Fact } from '../overview/Tiles';
 import { DROP_ICONS, LabelChip, OnlineState, PlayerName, useVisit, ZoneNote } from '../players/words';
+import { useWhen } from '../lib/useWhen';
+import { MarkDialog } from '../recordings/actions';
+import { useKeptMinutes, useMarks } from '../recordings/marks';
 
 /** The days the activity chart covers, as the API reads them. */
 const ACTIVITY_DAYS = 90;
@@ -114,6 +118,12 @@ function Profile({ profile }: { profile: PlayerProfile }) {
     const [banning, setBanning] = useState(false);
     const [banned, setBanned] = useState<string | null>(null);
     const [acting, setActing] = useState<{ action: 'kick' | 'message'; target: Target } | null>(null);
+    const marks = useMarks();
+    const mark = marks?.get(profile.license) ?? null;
+    const minutes = useKeptMinutes();
+    // Whether the player was marked when the dialog opened, which its outcome speaks of.
+    const [marking, setMarking] = useState<boolean | null>(null);
+    const when = useWhen();
     const label = profile.labels[0];
     // The session under way gives the server ID a kick or a message is sent to.
     const online = useQuery({ ...onlineQuery, enabled: profile.online });
@@ -152,6 +162,15 @@ function Profile({ profile }: { profile: PlayerProfile }) {
                             {t.moderation.kick}
                         </Button>
                     )}
+                    {marks !== null && allows(me, Permission.RecordingsManage) && (
+                        <Button
+                            icon={Clapperboard}
+                            className="max-md:flex-1"
+                            onClick={() => setMarking(mark !== null)}
+                        >
+                            {mark === null ? t.recordings.mark.action : t.recordings.marks.stop}
+                        </Button>
+                    )}
                     {allows(me, Permission.PlayersBan) && (
                         <Button icon={BanIcon} className="max-md:flex-1" onClick={() => setBanning(true)}>
                             {t.bans.profile.ban}
@@ -176,6 +195,19 @@ function Profile({ profile }: { profile: PlayerProfile }) {
                             <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-ui text-ink">
                                 {label.name}
                                 <LabelChip label={label} />
+                            </span>
+                        </HeaderFact>
+                    )}
+                    {mark !== null && (
+                        <HeaderFact term={t.nav.recordings}>
+                            <span className="flex flex-wrap items-center gap-x-2 gap-y-1 text-small text-ink-2">
+                                <Chip tone="accent" icon={Clapperboard}>
+                                    {t.recordings.mark.recorded}
+                                </Chip>
+                                {t.recordings.mark.markedBy(mark.markedBy, when(mark.markedAt).inline)}
+                                {mark.note !== null && (
+                                    <span className="[overflow-wrap:anywhere]">· {mark.note}</span>
+                                )}
                             </span>
                         </HeaderFact>
                     )}
@@ -218,6 +250,14 @@ function Profile({ profile }: { profile: PlayerProfile }) {
             )}
             {acting?.action === 'message' && (
                 <MessageDialog target={acting.target} onClose={() => setActing(null)} />
+            )}
+            {marking !== null && (
+                <MarkDialog
+                    player={{ license: profile.license, name: profile.name }}
+                    marked={marking}
+                    minutes={minutes}
+                    onClose={() => setMarking(null)}
+                />
             )}
             {banning && (
                 <BanDialog

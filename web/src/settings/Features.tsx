@@ -15,6 +15,7 @@ import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { cn } from '../lib/cn';
 import { anchorOf, CATEGORIES, opens, SWITCH_OF } from './catalog';
+import { RecordingsSettingsCard } from './Recordings';
 import { CategoryHead } from './Row';
 
 type Outcome = { tone: 'success' | 'danger'; message: string };
@@ -129,6 +130,8 @@ export function FeatureSettings() {
                     ))}
                 </div>
             )}
+            {features.data?.features.some((view) => view.feature === 'recordings' && view.enabled) ===
+                true && <RecordingsSettingsCard />}
             <section className="card bg-bg-subtle px-5 py-3.5 max-md:px-4">
                 <p className="text-small text-ink-2">
                     <b className="font-semibold text-ink">{words.alwaysOn}</b> · {words.alwaysOnBody}
@@ -229,6 +232,14 @@ function FeatureCard({
                 (view.held === 'notConfigured' || view.held === 'portRefused') && (
                     <SftpWaits refused={view.held === 'portRefused'} />
                 )}
+            {view.enabled && view.held === 'requires' && (
+                <p className="rounded-box bg-warning-soft px-3 py-2 text-small text-warning">
+                    {words.requiresThen(
+                        view.requires.map((feature) => t.settings.items[SWITCH_OF[feature]].label),
+                        label,
+                    )}
+                </p>
+            )}
             {reach.whileOff.length > 0 && !view.enabled && (
                 <p className="text-small text-ink-3">
                     {words.whileOff(reach.whileOff.map(({ task }) => words.tasks[task]))}

@@ -13,9 +13,10 @@ use observer_app::{
     ChangesSetup, Clock, Clothing, ClothingHook, ClothingSetup, ContractSetup, ContractTask, DatabaseFiles,
     DebugCounts, DebugSetup, DebugTask, Diagnostics, DiagnosticsSetup, Drops, DropsSetup, Entities,
     EntitiesSetup, Features, Files, LiveMap, Logs, LogsSetup, MapSetup, Metrics, MetricsSetup, Moderation,
-    ModerationSetup, OtherServers, OwnPaths, PRE_LAUNCH_LIMIT, Players, PlayersSetup, Running, Schedule,
-    ScheduleSetup, ScheduleTask, ScheduleTimings, ServerPlace, Servers, Setup, Sources, Statistics,
-    Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup, feed_bridge, updates,
+    ModerationSetup, OtherServers, OwnPaths, PRE_LAUNCH_LIMIT, Players, PlayersSetup, Recordings,
+    RecordingsSetup, Running, Schedule, ScheduleSetup, ScheduleTask, ScheduleTimings, ServerPlace, Servers,
+    Setup, Sources, Statistics, Supervision, Switched, Tools, ToolsHook, ToolsSetup, Views, ViewsSetup,
+    feed_bridge, updates,
 };
 use observer_domain::features::Feature;
 use observer_domain::server::ServerStatus;
@@ -67,6 +68,7 @@ pub struct ServerRun {
     pub tools: Tools,
     backups: Backups,
     views: Views,
+    recordings: Recordings,
     metrics: Option<Metrics>,
     metrics_file: PathBuf,
     supervised: Running,
@@ -364,14 +366,25 @@ impl ServerRun {
             supervision: supervision.clone(),
             schedule: schedule.status(),
         });
-        // Nothing of it runs before a member of the staff watches a player.
+        let recordings = Recordings::new(RecordingsSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            server: id.into(),
+            data_dir: place.dir.clone(),
+            features: features.clone(),
+        })
+        .await?;
+        // Nothing of it runs before a member of the staff watches a player, or a marked player
+        // connects while the recordings run.
         let views = Views::new(ViewsSetup {
             db: db.clone(),
             clock: clock.clone(),
             supervision: supervision.clone(),
             bans: bans.clone(),
             features: features.clone(),
+            recordings: recordings.clone(),
         });
+        views.follow_marks();
         // Before FXServer boots too: it answers every connecting player, the bans' verdict included.
         let (admission, admitting) = Admission::start(AdmissionSetup {
             db: db.clone(),
@@ -456,6 +469,7 @@ impl ServerRun {
             statistics,
             debug,
             views: views.clone(),
+            recordings: recordings.clone(),
             backups: backups.clone(),
             bans,
             moderation,
@@ -478,6 +492,7 @@ impl ServerRun {
             tools,
             backups,
             views,
+            recordings,
             metrics,
             metrics_file: place.metrics,
             supervised,
@@ -616,6 +631,8 @@ impl ServerRun {
         close(self.listing.take()).await;
         // After the supervision: who still watched a player is audited as FXServer stopped.
         self.views.close().await;
+        // After the views, whose relay hands it what came: what came is written.
+        self.recordings.close().await;
         close(self.playing.take()).await;
         close(self.dropping.take()).await;
         // After the supervision: the bridge answers no one once FXServer is down.

@@ -127,6 +127,12 @@ const AllowlistPage = lazyCode(() =>
     import('./pages/AllowlistPage').then((page) => ({ default: page.AllowlistPage })),
 );
 const MapPage = lazyCode(() => import('./pages/MapPage').then((page) => ({ default: page.MapPage })));
+const RecordingsPage = lazyCode(() =>
+    import('./pages/RecordingsPage').then((page) => ({ default: page.RecordingsPage })),
+);
+const RecordingPage = lazyCode(() =>
+    import('./pages/RecordingPage').then((page) => ({ default: page.RecordingPage })),
+);
 const PlayerPage = lazyCode(() =>
     import('./pages/PlayerPage').then((page) => ({ default: page.PlayerPage })),
 );
@@ -495,6 +501,24 @@ const allowlistRoute = createRoute({
         </RequirePermission>
     ),
 });
+const recordingsRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/recordings',
+    component: () => (
+        <RequirePermission name="RecordingsView">
+            <RecordingsPage />
+        </RequirePermission>
+    ),
+});
+const recordingRoute = createRoute({
+    getParentRoute: () => panelRoute,
+    path: '/recordings/$id',
+    component: () => (
+        <RequirePermission name="RecordingsView">
+            <RecordingPage />
+        </RequirePermission>
+    ),
+});
 const playerRoute = createRoute({
     getParentRoute: () => panelRoute,
     path: '/players/$id',
@@ -825,6 +849,8 @@ const routeTree = rootRoute.addChildren([
         debugProfilerRoute,
         playersRoute,
         playerRoute,
+        recordingsRoute,
+        recordingRoute,
         mapRoute,
         bansRoute,
         allowlistRoute,

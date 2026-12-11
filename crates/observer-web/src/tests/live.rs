@@ -282,6 +282,13 @@ async fn every_topic_needs_its_permission_on_every_subscription() {
     let server = Server::new().await;
     let owner = server.owner().await;
     let nobody = server.member(&owner, "grace", "0").await;
+    // The recordings' topic runs with its feature, which starts off and needs the player views.
+    for feature in ["views", "recordings"] {
+        let on = json!({ "enabled": true });
+        let path = format!("/api/features/{feature}");
+        let switched = server.call(Method::PUT, &path, Some(&owner), Some(on)).await;
+        assert_eq!(switched.status, StatusCode::OK, "{}", switched.text);
+    }
 
     let mut refused = server.socket(&nobody).await;
     let mut allowed = server.socket(&owner).await;

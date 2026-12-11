@@ -142,6 +142,7 @@ describe('AppShell', () => {
             en.nav.map,
             en.nav.bans,
             en.nav.allowlist,
+            en.nav.recordings,
             en.nav.schedule,
             en.nav.cfg,
             en.nav.artifacts,

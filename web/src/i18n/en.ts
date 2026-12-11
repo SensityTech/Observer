@@ -405,6 +405,16 @@ const permissions = {
         description:
             'Write and edit what a crash means, note what was found on a player’s crash, and import or export the knowledge file shared with other servers.',
     },
+    recordingsView: {
+        name: 'Watch the death recordings',
+        description:
+            'Play what marked players saw in the minutes before a death they took part in, and see who is marked. Each recording played is in the audit log.',
+    },
+    recordingsManage: {
+        name: 'Manage the death recordings',
+        description:
+            'Mark and unmark the players whose game keeps its last minutes, keep a recording from the retention, and delete one. The player is not told.',
+    },
 } satisfies Record<PermissionKey, { name: string; description: string }>;
 
 const permissionNames = (hex: string) =>
@@ -431,6 +441,7 @@ const features = {
     servers: 'Several servers',
     hub: 'Hub',
     node: 'Node',
+    recordings: 'Death recordings',
 } satisfies Record<Feature, string>;
 
 const isFeature = (key: string): key is Feature => Object.hasOwn(features, key);
@@ -661,6 +672,7 @@ export const en = {
         bans: 'Bans',
         entities: 'Entities',
         allowlist: 'Allowlist',
+        recordings: 'Recordings',
         waitingCount: (value: number) => count(value, { one: 'request waiting', other: 'requests waiting' }),
         changes: 'File changes',
         tools: 'Tools',
@@ -5192,6 +5204,10 @@ export const en = {
                 label: 'Clothing',
                 about: "Clothing projects for the freemode peds, kept with their versions in Observer's data folder and built into a resource of the server folder, put in place before the next start. Off, nothing is built or deployed, and the resources stay as they are.",
             },
+            switchRecordings: {
+                label: 'Death recordings',
+                about: "The players the staff mark keep the last minutes of their view in their game, through the player views' resource; a death where one of them is the victim or the killer sends Observer those minutes. The player is not told. Needs the player views. Off, no game keeps anything, and the recordings stay.",
+            },
             switchViews: {
                 label: 'Player views',
                 about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
@@ -5499,6 +5515,18 @@ export const en = {
             clothingPrune: {
                 label: 'Sweep the store',
                 about: 'Takes away now the versions, trash and files these settings no longer keep. Observer also sweeps on its own.',
+            },
+            recordingsMinutes: {
+                label: 'Minutes kept before a death',
+                about: 'How much of what a marked player saw is saved when they die or kill. Their game keeps it in memory, at 640 × 360 and 15 frames a second, about 3 MB a minute.',
+            },
+            recordingsKeep: {
+                label: 'Recordings kept',
+                about: 'Beyond this, the oldest recordings that are not kept go first, their files with them.',
+            },
+            recordingsKiller: {
+                label: "Save the killer's view too",
+                about: "When the killer is marked, their view of the death is saved beside the victim's. Off, a marked player's kills are not recorded.",
             },
             entitiesCadence: {
                 label: 'Entities listed every',
@@ -6080,7 +6108,11 @@ export const en = {
                 viewRelay: "relaying a player's view while someone watches it",
                 nodesPort: "taking the nodes' connections on the hub's port",
                 hubLink: 'keeping the link to the hub open',
+                recordingBuffers:
+                    "keeping the marked players' last minutes and the recordings of their deaths",
             } satisfies Record<FeatureTask, string>,
+            requiresThen: (names: string[], name: string) =>
+                `Once ${list(names)} is on, switch ${name} off and on again, or restart Observer: it does not start on its own.`,
             turnedOn: (name: string) => `${name} is on.`,
             turnedOnLater: (name: string, state: string) => `${name}: ${state}.`,
             turnedOff: (name: string) => `${name} is off: its tasks have stopped.`,
@@ -6687,6 +6719,13 @@ export const en = {
             recovery_code_used: 'Recovery code used',
             two_factor_requirement_changed: 'Two-factor requirement changed',
             reauth_window_changed: 'Password re-entry delay changed',
+            recording_made: 'Death recorded',
+            recording_viewed: 'Death recording played',
+            recording_kept: 'Death recording kept or released',
+            recording_deleted: 'Death recording deleted',
+            recording_mark_set: 'Player marked for death recordings',
+            recording_mark_removed: 'Player unmarked for death recordings',
+            recordings_settings_changed: 'Death recordings settings changed',
         } satisfies Record<AuditAction, string>,
         outcomes: {
             success: 'Success',
@@ -8674,6 +8713,115 @@ export const en = {
                 'It goes after the last texture of the garment picked; its letter stays held here, so the letters after it keep their place.',
         },
     },
+    recordings: {
+        title: 'Recordings',
+        gloss: 'the minutes before a death',
+        list: 'Recordings',
+        listMeta: (shown: number, keep: number, size: string) =>
+            `${formatNumber('en', shown)} of ${formatNumber('en', keep)} at most · ${size}`,
+        show: 'Show',
+        filters: { all: 'All', kept: 'Kept' },
+        columns: {
+            when: 'When',
+            victim: 'Victim',
+            killer: 'Killer',
+            views: 'Views',
+            length: 'Length',
+            actions: 'Actions',
+        },
+        someone: 'Unknown player',
+        noKiller: 'No one',
+        killedBy: (victim: string, killer: string) => `${victim} killed by ${killer}`,
+        died: (victim: string) => `${victim} died`,
+        roles: { victim: 'Victim', killer: 'Killer' },
+        incomplete: 'Incomplete',
+        incompleteHint: 'A view stopped coming before its end. What came is kept.',
+        play: 'Play',
+        playName: (title: string) => `Play ${title}`,
+        keep: 'Keep',
+        keepName: (title: string) => `Keep ${title}`,
+        keptHint: 'Kept: the retention never removes it.',
+        kept: (title: string) => `${title} is kept: the retention never removes it.`,
+        released: (title: string) => `${title} is no longer kept: it goes with the oldest, beyond the limit.`,
+        more: (title: string) => `More for ${title}`,
+        delete: 'Delete…',
+        deleteTitle: 'Delete this recording?',
+        deleteBody: (title: string) => `${title}: its views are deleted for good.`,
+        deleteSubmit: 'Delete',
+        deleted: (title: string) => `${title} was deleted.`,
+        retention: (keep: number) =>
+            `Beyond ${formatNumber('en', keep)}, the oldest recordings go first. A kept one never goes on its own.`,
+        empty: 'No death recorded yet. Mark a player from their menu in the players column or from their profile: their next death or kill is recorded.',
+        emptyKept: 'No recording is kept. Keep one with its pin, and the retention never removes it.',
+        loadFailed: 'The recordings could not be read.',
+        marks: {
+            title: 'Marked players',
+            meta: (players: number) => count(players, { one: 'player', other: 'players' }),
+            player: 'Player',
+            marked: 'Marked',
+            note: 'Note',
+            by: (name: string) => `by ${name}`,
+            stop: 'Stop recording',
+            stopShort: 'Stop',
+            stopName: (name: string) => `Stop recording ${name}'s deaths`,
+            stopped: (name: string) => `${name}'s deaths are no longer recorded.`,
+            none: 'No player is marked. Their game keeps nothing.',
+            footer: 'Mark a player from their menu in the players column, or from their profile.',
+            loadFailed: 'The marked players could not be read.',
+        },
+        player: {
+            back: 'Recordings',
+            facts: { when: 'When', cause: 'Cause', length: 'Length', size: 'Size' },
+            loading: 'Loading the views…',
+            failed: {
+                victim: "The victim's view could not be read.",
+                killer: "The killer's view could not be read.",
+            },
+            unreadable: 'This recording holds no picture the panel can read.',
+            browser:
+                'This browser cannot play the recording: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+            notYet: 'Their view starts later.',
+            empty: 'Their game could not keep its view.',
+            pause: 'Pause',
+            play: 'Play',
+            replay: 'Play again',
+            speed: 'Speed',
+            speeds: { 1: '1×', 2: '2×', 4: '4×' },
+            beforeDeath: '10 s before death',
+            fullscreen: 'Full screen',
+            death: (time: string) => `Death ${time}`,
+            time: 'Time in the recording',
+            position: (at: string, length: string) => `${at} of ${length}`,
+            privacy:
+                'Each viewing is written to the audit log. Both views play on one clock, so the shot and the fall line up.',
+            gone: 'This recording no longer exists.',
+        },
+        mark: {
+            action: 'Record their deaths…',
+            stopAction: 'Stop recording their deaths',
+            title: (name: string) => `Record ${name}'s deaths?`,
+            body: (minutes: number | null) =>
+                `Their game will keep the last ${minutes === null ? 'minutes' : plural('en', minutes, { one: 'minute', other: `${formatNumber('en', minutes)} minutes` })} of what they see. When they die or kill someone, Observer saves those minutes for the staff. They are not told.`,
+            note: 'Note',
+            licence: 'The mark follows their licence, from one connection to the next.',
+            submit: 'Record their deaths',
+            marked: (name: string) => `${name}'s deaths are recorded from now on.`,
+            stopTitle: (name: string) => `Stop recording ${name}'s deaths?`,
+            stopBody: 'Their game drops the minutes it keeps, at once. The recordings already made stay.',
+            stopSubmit: 'Stop recording',
+            recorded: 'Recorded',
+            markedBy: (name: string, when: string) => `Marked by ${name}, ${when}`,
+        },
+        settings: {
+            minutes: (minutes: number) => `${formatNumber('en', minutes)} min`,
+            recordings: 'recordings',
+            saved: 'The recordings settings are saved.',
+            discarded: 'The changes were dropped.',
+            loadFailed: 'The recordings settings could not be read.',
+            readOnly: 'Your account can read these settings, not change them.',
+            keepInvalid: (min: string, max: string) => `Between ${min} and ${max}.`,
+        },
+    },
     permissionAreas: {
         dashboard: 'Dashboard',
         console: 'Console',
@@ -9243,6 +9391,9 @@ export const en = {
         node_up_to_date: (params) =>
             `This node runs Observer ${stringParam(params, 'version')}, the hub's version or a newer one: there is nothing to ask it.`,
         ban_from_hub: 'This ban came from the hub: lift or change it there.',
+        recording_not_found: 'This recording no longer exists. The retention or someone may have deleted it.',
+        invalid_recordings_settings:
+            'A game keeps 1 to 5 minutes, and the server keeps 10 to 1,000 recordings.',
     } satisfies Record<ErrorCode, ErrorMessage>,
     failure: {
         unknown: 'Something went wrong. Try again.',

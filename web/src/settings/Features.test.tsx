@@ -299,6 +299,18 @@ describe('Features settings', () => {
         expect(sftp.getByRole('link', { name: address.see })).not.toBeNull();
     });
 
+    it('should say a feature held by another starts only once switched again', async () => {
+        serve();
+        await openSettings('/settings/features');
+
+        expect(
+            card('switchDrops').getByText(
+                words.requiresThen([items.switchPlayers.label], items.switchDrops.label),
+            ),
+        ).not.toBeNull();
+        expect(card('switchChanges').queryByText(/switch .* off and on again/)).toBeNull();
+    });
+
     it('should count the features left on beside their category', async () => {
         serve();
         const { getByRole } = await openSettings('/settings/features');

@@ -37,7 +37,9 @@ use observer_fxserver::supervisor::{
     Cause, ControlError, Event, EventKind, HoldEnd, Hooked, ProcessChange, START_EXTENSION, Settings,
     StartStatus, State, StopStatus, StopTimings, Supervisor, Switch, TreeEvent,
 };
-use observer_fxserver::views::{self, Feed, FeedEnd, FeedState, RecordKind, ViewAsk, ViewEndpoint};
+use observer_fxserver::views::{
+    self, BUFFER_QUALITY, BufferAsk, Feed, FeedEnd, FeedState, RecordKind, ViewAsk, ViewEndpoint,
+};
 use observer_platform::{ProcessInfo, Protocol, Socket, SocketState};
 use observer_store::scratch::Scratch;
 use tokio::sync::broadcast;
@@ -2910,7 +2912,7 @@ fn ask(player: u32) -> ViewAsk {
 async fn pull_until(endpoint: &ViewEndpoint, asks: &[ViewAsk], done: impl Fn(&Feed) -> bool) -> Vec<Feed> {
     let mut seen = Vec::new();
     for _ in 0..100 {
-        let feeds = views::pull(endpoint, asks).await.unwrap();
+        let feeds = views::pull(endpoint, asks, None).await.unwrap().feeds;
         let finished = feeds.first().is_some_and(&done);
         seen.extend(feeds);
         if finished {
@@ -2958,7 +2960,7 @@ async fn a_start_with_the_player_views_has_their_resource_answer_observer_and_no
         ..endpoint.clone()
     };
     assert_eq!(
-        views::pull(&wrong, &[]).await.unwrap_err(),
+        views::pull(&wrong, &[], None).await.unwrap_err(),
         ProbeError::Status(404)
     );
 
@@ -2991,6 +2993,66 @@ async fn a_start_with_the_player_views_has_their_resource_answer_observer_and_no
     // A player nobody holds is a view that ends at once.
     let seen = pull_until(&endpoint, &[ask(7)], |feed| feed.state == FeedState::Ended).await;
     assert_eq!(seen.last().unwrap().view, "view7");
+    lab.shut_down(false).await;
+}
+
+/// The marked players the ask names keep their view; a death where one of them is the victim or
+/// the killer comes in the next answer, with the view of each that keeps one.
+#[tokio::test]
+async fn a_death_of_a_player_who_keeps_their_view_comes_with_the_next_answer() {
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.views = Some(Switch::new(|| true));
+    })
+    .await;
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
+    let endpoint = lab
+        .supervisor
+        .readings()
+        .borrow()
+        .run
+        .as_ref()
+        .and_then(|run| run.view.clone())
+        .unwrap();
+    lab.type_command("fake_join Ada", "test").await;
+    lab.type_command("fake_join Grace", "test").await;
+    let buffer = BufferAsk {
+        players: vec![1],
+        minutes: 2,
+        killer: true,
+        width: BUFFER_QUALITY.width,
+        height: BUFFER_QUALITY.height,
+        fps: BUFFER_QUALITY.fps,
+        kbps: BUFFER_QUALITY.kbps,
+    };
+    timeout(WAIT, async {
+        while lab.console_index("buffering 1").is_none() {
+            views::pull(&endpoint, &[], Some(&buffer)).await.unwrap();
+            tokio::time::sleep(Duration::from_millis(100)).await;
+        }
+    })
+    .await
+    .unwrap();
+
+    lab.type_command("fake_die 2 1", "test").await;
+    lab.console_until("recording fake1").await;
+    let answer = views::pull(&endpoint, &[], Some(&buffer)).await.unwrap();
+    lab.type_command("fake_die 1", "test").await;
+    lab.console_until("recording fake2").await;
+    views::pull(&endpoint, &[], None).await.unwrap();
+    lab.console_until("unbuffered 1").await;
+    lab.type_command("fake_die 1", "test").await;
+    lab.console_until("no recording of 1").await;
+
+    let death = &answer.deaths[0];
+    assert_eq!((death.victim, death.killer), (2, Some(1)));
+    assert_eq!(death.parts.len(), 1, "only the killer keeps a view");
+    let part = &death.parts[0];
+    assert_eq!(part.role, observer_domain::recordings::RecordingRole::Killer);
+    assert!(part.done);
+    let records = views::records(&part.bytes).unwrap();
+    assert_eq!(records[0].kind, RecordKind::Settings);
+    assert_eq!(records[1].kind, RecordKind::KeyFrame);
     lab.shut_down(false).await;
 }
 

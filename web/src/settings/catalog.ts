@@ -58,6 +58,9 @@ export type SettingId =
     | 'mapTiers'
     | 'mapCadence'
     | 'entitiesCadence'
+    | 'recordingsMinutes'
+    | 'recordingsKeep'
+    | 'recordingsKiller'
     | 'logsRetention'
     | 'logsPrivate'
     | 'logsChannels'
@@ -81,6 +84,7 @@ export type SettingId =
     | 'switchServers'
     | 'switchHub'
     | 'switchNode'
+    | 'switchRecordings'
     | 'nodeHostCode'
     | 'nodeLoopbackPanel'
     | 'changesEnabled'
@@ -345,11 +349,15 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'switchLogs' },
             { id: 'switchClothing' },
             { id: 'switchViews' },
+            { id: 'switchRecordings' },
             { id: 'switchRestore' },
             { id: 'switchCrashKnowledge' },
             { id: 'switchServers' },
             { id: 'switchHub' },
             { id: 'switchNode' },
+            { id: 'recordingsMinutes', applies: 'now' },
+            { id: 'recordingsKeep', applies: 'now' },
+            { id: 'recordingsKiller', applies: 'now' },
         ],
     },
     {
@@ -500,6 +508,7 @@ export const SWITCH_OF = {
     servers: 'switchServers',
     hub: 'switchHub',
     node: 'switchNode',
+    recordings: 'switchRecordings',
 } satisfies Record<Feature, SettingId>;
 
 /** When each setting applies, found by its id. */

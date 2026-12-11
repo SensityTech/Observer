@@ -101,6 +101,7 @@ const TOPICS = {
     'server.logs.private': true,
     'server.logs.alerts': true,
     'server.clothing': true,
+    'server.recordings': true,
     nodes: true,
 } satisfies Record<Topic, true>;
 
@@ -411,6 +412,13 @@ const AUDIT_ACTIONS = {
     recovery_code_used: true,
     two_factor_requirement_changed: true,
     reauth_window_changed: true,
+    recording_made: true,
+    recording_viewed: true,
+    recording_kept: true,
+    recording_deleted: true,
+    recording_mark_set: true,
+    recording_mark_removed: true,
+    recordings_settings_changed: true,
 } satisfies Record<AuditAction, true>;
 
 const OUTCOMES = { success: true, failure: true, denied: true } satisfies Record<Outcome, true>;
@@ -1378,6 +1386,8 @@ const isSnapshotData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'server.recordings':
+            return isCount(data.revision);
         case 'nodes':
             return isNodeList(data);
     }
@@ -1421,6 +1431,8 @@ const isEventData = (topic: Topic, data: unknown) => {
             return isLogAlerts(data);
         case 'server.clothing':
             return isClothingLive(data);
+        case 'server.recordings':
+            return isRecord(data) && isCount(data.revision);
         case 'nodes':
             return isNodeList(data);
     }

@@ -31,6 +31,7 @@ mod moderation;
 mod nodes;
 pub(crate) use nodes::who;
 mod players;
+mod recordings;
 mod resources;
 mod schedule;
 mod servers;
@@ -175,6 +176,13 @@ pub(crate) fn routes() -> Vec<Route> {
     let delete_entities = Permission(P::ENTITIES_DELETE);
     let read_entities_settings = Permission(P::SETTINGS_VIEW);
     let change_entities = Reauthenticated(P::SETTINGS_MANAGE);
+    // What marked players saw before a death: seeing the recordings and the marks is one
+    // permission, marking, keeping and deleting another. How long the games keep their view and
+    // how many recordings stay are settings.
+    let recordings = Permission(P::RECORDINGS_VIEW);
+    let manage_recordings = Permission(P::RECORDINGS_MANAGE);
+    let read_recordings_settings = Permission(P::SETTINGS_VIEW);
+    let change_recordings = Reauthenticated(P::SETTINGS_MANAGE);
     // The log channels under their permission; which lines of the private channels a caller
     // sees, the service decides from the same permissions. The retention and which channels are
     // private are settings.
@@ -426,6 +434,16 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/servers/{server}/entities/delete",   delete_entities,        entities::delete),
         route(M::GET,    "/servers/{server}/entities/settings", read_entities_settings, entities::settings),
         route(M::PUT,    "/servers/{server}/entities/settings", change_entities,        entities::change_settings),
+        route(M::GET,    "/servers/{server}/recordings",                   recordings,               recordings::list),
+        route(M::GET,    "/servers/{server}/recordings/settings",          read_recordings_settings, recordings::settings),
+        route(M::PUT,    "/servers/{server}/recordings/settings",          change_recordings,        recordings::change_settings),
+        route(M::GET,    "/servers/{server}/recordings/marks",             recordings,               recordings::marks),
+        route(M::PUT,    "/servers/{server}/recordings/marks/{license}",   manage_recordings,        recordings::mark),
+        route(M::DELETE, "/servers/{server}/recordings/marks/{license}",   manage_recordings,        recordings::unmark),
+        route(M::GET,    "/servers/{server}/recordings/{id}",              recordings,               recordings::get),
+        route(M::DELETE, "/servers/{server}/recordings/{id}",              manage_recordings,        recordings::delete),
+        route(M::PUT,    "/servers/{server}/recordings/{id}/kept",         manage_recordings,        recordings::set_kept),
+        route(M::GET,    "/servers/{server}/recordings/{id}/{role}",       recordings,               recordings::part),
         route(M::GET,    "/servers/{server}/logs",          log_lines,          logs::page),
         route(M::GET,    "/servers/{server}/logs/channels", log_lines,          logs::channels),
         route(M::GET,    "/servers/{server}/logs/settings", read_logs_settings, logs::settings),

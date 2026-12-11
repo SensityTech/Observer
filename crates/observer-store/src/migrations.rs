@@ -52,6 +52,7 @@ const MIGRATIONS: &[M<'static>] = &[
     M::up(include_str!("../migrations/0041_hub_central.sql")),
     M::up(include_str!("../migrations/0042_texture_changes.sql")).foreign_key_check(),
     M::up(include_str!("../migrations/0043_discord_two_factor.sql")),
+    M::up(include_str!("../migrations/0044_recordings.sql")),
 ];
 
 /// The schema version this build migrates to.

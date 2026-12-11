@@ -3,6 +3,7 @@ import {
     Blocks,
     BookOpen,
     Boxes,
+    Clapperboard,
     CalendarClock,
     ChartLine,
     Contact,
@@ -56,6 +57,7 @@ export type NavEntry = {
         | '/map'
         | '/bans'
         | '/allowlist'
+        | '/recordings'
         | '/changes'
         | '/docs'
         | '/entities'
@@ -119,6 +121,13 @@ export const navSections = (t: Messages) => ({
             icon: ListChecks,
             access: Permission.PlayersView,
             waiting: true,
+        },
+        {
+            to: '/recordings',
+            label: t.nav.recordings,
+            icon: Clapperboard,
+            access: Permission.RecordingsView,
+            nested: true,
         },
     ] satisfies NavEntry[],
     server: [

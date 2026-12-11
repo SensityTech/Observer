@@ -28,6 +28,7 @@ mod nodes;
 mod players;
 mod proxy;
 mod reauthentication;
+mod recordings;
 mod resources;
 mod roles;
 mod schedule;
@@ -419,6 +420,15 @@ impl Server {
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
         })
         .unwrap();
+        let recordings = observer_app::Recordings::new(observer_app::RecordingsSetup {
+            db: db.clone(),
+            clock: clock.clone(),
+            server: "default".into(),
+            data_dir: dir.path().join("data"),
+            features: features.clone(),
+        })
+        .await
+        .unwrap();
         let services = Services {
             accounts: accounts.clone(),
             audit: audit.clone(),
@@ -451,7 +461,9 @@ impl Server {
                 supervision: supervision.clone(),
                 bans: bans.clone(),
                 features: features.clone(),
+                recordings: recordings.clone(),
             }),
+            recordings,
             backups,
             bans,
             moderation,
@@ -837,7 +849,7 @@ async fn setup_signs_the_owner_in_with_a_strict_http_only_cookie() {
     assert_eq!(session["sessionKey"].as_str().unwrap().len(), 64);
     assert_eq!(session["me"]["username"], "ada");
     assert_eq!(session["me"]["isOwner"], true);
-    assert_eq!(session["me"]["permissions"], "7ffffffffff");
+    assert_eq!(session["me"]["permissions"], "1fffffffffff");
 
     let again = server.call(Method::POST, "/api/setup", None, Some(body)).await;
     assert_eq!(again.status, StatusCode::CONFLICT);
@@ -1104,7 +1116,12 @@ async fn accounts_are_managed_through_the_api_with_versions() {
         .call(Method::PATCH, &path, Some(&owner), Some(edit("800")))
         .await;
     let unknown = server
-        .call(Method::PATCH, &path, Some(&owner), Some(edit("80000000000")))
+        .call(
+            Method::PATCH,
+            &path,
+            Some(&owner),
+            Some(edit("1000000000000000000000000000000")),
+        )
         .await;
     let reset = server
         .call(
@@ -1119,7 +1136,10 @@ async fn accounts_are_managed_through_the_api_with_versions() {
     assert_eq!(updated.json()["permissions"], "100");
     assert_eq!(stale.status, StatusCode::CONFLICT);
     assert_eq!(stale.code(), "conflict");
-    assert_eq!(unknown.json()["params"]["permissions"], "80000000000");
+    assert_eq!(
+        unknown.json()["params"]["permissions"],
+        "1000000000000000000000000000000"
+    );
     assert_eq!(reset.json()["temporaryPassword"].as_str().unwrap().len(), 20);
 
     let catalog = server

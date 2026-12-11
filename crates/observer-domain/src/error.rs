@@ -475,6 +475,11 @@ pub enum ErrorCode {
     NodeUpToDate,
     /// The ban came from the hub, which lifts or changes it: this Observer cannot.
     BanFromHub,
+    /// No recording of the server has this id, or it has no part of this role.
+    RecordingNotFound,
+    /// The minutes or the number of recordings kept are out of their range. Params: `minutes`
+    /// and `keep`, each a `[low, high]` pair.
+    InvalidRecordingsSettings,
 }
 
 /// The body of every error response.

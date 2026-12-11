@@ -494,10 +494,29 @@ pub enum AuditAction {
     /// The owner changed how long the password entered again keeps sensitive actions open;
     /// `details` hold the `window`, `before` and `after`.
     ReauthWindowChanged,
+    /// Observer kept the recording of a death. The target is the victim's name; `details` hold
+    /// its `id`, the `victim` and `killer` licences and the `parts` it received.
+    RecordingMade,
+    /// A member of the staff played a part of a recording. The target is the recording's id;
+    /// `details` hold the `role`.
+    RecordingViewed,
+    /// A recording was kept from the retention, or given back to it. The target is its id;
+    /// `details` hold `kept`.
+    RecordingKept,
+    /// A recording was deleted, by hand or by the retention (`details` hold `retention`). The
+    /// target is its id.
+    RecordingDeleted,
+    /// A player was marked, or their mark's note changed. The target is their licence; `details`
+    /// hold the `note`.
+    RecordingMarkSet,
+    /// A player's mark was taken off. The target is their licence.
+    RecordingMarkRemoved,
+    /// The recordings' settings changed; `details` hold them before and after.
+    RecordingsSettingsChanged,
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 215] = [
+    pub const ALL: [Self; 222] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -713,6 +732,13 @@ impl AuditAction {
         Self::RecoveryCodeUsed,
         Self::TwoFactorRequirementChanged,
         Self::ReauthWindowChanged,
+        Self::RecordingMade,
+        Self::RecordingViewed,
+        Self::RecordingKept,
+        Self::RecordingDeleted,
+        Self::RecordingMarkSet,
+        Self::RecordingMarkRemoved,
+        Self::RecordingsSettingsChanged,
     ];
 
     #[expect(clippy::too_many_lines, reason = "one arm per action, read best as one list")]
@@ -933,6 +959,13 @@ impl AuditAction {
             Self::RecoveryCodeUsed => "recovery_code_used",
             Self::TwoFactorRequirementChanged => "two_factor_requirement_changed",
             Self::ReauthWindowChanged => "reauth_window_changed",
+            Self::RecordingMade => "recording_made",
+            Self::RecordingViewed => "recording_viewed",
+            Self::RecordingKept => "recording_kept",
+            Self::RecordingDeleted => "recording_deleted",
+            Self::RecordingMarkSet => "recording_mark_set",
+            Self::RecordingMarkRemoved => "recording_mark_removed",
+            Self::RecordingsSettingsChanged => "recordings_settings_changed",
         }
     }
 

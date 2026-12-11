@@ -28,6 +28,7 @@ mod migrations;
 pub mod moderation;
 pub mod nodes;
 pub mod players;
+pub mod recordings;
 pub mod roles;
 pub mod schedule;
 #[cfg(any(test, feature = "test-support"))]

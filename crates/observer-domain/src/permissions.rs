@@ -58,6 +58,8 @@ impl Permissions {
     pub const BACKUPS_RESTORE: Self = Self(1 << 40);
     pub const CRASH_NOTES_WRITE: Self = Self(1 << 41);
     pub const LOGS_EXPORT: Self = Self(1 << 42);
+    pub const RECORDINGS_VIEW: Self = Self(1 << 43);
+    pub const RECORDINGS_MANAGE: Self = Self(1 << 44);
 
     /// What only Observer's own routes ask for, never a server's: the accounts, the audit log and
     /// the file accesses.
@@ -639,6 +641,24 @@ pub const CATALOG: &[PermissionInfo] = &[
         danger: Danger::Sensitive,
         implies: Permissions::LOGS_VIEW,
     },
+    PermissionInfo {
+        bit: 43,
+        constant: "RECORDINGS_VIEW",
+        key: "recordingsView",
+        area: PermissionArea::Players,
+        // What players saw on their screens before a death, without their game telling them.
+        danger: Danger::Sensitive,
+        implies: Permissions::PLAYERS_VIEW,
+    },
+    PermissionInfo {
+        bit: 44,
+        constant: "RECORDINGS_MANAGE",
+        key: "recordingsManage",
+        area: PermissionArea::Players,
+        // Has a player's game keep their screen while they play, and deletes what it kept.
+        danger: Danger::Sensitive,
+        implies: Permissions::RECORDINGS_VIEW,
+    },
 ];
 
 #[cfg(test)]
@@ -696,6 +716,8 @@ mod tests {
             (40, "BACKUPS_RESTORE", Permissions::BACKUPS_RESTORE),
             (41, "CRASH_NOTES_WRITE", Permissions::CRASH_NOTES_WRITE),
             (42, "LOGS_EXPORT", Permissions::LOGS_EXPORT),
+            (43, "RECORDINGS_VIEW", Permissions::RECORDINGS_VIEW),
+            (44, "RECORDINGS_MANAGE", Permissions::RECORDINGS_MANAGE),
         ];
 
         assert_eq!(CATALOG.len(), frozen.len());
