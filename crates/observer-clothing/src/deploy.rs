@@ -1,7 +1,11 @@
 //! A build put in place of the server's resource. The next resource is prepared beside the server's
 //! folder while FXServer runs: the files the deployed resource already holds are hard-linked from
-//! it, the others linked or copied from the build. Before the next start, two renames swap it in,
-//! and the resource it replaced is kept whole, to go back to if FXServer does not start the new one.
+//! it, the others copied from the build. Before the next start, two renames swap it in, and the
+//! resource it replaced is kept whole, to go back to if FXServer does not start the new one.
+//!
+//! A file of the resource is never one of the build's, which are hard links to the store's: an
+//! editor, `cp` or an SFTP server that writes a deployed file in place changes the resource alone,
+//! never a version of the project.
 //!
 //! Every folder here lies under `.observer/clothing/<project>/` of the server folder, on the same
 //! volume as `resources/`, so that a swap is two renames and never a copy. That folder is outside
@@ -73,16 +77,6 @@ pub fn too_long_paths(resource: &Path, manifest: &Manifest) -> (usize, usize) {
         })
 }
 
-/// How the files a build adds come into the prepared resource.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum FromBuild {
-    /// Hard-linked from the build: FXServer runs as Observer does, and reads the build's files.
-    Link,
-    /// Copied: FXServer runs as an account of its own, which Observer's data folder refuses, and a
-    /// link would carry the build's permissions into the resource.
-    Copy,
-}
-
 /// Where a project's resource and its copies lie in the server folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Places {
@@ -131,13 +125,20 @@ impl Places {
     }
 }
 
-/// How a prepared resource was made.
+/// How a prepared resource was made; the files the prepared folder held already are left out.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Prepared {
-    /// Files taken from the deployed resource.
+    /// Files linked from the deployed resource.
     pub linked: u32,
-    /// Files taken from the build.
+    /// Files copied from the build.
     pub copied: u32,
+}
+
+/// Where one file of a prepared resource came from.
+enum Taken {
+    Held,
+    Linked,
+    Copied,
 }
 
 fn open(places: &Places) -> Result<ConfinedTree, DeployError> {
@@ -264,15 +265,15 @@ fn copy_in(tree: &ConfinedTree, source: &Path, folder: &Folder, name: &str) -> R
 }
 
 /// Prepares the next resource from `build`: a file the deployed resource holds with the same
-/// digest is hard-linked from it, the others come from the build. `held`, what the prepared folder
-/// holds from the build prepared before, keeps the files whose digest did not change.
+/// digest is hard-linked from it, the others are copied from the build. `held`, what the prepared
+/// folder holds from the build prepared before, keeps the files whose digest did not change. A file
+/// that is the build's own, as a deployment before copies were made left it, is copied again.
 pub fn prepare(
     places: &Places,
     build: &Path,
     manifest: &Manifest,
     deployed: Option<&Manifest>,
     held: Option<&Manifest>,
-    from_build: FromBuild,
     cancel: &AtomicBool,
 ) -> Result<Prepared, DeployError> {
     let tree = open(places)?;
@@ -307,10 +308,6 @@ pub fn prepare(
     let files: Vec<(Vec<String>, String, &String, &String)> = manifest
         .files
         .iter()
-        .filter(|(relative, (digest, _))| {
-            held.and_then(|held| held.files.get(*relative))
-                .is_none_or(|(kept, _)| kept != digest)
-        })
         .filter_map(|(relative, (digest, _))| {
             let (parts, name) = split(relative)?;
             Some((parts, name, relative, digest))
@@ -330,6 +327,15 @@ pub fn prepare(
             return Err(DeployError::Cancelled);
         }
         let target = &targets[parts];
+        let from = build.join(relative);
+        let unchanged = |known: Option<&Manifest>| {
+            known
+                .and_then(|known| known.files.get(*relative))
+                .is_some_and(|(known, _)| known == *digest)
+        };
+        if unchanged(held) && matches!(tree.same_file(target, name, &from), Ok(false)) {
+            return Ok(Taken::Held);
+        }
         // A folder prepared afresh holds nothing to take away first.
         if held.is_some() {
             match tree.remove_link(target, name) {
@@ -337,27 +343,22 @@ pub fn prepare(
                 Err(source) => return Err(tree_error(target.path())(source)),
             }
         }
-        let same = deployed
-            .and_then(|known| known.files.get(*relative))
-            .is_some_and(|(known, _)| known == *digest);
-        if same
+        if unchanged(deployed)
             && let Some(source) = sources.get(parts)
+            && matches!(tree.same_file(source, name, &from), Ok(false))
             && tree.hard_link(source, name, target, name).is_ok()
         {
-            return Ok(true);
+            return Ok(Taken::Linked);
         }
-        let from = build.join(relative);
-        if from_build == FromBuild::Copy || tree.link_in(&from, target, name).is_err() {
-            copy_in(&tree, &from, target, name)?;
-        }
-        Ok(false)
+        copy_in(&tree, &from, target, name)?;
+        Ok(Taken::Copied)
     });
     let mut done = Prepared::default();
-    for linked in outcomes {
-        if linked? {
-            done.linked += 1;
-        } else {
-            done.copied += 1;
+    for taken in outcomes {
+        match taken? {
+            Taken::Held => {}
+            Taken::Linked => done.linked += 1,
+            Taken::Copied => done.copied += 1,
         }
     }
     Ok(done)
