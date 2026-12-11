@@ -5,6 +5,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **Keep Observer running without the service.** `start-observer.bat`, new in the Windows archive, runs `observer.exe run --keep-running`: Observer starts again in the same console once it has installed a release, and 5 seconds after a crash, up to 5 crashes in 2 minutes. **Quit Observer…**, Ctrl+C and closing the console stop it for good. A shortcut to the script in the Startup folder starts Observer as you sign in. The README's "Keep it running" compares it with a plain console and the Windows service.
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
 
 ### Fixes
