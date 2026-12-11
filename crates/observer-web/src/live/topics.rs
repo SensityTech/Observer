@@ -93,6 +93,7 @@ pub(crate) fn runs(topic: Topic, features: &Features) -> bool {
 
 /// Opens a topic for one socket. Its events are subscribed to before its snapshot is taken, so
 /// that nothing falls between the two. `since` resumes the console after the line of that number.
+#[expect(clippy::too_many_lines, reason = "one arm per topic, read best as one match")]
 pub(crate) async fn open(
     topic: Topic,
     since: Option<u64>,

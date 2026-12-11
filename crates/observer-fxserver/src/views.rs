@@ -540,7 +540,7 @@ mod tests {
             "views": [],
             "recordings": [
                 {
-                    "id": "r1", "victim": 3, "killer": "12", "cause": -1569615261, "at": 1_800_000_000_000_i64,
+                    "id": "r1", "victim": 3, "killer": "12", "cause": -1_569_615_261, "at": 1_800_000_000_000_i64,
                     "parts": [
                         { "role": "victim", "done": true, "records": STANDARD.encode(&records) },
                         { "role": "killer", "done": false, "records": "" },
