@@ -135,7 +135,7 @@ export const useAttention = (period: Period): AttentionItem[] => {
                 <>
                     {name !== null && (
                         <>
-                            <Code>{name}</Code>{' '}
+                            <Code>{name}</Code> ·{' '}
                         </>
                     )}
                     {words.newCrash(entry.drops, entry.players)}
@@ -281,7 +281,7 @@ function AttentionRow({ item }: { item: AttentionItem }) {
     const { alert } = item;
     const time =
         alert === undefined ? item.time : format.dateTime(new Date(alert.lastAt), { dateStyle: undefined });
-    const facts = alert === undefined ? item.facts : [time ?? '', ...item.facts];
+    const { facts } = item;
     return (
         <li className="grid grid-cols-[46px_minmax(0,1fr)_auto] items-baseline gap-x-3.5 gap-y-1 border-b border-line py-2.75 last:border-b-0 max-md:grid-cols-[minmax(0,1fr)]">
             <span

@@ -12,10 +12,13 @@ import { PERIOD_SERIES, periodSeconds, type Period } from './period';
 export const usePeriodSeries = (period: Period) =>
     useQuery({ ...seriesQuery(period, PERIOD_SERIES), placeholderData: keepPreviousData });
 
-/** The period as Unix seconds, ending at the minute: a window that moves every render reads again. */
+/**
+ * The period as Unix seconds, ending with the minute under way: a window that moved at every render
+ * would be read again each time, one that ended at the minute would leave out its last seconds.
+ */
 export const usePeriodWindow = (period: Period) => {
     const now = useNow(60_000);
-    const to = Math.floor(now / 60_000) * 60;
+    const to = (Math.floor(now / 60_000) + 1) * 60;
     return { from: to - periodSeconds(period), to };
 };
 

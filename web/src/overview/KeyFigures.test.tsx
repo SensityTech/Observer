@@ -227,6 +227,9 @@ describe('Key figures', () => {
             )}${words.onlineUnit}`,
             words.runs(1, 0, 2),
         ]);
+        const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+        const events = new URL(asked.find((url) => url.includes('/metrics/events')) ?? '', 'http://lab');
+        expect(Number(events.searchParams.get('to'))).toBeGreaterThan(Date.now() / 1000);
         expect(figure(words.tick)).toEqual([
             '14ms',
             words.faster,

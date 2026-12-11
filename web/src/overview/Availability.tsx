@@ -78,6 +78,9 @@ export const hoursOf = (page: MetricsSeries, zone: string): Hour[] => {
     return hours;
 };
 
+/** The hour as the zone's clock starts it, `21:00`, even for a first hour the period cuts. */
+export const hourClock = (hour: Pick<Hour, 'hour'>) => `${String(hour.hour).padStart(2, '0')}:00`;
+
 export const stateOf = (hour: Pick<Hour, 'observed' | 'online'>): CellState => {
     if (hour.observed === 0) {
         return 'none';
@@ -104,7 +107,7 @@ export function Availability({ period }: { period: Period }) {
     const share = page === null ? null : onlineShare(page);
     const hours = page === null ? [] : hoursOf(page, zone);
     const label = (hour: Hour) => {
-        const clock = formatClock(locale, hour.start * 1000, zone);
+        const clock = hourClock(hour);
         const name = period === '24h' ? clock : `${formatDay(locale, hour.start * 1000, zone)} ${clock}`;
         const state = stateOf(hour);
         const cell = words.cell(name, words.states[state]);
@@ -167,8 +170,6 @@ export function Availability({ period }: { period: Period }) {
 
 /** A day as one row of hours, a time every three hours under it, every six on a phone. */
 function DayRow({ hours, label }: { hours: Hour[]; label: (hour: Hour) => string }) {
-    const { locale } = useI18n();
-    const zone = useSchedule().zone ?? 'UTC';
     const columns = { gridTemplateColumns: `repeat(${hours.length}, minmax(0, 1fr))` };
     return (
         <div aria-hidden="true">
@@ -194,7 +195,7 @@ function DayRow({ hours, label }: { hours: Hour[]; label: (hour: Hour) => string
                             hour.hour % 6 !== 0 && 'max-md:invisible',
                         )}
                     >
-                        {formatClock(locale, hour.start * 1000, zone)}
+                        {hourClock(hour)}
                     </span>
                 ))}
             </div>

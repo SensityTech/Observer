@@ -118,7 +118,8 @@ describe('Attention', () => {
         const { getByRole, live, say } = await card([NOT_LISTED]);
         const [[sentence, meta]] = events() as [[string, string]];
         expect(sentence).toBe(`${en.alerts.notListed}${en.alerts.unreachable}`);
-        expect(meta).toMatch(/· 32 times$/);
+        expect(meta).toBe('32 times');
+        expect(document.querySelector('li time')?.textContent).toMatch(/^\d\d:\d\d$/);
         expect(document.body.textContent).not.toContain(en.alerts.listing.override);
 
         fireEvent.click(getByRole('button', { name: en.alerts.listing.show }));
@@ -146,7 +147,7 @@ describe('Attention', () => {
 
         const [[sentence, meta]] = events() as [[string, string]];
         expect(sentence).toBe(`${en.alerts.securityAlert}FXServer's tree started powershell.exe`);
-        expect(meta).toMatch(/^\d\d:\d\d · 3 times · parent FXServer\.exe · left running, audited$/);
+        expect(meta).toBe('3 times · parent FXServer.exe · left running, audited');
         live.stop();
     });
 
@@ -155,9 +156,9 @@ describe('Attention', () => {
 
         const [hang, crash] = events() as [[string, string], [string, string]];
         expect(hang[0]).toBe(`${en.alerts.hang}svMain was waiting in futex`);
-        expect(hang[1]).toMatch(/· dump taken before the kill$/);
+        expect(hang[1]).toBe('dump taken before the kill');
         expect(crash[0]).toBe(`${en.alerts.crash}Access violation in citizen-scripting-lua.dll`);
-        expect(crash[1]).toMatch(/· 3rd time in 7 days · thread UV loop: svMain$/);
+        expect(crash[1]).toBe('3rd time in 7 days · thread UV loop: svMain');
         live.stop();
     });
 
