@@ -220,10 +220,6 @@ async fn run_until_stopped(
         Some(name) => Some(std::sync::Arc::new(crate::fxserver_rights::account(name)?)),
         None => None,
     };
-    #[cfg(any(windows, target_os = "linux"))]
-    let fxserver_apart = run_as.is_some();
-    #[cfg(not(any(windows, target_os = "linux")))]
-    let fxserver_apart = false;
     #[cfg(windows)]
     let rights = match &fxserver_account {
         Some(name) => Some(FolderRights {
@@ -280,7 +276,6 @@ async fn run_until_stopped(
         bridges: observer_fxserver::bridge::Bridges::default(),
         #[cfg(any(windows, target_os = "linux"))]
         run_as,
-        fxserver_apart,
         schedule,
     };
     // Each server's services, before FXServer boots: the default server first, whose controls the

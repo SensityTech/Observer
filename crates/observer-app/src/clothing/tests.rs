@@ -51,17 +51,11 @@ fn owner() -> Caller {
 
 impl Lab {
     async fn new() -> Self {
-        Self::with(false).await
+        Self::with_server(&["server-data"]).await
     }
 
-    /// FXServer as an account of its own when `apart`.
-    async fn with(fxserver_apart: bool) -> Self {
-        Self::with_server(&["server-data"], fxserver_apart).await
-    }
-
-    /// A lab whose server folder lies at `parts` under its folder, FXServer as an account of its
-    /// own when `fxserver_apart`.
-    async fn with_server(parts: &[&str], fxserver_apart: bool) -> Self {
+    /// A lab whose server folder lies at `parts` under its folder.
+    async fn with_server(parts: &[&str]) -> Self {
         let dir = Scratch::new();
         let db = dir.database().await;
         let clock = Clock::manual("2026-12-06T09:00:00Z".parse().unwrap());
@@ -96,7 +90,6 @@ impl Lab {
             data_dir: dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![dir.path().join("data")]),
-            fxserver_apart,
         })
         .unwrap();
         let hook = ClothingHook::default();
@@ -120,7 +113,6 @@ impl Lab {
             data_dir: self.dir.path().join("data"),
             servers: Servers::new(db, clock),
             own_paths: OwnPaths::of(vec![self.dir.path().join("data")]),
-            fxserver_apart: false,
         })
         .unwrap()
     }
@@ -316,11 +308,10 @@ async fn a_deleted_garment_leaves_a_dummy_and_waits_in_the_trash() {
 }
 
 /// FXServer as an account of its own may change the server folder, where Observer runs as the
-/// system: the build's files are copied there, never linked to Observer's, and a junction it
-/// plants is never followed.
+/// system: a junction it plants is never followed.
 #[tokio::test]
-async fn a_deployment_under_fxserver_s_own_account_copies_the_build_and_follows_no_junction() {
-    let lab = Lab::with(true).await;
+async fn a_deployment_follows_no_junction_planted_in_its_work_folder() {
+    let lab = Lab::new().await;
     let id = lab.project_with_a_top().await;
     lab.clothing.build(&id).await.unwrap();
 
@@ -340,17 +331,6 @@ async fn a_deployment_under_fxserver_s_own_account_copies_the_build_and_follows_
         .find(|path| fs::read(lab.resource().join(path.as_str())).unwrap() == blob)
         .expect("the model is deployed")
         .clone();
-    let mut deployed = fs::OpenOptions::new()
-        .append(true)
-        .open(lab.resource().join(&model))
-        .unwrap();
-    std::io::Write::write_all(&mut deployed, b"written by FXServer").unwrap();
-    drop(deployed);
-    assert_eq!(
-        lab.clothing.inner.store.read_blob(&digest).unwrap(),
-        blob,
-        "a deployed file is the resource's own copy"
-    );
     let refused = lab.clothing.roll_back(&owner(), &id).await.unwrap_err();
     assert_eq!(refused.code(), Some(ErrorCode::ClothingNothingToRollBack));
 
@@ -653,7 +633,7 @@ async fn a_deployment_says_how_many_files_lie_at_a_path_too_long_for_fxserver_on
     assert!(!lines[0].contains("FXServer on Windows"), "{lines:?}");
 
     let deep_folder = ["d".repeat(120), "e".repeat(60), "server-data".to_owned()];
-    let deep = Lab::with_server(&deep_folder.iter().map(String::as_str).collect::<Vec<_>>(), false).await;
+    let deep = Lab::with_server(&deep_folder.iter().map(String::as_str).collect::<Vec<_>>()).await;
     let id = deep.project_with_a_top().await;
     deep.clothing.build(&id).await.unwrap();
     let server = deep_folder
@@ -2010,6 +1990,78 @@ async fn a_file_lost_from_the_store_comes_back_from_the_deployed_resource() {
     let repaired = lab.clothing.check_store(&caller, true).await.unwrap();
     assert_eq!(repaired.repaired, std::slice::from_ref(&model));
     assert_eq!(store.read_blob(&model).unwrap(), b"model");
+}
+
+const DEPLOYED_TOP: &str =
+    "stream/mp_m_freemode_01_mp_m_clothes/jbib/mp_m_freemode_01_mp_m_clothes^jbib_000_u.ydd";
+
+/// The top's model written over where it is deployed, as an editor, `cp` or an SFTP server writes a
+/// file: the same file, truncated, then the new bytes.
+fn written_over_in_place(lab: &Lab) {
+    fs::write(lab.resource().join(DEPLOYED_TOP), b"edited on the server").unwrap();
+}
+
+/// Every version names the model by its digest: the store's file is what they all hold.
+async fn assert_the_store_holds_the_model(lab: &Lab, model: &str) {
+    assert_eq!(lab.clothing.inner.store.read_blob(model).unwrap(), b"model");
+    let health = lab.clothing.check_store(&owner(), false).await.unwrap();
+    assert!(health.damaged.is_empty(), "{:?}", health.damaged);
+}
+
+#[tokio::test]
+async fn a_deployed_file_written_over_in_place_leaves_the_store_and_its_versions_as_they_were() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let model = lab.clothing.view(&id).await.unwrap().project.items[0]
+        .asset
+        .clone()
+        .unwrap();
+    assert_eq!(fs::read(lab.resource().join(DEPLOYED_TOP)).unwrap(), b"model");
+
+    written_over_in_place(&lab);
+
+    assert_the_store_holds_the_model(&lab, &model).await;
+}
+
+#[tokio::test]
+async fn a_resource_deployed_as_links_to_the_store_is_deployed_next_as_its_own_copies() {
+    let lab = Lab::new().await;
+    let id = lab.project_with_a_top().await;
+    lab.clothing.build(&id).await.unwrap();
+    lab.hook.before_spawn(&lab.server(), 1).await;
+    let view = lab.clothing.view(&id).await.unwrap();
+    let top = view.project.items[0].clone();
+    let model = top.asset.clone().unwrap();
+    // As a deployment before copies were made left it: the store's own file in the resource.
+    let deployed = lab.resource().join(DEPLOYED_TOP);
+    fs::remove_file(&deployed).unwrap();
+    fs::hard_link(lab.clothing.inner.store.blob_path(&model).unwrap(), &deployed).unwrap();
+    lab.clothing
+        .edit(
+            &owner(),
+            &id,
+            EditBatch {
+                base_revision: view.revision,
+                edits: vec![Edit::RenameItem {
+                    id: top.id.clone(),
+                    label: "Renamed".to_owned(),
+                }],
+            },
+        )
+        .await
+        .unwrap();
+    lab.clothing.build(&id).await.unwrap();
+    let lines = lab.hook.before_spawn(&lab.server(), 2).await;
+    assert!(
+        lines.iter().any(|line| line.contains("put in place")),
+        "{lines:?}"
+    );
+
+    written_over_in_place(&lab);
+
+    assert_the_store_holds_the_model(&lab, &model).await;
 }
 
 #[tokio::test]

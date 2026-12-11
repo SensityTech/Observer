@@ -87,6 +87,32 @@ const FORECAST_LABEL_ROOM = 88;
 const SHORTEST_ZOOM = 60;
 const LOG_FLOOR = 0.01;
 
+/**
+ * The instant at `x` of a plot `width` wide, where the first bucket's start is drawn at `first` and
+ * the second's at `second`: the inverse of `instantX`, the plot's edges being the window's. The
+ * library's own `coordinateToLogical` gives a whole bar, a whole hour over 30 days.
+ */
+export const instantAt = (
+    timeline: Timeline,
+    x: number,
+    width: number,
+    first: number | null,
+    second: number | null,
+) => {
+    const end = timeline.from + timeline.buckets * timeline.step;
+    if (x <= 0) {
+        return timeline.from;
+    }
+    if (x >= width) {
+        return end;
+    }
+    if (first === null || second === null || second <= first) {
+        return null;
+    }
+    const at = timeline.from + ((x - first) / (second - first)) * timeline.step;
+    return Math.min(end, Math.max(timeline.from, Math.round(at)));
+};
+
 /** Where a frame time sits on the frame lane: its logarithm, from a hundredth of a millisecond. */
 const decade = (ms: number) => Math.log10(Math.max(LOG_FLOOR, ms));
 const WEEK = 7 * 86_400;
@@ -784,41 +810,55 @@ export default function TimelineChart(props: TimelineChartProps) {
         api.setCrosshairPosition(value, time, first.series);
     }, [cursor, timeline]);
 
-    const timeAt = (offsetX: number) => {
+    // The pointer is read against the drag surface, never the element under it (offsetX): that
+    // is one of the library's canvases, which start right of the price scale.
+    const surfaceX = (event: PointerEvent<HTMLDivElement>) =>
+        Math.min(
+            placed.left + placed.width,
+            Math.max(placed.left, event.clientX - event.currentTarget.getBoundingClientRect().left),
+        );
+    const timeAt = (x: number) => {
         const api = chart.current;
         if (api === null) {
             return null;
         }
-        const time = api.timeScale().coordinateToTime(offsetX - placed.left);
-        return time === null ? null : (time as number);
+        const scale = api.timeScale();
+        return instantAt(
+            timeline,
+            x - placed.left,
+            placed.width,
+            scale.timeToCoordinate(timeline.from as UTCTimestamp),
+            scale.timeToCoordinate((timeline.from + timeline.step) as UTCTimestamp),
+        );
     };
 
     const pointerDown = (event: PointerEvent<HTMLDivElement>) => {
         if (event.button !== 0 || event.pointerType === 'touch') {
             return;
         }
-        const x = event.nativeEvent.offsetX;
+        // Held until the button is let go, so that a drag past the plot's edge zooms to that edge.
+        event.currentTarget.setPointerCapture(event.pointerId);
+        const x = surfaceX(event);
         setDrag({ from: x, to: x });
     };
     const pointerMove = (event: PointerEvent<HTMLDivElement>) => {
         if (drag !== null) {
-            const x = event.nativeEvent.offsetX;
-            setDrag({ ...drag, to: x });
+            setDrag({ ...drag, to: surfaceX(event) });
         }
     };
-    const pointerUp = () => {
+    const pointerUp = (event: PointerEvent<HTMLDivElement>) => {
         if (drag === null) {
             return;
         }
         setDrag(null);
-        if (Math.abs(drag.to - drag.from) < LEAST_DRAG) {
+        const to = surfaceX(event);
+        if (Math.abs(to - drag.from) < LEAST_DRAG) {
             return;
         }
-        const a = timeAt(Math.min(drag.from, drag.to));
-        const b = timeAt(Math.max(drag.from, drag.to));
+        const a = timeAt(Math.min(drag.from, to));
+        const b = timeAt(Math.max(drag.from, to));
         if (a !== null && b !== null) {
-            const to = b + timeline.step;
-            onZoom(a, Math.max(to, a + SHORTEST_ZOOM));
+            onZoom(a, Math.max(b, a + SHORTEST_ZOOM));
         }
     };
 
@@ -896,6 +936,7 @@ export default function TimelineChart(props: TimelineChartProps) {
                 onPointerDown={pointerDown}
                 onPointerMove={pointerMove}
                 onPointerUp={pointerUp}
+                onPointerCancel={() => setDrag(null)}
                 onPointerLeave={() => {
                     setDrag(null);
                     hovering.current = false;

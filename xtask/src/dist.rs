@@ -18,6 +18,12 @@ use crate::{build_panel, built, cargo, root};
 
 const VERSION: &str = env!("CARGO_PKG_VERSION");
 const LICENCES: &str = "THIRD-PARTY-LICENCES.txt";
+/// What the Startup folder or a task at log on starts: Observer from the script's own folder, started
+/// again after an update or a crash. See the README's "Keep it running".
+const START_SCRIPT: (&str, &[u8]) = (
+    "start-observer.bat",
+    b"@cd /d \"%~dp0\" && \"%~dp0observer.exe\" run --keep-running\r\n",
+);
 /// How the DLLs start that a Windows executable imports when it needs the Visual C++
 /// redistributable.
 const CRT_IMPORTS: [&str; 3] = ["vcruntime140", "msvcp140", "api-ms-win-crt-"];
@@ -323,7 +329,7 @@ fn write_zip(path: &Path, date: &str, executable: &str, binary: &[u8], notices: 
     let options = SimpleFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .last_modified_time(stamp);
-    for (name, data) in [(executable, binary), (LICENCES, notices)] {
+    for (name, data) in [(executable, binary), START_SCRIPT, (LICENCES, notices)] {
         zip.start_file(name, options)?;
         zip.write_all(data)?;
     }
@@ -386,6 +392,8 @@ fn size(bytes: usize) -> String {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Read as _;
+
     use super::*;
 
     /// A PE32+ executable that imports KERNEL32.dll and delay-loads the DLL named at `delayed`,
@@ -477,6 +485,27 @@ mod tests {
         assert_eq!(days_from_civil(1970, 1, 1), 0);
         assert_eq!(days_from_civil(2026, 10, 28), 20_754);
         assert_eq!(civil("2026-10-28").unwrap(), (2026, 10, 28));
+    }
+
+    #[test]
+    fn the_windows_archive_holds_the_script_that_keeps_observer_running() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("observer.zip");
+
+        write_zip(&path, "2026-12-11", "observer.exe", b"binary", b"notices").unwrap();
+
+        let mut zip = zip::ZipArchive::new(File::open(&path).unwrap()).unwrap();
+        let names: Vec<_> = zip.file_names().collect();
+        assert_eq!(names.len(), 3, "{names:?}");
+        let mut script = String::new();
+        zip.by_name("start-observer.bat")
+            .unwrap()
+            .read_to_string(&mut script)
+            .unwrap();
+        assert_eq!(
+            script,
+            "@cd /d \"%~dp0\" && \"%~dp0observer.exe\" run --keep-running\r\n"
+        );
     }
 
     #[test]
