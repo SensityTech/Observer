@@ -401,7 +401,8 @@ impl Server {
             development: false,
             supervision: supervision.clone(),
             schedule: schedule.status(),
-        });
+        })
+        .await;
         let statistics = Statistics::new(
             features.clone(),
             Some(metrics.clone()),

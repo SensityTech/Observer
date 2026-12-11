@@ -57,6 +57,12 @@ pub struct UpdatesView {
     /// The next restart an install can wait for: the schedule's, or a single one planned, while
     /// FXServer runs.
     pub next_restart_at: Option<Timestamp>,
+    /// A newer stable release installs by itself: downloaded and verified once found, then
+    /// installed at the next scheduled restart.
+    pub auto_install: bool,
+    /// The release that does not install by itself again, since an install of it did not go
+    /// through. A newer one does.
+    pub held_back: Option<HeldBack>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -137,7 +143,11 @@ pub struct UpdateJob {
     pub when: UpdateWhen,
     pub step: UpdateStep,
     pub state: UpdateJobState,
+    /// Who asked for it; nobody when it began by itself.
     pub started_by: String,
+    /// Started by Observer itself, as [`UpdatesView::auto_install`] has it: it only ever takes the
+    /// place of a scheduled restart.
+    pub automatic: bool,
     pub started_at: Timestamp,
     pub finished_at: Option<Timestamp>,
     pub download: Option<DownloadProgress>,
@@ -241,6 +251,46 @@ pub enum RollbackReason {
     Crashed,
     /// Observer could not put the new executable in place: the previous one never stopped being.
     Swap,
+}
+
+/// A release left to the owner: Observer does not install it by itself again.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub struct HeldBack {
+    pub version: String,
+    pub reason: HoldReason,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+#[ts(export)]
+pub enum HoldReason {
+    /// Its download or its verification failed.
+    Failed,
+    /// The owner cancelled its install.
+    Cancelled,
+    /// It did not finish starting: the previous version came back.
+    RolledBack,
+    /// The owner chose not to install it.
+    Declined,
+}
+
+/// `POST /api/updates/decline`.
+#[derive(Debug, Clone, Deserialize, TS)]
+#[serde(deny_unknown_fields)]
+#[ts(export)]
+pub struct DeclineUpdate {
+    /// The version the owner saw.
+    pub version: String,
+}
+
+/// `PUT /api/updates/settings`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize, TS)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+#[ts(export)]
+pub struct UpdateSettings {
+    pub auto_install: bool,
 }
 
 /// `POST /api/updates/install`.

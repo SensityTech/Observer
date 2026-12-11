@@ -220,7 +220,8 @@ pub(crate) fn routes() -> Vec<Route> {
     // password again, to begin one or to stop it half-way.
     let restore_backups = Reauthenticated(P::BACKUPS_RESTORE);
     // A release replaces the executable the host runs: the owner's alone, with the password again
-    // to install one. Reading and checking reach GitHub only, with nothing of the owner's.
+    // to install one, or to let newer ones install by themselves. Reading and checking reach
+    // GitHub only, with nothing of the owner's.
     let read_updates = Owner;
     let install_update = ReauthenticatedOwner;
     // The build archive is Observer's: what a server's builds take, held on every server. Its
@@ -603,10 +604,12 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::POST,   "/build-archive/import",                  change_archive,  build_archive::import),
         route(M::PUT,    "/build-archive/{program}/{build}",       manage_archive,  build_archive::pin),
         route(M::POST,   "/build-archive/{program}/{build}/remove", remove_archived, build_archive::remove),
-        route(M::GET,    "/updates",         read_updates,   updates::view),
-        route(M::POST,   "/updates/check",   read_updates,   updates::check),
-        route(M::POST,   "/updates/install", install_update, updates::install),
-        route(M::DELETE, "/updates/install", install_update, updates::cancel),
+        route(M::GET,    "/updates",          read_updates,   updates::view),
+        route(M::POST,   "/updates/check",    read_updates,   updates::check),
+        route(M::POST,   "/updates/install",  install_update, updates::install),
+        route(M::DELETE, "/updates/install",  install_update, updates::cancel),
+        route(M::POST,   "/updates/decline",  install_update, updates::decline),
+        route(M::PUT,    "/updates/settings", install_update, updates::change_settings),
     ]
 }
 

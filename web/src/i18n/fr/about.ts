@@ -69,6 +69,39 @@ export const updates = section('updates', {
     verifying: 'Vérification de la signature, des sommes de contrôle, et que le nouvel exécutable se lance.',
     waiting: (time) => `Vérifiée. Observer redémarre dessus au prochain redémarrage, ${time}.`,
     waitingUnknown: 'Vérifiée. Observer redémarre dessus au prochain redémarrage.',
+    auto: {
+        on: 'Les nouvelles versions stables s’installent d’elles-mêmes au prochain redémarrage planifié.',
+        off: 'Les nouvelles versions attendent que vous les installiez.',
+        change: 'Modifier dans les paramètres',
+        began: 'Observer a commencé cette installation de lui-même, en trouvant la version.',
+        waiting: (time) =>
+            `Vérifiée. Elle s’installe d’elle-même au prochain redémarrage planifié, ${time}. Annulez pour garder cette version\u00a0: Observer vous laisse alors celle-ci.`,
+        waitingNone:
+            'Vérifiée. Elle s’installe d’elle-même au prochain redémarrage planifié, et aucun n’est prévu tant que FXServer tourne\u00a0: planifiez des redémarrages dans Paramètres › Redémarrages. D’ici là, rien ne change.',
+        heldBack: {
+            failed: (version) =>
+                `Observer n’installe pas ${version} de lui-même\u00a0: son installation a échoué. Installez-la ici, ou attendez une version plus récente.`,
+            cancelled: (version) =>
+                `Observer n’installe pas ${version} de lui-même\u00a0: son installation a été annulée. Installez-la ici, ou attendez une version plus récente.`,
+            rolledBack: (version) =>
+                `Observer n’installe pas ${version} de lui-même\u00a0: elle n’a pas démarré. Installez-la ici, ou attendez une version plus récente.`,
+            declined: (version) =>
+                `Observer n’installe pas ${version} de lui-même\u00a0: vous l’avez refusée. Installez-la ici, ou attendez une version plus récente.`,
+        },
+    },
+    prompt: {
+        title: (version) => `Observer ${version} est sorti`,
+        intro: (current, version) =>
+            `Cet Observer tourne en ${current}. Voici ce que change ${version}, d’après ses notes de version.`,
+        byItself: (version, time) =>
+            `Observer a vérifié ${version} et l’installe de lui-même au prochain redémarrage planifié, ${time}, comme le veut Paramètres › Mises à jour. Voici ce qu’elle change.`,
+        byItselfNone: (version) =>
+            `Observer a vérifié ${version} et l’installe de lui-même au prochain redémarrage planifié, comme le veut Paramètres › Mises à jour\u202f; aucun n’est prévu tant que FXServer tourne. Voici ce qu’elle change.`,
+        alsoAuto: 'Désormais, installer les nouvelles versions stables d’elles-mêmes',
+        later: 'Plus tard',
+        decline: 'Pas cette version',
+        ok: 'OK',
+    },
     restarting: (version) =>
         `Observer redémarre sur ${version}. Le panel se reconnecte et se recharge de lui-même.`,
     cancel: 'Annuler',

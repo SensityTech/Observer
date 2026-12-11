@@ -114,6 +114,7 @@ import type { ToolRunMode } from '../api/generated/ToolRunMode';
 import type { ToolRunOutcome } from '../api/generated/ToolRunOutcome';
 import type { ToolTrigger } from '../api/generated/ToolTrigger';
 import type { TrendVerdict } from '../api/generated/TrendVerdict';
+import type { HoldReason } from '../api/generated/HoldReason';
 import type { RollbackReason } from '../api/generated/RollbackReason';
 import type { UpdateBlock } from '../api/generated/UpdateBlock';
 import type { UpdateStep } from '../api/generated/UpdateStep';
@@ -4828,6 +4829,10 @@ export const en = {
                 name: 'Features',
                 about: 'Turn off what you do not use. A feature that is off runs nothing: no task in the background, no open port, no page, and its routes answer that it is off. What it kept stays until you delete it.',
             },
+            updates: {
+                name: 'Updates',
+                about: "How Observer's own releases are installed. Checking for one and installing it by hand is on the About page.",
+            },
             servers: {
                 name: 'Servers',
                 about: 'The game servers this Observer runs, each with its own folder, FXServer, schedule and records. The first one keeps everything Observer had before there were others.',
@@ -5077,6 +5082,10 @@ export const en = {
             switchUpdates: {
                 label: 'Updates',
                 about: 'Every 6 hours, Observer asks GitHub for a newer release, which the owner installs from the About page. Off, Observer never contacts GitHub.',
+            },
+            autoInstall: {
+                label: 'Install new releases by themselves',
+                about: 'A newer stable release is downloaded and verified as soon as Observer finds it, then installed at the next scheduled restart, whose warnings your resources hear. Never a pre-release. A release whose install failed, was cancelled or did not start is left to you; a newer one installs.',
             },
             changesEnabled: {
                 label: 'Take a snapshot at each start',
@@ -6127,6 +6136,28 @@ export const en = {
                 'You reach this panel from another machine. Once this is saved, this browser loses it: the way in is then the hub, or a browser on the host.',
             awayConfirm: 'Save',
         },
+        updates: {
+            off: 'Update checks are off: Observer never contacts GitHub, and nothing installs.',
+            turnOn: 'Turn them on under Features',
+            loadFailed: 'The updates could not be read.',
+            group: 'Releases of Observer',
+            saved: 'Saved.',
+            discarded: 'Changes dropped.',
+            nextRestart: (time: string) =>
+                `The next scheduled restart is ${time}: a release found before then installs at it.`,
+            noRestart:
+                'No restart is scheduled while FXServer runs: a release found waits until one is. Plan restarts under Restarts.',
+            planned: (version: string, time: string) =>
+                `Observer ${version} is verified and installs at the next scheduled restart, ${time}.`,
+            plannedNoRestart: (version: string) =>
+                `Observer ${version} is verified and waits for a scheduled restart.`,
+            underWay: (version: string) => `Observer ${version} is being downloaded and verified.`,
+            seeIt: 'See it on the About page, where you can cancel it',
+            confirmTitle: 'Let new releases install by themselves?',
+            confirmNote:
+                'The About page says what is planned and when, and cancels it; a window says so when you open the panel. Turn this off here at any time.',
+            confirm: 'Turn on',
+        },
         panel: {
             file: (path: string) => `Read from ${path} when Observer starts.`,
             noHosts: 'None: the panel answers to its addresses and localhost only.',
@@ -6441,6 +6472,8 @@ export const en = {
             observer_update_started: 'Observer update started',
             observer_update_cancelled: 'Observer update cancelled',
             observer_update_finished: 'Observer update finished',
+            observer_update_settings_changed: 'Automatic Observer updates changed',
+            observer_update_declined: 'Observer update declined',
             resource_started: 'Resource started',
             resource_stopped: 'Resource stopped',
             resource_restarted: 'Resource restarted',
@@ -6694,6 +6727,9 @@ export const en = {
             autoRollback: 'Automatic return',
             branches: 'Test branches',
             followLatest: 'Follow the latest build',
+            byItself: 'By itself',
+            autoInstall: 'Install new releases by themselves',
+            autoInstallOff: 'As automatic installs were turned off',
             dataPath: 'Data folder',
             cfgFile: 'Config file',
             edition: 'Edition',
@@ -7048,6 +7084,39 @@ export const en = {
         verifying: 'Checking the signature, the checksums, and that the new executable runs.',
         waiting: (time: string) => `Verified. Observer restarts into it at the next restart, ${time}.`,
         waitingUnknown: 'Verified. Observer restarts into it at the next restart.',
+        auto: {
+            on: 'New stable releases install by themselves at the next scheduled restart.',
+            off: 'New releases wait for you to install them.',
+            change: 'Change in Settings',
+            began: 'Observer began this install by itself, once it found the release.',
+            waiting: (time: string) =>
+                `Verified. It installs by itself at the next scheduled restart, ${time}. Cancel to keep this version: Observer then leaves this release to you.`,
+            waitingNone:
+                'Verified. It installs by itself at the next scheduled restart, and none is planned while FXServer runs: plan restarts under Settings › Restarts. Until then, nothing changes.',
+            heldBack: {
+                failed: (version: string) =>
+                    `Observer does not install ${version} by itself: its install failed. Install it here, or wait for a newer release.`,
+                cancelled: (version: string) =>
+                    `Observer does not install ${version} by itself: its install was cancelled. Install it here, or wait for a newer release.`,
+                rolledBack: (version: string) =>
+                    `Observer does not install ${version} by itself: it did not start. Install it here, or wait for a newer release.`,
+                declined: (version: string) =>
+                    `Observer does not install ${version} by itself: you chose not to. Install it here, or wait for a newer release.`,
+            } satisfies Record<HoldReason, (version: string) => string>,
+        },
+        prompt: {
+            title: (version: string) => `Observer ${version} is out`,
+            intro: (current: string, version: string) =>
+                `This Observer runs ${current}. Here is what ${version} changes, as its release notes say.`,
+            byItself: (version: string, time: string) =>
+                `Observer verified ${version} and installs it by itself at the next scheduled restart, ${time}, as Settings › Updates has it. Here is what it changes.`,
+            byItselfNone: (version: string) =>
+                `Observer verified ${version} and installs it by itself at the next scheduled restart, as Settings › Updates has it; none is planned while FXServer runs. Here is what it changes.`,
+            alsoAuto: 'From now on, install new stable releases by themselves',
+            later: 'Later',
+            decline: 'Not this version',
+            ok: 'OK',
+        },
         restarting: (version: string) =>
             `Observer is restarting into ${version}. The panel reconnects and reloads by itself.`,
         cancel: 'Cancel',

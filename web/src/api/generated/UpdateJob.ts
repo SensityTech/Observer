@@ -5,7 +5,16 @@ import type { UpdateJobState } from "./UpdateJobState";
 import type { UpdateStep } from "./UpdateStep";
 import type { UpdateWhen } from "./UpdateWhen";
 
-export type UpdateJob = { version: string, when: UpdateWhen, step: UpdateStep, state: UpdateJobState, startedBy: string, startedAt: string, finishedAt: string | null, download: DownloadProgress | null, 
+export type UpdateJob = { version: string, when: UpdateWhen, step: UpdateStep, state: UpdateJobState, 
+/**
+ * Who asked for it; nobody when it began by itself.
+ */
+startedBy: string, 
+/**
+ * Started by Observer itself, as [`UpdatesView::auto_install`] has it: it only ever takes the
+ * place of a scheduled restart.
+ */
+automatic: boolean, startedAt: string, finishedAt: string | null, download: DownloadProgress | null, 
 /**
  * The restart it waits for, once verified.
  */

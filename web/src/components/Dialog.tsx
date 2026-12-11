@@ -22,6 +22,11 @@ type DialogProps = {
      * key, only a button of the footer closes it.
      */
     dismissible?: boolean;
+    /**
+     * Starts on the first field. Off for a dialog read from its top, whose field comes below what it
+     * says: the browser then starts on the first thing to focus, and the text stays in view.
+     */
+    focusField?: boolean;
 };
 
 /**
@@ -38,6 +43,7 @@ export function Dialog({
     role,
     className,
     dismissible = true,
+    focusField = true,
 }: DialogProps) {
     const ref = useRef<HTMLDialogElement>(null);
     const titleId = useId();
@@ -50,6 +56,9 @@ export function Dialog({
             return;
         }
         dialog.showModal();
+        if (!focusField) {
+            return () => dialog.close();
+        }
         // Chrome counts a body that scrolls as the first thing to focus: start on the first field.
         const field = () => dialog.querySelector<HTMLElement>(FIELD);
         const first = field();
@@ -74,7 +83,7 @@ export function Dialog({
             arrival.disconnect();
             dialog.close();
         };
-    }, []);
+    }, [focusField]);
 
     useEffect(() => {
         const dialog = ref.current;
