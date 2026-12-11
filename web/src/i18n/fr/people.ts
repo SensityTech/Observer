@@ -166,10 +166,10 @@ export const users = section('users', {
     twoFactorChip: 'Double authentification',
     twoFactor: {
         title: 'Double authentification',
-        require: 'L’exiger de chaque compte à mot de passe',
-        about: 'Un compte qui ne l’a pas ne peut que la configurer, depuis sa propre page, tant qu’il ne l’a pas fait. Les comptes qui se connectent avec Discord ne sont pas concernés : Discord vérifie qui ils sont.',
+        require: 'L’exiger de chaque compte',
+        about: 'Un compte qui ne l’a pas ne peut que la configurer, depuis sa propre page, tant qu’il ne l’a pas fait. Un compte qui se connecte avec Discord doit l’avoir activée sur Discord, ce qu’Observer vérifie à chacune de ses connexions avec Discord.',
         ownerFirst: 'Activez-la d’abord pour votre propre compte, dans Mon compte.',
-        on: 'Chaque compte à mot de passe a désormais besoin de la double authentification.',
+        on: 'Chaque compte a désormais besoin de la double authentification.',
         off: 'Les comptes n’ont plus besoin de la double authentification.',
         loadFailed: 'L’exigence n’a pas pu être chargée.',
     },
@@ -350,7 +350,7 @@ export const myAccount = section('myAccount', {
         newCodes: 'Nouveaux codes de secours',
         turnOff: 'Désactiver',
         discord:
-            'Vous vous connectez avec Discord, qui vérifie qui vous êtes. Activez la double authentification dans les réglages de Discord.',
+            'Vous vous connectez avec Discord, qui vérifie qui vous êtes. Activez la double authentification dans les réglages de Discord\u00a0: quand le propriétaire l’exige, Observer la vérifie à chaque connexion avec Discord.',
         loadFailed: 'La double authentification n’a pas pu être chargée.',
         turnedOn: 'La double authentification est activée.',
         turnedOff: 'La double authentification est désactivée.',

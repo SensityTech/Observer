@@ -27,7 +27,7 @@ use observer_domain::permissions::Permissions;
 use observer_store::discord::{self as store, DiscordRow, DiscordSecrets};
 use observer_store::roles::{self, Source};
 use observer_store::users::{self, NewUser, UserRow};
-use observer_store::{Connection, Database, sessions};
+use observer_store::{Connection, Database, sessions, two_factor};
 use reqwest::Url;
 use serde_json::json;
 use sha2::{Digest, Sha256};
@@ -37,7 +37,7 @@ use tracing::warn;
 
 use self::api::{App, DiscordApi, DiscordUser, Failure, ISSUER};
 use self::flow::{Flows, Grant, Pending, Purpose};
-use crate::accounts::{Accounts, MAX_USERNAME_BYTES, check_username};
+use crate::accounts::{Accounts, MAX_USERNAME_BYTES, check_username, must_set_up_two_factor};
 use crate::audit::Record;
 use crate::sessions::{Caller, Client, SignedIn, live_user, open};
 use crate::users::difference;
@@ -474,6 +474,10 @@ impl Discord {
                 if user.discord_roles.is_empty() {
                     return Err(ErrorCode::DiscordNoRole.into());
                 }
+                // The owner may have asked for two-factor authentication since Discord answered.
+                if must_set_up_two_factor(&user) {
+                    return Err(ErrorCode::DiscordTwoFactorRequired.into());
+                }
                 user.last_login_at = Some(now);
                 users::update(tx, &user)?;
                 let signed_in = open(tx, &user, &client, now)?;
@@ -554,43 +558,53 @@ impl Discord {
         Ok(held)
     }
 
-    /// Finds or makes the account of a Discord user who holds `held`, or turns them away.
+    /// Finds or makes the account of a Discord user who holds `held`, or turns them away: when they
+    /// hold no role, or have no two-factor authentication on Discord while the owner asks for it.
+    /// What Discord says of their two-factor authentication is kept on the account.
     async fn admit(&self, user: &DiscordUser, held: Vec<i64>, client: &Client) -> Result<i64, Error> {
         let now = self.inner.clock.now();
         if held.is_empty() {
-            let record = Record::anonymous(client, AuditAction::DiscordLoginRefused)
-                .target(&user.username)
-                .outcome(Outcome::Denied)
-                .details(json!({ "discordId": user.id, "reason": ErrorCode::DiscordNoRole }));
+            let record = refusal(user, client, ErrorCode::DiscordNoRole);
             self.inner
                 .db
                 .write(move |tx| -> Result<_, Error> { Ok(record.write(tx, now)?) })
                 .await?;
             return Err(ErrorCode::DiscordNoRole.into());
         }
+        let refused = refusal(user, client, ErrorCode::DiscordTwoFactorRequired);
         let (user, client) = (user.clone(), client.clone());
         let id = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
-                if let Some(account) = users::find_by_discord(tx, &user.id)? {
+                let found = users::find_by_discord(tx, &user.id)?;
+                if let Some(account) = &found {
+                    users::set_discord_two_factor(tx, account.id, user.mfa_enabled)?;
+                }
+                if two_factor::required(tx)? && !user.mfa_enabled {
+                    refused.write(tx, now)?;
+                    return Ok(None);
+                }
+                if let Some(account) = found {
                     hold(tx, &account, &held, now)?;
-                    return Ok(account.id);
+                    return Ok(Some(account.id));
                 }
                 let account = create(tx, &user, now)?;
+                users::set_discord_two_factor(tx, account.id, user.mfa_enabled)?;
                 roles::set_held(tx, account.id, Source::Discord, &held)?;
                 Record::signed_in(&account, &client, AuditAction::UserCreated)
                     .target(&account.username)
                     .details(json!({ "userId": account.id, "discordId": user.id, "discordRoles": held }))
                     .write(tx, now)?;
-                Ok(account.id)
+                Ok(Some(account.id))
             })
             .await?;
         self.inner.accounts.sessions_changed();
-        Ok(id)
+        id.ok_or_else(|| ErrorCode::DiscordTwoFactorRequired.into())
     }
 
-    /// Marks the session as just re-authenticated, when the Discord user is the account's.
+    /// Marks the session as just re-authenticated, when the Discord user is the account's, holds a
+    /// role, and has two-factor authentication on Discord if the owner asks for it.
     async fn confirm(
         &self,
         user: &DiscordUser,
@@ -600,8 +614,9 @@ impl Discord {
         client: &Client,
     ) -> Result<(), Error> {
         let now = self.inner.clock.now();
-        let (discord_id, client) = (user.id.clone(), client.clone());
-        let confirmed = self
+        let refused = refusal(user, client, ErrorCode::DiscordTwoFactorRequired);
+        let (discord_id, mfa_enabled, client) = (user.id.clone(), user.mfa_enabled, client.clone());
+        let refused_for = self
             .inner
             .db
             .write(move |tx| -> Result<_, Error> {
@@ -613,8 +628,13 @@ impl Discord {
                     return Err(ErrorCode::DiscordOtherAccount.into());
                 }
                 hold(tx, &account, &held, now)?;
+                users::set_discord_two_factor(tx, account.id, mfa_enabled)?;
                 if held.is_empty() {
-                    return Ok(false);
+                    return Ok(Some(ErrorCode::DiscordNoRole));
+                }
+                if two_factor::required(tx)? && !mfa_enabled {
+                    refused.write(tx, now)?;
+                    return Ok(Some(ErrorCode::DiscordTwoFactorRequired));
                 }
                 session.reauthenticated_at = Some(now);
                 sessions::update(tx, &session)?;
@@ -622,12 +642,12 @@ impl Discord {
                     .target(&account.username)
                     .details(json!({ "method": "discord" }))
                     .write(tx, now)?;
-                Ok(true)
+                Ok(None)
             })
             .await?;
-        if !confirmed {
+        if let Some(code) = refused_for {
             self.inner.accounts.sessions_changed();
-            return Err(ErrorCode::DiscordNoRole.into());
+            return Err(code.into());
         }
         Ok(())
     }
@@ -675,6 +695,14 @@ impl Discord {
             last_sync: lock(&self.inner.last_sync).clone(),
         }
     }
+}
+
+/// Discord's sign-in refused for `reason`, audited with who Discord said the user is.
+fn refusal(user: &DiscordUser, client: &Client, reason: ErrorCode) -> Record {
+    Record::anonymous(client, AuditAction::DiscordLoginRefused)
+        .target(&user.username)
+        .outcome(Outcome::Denied)
+        .details(json!({ "discordId": user.id, "reason": reason }))
 }
 
 /// Gives `account` the Discord roles `held`, and signs it out everywhere when none is left. The

@@ -76,6 +76,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::SftpListenPinned
         | ErrorCode::DiscordNoRole
         | ErrorCode::DiscordOtherAccount
+        | ErrorCode::DiscordTwoFactorRequired
         | ErrorCode::NodeCapped
         | ErrorCode::PairingRefused
         | ErrorCode::HubIdentityMismatch => StatusCode::FORBIDDEN,

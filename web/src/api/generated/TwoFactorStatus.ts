@@ -5,6 +5,6 @@
  */
 export type TwoFactorStatus = { enabled: boolean, enabledAt: string | null, 
 /**
- * The owner asks every account with a password for it.
+ * The owner asks every account for it: an account that signs in with Discord, on Discord.
  */
 required: boolean, recoveryCodesLeft: number, };

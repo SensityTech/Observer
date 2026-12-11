@@ -399,6 +399,34 @@ async fn only_a_node_behind_the_hub_can_be_asked_to_update() {
     assert_eq!(unknown.code(), Some(ErrorCode::NodeNotFound));
 }
 
+#[tokio::test]
+async fn the_list_names_the_hub_s_version_only_for_a_node_behind_it() {
+    let hubside = hubside(false).await;
+    let older = new_node("0.9.0").await;
+    older.pair(hubside.pairing("paris").await).await.unwrap();
+    assert!(older.node.open().await.is_err());
+    let newer = new_node("1.1.0").await;
+    newer.pair(hubside.pairing("nice").await).await.unwrap();
+    assert!(newer.node.open().await.is_err());
+    let current = paired(&hubside, "lyon").await;
+    let _link = current.node.open().await.unwrap();
+    hubside.pairing("brest").await;
+
+    let list = hubside.hub.list(&hubside.owner).await.unwrap();
+
+    let update_to = |id: &str| {
+        list.nodes
+            .iter()
+            .find(|node| node.id == id)
+            .map(|node| node.update_to.clone())
+            .unwrap()
+    };
+    assert_eq!(update_to("paris").as_deref(), Some(VERSION));
+    assert_eq!(update_to("nice"), None);
+    assert_eq!(update_to("lyon"), None);
+    assert_eq!(update_to("brest"), None);
+}
+
 fn hub_ban(code: &str, license: &str, ends_at: Option<jiff::Timestamp>) -> HubBan {
     HubBan {
         code: code.to_owned(),

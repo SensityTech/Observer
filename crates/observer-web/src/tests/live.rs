@@ -456,6 +456,37 @@ async fn a_socket_closes_as_soon_as_its_session_ends() {
 }
 
 #[tokio::test]
+async fn the_sockets_of_an_account_the_owner_now_asks_for_two_factor_close_and_no_ticket_opens_one() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let grace = server.member(&owner, "grace", "101").await;
+    server.enroll(&owner, OWNER_PASSWORD).await;
+    let mut graces = server.socket(&grace).await;
+    let mut owners = server.socket(&owner).await;
+    send(&mut graces, json!({ "type": "sub", "topic": "audit" })).await;
+    assert_eq!(receive(&mut graces).await["type"], "snapshot");
+    let unspent = server.ticket(&grace).await;
+
+    let required = server
+        .call(
+            Method::PUT,
+            "/api/settings/two-factor",
+            Some(&owner),
+            Some(json!({ "required": true })),
+        )
+        .await;
+    assert_eq!(required.status, StatusCode::NO_CONTENT, "{}", required.text);
+
+    assert_eq!(closed(&mut graces).await, CLOSE_SESSION_ENDED);
+    let refused = server
+        .upgrade(&unspent, &grace.cookie, ORIGIN, Some(PROTOCOL))
+        .await;
+    assert!(refused.is_err());
+    send(&mut owners, json!({ "type": "ping" })).await;
+    assert_eq!(receive(&mut owners).await, json!({ "type": "pong" }));
+}
+
+#[tokio::test]
 async fn a_subscription_finds_out_that_an_idle_session_expired() {
     let server = Server::new().await;
     let owner = server.owner().await;
