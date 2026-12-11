@@ -37,13 +37,15 @@ export function Figure({
             >
                 {label}
             </Link>
-            <p className="text-figure whitespace-nowrap text-ink tabular-nums">
-                {value}
+            <p className="flex flex-wrap items-baseline gap-x-1.25 text-figure text-ink tabular-nums">
+                <span className="whitespace-nowrap">{value}</span>
                 {unit !== undefined && (
-                    <span className="ml-1.25 text-body font-normal tracking-normal text-ink-3">{unit}</span>
+                    <span className="text-body font-normal tracking-normal whitespace-nowrap text-ink-3">
+                        {unit}
+                    </span>
                 )}
             </p>
-            {chip !== undefined && <div className="relative z-1">{chip}</div>}
+            {chip !== undefined && <div className="relative z-1 max-w-full">{chip}</div>}
             {lines.map((line) => (
                 <p key={line} className="text-small text-pretty text-ink-3">
                     {line}

@@ -10,6 +10,7 @@ import { allows, useMe } from '../auth/me';
 import { VerdictChip, formatShare, trendWindows } from '../drops/words';
 import { formatClock, formatDay, formatNumber, formatPlayTime, zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
+import { cn } from '../lib/cn';
 import { useNow } from '../lib/useNow';
 import { useLiveMetrics } from '../metrics/live';
 import { useSchedule } from '../schedule/context';
@@ -17,7 +18,7 @@ import { useServerStatus } from '../server/context';
 import { meanOf, onlineShare, runCounts, usePeriodEvents, usePeriodSeries, valuesOf } from './data';
 import { Figure, FigureRow } from './Figure';
 import type { Period } from './period';
-import { split } from './Tiles';
+import { split, TILE_CHIP } from './Tiles';
 
 /** The longest a session's survival is followed, in minutes: a median past it reads `4h+`. */
 const FOLLOWED_MINUTES = 240;
@@ -215,7 +216,11 @@ function DropsFigure({ period }: { period: Period }) {
             unit={tile?.oneIn == null ? undefined : words.ofSessions}
             chip={
                 summary !== null && tile !== null ? (
-                    <VerdictChip trend={tile.trend} windows={trendWindows(t, locale, summary)} />
+                    <VerdictChip
+                        trend={tile.trend}
+                        windows={trendWindows(t, locale, summary)}
+                        className={cn(TILE_CHIP, 'ml-0')}
+                    />
                 ) : undefined
             }
             lines={[
