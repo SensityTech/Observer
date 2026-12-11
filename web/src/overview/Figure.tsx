@@ -1,5 +1,5 @@
 import { Link, type LinkProps } from '@tanstack/react-router';
-import type { ReactNode } from 'react';
+import { useId, type ReactNode } from 'react';
 
 /**
  * One key figure of the Overview: its label, which opens the page that details it, the figure and
@@ -23,9 +23,14 @@ export function Figure({
     chip?: ReactNode;
     lines: readonly string[];
 }) {
+    const labelId = useId();
     return (
-        <section className="card relative flex min-w-0 flex-col items-start gap-1.5 px-4 pt-3.5 pb-3 transition-colors hover:bg-surface-2 max-md:px-3.25 max-md:py-3">
+        <section
+            aria-labelledby={labelId}
+            className="card relative flex min-w-0 flex-col items-start gap-1.5 px-4 pt-3.5 pb-3 transition-colors hover:bg-surface-2 max-md:px-3.25 max-md:py-3"
+        >
             <Link
+                id={labelId}
                 to={to}
                 search={search}
                 className="eyebrow underline-offset-2 after:absolute after:inset-0 after:rounded-card hover:text-ink-2"

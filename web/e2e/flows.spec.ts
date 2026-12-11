@@ -196,8 +196,8 @@ test.describe.serial('Observer in a browser', () => {
 
     test('the Overview sums FXServer up, and Statistics shows every measure it reports', async () => {
         await overview();
-        const players = page.getByRole('region', { name: en.overview.tiles.players, exact: true });
-        await expect(players).toContainText(en.overview.tiles.of('32'));
+        const players = page.getByRole('region', { name: en.overview.figures.online, exact: true });
+        await expect(players).toContainText(en.overview.figures.of('32'));
         await expect(players.locator('p').first()).toHaveText(/^5/, { timeout: 15_000 });
 
         await page.getByRole('link', { name: en.overview.measures, exact: true }).click();
