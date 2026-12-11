@@ -65,7 +65,7 @@ pub use windows::authenticode::{signer_of, verify_signature};
 #[cfg(windows)]
 pub use windows::confined::{ConfinedTree, Folder, TemporaryFile};
 #[cfg(windows)]
-pub use windows::console::{ConsoleEvent, ConsoleEvents};
+pub use windows::console::{ConsoleEvent, ConsoleEvents, colours_on_stderr};
 #[cfg(windows)]
 pub use windows::event_log::{
     EventKind, own_message, register_event_source, remove_event_source, report_event,

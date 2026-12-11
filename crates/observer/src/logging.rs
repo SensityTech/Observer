@@ -39,7 +39,8 @@ pub fn init(level: &str, logs: &Path) -> anyhow::Result<[WorkerGuard; 2]> {
     // otherwise hold up whichever task logs next, the supervisor's included. Lines it cannot take
     // in time are dropped.
     let (terminal, terminal_guard) = tracing_appender::non_blocking(io::stderr());
-    let ansi = colours(io::stderr().is_terminal(), env::var_os("NO_COLOR").as_deref());
+    let ansi =
+        colours(io::stderr().is_terminal(), env::var_os("NO_COLOR").as_deref()) && console_draws_colours();
 
     tracing_subscriber::registry()
         .with(filter)
@@ -61,6 +62,16 @@ pub fn init(level: &str, logs: &Path) -> anyhow::Result<[WorkerGuard; 2]> {
 /// asks. Under systemd stderr is the journal, which would keep the codes as text.
 fn colours(terminal: bool, no_color: Option<&OsStr>) -> bool {
     terminal && no_color.is_none_or(OsStr::is_empty)
+}
+
+#[cfg(windows)]
+fn console_draws_colours() -> bool {
+    observer_platform::colours_on_stderr()
+}
+
+#[cfg(not(windows))]
+fn console_draws_colours() -> bool {
+    true
 }
 
 /// Writes each record on a line of its own: a line break inside one, which a name a resource chose

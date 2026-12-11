@@ -3,12 +3,34 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 
 use tokio::sync::mpsc;
-use windows_sys::Win32::Foundation::{FALSE, TRUE};
+use windows_sys::Win32::Foundation::{FALSE, INVALID_HANDLE_VALUE, TRUE};
 use windows_sys::Win32::System::Console::{
     CTRL_BREAK_EVENT, CTRL_C_EVENT, CTRL_CLOSE_EVENT, CTRL_LOGOFF_EVENT, CTRL_SHUTDOWN_EVENT,
-    SetConsoleCtrlHandler,
+    ENABLE_VIRTUAL_TERMINAL_PROCESSING, GetConsoleMode, GetStdHandle, STD_ERROR_HANDLE,
+    SetConsoleCtrlHandler, SetConsoleMode,
 };
 use windows_sys::core::BOOL;
+
+/// Turns colour codes on in the console that stderr writes to, and says whether it draws them.
+/// Windows Terminal draws them by itself; the console window of Windows Server prints them as text
+/// unless the program turns them on. False when stderr is no console.
+pub fn colours_on_stderr() -> bool {
+    // SAFETY: GetStdHandle takes no pointer; a missing or invalid handle fails the calls below.
+    let console = unsafe { GetStdHandle(STD_ERROR_HANDLE) };
+    if console.is_null() || console == INVALID_HANDLE_VALUE {
+        return false;
+    }
+    let mut mode = 0;
+    // SAFETY: `mode` outlives the call.
+    if unsafe { GetConsoleMode(console, &raw mut mode) } == 0 {
+        return false;
+    }
+    if mode & ENABLE_VIRTUAL_TERMINAL_PROCESSING != 0 {
+        return true;
+    }
+    // SAFETY: GetConsoleMode just proved the handle is a console's.
+    unsafe { SetConsoleMode(console, mode | ENABLE_VIRTUAL_TERMINAL_PROCESSING) != 0 }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ConsoleEvent {
