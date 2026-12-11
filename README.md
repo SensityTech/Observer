@@ -2212,7 +2212,7 @@ view, and keeps it from the retention or deletes it.
   player is marked by their licence, on one server, and stays marked from one connection to the next.
 - **Every action is in the audit log:** each recording made, each part played, each mark set or taken
   off, each recording kept, released or deleted, by hand or by the retention.
-- **Settings** (Settings, **View settings** to read, **Manage settings** and the password again to
+- **Settings** (Settings, **View settings** to read, **Change settings** and the password again to
   change): the minutes a game keeps, 1 to 5 (2 by default), how many recordings the server keeps, 10 to
   1,000 (100 by default), and whether the killer's view goes into a recording (yes by default).
 - **Retention.** As each recording is made, the oldest ones past the number kept go, their files
