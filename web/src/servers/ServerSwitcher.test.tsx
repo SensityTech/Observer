@@ -45,6 +45,7 @@ const node = (id: string, name: string, state: NodeEntry['state'], servers: stri
     createdAt: '2026-12-07T08:00:00Z',
     permissions: '1',
     updateRequestedAt: null,
+    updateTo: null,
 });
 
 /** The paths the panel asked the API for, in order. */

@@ -22,6 +22,7 @@ const paris = (state: NodeEntry['state'], since: string): NodeEntry => ({
     createdAt: '2026-12-07T08:00:00Z',
     permissions: 'fffff',
     updateRequestedAt: null,
+    updateTo: null,
 });
 
 /** The feed on node paris's server, the list as the topic last gave it; how often the topics started over. */

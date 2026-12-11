@@ -29,6 +29,7 @@ const entry = (overrides: Partial<NodeEntry>): NodeEntry => ({
     createdAt: '2026-12-07T08:00:00Z',
     permissions: 'fffff',
     updateRequestedAt: null,
+    updateTo: null,
     ...overrides,
 });
 
