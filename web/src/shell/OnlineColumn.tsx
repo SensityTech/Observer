@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
 import { Link } from '@tanstack/react-router';
 import {
+    Clapperboard,
     Ellipsis,
     LogOut,
     MessageSquare,
@@ -19,6 +20,7 @@ import type { OnlinePlayer } from '../api/generated/OnlinePlayer';
 import { ApiError } from '../api/client';
 import { seriesQuery } from '../api/metrics';
 import type { Target } from '../api/moderation';
+import type { RecordingMark } from '../api/recordings';
 import { onlineQuery } from '../api/players';
 import { allows, useMe } from '../auth/me';
 import { buttonVariants } from '../components/Button';
@@ -32,6 +34,8 @@ import { cn } from '../lib/cn';
 import { PHONE, useMedia } from '../lib/useMedia';
 import { secondsSince, useNow } from '../lib/useNow';
 import { KickDialog, MessageDialog } from '../moderation/dialogs';
+import { MarkDialog } from '../recordings/actions';
+import { useKeptMinutes, useMarks } from '../recordings/marks';
 import { nameOf } from '../players/words';
 import { useServerStatus } from '../server/context';
 import { WatchButton } from '../views/WatchButton';
@@ -48,7 +52,7 @@ export const HIGH_PING = 150;
 export type Sort = 'name' | 'id' | 'time' | 'ping';
 
 /** What the staff does to a player of the list, from their row. */
-type Acting = { action: 'kick' | 'message'; target: Target };
+type Acting = { action: 'kick' | 'message' | 'record'; target: Target };
 
 /** Whether a dialog or a menu is open over the page. */
 const overlaid = () =>
@@ -296,6 +300,13 @@ export function OnlineColumn({
             {acting?.action === 'message' && (
                 <MessageDialog target={acting.target} onClose={() => setActing(null)} />
             )}
+            {acting?.action === 'record' && acting.target.license !== null && (
+                <RecordDialog
+                    target={acting.target}
+                    license={acting.target.license}
+                    onClose={() => setActing(null)}
+                />
+            )}
         </>
     );
 }
@@ -331,6 +342,7 @@ function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Act
     const me = useMe();
     const words = t.online;
     const { online, count, max } = useCount();
+    const marks = useMarks();
     const [search, setSearch] = useState('');
     const [sort, setSort] = useState<Sort>('name');
     const trend = useQuery({
@@ -373,7 +385,7 @@ function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Act
         list = (
             <ul className="flex flex-col px-2 py-1.5">
                 {visible.map((player) => (
-                    <PlayerRow key={player.netId} player={player} onAct={onAct} />
+                    <PlayerRow key={player.netId} player={player} marks={marks} onAct={onAct} />
                 ))}
             </ul>
         );
@@ -445,9 +457,18 @@ function OnlinePanel({ action, onAct }: { action: ReactNode; onAct: (acting: Act
     );
 }
 
-function PlayerRow({ player, onAct }: { player: OnlinePlayer; onAct: (acting: Acting) => void }) {
+function PlayerRow({
+    player,
+    marks,
+    onAct,
+}: {
+    player: OnlinePlayer;
+    marks: ReadonlyMap<string, RecordingMark> | null;
+    onAct: (acting: Acting) => void;
+}) {
     const { t, format } = useI18n();
     const me = useMe();
+    const recorded = player.license !== null && marks?.has(player.license) === true;
     const words = t.online;
     const confirmed = player.confirmation === 'confirmed';
     const shown = nameOf(player.name, player.label);
@@ -474,6 +495,14 @@ function PlayerRow({ player, onAct }: { player: OnlinePlayer; onAct: (acting: Ac
             >
                 {labelled && (
                     <Tag size={11} strokeWidth={2} className="mr-1 inline text-ink-3" aria-hidden="true" />
+                )}
+                {recorded && (
+                    <Clapperboard
+                        size={11}
+                        strokeWidth={2}
+                        className="mr-1 inline text-ink-3"
+                        aria-label={t.recordings.mark.recorded}
+                    />
                 )}
                 {name}
             </span>
@@ -505,6 +534,15 @@ function PlayerRow({ player, onAct }: { player: OnlinePlayer; onAct: (acting: Ac
                       label: t.moderation.message,
                       icon: MessageSquare,
                       onSelect: () => onAct({ action: 'message', target }),
+                  },
+              ]
+            : []),
+        ...(marks !== null && player.license !== null && allows(me, Permission.RecordingsManage)
+            ? [
+                  {
+                      label: recorded ? t.recordings.mark.stopAction : t.recordings.mark.action,
+                      icon: Clapperboard,
+                      onSelect: () => onAct({ action: 'record', target }),
                   },
               ]
             : []),
@@ -577,5 +615,28 @@ function LastJoin({ players }: { players: readonly OnlinePlayer[] }) {
                 {joined}
             </span>
         </p>
+    );
+}
+
+/** Marking from the column: the dialog knows whether the player is marked when it opens. */
+function RecordDialog({
+    target,
+    license,
+    onClose,
+}: {
+    target: Target;
+    license: string;
+    onClose: () => void;
+}) {
+    const marks = useMarks();
+    const minutes = useKeptMinutes();
+    const [marked] = useState(() => marks?.has(license) === true);
+    return (
+        <MarkDialog
+            player={{ license, name: target.name }}
+            marked={marked}
+            minutes={minutes}
+            onClose={onClose}
+        />
     );
 }
