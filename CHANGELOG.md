@@ -6,6 +6,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 ## Unreleased
 
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+- **Two-factor authentication for Discord accounts.** While the owner requires two-factor authentication, an account that signs in with Discord needs it on in Discord itself. Discord says so at each sign-in and each confirmation through it, and Observer refuses them without it. An account already signed in without it can only sign out, and its live connections close. The users list marks the Discord accounts that Discord said have it on.
 
 ### Fixes
 
