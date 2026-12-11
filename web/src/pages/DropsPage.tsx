@@ -11,7 +11,6 @@ import {
     summaryQuery,
     uptimeQuery,
 } from '../api/drops';
-import type { ChartCategory } from '../api/generated/ChartCategory';
 import type { DropCategory } from '../api/generated/DropCategory';
 import type { DropsSummary } from '../api/generated/DropsSummary';
 import { Permission } from '../api/generated/Permission';
@@ -38,7 +37,7 @@ import {
 import { SignaturesCard } from '../drops/SignaturesCard';
 import { StatisticsHead } from '../statistics/StatisticsHead';
 import { UptimeCard } from '../drops/UptimeCard';
-import { formatShare, keptSince, trendWindows } from '../drops/words';
+import { chartRate, formatShare, keptSince, trendWindows } from '../drops/words';
 import { errorMessage } from '../i18n/errors';
 import { zoneDate } from '../i18n/format';
 import { useI18n } from '../i18n/I18nProvider';
@@ -53,20 +52,6 @@ const REPEAT_DAYS = 7;
 
 /** Above this share of sessions Observer had to close itself, the page says how many. */
 const COVERAGE_GAP = 0.05;
-
-/** The range's rate of the drops the chart shows, as the summary has it. */
-const chartRate = (summary: DropsSummary | undefined, category: ChartCategory) => {
-    if (summary === undefined) {
-        return null;
-    }
-    if (category === 'security') {
-        return summary.categories.find((each) => each.category === 'security')?.rate ?? null;
-    }
-    const kind = (
-        { unexpected: 'unexpected', crash: 'crashes', timeout: 'timeouts', kick: 'kicks' } as const
-    )[category];
-    return summary.tiles.find((tile) => tile.kind === kind)?.rate ?? null;
-};
 
 /**
  * Statistics' stability view, how players' sessions end: rates per 100 player-hours and whether they changed, the chart, the
