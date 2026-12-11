@@ -39,7 +39,9 @@ const NUMBERS = {
     clothingStreamBudget: 'streamBudgetMb',
 } as const satisfies Partial<Record<SettingId, keyof Settings>>;
 
-const THREADS = { clothingWorkThreads: 'workThreads' } as const satisfies Partial<Record<SettingId, keyof Settings>>;
+const THREADS = {
+    clothingWorkThreads: 'workThreads',
+} as const satisfies Partial<Record<SettingId, keyof Settings>>;
 
 const SWITCHES = {
     clothingExports: 'exports',
@@ -194,11 +196,7 @@ function ClothingForm({ stored }: { stored: Settings }) {
                 </SettingRow>
             </SettingsGroup>
             <SettingsGroup title={words.processor}>
-                <SettingRow
-                    id="clothingWorkThreads"
-                    field
-                    changed={changed.includes('clothingWorkThreads')}
-                >
+                <SettingRow id="clothingWorkThreads" field changed={changed.includes('clothingWorkThreads')}>
                     {(ids) => (
                         <NumberInput
                             ids={ids}
