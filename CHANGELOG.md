@@ -6,6 +6,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 ## Unreleased
 
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+- **How often the panel asks for the password again.** The owner chooses, in Settings › Users and permissions: after 10 minutes as before, after 1 hour, after 8 hours, or only at sign-in. Accounts, roles, Discord's sign-in, file access and its keys, a hub's nodes, two-factor authentication and this setting still ask for it after 10 minutes. Changing it takes the password again and is in the audit log.
 
 ### Fixes
 

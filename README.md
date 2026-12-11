@@ -241,6 +241,22 @@ one every 30 seconds, SHA-1.
   host. It turns two-factor authentication off, ends the account's sessions and lifts its login locks;
   it works for the owner too. Each change, and each recovery code used, is in the audit log.
 
+### Asking for the password again
+
+Sensitive actions ask for the password again, and for the code of an account with two-factor
+authentication, once 10 minutes have passed since it was last entered; signing in counts. The owner
+can make that **1 hour**, **8 hours** or **Only at sign-in** in **Settings › Users and permissions**,
+for every account, with the password again; each change is in the audit log. With **Only at sign-in**,
+a signed-in panel is never asked again until its session ends (12 hours unused, or 7 days): anyone who
+reaches it can then change settings, builds, backups and restarts, and on the owner's session the launch
+settings and the server.cfg, without the password.
+
+Whatever the owner chooses, what gives or takes a way in that outlives a session still asks for it after
+10 minutes: accounts and roles, the Discord sign-in and its role links, file access, SSH keys and
+pipeline keys, a hub's nodes and this node's hub, the two-factor requirement and this setting.
+Changing one's own password or two-factor authentication asks for the password every time. A hub
+vouches to its nodes only for a password entered in the last 10 minutes, whatever either owner chose.
+
 ## The server setup page
 
 Observer runs an existing server in place, or [writes a new one](#a-new-server) in an empty folder. The
