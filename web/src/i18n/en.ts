@@ -8580,6 +8580,8 @@ export const en = {
         two_factor_enforced:
             'The server owner asks every account with a password for two-factor authentication: it stays on.',
         discord_other_account: 'That Discord account is not the one this account belongs to.',
+        discord_two_factor_required:
+            'The server owner asks for two-factor authentication. Turn it on for your Discord account, in Discord’s own settings, then sign in with Discord again.',
         invalid_discord_links: 'Some of these are not Discord role ids.',
         invalid_launch_settings: 'Some settings need fixing. Each one says why below its field.',
         launch_not_configured:
