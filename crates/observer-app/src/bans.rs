@@ -331,10 +331,13 @@ impl Bans {
     /// for a server that is stopped or whose bridge has not started yet, whose list is the last
     /// run's.
     fn live(&self) -> Option<Vec<(u32, Seen)>> {
-        let status = self.inner.supervisor.status();
-        let status = status.borrow();
+        let (running, generation) = {
+            let status = self.inner.supervisor.status();
+            let status = status.borrow();
+            (status.pid.is_some(), status.generation)
+        };
         let connected = self.connected();
-        if status.pid.is_none() || connected.generation != status.generation {
+        if !running || connected.generation != generation {
             return None;
         }
         Some(

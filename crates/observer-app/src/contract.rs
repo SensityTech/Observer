@@ -157,11 +157,12 @@ impl Feed {
 
     /// Tells the bridge the state when it moved, or when the bridge holds none.
     async fn push(&mut self) {
-        let state = contract_state(
-            &self.status.borrow(),
-            &self.schedule.borrow(),
-            &self.admission.borrow(),
-        );
+        // One channel read at a time: two held at once wait for good when their senders wait
+        // on each other's readers.
+        let status = self.status.borrow().clone();
+        let schedule = self.schedule.borrow().clone();
+        let admission = self.admission.borrow().clone();
+        let state = contract_state(&status, &schedule, &admission);
         let Some(state) = state else {
             self.pushed = None;
             return;
