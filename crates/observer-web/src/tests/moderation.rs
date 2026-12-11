@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 
 use super::{OWNER_PASSWORD, Reply, Server, Session};
 
+const DASHBOARD_VIEW: &str = "1";
 const SERVER_CONTROL: &str = "8";
 const SETTINGS_MANAGE: &str = "400";
 const PLAYERS_KICK: &str = "20000000";
@@ -17,6 +18,7 @@ const KICKS: &str = "/api/servers/default/kicks";
 const KICK_ALL: &str = "/api/servers/default/kicks/all";
 const ANNOUNCEMENTS: &str = "/api/servers/default/announcements";
 const MESSAGES: &str = "/api/servers/default/messages";
+const COUNTS: &str = "/api/servers/default/moderation/counts";
 
 fn kick() -> Value {
     json!({ "player": 3, "license": null, "reason": "RDM" })
@@ -186,4 +188,41 @@ async fn the_kick_message_takes_the_settings_permission_and_the_password_again()
     let audited = server.audited("kick_settings_changed").await;
     assert_eq!(audited.len(), 1);
     assert_eq!(audited[0]["details"]["to"]["message"], "Kicked by {by}: {reason}");
+}
+
+#[tokio::test]
+async fn the_staff_s_kicks_and_bans_are_counted_for_who_sees_the_dashboard() {
+    let server = Server::new().await;
+    let owner = server.owner().await;
+    let viewer = server.member(&owner, "grace", DASHBOARD_VIEW).await;
+    let kicker = server.member(&owner, "maxime", PLAYERS_KICK).await;
+    let ban = json!({
+        "player": null,
+        "identifiers": [format!("license:{}", "d".repeat(40))],
+        "reason": "Aimbot on stream",
+        "minutes": null,
+        "scope": "thisServer",
+    });
+    let banned = server
+        .call(Method::POST, "/api/servers/default/bans", Some(&owner), Some(ban))
+        .await;
+    assert_eq!(banned.status, StatusCode::CREATED, "{}", banned.text);
+    // No server runs: the kick is refused, and a refused kick is not one the staff made.
+    post(&server, KICKS, &kicker, kick()).await;
+
+    let week = server
+        .call(Method::GET, &format!("{COUNTS}?range=7d"), Some(&viewer), None)
+        .await;
+    let day = server.call(Method::GET, COUNTS, Some(&viewer), None).await;
+    let refused = server.call(Method::GET, COUNTS, Some(&kicker), None).await;
+    let unknown = server
+        .call(Method::GET, &format!("{COUNTS}?range=1h"), Some(&viewer), None)
+        .await;
+
+    assert_eq!(week.status, StatusCode::OK, "{}", week.text);
+    assert_eq!(week.json(), json!({ "range": "7d", "kicks": 0, "bans": 1 }));
+    assert_eq!(day.json(), json!({ "range": "24h", "kicks": 0, "bans": 1 }));
+    assert_eq!(refused.status, StatusCode::FORBIDDEN, "{}", refused.text);
+    assert_eq!(refused.json()["params"]["permission"], "dashboardView");
+    assert_eq!(unknown.status, StatusCode::BAD_REQUEST, "{}", unknown.text);
 }

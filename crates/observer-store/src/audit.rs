@@ -121,8 +121,8 @@ pub fn of_actions(
     Ok(rows.collect::<Result<_, _>>()?)
 }
 
-/// What the staff did on `server` from `from` to `to`, successes only: the players it kicked, one
-/// at a time or all at once, and the bans it made.
+/// What the staff did on `server` from `from` to `to`, both included, successes only: the players it
+/// kicked, one at a time or all at once, and the bans it made.
 pub fn moderation(
     conn: &Connection,
     server: &str,
@@ -137,7 +137,7 @@ pub fn moderation(
                  ELSE 0 END), 0),
              coalesce(sum(action = ?6), 0)
          FROM audit_log
-         WHERE server = ?1 AND at >= ?2 AND at < ?3 AND outcome = 'success' AND action IN (?4, ?5, ?6)",
+         WHERE server = ?1 AND at >= ?2 AND at <= ?3 AND outcome = 'success' AND action IN (?4, ?5, ?6)",
         params![
             server,
             Utc(from),
@@ -479,7 +479,7 @@ mod tests {
     }
 
     #[test]
-    fn the_staff_s_kicks_and_bans_of_one_server_are_counted_over_the_window() {
+    fn the_staff_s_kicks_and_bans_of_one_server_are_counted_over_the_window_its_end_included() {
         let conn = memory();
         let write = |written: &str, action, outcome, server: Option<&str>, details: Value| {
             insert(
@@ -544,6 +544,13 @@ mod tests {
         );
         write(
             "2026-12-11T20:00:00Z",
+            AuditAction::PlayerBanned,
+            Outcome::Success,
+            Some("default"),
+            none.clone(),
+        );
+        write(
+            "2026-12-11T20:00:01Z",
             AuditAction::PlayerKicked,
             Outcome::Success,
             Some("default"),
@@ -557,7 +564,7 @@ mod tests {
             at("2026-12-11T20:00:00Z"),
         )
         .unwrap();
-        assert_eq!(counted, (13, 1));
+        assert_eq!(counted, (13, 2));
         assert_eq!(
             moderation(
                 &conn,
