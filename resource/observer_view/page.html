@@ -7,7 +7,9 @@
     <script>
       // Captures the player's view while the server asks and uploads it: the game's frame, read on
       // a WebGL canvas that is never shown, encoded to VP8 by the browser's own encoder, sent four
-      // times a second to this resource's HTTP handler. Nothing is drawn on the page.
+      // times a second to this resource's HTTP handler. For a player the server names, it also
+      // keeps the last minutes of their view in memory, and uploads them when the server asks after
+      // a death. Nothing is drawn on the page.
       const RECORD_HEAD = 13;
       const DELTA = 0;
       const KEY = 1;
@@ -21,10 +23,33 @@
       // After this many uploads in a row fail, the server is taken as gone.
       const FAILURES_MAX = 40;
       const PLACEHOLDER = [0, 0, 255, 255];
+      // A clip goes one part at a time, at most four a second beside the view's four uploads.
+      const CLIP_PART_MAX_BYTES = 1024 * 1024;
+      const CLIP_EVERY_MS = 250;
+      const CLIP_RETRY_MS = 1000;
+      const CLIP_TRIES = 3;
+      // The death itself, and what follows it, are in the clip.
+      const CLIP_TAIL_MS = 2000;
+      // How far over its bitrate the buffer may weigh before its oldest frames go, whatever their age.
+      const BUFFER_SLACK = 3;
 
       let current = null;
+      let buffer = null;
+      let clips = Promise.resolve();
+      let clipAt = 0;
 
       const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
+      const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+      function join(parts) {
+        const out = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
+        let at = 0;
+        for (const part of parts) {
+          out.set(part, at);
+          at += part.byteLength;
+        }
+        return out;
+      }
 
       function record(kind, timestamp, bytes) {
         const out = new Uint8Array(RECORD_HEAD + bytes.byteLength);
@@ -140,6 +165,15 @@
         return support && support.supported ? config : null;
       }
 
+      function close(session) {
+        session.ended = true;
+        for (const cleanup of session.cleanups.splice(0)) {
+          try {
+            cleanup();
+          } catch {}
+        }
+      }
+
       function watch(endpoint, ask) {
         if (current && current.view === ask.view) return;
         stop();
@@ -155,19 +189,27 @@
           cleanups: [],
         };
         current = session;
-        capture(session, ask).catch((error) => report(session, 'failed', error));
+        capture(session, ask, {
+          started(settings) {
+            session.settings = settings;
+            queue(session, settings);
+            const uploader = setInterval(() => upload(session), UPLOAD_EVERY_MS);
+            session.cleanups.push(() => clearInterval(uploader));
+            const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
+            session.cleanups.push(() => clearTimeout(ending));
+          },
+          chunk(key, timestamp, bytes) {
+            queue(session, record(key ? KEY : DELTA, timestamp, bytes));
+          },
+          fail: (state, error) => report(session, state, error),
+        }).catch((error) => report(session, 'failed', error));
       }
 
       function stop(view) {
         if (!current || (view !== undefined && current.view !== view)) return;
         const session = current;
         current = null;
-        session.ended = true;
-        for (const cleanup of session.cleanups.splice(0)) {
-          try {
-            cleanup();
-          } catch {}
-        }
+        close(session);
       }
 
       function queue(session, bytes) {
@@ -183,14 +225,8 @@
 
       async function upload(session) {
         if (session.pending.length === 0 || session.inFlight >= IN_FLIGHT_MAX) return;
-        const parts = session.pending.splice(0);
+        const body = join(session.pending.splice(0));
         session.pendingBytes = 0;
-        const body = new Uint8Array(parts.reduce((sum, part) => sum + part.byteLength, 0));
-        let at = 0;
-        for (const part of parts) {
-          body.set(part, at);
-          at += part.byteLength;
-        }
         session.inFlight += 1;
         try {
           // `text/plain` keeps the upload a simple request: no preflight, one request each time.
@@ -222,23 +258,25 @@
         stop(session.view);
       }
 
-      async function capture(session, ask) {
+      // The game's view at the asked size and rate, encoded until the session ends: each chunk goes
+      // to `sink.chunk`, and why the view cannot be read or encoded to `sink.fail`.
+      async function capture(session, ask, sink) {
         const { width, height } = size(ask);
         const canvas = document.createElement('canvas');
         canvas.width = width;
         canvas.height = height;
         const view = gameView(canvas);
-        if (!view) return report(session, 'unsupported', 'webgl');
+        if (!view) return sink.fail('unsupported', 'webgl');
         session.cleanups.push(() => view.lose());
         for (let index = 0; index < 3; index += 1) {
           await nextFrame();
           view.draw();
         }
         if (session.ended) return;
-        if (!view.bound()) return report(session, 'unsupported', 'frame');
+        if (!view.bound()) return sink.fail('unsupported', 'frame');
         const config = await encoderConfig(ask, width, height);
         if (session.ended) return;
-        if (!config) return report(session, 'unsupported', 'encoder');
+        if (!config) return sink.fail('unsupported', 'encoder');
 
         const started = performance.now();
         const encoder = new VideoEncoder({
@@ -248,23 +286,17 @@
             session.needKey = false;
             const bytes = new Uint8Array(chunk.byteLength);
             chunk.copyTo(bytes);
-            queue(session, record(key ? KEY : DELTA, chunk.timestamp, bytes));
+            sink.chunk(key, chunk.timestamp, bytes);
           },
           error(error) {
-            report(session, 'failed', error);
+            sink.fail('failed', error);
           },
         });
         session.cleanups.push(() => {
           if (encoder.state !== 'closed') encoder.close();
         });
         encoder.configure(config);
-        session.settings = record(SETTINGS, 0, text({ codec: 'vp8', width, height, fps: ask.fps }));
-        queue(session, session.settings);
-
-        const uploader = setInterval(() => upload(session), UPLOAD_EVERY_MS);
-        session.cleanups.push(() => clearInterval(uploader));
-        const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
-        session.cleanups.push(() => clearTimeout(ending));
+        sink.started(record(SETTINGS, 0, text({ codec: 'vp8', width, height, fps: ask.fps })));
 
         let last = -Infinity;
         let lastKey = -Infinity;
@@ -284,6 +316,134 @@
         }
       }
 
+      function bufferSpan(session, ask) {
+        session.spanUs = ask.minutes * 60 * 1000 * 1000;
+        session.maxBytes = ask.minutes * 60 * ask.kbps * 125 * BUFFER_SLACK;
+      }
+
+      // Keeps the player's view, for as long as the server asks, in runs that each start at a key
+      // frame. The oldest run goes once the next one alone reaches back the minutes asked: the
+      // buffer always starts at a key frame, and holds at least those minutes once it has them.
+      function startBuffer(endpoint, ask) {
+        const quality = [ask.width, ask.height, ask.fps, ask.kbps].join(' ');
+        if (buffer && buffer.token === ask.token && buffer.quality === quality) {
+          bufferSpan(buffer, ask);
+          return;
+        }
+        endBuffer();
+        const session = {
+          url: `${endpoint}/clip/${ask.token}`,
+          token: ask.token,
+          quality,
+          ended: false,
+          needKey: true,
+          cleanups: [],
+          settings: null,
+          runs: [],
+          bytes: 0,
+        };
+        bufferSpan(session, ask);
+        buffer = session;
+        // A buffer that cannot run stays empty: the clips it is asked for say so by being empty.
+        capture(session, ask, {
+          started(settings) {
+            session.settings = settings;
+          },
+          chunk(key, timestamp, bytes) {
+            keep(session, key, timestamp, bytes);
+          },
+          fail: () => close(session),
+        }).catch(() => close(session));
+      }
+
+      function endBuffer() {
+        if (!buffer) return;
+        const session = buffer;
+        buffer = null;
+        close(session);
+      }
+
+      function keep(session, key, timestamp, bytes) {
+        if (key) session.runs.push({ start: timestamp, frames: [], bytes: 0 });
+        const run = session.runs[session.runs.length - 1];
+        if (!run) return;
+        run.frames.push({ key, timestamp, bytes });
+        run.bytes += bytes.byteLength;
+        session.bytes += bytes.byteLength;
+        while (
+          session.runs.length > 1 &&
+          (session.runs[1].start <= timestamp - session.spanUs || session.bytes > session.maxBytes)
+        ) {
+          session.bytes -= session.runs.shift().bytes;
+        }
+      }
+
+      // The buffer as it is, from its first key frame, timed from it, in parts of whole records.
+      function clipParts(session) {
+        const frames = session.runs.flatMap((run) => run.frames);
+        if (frames.length === 0 || !session.settings) return [new Uint8Array(0)];
+        const base = frames[0].timestamp;
+        const records = [session.settings];
+        for (const frame of frames) records.push(record(frame.key ? KEY : DELTA, frame.timestamp - base, frame.bytes));
+        const parts = [];
+        let part = [];
+        let bytes = 0;
+        for (const one of records) {
+          if (part.length > 0 && bytes + one.byteLength > CLIP_PART_MAX_BYTES) {
+            parts.push(join(part));
+            part = [];
+            bytes = 0;
+          }
+          part.push(one);
+          bytes += one.byteLength;
+        }
+        parts.push(join(part));
+        return parts;
+      }
+
+      async function paced() {
+        const wait = clipAt + CLIP_EVERY_MS - performance.now();
+        if (wait > 0) await sleep(wait);
+        clipAt = performance.now();
+      }
+
+      // Each part in turn, its last one marked: the server takes a part it already has again
+      // without keeping it twice, and refuses the rest once the recording is gone.
+      async function sendClip(session, dump, parts) {
+        for (let index = 0; index < parts.length; index += 1) {
+          const query = new URLSearchParams({
+            recording: dump.recording,
+            role: dump.role,
+            part: String(index),
+            last: index === parts.length - 1 ? '1' : '0',
+          });
+          let sent = false;
+          for (let tries = 0; tries < CLIP_TRIES && !sent; tries += 1) {
+            if (tries > 0) await sleep(CLIP_RETRY_MS);
+            await paced();
+            try {
+              const response = await fetch(`${session.url}?${query}`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'text/plain' },
+                body: parts[index],
+              });
+              if (response.status === 409 || response.status === 410) return;
+              sent = response.ok;
+            } catch {}
+          }
+          if (!sent) return;
+        }
+      }
+
+      function dump(asked) {
+        const session = buffer;
+        if (!session || typeof asked.recording !== 'string' || typeof asked.role !== 'string') return;
+        setTimeout(() => {
+          const parts = clipParts(session);
+          clips = clips.then(() => sendClip(session, asked, parts)).catch(() => {});
+        }, CLIP_TAIL_MS);
+      }
+
       window.addEventListener('message', (event) => {
         const message = event.data;
         if (!message || typeof message !== 'object') return;
@@ -291,8 +451,19 @@
           watch(message.endpoint, message.ask);
         } else if (message.type === 'stop') {
           stop(message.view);
+        } else if (message.type === 'buffer' && message.ask && typeof message.endpoint === 'string') {
+          startBuffer(message.endpoint, message.ask);
+        } else if (message.type === 'unbuffer') {
+          endBuffer();
+        } else if (message.type === 'dump' && message.dump) {
+          dump(message.dump);
         }
       });
+
+      // The game asks again for the buffer it was told of before this page could hear it.
+      if (typeof GetParentResourceName === 'function') {
+        fetch(`https://${GetParentResourceName()}/ready`, { method: 'POST', body: '{}' }).catch(() => {});
+      }
     </script>
   </body>
 </html>
