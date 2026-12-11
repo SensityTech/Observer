@@ -432,7 +432,7 @@ export const settings = section('settings', {
         },
         twoFactorRequired: {
             label: 'Exiger la double authentification',
-            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification. Les comptes qui se connectent avec Discord ne sont pas concernés.',
+            about: 'Chaque compte à mot de passe a besoin d’un code d’une application d’authentification, et chaque compte qui se connecte avec Discord a besoin de la double authentification activée sur Discord.',
         },
         discordApplication: {
             label: 'ID de l’application',
@@ -1291,10 +1291,19 @@ export const settings = section('settings', {
         notRunning: 'arrêté',
         serverState: (name, state) => `${name} · ${state}`,
         newString: 'Nouvelle chaîne d’appairage',
-        askUpdate: 'Demander la version de ce hub',
-        updateAsked: (name) =>
-            `${name} passe à la version de ce hub à sa prochaine tentative de connexion, si son propriétaire laisse le hub faire tourner du code sur son hôte. Sinon, son journal d’audit dit pourquoi.`,
-        updateAskedAt: (when) => `Version de ce hub demandée le ${when}.`,
+        behind: (version, hub) => `Fait tourner Observer ${version}, plus ancien que le ${hub} de ce hub.`,
+        askUpdate: 'Demander la mise à jour…',
+        updateTitle: (name, version) => `Demander à ${name} de passer à Observer ${version} ?`,
+        updateAbout: (name, from, to) =>
+            `${name} ${from === null ? 'fait tourner une version plus ancienne' : `fait tourner Observer ${from}`}. À sa prochaine tentative de connexion, il installe ${to} aussitôt, comme une installation depuis son propre panel : ses serveurs en marche s’arrêtent avec le préavis habituel, puis redémarrent sous la nouvelle version.`,
+        updateOnly: (to) =>
+            `Il ne le fait que si son propriétaire laisse ce hub faire tourner du code sur son hôte, que sa fonctionnalité Mises à jour est activée, qu’il peut installer une version publiée (un build compilé depuis les sources ne le peut pas) et que ${to} est la dernière publiée. Sinon, il écrit pourquoi dans son journal d’audit, qui arrive ici dans le Journal d’audit, sous Nœuds, une fois qu’il fait tourner ${to}. La demande tient jusque-là.`,
+        updateConfirm: 'Demander la mise à jour',
+        updateAsked: (name) => `Demandé. ${name} l’apprend à sa prochaine tentative de connexion.`,
+        updateWaiting: (version, asked) =>
+            `Observer ${version} demandé le ${asked} : le nœud l’apprend à sa prochaine tentative de connexion.`,
+        updateTold: (version, asked, told) =>
+            `Observer ${version} demandé le ${asked}, transmis la dernière fois le ${told} : s’il n’est pas passé à cette version, son journal d’audit dit pourquoi.`,
         remove: (name) => `Retirer ${name}…`,
         removeTitle: (name) => `Retirer ${name} ?`,
         removeAbout:

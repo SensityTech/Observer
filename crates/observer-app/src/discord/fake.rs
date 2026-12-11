@@ -25,6 +25,8 @@ pub const GUILD: &str = "1200000000000000002";
 pub struct FakeUser {
     pub id: String,
     pub username: String,
+    /// `mfa_enabled`, which `users/@me` leaves out while it is `None`.
+    pub mfa_enabled: Option<bool>,
 }
 
 impl FakeUser {
@@ -32,6 +34,16 @@ impl FakeUser {
         Self {
             id: id.to_owned(),
             username: username.to_owned(),
+            mfa_enabled: None,
+        }
+    }
+
+    /// The same user, who turned two-factor authentication on, or off, for their Discord account.
+    #[must_use]
+    pub fn with_two_factor(self, on: bool) -> Self {
+        Self {
+            mfa_enabled: Some(on),
+            ..self
         }
     }
 }
@@ -285,8 +297,13 @@ async fn me(State(world): State<Arc<Mutex<World>>>, headers: HeaderMap) -> Respo
         .and_then(|value| value.strip_prefix("Bearer "))
         .and_then(|token| world.tokens.get(token));
     match user {
-        Some(user) => axum::Json(json!({ "id": user.id, "username": user.username, "discriminator": "0" }))
-            .into_response(),
+        Some(user) => {
+            let mut body = json!({ "id": user.id, "username": user.username, "discriminator": "0" });
+            if let Some(on) = user.mfa_enabled {
+                body["mfa_enabled"] = json!(on);
+            }
+            axum::Json(body).into_response()
+        }
         None => StatusCode::UNAUTHORIZED.into_response(),
     }
 }

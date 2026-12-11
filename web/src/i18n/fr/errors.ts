@@ -390,6 +390,8 @@ export const errors = section('errors', {
     two_factor_enforced:
         'Le propriétaire du serveur exige la double authentification de chaque compte à mot de passe : elle reste activée.',
     discord_other_account: 'Ce compte Discord n’est pas celui auquel ce compte appartient.',
+    discord_two_factor_required:
+        'Le propriétaire du serveur exige la double authentification. Activez-la pour votre compte Discord, dans les réglages de Discord, puis reconnectez-vous avec Discord.',
     invalid_discord_links: 'Certains de ces éléments ne sont pas des ID de rôle Discord.',
     invalid_launch_settings: 'Certains réglages sont à corriger. Chacun dit pourquoi sous son champ.',
     launch_not_configured:

@@ -1,4 +1,9 @@
-import type { QueryClient } from '@tanstack/react-query';
+import {
+    isCancelledError,
+    type EnsureQueryDataOptions,
+    type QueryClient,
+    type QueryKey,
+} from '@tanstack/react-query';
 import {
     createRootRouteWithContext,
     createRoute,
@@ -156,9 +161,27 @@ const SettingsCategory = lazyCode(() =>
 
 type RouterContext = { queryClient: QueryClient };
 
+/**
+ * A query's data for a guard. A fetch cancelled because the last component reading the query
+ * left, as StrictMode's second mount does, is no answer: the guard asks again rather than fail.
+ */
+const ensure = async <TData, TKey extends QueryKey>(
+    queryClient: QueryClient,
+    query: EnsureQueryDataOptions<TData, Error, TData, TKey>,
+) => {
+    try {
+        return await queryClient.ensureQueryData(query);
+    } catch (error) {
+        if (!isCancelledError(error)) {
+            throw error;
+        }
+        return queryClient.ensureQueryData(query);
+    }
+};
+
 /** Where a signed-out visitor belongs: the setup page until the owner exists, the sign-in after. */
 const signedOut = async (queryClient: QueryClient) =>
-    redirect({ to: (await queryClient.ensureQueryData(setupQuery)).required ? '/setup' : '/login' });
+    redirect({ to: (await ensure(queryClient, setupQuery)).required ? '/setup' : '/login' });
 
 const rootRoute = createRootRouteWithContext<RouterContext>()({
     component: () => (
@@ -175,7 +198,7 @@ const setupRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/setup',
     beforeLoad: async ({ context: { queryClient } }) => {
-        if (!(await queryClient.ensureQueryData(setupQuery)).required) {
+        if (!(await ensure(queryClient, setupQuery)).required) {
             throw redirect({ to: '/login' });
         }
     },
@@ -186,13 +209,13 @@ const loginRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/login',
     beforeLoad: async ({ context: { queryClient } }) => {
-        const me = await queryClient.ensureQueryData(meQuery);
+        const me = await ensure(queryClient, meQuery);
         if (me !== null) {
             throw redirect({
                 to: pendingStep(me) ?? landing(await onShownServer(queryClient, me)),
             });
         }
-        if ((await queryClient.ensureQueryData(setupQuery)).required) {
+        if ((await ensure(queryClient, setupQuery)).required) {
             throw redirect({ to: '/setup' });
         }
     },
@@ -203,7 +226,7 @@ const passwordRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/password',
     beforeLoad: async ({ context: { queryClient } }) => {
-        const me = await queryClient.ensureQueryData(meQuery);
+        const me = await ensure(queryClient, meQuery);
         if (me === null) {
             throw await signedOut(queryClient);
         }
@@ -218,7 +241,7 @@ const twoFactorRoute = createRoute({
     getParentRoute: () => rootRoute,
     path: '/two-factor',
     beforeLoad: async ({ context: { queryClient } }) => {
-        const me = await queryClient.ensureQueryData(meQuery);
+        const me = await ensure(queryClient, meQuery);
         if (me === null) {
             throw await signedOut(queryClient);
         }
@@ -236,19 +259,19 @@ const twoFactorRoute = createRoute({
  * the landing is chosen: an account limited to some servers holds nothing on the others.
  */
 const onShownServer = async (queryClient: QueryClient, me: Me) => {
-    const list = await queryClient.ensureQueryData(serversQuery).catch(() => undefined);
+    const list = await ensure(queryClient, serversQuery).catch(() => undefined);
     // A node's server, or an account that holds nothing here and may hold something on a node's.
     const nodes =
         currentPlace().node === null && list?.servers.length !== 0
             ? undefined
-            : await queryClient.ensureQueryData(nodesQuery).catch(() => undefined);
+            : await ensure(queryClient, nodesQuery).catch(() => undefined);
     setCurrentPlace(resolvePlace(currentPlace(), list, nodes));
     return shownOn(me, currentPlace(), list, nodes);
 };
 
 /** The account a signed-in screen opens for, or where a visitor without one belongs. */
 const signedIn = async ({ context: { queryClient } }: { context: RouterContext }) => {
-    const account = await queryClient.ensureQueryData(meQuery);
+    const account = await ensure(queryClient, meQuery);
     if (account === null) {
         throw await signedOut(queryClient);
     }
@@ -285,7 +308,7 @@ const overviewRoute = createRoute({
         }
         // Until the server is set up, the owner lands on its setup. Settings that cannot be read
         // leave the Overview to say so.
-        if (me.isOwner && (await queryClient.ensureQueryData(launchQuery).catch(() => undefined)) === null) {
+        if (me.isOwner && (await ensure(queryClient, launchQuery).catch(() => undefined)) === null) {
             throw redirect({ to: '/server/setup' });
         }
     },
