@@ -2,7 +2,7 @@
 //! release signed by the test key.
 
 use std::net::{IpAddr, Ipv4Addr, SocketAddr};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use jiff::SignedDuration;
@@ -29,6 +29,10 @@ struct Lab {
     task: Option<UpdatesTask>,
     takeovers: mpsc::Receiver<Takeover>,
     server: TestServer,
+    /// What the server lists as the latest release, which a test may replace.
+    release: Arc<Mutex<FakeRelease>>,
+    /// Held, as the schedule's engine holds it: an install that waits stops waiting once it goes.
+    schedule: watch::Sender<ScheduleStatus>,
     _running: Running,
 }
 
@@ -39,10 +43,12 @@ impl Lab {
     }
 
     async fn serving(current: &str, release: FakeRelease, slow: bool) -> Self {
-        let release = Arc::new(release);
+        let release = Arc::new(Mutex::new(release));
+        let listed = Arc::clone(&release);
         let server = TestServer::start(move |request, _| {
             let base = format!("http://{}", request.header("Host").unwrap_or_default());
-            match release.answer(&request.path, &base) {
+            let answer = listed.lock().unwrap().answer(&request.path, &base);
+            match answer {
                 Some(body) if slow && request.path != latest_path() && body.len() > 1024 => {
                     Reply::ok(body).cut_after(16)
                 }
@@ -78,14 +84,7 @@ impl Lab {
         let executable = dir.path().join("bin").join("observer");
         std::fs::create_dir_all(executable.parent().unwrap()).unwrap();
         std::fs::write(&executable, b"the running Observer").unwrap();
-        let schedule = ScheduleStatus {
-            settings: ScheduleSettings::default(),
-            version: None,
-            zone: "UTC".to_owned(),
-            next: None,
-            upcoming: Vec::new(),
-            one_off: None,
-        };
+        let (schedule, _) = watch::channel(no_schedule());
         let (updates, task, takeovers) = Updates::start(UpdatesSetup {
             db: db.clone(),
             clock: clock.clone(),
@@ -95,9 +94,10 @@ impl Lab {
             current: current.parse().unwrap(),
             development: false,
             supervision,
-            schedule: watch::channel(schedule).1,
+            schedule: schedule.subscribe(),
             runs_executable: false,
-        });
+        })
+        .await;
         Self {
             audit: AuditLog::new(db.clone(), clock.clone()),
             db,
@@ -108,8 +108,37 @@ impl Lab {
             task: Some(task),
             takeovers,
             server,
+            release,
+            schedule,
             _running: running,
         }
+    }
+
+    fn publish(&self, release: FakeRelease) {
+        *self.release.lock().unwrap() = release;
+    }
+
+    async fn auto_install(&self, on: bool) -> UpdatesView {
+        self.updates
+            .change_settings(&self.owner, UpdateSettings { auto_install: on })
+            .await
+            .unwrap()
+    }
+
+    /// The job once it reached `step`, or ended.
+    async fn job_at(&self, step: UpdateStep) -> UpdateJob {
+        tokio::time::timeout(WAIT, async {
+            loop {
+                if let Some(job) = self.updates.view().job
+                    && (job.step == step || job.state != UpdateJobState::Running)
+                {
+                    return job;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+        })
+        .await
+        .expect("the install never got there")
     }
 
     async fn install(&self, version: &str) -> Result<UpdatesView, Error> {
@@ -284,7 +313,8 @@ async fn no_release_on_github_is_said_as_such() {
     let (updates, _task, _takeovers) = Updates::start(UpdatesSetup {
         releases: Releases::local(server.port, Some(test_key())),
         ..lab_setup(&lab)
-    });
+    })
+    .await;
 
     let view = updates.check().await;
 
@@ -299,7 +329,8 @@ async fn a_development_build_is_told_it_cannot_install_a_release() {
     let (updates, _task, _takeovers) = Updates::start(UpdatesSetup {
         development: true,
         ..setup
-    });
+    })
+    .await;
     updates.check().await;
 
     assert_eq!(updates.view().blocked, Some(UpdateBlock::DevelopmentBuild));
@@ -316,22 +347,257 @@ async fn a_development_build_is_told_it_cannot_install_a_release() {
     assert_eq!(refused.code(), Some(ErrorCode::UpdateBlocked));
 }
 
+#[tokio::test]
+async fn a_release_does_not_install_by_itself_until_the_owner_turns_it_on() {
+    let lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+
+    let view = lab.updates.check().await;
+
+    assert!(!view.auto_install);
+    assert_eq!(view.available.unwrap().version, "0.2.0");
+    assert_eq!(view.job, None);
+}
+
+#[tokio::test]
+async fn a_newer_stable_release_installs_by_itself_and_waits_for_a_scheduled_restart_even_with_fxserver_stopped()
+ {
+    let mut lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+
+    let view = lab.auto_install(true).await;
+    assert!(view.auto_install);
+    assert_eq!(view.job, None, "nothing was found yet");
+    lab.updates.check().await;
+    let job = lab.job_at(UpdateStep::Wait).await;
+
+    assert_eq!(job.state, UpdateJobState::Running);
+    assert_eq!(job.step, UpdateStep::Wait);
+    assert_eq!(job.when, UpdateWhen::ScheduledRestart);
+    assert!(job.automatic);
+    assert_eq!(
+        job.restart_at, None,
+        "no restart is planned while FXServer is stopped"
+    );
+    tokio::time::sleep(Duration::from_millis(500)).await;
+    assert!(
+        lab.takeovers.try_recv().is_err(),
+        "an install that began by itself only takes the place of a scheduled restart"
+    );
+    let changed = lab.entries(AuditAction::ObserverUpdateSettingsChanged).await;
+    assert_eq!(changed.len(), 1);
+    assert_eq!(changed[0].actor_name.as_deref(), Some("ada"));
+    assert_eq!(changed[0].details["autoInstall"], true);
+    let started = lab.entries(AuditAction::ObserverUpdateStarted).await;
+    assert_eq!(started.len(), 1);
+    assert_eq!(started[0].actor_kind, ActorKind::System);
+    assert_eq!(started[0].target.as_deref(), Some("0.2.0"));
+    assert_eq!(started[0].details["applies"], "scheduledRestart");
+    assert_eq!(started[0].details["automatic"], true);
+}
+
+#[tokio::test]
+async fn a_pre_release_never_installs_by_itself() {
+    let mut release = FakeRelease::new("0.2.0-rc.1", EXECUTABLE);
+    release.prerelease = true;
+    let lab = Lab::new("0.1.0", release).await;
+    lab.auto_install(true).await;
+
+    let view = lab.updates.check().await;
+
+    assert_eq!(view.available, None);
+    assert_eq!(view.job, None);
+    lab.publish(FakeRelease::new("0.2.0", EXECUTABLE));
+    lab.updates.check().await;
+    assert!(
+        lab.updates.view().job.unwrap().automatic,
+        "the stable release does"
+    );
+}
+
+#[tokio::test]
+async fn a_release_whose_install_failed_is_not_tried_again_by_itself_even_after_a_restart() {
+    let mut release = FakeRelease::new("0.2.0", EXECUTABLE);
+    release.set(SIGNATURE, vec![1; 64]);
+    let lab = Lab::new("0.1.0", release).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    let failed = lab.job_ended().await;
+    assert_eq!(failed.failure, Some(UpdateFailure::BadSignature));
+
+    let view = lab.updates.check().await;
+
+    assert_eq!(view.job, Some(failed.clone()), "no second attempt");
+    assert_eq!(
+        view.held_back,
+        Some(HeldBack {
+            version: "0.2.0".to_owned(),
+            reason: HoldReason::Failed,
+        })
+    );
+    let (restarted, _task, _takeovers) = Updates::start(lab_setup(&lab)).await;
+    let view = restarted.check().await;
+    assert!(view.auto_install);
+    assert_eq!(view.job, None, "nor after Observer restarted");
+    assert_eq!(view.held_back.unwrap().version, "0.2.0");
+    lab.publish(FakeRelease::new("0.3.0", EXECUTABLE));
+    let view = restarted.check().await;
+    assert_eq!(view.job.unwrap().version, "0.3.0", "a newer release does");
+}
+
+#[tokio::test]
+async fn a_release_that_came_back_is_not_tried_again_by_itself() {
+    let lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    lab.auto_install(true).await;
+    let returned = UpdateOutcome {
+        from: "0.1.0".to_owned(),
+        to: "0.2.0".to_owned(),
+        at: lab.clock.now(),
+        result: UpdateResult::RolledBack {
+            reason: observer_domain::updates::RollbackReason::Crashed,
+        },
+    };
+    record_outcome(&lab.db, &lab.clock, &lab.dir.path().join("data"), &returned).await;
+
+    let (restarted, _task, _takeovers) = Updates::start(lab_setup(&lab)).await;
+    let view = restarted.check().await;
+
+    assert_eq!(view.available.unwrap().version, "0.2.0");
+    assert_eq!(view.job, None);
+    assert_eq!(view.held_back.unwrap().reason, HoldReason::RolledBack);
+}
+
+#[tokio::test]
+async fn an_install_that_began_by_itself_and_was_cancelled_does_not_begin_again() {
+    let lab = Lab::serving("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE), true).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+
+    let view = lab.updates.cancel(&lab.owner).await.unwrap();
+
+    assert_eq!(view.job.unwrap().state, UpdateJobState::Cancelled);
+    assert_eq!(view.held_back.unwrap().reason, HoldReason::Cancelled);
+    let view = lab.updates.check().await;
+    assert_eq!(view.job.unwrap().state, UpdateJobState::Cancelled);
+    let cancelled = lab.entries(AuditAction::ObserverUpdateCancelled).await;
+    assert_eq!(cancelled[0].actor_name.as_deref(), Some("ada"));
+}
+
+#[tokio::test]
+async fn turning_it_off_stops_the_install_that_began_by_itself_and_holds_nothing_back() {
+    let lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    lab.job_at(UpdateStep::Wait).await;
+
+    let view = lab.auto_install(false).await;
+
+    assert!(!view.auto_install);
+    assert_eq!(view.job.unwrap().state, UpdateJobState::Cancelled);
+    assert_eq!(view.held_back, None);
+    let cancelled = lab.entries(AuditAction::ObserverUpdateCancelled).await;
+    assert_eq!(cancelled[0].details["autoInstallOff"], true);
+    let view = lab.auto_install(true).await;
+    assert_eq!(
+        view.job.unwrap().state,
+        UpdateJobState::Running,
+        "turned on again, the release found begins at once"
+    );
+}
+
+#[tokio::test]
+async fn an_install_asked_now_hurries_the_one_waiting_for_the_scheduled_restart() {
+    let mut lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    lab.job_at(UpdateStep::Wait).await;
+
+    lab.install("0.2.0").await.unwrap();
+    let takeover = tokio::time::timeout(WAIT, lab.takeovers.recv())
+        .await
+        .unwrap()
+        .unwrap();
+
+    assert_eq!(takeover.to, "0.2.0");
+    assert!(!takeover.scheduled);
+    assert_eq!(lab.updates.view().job.unwrap().when, UpdateWhen::Now);
+}
+
+#[test]
+fn only_a_newer_stable_signed_release_above_the_one_held_back_installs_by_itself() {
+    let fake = FakeRelease::new("0.2.0", EXECUTABLE);
+    let archive = fake.archive_name();
+    let asset = |name: &str| observer_artifacts::releases::Asset {
+        name: name.to_owned(),
+        size: 1,
+        url: "https://github.com/a".parse().unwrap(),
+        digest: None,
+    };
+    let release = |version: &str, assets: &[&str]| Published {
+        version: version.parse().unwrap(),
+        name: String::new(),
+        notes: String::new(),
+        url: String::new(),
+        published_at: None,
+        assets: assets
+            .iter()
+            .map(|name| asset(&name.replace("0.2.0", version)))
+            .collect(),
+    };
+    let current: semver::Version = "0.1.0".parse().unwrap();
+    let held = |version: &str| HeldBack {
+        version: version.to_owned(),
+        reason: HoldReason::Failed,
+    };
+    let full = [archive.as_str(), SIGNATURE];
+
+    assert!(installs_by_itself(&release("0.2.0", &full), &current, None));
+    assert!(!installs_by_itself(&release("0.2.0-rc.1", &full), &current, None));
+    assert!(!installs_by_itself(&release("0.1.0", &full), &current, None));
+    assert!(!installs_by_itself(
+        &release("0.2.0", &[SIGNATURE]),
+        &current,
+        None
+    ));
+    assert!(!installs_by_itself(
+        &release("0.2.0", &[archive.as_str()]),
+        &current,
+        None
+    ));
+    assert!(!installs_by_itself(
+        &release("0.2.0", &full),
+        &current,
+        Some(&held("0.2.0"))
+    ));
+    assert!(!installs_by_itself(
+        &release("0.2.0", &full),
+        &current,
+        Some(&held("0.3.0"))
+    ));
+    assert!(installs_by_itself(
+        &release("0.3.0", &full),
+        &current,
+        Some(&held("0.2.0"))
+    ));
+}
+
 #[test]
 fn notes_are_cut_at_a_character_boundary() {
     assert_eq!(cut("short", 64), ("short".to_owned(), false));
     assert_eq!(cut("éé", 3), ("é".to_owned(), true));
 }
 
-/// The setup of a second service beside the lab's, on the same database and server.
-fn lab_setup(lab: &Lab) -> UpdatesSetup {
-    let schedule = ScheduleStatus {
+fn no_schedule() -> ScheduleStatus {
+    ScheduleStatus {
         settings: ScheduleSettings::default(),
         version: None,
         zone: "UTC".to_owned(),
         next: None,
         upcoming: Vec::new(),
         one_off: None,
-    };
+    }
+}
+
+/// The setup of a second service beside the lab's, on the same database, server and schedule.
+fn lab_setup(lab: &Lab) -> UpdatesSetup {
     UpdatesSetup {
         db: lab.db.clone(),
         clock: lab.clock.clone(),
@@ -341,7 +607,7 @@ fn lab_setup(lab: &Lab) -> UpdatesSetup {
         current: "0.1.0".parse().unwrap(),
         development: false,
         supervision: lab.updates.inner.supervision.clone(),
-        schedule: watch::channel(schedule).1,
+        schedule: lab.schedule.subscribe(),
         runs_executable: false,
     }
 }

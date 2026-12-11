@@ -274,16 +274,21 @@ pub enum AuditAction {
     StatisticsLinkDismissed,
     /// The link was taken back.
     StatisticsLinkRestored,
-    /// The owner asked to install a release of Observer. The target is its version; `details`
-    /// hold when it `applies` (`now` or `scheduledRestart`).
+    /// The owner asked to install a release of Observer, or Observer began one by itself
+    /// (`automatic`). The target is its version; `details` hold when it `applies` (`now` or
+    /// `scheduledRestart`).
     ObserverUpdateStarted,
     /// The install was cancelled before Observer restarted, at the `step` it was at: by the owner,
-    /// or by the system when the restart it waited for did not come.
+    /// as they turned automatic installs off (`autoInstallOff`) or not, or by the system when the
+    /// restart it waited for did not come.
     ObserverUpdateCancelled,
     /// How an install ended, by the system. A success once the new version started (`from`,
     /// `to`); a failure when the release could not be downloaded or verified (`reason`), or when
     /// the new version did not finish starting and the previous one came back (`rolledBack`).
     ObserverUpdateFinished,
+    /// The owner changed whether newer stable releases install by themselves at the next
+    /// scheduled restart; `details` hold `autoInstall`.
+    ObserverUpdateSettingsChanged,
     /// Someone started a resource from the panel. The target is the resource; `details` hold the
     /// `command` written to FXServer's console.
     ResourceStarted,
@@ -486,7 +491,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 212] = [
+    pub const ALL: [Self; 213] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -612,6 +617,7 @@ impl AuditAction {
         Self::ObserverUpdateStarted,
         Self::ObserverUpdateCancelled,
         Self::ObserverUpdateFinished,
+        Self::ObserverUpdateSettingsChanged,
         Self::ResourceStarted,
         Self::ResourceStopped,
         Self::ResourceRestarted,
@@ -829,6 +835,7 @@ impl AuditAction {
             Self::ObserverUpdateStarted => "observer_update_started",
             Self::ObserverUpdateCancelled => "observer_update_cancelled",
             Self::ObserverUpdateFinished => "observer_update_finished",
+            Self::ObserverUpdateSettingsChanged => "observer_update_settings_changed",
             Self::ResourceStarted => "resource_started",
             Self::ResourceStopped => "resource_stopped",
             Self::ResourceRestarted => "resource_restarted",

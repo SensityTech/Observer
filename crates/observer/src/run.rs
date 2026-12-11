@@ -304,7 +304,8 @@ async fn run_until_stopped(
             development: BUILD.commit.is_none() && !testing,
             supervision: first.supervision.clone(),
             schedule: first.schedule.status(),
-        });
+        })
+        .await;
         let switched = features.switched(Feature::Updates, move || task.close());
         (Some(updates), Some(switched), Some(takeovers))
     } else {

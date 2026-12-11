@@ -33,6 +33,8 @@ pub fn latest_path() -> String {
 pub struct FakeRelease {
     pub version: String,
     pub notes: String,
+    /// GitHub marks it a pre-release.
+    pub prerelease: bool,
     files: Vec<(String, Vec<u8>)>,
 }
 
@@ -54,6 +56,7 @@ impl FakeRelease {
         let mut release = Self {
             version: version.to_owned(),
             notes: notes(version),
+            prerelease: false,
             files: vec![(name, archive)],
         };
         release.sign();
@@ -121,7 +124,7 @@ impl FakeRelease {
             "body": self.notes,
             "html_url": format!("https://github.com/{REPOSITORY}/releases/tag/v{}", self.version),
             "draft": false,
-            "prerelease": false,
+            "prerelease": self.prerelease,
             "immutable": true,
             "published_at": "2026-11-09T10:00:00Z",
             "assets": assets,
