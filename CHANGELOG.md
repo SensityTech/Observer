@@ -6,6 +6,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 ## Unreleased
 
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+- **Releases that install by themselves.** Under Settings › Updates, the owner can let newer stable releases install by themselves: Observer downloads and verifies one as soon as a check finds it, then installs it at the next scheduled restart, and waits when none is planned. A pre-release never does, and a release whose install failed, was cancelled or came back is left to the owner. The Updates card says what is planned and cancels it, and the audit log names Observer for each step. Off by default.
 
 ### Fixes
 
