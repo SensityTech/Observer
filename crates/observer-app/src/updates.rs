@@ -325,7 +325,7 @@ impl Updates {
         );
         let record = Record::operator(ActorKind::System, AuditAction::ObserverUpdateStarted)
             .target(version)
-            .details(json!({ "applies": UpdateWhen::ScheduledRestart, "automatic": true }));
+            .details(json!({ "applies": UpdateWhen::ScheduledRestart, "byItself": true }));
         self.inner.audit(record, None).await;
         self.launch(begun);
     }

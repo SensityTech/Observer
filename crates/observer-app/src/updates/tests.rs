@@ -391,7 +391,7 @@ async fn a_newer_stable_release_installs_by_itself_and_waits_for_a_scheduled_res
     assert_eq!(started[0].actor_kind, ActorKind::System);
     assert_eq!(started[0].target.as_deref(), Some("0.2.0"));
     assert_eq!(started[0].details["applies"], "scheduledRestart");
-    assert_eq!(started[0].details["automatic"], true);
+    assert_eq!(started[0].details["byItself"], true);
 }
 
 #[tokio::test]

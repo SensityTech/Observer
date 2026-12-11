@@ -275,7 +275,7 @@ pub enum AuditAction {
     /// The link was taken back.
     StatisticsLinkRestored,
     /// The owner asked to install a release of Observer, or Observer began one by itself
-    /// (`automatic`). The target is its version; `details` hold when it `applies` (`now` or
+    /// (`byItself`). The target is its version; `details` hold when it `applies` (`now` or
     /// `scheduledRestart`).
     ObserverUpdateStarted,
     /// The install was cancelled before Observer restarted, at the `step` it was at: by the owner,
