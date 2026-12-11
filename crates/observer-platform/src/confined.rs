@@ -1109,10 +1109,6 @@ mod tests {
             "fx_version 'cerulean'"
         );
 
-        tree.link_in(&dir.path().join("secret.cfg"), &next, "kept.cfg")
-            .unwrap();
-        assert_eq!(names(&tree, &next), ["kept.cfg"]);
-
         link_folder(&root.join("outside"), dir.path());
         assert!(tree.hard_link(tree.root(), "outside", &next, "outside").is_err());
         assert!(
@@ -1122,7 +1118,7 @@ mod tests {
         assert!(tree.remove_link(tree.root(), "outside").is_err());
         assert!(tree.remove_link(tree.root(), "resources").is_err());
         assert!(dir.path().join("secret.cfg").exists());
-        assert_eq!(names(&tree, &next), ["kept.cfg"]);
+        assert_eq!(names(&tree, &next), Vec::<String>::new());
     }
 
     #[test]

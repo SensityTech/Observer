@@ -523,24 +523,6 @@ impl ConfinedTree {
         Ok(file_id(&inside)? == file_id(&outside)?)
     }
 
-    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
-    /// never replacing. Only the folder is the tree's: the name is made through its held handle.
-    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
-        child(to, new_name)?;
-        let source = File::options()
-            .access_mode(FILE_WRITE_ATTRIBUTES | FILE_READ_ATTRIBUTES | SYNCHRONIZE)
-            .share_mode(FILE_SHARE)
-            .custom_flags(FILE_FLAG_OPEN_REPARSE_POINT)
-            .open(source)
-            .map_err(TreeError::Io)?;
-        let attributes = attributes(&source).map_err(TreeError::Io)?;
-        attributes.refuse_reparse()?;
-        if attributes.is_folder() {
-            return Err(TreeError::IsAFolder);
-        }
-        set_rename(&source, &to.handle, new_name, FileLinkInformation, 0).map_err(status_error)
-    }
-
     /// Where the folder is now, read back from its handle: a folder renamed since it was opened
     /// shows its new path. `Escaped` when it left the root.
     pub fn current_path(&self, folder: &Folder) -> Result<RelativePath, TreeError> {

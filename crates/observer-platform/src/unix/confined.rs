@@ -434,15 +434,6 @@ impl ConfinedTree {
         Ok(file_id(&inside) == file_id(&outside))
     }
 
-    /// Gives a file outside the tree, which the caller trusts, the name `new_name` in the folder,
-    /// never replacing. Only the folder is the tree's: the name is made through its held descriptor.
-    pub fn link_in(&self, source: &Path, to: &Folder, new_name: &str) -> Result<(), TreeError> {
-        self.in_place(to, new_name)?;
-        let stat = rustix::fs::statat(rustix::fs::CWD, source, AtFlags::SYMLINK_NOFOLLOW).map_err(errno)?;
-        refuse_unless_file(&stat)?;
-        rustix::fs::linkat(rustix::fs::CWD, source, &to.handle, new_name, AtFlags::empty()).map_err(errno)
-    }
-
     /// Checks that `name` is one component and that the folder is still where it was opened: a
     /// held descriptor follows its folder wherever a host process moves it, outside the root too.
     fn in_place(&self, folder: &Folder, name: &str) -> Result<(), TreeError> {
