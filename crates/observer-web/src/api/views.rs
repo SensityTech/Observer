@@ -2,6 +2,7 @@
 //! as JSON text and the records the player's game uploaded as binary frames, as the game wrote
 //! them; the panel sends nothing but pongs.
 
+use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -148,26 +149,53 @@ async fn run(
                 Some(Ok(Message::Close(_)) | Err(_)) | None => return None,
                 Some(Ok(_)) => {}
             },
-            Ok(()) = sessions.changed() => match state.accounts.recheck(&caller).await {
-                Ok(Some(current)) if current.permissions.contains(Permissions::PLAYERS_WATCH) => caller = current,
-                Ok(Some(_)) => {
-                    viewer.forbid();
-                    let ended = PlayerViewMessage::Ended { reason: PlayerViewEnd::Forbidden };
-                    send(socket, ViewPacket::Message(ended)).await?;
-                    return Some(CLOSE_NORMAL);
+            Ok(()) = sessions.changed() => {
+                if let ControlFlow::Break(code) = recheck(socket, state, &mut caller, viewer).await {
+                    return code;
                 }
-                Ok(None) => {
-                    viewer.forbid();
-                    return Some(CLOSE_SESSION_ENDED);
-                }
-                Err(failure) => {
-                    error!(error = %failure, "a player view's socket could not recheck its session");
-                    return Some(CLOSE_INTERNAL_ERROR);
-                }
-            },
+            }
             _ = ping.tick() => {
                 timeout(WRITE_LIMIT, socket.send(Message::Ping(Bytes::new()))).await.ok()?.ok()?;
+                // `observer user` ends sessions from a process of its own, which no change announces.
+                if let ControlFlow::Break(code) = recheck(socket, state, &mut caller, viewer).await {
+                    return code;
+                }
             }
+        }
+    }
+}
+
+/// Goes on while the viewer's session may still watch, and keeps `caller` as it now stands. Breaks
+/// with the close code once it may not, or `None` when the viewer is gone or too slow for one.
+async fn recheck(
+    socket: &mut WebSocket,
+    state: &AppState,
+    caller: &mut Caller,
+    viewer: &Viewer,
+) -> ControlFlow<Option<u16>> {
+    match state.accounts.recheck(caller).await {
+        Ok(Some(current)) if current.permissions.contains(Permissions::PLAYERS_WATCH) => {
+            *caller = current;
+            ControlFlow::Continue(())
+        }
+        Ok(Some(_)) => {
+            viewer.forbid();
+            let ended = PlayerViewMessage::Ended {
+                reason: PlayerViewEnd::Forbidden,
+            };
+            ControlFlow::Break(
+                send(socket, ViewPacket::Message(ended))
+                    .await
+                    .map(|()| CLOSE_NORMAL),
+            )
+        }
+        Ok(None) => {
+            viewer.forbid();
+            ControlFlow::Break(Some(CLOSE_SESSION_ENDED))
+        }
+        Err(failure) => {
+            error!(error = %failure, "a player view's socket could not recheck its session");
+            ControlFlow::Break(Some(CLOSE_INTERNAL_ERROR))
         }
     }
 }

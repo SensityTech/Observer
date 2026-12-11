@@ -21,6 +21,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - An update the hub asked of a node, and that the node did not run, names in the audit log what blocked it, such as a build from source, instead of its code.
 - Statistics › Timeline zooms on the stretch dragged across it. The zoom fell one price scale's width to its left, two hours of a day and two and a half days of a month, often before the first measure, and the band drawn during the drag was off by as much. A drag let go past the chart's edge now zooms to that edge instead of nowhere.
 - French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
+- A player's view stops within twenty seconds once `observer user reset-password` or `observer user reset-two-factor` ends the session watching it. These commands run apart from the Observer that runs, and the view went on until it ended by itself.
 
 ## 1.0.0
 
