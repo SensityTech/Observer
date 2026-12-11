@@ -13,6 +13,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - The console window of Windows Server shows the log's colours instead of their codes as text.
 - A player's view plays smoothly. The game sends its frames four times a second, and the panel showed each batch at once, so the picture moved in jumps; each frame now shows at its own time, 0.4 seconds behind. Tried with a real player in GTA V for the first time: 20 frames a second at 960 × 540, under a megabit a second.
 - The panel asks for a hub's nodes only on an Observer that runs the hub, which the list of servers now says to every account. Elsewhere the request answered 404, which the browser logged on every page.
+- Statistics › Timeline zooms on the stretch dragged across it. The zoom fell one price scale's width to its left, two hours of a day and two and a half days of a month, often before the first measure, and the band drawn during the drag was off by as much. A drag let go past the chart's edge now zooms to that edge instead of nowhere.
 - French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
 
 ## 1.0.0
