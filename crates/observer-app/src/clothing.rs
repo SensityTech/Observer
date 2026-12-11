@@ -34,6 +34,7 @@ use observer_clothing::build::{self, Extras};
 use observer_clothing::reopen::{self, Assets};
 use observer_clothing::resource::ResourceFiles;
 use observer_clothing::store::{Record as StoredRecord, Store, StoreError as ClothingStoreError};
+use observer_clothing::work::Workers;
 use observer_clothing::{edit, exports, places, plan, rules};
 use observer_domain::audit::AuditAction;
 use observer_domain::clothing::{
@@ -50,7 +51,7 @@ use tokio::sync::{Mutex, Notify, watch};
 use tracing::{info, warn};
 
 use crate::audit::Record;
-use crate::{Caller, Clock, Error, OwnPaths, Servers};
+use crate::{Caller, Clock, Error, OwnPaths, Servers, Supervision};
 
 pub use hook::ClothingHook;
 pub use ped::ClipRef;
@@ -116,7 +117,12 @@ struct Inner {
     live: watch::Sender<observer_domain::clothing::ClothingLive>,
     /// The `TxdStore` pool as the cfg last read grows it, and when it was read.
     pool: SyncMutex<Option<(std::time::Instant, Pool)>>,
+    /// Where every piece of work off the async threads runs: below FXServer, on a few threads.
+    workers: Arc<Workers>,
 }
+
+/// How long the work stays on one thread after FXServer reports a hitch.
+const HELD_BACK_AFTER_HITCH: std::time::Duration = std::time::Duration::from_secs(30);
 
 fn store_error(error: ClothingStoreError) -> Error {
     match error {
@@ -189,6 +195,7 @@ impl Clothing {
 
     pub fn new(setup: ClothingSetup) -> Result<Self, Error> {
         let store = Store::open(&setup.data_dir.join("clothing")).map_err(store_error)?;
+        let workers = Workers::new(store.settings().work_threads);
         Ok(Self {
             inner: Arc::new(Inner {
                 server: setup.server.as_str().into(),
@@ -205,6 +212,7 @@ impl Clothing {
                 stopping: AtomicBool::new(false),
                 live: watch::Sender::new(observer_domain::clothing::ClothingLive::default()),
                 pool: SyncMutex::new(None),
+                workers,
             }),
         })
         .inspect(Self::publish)
@@ -267,6 +275,7 @@ impl Clothing {
         });
     }
 
+    /// A short read or write the panel waits on.
     async fn blocking<T: Send + 'static>(
         &self,
         work: impl FnOnce(&Store) -> Result<T, Error> + Send + 'static,
@@ -275,6 +284,25 @@ impl Clothing {
         tokio::task::spawn_blocking(move || work(&store))
             .await
             .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))?
+    }
+
+    /// Work that takes the processor or many files, on the server's workers: below FXServer, on as
+    /// many threads as the settings give.
+    async fn work<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&Store) -> Result<T, Error> + Send + 'static,
+    ) -> Result<T, Error> {
+        let store = Arc::clone(&self.inner.store);
+        let (sent, answer) = tokio::sync::oneshot::channel();
+        self.inner.workers.spawn(
+            move || work(&store),
+            move |result| {
+                let _ = sent.send(result);
+            },
+        )?;
+        answer
+            .await
+            .map_err(|_| Error::Io(std::io::Error::other("the clothing work stopped before it ended")))?
     }
 
     async fn audit(&self, record: Record) -> Result<(), Error> {
@@ -507,7 +535,7 @@ impl Clothing {
         let no_stream =
             || Error::from(ApiError::new(ErrorCode::ClothingResourceUnreadable).with("reason", "noStream"));
         let source = self
-            .blocking(move |_| {
+            .work(move |_| {
                 Ok(ResourceFiles::open(&server, &folder)
                     .ok()
                     .filter(|source| source.is_folder("stream")))
@@ -521,7 +549,7 @@ impl Clothing {
         let project_id = new_id()?;
         let named = resource.clone();
         let reopened = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let mut assets = StoreAssets {
                     store,
                     files: HashMap::new(),
@@ -973,7 +1001,7 @@ impl Clothing {
     pub async fn run_builds(&self) {
         let now = self.inner.clock.now();
         let _ = self
-            .blocking(move |store| {
+            .work(move |store| {
                 keep_built_suites(store, now);
                 warm(store);
                 Ok(())
@@ -1058,7 +1086,7 @@ impl Clothing {
         let project_id = id.to_owned();
         let resource = project.resource.clone();
         let path = self
-            .blocking(move |store| {
+            .work(move |store| {
                 if !store.settings().exports {
                     return Err(ErrorCode::ClothingNotExportable.into());
                 }
@@ -1090,7 +1118,7 @@ impl Clothing {
         let _writer = self.inner.writer.lock().await;
         let server = self.server_folder().await.ok();
         let health = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let mut elsewhere = Vec::new();
                 if let Some(server) = &server {
                     for id in store.project_ids().map_err(store_error)? {
@@ -1176,6 +1204,7 @@ impl Clothing {
                 Ok(before)
             })
             .await?;
+        self.inner.workers.set(settings.work_threads);
         if before != settings {
             self.audit(
                 Record::by(caller, AuditAction::ClothingSettingsChanged)
@@ -1194,7 +1223,7 @@ impl Clothing {
         let _writer = self.inner.writer.lock().await;
         let now = self.inner.clock.now();
         let report = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let settings = store.settings();
                 let retention = observer_clothing::store::Retention {
                     versions: settings.keep_versions,
@@ -1224,6 +1253,23 @@ impl Clothing {
     pub fn stop(&self) {
         self.inner.stopping.store(true, Ordering::Relaxed);
         self.changed();
+    }
+
+    /// Follows FXServer: once it reports a hitch, a late tick, the work goes on one thread until
+    /// it has run on time for [`HELD_BACK_AFTER_HITCH`].
+    pub async fn follow_hitches(&self, supervision: Supervision) {
+        use observer_fxserver::supervisor::EventKind;
+        use tokio::sync::broadcast::error::RecvError;
+        let mut events = supervision.supervisor().events();
+        loop {
+            match events.recv().await {
+                Ok(event) if matches!(event.kind, EventKind::Hitch { .. }) => {
+                    self.inner.workers.hold_back(HELD_BACK_AFTER_HITCH);
+                }
+                Ok(_) | Err(RecvError::Lagged(_)) => {}
+                Err(RecvError::Closed) => return,
+            }
+        }
     }
 
     /// A build in the audit log, and so in the clothing channel, when the settings ask for it.
@@ -1300,7 +1346,7 @@ impl Clothing {
         let builder = self.clone();
         let resource = project.resource.clone();
         let written = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let folder = files::build_folder(store, &project_id, version)?;
                 let extras = extras_of(&plan::plan(&project));
                 let progress = |done: u32, total: u32| {
@@ -1370,7 +1416,7 @@ impl Clothing {
         } else {
             observer_clothing::deploy::FromBuild::Link
         };
-        self.blocking(move |store| {
+        self.work(move |store| {
             let deployed = store.record(&project.id).map_err(store_error)?.deployed;
             files::sweep_builds(store, &project.id, version, deployed);
             // The server holds this version already: the next start has nothing to put in place.
@@ -1440,7 +1486,7 @@ impl Clothing {
 
     pub async fn open_archive(&self, upload: &str) -> Result<observer_domain::clothing::UploadView, Error> {
         let upload = upload.to_owned();
-        self.blocking(move |store| {
+        self.work(move |store| {
             let held = uploads::Uploads::of(store)
                 .open_archive(&upload)
                 .map_err(uploads::to_error)?;
@@ -2159,7 +2205,7 @@ impl Clothing {
     /// A model of the project as a binary glTF: its high levels, or every level with `all_levels`.
     pub async fn model_glb(&self, id: &str, digest: &str, all_levels: bool) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;
-        self.blocking(move |_| {
+        self.work(move |_| {
             observer_clothing::preview::model_glb(&bytes, all_levels).map_err(|_| {
                 ApiError::new(ErrorCode::ClothingResourceUnreadable)
                     .with("reason", "unreadable")
@@ -2174,7 +2220,7 @@ impl Clothing {
     pub async fn texture_png(&self, id: &str, digest: &str, most: u32) -> Result<Vec<u8>, Error> {
         let bytes = self.asset_bytes(id, digest).await?;
         let digest = digest.to_owned();
-        self.blocking(move |store| {
+        self.work(move |store| {
             let thumbnail = most <= observer_clothing::preview::THUMBNAIL;
             if thumbnail && let Some(png) = files::thumbnail(store, &digest) {
                 return Ok(png);

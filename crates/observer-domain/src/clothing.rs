@@ -2178,7 +2178,14 @@ pub struct ClothingSettings {
     /// `pedPreview`.
     #[serde(default)]
     pub ped_animations: bool,
+    /// The threads the builds, texture conversions, deployments and imports take at once, never
+    /// more than the machine's processors; a quarter of them, at most eight, when none. From 1 to
+    /// 64. They always run below FXServer.
+    #[serde(default)]
+    pub work_threads: Option<u32>,
 }
+
+pub const MAX_WORK_THREADS: u32 = 64;
 
 const fn on() -> bool {
     true
@@ -2233,6 +2240,7 @@ impl Default for ClothingSettings {
             drop_folder: None,
             ped_preview: false,
             ped_animations: false,
+            work_threads: None,
         }
     }
 }
@@ -2251,6 +2259,9 @@ impl ClothingSettings {
                 .stream_budget_mb
                 .is_none_or(|mb| (10..=100_000).contains(&mb))
             && self.drop_folder.as_ref().is_none_or(DropFolder::is_valid)
+            && self
+                .work_threads
+                .is_none_or(|threads| (1..=MAX_WORK_THREADS).contains(&threads))
     }
 }
 

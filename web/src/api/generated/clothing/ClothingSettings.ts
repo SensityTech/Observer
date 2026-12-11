@@ -47,4 +47,10 @@ pedPreview: boolean,
  * The ped plays the clips of the `.ycd` files the owner sends, garments included; only with
  * `pedPreview`.
  */
-pedAnimations: boolean, };
+pedAnimations: boolean, 
+/**
+ * The threads the builds, texture conversions, deployments and imports take at once, never
+ * more than the machine's processors; a quarter of them, at most eight, when none. From 1 to
+ * 64. They always run below FXServer.
+ */
+workThreads: number | null, };

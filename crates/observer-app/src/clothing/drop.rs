@@ -263,18 +263,22 @@ impl Clothing {
         let stamp = self.inner.clock.now().strftime("%Y%m%d-%H%M%S").to_string();
         let found = {
             let (server, root) = (server.clone(), root.clone());
-            tokio::task::spawn_blocking(move || -> Option<Vec<Dropped>> {
-                let tree = ConfinedTree::open(&server).ok()?;
-                tree.open_folder(&root).ok()?;
+            self.work(move |_| -> Result<Option<Vec<Dropped>>, Error> {
+                let Ok(tree) = ConfinedTree::open(&server) else {
+                    return Ok(None);
+                };
+                if tree.open_folder(&root).is_err() {
+                    return Ok(None);
+                }
                 let files = settled(&tree, &root, SystemTime::now());
                 // Where the files go must be plain folders before any is taken.
                 for to in [IMPORTED, REFUSED].into_iter().filter(|_| !files.is_empty()) {
                     if let Err(error) = folder_in(&tree, &root, to) {
                         warn!(%error, "the drop folder's {to}/ is not a folder Observer may write");
-                        return None;
+                        return Ok(None);
                     }
                 }
-                Some(files)
+                Ok(Some(files))
             })
             .await
             .ok()
@@ -302,7 +306,7 @@ impl Clothing {
     async fn resume(&self, drop: &DropFolder, server: &Path, root: &RelativePath) {
         let (folder, project) = (drop.path.clone(), drop.project_id.clone());
         let left = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let Some(taking) = read_taking(store) else {
                     return Ok(None);
                 };
@@ -359,7 +363,7 @@ impl Clothing {
             latest: 0,
         };
         let noted = self
-            .blocking(move |store| {
+            .work(move |store| {
                 // A project gone takes the batch all the same: its import refuses it, with its reason.
                 let latest = store.record(&taking.project).map_or(0, |record| record.latest);
                 let bytes = serde_json::to_vec(&Taking { latest, ..taking }).unwrap_or_default();
@@ -397,17 +401,18 @@ impl Clothing {
             Err(reason) => (REFUSED, Some(reason)),
         };
         let (server, root, stamp) = (server.to_path_buf(), root.clone(), stamp.to_owned());
-        let moved = tokio::task::spawn_blocking(move || {
-            let tree = ConfinedTree::open(&server)?;
-            file_away(&tree, &root, to, &stamp, &files, reason.as_deref())
-                .map_err(|error| std::io::Error::other(error.to_string()))
-        })
-        .await;
-        if let Ok(Err(error)) = moved {
+        let moved = self
+            .work(move |_| {
+                let tree = ConfinedTree::open(&server)?;
+                file_away(&tree, &root, to, &stamp, &files, reason.as_deref())
+                    .map_err(|error| Error::Io(std::io::Error::other(error.to_string())))
+            })
+            .await;
+        if let Err(error) = moved {
             warn!(%error, "dropped clothing files could not be filed away");
         }
         let _ = self
-            .blocking(|store| {
+            .work(|store| {
                 forget_taking(store);
                 Ok(())
             })
@@ -425,7 +430,7 @@ impl Clothing {
         let upload = new_id()?;
         let id = upload.clone();
         let (server, files) = (server.to_path_buf(), files.to_vec());
-        self.blocking(move |store| {
+        self.work(move |store| {
             let tree = ConfinedTree::open(&server)?;
             let uploads = uploads::Uploads::of(store);
             uploads.create(&id).map_err(uploads::to_error)?;
@@ -452,7 +457,7 @@ impl Clothing {
         if imported.is_err() {
             let id = upload.clone();
             let _ = self
-                .blocking(move |store| uploads::Uploads::of(store).remove(&id).map_err(uploads::to_error))
+                .work(move |store| uploads::Uploads::of(store).remove(&id).map_err(uploads::to_error))
                 .await;
         }
         imported.map(|_| ())

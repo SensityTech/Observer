@@ -218,7 +218,7 @@ impl Clothing {
         let (record, project) = self.head(id).await?;
         let _ = record;
         let upload_id = upload_id.to_owned();
-        self.blocking(move |store| {
+        self.work(move |store| {
             let upload = Self::upload(store, &upload_id)?;
             let mut grouped = grouped(&upload, None, &BTreeSet::new());
             let duplicates = drop_duplicates(&project, &upload, &mut grouped);
@@ -268,7 +268,7 @@ impl Clothing {
         let (record, mut project) = self.head(id).await?;
         let upload_id = upload_id.to_owned();
         let (garments, project) = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let leave_out: BTreeSet<String> = apply.leave_out.iter().cloned().collect();
                 let mut grouped = grouped(&upload, apply.forced_gender, &leave_out);
@@ -365,7 +365,7 @@ impl Clothing {
         };
         let upload_id = upload_id.to_owned();
         let files = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let gen9 = |digest: &String| {
                     matches!(
@@ -456,7 +456,7 @@ impl Clothing {
         }
         let upload_id = upload_id.to_owned();
         let (file, digest) = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let refused =
                     || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotLinked));
@@ -571,7 +571,7 @@ impl Clothing {
         let upload_id = upload_id.to_owned();
         let one = replaced.is_some();
         let dictionaries = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let not_textures =
                     || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
@@ -662,7 +662,7 @@ impl Clothing {
         let (record, mut project) = self.head(id).await?;
         let upload_id = upload_id.to_owned();
         let (garments, skipped, project) = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let refused =
                     || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotAPackage));
@@ -803,7 +803,7 @@ impl Clothing {
             return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
         }
         let (project, optimised, before, after, failed) = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let mut remade: BTreeMap<String, Result<String, (UnchangedCause, String)>> = BTreeMap::new();
                 let (mut optimised, mut before, mut after) = (0, 0_u64, 0_u64);
                 let mut failed = Vec::new();
@@ -1018,7 +1018,7 @@ impl Clothing {
         if wanted.is_empty() {
             return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
         }
-        self.blocking(move |store| {
+        self.work(move |store| {
             let outcomes = observer_clothing::work::each(&wanted, |(_, digest)| {
                 let bytes = store
                     .read_blob(digest)
@@ -1066,7 +1066,7 @@ impl Clothing {
         use observer_clothing::models::ModelChange;
         let upload_id = upload_id.to_owned();
         let image = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let upload = Self::upload(store, &upload_id)?;
                 let refused =
                     || uploads::to_error(uploads::UploadError::Refused(uploads::UploadRefusal::NotTextures));
@@ -1124,7 +1124,7 @@ impl Clothing {
             return Err(Error::from(observer_domain::error::ErrorCode::NotFound));
         }
         let (project, models, textures, before, after, failed) = self
-            .blocking(move |store| {
+            .work(move |store| {
                 let mut done_with: BTreeMap<String, Option<String>> = BTreeMap::new();
                 let (mut models, mut textures, mut before, mut after) = (0, 0, 0_u64, 0_u64);
                 let mut failed = Vec::new();
