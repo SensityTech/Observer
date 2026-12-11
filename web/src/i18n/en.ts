@@ -8551,12 +8551,13 @@ export const en = {
             back: 'Recordings',
             facts: { when: 'When', cause: 'Cause', length: 'Length', size: 'Size' },
             loading: 'Loading the views…',
-            failed: (role: string) => `The ${role.toLowerCase()}'s view could not be read.`,
+            failed: {
+                victim: "The victim's view could not be read.",
+                killer: "The killer's view could not be read.",
+            },
             unreadable: 'This recording holds no picture the panel can read.',
             browser:
                 'This browser cannot play the recording: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
-            noView: (role: string) =>
-                `No ${role.toLowerCase()}'s view: their game had not been asked to keep one.`,
             notYet: 'Their view starts later.',
             pause: 'Pause',
             play: 'Play',

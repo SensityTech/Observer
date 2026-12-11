@@ -610,6 +610,18 @@ export const settings = section('settings', {
             label: 'Nettoyer le stockage',
             about: 'Retire maintenant les versions, la corbeille et les fichiers que ces réglages ne gardent plus. Observer nettoie aussi de lui-même.',
         },
+        recordingsMinutes: {
+            label: 'Minutes gardées avant une mort',
+            about: 'Ce qui est gardé de ce qu’a vu un joueur marqué quand il meurt ou tue. Son jeu le garde en mémoire, en 640 × 360 à 15 images par seconde, environ 3 Mo par minute.',
+        },
+        recordingsKeep: {
+            label: 'Enregistrements gardés',
+            about: 'Au-delà, les plus anciens enregistrements non gardés partent en premier, avec leurs fichiers.',
+        },
+        recordingsKiller: {
+            label: 'Garder aussi la vue du tueur',
+            about: 'Quand le tueur est marqué, sa vue de la mort est gardée à côté de celle de la victime. Désactivé, les meurtres d’un joueur marqué ne sont pas enregistrés.',
+        },
         entitiesCadence: {
             label: 'Entités listées toutes les',
             about: 'Seulement tant que quelqu’un a la page Entités ou le calque de la carte ouvert. Plus court est plus frais et coûte plus au serveur\u202f; il espace lui-même ses relevés quand l’un lui coûte trop. Elles demandent OneSync.',

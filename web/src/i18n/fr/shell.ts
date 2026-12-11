@@ -62,6 +62,7 @@ export const nav = section('nav', {
     bans: 'Bans',
     entities: 'Entités',
     allowlist: 'Liste blanche',
+    recordings: 'Enregistrements',
     waitingCount: (value) => count(value, { one: 'demande en attente', other: 'demandes en attente' }),
     changes: 'Fichiers modifiés',
     tools: 'Outils',

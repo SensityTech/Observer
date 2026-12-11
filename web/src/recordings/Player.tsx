@@ -81,7 +81,7 @@ export function RecordingPlayer({ recording }: { recording: Recording }) {
             {!supported && <Notice tone="danger">{words.browser}</Notice>}
             {failed.map((role) => (
                 <Notice key={role} tone="danger">
-                    {words.failed(t.recordings.roles[role])} {errorMessage(t, parts[role].part.error)}
+                    {words.failed[role]} {errorMessage(t, parts[role].part.error)}
                 </Notice>
             ))}
             {!loading && failed.length === 0 && timeline === null && <Notice>{words.unreadable}</Notice>}
