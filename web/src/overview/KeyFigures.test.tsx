@@ -244,6 +244,8 @@ describe('Key figures', () => {
         expect(figure(words.drops)).toBeNull();
         expect(figure(words.kicks)).toEqual([`4${words.staffKicks}`, words.bansOnly(2)]);
         expect(document.querySelectorAll('section section').length).toBe(5);
+        const asked = vi.mocked(fetch).mock.calls.map(([url]) => String(url));
+        expect(asked.filter((url) => url.includes('/drops/') || url.includes('/players/'))).toEqual([]);
     });
 
     it('should say the player drops are off rather than leave their figures unknown', async () => {

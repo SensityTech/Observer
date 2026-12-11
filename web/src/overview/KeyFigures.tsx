@@ -128,10 +128,10 @@ function PlayersFigure({ period }: { period: Period }) {
     );
 }
 
-/** The drops' summary of the period, and what to write where it is missing. */
-const useSummary = (period: Period) => {
+/** The drops' summary of the period, for who may read it, and what to write where it is missing. */
+const useSummary = (period: Period, enabled = true) => {
     const { t } = useI18n();
-    const summary = useQuery({ ...summaryQuery(period), placeholderData: keepPreviousData });
+    const summary = useQuery({ ...summaryQuery(period), enabled, placeholderData: keepPreviousData });
     const missing = isFeatureDisabled(summary.error)
         ? t.overview.figures.dropsOff
         : summary.isError
@@ -234,7 +234,7 @@ function KicksFigure({ period, drops }: { period: Period; drops: boolean }) {
     const me = useMe();
     const words = t.overview.figures;
     const counts = useQuery({ ...moderationCountsQuery(period), placeholderData: keepPreviousData });
-    const { summary, missing } = useSummary(drops ? period : '24h');
+    const { summary, missing } = useSummary(period, drops);
     const staff = counts.data ?? null;
     if (!drops) {
         return (
