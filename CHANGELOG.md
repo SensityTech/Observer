@@ -6,6 +6,7 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 ## Unreleased
 
 - **Watch from the players column.** While the player views run, each player online in the column on the right has the Watch button beside their menu, for whoever may watch.
+- **The clothing work leaves FXServer the processor.** Builds, texture conversions, deployments and imports take a quarter of the machine's processors at most, eight at most, unless Settings → Clothing → **Threads for the clothing work** says otherwise, and every one of their threads runs below FXServer. While FXServer reports hitches, they go on one thread.
 
 ### Fixes
 
