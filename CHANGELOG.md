@@ -3,7 +3,9 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
-## Unreleased
+## 1.1.0
+
+The first update of 1.0. An Observer on 1.0.0 with update checks on is offered it on the About page: **Install**, then **At the next restart** or **Now**. From this version on, newer stable releases can also install by themselves at the next scheduled restart, once the owner allows it under Settings → Updates.
 
 - **The Overview as a dashboard.** Over the last day or week, chosen at the top and kept in the address: players online now and the peak, players and newcomers, the typical session, ping; unexpected drops as a share of sessions with their trend and the share of crashes, kicks with those of the staff and the bans made, the share of time online with the crashes, hangs and restarts, and the tick under which 95 % of ticks fall. A card lists what needs a look: the alerts, unexpected drops that rise, a new crash signature and the change it followed, players who crash again and again, a resource that kicks more, errors in the console since the start, memory that keeps growing. Below, the server's availability hour by hour, then the players, drop rate and tick charts over the same period. CPU and memory stay under Statistics → Measures.
 - **How long the server ran degraded.** Observer now keeps, minute by minute, the seconds FXServer was degraded and those of each problem behind it: the main thread stalled, the bridge's heartbeat late, the watchdog barking, the HTTP endpoint late. Measured from this version on.
@@ -30,6 +32,18 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 - Statistics › Timeline zooms on the stretch dragged across it. The zoom fell one price scale's width to its left, two hours of a day and two and a half days of a month, often before the first measure, and the band drawn during the drag was off by as much. A drag let go past the chart's edge now zooms to that edge instead of nowhere.
 - French: a sign-in event's sample widens with its text on a phone, a heavy file's size keeps its unit, and a pipeline's upload of the day reads as French can say it.
 - A player's view stops within twenty seconds once `observer user reset-password` or `observer user reset-two-factor` ends the session watching it. These commands run apart from the Observer that runs, and the view went on until it ended by itself.
+
+### Upgrading from 1.0.0
+
+- Two migrations of `observer.sqlite3` (`0043`, `0044`) and one of each server's `metrics.sqlite3` (`0009`). The update backs up the state database first (`pre-update`): going back to 1.0.0 means restoring that backup, as the README's "Upgrading" says.
+- Two new permissions, **Watch the death recordings** and **Manage the death recordings**. The owner holds them; other accounts get none until the owner grants them.
+- Death recordings start off, and need the player views. Releases install by themselves only once the owner turns it on.
+- While the owner requires two-factor authentication, an account that signs in with Discord now needs it on in Discord itself.
+- The integration contract is unchanged: version 11.
+
+### Not verified on a real server
+
+The player views and the death recordings were tried with one real player on GTA V, under FiveM Legacy: the view at 20 frames a second, recordings of a fall and of a death by a pedestrian, the game's frame rate unchanged. Never seen on a real server: a recording where the killer is a player, and the killer's own recording; a release installing by itself at a real scheduled restart; `start-observer.bat` from the Startup folder at a real sign-in; the clothing work's lowered priority on Linux; a hub asking a node on another host to update.
 
 ## 1.0.0
 
