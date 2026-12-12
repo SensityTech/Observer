@@ -1,7 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, cleanup, render } from '@testing-library/react';
 import type { ReactNode } from 'react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 
 import type { Community } from '../api/generated/Community';
 import type { FrameDistribution } from '../api/generated/FrameDistribution';
@@ -34,6 +34,10 @@ const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)))
 
 const STEP = 120;
 const BUCKETS = 720;
+// The window ends now, and the peak four hours before it: a fixed noon keeps both on the same
+// day, which the figure writes without its date.
+vi.useFakeTimers({ toFake: ['Date'] });
+vi.setSystemTime(new Date('2026-12-11T12:00:00Z'));
 const FROM = Math.floor(Date.now() / 1000 / STEP) * STEP - (BUCKETS - 1) * STEP;
 const PEAK = 600;
 
@@ -200,6 +204,10 @@ const figure = (label: string) => {
 };
 
 describe('Key figures', () => {
+    afterAll(() => {
+        vi.useRealTimers();
+    });
+
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
