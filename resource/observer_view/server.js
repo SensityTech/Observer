@@ -79,7 +79,7 @@ function holds(player, license) {
   if (!GetPlayerName(id)) return false;
   if (typeof license !== 'string' || license === '') return true;
   const wanted = license.toLowerCase();
-  return (GetPlayerIdentifiers(id) || []).some((identifier) => String(identifier).toLowerCase() === wanted);
+  return (getPlayerIdentifiers(id) || []).some((identifier) => String(identifier).toLowerCase() === wanted);
 }
 
 function bounded(value, low, high) {

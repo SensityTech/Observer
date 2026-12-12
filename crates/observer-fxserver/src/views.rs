@@ -480,6 +480,21 @@ fn read_answer(body: &[u8]) -> Result<Answer, ProbeError> {
 mod tests {
     use super::*;
 
+    /// FXServer's JavaScript runtime names these helpers `getPlayerIdentifiers`, `getPlayerTokens`
+    /// and `getPlayers` (`citizen/scripting/v8/main.js`); the capitalised names are Lua's only, and
+    /// a script that calls one throws a `ReferenceError`. No test runs the resource's script.
+    #[test]
+    fn the_resource_script_calls_the_javascript_helpers_not_the_lua_ones() {
+        let script = FILES
+            .iter()
+            .find(|(name, _)| *name == "server.js")
+            .map(|(_, text)| *text)
+            .unwrap();
+        for lua_only in ["GetPlayerIdentifiers(", "GetPlayerTokens(", "GetPlayers("] {
+            assert!(!script.contains(lua_only), "server.js calls {lua_only}");
+        }
+    }
+
     #[test]
     fn records_are_read_whole_and_share_the_upload() {
         let mut upload = encode_record(RecordKind::Settings, 0, br#"{"codec":"vp8"}"#);
