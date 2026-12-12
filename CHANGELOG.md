@@ -3,6 +3,10 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
+## Unreleased
+
+- **Observer's log says when a task holds one of its threads.** A thread outside the async runtime looks at its worker threads every 5 seconds. A task that runs on one for 30 seconds without letting go is a warning, which says how many are held; its release is a note; and the moment every one is held is an error, since Observer then neither supervises FXServer, nor records, nor answers the panel. On 1.0.0, the status window's hang that 1.1.0 fixed went on that way on a real server: each read of the stuck status held one more thread, and a day and a half later the last one went, with nothing in the log.
+
 ## 1.1.1
 
 A fix of the player views. An Observer on 1.0.0 or 1.1.0 with update checks on is offered it on the About page; from 1.1.0, it can install by itself at the next scheduled restart.
