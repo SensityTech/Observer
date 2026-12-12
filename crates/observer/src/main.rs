@@ -21,6 +21,7 @@ mod systemd;
 mod tools;
 mod update;
 mod user;
+mod watchdog;
 #[cfg(windows)]
 mod windows_service;
 

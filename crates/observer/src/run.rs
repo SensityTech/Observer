@@ -28,6 +28,7 @@ use crate::fxserver_rights::FolderRights;
 use crate::server_run::{Runs, ServerLine, Shared, close};
 use crate::shutdown::{Signals, StopRequest};
 use crate::update::{self, Arrival, Probation, RanBefore, Relaunch, Returned};
+use crate::watchdog::Watchdog;
 use crate::{BUILD, lock, logging, setup, sftp};
 
 /// In a build with the `test-catalog` feature, the version this Observer takes itself for, so
@@ -110,6 +111,13 @@ pub async fn run(
     let mut signals = Signals::listen().context("cannot listen for stop requests")?;
 
     info!(version = BUILD.version, commit = BUILD.commit, data_dir = %paths.root.display(), "starting Observer");
+    let watchdog = match Watchdog::start(tokio::runtime::Handle::current().metrics()) {
+        Ok(watchdog) => Some(watchdog),
+        Err(error) => {
+            warn!(%error, "cannot watch the threads of the async runtime");
+            None
+        }
+    };
 
     let executable = std::env::current_exe().context("cannot tell where this executable is")?;
     let (mut probation, returned) = match update::arrive(&paths, &executable).await? {
@@ -130,6 +138,7 @@ pub async fn run(
         },
     };
 
+    drop(watchdog);
     info!("Observer stopped");
     drop(log_guard);
     signals.release();
