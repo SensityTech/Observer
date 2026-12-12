@@ -3,6 +3,12 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
+## Unreleased
+
+### Fixes
+
+- A player's view never started for a player whose licence FXServer knew, which on a real server is nearly everyone: the view's resource called a helper by its Lua name, `GetPlayerIdentifiers`, from JavaScript, where it is `getPlayerIdentifiers`, and each ask stopped on a `ReferenceError` in the console. Broken since 1.0.0; the views tried until now were of a player without a licence.
+
 ## 1.1.0
 
 The first update of 1.0. An Observer on 1.0.0 with update checks on is offered it on the About page: **Install**, then **At the next restart** or **Now**. From this version on, newer stable releases can also install by themselves at the next scheduled restart, once the owner allows it under Settings → Updates.
