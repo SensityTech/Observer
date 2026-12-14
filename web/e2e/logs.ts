@@ -21,14 +21,19 @@ export const logFlows = (page: () => Page) => {
         await expect(at.getByRole('heading', { level: 1 })).toContainText(words.title);
         const all = at.getByRole('region', { name: words.allChannels, exact: true });
         await expect(all.getByText(words.live, { exact: true })).toBeVisible();
+        // By its own text: the Console channel shows each command typed, which holds the line's.
         const line = (region: typeof all, text: string) =>
-            region.locator('ol > li').filter({ hasText: text });
+            region.locator('ol > li').filter({ has: at.getByText(text, { exact: true }) });
 
         await typeIn(at, 'fake_join Cy');
         const cy = await serverId(at, 'Cy');
         await typeIn(at, 'fake_log bank - Vault opened for the night');
         await typeIn(at, `fake_log bank ${String(cy)} Deposit at Fleeca`);
         await typeIn(at, 'fake_log garage - Vehicle stored');
+        // The commands come up to a second after the lines they write, when the audit log is read.
+        await expect(line(all, 'fake_log garage - Vehicle stored')).toContainText(
+            channelName(en, 'observer.console'),
+        );
         // Followed live: the page is not read again.
         const deposit = line(all, 'Deposit at Fleeca');
         await expect(deposit).toContainText(words.resource('fake'));
