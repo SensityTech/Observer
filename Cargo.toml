@@ -38,7 +38,7 @@ flate2 = { version = "1.1.10", default-features = false, features = ["zlib-rs"] 
 futures-util = { version = "0.3.34", default-features = false }
 getrandom = "0.4.3"
 hmac = "0.13.0"
-jiff = { version = "0.2.38", features = ["serde"] }
+jiff = { version = "1.1.1", features = ["serde"] }
 lzma-rust2 = { version = "0.26.1", default-features = false, features = ["std", "xz", "optimization"] }
 memchr = "2.8.3"
 qrcodegen = "1.8.0"
