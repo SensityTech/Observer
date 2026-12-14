@@ -4,7 +4,7 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::sync::mpsc;
+use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
 use observer_platform::MessageLoop;
@@ -74,10 +74,10 @@ impl Companion {
                 waker.wake();
             }
         }));
-        MenuEvent::set_event_handler(Some(move |event: MenuEvent| {
+        MenuEvent::set_event_handler(Some(Arc::new(move |event: MenuEvent| {
             let _ = events.send(Event::Menu(event.id));
             waker.wake();
-        }));
+        })));
 
         let icon = Icon::from_resource(ICON_RESOURCE, None)
             .map_err(|error| error.to_string())
