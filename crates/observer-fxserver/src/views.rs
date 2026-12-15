@@ -495,6 +495,23 @@ mod tests {
         }
     }
 
+    /// FiveM serves the page at `https://cfx-nui-<resource>/`, and the game's browser blocks its
+    /// requests to plain HTTP as mixed content, but for loopback: a server reached on 127.0.0.1
+    /// never shows it.
+    #[test]
+    fn nothing_in_the_game_sends_to_the_servers_plain_http_endpoint() {
+        for (name, text) in FILES
+            .iter()
+            .filter(|(name, _)| ["page.html", "client.lua"].contains(name))
+        {
+            assert!(!text.contains("http://"), "{name} names a plain HTTP address");
+            assert!(
+                !text.contains("GetCurrentServerEndpoint"),
+                "{name} reaches for the server's endpoint"
+            );
+        }
+    }
+
     #[test]
     fn records_are_read_whole_and_share_the_upload() {
         let mut upload = encode_record(RecordKind::Settings, 0, br#"{"codec":"vp8"}"#);

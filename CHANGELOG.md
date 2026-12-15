@@ -3,6 +3,13 @@
 What changed in each release of Observer, newest first. The integration contract has its own history
 in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
+## Unreleased
+
+### Fixes
+
+- A player's view and the clips of a death recording never reached a server that players join by a public address. FiveM serves the views' page over HTTPS, and the game's browser refused to send from it to the server's plain HTTP port, which only loopback escapes: the views tried until now were of a player on 127.0.0.1. The page now hands what it sends to the game's script, which sends it to the server over the game's own connection, as text: a third more than the view weighs.
+- A death recording waits three minutes for its clips instead of one: five minutes of a view take about a minute and a half to come over the game's connection.
+
 ## 1.1.1
 
 A fix of the player views, and a word in the log when a task holds one of Observer's threads. An Observer on 1.0.0 or 1.1.0 with update checks on is offered it on the About page; from 1.1.0, it can install by itself at the next scheduled restart.
