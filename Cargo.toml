@@ -54,7 +54,7 @@ or-io = { path = "external/openrage/crates/io/or-io", default-features = false, 
 or-interchange = { path = "external/openrage/crates/domain/or-interchange" }
 or-anim = { path = "external/openrage/crates/runtime/or-anim" }
 # The version `or-anim` poses bones with.
-glam = "0.27"
+glam = "0.34"
 # The resizes of Vestium's texture optimiser: the version `or-io` already builds.
 image = { version = "0.25", default-features = false }
 # The map image read a band of rows at a time: the version `image` already builds.
