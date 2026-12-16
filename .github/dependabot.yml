@@ -16,6 +16,11 @@ updates:
     groups:
       rust:
         update-types: [minor, patch]
+    ignore:
+      # glam is the version OpenRage's or-anim poses bones with, and moves with the submodule by hand: a
+      # newer one would be a second glam, whose types or-anim does not take.
+      - dependency-name: "glam"
+        update-types: ["version-update:semver-major", "version-update:semver-minor"]
 
   - package-ecosystem: npm
     directory: /web
