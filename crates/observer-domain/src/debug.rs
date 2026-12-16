@@ -66,6 +66,7 @@ pub struct DebugStatus {
     /// Whether FXServer runs now.
     pub running: bool,
     /// When the first report of this start came in.
+    #[ts(as = "Option<String>")]
     pub since: Option<Timestamp>,
     /// How many resources report.
     pub reporting: u32,
@@ -136,6 +137,7 @@ pub struct EventTotals {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct TrafficPoint {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub seconds: u32,
     pub to_clients: u64,
@@ -317,6 +319,7 @@ pub struct HttpRow {
     pub count: u64,
     pub bytes: u64,
     /// When this resource first called this host, as far as Observer saw.
+    #[ts(as = "Option<String>")]
     pub first_called: Option<Timestamp>,
     /// First called after Observer's day of learning, and not marked as known since.
     pub new: bool,
@@ -332,6 +335,7 @@ pub struct DebugHttp {
     pub totals: HttpTotals,
     pub requests: Vec<HttpRow>,
     /// Until when every host is taken as known: the first day Debug counted.
+    #[ts(as = "Option<String>")]
     pub learning_until: Option<Timestamp>,
     pub truncated: bool,
 }
@@ -369,6 +373,7 @@ pub struct ThreadTotals {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ThreadPoint {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub seconds: u32,
     pub busy_us: u64,
@@ -389,6 +394,7 @@ pub struct ThreadResourceRow {
     pub longest_us: u64,
     pub longest_own_us: u64,
     /// When the longest run ended, to the second or so.
+    #[ts(as = "Option<String>")]
     pub longest_at: Option<Timestamp>,
     /// The runs past the floor.
     pub over_floor: u64,
@@ -416,6 +422,7 @@ pub struct ThreadSiteRow {
     pub own_us: u64,
     pub longest_us: u64,
     pub longest_own_us: u64,
+    #[ts(as = "Option<String>")]
     pub longest_at: Option<Timestamp>,
     /// The longest hitch of the main thread while the longest run went on.
     pub hitch: Option<HitchLink>,
@@ -442,6 +449,7 @@ pub enum HitchVerdict {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct HitchLink {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub ms: u64,
     pub verdict: HitchVerdict,
@@ -464,6 +472,7 @@ pub struct HitchRun {
 #[ts(export)]
 pub struct HitchRow {
     /// When Observer read it: the end of the stall.
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// `svMain`, `svNetwork` or `svSync`.
     pub thread: String,
@@ -535,6 +544,7 @@ pub enum ProfilerStep {
 pub struct ProfilerRun {
     pub step: ProfilerStep,
     pub ticks: u32,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
     pub by: String,
 }
@@ -560,6 +570,7 @@ pub enum ProfilerFailure {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ProfilerFailed {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: String,
     pub failure: ProfilerFailure,
@@ -571,6 +582,7 @@ pub struct ProfilerFailed {
 #[ts(export)]
 pub struct ProfileSummary {
     pub id: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: String,
     /// The ticks asked.
@@ -707,6 +719,7 @@ pub struct DebugCosts {
 #[ts(export)]
 pub struct CostCapture {
     pub id: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub ticks: u32,
     pub span_us: u64,

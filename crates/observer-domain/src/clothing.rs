@@ -1418,6 +1418,7 @@ pub enum VersionCause {
 #[ts(export, export_to = "clothing/")]
 pub struct VersionInfo {
     pub number: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// The account that made it; none for Observer itself.
     pub by: Option<String>,
@@ -1453,6 +1454,7 @@ pub struct TrashEntry {
     pub item: Item,
     /// The version it was last part of.
     pub removed_after: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: Option<String>,
 }
@@ -1480,6 +1482,7 @@ pub enum DeployOutcome {
 #[ts(export, export_to = "clothing/")]
 pub struct Deployment {
     pub version: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub outcome: DeployOutcome,
     /// The start of FXServer it was put in place for.
@@ -1516,7 +1519,11 @@ pub enum ClothingState {
     Building { version: u32, done: u32, total: u32 },
     /// Built and prepared: it goes in place at the next start of FXServer.
     #[serde(rename_all = "camelCase")]
-    Ready { version: u32, built_at: Timestamp },
+    Ready {
+        version: u32,
+        #[ts(as = "String")]
+        built_at: Timestamp,
+    },
     /// The checks found errors in the head; the version ready before, if any, stays ready.
     #[serde(rename_all = "camelCase")]
     HeldByErrors {
@@ -1526,16 +1533,32 @@ pub enum ClothingState {
     },
     /// Writing the build failed; the log says why.
     #[serde(rename_all = "camelCase")]
-    Failed { version: u32, at: Timestamp },
+    Failed {
+        version: u32,
+        #[ts(as = "String")]
+        at: Timestamp,
+    },
     #[serde(rename_all = "camelCase")]
-    Deployed { version: u32, at: Timestamp },
+    Deployed {
+        version: u32,
+        #[ts(as = "String")]
+        at: Timestamp,
+    },
     /// FXServer said it could not start the resource: the previous one goes back at the next
     /// start.
     #[serde(rename_all = "camelCase")]
-    InError { version: u32, since: Timestamp },
+    InError {
+        version: u32,
+        #[ts(as = "String")]
+        since: Timestamp,
+    },
     /// Someone asked for the resource before: it goes back at the next start.
     #[serde(rename_all = "camelCase")]
-    RollingBack { version: u32, since: Timestamp },
+    RollingBack {
+        version: u32,
+        #[ts(as = "String")]
+        since: Timestamp,
+    },
 }
 
 /// A finding with the severity the server gives it.

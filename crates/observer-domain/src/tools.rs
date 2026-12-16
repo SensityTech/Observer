@@ -631,8 +631,10 @@ pub struct ToolRun {
     /// The account that asked, or null when Observer ran it by itself.
     pub actor: Option<String>,
     pub mode: ToolRunMode,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
     /// Null while it runs, as are its outcome and summary.
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     pub outcome: Option<ToolRunOutcome>,
     pub summary: Option<ToolRunSummary>,
@@ -801,9 +803,12 @@ pub struct ToolChange {
     /// The SHA-256 of the file before Observer changed it, in hex: its backup's name under
     /// `data/tools/backups`.
     pub backup: String,
+    #[ts(as = "String")]
     pub opened_at: Timestamp,
     /// When its latest write landed; null until the first did.
+    #[ts(as = "Option<String>")]
     pub changed_at: Option<Timestamp>,
+    #[ts(as = "Option<String>")]
     pub closed_at: Option<Timestamp>,
 }
 
@@ -856,6 +861,7 @@ pub struct StagedFix {
     pub plan: String,
     /// The groups it fixes.
     pub fixes: u32,
+    #[ts(as = "String")]
     pub staged_at: Timestamp,
     pub staged_by: String,
 }

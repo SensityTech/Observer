@@ -324,7 +324,9 @@ pub struct PlayerSummary {
     /// The session under way, in neither of the two above yet.
     pub in_progress_ms: i64,
     pub sessions: i64,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
     pub online: bool,
     /// The label of the session under way, or else the last one the server's resources gave.
@@ -365,6 +367,7 @@ pub struct OnlinePlayer {
     pub name: Option<String>,
     pub license: Option<String>,
     /// When Observer saw the session start, or first saw it.
+    #[ts(as = "String")]
     pub since: Timestamp,
     pub session_ms: i64,
     /// Total play time with this session, imported time included.
@@ -424,7 +427,9 @@ pub struct Community {
 #[ts(export)]
 pub struct PlayerName {
     pub name: String,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
 }
 
@@ -437,7 +442,9 @@ pub struct SeenLabel {
     pub id: Option<String>,
     /// The resource that gave it last.
     pub resource: Option<String>,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
 }
 
@@ -454,6 +461,7 @@ pub struct PlayDay {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct PlayerDrop {
+    #[ts(as = "String")]
     pub ended_at: Timestamp,
     pub category: DropCategory,
     pub kind: Option<DropKind>,
@@ -470,7 +478,9 @@ pub struct ShownIdentifier {
     pub kind: IdentifierKind,
     /// `None` for an address: only its fingerprint is kept, and it is not shown.
     pub value: Option<String>,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
     pub times: i64,
     /// From txAdmin and not seen by Observer since.
@@ -511,9 +521,12 @@ pub struct PlayerProfile {
     pub id: i64,
     pub name: String,
     pub license: String,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
     /// When txAdmin's record was taken in, if it was.
+    #[ts(as = "Option<String>")]
     pub imported_at: Option<Timestamp>,
     pub online: bool,
     pub play_ms: i64,
@@ -574,7 +587,9 @@ pub enum ImportState {
 #[ts(export)]
 pub struct PlayersImport {
     pub state: ImportState,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     pub bytes: u64,
     /// Records in the file.

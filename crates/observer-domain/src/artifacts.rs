@@ -96,6 +96,7 @@ pub struct InstalledBuild {
     pub origin: Option<BuildOrigin>,
     pub commit: Option<String>,
     pub branch: Option<String>,
+    #[ts(as = "Option<String>")]
     pub installed_at: Option<Timestamp>,
     pub installed_by: Option<String>,
     pub bytes: u64,
@@ -142,6 +143,7 @@ pub enum BrokenReason {
 pub struct PendingBuild {
     pub build: u32,
     pub by: String,
+    #[ts(as = "String")]
     pub at: Timestamp,
 }
 
@@ -150,6 +152,7 @@ pub struct PendingBuild {
 pub struct HealthyBuild {
     pub build: u32,
     /// When its probation passed, or when Observer adopted it.
+    #[ts(as = "String")]
     pub since: Timestamp,
 }
 
@@ -162,7 +165,9 @@ pub struct Probation {
     /// The last healthy build when it opened, which a failure goes back to.
     pub from: Option<u32>,
     /// Null until the run on this build is ready.
+    #[ts(as = "Option<String>")]
     pub ready_at: Option<Timestamp>,
+    #[ts(as = "Option<String>")]
     pub passes_at: Option<Timestamp>,
 }
 
@@ -176,6 +181,7 @@ pub struct ArtifactNotice {
     /// The build FXServer went back to, or the one chosen since that starts next.
     pub other: Option<u32>,
     pub reason: NoticeReason,
+    #[ts(as = "String")]
     pub at: Timestamp,
 }
 
@@ -265,7 +271,9 @@ pub struct Job {
     pub step: JobStep,
     pub state: JobState,
     pub started_by: String,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     pub download: Option<DownloadProgress>,
     pub entries: Option<EntryProgress>,
@@ -394,6 +402,7 @@ pub enum InstallFailure {
 pub struct CatalogView {
     pub program: ServerProgram,
     pub platform: BuildPlatform,
+    #[ts(as = "String")]
     pub fetched_at: Timestamp,
     /// Newest first.
     pub builds: Vec<CatalogEntry>,
@@ -415,6 +424,7 @@ pub struct CatalogEntry {
     pub branch: Option<String>,
     pub recommended: bool,
     pub latest: bool,
+    #[ts(as = "Option<String>")]
     pub published_at: Option<Timestamp>,
     pub end_of_support: Option<PolicyDay>,
     pub end_of_life: Option<PolicyDay>,
@@ -429,7 +439,10 @@ pub struct CatalogEntry {
 #[serde(tag = "kind", rename_all = "camelCase")]
 #[ts(export)]
 pub enum PolicyDay {
-    At { at: Timestamp },
+    At {
+        #[ts(as = "String")]
+        at: Timestamp,
+    },
     Never,
 }
 
@@ -469,6 +482,7 @@ pub enum CatalogWarning {
     Stale {
         source: CatalogSource,
         failure: SourceFailure,
+        #[ts(as = "String")]
         since: Timestamp,
     },
     /// The source failed and had no answer younger than a day.

@@ -219,6 +219,7 @@ pub struct LogPlayer {
 #[ts(export)]
 pub struct LogLine {
     pub id: i64,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub channel: String,
     /// Observer's lines only.
@@ -263,8 +264,10 @@ pub struct LogQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<LogLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub to: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<i64>,
@@ -326,8 +329,10 @@ pub struct LogExportQuery {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub level: Option<LogLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub to: Option<Timestamp>,
 }
 
@@ -375,8 +380,10 @@ pub struct LogView {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub period: Option<LogPeriod>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub since: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub until: Option<Timestamp>,
 }
 
@@ -428,6 +435,7 @@ pub struct LogSearch {
     pub by: String,
     /// The caller's own, which they change and delete.
     pub mine: bool,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
 }
 
@@ -448,6 +456,7 @@ pub struct LogChannel {
     pub private: bool,
     /// The lines kept.
     pub lines: u64,
+    #[ts(as = "Option<String>")]
     pub last_at: Option<Timestamp>,
 }
 

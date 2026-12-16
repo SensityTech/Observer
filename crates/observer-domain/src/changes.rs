@@ -306,6 +306,7 @@ pub enum EnvironmentFact {
 pub struct SnapshotSummary {
     pub id: i64,
     pub kind: SnapshotKind,
+    #[ts(as = "String")]
     pub taken_at: Timestamp,
     pub cause: Option<StartCause>,
     pub by: Option<String>,
@@ -321,6 +322,7 @@ pub struct SnapshotSummary {
     /// The run it started ended in a crash.
     pub crashed: bool,
     /// The run it started, by which a crash finds the start before it.
+    #[ts(as = "Option<String>")]
     pub run_started: Option<Timestamp>,
     pub generation: Option<u32>,
 }
@@ -493,6 +495,7 @@ pub struct CfgChange {
 pub struct Attribution {
     pub action: AuditAction,
     pub by: Option<String>,
+    #[ts(as = "String")]
     pub at: Timestamp,
     #[ts(type = "Record<string, unknown>")]
     pub details: Value,
@@ -526,6 +529,7 @@ pub struct GameChange {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct LiveChange {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub name: String,
     pub change: LiveChangeKind,
@@ -575,6 +579,7 @@ pub struct FileChange {
     /// Who wrote it over SFTP between the two snapshots, and when; a hint, since a file can be
     /// written again after.
     pub written_by: Option<String>,
+    #[ts(as = "Option<String>")]
     pub written_at: Option<Timestamp>,
 }
 

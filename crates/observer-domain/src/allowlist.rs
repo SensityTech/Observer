@@ -91,7 +91,9 @@ pub struct AllowlistRequest {
     pub code: String,
     pub license: String,
     pub name: Option<String>,
+    #[ts(as = "String")]
     pub first_at: Timestamp,
+    #[ts(as = "String")]
     pub last_at: Timestamp,
     /// Connections refused since the request was made, the first included.
     pub tries: u32,
@@ -111,6 +113,7 @@ pub struct Approval {
     /// Who it is, as the staff wrote it when approving ahead of a first visit.
     pub note: Option<String>,
     pub by: String,
+    #[ts(as = "String")]
     pub approved_at: Timestamp,
     /// The code of the request it answered.
     pub request: Option<String>,
@@ -153,6 +156,7 @@ pub struct ApproveRequest {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 #[ts(export)]
 pub struct DenyRequests {
+    #[ts(as = "String")]
     pub until: Timestamp,
 }
 

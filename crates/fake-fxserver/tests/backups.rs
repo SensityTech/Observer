@@ -879,7 +879,7 @@ async fn a_backup_starts_at_its_time() {
     let clock = Clock::manual(start);
     let lab = Lab::with(|_| {}, clock.clone()).await;
     lab.local(KEEP_ALL).await;
-    let at = (start + SignedDuration::from_mins(1)).to_zoned(jiff::tz::TimeZone::system());
+    let at = (start + SignedDuration::from_mins(1)).to_zoned_datetime(jiff::tz::TimeZone::system());
     let time = format!("{:02}:{:02}", at.hour(), at.minute());
     lab.settings(|settings| settings.times = vec![time]).await;
     tokio::time::sleep(Duration::from_millis(200)).await;

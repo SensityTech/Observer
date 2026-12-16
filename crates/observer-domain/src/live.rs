@@ -315,6 +315,7 @@ pub enum UnsubscribeReason {
 #[ts(export)]
 pub struct ObserverStatus {
     pub version: String,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
 }
 

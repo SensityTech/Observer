@@ -58,6 +58,7 @@ pub struct ResourceRow {
     pub version: Option<String>,
     pub state: ResourceState,
     /// When FXServer said it could not start it, for one it has not started since.
+    #[ts(as = "Option<String>")]
     pub failed_at: Option<Timestamp>,
     /// What FXServer warned of as it last started it.
     pub warnings: Option<ResourceWarnings>,
@@ -122,6 +123,7 @@ pub struct ResourceWarnings {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ResourceTurn {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub kind: LiveChangeKind,
     /// Who asked for it on this page.
@@ -135,6 +137,7 @@ pub struct ResourceTurn {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ResourcesRescan {
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// Who asked for it on this page: none for a `refresh` typed in the console.
     pub by: Option<String>,

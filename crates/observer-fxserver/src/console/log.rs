@@ -184,7 +184,7 @@ impl LogFiles {
     fn write(&mut self, line: &ConsoleLine, lost: u64) -> io::Result<()> {
         let at = Timestamp::from_millisecond(line.ts_ms)
             .unwrap_or_else(|_| Timestamp::now())
-            .to_zoned(self.zone.clone());
+            .to_zoned_datetime(self.zone.clone());
         let stamp = at.strftime("%Y-%m-%dT%H:%M:%S%.3f%:z").to_string();
         let mut record = String::new();
         if lost > 0 {
@@ -256,7 +256,7 @@ impl LogFiles {
     /// `keep` is never deleted. A file that cannot go now, such as one another program holds open
     /// on Windows, is left for the next pass: it must not stop the others going, nor the log.
     fn retain(&self, keep: Option<&Path>) {
-        let today = Timestamp::now().to_zoned(self.zone.clone()).date();
+        let today = Timestamp::now().to_zoned_datetime(self.zone.clone()).date();
         let oldest = today
             .checked_sub(self.limits.keep_days.days())
             .unwrap_or(Date::MIN);
@@ -375,7 +375,7 @@ mod tests {
 
     fn today() -> Date {
         Timestamp::now()
-            .to_zoned(TimeZone::fixed(jiff::tz::offset(1)))
+            .to_zoned_datetime(TimeZone::fixed(jiff::tz::offset(1)))
             .date()
     }
 

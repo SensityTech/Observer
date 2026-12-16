@@ -505,6 +505,7 @@ pub struct SessionSurvival {
     pub now: Survival,
     pub before: Survival,
     /// Sessions are kept since then: a side that starts earlier was cut there.
+    #[ts(as = "String")]
     pub kept_from: Timestamp,
 }
 
@@ -512,7 +513,9 @@ pub struct SessionSurvival {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Survival {
+    #[ts(as = "String")]
     pub from: Timestamp,
+    #[ts(as = "String")]
     pub to: Timestamp,
     pub sessions: u32,
     /// Of those, the ones a player ended: the others are still open or the server ended them.
@@ -584,7 +587,9 @@ pub fn survival(sessions: &mut [(f64, bool)], marks: &[f64]) -> (Vec<f64>, Optio
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct StabilityEffects {
+    #[ts(as = "String")]
     pub from: Timestamp,
+    #[ts(as = "String")]
     pub to: Timestamp,
     /// Newest first.
     pub rows: Vec<EffectRow>,
@@ -601,6 +606,7 @@ pub const EFFECTS_DAYS: i64 = 90;
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct EffectRow {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub kinds: Vec<EffectKind>,
     pub build: Option<NumberChange>,
@@ -610,7 +616,9 @@ pub struct EffectRow {
     /// After against before: `now` is after the change.
     pub trend: Trend,
     /// The two windows compared.
+    #[ts(as = "String")]
     pub before_from: Timestamp,
+    #[ts(as = "String")]
     pub after_to: Timestamp,
     /// The window after is not over yet.
     pub open: bool,

@@ -609,7 +609,9 @@ pub struct BackupDestination {
     /// Whether a password or a secret key is stored.
     pub has_secret: bool,
     pub version: i64,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
+    #[ts(as = "String")]
     pub updated_at: Timestamp,
     /// The copies stored there now, and what they weigh.
     pub stored: u32,
@@ -627,6 +629,7 @@ pub struct LastCopy {
     pub run: i64,
     pub state: CopyState,
     /// When it was stored, or when it began for one under way or failed.
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub error: Option<BackupError>,
     pub error_detail: Option<String>,
@@ -875,8 +878,11 @@ pub struct BackupCopy {
     pub location: String,
     #[ts(type = "number | null")]
     pub bytes: Option<u64>,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub stored_at: Option<Timestamp>,
+    #[ts(as = "Option<String>")]
     pub deleted_at: Option<Timestamp>,
     pub delete_reason: Option<DeleteReason>,
     pub error: Option<BackupError>,
@@ -892,7 +898,9 @@ pub struct BackupRun {
     pub trigger: BackupTrigger,
     /// Who asked, or for a restart who made it; null for what Observer did by itself.
     pub actor: Option<String>,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     /// Null while the run is under way.
     pub outcome: Option<BackupOutcome>,
@@ -993,8 +1001,10 @@ pub struct BackupsView {
     /// The IANA name of the zone the times are in: the restart schedule's.
     pub zone: String,
     /// When the next timed run is due.
+    #[ts(as = "Option<String>")]
     pub next_at: Option<Timestamp>,
     /// The next restart of the schedule, when the settings back up before it.
+    #[ts(as = "Option<String>")]
     pub next_restart_at: Option<Timestamp>,
     /// The runs started in the last 30 days.
     pub runs_last_30_days: u32,
@@ -1122,6 +1132,7 @@ pub struct DatabaseRestore {
     /// The backup put back.
     pub run: i64,
     /// When that backup was made.
+    #[ts(as = "String")]
     pub backed_up_at: Timestamp,
     /// The copy it is read from, and the destination that holds it.
     pub copy: i64,
@@ -1129,6 +1140,7 @@ pub struct DatabaseRestore {
     /// The database written to.
     pub database: String,
     pub by: String,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
     /// The phase it is in, or the one it ended in.
     pub phase: RestorePhase,
@@ -1144,6 +1156,7 @@ pub struct DatabaseRestore {
     #[ts(type = "number | null")]
     pub sql_bytes: Option<u64>,
     /// Null while it runs.
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     pub outcome: Option<RestoreOutcome>,
     pub error: Option<BackupError>,

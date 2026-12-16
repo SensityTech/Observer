@@ -350,8 +350,8 @@ impl Words {
         let Some(next) = next else {
             return self.none().to_owned();
         };
-        let at = next.at.to_zoned(zone.clone());
-        let today = now.to_zoned(zone.clone()).date() == at.date();
+        let at = next.at.to_zoned_datetime(zone.clone());
+        let today = now.to_zoned_datetime(zone.clone()).date() == at.date();
         let clock = at.strftime("%H:%M").to_string();
         let time = if today {
             clock
@@ -375,7 +375,7 @@ impl Words {
 
     /// `Works once, until 14:32.`, in the host's time.
     pub fn link_expiry(self, expires_at: Timestamp, zone: &TimeZone) -> String {
-        let until = expires_at.to_zoned(zone.clone()).strftime("%H:%M");
+        let until = expires_at.to_zoned_datetime(zone.clone()).strftime("%H:%M");
         if self.french {
             format!("Fonctionne une fois, jusqu’à {until}.")
         } else {

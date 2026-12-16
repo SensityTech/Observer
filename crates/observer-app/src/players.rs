@@ -571,7 +571,7 @@ impl Players {
         let mut new_players: HashMap<String, i64> = HashMap::new();
         for first in firsts {
             *new_players
-                .entry(first.to_zoned(zone.clone()).date().to_string())
+                .entry(first.to_zoned_datetime(zone.clone()).date().to_string())
                 .or_default() += 1;
         }
         let mut played: HashMap<String, (i64, i64)> = played
@@ -727,7 +727,13 @@ impl Players {
 
     fn today(&self) -> (TimeZone, String) {
         let zone = zone_of(&self.inner.schedule.borrow());
-        let today = self.inner.clock.now().to_zoned(zone.clone()).date().to_string();
+        let today = self
+            .inner
+            .clock
+            .now()
+            .to_zoned_datetime(zone.clone())
+            .date()
+            .to_string();
         (zone, today)
     }
 }
@@ -1497,7 +1503,7 @@ impl Worker {
         let server = self.server();
         let result = async {
             let retention = self.db.read(stored::settings).await?;
-            let today = now.to_zoned(zone).date().to_string();
+            let today = now.to_zoned_datetime(zone).date().to_string();
             let day_cutoff = days_before(&today, i64::from(retention.day_days));
             let expired = self
                 .db
@@ -1857,7 +1863,7 @@ fn days_before(day: &str, back: i64) -> String {
 fn start_of(day: &str, zone: &TimeZone) -> Timestamp {
     day.parse::<jiff::civil::Date>()
         .ok()
-        .and_then(|date| date.to_zoned(zone.clone()).ok())
+        .and_then(|date| date.to_zoned_datetime(zone.clone()).ok())
         .map_or(Timestamp::UNIX_EPOCH, |zoned| zoned.timestamp())
 }
 

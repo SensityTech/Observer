@@ -85,6 +85,7 @@ pub struct RecordingPlayer {
 #[ts(export)]
 pub struct Recording {
     pub id: String,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub victim: RecordingPlayer,
     pub killer: Option<RecordingPlayer>,
@@ -134,6 +135,7 @@ pub struct RecordingMark {
     pub player: Option<i64>,
     /// The username of who marked them.
     pub marked_by: String,
+    #[ts(as = "String")]
     pub marked_at: Timestamp,
     pub note: Option<String>,
 }

@@ -802,7 +802,7 @@ The backups are complete snapshots of the state database:
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
 | 40131/TCP, or the port `[hub]` names | A hub's nodes, over TLS: closed unless `[hub]` names it and the hub feature is on. See [Nodes and a hub](#nodes-and-a-hub). |
-| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The [player views](#player-views) go through the same endpoint. |
+| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. Observer takes the [player views](#player-views) through the same endpoint; the games send them over their own connection. |
 
 ### Outbound connections
 
@@ -2246,9 +2246,10 @@ While the feature is on, Observer writes a second resource into FXServer's build
 the bridge, under a name drawn for that start. It has a client script and a page, which every player
 loads and which does nothing until a view is asked. A watched player's page reads the game's picture,
 the way FiveM lets a page read it in GTA V, encodes it to VP8 with the browser of the game, 960 × 540 at
-20 frames a second and about a megabit a second, and sends it to that resource on FXServer's own port,
-the one the player reached the server through, four times a second. Observer takes it there through
-loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
+20 frames a second and about a megabit a second, and sends it to that resource four times a second,
+over the game's own connection to the server: FiveM serves the page over HTTPS, and its browser
+refuses to send from it to the server's plain HTTP port. Observer takes the view from that resource
+through loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
 streaming server, no relay outside the host.
 
 - **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
@@ -2292,7 +2293,7 @@ view, and keeps it from the retention or deletes it.
   with them, but for those the staff kept: a kept recording never goes by itself.
 - **Where they are.** `data/recordings/<id>/victim.pov` and `killer.pov` (`data/servers/<id>/recordings/`
   for another server), each the records the game sent, in the player views' format; their list is in
-  `observer.sqlite3`. A recording whose parts stop coming is kept with what came after a minute.
+  `observer.sqlite3`. A recording whose parts stop coming is kept with what came after three minutes.
 - **The player is not told,** as with a live view. It needs the player views on: the feature applies
   from the next start of FXServer.
 

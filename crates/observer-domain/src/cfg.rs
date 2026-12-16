@@ -29,6 +29,7 @@ pub struct CfgDocument {
     /// The SHA-256 of the file as read. A save names it, and is refused once the file is another.
     pub base: String,
     pub bytes: u32,
+    #[ts(as = "Option<String>")]
     pub modified_at: Option<Timestamp>,
     /// How many secrets the text hides.
     pub secrets: u32,
@@ -145,6 +146,7 @@ pub struct CfgRestore {
 pub struct CfgVersion {
     pub id: i64,
     /// When it was replaced, and by whom.
+    #[ts(as = "String")]
     pub replaced_at: Timestamp,
     pub replaced_by: String,
     pub bytes: u32,

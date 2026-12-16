@@ -66,8 +66,10 @@ pub struct Ban {
     pub tokens: u32,
     pub reason: String,
     pub by: String,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
     /// `None` for a permanent ban.
+    #[ts(as = "Option<String>")]
     pub ends_at: Option<Timestamp>,
     pub state: BanState,
     pub lifted: Option<BanLift>,
@@ -144,6 +146,7 @@ impl HubBan {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BanLift {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: String,
     pub reason: Option<String>,
@@ -154,6 +157,7 @@ pub struct BanLift {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BanEdit {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: String,
     /// `None` when the edit left the reason as it was.
@@ -175,7 +179,9 @@ pub struct BanReasonChange {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct BanEndChange {
+    #[ts(as = "Option<String>")]
     pub before: Option<Timestamp>,
+    #[ts(as = "Option<String>")]
     pub after: Option<Timestamp>,
 }
 

@@ -91,6 +91,7 @@ pub struct MaintenancePass {
     /// Who it is, as the owner wrote it beside a licence.
     pub note: Option<String>,
     pub by: String,
+    #[ts(as = "String")]
     pub added_at: Timestamp,
 }
 
@@ -120,6 +121,7 @@ pub struct AddPass {
 pub struct MaintenanceStatus {
     pub on: bool,
     /// When it was turned on; absent while it is off.
+    #[ts(as = "Option<String>")]
     pub since: Option<Timestamp>,
     /// Who turned it on.
     pub by: Option<String>,

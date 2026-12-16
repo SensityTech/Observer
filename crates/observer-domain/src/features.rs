@@ -577,6 +577,7 @@ pub struct FeatureView {
     pub turn_on: Applies,
     pub turn_off: Applies,
     /// When the owner last turned it on or off.
+    #[ts(as = "Option<String>")]
     pub changed_at: Option<Timestamp>,
     pub reach: FeatureReach,
 }

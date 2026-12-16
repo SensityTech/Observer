@@ -333,11 +333,13 @@ pub struct ScheduleStatus {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct NextRestart {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub source: RestartSource,
     /// Who planned the one-off, or delayed the occurrence.
     pub by: Option<String>,
     /// The occurrence's own time, when it was delayed.
+    #[ts(as = "Option<String>")]
     pub delayed_from: Option<Timestamp>,
 }
 
@@ -345,6 +347,7 @@ pub struct NextRestart {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct Occurrence {
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// The configured `HH:MM` it comes from, which a clock change may move; null in interval mode.
     pub time: Option<String>,
@@ -361,6 +364,7 @@ pub enum Skipped {
     },
     /// FXServer started a moment before, for another reason than this schedule.
     RecentStart {
+        #[ts(as = "String")]
         started_at: Timestamp,
     },
 }
@@ -368,6 +372,7 @@ pub enum Skipped {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct Delayed {
+    #[ts(as = "String")]
     pub to: Timestamp,
     pub by: String,
 }
@@ -375,6 +380,7 @@ pub struct Delayed {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[ts(export)]
 pub struct OneOffRestart {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub by: String,
     /// Set when Observer planned it because FXServer's memory passed the limit.
