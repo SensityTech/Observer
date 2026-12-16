@@ -3163,7 +3163,7 @@ dependencies = [
  "debugid",
  "encoding_rs",
  "memmap2",
- "minidump-common",
+ "minidump-common 0.27.0",
  "num-traits",
  "procfs-core",
  "prost",
@@ -3183,7 +3183,22 @@ checksum = "c8e6411f30cf59f8a4815820a9b5d0c38962a719f5c43f80f5afbb71e791af16"
 dependencies = [
  "bitflags 2.13.2",
  "debugid",
- "num-derive",
+ "num-derive 0.5.1",
+ "num-traits",
+ "range-map",
+ "scroll",
+ "smart-default",
+]
+
+[[package]]
+name = "minidump-common"
+version = "0.28.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5a711e07d3649e1570a5de13916c348c54f1cafa32367d99e1ed0dab2f4d192b"
+dependencies = [
+ "bitflags 2.13.2",
+ "debugid",
+ "num-derive 0.4.2",
  "num-traits",
  "range-map",
  "scroll",
@@ -3192,11 +3207,11 @@ dependencies = [
 
 [[package]]
 name = "minidump-synth"
-version = "0.27.0"
+version = "0.28.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "07afd34de3dca5e586126c8226a023ebecfac4642d67e90857bec753ea88fb3a"
+checksum = "bd2b6c2358756bdb02e63d65420a77e8c568b69143629c4f6ff95301fd16ee62"
 dependencies = [
- "minidump-common",
+ "minidump-common 0.28.1",
  "scroll",
  "test-assembler",
 ]
@@ -3464,6 +3479,17 @@ name = "num-conv"
 version = "0.2.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+
+[[package]]
+name = "num-derive"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
+dependencies = [
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
 
 [[package]]
 name = "num-derive"
