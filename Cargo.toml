@@ -45,7 +45,7 @@ qrcodegen = "1.8.0"
 # The clothing projects' output formats: templates with no loader, so none reaches a file.
 minijinja = { version = "2", default-features = false, features = ["builtins", "fuel", "json", "loop_controls", "serde"] }
 minidump = "0.27.0"
-minidump-synth = "0.27.0"
+minidump-synth = "0.28.1"
 # OpenRage's format library (MIT), pinned by the submodule's commit. Without its default features: no
 # key, no archive, no retail crypto. `gta6` only because `meta` does not build without it on that commit.
 # No `authoring` until a texture is encoded: it turns on `image`'s EXR, whose crates bring the Zlib
