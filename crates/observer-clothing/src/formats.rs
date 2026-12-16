@@ -232,3 +232,31 @@ pub fn validate(language: FormatLanguage, text: &str) -> Result<(), FormatError>
         FormatLanguage::Text => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(template: &str) -> OutputFormat {
+        OutputFormat {
+            name: "shop".to_owned(),
+            file: "shop.txt".to_owned(),
+            language: FormatLanguage::Text,
+            template: template.to_owned(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn a_template_that_divides_by_zero_fails_with_its_line() {
+        let context = Value::from(Serde(serde_json::json!({ "resource": "clothes" })));
+
+        for template in [
+            "{{ resource }}\n{{ 5 is divisibleby 0 }}",
+            "{{ resource }}\n{{ 1 / 0 }}",
+        ] {
+            let error = render(&text(template), &context).unwrap_err();
+            assert_eq!(error.line(), Some(2), "{template}: {error}");
+        }
+    }
+}
