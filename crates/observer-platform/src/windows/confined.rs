@@ -603,7 +603,9 @@ impl ConfinedTree {
                 result => return result.map_err(changing),
             }
         }
-        let info = FILE_DISPOSITION_INFO { DeleteFile: true };
+        let info = FILE_DISPOSITION_INFO {
+            DeleteFile: u8::from(true),
+        };
         set_information(handle, FileDispositionInformation, &info).map_err(changing)
     }
 

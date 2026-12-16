@@ -261,7 +261,7 @@ pub fn add_rights(sid: &Sid, rights: &[&str]) -> io::Result<()> {
 pub fn remove_rights(sid: &Sid) -> io::Result<()> {
     let policy = Policy::open(POLICY_CREATE_ACCOUNT | POLICY_LOOKUP_NAMES)?;
     // SAFETY: the SID outlives the call; all rights go, so no list is given.
-    let status = unsafe { LsaRemoveAccountRights(policy.0, sid.as_psid(), true, ptr::null(), 0) };
+    let status = unsafe { LsaRemoveAccountRights(policy.0, sid.as_psid(), u8::from(true), ptr::null(), 0) };
     // SAFETY: a plain conversion of a status code.
     if status != 0 && unsafe { LsaNtStatusToWinError(status) } == ERROR_FILE_NOT_FOUND {
         return Ok(());
