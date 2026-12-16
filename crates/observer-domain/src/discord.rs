@@ -22,6 +22,7 @@ pub struct DiscordSettings {
     pub redirect_uri: String,
     /// Sent back with a change, which fails with `conflict` if the settings changed in between.
     pub version: i64,
+    #[ts(as = "String")]
     pub updated_at: Timestamp,
     /// The last time the roles of every Discord account were read, and whether it worked.
     pub last_sync: Option<DiscordSync>,
@@ -32,6 +33,7 @@ pub struct DiscordSettings {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct DiscordSync {
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// Why the pass stopped or skipped accounts, as an `ErrorCode` param `reason`; `None` when every
     /// account was read.

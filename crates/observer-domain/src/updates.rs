@@ -42,6 +42,7 @@ pub struct UpdatesView {
     /// The version this Observer runs.
     pub current: String,
     /// When GitHub last answered a check.
+    #[ts(as = "Option<String>")]
     pub checked_at: Option<Timestamp>,
     pub checking: bool,
     /// Why the last check got no answer, until one does.
@@ -56,6 +57,7 @@ pub struct UpdatesView {
     pub blocked: Option<UpdateBlock>,
     /// The next restart an install can wait for: the schedule's, or a single one planned, while
     /// FXServer runs.
+    #[ts(as = "Option<String>")]
     pub next_restart_at: Option<Timestamp>,
     /// A newer stable release installs by itself: downloaded and verified once found, then
     /// installed at the next scheduled restart.
@@ -72,6 +74,7 @@ pub struct Release {
     /// `0.2.0`, from the tag `v0.2.0`.
     pub version: String,
     pub name: String,
+    #[ts(as = "Option<String>")]
     pub published_at: Option<Timestamp>,
     /// Markdown, as the release says it, cut at [`MAX_NOTES_BYTES`].
     pub notes: String,
@@ -105,6 +108,7 @@ pub enum CheckFailure {
     NoRelease,
     /// GitHub allows 60 checks an hour to an address without an account.
     RateLimited {
+        #[ts(as = "Option<String>")]
         until: Option<Timestamp>,
     },
     /// The answer was not the shape Observer reads.
@@ -148,10 +152,13 @@ pub struct UpdateJob {
     /// Started by Observer itself, as [`UpdatesView::auto_install`] has it: it only ever takes the
     /// place of a scheduled restart.
     pub automatic: bool,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub finished_at: Option<Timestamp>,
     pub download: Option<DownloadProgress>,
     /// The restart it waits for, once verified.
+    #[ts(as = "Option<String>")]
     pub restart_at: Option<Timestamp>,
     pub failure: Option<UpdateFailure>,
 }
@@ -226,6 +233,7 @@ pub enum UpdateFailure {
 pub struct UpdateOutcome {
     pub from: String,
     pub to: String,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub result: UpdateResult,
 }

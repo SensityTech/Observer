@@ -1065,6 +1065,7 @@ impl Outcome {
 #[ts(export)]
 pub struct AuditEntry {
     pub id: i64,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub actor_kind: ActorKind,
     /// The user's id when the actor was a user, or the file access's id for a service. It outlives
@@ -1108,8 +1109,10 @@ pub struct AuditFilter {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub server: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub to: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<i64>,

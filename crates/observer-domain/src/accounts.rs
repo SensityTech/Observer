@@ -140,6 +140,7 @@ pub struct ReauthRequest {
 #[ts(export)]
 pub struct TwoFactorStatus {
     pub enabled: bool,
+    #[ts(as = "Option<String>")]
     pub enabled_at: Option<Timestamp>,
     /// The owner asks every account for it: an account that signs in with Discord, on Discord.
     pub required: bool,
@@ -227,9 +228,12 @@ pub struct PasswordChangeRequest {
 #[ts(export)]
 pub struct AccountSession {
     pub id: i64,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
+    #[ts(as = "String")]
     pub last_seen_at: Timestamp,
     /// The earlier of the idle and the absolute expiry.
+    #[ts(as = "String")]
     pub expires_at: Timestamp,
     pub ip: Option<String>,
     pub user_agent: Option<String>,
@@ -263,7 +267,9 @@ pub struct User {
     pub two_factor: bool,
     /// Sent back with an edit, which fails with `conflict` if the account changed in between.
     pub version: i64,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
+    #[ts(as = "Option<String>")]
     pub last_login_at: Option<Timestamp>,
 }
 
@@ -314,6 +320,7 @@ pub struct Role {
     pub servers: Option<Vec<String>>,
     /// Sent back with an edit, which fails with `conflict` if the role changed in between.
     pub version: i64,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
 }
 

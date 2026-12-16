@@ -634,12 +634,17 @@ pub struct DropsSummary {
     pub range: DropsRange,
     /// The schedule's time zone, in which days start.
     pub zone: String,
+    #[ts(as = "String")]
     pub from: Timestamp,
+    #[ts(as = "String")]
     pub to: Timestamp,
     /// The trends compare from here to `to` with the window before: a day's, today since midnight
     /// with yesterday's same hours.
+    #[ts(as = "String")]
     pub trend_from: Timestamp,
+    #[ts(as = "String")]
     pub before_from: Timestamp,
+    #[ts(as = "String")]
     pub before_to: Timestamp,
     pub tiles: Vec<DropTile>,
     pub categories: Vec<CategoryShare>,
@@ -650,6 +655,7 @@ pub struct DropsSummary {
     pub coverage: Coverage,
     /// What counts players reads only the sessions kept since then: later than `from` when the
     /// session retention is shorter than the range.
+    #[ts(as = "String")]
     pub kept_from: Timestamp,
 }
 
@@ -772,6 +778,7 @@ pub struct SignatureEntry {
     /// Of every crash in the range.
     pub share: f64,
     pub players: i64,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
     /// First seen in the range, after 28 days without it.
     pub new: bool,
@@ -804,6 +811,7 @@ pub struct SignatureTable {
     pub modules: Vec<CrashRollup>,
     pub builds: Vec<CrashRollup>,
     /// Players are counted over the sessions kept since then.
+    #[ts(as = "String")]
     pub kept_from: Timestamp,
 }
 
@@ -839,6 +847,7 @@ pub struct ResourceTable {
     pub kicks: i64,
     pub resources: Vec<ResourceEntry>,
     /// Players and reasons are read from the sessions kept since then.
+    #[ts(as = "String")]
     pub kept_from: Timestamp,
 }
 
@@ -869,6 +878,7 @@ pub struct BeforeAfter {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ChangeEvent {
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub kind: ChangeKind,
     /// The run it belongs to, for the log's filter.
@@ -944,6 +954,7 @@ pub struct DropUptime {
     pub range: DropsRange,
     pub bins: Vec<UptimeBin>,
     /// The sessions kept since then are the ones binned.
+    #[ts(as = "String")]
     pub kept_from: Timestamp,
 }
 
@@ -953,6 +964,7 @@ pub struct DropUptime {
 #[ts(export)]
 pub struct DropLogRow {
     pub id: i64,
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// `None` when the identity was never confirmed, or the player was forgotten.
     pub player: Option<DropPlayer>,

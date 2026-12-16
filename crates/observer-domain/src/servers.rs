@@ -54,6 +54,7 @@ pub struct ServerEntry {
     pub name: String,
     /// The version a rename is made from.
     pub version: i64,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
     /// What its FXServer does; null while its services are not running in this Observer.
     pub state: Option<ServerState>,
