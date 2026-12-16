@@ -57,8 +57,7 @@ mod tests {
         let mut attempts = 0;
         loop {
             let started = Command::new(program)
-                .arg("30")
-                .stdin(Stdio::null())
+                .stdin(Stdio::piped())
                 .stdout(Stdio::null())
                 .stderr(Stdio::null())
                 .spawn();
@@ -76,16 +75,20 @@ mod tests {
     fn a_process_started_from_a_folder_is_found_in_it_even_once_its_file_is_deleted() {
         let dir = tempfile::tempdir().unwrap();
         let program = dir.path().join("holder");
-        fs::copy("/bin/sleep", &program).unwrap();
+        // A shell waits on its input whatever its file is called. A copy of `sleep` ends at once
+        // where it is a multi-call binary that goes by its name, as uutils' is on Ubuntu 26.04.
+        fs::copy("/bin/sh", &program).unwrap();
         let mut child = start(&program);
 
         let running = processes_in(dir.path()).unwrap();
         fs::remove_file(&program).unwrap();
         let deleted = processes_in(dir.path()).unwrap();
         let elsewhere = processes_in(&std::env::temp_dir().join("observer-nowhere"));
+        let ended = child.try_wait().unwrap();
         child.kill().unwrap();
         child.wait().unwrap();
 
+        assert_eq!(ended, None, "the holder ended before it was looked for");
         assert_eq!(running, [child.id()]);
         assert_eq!(deleted, [child.id()]);
         assert!(

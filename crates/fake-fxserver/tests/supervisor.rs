@@ -879,7 +879,14 @@ async fn five_failures_in_a_row_trip_the_breaker_until_a_start_by_hand() {
 
 #[tokio::test]
 async fn a_hung_main_loop_is_detected_and_the_server_restarted() {
-    let mut lab = Lab::online(&[]).await;
+    // Health is weighed once a second: with the lab's two seconds, a late tick on a loaded host
+    // can go from online to hung and never show the degraded state between.
+    let mut lab = Lab::tuned(&[], |settings| {
+        settings.health.heartbeat_fatal = Duration::from_secs(5);
+    })
+    .await;
+    lab.supervisor.start("test").await.unwrap();
+    lab.state(State::Online).await;
 
     lab.type_command("fake_hang", "test").await;
 

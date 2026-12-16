@@ -3,6 +3,10 @@
 // The helpers below are test code too, though not inside a `#[test]` function.
 #![allow(clippy::unwrap_used, clippy::expect_used)]
 
+// The fake's tests hold their ports the same way.
+#[path = "../../fake-fxserver/tests/common/mod.rs"]
+mod common;
+
 use std::fmt::Write as _;
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
@@ -13,6 +17,7 @@ use std::sync::mpsc;
 use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
+use common::Port;
 use observer_domain::edition::ServerProgram;
 use observer_domain::live::{self, CLOSE_SESSION_ENDED};
 use observer_domain::permissions::Permissions;
@@ -28,15 +33,6 @@ use tokio_tungstenite::tungstenite::client::IntoClientRequest;
 
 const WAIT: Duration = Duration::from_secs(30);
 const PASSWORD: &str = "correct horse battery staple";
-
-/// A port nothing listens on, which the caller then listens on.
-fn free_port() -> u16 {
-    TcpListener::bind("127.0.0.1:0")
-        .unwrap()
-        .local_addr()
-        .unwrap()
-        .port()
-}
 
 /// `cargo test --workspace` builds the fake for its own tests, next to Observer.
 fn fake() -> PathBuf {
@@ -116,6 +112,9 @@ fn exchange(
 struct Observer {
     dir: TempDir,
     port: u16,
+    /// Its panel's port and those of the servers it runs, held until it is gone, through its
+    /// restarts too.
+    claims: Vec<Port>,
     process: Child,
     /// What Observer prints, line by line: the setup link on stdout, its log on stderr.
     lines: mpsc::Receiver<String>,
@@ -142,7 +141,8 @@ impl Observer {
     /// with `extra`.
     fn spawn_with(extra: &str) -> Self {
         let dir = tempfile::tempdir().unwrap();
-        let port = free_port();
+        let claim = Port::free();
+        let port = claim.number;
         // Updates stay off: no test reaches GitHub.
         let extra = if extra.contains("[features]\n") {
             extra.replace("[features]\n", "[features]\nupdates = \"off\"\n")
@@ -158,6 +158,7 @@ impl Observer {
         Self {
             dir,
             port,
+            claims: vec![claim],
             process,
             lines,
             tees,
@@ -205,7 +206,7 @@ impl Observer {
             let line = self
                 .lines
                 .recv_timeout(left)
-                .unwrap_or_else(|error| panic!("Observer never printed `{text}`: {error}"));
+                .unwrap_or_else(|error| panic!("Observer never printed `{text}`: {error}\n{}", self.log()));
             if line.contains(text) {
                 return line;
             }
@@ -248,7 +249,7 @@ impl Observer {
 
     /// A build holding the fake in Observer's artifacts folder, and a data folder whose cfgs
     /// print their own name.
-    fn lay_out_fake(&self) -> (PathBuf, PathBuf) {
+    fn lay_out_fake(&mut self) -> (PathBuf, PathBuf) {
         let build = self.dir.path().join("data/artifacts/35245");
         let program = if cfg!(windows) {
             build.join("FXServer.exe")
@@ -259,12 +260,16 @@ impl Observer {
         fs::copy(fake(), &program).unwrap();
         let data = self.dir.path().join("server-data");
         fs::create_dir_all(&data).unwrap();
-        let endpoint = free_port();
+        let endpoint = Port::free();
         fs::write(
             data.join("server.cfg"),
-            format!("endpoint_add_tcp \"127.0.0.1:{endpoint}\"\nendpoint_add_udp \"127.0.0.1:{endpoint}\"\n"),
+            format!(
+                "endpoint_add_tcp \"127.0.0.1:{0}\"\nendpoint_add_udp \"127.0.0.1:{0}\"\n",
+                endpoint.number
+            ),
         )
         .unwrap();
+        self.claims.push(endpoint);
         for cfg in ["a.cfg", "b.cfg"] {
             fs::write(
                 data.join(cfg),
@@ -407,7 +412,7 @@ impl Drop for Observer {
 
 #[test]
 fn observer_run_restarts_a_crashed_server_with_the_settings_saved_meanwhile_and_stops_with_it() {
-    let (observer, owner) = Observer::start();
+    let (mut observer, owner) = Observer::start();
     let (_, data) = observer.lay_out_fake();
     observer.select(35245);
     observer.save(&owner, &data, "a.cfg");
@@ -472,7 +477,7 @@ const MIRA: &str = "license:00000000000000000000000000000000000000b2";
 
 #[test]
 fn a_death_between_marked_players_is_recorded_with_both_views_and_read_from_the_panel() {
-    let (observer, owner) = Observer::start();
+    let (mut observer, owner) = Observer::start();
     let (_, data) = observer.lay_out_fake();
     observer.select(35245);
     observer.save(&owner, &data, "a.cfg");
@@ -572,7 +577,7 @@ fn a_ctrl_c_while_observer_starts_stops_it_gracefully_rather_than_kill_it() {
 /// page lists the change.
 #[test]
 fn observer_run_fixes_duplicate_archetypes_before_fxserver_starts_once_the_owner_turned_it_on() {
-    let (observer, owner) = Observer::start();
+    let (mut observer, owner) = Observer::start();
     let (_, data) = observer.lay_out_fake();
     let camp = data.join("resources/props/stream/camp.ytyp");
     fs::create_dir_all(camp.parent().unwrap()).unwrap();
@@ -637,7 +642,8 @@ fn observer_run_fixes_duplicate_archetypes_before_fxserver_starts_once_the_owner
 /// stays closed when Observer starts again.
 #[test]
 fn sftp_turned_off_in_the_panel_closes_its_port_at_once_and_at_the_next_start() {
-    let sftp = free_port();
+    let claim = Port::free();
+    let sftp = claim.number;
     let (mut observer, owner) = Observer::start_with(&format!("\n[sftp]\nlisten = \"127.0.0.1:{sftp}\"\n"));
     assert!(
         TcpStream::connect(("127.0.0.1", sftp)).is_ok(),
@@ -686,7 +692,8 @@ fn sftp_takes_its_address_from_the_panel_and_its_port_follows_without_a_restart(
         let listen = json!({ "listen": format!("127.0.0.1:{port}") });
         call(panel, "PUT", "/settings/sftp", Some(&owner), Some(listen))
     };
-    let (first, second) = (free_port(), free_port());
+    let claims = (Port::free(), Port::free());
+    let (first, second) = (claims.0.number, claims.1.number);
 
     let waiting = call(panel, "GET", "/settings/sftp", Some(&owner), None);
     let given = give(first);
@@ -714,8 +721,9 @@ fn sftp_takes_its_address_from_the_panel_and_its_port_follows_without_a_restart(
         "the port it left is free by the time the panel hears back"
     );
 
-    let held = TcpListener::bind("127.0.0.1:0").unwrap();
-    let taken = held.local_addr().unwrap().port();
+    let claim = Port::free();
+    let taken = claim.number;
+    let held = TcpListener::bind(("127.0.0.1", taken)).unwrap();
     let refused = give(taken);
     let switches = call(panel, "GET", "/features", Some(&owner), None);
     drop(held);
@@ -752,7 +760,8 @@ fn sftp_takes_its_address_from_the_panel_and_its_port_follows_without_a_restart(
 /// owner's session cannot open it: the refusal is audited.
 #[test]
 fn a_feature_observer_toml_turns_off_never_runs_and_the_panel_cannot_turn_it_on() {
-    let sftp = free_port();
+    let claim = Port::free();
+    let sftp = claim.number;
     let (observer, owner) = Observer::start_with(&format!(
         "\n[sftp]\nlisten = \"127.0.0.1:{sftp}\"\n\n[features]\nsftp = \"off\"\n"
     ));
@@ -788,7 +797,7 @@ fn a_feature_observer_toml_turns_off_never_runs_and_the_panel_cannot_turn_it_on(
 /// server is named as one that does not report. The bridge, Observer's own, is neither.
 #[test]
 fn debug_turned_on_in_the_panel_counts_from_the_next_start_and_reads_on_its_pages() {
-    let (observer, owner) = Observer::start();
+    let (mut observer, owner) = Observer::start();
     let (build, data) = observer.lay_out_fake();
     let scheduler = hook::scheduler(&Layout::new(&build, Flavour::HOST));
     fs::create_dir_all(scheduler.parent().unwrap()).unwrap();
@@ -873,7 +882,7 @@ ensure clothes
 /// the account watches ends all the same, at its socket's next ping.
 #[test]
 fn a_view_ends_by_its_next_ping_once_another_process_ends_the_viewer_s_session() {
-    let (observer, owner) = Observer::start();
+    let (mut observer, owner) = Observer::start();
     let (_, data) = observer.lay_out_fake();
     observer.select(35245);
     observer.save(&owner, &data, "a.cfg");
@@ -1074,10 +1083,12 @@ struct HubAndNode {
 
 impl HubAndNode {
     fn start() -> Self {
-        let nodes_port = free_port();
+        let claim = Port::free();
+        let nodes_port = claim.number;
         let (mut hub, hub_owner) = Observer::start_with(&format!(
             "[hub]\nlisten = \"127.0.0.1:{nodes_port}\"\nurl = \"wss://127.0.0.1:{nodes_port}\"\n"
         ));
+        hub.claims.push(claim);
         hub.turn_on(&hub_owner, "hub");
         let (mut node, node_owner) = Observer::start();
         node.turn_on(&node_owner, "node");
@@ -1507,11 +1518,12 @@ fn after_a_start_that_never_finished(watched: bool) -> (std::process::Output, Ve
     };
     handover::write(&dir.path().join("data"), &handover).unwrap();
     let config = dir.path().join("observer.toml");
+    let port = Port::free();
     fs::write(
         &config,
         format!(
             "data_dir = \"data\"\n\n[http]\nlisten = \"127.0.0.1:{}\"\n\n[features]\nupdates = \"off\"\n",
-            free_port()
+            port.number
         ),
     )
     .unwrap();
