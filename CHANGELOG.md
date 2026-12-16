@@ -5,8 +5,11 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **The clothing output formats render as Jinja2 does.** Their templates now run on minijinja 3. The two formats every project starts with render as before, byte for byte on a real resource of five packs. A template written by hand may render differently: a list or a map printed as it is quotes its strings with `'`, as Python does; `tojson` writes a space after each `:` and `,`; `round` takes a half to the even number (`2.5|round` is `2.0`); `//` rounds down (`7 // -2` is `-4`); `"don't"|title` is `Don't`; `max` and `min` compare strings whatever their case; and a division by zero fails with its line instead of giving `inf`.
+
 ### Fixes
 
+- A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
 - A player's view and the clips of a death recording never reached a server that players join by a public address. FiveM serves the views' page over HTTPS, and the game's browser refused to send from it to the server's plain HTTP port, which only loopback escapes: the views tried until now were of a player on 127.0.0.1. The page now hands what it sends to the game's script, which sends it to the server over the game's own connection, as text: a third more than the view weighs.
 - A death recording waits three minutes for its clips instead of one: five minutes of a view take about a minute and a half to come over the game's connection.
 
