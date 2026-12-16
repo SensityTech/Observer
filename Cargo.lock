@@ -3966,7 +3966,7 @@ dependencies = [
 name = "observer-fxserver"
 version = "1.1.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "getrandom 0.4.4",
  "hmac",
  "http-body-util",
@@ -4004,7 +4004,7 @@ dependencies = [
 name = "observer-link"
 version = "1.1.1"
 dependencies = [
- "base64 0.22.1",
+ "base64 0.23.1",
  "ed25519-dalek",
  "futures-util",
  "getrandom 0.4.4",
