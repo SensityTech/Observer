@@ -93,7 +93,7 @@ pub(crate) fn policy_date(text: &str) -> Option<PolicyDate> {
         return Some(PolicyDate::At(at));
     }
     let civil: DateTime = text.parse().ok()?;
-    let at = civil.to_zoned(TimeZone::UTC).ok()?.timestamp();
+    let at = civil.to_zoned_datetime(TimeZone::UTC).ok()?.timestamp();
     Some(PolicyDate::At(at))
 }
 

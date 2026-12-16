@@ -508,11 +508,11 @@ impl Drops {
     ) -> Result<Vec<DayRates>, Error> {
         let zone = self.zone();
         let start = from
-            .to_zoned(zone.clone())
+            .to_zoned_datetime(zone.clone())
             .map_err(|_| ErrorCode::InvalidRequest)?;
         let end = to
             .tomorrow()
-            .and_then(|day| day.to_zoned(zone.clone()))
+            .and_then(|day| day.to_zoned_datetime(zone.clone()))
             .map_err(|_| ErrorCode::InvalidRequest)?;
         let (from_ms, to_ms) = (
             start.timestamp().as_millisecond(),

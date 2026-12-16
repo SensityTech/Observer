@@ -81,8 +81,10 @@ impl Store {
                 let deleted_at = fs::read_to_string(folder.join("deleted-at"))
                     .ok()
                     .and_then(|text| text.trim().parse::<Timestamp>().ok());
-                let old =
-                    deleted_at.map_or_else(|| older(&folder, SystemTime::from(before)), |at| at < before);
+                let old = deleted_at.map_or_else(
+                    || SystemTime::try_from(before).is_ok_and(|before| older(&folder, before)),
+                    |at| at < before,
+                );
                 if old {
                     fs::remove_dir_all(&folder).map_err(io_error(&folder))?;
                     report.projects += 1;

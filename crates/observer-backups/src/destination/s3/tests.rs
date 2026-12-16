@@ -45,7 +45,7 @@ async fn serve(
     let (date, payload) = (header("x-amz-date"), header("x-amz-content-sha256"));
     let at = jiff::fmt::strtime::parse("%Y%m%dT%H%M%SZ", date)
         .and_then(|parsed| parsed.to_datetime())
-        .and_then(|time| time.to_zoned(jiff::tz::TimeZone::UTC))
+        .and_then(|time| time.to_zoned_datetime(jiff::tz::TimeZone::UTC))
         .map(|zoned| zoned.timestamp());
     let Ok(at) = at else {
         return refusal(Status::FORBIDDEN, "AccessDenied");

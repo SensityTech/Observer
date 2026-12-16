@@ -97,7 +97,10 @@ fn listed_date(text: &str) -> Option<Timestamp> {
         })
     })?;
     let civil = DateTime::strptime("%Y-%m-%d %H:%M:%S", std::str::from_utf8(window).ok()?).ok()?;
-    civil.to_zoned(TimeZone::UTC).ok().map(|zoned| zoned.timestamp())
+    civil
+        .to_zoned_datetime(TimeZone::UTC)
+        .ok()
+        .map(|zoned| zoned.timestamp())
 }
 
 #[cfg(test)]
