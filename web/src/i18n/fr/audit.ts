@@ -332,6 +332,8 @@ export const audit = section('audit', {
         discord_settings_changed: 'Réglages Discord modifiés',
         discord_settings_removed: 'Connexion Discord désactivée',
         discord_links_changed: 'Rôles Discord liés',
+        livekit_settings_changed: 'Serveur LiveKit modifié',
+        livekit_settings_removed: 'Serveur LiveKit oublié',
         discord_login_refused: 'Connexion Discord refusée',
         discord_roles_synced: 'Rôles Discord relus',
         logs_settings_changed: 'Réglages des canaux de journaux modifiés',

@@ -4994,6 +4994,10 @@ export const en = {
                 name: 'Users and permissions',
                 about: 'Who signs in to this panel, and what each account may do.',
             },
+            livekit: {
+                name: 'LiveKit',
+                about: 'The LiveKit server the player views go through: the watched player’s game sends its view there, and the panel watches it there.',
+            },
             discord: {
                 name: 'Discord sign-in',
                 about: 'Let the staff sign in with Discord. Their roles on your community’s server decide what they hold here.',
@@ -5210,7 +5214,7 @@ export const en = {
             },
             switchViews: {
                 label: 'Player views',
-                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game encode its view and send it to FXServer's own port. The player is not told. Off, no such resource is written and no player is ever asked.",
+                about: "What a connected player sees, watched live from the panel. At each start, a resource of Observer's has the watched player's game send its view to your LiveKit server, set in Settings › LiveKit, where the panel watches it. The player is not told. Off, no such resource is written and no player is ever asked.",
             },
             switchCrashKnowledge: {
                 label: 'Crash knowledge',
@@ -5335,6 +5339,22 @@ export const en = {
             reauthentication: {
                 label: 'Ask for the password again',
                 about: 'How long the password entered again keeps sensitive actions open: 10 minutes, an hour, eight hours, or only at sign-in. Accounts, roles and access always ask again after 10 minutes.',
+            },
+            livekitUrl: {
+                label: 'Address',
+                about: 'Such as wss://live.example.com: where the players’ games and the staff’s browsers reach the server. ws:// works only on this host or your network.',
+            },
+            livekitKey: {
+                label: 'API key',
+                about: 'The key Observer signs the views’ tokens with.',
+            },
+            livekitSecret: {
+                label: 'API secret',
+                about: 'Never leaves Observer: the games and the panels only get tokens for one view, valid for minutes.',
+            },
+            livekitOff: {
+                label: 'Forget the server',
+                about: 'Observer forgets the address, the key and the secret.',
             },
             discordApplication: {
                 label: 'Application ID',
@@ -5743,6 +5763,36 @@ export const en = {
                 'Your account can read these; changing them takes the permission to change settings, and the image the owner.',
             loadFailed: 'These settings could not be read.',
         },
+        livekit: {
+            on: 'Set up',
+            off: 'Not set up',
+            loadFailed: 'The LiveKit settings could not be loaded.',
+            server: 'LiveKit server',
+            savedAt: (when: string) => `Saved ${when}`,
+            saved: 'The LiveKit settings were saved. The server took the key.',
+            turnedOn: 'The LiveKit server is set up: the player views can begin once they are on.',
+            discarded: 'Your changes were discarded.',
+            secretName: 'API secret',
+            steps: {
+                title: 'Set it up in three steps',
+                server: 'Run a LiveKit server where the players’ games and the staff’s browsers reach it, behind a name with a certificate, as LiveKit’s self-hosting guide shows.',
+                key: 'Make an API key and its secret on that server.',
+                form: 'Fill in the form below and save: Observer checks the key with the server.',
+            },
+            forget: {
+                title: 'Forget the LiveKit server',
+                button: 'Forget…',
+                confirmTitle: 'Forget the LiveKit server?',
+                confirmBody:
+                    'No player view can begin until another server is set up. Views under way go on until they end.',
+                submit: 'Forget',
+            },
+        },
+        secret: {
+            saved: 'Saved',
+            replace: 'Replace',
+            replaceThe: (name: string) => `Replace the ${name}`,
+        },
         discord: {
             on: 'On',
             off: 'Off',
@@ -5752,9 +5802,6 @@ export const en = {
             saved: 'The Discord settings were saved. Discord saw the bot on the server.',
             turnedOn: 'Discord sign-in is on. Link roles in Users and permissions.',
             discarded: 'Your changes were discarded.',
-            secretSaved: 'Saved',
-            replace: 'Replace',
-            replaceThe: (name: string) => `Replace the ${name}`,
             secretNames: { clientSecret: 'client secret', botToken: 'bot token' },
             failingSince: (when: string) => `Last read at ${when}.`,
             keptMeanwhile: 'Discord accounts keep the roles last read until Discord answers again.',
@@ -6659,6 +6706,8 @@ export const en = {
             discord_settings_changed: 'Discord settings changed',
             discord_settings_removed: 'Discord sign-in turned off',
             discord_links_changed: 'Discord roles linked',
+            livekit_settings_changed: 'LiveKit server changed',
+            livekit_settings_removed: 'LiveKit server forgotten',
             discord_login_refused: 'Discord sign-in refused',
             discord_roles_synced: 'Discord roles read again',
             logs_settings_changed: 'Log channel settings changed',
@@ -8931,6 +8980,30 @@ export const en = {
                     return 'Discord could not be reached. Try again in a moment.';
                 default:
                     return 'Discord did not answer as expected. Try again in a moment.';
+            }
+        },
+        livekit_not_configured:
+            'The player views need a LiveKit server. The owner sets it up in Settings › LiveKit.',
+        invalid_livekit_settings: (params) => {
+            switch (stringParam(params, 'field')) {
+                case 'url':
+                    return 'Give the server’s address as wss:// and its name, or ws:// on this host or your network.';
+                case 'apiKey':
+                    return 'Paste the API key, as LiveKit shows it.';
+                case 'apiSecret':
+                    return 'Paste the API secret, as LiveKit shows it.';
+                default:
+                    return 'Check the LiveKit settings.';
+            }
+        },
+        livekit_unavailable: (params) => {
+            switch (stringParam(params, 'reason')) {
+                case 'refused':
+                    return 'The LiveKit server refused the API key or secret.';
+                case 'unreachable':
+                    return 'The LiveKit server could not be reached from Observer’s host. Check its address.';
+                default:
+                    return 'The LiveKit server did not answer as expected. Check its address.';
             }
         },
         discord_flow_expired: 'This Discord sign-in expired or was started in another browser. Start again.',

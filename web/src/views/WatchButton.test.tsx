@@ -21,8 +21,11 @@ const account = (...held: bigint[]): Me => ({
     discord: false,
 });
 
-/** The button for `me`, the server answering that the views run or not; the paths asked, in order. */
-const button = async (me: Me, running: boolean) => {
+/**
+ * The button for `me`, the server answering that the views run or not, and that the owner set up
+ * LiveKit or not; the paths asked, in order.
+ */
+const button = async (me: Me, running: boolean, livekit = true) => {
     const asked: string[] = [];
     vi.stubGlobal(
         'fetch',
@@ -30,7 +33,7 @@ const button = async (me: Me, running: boolean) => {
             const url = new URL(String(input), 'http://localhost');
             asked.push(url.pathname);
             return url.pathname.endsWith('/views/status')
-                ? Response.json({ running })
+                ? Response.json({ running, livekit })
                 : Response.json({ code: 'feature_disabled', params: { feature: 'views' } }, { status: 404 });
         }),
     );
@@ -68,6 +71,13 @@ describe('WatchButton', () => {
 
         expect(screen.queryByRole('button')).toBeNull();
         expect(asked).toEqual(['/api/servers/default/views/status']);
+    });
+
+    it('should offer nothing while the owner has not set up the LiveKit server the views go through', async () => {
+        const asked = await button(account(Permission.PlayersView, Permission.PlayersWatch), true, false);
+        await waitFor(() => expect(asked).toHaveLength(1));
+
+        expect(screen.queryByRole('button')).toBeNull();
     });
 
     it("should offer nothing on a node's server, whose view the hub cannot pass on", async () => {

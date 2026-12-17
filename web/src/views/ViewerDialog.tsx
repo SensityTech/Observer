@@ -23,6 +23,7 @@ const TONES = {
     ended: 'neutral',
     refused: 'danger',
     lost: 'danger',
+    unreachable: 'danger',
     browser: 'danger',
 } as const satisfies Record<ViewPhase, 'neutral' | 'success' | 'warning' | 'danger'>;
 
@@ -30,9 +31,9 @@ const TONES = {
 export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: () => void }) {
     const { t, format } = useI18n();
     const words = t.views;
-    const canvas = useRef<HTMLCanvasElement>(null);
+    const video = useRef<HTMLVideoElement>(null);
     const frame = useRef<HTMLElement>(null);
-    const stream = useViewStream(watched.netId, canvas);
+    const stream = useViewStream(watched.netId, video);
     const views = useQuery(viewsQuery);
     const client = useQueryClient();
     // Who watches is read again as soon as their count changes, rather than at the next refetch.
@@ -70,6 +71,8 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
                     : errorMessage(t, new ApiError(0, stream.refusal.code, stream.refusal.params));
             case 'lost':
                 return words.lost;
+            case 'unreachable':
+                return words.unreachable;
             case 'browser':
                 return words.browser;
             default:
@@ -113,9 +116,12 @@ export function ViewerDialog({ watched, onClose }: { watched: Watched; onClose: 
                 aria-label={words.picture(watched.name)}
                 className="relative flex aspect-video w-full items-center justify-center overflow-hidden rounded-box border border-line bg-bg-subtle"
             >
-                <canvas
-                    ref={canvas}
+                <video
+                    ref={video}
                     aria-hidden="true"
+                    autoPlay
+                    muted
+                    playsInline
                     className={shown ? 'size-full object-contain' : 'hidden'}
                 />
                 {!shown && problem === null && <span className="skeleton absolute inset-0 rounded-none" />}

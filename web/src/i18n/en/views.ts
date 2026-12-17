@@ -19,7 +19,7 @@ export const views = {
     },
     askingHint: 'Their game starts sending its view within a few seconds.',
     stalledHint:
-        "Nothing came from the player's game for a few seconds: a loading screen, the pause menu, or a game that stopped answering.",
+        "The player's game has not said for a few seconds that it still sends its view: a game that stopped answering, or lost its way to the server.",
     facts: {
         picture: 'Picture',
         frameRate: 'Frame rate',
@@ -39,16 +39,19 @@ export const views = {
         serverStopped: () => 'FXServer stopped or restarted.',
         timeUp: () => 'A view lasts 30 minutes at most. Watch again to start a new one.',
         unsupported: (name: string) =>
-            `${name}'s game cannot encode video: its browser lacks the encoder, or WebGL, or the game's picture.`,
-        captureFailed: (name: string) => `${name}'s game reported an error while it captured.`,
+            `${name}'s game cannot send video: its browser lacks WebGL, the game's picture, or what LiveKit needs.`,
+        captureFailed: (name: string) =>
+            `${name}'s game reported an error while it sent its view, or lost the LiveKit server.`,
         noAnswer: (name: string) =>
-            `${name}'s game sent nothing. The view's resource may not have reached it: it starts with the server.`,
+            `${name}'s game said nothing. The view's resource may not have reached it, as it starts with the server, or their game could not reach the LiveKit server.`,
         off: () => 'The owner turned the player views off.',
         forbidden: () => 'Your account may no longer watch players.',
     } satisfies Record<PlayerViewEnd, (name: string) => string>,
     lost: 'The connection to Observer was lost.',
+    unreachable:
+        'This browser could not reach the LiveKit server. Check its address in Settings, and that it answers from where you are.',
     browser:
-        'This browser cannot show the view: it lacks WebCodecs. A recent Chrome, Edge, Firefox or Safari has them.',
+        'This browser cannot show the view: it lacks WebRTC. A recent Chrome, Edge, Firefox or Safari has it.',
     watchedBy: (names: string[]) => `Watched now by ${list(names)}.`,
 };
 

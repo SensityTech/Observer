@@ -350,6 +350,8 @@ const AUDIT_ACTIONS = {
     discord_settings_changed: true,
     discord_settings_removed: true,
     discord_links_changed: true,
+    livekit_settings_changed: true,
+    livekit_settings_removed: true,
     discord_login_refused: true,
     discord_roles_synced: true,
     logs_settings_changed: true,

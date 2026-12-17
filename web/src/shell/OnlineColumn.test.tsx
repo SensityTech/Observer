@@ -119,7 +119,7 @@ const column = ({
     if (listed) {
         client.setQueryData(onlineQuery.queryKey, { players: PLAYERS });
     }
-    client.setQueryData(viewsStatusQuery.queryKey, { running: views });
+    client.setQueryData(viewsStatusQuery.queryKey, { running: views, livekit: true });
     return render(
         <I18nProvider>
             <QueryClientProvider client={client}>

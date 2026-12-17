@@ -7,7 +7,7 @@ import { requestTicket } from './live';
 import { serverPath } from '../servers/current';
 
 const PATH = () => serverPath('/views');
-export const VIEW_PROTOCOL = 'observer.view.v1';
+export const VIEW_PROTOCOL = 'observer.view.v2';
 
 /** Whether the views run, which the server answers while they are off. */
 export const viewsStatusQuery = queryOptions({
@@ -32,7 +32,5 @@ export const openView = async (netId: number): Promise<WebSocket | null> => {
     }
     const scheme = location.protocol === 'https:' ? 'wss' : 'ws';
     const url = `${scheme}://${location.host}/api${PATH()}/${netId}?ticket=${encodeURIComponent(ticket)}`;
-    const socket = new WebSocket(url, VIEW_PROTOCOL);
-    socket.binaryType = 'arraybuffer';
-    return socket;
+    return new WebSocket(url, VIEW_PROTOCOL);
 };

@@ -104,8 +104,10 @@ describe('Discord sign-in settings', () => {
         const sent = serve(STORED);
         await openSettings('/settings/discord');
 
-        expect(await screen.findAllByText(words.secretSaved)).toHaveLength(2);
-        fireEvent.click(screen.getByRole('button', { name: words.replaceThe(words.secretNames.botToken) }));
+        expect(await screen.findAllByText(en.settings.secret.saved)).toHaveLength(2);
+        fireEvent.click(
+            screen.getByRole('button', { name: en.settings.secret.replaceThe(words.secretNames.botToken) }),
+        );
         fireEvent.change(field(items.discordBot.label), { target: { value: 'new-token' } });
         save();
 

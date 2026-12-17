@@ -4,13 +4,57 @@ import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vite
 
 import { en } from '../i18n/english';
 import { I18nProvider } from '../i18n/I18nProvider';
-import { record, settingsRecord } from './fixtures';
 import { ViewerDialog } from './ViewerDialog';
+
+type Handler = (...args: unknown[]) => void;
+
+/** The rooms the dialog joined, and whether the next one fails to connect. */
+const livekit = vi.hoisted(() => ({
+    rooms: [] as {
+        url?: string;
+        token?: string;
+        left: boolean;
+        emit: (event: string, ...args: unknown[]) => void;
+    }[],
+    unreachable: false,
+}));
+
+vi.mock('livekit-client', () => {
+    class Room {
+        url?: string;
+        token?: string;
+        left = false;
+        handlers = new Map<string, Handler>();
+        constructor() {
+            livekit.rooms.push(this);
+        }
+        on(event: string, handler: Handler) {
+            this.handlers.set(event, handler);
+            return this;
+        }
+        connect(url: string, token: string) {
+            this.url = url;
+            this.token = token;
+            return livekit.unreachable ? Promise.reject(new Error('unreachable')) : Promise.resolve();
+        }
+        disconnect() {
+            this.left = true;
+            return Promise.resolve();
+        }
+        emit(event: string, ...args: unknown[]) {
+            this.handlers.get(event)?.(...args);
+        }
+    }
+    return {
+        Room,
+        RoomEvent: { TrackSubscribed: 'trackSubscribed', TrackUnsubscribed: 'trackUnsubscribed' },
+        Track: { Kind: { Video: 'video' } },
+    };
+});
 
 /** The view's socket, which the test speaks for. */
 class FakeSocket extends EventTarget {
     static opened: FakeSocket[] = [];
-    binaryType = 'blob';
     closed = false;
 
     constructor(
@@ -26,52 +70,47 @@ class FakeSocket extends EventTarget {
     }
 
     say(data: unknown) {
-        const message = new MessageEvent('message', {
-            data: data instanceof ArrayBuffer ? data : JSON.stringify(data),
-        });
+        const message = new MessageEvent('message', { data: JSON.stringify(data) });
         act(() => {
             this.dispatchEvent(message);
         });
     }
 }
 
-/** What reaches the decoder, in order. */
-let decoded: string[] = [];
-
-class FakeDecoder {
-    state = 'unconfigured';
-    configure() {
-        this.state = 'configured';
-    }
-    decode(chunk: { type: string }) {
-        decoded.push(chunk.type);
-    }
-    close() {
-        this.state = 'closed';
-    }
-}
-
-class FakeChunk {
-    readonly type: string;
-    constructor({ type }: { type: string }) {
-        this.type = type;
-    }
-}
-
-/** The animation frames asked for, which the test runs at the time it picks. */
-let painters: FrameRequestCallback[] = [];
-
-const paintAt = (now: number) => {
-    const due = painters;
-    painters = [];
-    act(() => {
-        for (const painter of due) {
-            painter(now);
-        }
-    });
+/** A video track the room hands the dialog, whose receiver says what came. */
+const videoTrack = () => {
+    let frames = 0;
+    let bytes = 0;
+    let at = 0;
+    return {
+        kind: 'video',
+        attach: vi.fn(),
+        detach: vi.fn(),
+        getReceiverStats: () => {
+            frames += 20;
+            bytes += 125_000;
+            at += 1000;
+            return Promise.resolve({
+                type: 'video',
+                timestamp: at,
+                framesDecoded: frames,
+                bytesReceived: bytes,
+                frameWidth: 960,
+                frameHeight: 540,
+            });
+        },
+    };
 };
 
 const settle = () => act(() => new Promise((resolve) => setTimeout(resolve, 0)));
+
+const HELLO = {
+    type: 'hello',
+    netId: 4,
+    name: 'Ada',
+    until: '2026-12-07T12:30:00Z',
+    livekit: { url: 'wss://live.example.com', token: 'viewer token' },
+};
 
 const open = async () => {
     vi.stubGlobal(
@@ -109,17 +148,15 @@ describe('ViewerDialog', () => {
 
     beforeEach(() => {
         FakeSocket.opened = [];
-        decoded = [];
-        painters = [];
-        vi.stubGlobal('requestAnimationFrame', (painter: FrameRequestCallback) => painters.push(painter));
-        vi.stubGlobal('cancelAnimationFrame', () => {});
+        livekit.rooms = [];
+        livekit.unreachable = false;
         vi.stubGlobal('WebSocket', FakeSocket);
-        vi.stubGlobal('VideoDecoder', FakeDecoder);
-        vi.stubGlobal('EncodedVideoChunk', FakeChunk);
+        vi.stubGlobal('RTCPeerConnection', vi.fn());
     });
 
     afterEach(() => {
         cleanup();
+        vi.useRealTimers();
         vi.unstubAllGlobals();
     });
 
@@ -127,62 +164,41 @@ describe('ViewerDialog', () => {
         const socket = await open();
 
         expect(socket?.url).toBe('ws://localhost:3000/api/servers/default/views/4?ticket=ticket');
-        expect(socket?.protocol).toBe('observer.view.v1');
+        expect(socket?.protocol).toBe('observer.view.v2');
         expect(screen.getByText(en.views.states.connecting)).toBeTruthy();
         expect(screen.getByText(en.views.privacy('Ada'))).toBeTruthy();
     });
 
-    it('decodes from the first key frame once the settings came', async () => {
+    it('joins the room the hello names and shows the video LiveKit sends, with what it measures', async () => {
+        vi.useFakeTimers({ toFake: ['setInterval'] });
         const socket = await open();
-        socket?.say({ type: 'hello', netId: 4, name: 'Ada', until: '2026-12-07T12:30:00Z' });
+        socket?.say(HELLO);
         socket?.say({ type: 'state', state: 'live' });
-        socket?.say(record(0, 0, new Uint8Array([1])));
-        socket?.say(settingsRecord({ codec: 'vp8', width: 960, height: 540 }));
-        socket?.say(record(0, 1, new Uint8Array([2])));
-        socket?.say(record(1, 2, new Uint8Array([3])));
-        socket?.say(record(0, 3, new Uint8Array([4])));
-        paintAt(0);
-        paintAt(1000);
+        await settle();
+        const room = livekit.rooms[0];
+        expect(room?.url).toBe('wss://live.example.com');
+        expect(room?.token).toBe('viewer token');
 
-        expect(decoded).toEqual(['key', 'delta']);
+        const track = videoTrack();
+        act(() => room?.emit('trackSubscribed', track));
+        act(() => vi.advanceTimersByTime(1000));
+        await settle();
+        act(() => vi.advanceTimersByTime(1000));
+        await settle();
+
+        expect(track.attach).toHaveBeenCalledWith(expect.any(HTMLVideoElement));
         expect(screen.getByText(en.views.states.live)).toBeTruthy();
         expect(screen.getByText(en.views.size(960, 540))).toBeTruthy();
+        expect(screen.getByText(en.views.frameRate(20))).toBeTruthy();
     });
 
-    it('shows the frames of a batch each at its own time, not all at once', async () => {
+    it('says so when this browser cannot reach the LiveKit server', async () => {
+        livekit.unreachable = true;
         const socket = await open();
-        socket?.say(settingsRecord({ codec: 'vp8', width: 960, height: 540 }));
-        socket?.say(record(1, 0, new Uint8Array([1])));
-        socket?.say(record(0, 50_000, new Uint8Array([2])));
-        socket?.say(record(0, 100_000, new Uint8Array([3])));
-        socket?.say(record(0, 150_000, new Uint8Array([4])));
+        socket?.say(HELLO);
+        await settle();
 
-        paintAt(1000);
-        expect(decoded).toEqual([]);
-        paintAt(1400);
-        expect(decoded).toEqual(['key']);
-        paintAt(1460);
-        expect(decoded).toEqual(['key', 'delta']);
-        paintAt(1550);
-        expect(decoded).toEqual(['key', 'delta', 'delta', 'delta']);
-    });
-
-    it('catches up at once when it falls more than a second behind', async () => {
-        const socket = await open();
-        socket?.say(settingsRecord({ codec: 'vp8', width: 960, height: 540 }));
-        socket?.say(record(1, 0, new Uint8Array([1])));
-        paintAt(0);
-        paintAt(400);
-        socket?.say(record(0, 50_000, new Uint8Array([2])));
-        socket?.say(record(0, 3_000_000, new Uint8Array([3])));
-        socket?.say(record(0, 3_050_000, new Uint8Array([4])));
-
-        paintAt(4000);
-        expect(decoded).toEqual(['key', 'delta']);
-        paintAt(4360);
-        expect(decoded).toEqual(['key', 'delta', 'delta']);
-        paintAt(4400);
-        expect(decoded).toEqual(['key', 'delta', 'delta', 'delta']);
+        expect(screen.getByText(en.views.unreachable)).toBeTruthy();
     });
 
     it('says why a view could not begin, and why it ended', async () => {
@@ -196,14 +212,17 @@ describe('ViewerDialog', () => {
         expect(screen.getByText(en.views.ended.left('Ada'))).toBeTruthy();
     });
 
-    it('closes the socket when the dialog goes, which ends the watching', async () => {
+    it('closes the socket and leaves the room when the dialog goes, which ends the watching', async () => {
         const socket = await open();
+        socket?.say(HELLO);
+        await settle();
         cleanup();
         expect(socket?.closed).toBe(true);
+        expect(livekit.rooms[0]?.left).toBe(true);
     });
 
-    it('says so in a browser without WebCodecs', async () => {
-        vi.stubGlobal('VideoDecoder', undefined);
+    it('says so in a browser without WebRTC', async () => {
+        vi.stubGlobal('RTCPeerConnection', undefined);
         await open();
         expect(screen.getByText(en.views.browser)).toBeTruthy();
         expect(FakeSocket.opened).toHaveLength(0);

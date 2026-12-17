@@ -113,6 +113,10 @@ export type SettingId =
     | 'trustedProxies'
     | 'accounts'
     | 'roles'
+    | 'livekitUrl'
+    | 'livekitKey'
+    | 'livekitSecret'
+    | 'livekitOff'
     | 'discordApplication'
     | 'discordSecret'
     | 'discordBot'
@@ -170,6 +174,7 @@ export type CategoryId =
     | 'tools'
     | 'panel'
     | 'users'
+    | 'livekit'
     | 'discord'
     | 'files'
     | 'account';
@@ -358,6 +363,17 @@ export const CATEGORIES: readonly Category[] = [
             { id: 'recordingsMinutes', applies: 'now' },
             { id: 'recordingsKeep', applies: 'now' },
             { id: 'recordingsKiller', applies: 'now' },
+        ],
+    },
+    {
+        id: 'livekit',
+        group: 'observer',
+        access: 'owner',
+        settings: [
+            { id: 'livekitUrl', applies: 'now' },
+            { id: 'livekitKey', applies: 'now' },
+            { id: 'livekitSecret', applies: 'now' },
+            { id: 'livekitOff' },
         ],
     },
     {

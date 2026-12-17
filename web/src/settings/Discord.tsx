@@ -1,5 +1,4 @@
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { KeyRound } from 'lucide-react';
 import { useState } from 'react';
 
 import { ApiError } from '../api/client';
@@ -14,14 +13,13 @@ import { rolesQuery, usersQuery } from '../api/users';
 import { Button } from '../components/Button';
 import { Chip } from '../components/Chip';
 import { CopyField } from '../components/CopyField';
-import { inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
 import { stringParam } from '../i18n/params';
-import { cn } from '../lib/cn';
 import { fold } from '../lib/fold';
 import { Confirm } from '../users/UserDialogs';
+import { CredentialSecret, CredentialText } from './Credentials';
 import { SettingsForm, useSection } from './Form';
 import { CategoryHead, CategoryLoading, GroupNotice, SettingRow, SettingsGroup } from './Row';
 import type { SettingId } from './catalog';
@@ -186,7 +184,7 @@ function DiscordForm({
                 {failure !== null && <GroupNotice>{words.keptMeanwhile}</GroupNotice>}
                 <SettingRow id="discordApplication" field changed={changed.includes('discordApplication')}>
                     {(ids) => (
-                        <Text
+                        <CredentialText
                             id={ids.control}
                             about={ids.about}
                             value={clientId}
@@ -198,7 +196,7 @@ function DiscordForm({
                 </SettingRow>
                 <SettingRow id="discordSecret" field changed={changed.includes('discordSecret')}>
                     {(ids) => (
-                        <Secret
+                        <CredentialSecret
                             id={ids.control}
                             about={ids.about}
                             name={words.secretNames.clientSecret}
@@ -210,7 +208,7 @@ function DiscordForm({
                 </SettingRow>
                 <SettingRow id="discordBot" field changed={changed.includes('discordBot')}>
                     {(ids) => (
-                        <Secret
+                        <CredentialSecret
                             id={ids.control}
                             about={ids.about}
                             name={words.secretNames.botToken}
@@ -222,7 +220,7 @@ function DiscordForm({
                 </SettingRow>
                 <SettingRow id="discordGuild" field changed={changed.includes('discordGuild')}>
                     {(ids) => (
-                        <Text
+                        <CredentialText
                             id={ids.control}
                             about={ids.about}
                             value={guildId}
@@ -234,7 +232,7 @@ function DiscordForm({
                 </SettingRow>
                 <SettingRow id="discordAddress" field changed={changed.includes('discordAddress')}>
                     {(ids) => (
-                        <Text
+                        <CredentialText
                             id={ids.control}
                             about={ids.about}
                             value={address}
@@ -250,98 +248,6 @@ function DiscordForm({
             </SettingsGroup>
             {stored === null && changed.length === 0 && <Notice>{words.ownerKeeps}</Notice>}
         </div>
-    );
-}
-
-function Text({
-    id,
-    about,
-    value,
-    onChange,
-    error,
-    mono = false,
-}: {
-    id: string;
-    about: string;
-    value: string;
-    onChange: (value: string) => void;
-    error: string | null;
-    mono?: boolean;
-}) {
-    return (
-        <>
-            <input
-                id={id}
-                className={cn(inputClass, mono && 'font-mono text-ui', error !== null && 'border-danger')}
-                aria-describedby={error !== null ? `${about} ${id}-error` : about}
-                aria-invalid={error !== null || undefined}
-                autoComplete="off"
-                spellCheck={false}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-            />
-            {error !== null && (
-                <p id={`${id}-error`} className="text-meta text-danger-ink">
-                    {error}
-                </p>
-            )}
-        </>
-    );
-}
-
-/** A secret Observer keeps: said saved, and replaced only when the owner types a new one. */
-function Secret({
-    id,
-    about,
-    name,
-    value,
-    onChange,
-    error,
-}: {
-    id: string;
-    about: string;
-    name: string;
-    value: string | null;
-    onChange: (value: string | null) => void;
-    error: string | null;
-}) {
-    const { t } = useI18n();
-    const words = t.settings.discord;
-    if (value === null) {
-        return (
-            <div className="flex flex-wrap items-center gap-2">
-                <Chip icon={KeyRound}>{words.secretSaved}</Chip>
-                <Button
-                    id={id}
-                    size="sm"
-                    aria-label={words.replaceThe(name)}
-                    aria-describedby={about}
-                    onClick={() => onChange('')}
-                >
-                    {words.replace}
-                </Button>
-            </div>
-        );
-    }
-    return (
-        <>
-            <input
-                id={id}
-                type="password"
-                className={cn(inputClass, 'font-mono text-ui', error !== null && 'border-danger')}
-                aria-describedby={error !== null ? `${about} ${id}-error` : about}
-                aria-invalid={error !== null || undefined}
-                autoComplete="new-password"
-                spellCheck={false}
-                value={value}
-                onChange={(event) => onChange(event.target.value)}
-            />
-            {error !== null && (
-                <p id={`${id}-error`} className="text-meta text-danger-ink">
-                    {error}
-                </p>
-            )}
-        </>
     );
 }
 

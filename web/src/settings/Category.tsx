@@ -16,6 +16,7 @@ import { DataSettings } from './Data';
 import { DiscordSettings } from './Discord';
 import { ClothingSettings } from './Clothing';
 import { EntitiesSettings } from './Entities';
+import { LiveKitSettings } from './LiveKit';
 import { LiveMapSettings } from './LiveMap';
 import { MaintenanceSettings } from './Maintenance';
 import { FeatureSettings } from './Features';
@@ -53,6 +54,7 @@ const CONTENT = {
     tools: ToolSettings,
     panel: PanelSettings,
     users: UsersSettings,
+    livekit: LiveKitSettings,
     discord: DiscordSettings,
     files: FilesSettings,
     account: AccountSettings,

@@ -385,6 +385,30 @@ export const errors = section('errors', {
                 return 'Discord n’a pas répondu comme prévu. Réessayez dans un instant.';
         }
     },
+    livekit_not_configured:
+        'Les vues des joueurs ont besoin d’un serveur LiveKit. Le propriétaire le configure dans Réglages › LiveKit.',
+    invalid_livekit_settings: (params) => {
+        switch (stringParam(params, 'field')) {
+            case 'url':
+                return 'Donnez l’adresse du serveur en wss:// avec son nom, ou en ws:// sur cet hôte ou votre réseau.';
+            case 'apiKey':
+                return 'Collez la clé de l’API, telle que LiveKit l’affiche.';
+            case 'apiSecret':
+                return 'Collez le secret de l’API, tel que LiveKit l’affiche.';
+            default:
+                return 'Vérifiez les réglages LiveKit.';
+        }
+    },
+    livekit_unavailable: (params) => {
+        switch (stringParam(params, 'reason')) {
+            case 'refused':
+                return 'Le serveur LiveKit a refusé la clé ou le secret de l’API.';
+            case 'unreachable':
+                return 'Le serveur LiveKit est injoignable depuis l’hôte d’Observer. Vérifiez son adresse.';
+            default:
+                return 'Le serveur LiveKit n’a pas répondu comme prévu. Vérifiez son adresse.';
+        }
+    },
     discord_flow_expired:
         'Cette connexion Discord a expiré ou a été commencée dans un autre navigateur. Recommencez.',
     discord_cancelled: 'La connexion a été annulée sur Discord.',

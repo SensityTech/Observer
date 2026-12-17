@@ -108,6 +108,10 @@ export const settings = section('settings', {
             name: 'Utilisateurs et permissions',
             about: 'Qui se connecte à ce panel, et ce que chaque compte peut faire.',
         },
+        livekit: {
+            name: 'LiveKit',
+            about: 'Le serveur LiveKit par lequel passent les vues des joueurs\u00a0: le jeu du joueur regardé y envoie sa vue, et le panel l’y regarde.',
+        },
         discord: {
             name: 'Connexion Discord',
             about: 'Laisser le staff se connecter avec Discord. Ses rôles sur le serveur de votre communauté décident de ce qu’il a ici.',
@@ -324,7 +328,7 @@ export const settings = section('settings', {
         },
         switchViews: {
             label: 'Vues des joueurs',
-            about: 'Ce que voit un joueur connecté, regardé en direct depuis le panel. À chaque démarrage, une ressource d’Observer fait encoder sa vue par le jeu du joueur regardé et l’envoie au port de FXServer lui-même. Le joueur n’est pas averti. Désactivé, aucune ressource de ce genre n’est écrite et aucun joueur n’est jamais sollicité.',
+            about: 'Ce que voit un joueur connecté, regardé en direct depuis le panel. À chaque démarrage, une ressource d’Observer fait envoyer sa vue par le jeu du joueur regardé à votre serveur LiveKit, réglé dans Réglages › LiveKit, où le panel la regarde. Le joueur n’est pas averti. Désactivé, aucune ressource de ce genre n’est écrite et aucun joueur n’est jamais sollicité.',
         },
         switchCrashKnowledge: {
             label: 'Explications des crashs',
@@ -449,6 +453,22 @@ export const settings = section('settings', {
         reauthentication: {
             label: 'Redemander le mot de passe',
             about: 'Combien de temps le mot de passe ressaisi garde les actions sensibles ouvertes\u00a0: 10 minutes, une heure, huit heures, ou seulement à la connexion. Les comptes, les rôles et les accès le redemandent toujours après 10 minutes.',
+        },
+        livekitUrl: {
+            label: 'Adresse',
+            about: 'Par exemple wss://live.example.com\u00a0: là où les jeux des joueurs et les navigateurs du staff atteignent le serveur. ws:// ne marche que sur cet hôte ou votre réseau.',
+        },
+        livekitKey: {
+            label: 'Clé de l’API',
+            about: 'La clé avec laquelle Observer signe les jetons des vues.',
+        },
+        livekitSecret: {
+            label: 'Secret de l’API',
+            about: 'Il ne quitte jamais Observer\u00a0: les jeux et les panels ne reçoivent que des jetons pour une vue, valables quelques minutes.',
+        },
+        livekitOff: {
+            label: 'Oublier le serveur',
+            about: 'Observer oublie l’adresse, la clé et le secret.',
         },
         discordApplication: {
             label: 'ID de l’application',
@@ -857,6 +877,37 @@ export const settings = section('settings', {
             'Votre compte peut les lire\u202f; les modifier demande la permission de changer les paramètres, et l’image le propriétaire.',
         loadFailed: 'Ces réglages n’ont pas pu être lus.',
     },
+    livekit: {
+        on: 'Configuré',
+        off: 'Non configuré',
+        loadFailed: 'Les réglages LiveKit n’ont pas pu être chargés.',
+        server: 'Serveur LiveKit',
+        savedAt: (when) => `Enregistré ${when}`,
+        saved: 'Les réglages LiveKit ont été enregistrés. Le serveur a accepté la clé.',
+        turnedOn:
+            'Le serveur LiveKit est configuré\u00a0: les vues des joueurs peuvent commencer une fois activées.',
+        discarded: 'Vos changements ont été abandonnés.',
+        secretName: 'secret de l’API',
+        steps: {
+            title: 'Le mettre en place en trois étapes',
+            server: 'Faites tourner un serveur LiveKit que les jeux des joueurs et les navigateurs du staff atteignent, derrière un nom avec un certificat, comme le montre le guide d’hébergement de LiveKit.',
+            key: 'Créez une clé d’API et son secret sur ce serveur.',
+            form: 'Remplissez le formulaire ci-dessous et enregistrez\u00a0: Observer vérifie la clé auprès du serveur.',
+        },
+        forget: {
+            title: 'Oublier le serveur LiveKit',
+            button: 'Oublier…',
+            confirmTitle: 'Oublier le serveur LiveKit\u00a0?',
+            confirmBody:
+                'Aucune vue de joueur ne peut commencer tant qu’un autre serveur n’est pas configuré. Les vues en cours continuent jusqu’à leur fin.',
+            submit: 'Oublier',
+        },
+    },
+    secret: {
+        saved: 'Enregistré',
+        replace: 'Remplacer',
+        replaceThe: (name) => `Remplacer le ${name}`,
+    },
     discord: {
         on: 'Activée',
         off: 'Désactivée',
@@ -866,9 +917,6 @@ export const settings = section('settings', {
         saved: 'Les réglages Discord ont été enregistrés. Discord a vu le bot sur le serveur.',
         turnedOn: 'La connexion Discord est activée. Liez des rôles dans Utilisateurs et permissions.',
         discarded: 'Vos changements ont été abandonnés.',
-        secretSaved: 'Enregistré',
-        replace: 'Remplacer',
-        replaceThe: (name) => `Remplacer le ${name}`,
         secretNames: { clientSecret: 'client secret', botToken: 'jeton du bot' },
         failingSince: (when) => `Dernière lecture à ${when}.`,
         keptMeanwhile:

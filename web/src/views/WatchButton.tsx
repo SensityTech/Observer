@@ -13,14 +13,15 @@ import { ViewerDialog, type Watched } from './ViewerDialog';
 import '../i18n/en/views';
 
 /**
- * Whether the user may watch players now: their permission, and the feature running. Never on a
- * node's server: a view is a socket of its own, which the hub does not pass on.
+ * Whether the user may watch players now: their permission, the feature running and the owner's
+ * LiveKit server set up. Never on a node's server: a view is a socket of its own, which the hub
+ * does not pass on.
  */
 export function useCanWatch() {
     const onNode = useOnNode();
     const allowed = allows(useMe(), Permission.PlayersWatch) && !onNode;
     const status = useQuery({ ...viewsStatusQuery, enabled: allowed });
-    return allowed && status.data?.running === true;
+    return allowed && status.data?.running === true && status.data.livekit;
 }
 
 type WatchButtonProps = {

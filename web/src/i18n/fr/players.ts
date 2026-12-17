@@ -333,7 +333,7 @@ export const views = section('views', {
     },
     askingHint: 'Son jeu commence à envoyer sa vue d’ici quelques secondes.',
     stalledHint:
-        'Rien n’est venu du jeu du joueur depuis quelques secondes\u00a0: un écran de chargement, le menu pause, ou un jeu qui ne répond plus.',
+        'Le jeu du joueur n’a pas redit depuis quelques secondes qu’il envoie sa vue\u00a0: un jeu qui ne répond plus, ou qui a perdu le serveur.',
     facts: {
         picture: 'Image',
         frameRate: 'Fréquence d’images',
@@ -352,16 +352,19 @@ export const views = section('views', {
         serverStopped: () => 'FXServer s’est arrêté ou a redémarré.',
         timeUp: () => 'Une vue dure 30 minutes au plus. Regardez de nouveau pour en commencer une autre.',
         unsupported: (name) =>
-            `Le jeu de ${name} ne peut pas encoder de vidéo\u00a0: il manque à son navigateur l’encodeur, WebGL ou l’image du jeu.`,
-        captureFailed: (name) => `Le jeu de ${name} a signalé une erreur pendant la capture.`,
+            `Le jeu de ${name} ne peut pas envoyer de vidéo\u00a0: il manque à son navigateur WebGL, l’image du jeu ou ce dont LiveKit a besoin.`,
+        captureFailed: (name) =>
+            `Le jeu de ${name} a signalé une erreur pendant l’envoi de sa vue, ou a perdu le serveur LiveKit.`,
         noAnswer: (name) =>
-            `Le jeu de ${name} n’a rien envoyé. La ressource de la vue ne l’a peut-être pas atteint\u00a0: elle démarre avec le serveur.`,
+            `Le jeu de ${name} n’a rien dit. La ressource de la vue ne l’a peut-être pas atteint, puisqu’elle démarre avec le serveur, ou son jeu n’a pas pu joindre le serveur LiveKit.`,
         off: () => 'Le propriétaire a désactivé les vues des joueurs.',
         forbidden: () => 'Votre compte ne peut plus regarder les joueurs.',
     },
     lost: 'La connexion à Observer a été perdue.',
+    unreachable:
+        'Ce navigateur n’a pas pu joindre le serveur LiveKit. Vérifiez son adresse dans les réglages, et qu’il répond depuis l’endroit où vous êtes.',
     browser:
-        'Ce navigateur ne peut pas afficher la vue\u00a0: il n’a pas WebCodecs. Un Chrome, Edge, Firefox ou Safari récent l’a.',
+        'Ce navigateur ne peut pas afficher la vue\u00a0: il n’a pas WebRTC. Un Chrome, Edge, Firefox ou Safari récent l’a.',
     watchedBy: (names) => `Regardée en ce moment par ${list(names)}.`,
 });
 
