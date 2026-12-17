@@ -73,8 +73,8 @@ server events, and your own resources decide what to do with them.
 - **Entities.** The server's vehicles, peds and objects, each with the resource that created it and
   the player whose game simulates it, found on the live map and deleted one at a time or a hundred.
 - **Player views.** What a connected player sees, live, opened from their profile, the players list
-  or the live map. Their game sends its view to FXServer's own port: no streaming server, nothing to
-  install, no port to open. Off until the owner turns it on.
+  or the live map. Their game sends its view to a LiveKit server of your own, where the panel watches
+  it. Off until the owner turns it on and sets up the server.
 - **Debug.** What each resource sends and receives, writes into state bags and calls over HTTP, and
   how long its Lua threads run, counted inside the resources: the event that floods the clients, the
   client that sends far more than the others, the resource that calls a host it never called, the
@@ -802,7 +802,7 @@ The backups are complete snapshots of the state database:
 | 40125/TCP (`http.listen`) | The panel, its API and its websocket (`/api/ws`). |
 | 40126/TCP, or the port the owner gives | File access over SFTP. Closed until the owner gives its address in the panel or `[sftp]` names it in `observer.toml`, and while SFTP is [turned off](#turning-features-off). |
 | 40131/TCP, or the port `[hub]` names | A hub's nodes, over TLS: closed unless `[hub]` names it and the hub feature is on. See [Nodes and a hub](#nodes-and-a-hub). |
-| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. Observer takes the [player views](#player-views) through the same endpoint; the games send them over their own connection. |
+| The cfg's endpoints, such as 30120 TCP and UDP | FXServer's own. Observer reads FXServer's HTTP endpoint (`/dynamic.json`, `/info.json`, `/perf/`, `/players.json`) on the cfg's first `endpoint_add_tcp`, through loopback when that one listens on every interface. The games of watched players post there the state of the [player views](#player-views) and the clips of the [death recordings](#death-recordings), which Observer takes through the same endpoint. |
 
 ### Outbound connections
 
@@ -814,7 +814,10 @@ same hosts and ignores proxy settings. Once the owner sets up signing in with Di
 Discord at each Discord sign-in and every 2 minutes, following no redirect. FXServer's own traffic
 is FXServer's. The database backups reach the database server and the SFTP hosts and S3 endpoints
 the owner adds as destinations, nothing else. A [node](#nodes-and-a-hub) connects to its hub's
-address, the one its pairing string names.
+address, the one its pairing string names. Once the owner sets up a LiveKit server for the
+[player views](#player-views), Observer calls its room API at that address, over HTTPS for a
+`wss://` address, following no redirect: as the key is saved, as a view ends, and as a member of the
+staff stops watching.
 
 | Host | For |
 |---|---|
@@ -827,9 +830,10 @@ address, the one its pairing string names.
 | `github.com`, `release-assets.githubusercontent.com`, `objects.githubusercontent.com` | a release's archive, its checksums and their signature |
 | `discord.com` | a Discord sign-in: the code traded for a token, who the user is, the token revoked at once; through the bot, the server's roles and each Discord account's roles, every 2 minutes |
 
-The panel, in the browser, loads everything from Observer, with one exception: the [live map](#live-map)
-loads Rockstar's map of GTA V from `s.rsg.sc` unless its settings say **My image** or **Grid**. Observer
-itself never talks to that host.
+The panel, in the browser, loads everything from Observer, with two exceptions: the [live map](#live-map)
+loads Rockstar's map of GTA V from `s.rsg.sc` unless its settings say **My image** or **Grid**, which
+Observer itself never talks to, and a [player's view](#player-views) plays from the LiveKit server the
+owner set up.
 
 Cfx.re's [Platform License Agreement](https://fivem.net/terms) covers the server builds you download.
 
@@ -2242,16 +2246,32 @@ profile, beside them in the players list, and on the [live map](#live-map) once 
 The window says where the view stands, its picture size, frame rate and data rate, who else of the
 staff watches, and goes full screen. Watching takes **Watch a player's view**, a permission of its own.
 
+The views go through a [LiveKit](https://livekit.io) server of your own, which Observer needs and does
+not run. The owner sets it up under **Settings › LiveKit**, with the password again: its address, such
+as `wss://live.example.com`, an API key and its secret. Observer checks the key with the server as it
+saves them, and the change is in the audit log. The secret stays in `observer.sqlite3`: the games and
+the panels only ever get a token for one view, which lets them join for 10 minutes. Until a server is
+set up, **Watch** is not offered, and a view asked through the API answers `livekit_not_configured`.
+
 While the feature is on, Observer writes a second resource into FXServer's build at each start, beside
 the bridge, under a name drawn for that start. It has a client script and a page, which every player
 loads and which does nothing until a view is asked. A watched player's page reads the game's picture,
-the way FiveM lets a page read it in GTA V, encodes it to VP8 with the browser of the game, 960 × 540 at
-20 frames a second and about a megabit a second, and sends it to that resource four times a second,
-over the game's own connection to the server: FiveM serves the page over HTTPS, and its browser
-refuses to send from it to the server's plain HTTP port. Observer takes the view from that resource
-through loopback and sends it to the panels that watch. Nothing else is installed and no port is opened: no
-streaming server, no relay outside the host.
+the way FiveM lets a page read it in GTA V, and publishes it to a room of the LiveKit server in VP8,
+960 × 540 at 20 frames a second and about a megabit a second. The panels that watch join the room and
+play it. Every 2 seconds, the page tells the resource over FXServer's HTTP port that the view still
+runs, and Observer reads that through loopback. The picture itself goes through neither FXServer nor
+Observer.
 
+- **The LiveKit server** must be reached by the players' games and by the staff's browsers: behind a
+  name with a certificate, with its signal and media ports open, as LiveKit's self-hosting guide
+  shows. A `ws://` address works only on that host or your network, and a panel served over HTTPS
+  refuses it. A view takes about a megabit a second in from the player, and as much out to each
+  member of the staff who watches it. The panel's Content Security Policy lets it reach that address,
+  and no other host.
+- **One room for each view,** named `observer-` and 24 hexadecimal digits. The player's game joins it
+  as `player-<id>` and may only publish; each member of the staff joins as `staff-<n>`, hidden, and
+  may only watch. Observer closes the room when the view ends, and puts out a member of the staff who
+  stops watching or loses the permission.
 - **The player is not told.** Nothing shows on their screen, and no sound is sent. Their game encodes
   the view, which can cost them a few frames a second. Filming what a player sees is processing their
   personal data: say so in your server's rules.
@@ -2264,21 +2284,22 @@ streaming server, no relay outside the host.
   feature off, and when the watcher's account loses the permission. Observer asks FXServer for the
   views four times a second; without an ask for 15 seconds, the resource stops every view.
 - **What it needs.** GTA V on FiveM: RedM's servers get no resource, as FiveM lets a page read the game's
-  picture in GTA V only. In the panel, a browser with WebCodecs: a recent Chrome, Edge, Firefox or Safari.
-  The feature applies from the next start of FXServer.
+  picture in GTA V only. A LiveKit server, set up as above. In the panel, a browser with WebRTC: a
+  recent Chrome, Edge, Firefox or Safari. The feature applies from the next start of FXServer.
 
-Measured with one real player, on GTA V and a fast computer: the page reads the game's picture, the
-game's browser encodes a frame in about 4 ms, and the game kept its frame rate within 6 % while it
-was watched. Not measured yet: a slower computer, several views at once, and FiveM for GTAV
-Enhanced, which is not known to give a page the game's picture.
+Measured with one real player, on GTA V and a fast computer, through a LiveKit server on the same
+network: 960 × 540 at 20 frames a second and 0.9 megabit a second, for four minutes without a break.
+Not measured yet: a LiveKit server outside the network behind `wss://`, the game's frame rate while it
+publishes, a slower computer, several views at once, and FiveM for GTAV Enhanced, which is not known
+to give a page the game's picture.
 
 ## Death recordings
 
 The staff mark the players they want to keep an eye on. While a marked player plays, their game keeps
 the last minutes of its view, through the player views' resource: 640 × 360 at 15 frames a second and
 about half a megabit a second, kept in the game's memory only. When a marked player dies, or kills
-another player, the resource asks the games of the two for what they kept, and Observer stores it as a
-recording: the victim's view, the killer's, or both. The panel plays a recording as it plays a live
+another player, the resource asks the games of the two for what they kept, which they post to
+FXServer's HTTP port in parts of a megabyte, and Observer stores it as a recording: the victim's view, the killer's, or both. The panel plays a recording as it plays a live
 view, and keeps it from the retention or deletes it.
 
 - **Two permissions.** **Watch the death recordings** lists and plays them and shows who is marked;
@@ -2293,7 +2314,7 @@ view, and keeps it from the retention or deletes it.
   with them, but for those the staff kept: a kept recording never goes by itself.
 - **Where they are.** `data/recordings/<id>/victim.pov` and `killer.pov` (`data/servers/<id>/recordings/`
   for another server), each the records the game sent, in the player views' format; their list is in
-  `observer.sqlite3`. A recording whose parts stop coming is kept with what came after three minutes.
+  `observer.sqlite3`. A recording whose parts stop coming is kept with what came after a minute.
 - **The player is not told,** as with a live view. It needs the player views on: the feature applies
   from the next start of FXServer.
 

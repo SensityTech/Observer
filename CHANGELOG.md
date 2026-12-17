@@ -5,13 +5,21 @@ in [`resource/CONTRACT.md`](resource/CONTRACT.md).
 
 ## Unreleased
 
+- **The player views go through a LiveKit server of your own, which they now need.** The owner sets it up under Settings › LiveKit: its address, an API key and its secret, which Observer checks with the server as it saves them. A watched player's game publishes its view to a room of that server, and the panels that watch play it from there, over WebRTC. Observer keeps the secret and hands the games and the panels a token for one view only. Until a server is set up, Watch is not offered. The views needed a fix anyway: the game sent its view to FXServer's HTTP port, which the game's browser refused from the views' HTTPS page on any server joined by a public address, so the views tried until now were of a player on 127.0.0.1. Sending it over the game's own connection to FXServer instead got a real player dropped 35 seconds into a view, as FXServer drops a client that sends more than 150 pieces of latent events a second. Through LiveKit, a real player was watched for four minutes, 960 × 540 at 20 frames a second and 0.9 megabit a second.
 - **The clothing output formats render as Jinja2 does.** Their templates now run on minijinja 3. The two formats every project starts with render as before, byte for byte on a real resource of five packs. A template written by hand may render differently: a list or a map printed as it is quotes its strings with `'`, as Python does; `tojson` writes a space after each `:` and `,`; `round` takes a half to the even number (`2.5|round` is `2.0`); `//` rounds down (`7 // -2` is `-4`); `"don't"|title` is `Don't`; `max` and `min` compare strings whatever their case; and a division by zero fails with its line instead of giving `inf`.
 
 ### Fixes
 
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.
-- A player's view and the clips of a death recording never reached a server that players join by a public address. FiveM serves the views' page over HTTPS, and the game's browser refused to send from it to the server's plain HTTP port, which only loopback escapes: the views tried until now were of a player on 127.0.0.1. The page now hands what it sends to the game's script, which sends it to the server over the game's own connection, as text: a third more than the view weighs.
-- A death recording waits three minutes for its clips instead of one: five minutes of a view take about a minute and a half to come over the game's connection.
+- The clips of a death recording never reached a server that players join by a public address, for the same reason as the views. FiveM now serves the views' page as it serves the pages of older resources, from which the game's browser posts to FXServer's HTTP port, and the clips go there in parts of a megabyte.
+
+### Upgrading from 1.1.1
+
+The player views stop until the owner sets up a LiveKit server under Settings › LiveKit; the death recordings go on without one. A migration adds the LiveKit settings to `observer.sqlite3`. The integration contract is unchanged.
+
+### Not verified on a real server
+
+The clips of a death recording over FXServer's HTTP port: no real player has died yet with the views' page served this way. A LiveKit server outside the players' network, behind `wss://`.
 
 ## 1.1.1
 
