@@ -268,6 +268,8 @@ async fn run_until_stopped(
     let schedule = test_schedule()?;
     #[cfg(not(feature = "test-catalog"))]
     let schedule = ScheduleTimings::default();
+    let livekit = observer_app::livekit::LiveKit::new(db.clone(), clock.clone())?;
+    livekit.load().await?;
     let shared = Shared {
         db: db.clone(),
         clock: clock.clone(),
@@ -286,6 +288,7 @@ async fn run_until_stopped(
         #[cfg(any(windows, target_os = "linux"))]
         run_as,
         schedule,
+        livekit: livekit.clone(),
     };
     // Each server's services, before FXServer boots: the default server first, whose controls the
     // window has, and which the updates follow.
@@ -406,6 +409,7 @@ async fn run_until_stopped(
         features: features.clone(),
         updates: updates.clone(),
         discord: discord.clone(),
+        livekit: livekit.clone(),
         crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
         hub: hub.as_ref().map(|(hub, _)| hub.clone()),
         node: node.clone(),
@@ -526,6 +530,8 @@ async fn run_until_stopped(
     let others_ran = runs.others_running();
     runs.stop_fxservers(signals, first, scheduled).await;
     runs.close().await;
+    // The rooms of the views the servers' stop ended close before the database does.
+    livekit.close_all().await;
     // Its download stops with Observer; the job's end is audited.
     archiving.close().await;
     stop.cancel();

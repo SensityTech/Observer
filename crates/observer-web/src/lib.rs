@@ -23,6 +23,7 @@ use axum::extract::Request;
 use axum::response::IntoResponse;
 use axum::{Router, middleware};
 use observer_app::discord::Discord;
+use observer_app::livekit::LiveKit;
 use observer_app::nodes::{Hub, Node};
 use observer_app::{
     Accounts, Admission, Artifacts, AuditLog, Backups, Bans, BuildArchive, Changes, Clothing, CrashNotes,
@@ -73,6 +74,7 @@ pub struct AppState {
     pub files: Files,
     pub features: Features,
     pub discord: Discord,
+    pub livekit: LiveKit,
     /// Built whatever the switch says: it runs nothing, and its routes are refused while off.
     pub crash_notes: CrashNotes,
     pub live: Live,
@@ -112,6 +114,7 @@ pub struct Services {
     /// `None` when updates do not run at Observer's start.
     pub updates: Option<Updates>,
     pub discord: Discord,
+    pub livekit: LiveKit,
     pub crash_notes: CrashNotes,
     /// `None` unless the feature runs at Observer's start.
     pub hub: Option<Hub>,
@@ -197,6 +200,7 @@ impl AppState {
             features,
             updates,
             discord,
+            livekit,
             crash_notes,
             hub,
             node,
@@ -210,6 +214,7 @@ impl AppState {
             files,
             features,
             discord,
+            livekit,
             crash_notes,
             updates,
             hub,
@@ -408,7 +413,7 @@ pub fn router(state: AppState) -> Router {
             node_link::loopback_only,
         ))
         .layer(CatchPanicLayer::new())
-        .layer(middleware::from_fn(security::headers))
+        .layer(middleware::from_fn_with_state(state.clone(), security::headers))
         .layer(middleware::from_fn_with_state(state.clone(), proxy::hear))
         .layer(TraceLayer::new_for_http().make_span_with(span))
         .with_state(state)

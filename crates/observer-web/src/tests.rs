@@ -429,6 +429,7 @@ impl Server {
         })
         .await
         .unwrap();
+        let livekit = observer_app::livekit::LiveKit::new(db.clone(), clock.clone()).unwrap();
         let services = Services {
             accounts: accounts.clone(),
             audit: audit.clone(),
@@ -444,6 +445,7 @@ impl Server {
                 &["observer.test".to_owned()],
                 discord.port,
             ),
+            livekit: livekit.clone(),
             crash_notes: observer_app::CrashNotes::new(db.clone(), clock.clone()),
             hub: None,
             node: None,
@@ -462,6 +464,7 @@ impl Server {
                 bans: bans.clone(),
                 features: features.clone(),
                 recordings: recordings.clone(),
+                livekit,
             }),
             recordings,
             backups,

@@ -73,6 +73,13 @@ pub enum ErrorCode {
     /// (Discord refused the application's id or secret), `botToken` (it refused the bot's token),
     /// `guild` (the bot is not on the server), `rateLimited`, `unexpected`.
     DiscordUnavailable,
+    /// The owner has not set up a LiveKit server, which the player views need.
+    LivekitNotConfigured,
+    /// Params: `field`, one of `url`, `apiKey`, `apiSecret`.
+    InvalidLivekitSettings,
+    /// LiveKit did not answer as expected. Params: `reason`, one of `unreachable`, `refused` (it
+    /// refused the API key or secret), `unexpected`.
+    LivekitUnavailable,
     /// A Discord sign-in started in another browser, took too long, or was already used.
     DiscordFlowExpired,
     /// The user turned down Discord's request.

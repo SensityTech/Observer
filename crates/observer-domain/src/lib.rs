@@ -35,6 +35,7 @@ pub mod files;
 pub mod findings;
 pub mod launch;
 pub mod live;
+pub mod livekit;
 pub mod logs;
 pub mod maintenance;
 pub mod map;

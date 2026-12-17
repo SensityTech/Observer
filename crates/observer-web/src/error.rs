@@ -80,7 +80,9 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::NodeCapped
         | ErrorCode::PairingRefused
         | ErrorCode::HubIdentityMismatch => StatusCode::FORBIDDEN,
-        ErrorCode::DiscordUnavailable | ErrorCode::HubUnreachable => StatusCode::BAD_GATEWAY,
+        ErrorCode::DiscordUnavailable | ErrorCode::LivekitUnavailable | ErrorCode::HubUnreachable => {
+            StatusCode::BAD_GATEWAY
+        }
         ErrorCode::NodeTimeout => StatusCode::GATEWAY_TIMEOUT,
         ErrorCode::NodeRelayTooLarge => StatusCode::PAYLOAD_TOO_LARGE,
         ErrorCode::NotFound
@@ -179,6 +181,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::ResourceBusy
         | ErrorCode::ResourceChanged
         | ErrorCode::DiscordNotConfigured
+        | ErrorCode::LivekitNotConfigured
         | ErrorCode::DiscordWrongAddress
         | ErrorCode::DiscordAccount
         | ErrorCode::TwoFactorAlreadyEnabled
@@ -217,6 +220,7 @@ fn status(code: ErrorCode) -> StatusCode {
         | ErrorCode::InvalidRoleName
         | ErrorCode::UnknownRoles
         | ErrorCode::InvalidDiscordSettings
+        | ErrorCode::InvalidLivekitSettings
         | ErrorCode::InvalidDiscordLinks
         | ErrorCode::DiscordFlowExpired
         | ErrorCode::DiscordCancelled

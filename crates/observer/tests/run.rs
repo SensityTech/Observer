@@ -890,6 +890,13 @@ fn a_view_ends_by_its_next_ping_once_another_process_ends_the_viewer_s_session()
         |method: &str, path: &str, body: Option<Value>| call(observer.port, method, path, Some(&owner), body);
     let turned_on = api("PUT", "/features/views", Some(json!({ "enabled": true })));
     assert_eq!(turned_on.status, 200, "{}", turned_on.body);
+    let livekit = json!({
+        "url": format!("ws://127.0.0.1:{}", fake_livekit()),
+        "apiKey": "APIkey",
+        "apiSecret": "Sx9secretOfTheServer",
+    });
+    let set_up = api("PUT", "/settings/livekit", Some(livekit));
+    assert_eq!(set_up.status, 200, "{}", set_up.body);
     let started = api("POST", "/servers/default/start", None);
     assert_eq!(started.status, 204, "{}", started.body);
     let join = json!({ "line": "fake_join Grace" });
@@ -994,6 +1001,39 @@ fn live(port: u16, session: &(String, String)) -> LiveSocket {
     let mut socket = socket(port, session, "/ws", live::PROTOCOL);
     next(&mut socket, "hello", |message| message["type"] == "hello");
     socket
+}
+
+/// A LiveKit server's room API that takes every call, on a port of its own: Observer checks the
+/// key with it, and closes there the rooms of the views that end. No game or panel reaches it.
+fn fake_livekit() -> u16 {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = listener.local_addr().unwrap().port();
+    std::thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            std::thread::spawn(move || {
+                let mut reader = BufReader::new(stream.try_clone().unwrap());
+                let mut length = 0;
+                loop {
+                    let mut line = String::new();
+                    if reader.read_line(&mut line).unwrap_or(0) == 0 || line.trim().is_empty() {
+                        break;
+                    }
+                    if let Some((name, value)) = line.split_once(':')
+                        && name.eq_ignore_ascii_case("content-length")
+                    {
+                        length = value.trim().parse().unwrap_or(0);
+                    }
+                }
+                let mut body = vec![0; length];
+                let _ = reader.read_exact(&mut body);
+                let mut stream = stream;
+                let _ = stream.write_all(
+                    b"HTTP/1.1 200 OK\r\ncontent-type: application/json\r\ncontent-length: 2\r\nconnection: close\r\n\r\n{}",
+                );
+            });
+        }
+    });
+    port
 }
 
 /// The view of the player under `net_id` on `port`, past its `hello`, once there is one to watch.

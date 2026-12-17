@@ -1,16 +1,17 @@
 //! The player views' resource, played. A started folder of `system_resources` whose `server.js`
 //! reads `observer_view_key` is it; Observer asks it on `/<resource>/pull` for the views it wants,
-//! as it asks the real one. No game captures anything here: each watched player plays
-//! `fixtures/view.bin`, four seconds of a test card that Chromium encoded to VP8 through `WebCodecs`
-//! from `fixtures/view.html`, in a loop and at its own pace.
+//! as it asks the real one. No game publishes anything here, nor reaches a LiveKit server: each
+//! watched player's game only says it publishes, in every answer.
 //!
-//! `fake_view` says what the watched games do: `live` (the default), `silent` (they never upload),
-//! `unsupported` (they report they cannot encode), `stalls` (they upload three seconds, then
-//! nothing). Nothing here was measured on a real FXServer with a real player.
+//! `fake_view` says what the watched games do: `live` (the default), `silent` (they never say a
+//! word), `unsupported` (they report they cannot publish), `stalls` (they say they publish for
+//! three seconds, then nothing). Nothing here was measured on a real FXServer with a real player.
 //!
 //! The players an ask's `buffer` names keep their view, which the script says on the console
 //! (`buffering <id>`, `unbuffered <id>`); `fake_die <victim> [killer]` is a death, which the next
-//! answer reports with the clip, whole, as the view of each of the two that keeps one.
+//! answer reports with `fixtures/view.bin`, whole, as the view of each of the two that keeps one:
+//! four seconds of a test card that Chromium encoded to VP8 through `WebCodecs` from
+//! `fixtures/view.html`.
 
 use std::collections::{BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
@@ -31,8 +32,6 @@ struct Clip {
     settings: Vec<u8>,
     /// Each frame's kind, timestamp in microseconds and bytes.
     frames: Vec<(u8, i64, Vec<u8>)>,
-    /// What one loop lasts, in microseconds.
-    length_us: i64,
 }
 
 fn load() -> Clip {
@@ -51,20 +50,12 @@ fn load() -> Clip {
         }
         at = end;
     }
-    let step = frames.get(1).map_or(100_000, |frame| frame.1);
-    let length_us = frames.last().map_or(0, |frame| frame.1) + step;
-    Clip {
-        settings,
-        frames,
-        length_us,
-    }
+    Clip { settings, frames }
 }
 
 struct Running {
     player: u32,
     started: Instant,
-    /// Frames sent, every loop counted.
-    sent: usize,
     ended: Option<&'static str>,
 }
 
@@ -231,7 +222,6 @@ impl Views {
             running.entry(view.to_owned()).or_insert_with(|| Running {
                 player,
                 started: Instant::now(),
-                sent: 0,
                 ended: (!holds(player, ask["license"].as_str())).then_some("left"),
             });
         }
@@ -246,22 +236,14 @@ impl Views {
                 if running.ended.is_none() && mode == "unsupported" {
                     running.ended = Some("unsupported");
                 }
-                let records = match running.ended {
-                    Some(_) => Vec::new(),
-                    None => due(running, clip, mode),
-                };
                 let state = match running.ended {
                     Some(_) => "ended",
-                    None if running.sent == 0 => "asking",
+                    None if mode == "silent" => "asking",
                     None => "live",
                 };
-                json!({
-                    "view": view,
-                    "state": state,
-                    "reason": running.ended,
-                    "gap": false,
-                    "records": crate::http::base64(&records),
-                })
+                let alive = state == "live"
+                    && (mode != "stalls" || running.started.elapsed().as_millis() <= STALLS_AFTER_MS);
+                json!({ "view": view, "state": state, "reason": running.ended, "alive": alive })
             })
             .collect();
         let recordings = self.recordings(clip);
@@ -270,37 +252,6 @@ impl Views {
             json!({ "views": views, "recordings": recordings }).to_string(),
         )
     }
-}
-
-/// The records a view owes since the last ask, at the clip's pace, every loop after the first
-/// starting from a key frame with its timestamps carried on.
-fn due(running: &mut Running, clip: &Clip, mode: &str) -> Vec<u8> {
-    let elapsed = running.started.elapsed();
-    if mode == "silent" || clip.frames.is_empty() {
-        return Vec::new();
-    }
-    if mode == "stalls" && elapsed.as_millis() > STALLS_AFTER_MS {
-        return Vec::new();
-    }
-    let elapsed_us = i64::try_from(elapsed.as_micros()).unwrap_or(i64::MAX);
-    let mut records = Vec::new();
-    if running.sent == 0 {
-        records.extend_from_slice(&clip.settings);
-    }
-    loop {
-        let round = running.sent / clip.frames.len();
-        let (kind, timestamp, bytes) = &clip.frames[running.sent % clip.frames.len()];
-        let at = i64::try_from(round).unwrap_or(0) * clip.length_us + timestamp;
-        if at > elapsed_us {
-            break;
-        }
-        records.push(*kind);
-        records.extend_from_slice(&at.to_le_bytes());
-        records.extend_from_slice(&u32::try_from(bytes.len()).unwrap_or(0).to_le_bytes());
-        records.extend_from_slice(bytes);
-        running.sent += 1;
-    }
-    records
 }
 
 #[cfg(test)]
@@ -313,7 +264,6 @@ mod tests {
         assert_eq!(clip.settings[0], SETTINGS);
         assert_eq!(clip.frames[0].0, 1);
         assert_eq!(clip.frames.len(), 40);
-        assert_eq!(clip.length_us, 4_000_000);
         assert!(clip.frames[20].0 == 1, "a key frame every two seconds");
     }
 }

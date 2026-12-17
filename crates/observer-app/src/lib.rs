@@ -25,6 +25,7 @@ mod error;
 mod features;
 mod files;
 mod host_file;
+pub mod livekit;
 mod logs;
 mod map;
 mod metrics;
@@ -97,5 +98,5 @@ pub use tools::{ReportError, RunResult, Target, Tools, ToolsHook, ToolsSetup, ou
 #[cfg(any(test, feature = "test-support"))]
 pub use two_factor::code_at as two_factor_code;
 pub use updates::{Takeover, Updates, UpdatesSetup, UpdatesTask};
-pub use views::{Packet as ViewPacket, Viewer, Views, ViewsSetup};
+pub use views::{Viewer, Views, ViewsSetup};
 pub use watching::Watching;

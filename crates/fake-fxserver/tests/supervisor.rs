@@ -38,7 +38,7 @@ use observer_fxserver::supervisor::{
     StartStatus, State, StopStatus, StopTimings, Supervisor, Switch, TreeEvent,
 };
 use observer_fxserver::views::{
-    self, BUFFER_QUALITY, BufferAsk, Feed, FeedEnd, FeedState, RecordKind, ViewAsk, ViewEndpoint,
+    self, BUFFER_QUALITY, BufferAsk, Feed, FeedEnd, FeedState, Publish, RecordKind, ViewAsk, ViewEndpoint,
 };
 use observer_platform::{ProcessInfo, Protocol, Socket, SocketState};
 use observer_store::scratch::Scratch;
@@ -2907,6 +2907,10 @@ fn ask(player: u32) -> ViewAsk {
         player,
         license: None,
         token: "t".repeat(32),
+        publish: Publish {
+            url: "ws://127.0.0.1:7880".to_owned(),
+            token: "publisher".to_owned(),
+        },
         width: 960,
         height: 540,
         fps: 20,
@@ -2986,12 +2990,7 @@ async fn a_start_with_the_player_views_has_their_resource_answer_observer_and_no
     })
     .await
     .unwrap();
-    let seen = pull_until(&endpoint, &[ask(1)], |feed| !feed.records.is_empty()).await;
-    let records: Vec<RecordKind> = seen
-        .iter()
-        .flat_map(|feed| feed.records.iter().map(|record| record.kind))
-        .collect();
-    assert_eq!(records[..2], [RecordKind::Settings, RecordKind::KeyFrame]);
+    let seen = pull_until(&endpoint, &[ask(1)], |feed| feed.alive).await;
     assert_eq!(seen.last().unwrap().state, FeedState::Live);
 
     lab.type_command("fake_drop 1 2 - Exiting", "test").await;

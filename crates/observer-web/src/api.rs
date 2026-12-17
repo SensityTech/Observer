@@ -23,6 +23,7 @@ mod drops;
 mod entities;
 mod features;
 mod files;
+mod livekit;
 mod logs;
 mod maintenance;
 mod map;
@@ -88,6 +89,10 @@ pub(crate) fn routes() -> Vec<Route> {
     // owner's alone, with the password again to change it or a role's links.
     let read_discord = Owner;
     let change_discord = StrictlyReauthenticatedOwner;
+    // The LiveKit server's secret signs who may watch a player: the owner's alone, with the
+    // password again to change it.
+    let read_livekit = Owner;
+    let change_livekit = StrictlyReauthenticatedOwner;
     // Groups decide which parts of the host are reachable, so they are the owner's to write, with
     // the launch settings' gate; a manager of file access gives and takes them away.
     let read_files = Permission(P::FILES_MANAGE);
@@ -262,6 +267,9 @@ pub(crate) fn routes() -> Vec<Route> {
         route(M::DELETE, "/settings/discord",           change_discord, discord::remove_settings),
         route(M::GET,    "/settings/discord/roles",     read_discord,   discord::guild_roles),
         route(M::PUT,    "/roles/{id}/discord",         change_discord, discord::set_links),
+        route(M::GET,    "/settings/livekit",           read_livekit,   livekit::settings),
+        route(M::PUT,    "/settings/livekit",           change_livekit, livekit::change_settings),
+        route(M::DELETE, "/settings/livekit",           change_livekit, livekit::remove_settings),
         route(M::GET,    "/ws",                         Ticket,       live::open),
         route(M::POST,   "/account/password",           Account,      account::change_password),
         route(M::PUT,    "/account/language",           Session,      account::set_language),

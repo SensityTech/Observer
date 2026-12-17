@@ -1,30 +1,28 @@
 // Observer's side of a player view, inside FXServer. Observer asks, on loopback, for the views it
-// wants and takes what the watched players' games uploaded; this script tells each game to start
-// or stop, and keeps what it uploads until Observer takes it.
+// wants; this script tells each watched player's game to start or stop publishing its view to the
+// owner's LiveKit server, with the token Observer signed, and says how each view goes, as the game
+// reports it.
 //
 // Observer also names the players whose games keep the last minutes of their view. When one of
 // them dies or kills, as the victim's game tells it, this script asks each of their games for
 // those minutes and keeps the clips until Observer takes them, as one recording of that death.
 //
-// Observer asks through this resource's HTTP handler, on the server's own endpoint: FXServer serves
-// it at `/<resource>/` (citizen-server-impl's ResourceHttpHandler.cpp), and lets one address make
-// 10 requests a second to it, with a burst of 25, before it refuses that address for 15 seconds
-// (KeyedRateLimiter.h): Observer asks four times a second at most. The games upload over their own
-// connection, as latent events: their page is served over https, and may not reach the server's
-// plain-HTTP endpoint.
+// Everything goes through this resource's HTTP handler, on the server's own endpoint: FXServer
+// serves it at `/<resource>/` (citizen-server-impl's ResourceHttpHandler.cpp), and lets one address
+// make 10 requests a second to it, with a burst of 25, before it refuses that address for 15
+// seconds (KeyedRateLimiter.h): Observer asks four times a second at most, a game reports every two
+// seconds and sends a clip a part at a time.
 const crypto = require('crypto');
 
 // Set by Observer on the console at each start, as it sets `sv_playersToken`: a server convar,
 // never sent to players.
 const KEY_CONVAR = 'observer_view_key';
 const RESOURCE = GetCurrentResourceName();
-// What one upload may carry, and what a view keeps for Observer before it drops its oldest.
-const UPLOAD_MAX_BYTES = 2 * 1024 * 1024;
-const PENDING_MAX_BYTES = 4 * 1024 * 1024;
+const REPORT_MAX_BYTES = 1024;
 const RECORD_HEAD = 13;
 const KINDS = 4;
 const REPORT = 3;
-// How long Observer's ask waits for an upload when nothing is pending.
+// How long Observer's ask waits for news when there is none.
 const HOLD_MS = 1000;
 // Without an ask from Observer for this long, every view stops: Observer is gone.
 const ORPHANED_MS = 15000;
@@ -33,11 +31,15 @@ const VIEW_FOR_MAX_MS = 30 * 60 * 1000;
 // What one part of a clip may carry, and what the recordings keep for Observer before the oldest go.
 const CLIP_PART_MAX_BYTES = 1024 * 1024;
 const RECORDINGS_PENDING_MAX_BYTES = 32 * 1024 * 1024;
-// Observer gives up on a recording's missing clips after three minutes: this script, a little later.
-const RECORDING_KEPT_MS = 210 * 1000;
+// Observer gives up on a recording's missing clips after a minute: this script, a little later.
+const RECORDING_KEPT_MS = 90 * 1000;
 // A game tells one death of its player in this time at most.
 const DEATH_EVERY_MS = 3000;
-const base64Length = (bytes) => Math.ceil(bytes / 3) * 4;
+const CORS = {
+  'Access-Control-Allow-Origin': '*',
+  'Access-Control-Allow-Methods': 'POST, OPTIONS',
+  'Access-Control-Allow-Headers': 'Content-Type',
+};
 
 const views = new Map();
 const tokens = new Map();
@@ -65,8 +67,8 @@ function isObserver(req) {
   return key.length >= 32 && given.length === key.length && crypto.timingSafeEqual(given, key);
 }
 
-function reply(res, status, body) {
-  res.writeHead(status, { 'Content-Type': 'application/json' });
+function reply(res, status, body, headers) {
+  res.writeHead(status, { 'Content-Type': 'application/json', ...headers });
   res.send(JSON.stringify(body));
 }
 
@@ -93,9 +95,7 @@ function view(ask, state, reason) {
     state,
     reason,
     told: false,
-    gap: false,
-    pending: [],
-    pendingBytes: 0,
+    alive: false,
     until: Date.now() + bounded(ask.forMs, 0, VIEW_FOR_MAX_MS),
   };
 }
@@ -107,6 +107,7 @@ function start(ask) {
   emitNet(`${RESOURCE}:watch`, started.player, {
     view: started.id,
     token: started.token,
+    publish: { url: String(ask.publish.url), token: String(ask.publish.token) },
     width: bounded(ask.width, 160, 1280),
     height: bounded(ask.height, 90, 720),
     fps: bounded(ask.fps, 1, 30),
@@ -120,8 +121,7 @@ function end(ended, reason) {
   ended.state = 'ended';
   ended.reason = reason;
   ended.told = false;
-  ended.pending = [];
-  ended.pendingBytes = 0;
+  ended.alive = false;
   tokens.delete(ended.token);
   if (GetPlayerName(String(ended.player))) emitNet(`${RESOURCE}:stop`, ended.player, ended.id);
 }
@@ -131,6 +131,7 @@ function reconcile(asks) {
   const wanted = new Set();
   for (const ask of asks.slice(0, VIEWS_MAX)) {
     if (!ask || typeof ask.view !== 'string' || typeof ask.token !== 'string' || ask.token.length < 32) continue;
+    if (!ask.publish || typeof ask.publish.url !== 'string' || typeof ask.publish.token !== 'string') continue;
     wanted.add(ask.view);
     if (views.has(ask.view)) continue;
     if (holds(ask.player, ask.license)) {
@@ -202,7 +203,7 @@ function recordingHasNews(known) {
 
 function hasNews() {
   for (const known of views.values()) {
-    if (known.pending.length > 0 || !known.told) return true;
+    if (!known.told) return true;
   }
   for (const known of recordings.values()) {
     if (recordingHasNews(known)) return true;
@@ -251,16 +252,8 @@ function takeRecordings() {
 function answer(res) {
   const out = [];
   for (const known of views.values()) {
-    out.push({
-      view: known.id,
-      state: known.state,
-      reason: known.reason,
-      gap: known.gap,
-      records: Buffer.concat(known.pending).toString('base64'),
-    });
-    known.pending = [];
-    known.pendingBytes = 0;
-    known.gap = false;
+    out.push({ view: known.id, state: known.state, reason: known.reason, alive: known.alive });
+    known.alive = false;
     known.told = true;
   }
   const made = takeRecordings();
@@ -297,79 +290,101 @@ function records(body) {
 }
 
 // A part of a clip, in order: one the script already has is taken again without being kept twice.
-function clip(player, token, query, body) {
-  const recording = recordings.get(String(query.recording || ''));
-  const part = recording && recording.parts.get(String(query.role || ''));
-  if (clipTokens.get(token) !== player || !part || part.player !== player || part.done) return 410;
-  const index = Number(query.part);
-  if (!Number.isInteger(index) || index > part.next) return 409;
-  if (index < part.next) return 200;
-  const found = body.length <= CLIP_PART_MAX_BYTES ? records(body) : null;
-  if (!found || found.some(({ kind }) => kind === REPORT)) return 400;
-  makeRoom(body.length);
-  if (!recordings.has(recording.id) || recordingsPendingBytes() + body.length > RECORDINGS_PENDING_MAX_BYTES) {
-    if (recordings.delete(recording.id)) dropped += 1;
-    return 410;
+function clip(req, res, token, query) {
+  const player = clipTokens.get(token);
+  const recording = recordings.get(query.get('recording') || '');
+  const part = recording && recording.parts.get(query.get('role') || '');
+  if (player === undefined || !part || part.player !== player || part.done) {
+    reply(res, 410, {}, CORS);
+    return;
   }
-  part.pending.push(body);
-  part.pendingBytes += body.length;
-  part.next += 1;
-  if (query.last === true) part.done = true;
-  return 200;
+  const index = Number(query.get('part'));
+  req.setDataHandler((data) => {
+    const body = Buffer.from(data);
+    if (!Number.isInteger(index) || index > part.next) {
+      reply(res, 409, {}, CORS);
+      return;
+    }
+    if (index < part.next) {
+      reply(res, 200, {}, CORS);
+      return;
+    }
+    const found = body.length <= CLIP_PART_MAX_BYTES ? records(body) : null;
+    if (!found || found.some(({ kind }) => kind === REPORT)) {
+      reply(res, 400, {}, CORS);
+      return;
+    }
+    makeRoom(body.length);
+    if (!recordings.has(recording.id) || recordingsPendingBytes() + body.length > RECORDINGS_PENDING_MAX_BYTES) {
+      if (recordings.delete(recording.id)) dropped += 1;
+      reply(res, 410, {}, CORS);
+      if (hasNews()) release();
+      return;
+    }
+    part.pending.push(body);
+    part.pendingBytes += body.length;
+    part.next += 1;
+    if (query.get('last') === '1') part.done = true;
+    reply(res, 200, {}, CORS);
+    if (hasNews()) release();
+  }, 'binary');
 }
 
-function ingest(into, body) {
-  const found = records(body);
-  if (!found) return false;
-  for (const { kind, record, data } of found) {
-    if (kind === REPORT) {
-      let report = {};
-      try {
-        report = JSON.parse(data.toString('utf8'));
-      } catch {
-        report = {};
-      }
-      end(into, report.state === 'unsupported' ? 'unsupported' : 'failed');
-      return true;
-    }
-    if (into.pendingBytes + record.length > PENDING_MAX_BYTES) {
-      into.pending = [];
-      into.pendingBytes = 0;
-      into.gap = true;
-    }
-    into.pending.push(Buffer.from(record));
-    into.pendingBytes += record.length;
-  }
-  if (into.state === 'asking' && found.length > 0) into.state = 'live';
-  return true;
-}
-
-function upload(player, token, body) {
+// What a watched player's game says of its view: `live` while it publishes, every two seconds,
+// or why it stopped.
+function report(req, res, token) {
   const into = tokens.get(token);
-  if (!into || into.player !== player) return 410;
-  if (body.length > UPLOAD_MAX_BYTES || !ingest(into, body)) return 400;
-  return into.state === 'ended' ? 410 : 200;
-}
-
-// What the game's script forwards of its page, answered with the status the page acts on.
-onNet(`${RESOURCE}:upload`, (id, kind, token, query, encoded) => {
-  const player = Number(global.source);
-  const most = base64Length(kind === 'clip' ? CLIP_PART_MAX_BYTES : UPLOAD_MAX_BYTES);
-  let status = 400;
-  if (typeof token === 'string' && typeof encoded === 'string' && encoded.length <= most) {
-    const body = Buffer.from(encoded, 'base64');
-    if (kind === 'ingest') status = upload(player, token, body);
-    if (kind === 'clip') status = clip(player, token, query && typeof query === 'object' ? query : {}, body);
+  if (!into) {
+    reply(res, 410, {}, CORS);
+    return;
   }
-  emitNet(`${RESOURCE}:uploaded`, player, id, status);
-  if (hasNews()) release();
-});
+  req.setDataHandler((text) => {
+    let told = {};
+    try {
+      told = text.length <= REPORT_MAX_BYTES ? JSON.parse(text) : {};
+    } catch {
+      told = {};
+    }
+    const state = told && typeof told === 'object' ? told.state : null;
+    if (state === 'live') {
+      into.alive = true;
+      if (into.state === 'asking') {
+        into.state = 'live';
+        into.told = false;
+      }
+    } else if (state === 'unsupported' || state === 'failed') {
+      end(into, state);
+    } else {
+      reply(res, 400, {}, CORS);
+      return;
+    }
+    reply(res, into.state === 'ended' ? 410 : 200, {}, CORS);
+    if (hasNews()) release();
+  });
+}
 
 SetHttpHandler((req, res) => {
+  if (req.method === 'OPTIONS') {
+    res.writeHead(204, CORS);
+    res.send('');
+    return;
+  }
   // FXServer hands the path as it was asked, query included.
   const url = new URL(String(req.path || '/'), 'http://resource');
-  const [, kind] = url.pathname.split('/');
-  if (req.method !== 'POST' || kind !== 'pull' || !isObserver(req)) {
+  const [, kind, token] = url.pathname.split('/');
+  if (req.method !== 'POST') {
+    reply(res, 404, {});
+    return;
+  }
+  if (kind === 'report') {
+    report(req, res, token || '');
+    return;
+  }
+  if (kind === 'clip') {
+    clip(req, res, token || '', url.searchParams);
+    return;
+  }
+  if (kind !== 'pull' || !isObserver(req)) {
     reply(res, 404, {});
     return;
   }

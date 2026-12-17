@@ -1,7 +1,10 @@
-//! The player views: a member of the staff watches a connected player's game, live. Observer asks
-//! FXServer's view resource for the views the staff watch, on loopback, a few times a second, and
-//! hands each viewer's socket what the player's game uploaded. Nothing runs while nobody watches:
-//! the relay starts with the first view and ends with the last.
+//! The player views: a member of the staff watches a connected player's game, live. The player's
+//! game publishes its view to the owner's LiveKit server, in a room drawn for the view, with a
+//! token Observer signs; each viewer's panel subscribes there with a token of its own. Observer
+//! asks FXServer's view resource for the views the staff watch, on loopback, a few times a second,
+//! hears from it how each goes, closes the room of a view that ends and puts out of it a viewer
+//! who leaves. Nothing runs while nobody watches: the relay starts with the first view and ends
+//! with the last.
 //!
 //! Every viewer is audited twice: when they begin, and when they stop, with how long they watched
 //! and why it ended for them.
@@ -21,7 +24,7 @@ use observer_domain::features::Feature;
 use observer_domain::views::{PlayerViewEnd, PlayerViewLimits, PlayerViewMessage, PlayerViews};
 use observer_fxserver::health::ProbeError;
 use observer_fxserver::supervisor::Supervisor;
-use observer_fxserver::views::{self as resource, ViewEndpoint};
+use observer_fxserver::views::{self as resource, Publish, ViewEndpoint};
 use observer_store::Database;
 use serde_json::json;
 use tokio::sync::broadcast;
@@ -30,9 +33,9 @@ use tokio_util::sync::CancellationToken;
 use tokio_util::task::TaskTracker;
 use tracing::warn;
 
-pub use self::book::Packet;
-use self::book::{Book, Left, Player};
+use self::book::{Book, Fresh, Left, Player};
 use crate::audit::Record;
+use crate::livekit::{LiveKit, Role};
 use crate::secrets::{hex, random};
 use crate::{Bans, Caller, Clock, Error, Features, Recordings, Supervision};
 
@@ -51,6 +54,7 @@ pub struct ViewsSetup {
     pub bans: Bans,
     pub features: Features,
     pub recordings: Recordings,
+    pub livekit: LiveKit,
 }
 
 /// The player views service. Clones share it.
@@ -66,6 +70,7 @@ struct Inner {
     bans: Bans,
     features: Features,
     recordings: Recordings,
+    livekit: LiveKit,
     shared: Mutex<Shared>,
     stop: CancellationToken,
     tasks: TaskTracker,
@@ -78,11 +83,11 @@ struct Shared {
 }
 
 /// A member of the staff watching a player: what their socket sends first, then the view's feed.
-/// Dropping it leaves the view, which the audit log records.
+/// Dropping it leaves the view, which the audit log records, and puts them out of its room.
 pub struct Viewer {
     pub hello: PlayerViewMessage,
-    pub backlog: Vec<Packet>,
-    pub feed: broadcast::Receiver<Packet>,
+    pub backlog: Vec<PlayerViewMessage>,
+    pub feed: broadcast::Receiver<PlayerViewMessage>,
     leave: Leave,
 }
 
@@ -116,6 +121,7 @@ impl Views {
                 bans: setup.bans,
                 features: setup.features,
                 recordings: setup.recordings,
+                livekit: setup.livekit,
                 shared: Mutex::default(),
                 stop: CancellationToken::new(),
                 tasks: TaskTracker::new(),
@@ -145,26 +151,69 @@ impl Views {
         if self.endpoint().is_none() {
             return Err(ErrorCode::ViewsNotStarted.into());
         }
+        if !inner.livekit.configured() {
+            return Err(ErrorCode::LivekitNotConfigured.into());
+        }
         let player = Player {
             net_id: player.net_id,
             name: player.name,
             license: player.license,
         };
-        let ids = (hex(&random::<8>()?), hex(&random::<16>()?));
+        // A room of its own for each view: what was said in one never reaches the next.
+        let room = format!("observer-{}", hex(&random::<12>()?));
+        let publisher = inner
+            .livekit
+            .join(
+                &room,
+                &format!("player-{}", player.net_id),
+                player.name.as_deref(),
+                Role::Publisher,
+            )
+            .await?;
+        let fresh = Fresh {
+            id: room,
+            token: hex(&random::<16>()?),
+            publish: Publish {
+                url: publisher.url,
+                token: publisher.token,
+            },
+        };
         let joined = {
             let mut shared = inner.shared();
             let joined = shared.book.join(
                 player.clone(),
                 caller.clone(),
-                ids,
+                fresh,
                 Instant::now(),
                 inner.clock.now(),
             )?;
             self.relay_from(&mut shared);
             joined
         };
+        let livekit = match inner
+            .livekit
+            .join(
+                &joined.room,
+                &joined.identity,
+                Some(&caller.username),
+                Role::Viewer,
+            )
+            .await
+        {
+            Ok(livekit) => livekit,
+            Err(error) => {
+                // Not yet audited as begun: the viewer goes without a word.
+                inner.shared().book.leave(joined.viewer, Instant::now());
+                return Err(error);
+            }
+        };
         let viewer = Viewer {
-            hello: joined.hello,
+            hello: PlayerViewMessage::Hello {
+                net_id: joined.net_id,
+                name: joined.name,
+                until: joined.until,
+                livekit,
+            },
             backlog: joined.backlog,
             feed: joined.feed,
             leave: Leave {
@@ -185,14 +234,15 @@ impl Views {
     pub async fn close(&self) {
         let inner = &self.inner;
         inner.stop.cancel();
-        let left = {
+        let (left, closing) = {
             let mut shared = inner.shared();
             shared.book.end_all(PlayerViewEnd::ServerStopped);
-            shared.book.leave_all(Instant::now())
+            (shared.book.leave_all(Instant::now()), shared.book.take_closing())
         };
         for left in &left {
             inner.audit_left(left);
         }
+        inner.close_rooms(closing);
         inner.tasks.close();
         inner.tasks.wait().await;
     }
@@ -253,18 +303,20 @@ impl Views {
             let connected = inner.bans.connected_players().unwrap_or_default();
             let buffer = inner.recordings.buffer(&connected);
             let mut deaths = Vec::new();
-            let asks = {
+            let (asks, closing) = {
                 let mut shared = inner.shared();
                 if !inner.features.runs(Feature::Views) {
                     shared.book.end_all(PlayerViewEnd::Off);
                 }
-                if let Some(endpoint) = &endpoint {
+                let asks = if let Some(endpoint) = &endpoint {
                     shared.book.asks(endpoint.generation, began)
                 } else {
                     shared.book.end_all(PlayerViewEnd::ServerStopped);
                     Vec::new()
-                }
+                };
+                (asks, shared.book.take_closing())
             };
+            inner.close_rooms(closing);
             let mut next = began + ASK_EVERY;
             if let Some(endpoint) = endpoint {
                 let answer = tokio::select! {
@@ -274,7 +326,7 @@ impl Views {
                 match answer {
                     Ok(answer) => {
                         failing = false;
-                        inner.shared().book.apply(answer.feeds, Instant::now());
+                        inner.shared().book.apply(&answer.feeds, Instant::now());
                         if answer.dropped > 0 || answer.refused > 0 {
                             warn!(
                                 dropped = answer.dropped,
@@ -298,11 +350,12 @@ impl Views {
                 asked = Some(endpoint);
             }
             inner.recordings.take(deaths, &connected, Instant::now());
-            let empty = {
+            let (empty, closing) = {
                 let mut shared = inner.shared();
                 shared.book.tick(Instant::now());
-                shared.book.is_empty()
+                (shared.book.is_empty(), shared.book.take_closing())
             };
+            inner.close_rooms(closing);
             if empty && !inner.recordings.wants_relay(&connected) {
                 if let Some(endpoint) = asked.take() {
                     let _ = resource::pull(&endpoint, &[], None).await;
@@ -335,6 +388,13 @@ impl Inner {
                 left.reason = reason;
             }
             self.audit_left(&left);
+            self.livekit.put_out(left.room, left.identity);
+        }
+    }
+
+    fn close_rooms(&self, rooms: Vec<String>) {
+        for room in rooms {
+            self.livekit.close(room);
         }
     }
 

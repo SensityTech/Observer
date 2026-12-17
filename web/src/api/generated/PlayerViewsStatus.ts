@@ -4,4 +4,8 @@
  * `GET /api/servers/default/views/status`: whether the views run, answered while they are off so
  * that the panel offers to watch a player only when it can.
  */
-export type PlayerViewsStatus = { running: boolean, };
+export type PlayerViewsStatus = { running: boolean, 
+/**
+ * Whether the owner set up the LiveKit server the views go through.
+ */
+livekit: boolean, };

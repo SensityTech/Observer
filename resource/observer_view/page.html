@@ -4,26 +4,25 @@
     <meta charset="utf-8" />
   </head>
   <body style="margin: 0; background: transparent">
+    <script src="livekit-client.umd.js"></script>
     <script>
-      // Captures the player's view while the server asks and uploads it: the game's frame, read on
-      // a WebGL canvas that is never shown, encoded to VP8 by the browser's own encoder, sent four
-      // times a second to the server. For a player the server names, it also keeps the last
-      // minutes of their view in memory, and uploads them when the server asks after a death.
-      // Nothing is drawn on the page.
+      // Publishes the player's view to the owner's LiveKit server while the server asks: the game's
+      // frame, read on a WebGL canvas that is never shown, sent as a video track with the token the
+      // server handed. The page tells the server's HTTP handler every two seconds that it publishes,
+      // or why it stopped. For a player the server names, it also keeps the last minutes of their
+      // view in memory, encoded to VP8 by the browser's own encoder, and uploads them to that handler
+      // when the server asks after a death. Nothing is drawn on the page.
       const RECORD_HEAD = 13;
       const DELTA = 0;
       const KEY = 1;
       const SETTINGS = 2;
-      const REPORT = 3;
       const RESOURCE = typeof GetParentResourceName === 'function' ? GetParentResourceName() : '';
-      const UPLOAD_EVERY_MS = 250;
+      const REPORT_EVERY_MS = 2000;
       const KEY_EVERY_MS = 2000;
-      const PENDING_MAX_BYTES = 4 * 1024 * 1024;
-      const IN_FLIGHT_MAX = 2;
-      // After this many uploads in a row fail, the server is taken as gone.
-      const FAILURES_MAX = 40;
       const PLACEHOLDER = [0, 0, 255, 255];
-      const CLIP_PART_MAX_BYTES = 256 * 1024;
+      // A clip goes one part at a time, at most four a second, under FXServer's ten requests a second.
+      const CLIP_PART_MAX_BYTES = 1024 * 1024;
+      const CLIP_EVERY_MS = 250;
       const CLIP_RETRY_MS = 1000;
       const CLIP_TRIES = 3;
       // The death itself, and what follows it, are in the clip.
@@ -36,6 +35,7 @@
       let current = null;
       let buffer = null;
       let clips = Promise.resolve();
+      let clipAt = 0;
       let diedAt = null;
 
       const nextFrame = () => new Promise((resolve) => requestAnimationFrame(resolve));
@@ -63,26 +63,15 @@
 
       const text = (value) => new TextEncoder().encode(JSON.stringify(value));
 
-      function base64(bytes) {
-        return new Promise((resolve, reject) => {
-          const reader = new FileReader();
-          reader.onload = () => resolve(String(reader.result).slice(String(reader.result).indexOf(',') + 1));
-          reader.onerror = () => reject(reader.error);
-          reader.readAsDataURL(new Blob([bytes]));
-        });
-      }
-
-      // This page is served over https, which may not send to the server's plain-HTTP endpoint
-      // (Chromium blocks it as mixed content, loopback aside): what it sends goes to the game's
-      // script, which forwards it over the game's own connection and answers with the server's
-      // status, or 0 when the server never answered.
-      async function send(kind, token, query, bytes) {
-        const response = await fetch(`https://${RESOURCE}/upload`, {
-          method: 'POST',
-          body: JSON.stringify({ kind, token, query, body: await base64(bytes) }),
-        });
-        const answer = await response.json();
-        return Number(answer && answer.status) || 0;
+      // Plain text, so that the browser sends it as it is, with no preflight first: FXServer's
+      // handler answers it. The server's status, or 0 when it never answered.
+      async function post(url, body) {
+        try {
+          const response = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'text/plain' }, body });
+          return response.status;
+        } catch {
+          return 0;
+        }
       }
 
       // FiveM binds the game's frame to a texture of the page's WebGL when its vertical wrap is
@@ -196,90 +185,115 @@
         }
       }
 
-      function watch(ask) {
+      function watch(endpoint, ask) {
         if (current && current.view === ask.view) return;
         stop();
         const session = {
           view: ask.view,
-          token: ask.token,
+          url: `${endpoint}/report/${ask.token}`,
           ended: false,
-          pending: [],
-          pendingBytes: 0,
-          inFlight: 0,
-          failures: 0,
-          needKey: true,
           cleanups: [],
         };
         current = session;
-        capture(session, ask, {
-          started(settings) {
-            session.settings = record(SETTINGS, 0, text(settings));
-            queue(session, session.settings);
-            const uploader = setInterval(() => upload(session), UPLOAD_EVERY_MS);
-            session.cleanups.push(() => clearInterval(uploader));
-            const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
-            session.cleanups.push(() => clearTimeout(ending));
-          },
-          chunk(key, timestamp, bytes) {
-            queue(session, record(key ? KEY : DELTA, timestamp, bytes));
-          },
-          fail: (state, error) => report(session, state, error),
-        }).catch((error) => report(session, 'failed', error));
+        publish(session, ask).catch((error) => report(session, 'failed', error));
       }
 
       function stop(view) {
         if (!current || (view !== undefined && current.view !== view)) return;
-        const session = current;
-        current = null;
+        end(current);
+      }
+
+      function end(session) {
+        if (current === session) current = null;
         close(session);
       }
 
-      function queue(session, bytes) {
-        if (session.pendingBytes + bytes.byteLength > PENDING_MAX_BYTES) {
-          session.pending = session.settings ? [session.settings] : [];
-          session.pendingBytes = session.settings ? session.settings.byteLength : 0;
-          session.needKey = true;
-          if (bytes[0] === DELTA) return;
-        }
-        session.pending.push(bytes);
-        session.pendingBytes += bytes.byteLength;
-      }
-
-      async function upload(session) {
-        if (session.pending.length === 0 || session.inFlight >= IN_FLIGHT_MAX) return;
-        const body = join(session.pending.splice(0));
-        session.pendingBytes = 0;
-        session.inFlight += 1;
-        try {
-          const status = await send('ingest', session.token, {}, body);
-          if (status === 410) {
-            stop(session.view);
-            return;
-          }
-          if (status !== 200) throw new Error(`status ${status}`);
-          session.failures = 0;
-        } catch {
-          // What was lost breaks every frame after it until the next key frame: those waiting go
-          // too, and the stream starts again from its settings.
-          session.failures += 1;
-          session.needKey = true;
-          session.pending = session.settings ? [session.settings] : [];
-          session.pendingBytes = session.settings ? session.settings.byteLength : 0;
-          if (session.failures >= FAILURES_MAX) stop(session.view);
-        } finally {
-          session.inFlight -= 1;
-        }
-      }
-
+      // Why the view stopped, told once; the session ends with it.
       async function report(session, state, error) {
         if (session.ended) return;
         const reason = error && error.message ? error.message : String(error || state);
-        queue(session, record(REPORT, 0, text({ state, reason: reason.slice(0, 200) })));
-        await upload(session);
-        stop(session.view);
+        end(session);
+        await post(session.url, JSON.stringify({ state, reason: reason.slice(0, 200) }));
       }
 
-      // The game's view at the asked size and rate, encoded until the session ends: each chunk goes
+      // The server ends a view it no longer holds by answering 410.
+      async function alive(session) {
+        while (!session.ended) {
+          const status = await post(session.url, JSON.stringify({ state: 'live' }));
+          if (status === 410) {
+            end(session);
+            return;
+          }
+          await sleep(REPORT_EVERY_MS);
+        }
+      }
+
+      // The game's view at the asked size, drawn at the asked rate until the session ends, and
+      // published as one video track. The player's game receives nothing from the room.
+      async function publish(session, ask) {
+        if (typeof LivekitClient !== 'object') return report(session, 'unsupported', 'livekit');
+        const { width, height } = size(ask);
+        const canvas = document.createElement('canvas');
+        canvas.width = width;
+        canvas.height = height;
+        const view = gameView(canvas);
+        if (!view) return report(session, 'unsupported', 'webgl');
+        session.cleanups.push(() => view.lose());
+        for (let index = 0; index < 3; index += 1) {
+          await nextFrame();
+          view.draw();
+        }
+        if (session.ended) return;
+        if (!view.bound()) return report(session, 'unsupported', 'frame');
+        if (typeof canvas.captureStream !== 'function') return report(session, 'unsupported', 'capture');
+        const track = canvas.captureStream(ask.fps).getVideoTracks()[0];
+        if (!track) return report(session, 'unsupported', 'capture');
+        session.cleanups.push(() => track.stop());
+        draw(session, view, ask.fps);
+
+        const room = new LivekitClient.Room({
+          adaptiveStream: false,
+          dynacast: false,
+          // The page lives as long as the game: nothing it does leaves the room but a stop.
+          disconnectOnPageLeave: false,
+          stopLocalTrackOnUnpublish: false,
+        });
+        session.cleanups.push(() => {
+          room.removeAllListeners();
+          room.disconnect().catch(() => {});
+        });
+        // The client retries a lost connection itself; disconnected, it gave up.
+        room.on(LivekitClient.RoomEvent.Disconnected, () => report(session, 'failed', 'disconnected'));
+        await room.connect(ask.publish.url, ask.publish.token, { autoSubscribe: false });
+        if (session.ended) return;
+        await room.localParticipant.publishTrack(track, {
+          name: 'view',
+          source: LivekitClient.Track.Source.ScreenShare,
+          simulcast: false,
+          videoCodec: 'vp8',
+          screenShareEncoding: { maxBitrate: ask.kbps * 1000, maxFramerate: ask.fps },
+          // What a player does reads in its motion: the picture shrinks before it stutters.
+          degradationPreference: 'maintain-framerate',
+        });
+        if (session.ended) return;
+        const ending = setTimeout(() => stop(session.view), Math.max(0, ask.forMs));
+        session.cleanups.push(() => clearTimeout(ending));
+        alive(session);
+      }
+
+      // Draws the game's frame onto the canvas at `fps`, which the track captures as it changes.
+      async function draw(session, view, fps) {
+        let last = -Infinity;
+        while (!session.ended) {
+          await nextFrame();
+          const now = performance.now();
+          if (now - last < 1000 / fps - 2) continue;
+          last = now;
+          view.draw();
+        }
+      }
+
+      // The game's view at the asked size and rate, encoded until the buffer ends: each chunk goes
       // to `sink.chunk`, and why the view cannot be read or encoded to `sink.fail`.
       async function capture(session, ask, sink) {
         const { width, height } = size(ask);
@@ -346,7 +360,7 @@
       // Keeps the player's view, for as long as the server asks, in runs that each start at a key
       // frame. The oldest run goes once the next one alone reaches back the minutes asked: the
       // buffer always starts at a key frame, and holds at least those minutes once it has them.
-      function startBuffer(ask) {
+      function startBuffer(endpoint, ask) {
         const quality = [ask.width, ask.height, ask.fps, ask.kbps].join(' ');
         if (buffer && buffer.token === ask.token && buffer.quality === quality) {
           bufferSpan(buffer, ask);
@@ -354,6 +368,7 @@
         }
         endBuffer();
         const session = {
+          url: `${endpoint}/clip/${ask.token}`,
           token: ask.token,
           quality,
           ended: false,
@@ -425,24 +440,29 @@
         return parts;
       }
 
+      async function paced() {
+        const wait = clipAt + CLIP_EVERY_MS - performance.now();
+        if (wait > 0) await sleep(wait);
+        clipAt = performance.now();
+      }
+
       // Each part in turn, its last one marked: the server takes a part it already has again
       // without keeping it twice, and refuses the rest once the recording is gone.
       async function sendClip(session, dump, parts) {
         for (let index = 0; index < parts.length; index += 1) {
-          const query = {
+          const query = new URLSearchParams({
             recording: dump.recording,
             role: dump.role,
-            part: index,
-            last: index === parts.length - 1,
-          };
+            part: String(index),
+            last: index === parts.length - 1 ? '1' : '0',
+          });
           let sent = false;
           for (let tries = 0; tries < CLIP_TRIES && !sent; tries += 1) {
             if (tries > 0) await sleep(CLIP_RETRY_MS);
-            try {
-              const status = await send('clip', session.token, query, parts[index]);
-              if (status === 409 || status === 410) return;
-              sent = status === 200;
-            } catch {}
+            await paced();
+            const status = await post(`${session.url}?${query}`, parts[index]);
+            if (status === 409 || status === 410) return;
+            sent = status === 200;
           }
           if (!sent) return;
         }
@@ -471,12 +491,12 @@
       window.addEventListener('message', (event) => {
         const message = event.data;
         if (!message || typeof message !== 'object') return;
-        if (message.type === 'watch' && message.ask) {
-          watch(message.ask);
+        if (message.type === 'watch' && message.ask && typeof message.endpoint === 'string') {
+          watch(message.endpoint, message.ask);
         } else if (message.type === 'stop') {
           stop(message.view);
-        } else if (message.type === 'buffer' && message.ask) {
-          startBuffer(message.ask);
+        } else if (message.type === 'buffer' && message.ask && typeof message.endpoint === 'string') {
+          startBuffer(message.endpoint, message.ask);
         } else if (message.type === 'unbuffer') {
           endBuffer();
         } else if (message.type === 'dump' && message.dump) {

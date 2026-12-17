@@ -1,5 +1,6 @@
 //! The views under way and who watches them, without a clock or a network of their own: the
-//! service hands the instant to every call, and what FXServer answered to [`Book::apply`].
+//! service hands the instant to every call, and what FXServer answered to [`Book::apply`]. Each
+//! view is a room on the owner's LiveKit server, named for it: the book says which rooms to close.
 
 use std::time::Duration;
 
@@ -9,42 +10,20 @@ use observer_domain::views::{
     LINGER_SECONDS, MAX_MINUTES, MAX_VIEWERS, MAX_WATCHED, PlayerViewEnd, PlayerViewMessage, PlayerViewState,
     WatchedPlayer,
 };
-use observer_fxserver::views::{Bytes, Feed, FeedEnd, FeedState, QUALITY, RecordKind, ViewAsk};
+use observer_fxserver::views::{Feed, FeedEnd, FeedState, Publish, QUALITY, ViewAsk};
 use tokio::sync::broadcast;
 use tokio::time::Instant;
 
 use crate::Caller;
 
-/// Live without a record for this long, a view is stalled.
+/// Live without word from the game for this long, a view is stalled: it says so every two seconds.
 pub(crate) const STALL_AFTER: Duration = Duration::from_secs(5);
-/// Asked without a record for this long, the player's game is taken as never answering.
+/// Asked without word from the game for this long, it is taken as never answering.
 pub(crate) const ANSWER_WITHIN: Duration = Duration::from_secs(20);
 pub(crate) const LINGER: Duration = Duration::from_secs(LINGER_SECONDS as u64);
 pub(crate) const LENGTH: Duration = Duration::from_secs(MAX_MINUTES as u64 * 60);
-/// What a view keeps since its last key frame for who joins: a key frame every two seconds keeps
-/// it near a quarter of a mebibyte.
-const BACKLOG_MAX_BYTES: usize = 8 * 1024 * 1024;
-/// Packets waiting for one viewer; a viewer further behind skips to the next key frame.
-const FEED: usize = 512;
-
-/// What a viewer's socket sends: a record as the game uploaded it, or a message.
-#[derive(Debug, Clone, PartialEq)]
-pub enum Packet {
-    Record(Bytes),
-    Message(PlayerViewMessage),
-}
-
-impl Packet {
-    /// Whether the record is a frame that needs those before it, which a viewer that fell behind
-    /// skips until the next key frame.
-    pub fn is_frame(&self) -> bool {
-        matches!(self, Self::Record(bytes) if bytes.first() == Some(&0))
-    }
-
-    pub fn is_key_frame(&self) -> bool {
-        matches!(self, Self::Record(bytes) if bytes.first() == Some(&1))
-    }
-}
+/// Messages waiting for one viewer.
+const FEED: usize = 64;
 
 /// The player of a view, as the server reported them.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -52,6 +31,14 @@ pub(crate) struct Player {
     pub net_id: u32,
     pub name: Option<String>,
     pub license: Option<String>,
+}
+
+/// What a new view is drawn with: its id, which names its room, the token the game reports
+/// under, and how the game publishes.
+pub(crate) struct Fresh {
+    pub id: String,
+    pub token: String,
+    pub publish: Publish,
 }
 
 struct Watcher {
@@ -63,6 +50,7 @@ struct Watcher {
 struct View {
     id: String,
     token: String,
+    publish: Publish,
     player: Player,
     since: Timestamp,
     until: Timestamp,
@@ -72,20 +60,16 @@ struct View {
     watchers: Vec<Watcher>,
     alone_since: Option<Instant>,
     state: PlayerViewState,
-    last_record: Option<Instant>,
-    settings: Option<Bytes>,
-    /// The records since the last key frame, for who joins; empty while waiting for one.
-    since_key: Vec<Bytes>,
-    since_key_bytes: usize,
-    /// FXServer dropped records: frames go nowhere until the next key frame.
-    waiting_key: bool,
-    feed: broadcast::Sender<Packet>,
+    last_word: Option<Instant>,
+    feed: broadcast::Sender<PlayerViewMessage>,
     ended: Option<PlayerViewEnd>,
+    /// Its room was named for closing.
+    closed: bool,
 }
 
 impl View {
     fn send(&self, message: PlayerViewMessage) {
-        let _ = self.feed.send(Packet::Message(message));
+        let _ = self.feed.send(message);
     }
 
     fn viewers(&self) -> u32 {
@@ -106,42 +90,9 @@ impl View {
         }
     }
 
-    fn keep(&mut self, bytes: &Bytes) {
-        if self.since_key_bytes + bytes.len() > BACKLOG_MAX_BYTES {
-            self.since_key.clear();
-            self.since_key_bytes = 0;
-            return;
-        }
-        self.since_key.push(bytes.clone());
-        self.since_key_bytes += bytes.len();
-    }
-
-    fn take(&mut self, feed: Feed, now: Instant) {
-        if feed.gap {
-            self.waiting_key = true;
-            self.since_key.clear();
-            self.since_key_bytes = 0;
-        }
-        for record in feed.records {
-            match record.kind {
-                RecordKind::Settings => {
-                    self.settings = Some(record.bytes.clone());
-                    self.waiting_key = true;
-                    self.since_key.clear();
-                    self.since_key_bytes = 0;
-                }
-                RecordKind::KeyFrame => {
-                    self.waiting_key = false;
-                    self.since_key.clear();
-                    self.since_key_bytes = 0;
-                    self.keep(&record.bytes);
-                }
-                RecordKind::Frame if self.waiting_key => continue,
-                RecordKind::Frame => self.keep(&record.bytes),
-                RecordKind::Report => continue,
-            }
-            self.last_record = Some(now);
-            let _ = self.feed.send(Packet::Record(record.bytes));
+    fn take(&mut self, feed: &Feed, now: Instant) {
+        if feed.alive {
+            self.last_word = Some(now);
         }
         match feed.state {
             FeedState::Ended => self.end(match feed.reason {
@@ -153,21 +104,27 @@ impl View {
                 // stops asking at all: it came back from a start that had forgotten it.
                 Some(FeedEnd::Stopped) | None => PlayerViewEnd::ServerStopped,
             }),
-            FeedState::Live if self.last_record == Some(now) => self.set_state(PlayerViewState::Live),
+            FeedState::Live if feed.alive => self.set_state(PlayerViewState::Live),
             FeedState::Live | FeedState::Asking => {}
         }
     }
 }
 
-/// A viewer just registered: what its socket sends first, then the view's feed.
+/// A viewer just registered: who the view shows, its room, what their socket sends first, then
+/// the view's feed.
 pub(crate) struct Joined {
     pub viewer: u64,
-    pub hello: PlayerViewMessage,
-    pub backlog: Vec<Packet>,
-    pub feed: broadcast::Receiver<Packet>,
+    /// The view's room, and the viewer's name in it.
+    pub room: String,
+    pub identity: String,
+    pub net_id: u32,
+    pub name: Option<String>,
+    pub until: Timestamp,
+    pub backlog: Vec<PlayerViewMessage>,
+    pub feed: broadcast::Receiver<PlayerViewMessage>,
 }
 
-/// A viewer gone, for the audit log.
+/// A viewer gone, for the audit log and the room they leave.
 #[derive(Debug)]
 pub(crate) struct Left {
     pub caller: Caller,
@@ -175,12 +132,21 @@ pub(crate) struct Left {
     pub seconds: u64,
     /// Why the view ended for them, or `None` when they closed it.
     pub reason: Option<PlayerViewEnd>,
+    pub room: String,
+    pub identity: String,
 }
 
 #[derive(Default)]
 pub(crate) struct Book {
     views: Vec<View>,
     next_viewer: u64,
+    /// The rooms of the views that ended or went since they were last taken.
+    closing: Vec<String>,
+}
+
+/// A viewer's name in the room: no one sees it but LiveKit.
+pub(crate) fn identity(viewer: u64) -> String {
+    format!("staff-{viewer}")
 }
 
 impl Book {
@@ -189,12 +155,12 @@ impl Book {
     }
 
     /// Registers `caller` as a viewer of `player`: in the view under way, or in a new one drawn
-    /// with `ids` (its id and the token the game uploads under).
+    /// with `fresh`.
     pub(crate) fn join(
         &mut self,
         player: Player,
         caller: Caller,
-        ids: (String, String),
+        fresh: Fresh,
         now: Instant,
         wall: Timestamp,
     ) -> Result<Joined, ApiError> {
@@ -207,6 +173,7 @@ impl Book {
                 view.end(PlayerViewEnd::Left);
             }
         }
+        self.note_closed();
         let under_way = self
             .views
             .iter()
@@ -221,11 +188,11 @@ impl Book {
             if live >= MAX_WATCHED {
                 return Err(ApiError::new(ErrorCode::TooManyViews).with("max", MAX_WATCHED));
             }
-            let (id, token) = ids;
             let length = SignedDuration::try_from(LENGTH).unwrap_or(SignedDuration::MAX);
             self.views.push(View {
-                id,
-                token,
+                id: fresh.id,
+                token: fresh.token,
+                publish: fresh.publish,
                 player,
                 since: wall,
                 until: wall.checked_add(length).unwrap_or(wall),
@@ -234,13 +201,10 @@ impl Book {
                 watchers: Vec::new(),
                 alone_since: None,
                 state: PlayerViewState::Asking,
-                last_record: None,
-                settings: None,
-                since_key: Vec::new(),
-                since_key_bytes: 0,
-                waiting_key: true,
+                last_word: None,
                 feed: broadcast::channel(FEED).0,
                 ended: None,
+                closed: false,
             });
             self.views.len() - 1
         };
@@ -256,20 +220,17 @@ impl Book {
         view.alone_since = None;
         let count = view.viewers();
         view.send(PlayerViewMessage::Viewers { count });
-        let mut backlog = vec![
-            Packet::Message(PlayerViewMessage::State { state: view.state }),
-            Packet::Message(PlayerViewMessage::Viewers { count }),
-        ];
-        backlog.extend(view.settings.iter().cloned().map(Packet::Record));
-        backlog.extend(view.since_key.iter().cloned().map(Packet::Record));
         Ok(Joined {
             viewer,
-            hello: PlayerViewMessage::Hello {
-                net_id: view.player.net_id,
-                name: view.player.name.clone(),
-                until: view.until,
-            },
-            backlog,
+            room: view.id.clone(),
+            identity: identity(viewer),
+            net_id: view.player.net_id,
+            name: view.player.name.clone(),
+            until: view.until,
+            backlog: vec![
+                PlayerViewMessage::State { state: view.state },
+                PlayerViewMessage::Viewers { count },
+            ],
             feed,
         })
     }
@@ -294,6 +255,8 @@ impl Book {
             player: view.player.clone(),
             seconds: now.saturating_duration_since(watcher.since).as_secs(),
             reason: view.ended,
+            room: view.id.clone(),
+            identity: identity(watcher.id),
         })
     }
 
@@ -315,6 +278,7 @@ impl Book {
         for view in &mut self.views {
             view.end(reason);
         }
+        self.note_closed();
     }
 
     /// What FXServer's resource is asked for, in the start `generation`: the views of an earlier
@@ -335,6 +299,7 @@ impl Book {
                 player: view.player.net_id,
                 license: view.player.license.clone(),
                 token: view.token.clone(),
+                publish: view.publish.clone(),
                 width: QUALITY.width,
                 height: QUALITY.height,
                 fps: QUALITY.fps,
@@ -342,10 +307,11 @@ impl Book {
                 for_ms: u64::try_from(left.as_millis()).unwrap_or(u64::MAX),
             });
         }
+        self.note_closed();
         asks
     }
 
-    pub(crate) fn apply(&mut self, feeds: Vec<Feed>, now: Instant) {
+    pub(crate) fn apply(&mut self, feeds: &[Feed], now: Instant) {
         for feed in feeds {
             if let Some(view) = self
                 .views
@@ -355,6 +321,7 @@ impl Book {
                 view.take(feed, now);
             }
         }
+        self.note_closed();
     }
 
     /// Ends what waited too long, marks what stalls, and forgets the views nobody watches any
@@ -367,21 +334,43 @@ impl Book {
             let age = now.saturating_duration_since(view.started);
             if age >= LENGTH {
                 view.end(PlayerViewEnd::TimeUp);
-            } else if view.last_record.is_none() && age >= ANSWER_WITHIN {
+            } else if view.last_word.is_none() && age >= ANSWER_WITHIN {
                 view.end(PlayerViewEnd::NoAnswer);
             } else if view
-                .last_record
+                .last_word
                 .is_some_and(|last| now.saturating_duration_since(last) >= STALL_AFTER)
             {
                 view.set_state(PlayerViewState::Stalled);
             }
         }
-        self.views.retain(|view| match view.alone_since {
-            Some(alone) if view.watchers.is_empty() => {
-                view.ended.is_none() && now.saturating_duration_since(alone) < LINGER
+        self.note_closed();
+        let closing = &mut self.closing;
+        self.views.retain(|view| {
+            let kept = match view.alone_since {
+                Some(alone) if view.watchers.is_empty() => {
+                    view.ended.is_none() && now.saturating_duration_since(alone) < LINGER
+                }
+                _ => true,
+            };
+            if !kept && !view.closed {
+                closing.push(view.id.clone());
             }
-            _ => true,
+            kept
         });
+    }
+
+    /// The rooms to close since the last call: those of the views that ended or went.
+    pub(crate) fn take_closing(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.closing)
+    }
+
+    fn note_closed(&mut self) {
+        for view in &mut self.views {
+            if view.ended.is_some() && !view.closed {
+                view.closed = true;
+                self.closing.push(view.id.clone());
+            }
+        }
     }
 
     /// The views under way, for the panel.

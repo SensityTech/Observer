@@ -1,16 +1,18 @@
 //! A live view of a player's game, which the staff watch in the panel: its limits, what the panel
-//! lists of the views under way, and the text messages of a view's socket. The frames travel as
-//! bytes beside them, in the record format `observer-fxserver` reads.
+//! lists of the views under way, and the messages of a view's socket. The player's game publishes
+//! the view to the owner's LiveKit server, where the panel subscribes to it with the token the
+//! socket's first message carries.
 
 use jiff::Timestamp;
 use serde::Serialize;
 use ts_rs::TS;
 
 use crate::error::ApiError;
+use crate::livekit::LiveKitJoin;
 
 /// Players watched at once on the server: each one's game encodes and uploads its view.
 pub const MAX_WATCHED: usize = 3;
-/// Members of the staff watching one player at once: Observer sends each of them the stream.
+/// Members of the staff watching one player at once.
 pub const MAX_VIEWERS: usize = 10;
 /// The longest a view lasts. Opening the player again starts a new one, audited as such.
 pub const MAX_MINUTES: u32 = 30;
@@ -18,7 +20,7 @@ pub const MAX_MINUTES: u32 = 30;
 /// way rather than asking the player's game again.
 pub const LINGER_SECONDS: u32 = 10;
 /// The subprotocol of a view's socket.
-pub const PROTOCOL: &str = "observer.view.v1";
+pub const PROTOCOL: &str = "observer.view.v2";
 
 /// `GET /api/servers/default/views`: the views under way and their limits.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
@@ -35,6 +37,8 @@ pub struct PlayerViews {
 #[ts(export)]
 pub struct PlayerViewsStatus {
     pub running: bool,
+    /// Whether the owner set up the LiveKit server the views go through.
+    pub livekit: bool,
 }
 
 /// A player whose view is under way, and who watches it.
@@ -69,17 +73,19 @@ impl PlayerViewLimits {
     }
 }
 
-/// A text message of a view's socket, from Observer to the panel.
+/// A message of a view's socket, from Observer to the panel.
 #[derive(Debug, Clone, PartialEq, Serialize, TS)]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 #[ts(export)]
 pub enum PlayerViewMessage {
-    /// The first message: who the view shows, and when it ends at the latest.
+    /// The first message: who the view shows, when it ends at the latest, and where the viewer
+    /// joins its room.
     Hello {
         net_id: u32,
         name: Option<String>,
         #[ts(as = "String")]
         until: Timestamp,
+        livekit: LiveKitJoin,
     },
     State {
         state: PlayerViewState,
@@ -103,11 +109,11 @@ pub enum PlayerViewMessage {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub enum PlayerViewState {
-    /// The player's game was asked and has sent nothing yet.
+    /// The player's game was asked and has not said it publishes yet.
     Asking,
     Live,
-    /// Nothing came from the player's game for a while: a loading screen, a pause, or a game that
-    /// stopped answering.
+    /// The player's game has not said it still publishes for a while: a game that stopped
+    /// answering, or lost its way to the server.
     Stalled,
 }
 
@@ -121,11 +127,14 @@ pub enum PlayerViewEnd {
     ServerStopped,
     /// The view reached its longest length.
     TimeUp,
-    /// The player's game cannot encode video: its browser lacks the encoder or WebGL.
+    /// The player's game cannot publish video: its browser lacks WebGL, the game's frame or what
+    /// LiveKit's client needs.
     Unsupported,
-    /// The player's game reported an error while it captured.
+    /// The player's game reported an error while it captured or published, or lost the LiveKit
+    /// server.
     CaptureFailed,
-    /// The player's game sent nothing in time: the view's resource did not reach it.
+    /// The player's game said nothing in time: the view's resource did not reach it, or it could
+    /// not reach the LiveKit server.
     NoAnswer,
     /// The owner turned the feature off.
     Off,
@@ -166,10 +175,18 @@ mod tests {
             net_id: 4,
             name: None,
             until: Timestamp::UNIX_EPOCH,
+            livekit: LiveKitJoin {
+                url: "wss://live.example.com".to_owned(),
+                token: "jwt".to_owned(),
+            },
         };
         assert_eq!(
             serde_json::to_value(&hello).unwrap(),
-            serde_json::json!({ "type": "hello", "netId": 4, "name": null, "until": "1970-01-01T00:00:00Z" })
+            serde_json::json!({
+                "type": "hello", "netId": 4, "name": null, "until": "1970-01-01T00:00:00Z",
+                "livekit": { "url": "wss://live.example.com", "token": "jwt" },
+            })
         );
+        assert!(!format!("{hello:?}").contains("jwt"), "no token in a log");
     }
 }

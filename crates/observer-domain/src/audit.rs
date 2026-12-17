@@ -358,6 +358,11 @@ pub enum AuditAction {
     DiscordSettingsRemoved,
     /// The target is the role's name; `details` hold its id and the Discord roles added and removed.
     DiscordLinksChanged,
+    /// `details` hold the server's address, the API key, and whether the secret changed. Never a
+    /// secret.
+    LivekitSettingsChanged,
+    /// The LiveKit server was forgotten: no player view can begin until another is set up.
+    LivekitSettingsRemoved,
     /// A Discord user was turned away at sign-in. The target is their Discord name; `details` hold
     /// their Discord id and the reason, as an `ErrorCode`.
     DiscordLoginRefused,
@@ -516,7 +521,7 @@ pub enum AuditAction {
 }
 
 impl AuditAction {
-    pub const ALL: [Self; 222] = [
+    pub const ALL: [Self; 224] = [
         Self::SetupCompleted,
         Self::SetupLinkCreated,
         Self::LoginSucceeded,
@@ -670,6 +675,8 @@ impl AuditAction {
         Self::DiscordSettingsChanged,
         Self::DiscordSettingsRemoved,
         Self::DiscordLinksChanged,
+        Self::LivekitSettingsChanged,
+        Self::LivekitSettingsRemoved,
         Self::DiscordLoginRefused,
         Self::DiscordRolesSynced,
         Self::LogsSettingsChanged,
@@ -897,6 +904,8 @@ impl AuditAction {
             Self::DiscordSettingsChanged => "discord_settings_changed",
             Self::DiscordSettingsRemoved => "discord_settings_removed",
             Self::DiscordLinksChanged => "discord_links_changed",
+            Self::LivekitSettingsChanged => "livekit_settings_changed",
+            Self::LivekitSettingsRemoved => "livekit_settings_removed",
             Self::DiscordLoginRefused => "discord_login_refused",
             Self::DiscordRolesSynced => "discord_roles_synced",
             Self::LogsSettingsChanged => "logs_settings_changed",

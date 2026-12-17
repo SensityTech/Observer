@@ -1,13 +1,13 @@
 //! The player views' resource and what passes through it. Observer writes the resource into the
-//! build beside the bridge, under a name drawn for each start; a watched player's game uploads its
-//! view to the resource's HTTP handler on FXServer's own endpoint, and Observer takes it there on
-//! loopback, by asking for the views it wants (`resource/observer_view/server.js`).
-//!
-//! What a game uploads is a run of records: the kind on one byte, the timestamp in microseconds on
-//! eight, the length on four, little-endian, then the bytes. The panel reads the same records.
+//! build beside the bridge, under a name drawn for each start, and asks it on loopback for the
+//! views it wants (`resource/observer_view/server.js`). A watched player's game publishes its view
+//! to the owner's LiveKit server, with the token the ask carries, and tells the resource's HTTP
+//! handler on FXServer's own endpoint how it goes; the answer says it for each view.
 //!
 //! The same ask names the marked players whose game keeps the last minutes of its view, and the
-//! answer brings what those games sent of a death since the last ask, in the same records.
+//! answer brings what those games uploaded of a death since the last ask: a run of records, the kind
+//! on one byte, the timestamp in microseconds on eight, the length on four, little-endian, then the
+//! bytes. The panel reads the same records.
 
 use std::fs;
 use std::io;
@@ -48,7 +48,7 @@ pub const BUFFER_QUALITY: Quality = Quality {
     kbps: 500,
 };
 
-const FILES: [(&str, &str); 4] = [
+const FILES: [(&str, &str); 5] = [
     (
         "fxmanifest.lua",
         include_str!("../../../resource/observer_view/fxmanifest.lua"),
@@ -65,6 +65,11 @@ const FILES: [(&str, &str); 4] = [
         "page.html",
         include_str!("../../../resource/observer_view/page.html"),
     ),
+    // LiveKit's client, as `web/package.json` pins it for the panel, which reads the same.
+    (
+        "livekit-client.umd.js",
+        include_str!("../../../resource/observer_view/livekit-client.umd.js"),
+    ),
 ];
 
 pub const RECORD_HEAD: usize = 13;
@@ -72,8 +77,7 @@ pub const RECORD_HEAD: usize = 13;
 pub const MAX_RECORD: usize = 1024 * 1024;
 /// The script answers an ask within a second when nothing comes; the rest is room.
 const PULL_TIMEOUT: Duration = Duration::from_secs(5);
-/// Three views a megabit each for a quarter of a second, with room for a backlog the script kept
-/// while Observer was slow: four mebibytes each, in base64.
+/// The clips of deaths the script kept while Observer was slow, in base64.
 const MAX_ANSWER: usize = 64 * 1024 * 1024;
 
 /// Puts the resource into the build's `system_resources` as `name`. The bridge's install, which
@@ -186,8 +190,8 @@ pub fn encode_record(kind: RecordKind, timestamp_us: i64, payload: &[u8]) -> Vec
     record
 }
 
-/// A view Observer wants, as the script reads it. `token` is what the player's game uploads
-/// under; `license` names who the server id must still be.
+/// A view Observer wants, as the script reads it. `token` is what the player's game reports
+/// under; `license` names who the server id must still be; `publish` where its view goes.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ViewAsk {
@@ -196,11 +200,28 @@ pub struct ViewAsk {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub license: Option<String>,
     pub token: String,
+    pub publish: Publish,
     pub width: u32,
     pub height: u32,
     pub fps: u32,
     pub kbps: u32,
     pub for_ms: u64,
+}
+
+/// The LiveKit server and the token a watched player's game publishes its view with.
+#[derive(Clone, PartialEq, Eq, Serialize)]
+pub struct Publish {
+    pub url: String,
+    pub token: String,
+}
+
+impl std::fmt::Debug for Publish {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("Publish")
+            .field("url", &self.url)
+            .finish_non_exhaustive()
+    }
 }
 
 /// The marked players whose game keeps its view, by server id, and how. Absent, or without
@@ -227,7 +248,7 @@ struct Ask<'a> {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub enum FeedState {
-    /// The game was told and has uploaded nothing yet.
+    /// The game was told and has not said it publishes yet.
     Asking,
     Live,
     Ended,
@@ -247,7 +268,7 @@ pub enum FeedEnd {
 #[derive(Deserialize)]
 struct RawAnswer {
     #[serde(default)]
-    views: Vec<RawFeed>,
+    views: Vec<Feed>,
     #[serde(default)]
     recordings: Vec<Value>,
     #[serde(default)]
@@ -371,26 +392,15 @@ pub fn whole_records(bytes: &[u8]) -> (usize, Option<(i64, i64)>) {
     (at, span)
 }
 
-#[derive(Deserialize)]
-struct RawFeed {
-    view: String,
-    state: FeedState,
-    reason: Option<FeedEnd>,
-    #[serde(default)]
-    gap: bool,
-    #[serde(default)]
-    records: String,
-}
-
-/// What the script holds of one view since the last ask.
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// What the script knows of one view since the last ask.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 pub struct Feed {
     pub view: String,
     pub state: FeedState,
     pub reason: Option<FeedEnd>,
-    /// The script dropped records Observer was slow to take: frames break until a key frame.
-    pub gap: bool,
-    pub records: Vec<Record>,
+    /// The game said it still publishes since the last ask.
+    #[serde(default)]
+    pub alive: bool,
 }
 
 /// Where Observer asks: the resource of one start on its endpoint, with that start's key.
@@ -414,8 +424,8 @@ impl std::fmt::Debug for ViewEndpoint {
 }
 
 /// Asks the script for `asks`, which starts those it does not run and stops the others, and for
-/// the marked players of `buffer` to keep their view; takes what their games uploaded since the
-/// last ask.
+/// the marked players of `buffer` to keep their view; takes how the views go and what the games
+/// uploaded of deaths since the last ask.
 pub async fn pull(
     endpoint: &ViewEndpoint,
     asks: &[ViewAsk],
@@ -450,26 +460,8 @@ fn read_answer(body: &[u8]) -> Result<Answer, ProbeError> {
     let answer: RawAnswer = serde_json::from_slice(body).map_err(|error| invalid(error.to_string()))?;
     let total = answer.recordings.len();
     let deaths: Vec<Death> = answer.recordings.iter().filter_map(death).collect();
-    let feeds = answer
-        .views
-        .into_iter()
-        .map(|feed| {
-            let bytes = Bytes::from(
-                STANDARD
-                    .decode(feed.records.as_bytes())
-                    .map_err(|error| invalid(error.to_string()))?,
-            );
-            Ok(Feed {
-                view: feed.view,
-                state: feed.state,
-                reason: feed.reason,
-                gap: feed.gap,
-                records: records(&bytes).map_err(|error| invalid(error.to_string()))?,
-            })
-        })
-        .collect::<Result<_, ProbeError>>()?;
     Ok(Answer {
-        feeds,
+        feeds: answer.views,
         refused: total - deaths.len(),
         deaths,
         dropped: answer.dropped,
@@ -495,21 +487,31 @@ mod tests {
         }
     }
 
-    /// FiveM serves the page at `https://cfx-nui-<resource>/`, and the game's browser blocks its
-    /// requests to plain HTTP as mixed content, but for loopback: a server reached on 127.0.0.1
-    /// never shows it.
+    /// FiveM serves the page of a resource from `cerulean` on at `https://cfx-nui-<resource>/`,
+    /// from which the game's browser blocks plain HTTP as mixed content but for loopback, and the
+    /// page of an older one at `nui://<resource>/` (nui-resources' `ResourceUI.cpp`): the clips go
+    /// to the server's plain-HTTP endpoint.
     #[test]
-    fn nothing_in_the_game_sends_to_the_servers_plain_http_endpoint() {
-        for (name, text) in FILES
-            .iter()
-            .filter(|(name, _)| ["page.html", "client.lua"].contains(name))
-        {
-            assert!(!text.contains("http://"), "{name} names a plain HTTP address");
-            assert!(
-                !text.contains("GetCurrentServerEndpoint"),
-                "{name} reaches for the server's endpoint"
-            );
-        }
+    fn the_page_is_served_where_it_may_send_to_the_servers_plain_http_endpoint() {
+        let manifest = FILES[0].1;
+        assert!(manifest.contains("fx_version 'bodacious'"), "{manifest}");
+        assert!(manifest.contains("'livekit-client.umd.js'"), "{manifest}");
+    }
+
+    #[test]
+    fn the_game_loads_the_livekit_client_the_panel_pins() {
+        let package: Value = serde_json::from_str(include_str!("../../../web/package.json")).unwrap();
+        let pinned = package["dependencies"]["livekit-client"].as_str().unwrap();
+        let client = FILES[4].1;
+        assert!(
+            client.contains(&format!("\"{pinned}\"")),
+            "the resource's client is not {pinned}"
+        );
+        assert!(
+            FILES[3]
+                .1
+                .contains(r#"<script src="livekit-client.umd.js"></script>"#)
+        );
     }
 
     #[test]
@@ -547,22 +549,20 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_gives_each_view_its_state_and_its_records() {
-        let frame = encode_record(RecordKind::KeyFrame, 7, &[4, 5]);
+    fn an_answer_gives_each_view_its_state_and_whether_its_game_still_publishes() {
         let body = serde_json::json!({
             "views": [
-                { "view": "a", "state": "live", "reason": null, "gap": true, "records": STANDARD.encode(&frame) },
-                { "view": "b", "state": "ended", "reason": "left", "gap": false, "records": "" },
-                { "view": "c", "state": "asking", "reason": null, "records": "" },
+                { "view": "a", "state": "live", "reason": null, "alive": true },
+                { "view": "b", "state": "ended", "reason": "left", "alive": false },
+                { "view": "c", "state": "asking", "reason": null },
             ]
         });
         let feeds = read_answer(body.to_string().as_bytes()).unwrap().feeds;
         assert_eq!(feeds[0].state, FeedState::Live);
-        assert!(feeds[0].gap);
-        assert_eq!(feeds[0].records[0].payload(), &[4, 5]);
+        assert!(feeds[0].alive);
         assert_eq!(feeds[1].reason, Some(FeedEnd::Left));
-        assert_eq!(feeds[1].records, []);
         assert_eq!(feeds[2].state, FeedState::Asking);
+        assert!(!feeds[2].alive);
     }
 
     #[test]
@@ -663,9 +663,9 @@ mod tests {
     }
 
     #[test]
-    fn an_answer_with_broken_records_is_refused() {
+    fn an_answer_with_a_view_of_no_known_state_is_refused() {
         let body = serde_json::json!({
-            "views": [{ "view": "a", "state": "live", "reason": null, "gap": false, "records": STANDARD.encode([1, 2]) }]
+            "views": [{ "view": "a", "state": "streaming", "reason": null }]
         });
         assert!(matches!(
             read_answer(body.to_string().as_bytes()),
@@ -680,16 +680,21 @@ mod tests {
             player: 3,
             license: None,
             token: "t".into(),
+            publish: Publish {
+                url: "wss://live.example.com".into(),
+                token: "jwt".into(),
+            },
             width: 960,
             height: 540,
             fps: 20,
             kbps: 1000,
             for_ms: 60_000,
         };
+        assert!(!format!("{ask:?}").contains("jwt"), "no token in a log");
         let json = serde_json::to_value([ask]).unwrap();
         assert_eq!(
             json,
-            serde_json::json!([{ "view": "v", "player": 3, "token": "t", "width": 960, "height": 540, "fps": 20, "kbps": 1000, "forMs": 60000 }])
+            serde_json::json!([{ "view": "v", "player": 3, "token": "t", "publish": { "url": "wss://live.example.com", "token": "jwt" }, "width": 960, "height": 540, "fps": 20, "kbps": 1000, "forMs": 60000 }])
         );
     }
 
@@ -699,7 +704,7 @@ mod tests {
         assert!(script.contains(&format!("const KEY_CONVAR = '{KEY_CONVAR}';")));
         assert!(script.contains(&format!("'{KEY_HEADER}'")));
         for name in [
-            "view", "player", "license", "token", "width", "height", "fps", "kbps", "forMs",
+            "view", "player", "license", "token", "publish", "width", "height", "fps", "kbps", "forMs",
         ] {
             assert!(script.contains(&format!("ask.{name}")), "{name}");
         }

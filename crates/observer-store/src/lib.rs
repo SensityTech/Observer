@@ -19,6 +19,7 @@ pub mod entities;
 pub mod features;
 pub mod files;
 pub mod launch;
+pub mod livekit;
 pub mod login_failures;
 pub mod logs;
 pub mod maintenance;

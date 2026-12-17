@@ -113,9 +113,9 @@ async fn the_views_say_whether_they_run_to_who_may_watch_even_while_they_are_off
     let on = server.call(Method::GET, STATUS, Some(&owner), None).await;
 
     assert_eq!(off.status, StatusCode::OK, "{}", off.text);
-    assert_eq!(off.json(), json!({ "running": false }));
+    assert_eq!(off.json(), json!({ "running": false, "livekit": false }));
     assert_eq!(refused.status, StatusCode::FORBIDDEN);
-    assert_eq!(on.json(), json!({ "running": true }));
+    assert_eq!(on.json(), json!({ "running": true, "livekit": false }));
 }
 
 #[tokio::test]

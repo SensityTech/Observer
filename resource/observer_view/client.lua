@@ -1,26 +1,20 @@
--- Hands the server's asks to this resource's page, which captures the player's view, sends the
--- server what the page uploads, and tells the server when the player dies. Nothing is shown to
--- the player.
+-- Hands the server's asks to this resource's page, which publishes the player's view to the
+-- owner's LiveKit server and uploads the clips of a death, and tells the server when the player
+-- dies. Nothing is shown to the player.
 local RESOURCE = GetCurrentResourceName()
+-- Where the player reached the server: the page reports to this resource's HTTP handler there.
+local ENDPOINT = ('http://%s/%s'):format(GetCurrentServerEndpoint(), RESOURCE)
 -- A death the damage event missed is seen by looking this often.
 local DEATH_CHECK_MS = 250
--- Uploads go as latent events, in bytes a second: FXServer drops a player whose ordinary events
--- pass 128 KiB a second (ServerEventPacketHandler.cpp), which a view does.
-local VIEW_BPS = 512 * 1024
-local CLIP_BPS = 256 * 1024
--- An upload the server has not answered this long after its rate let it arrive failed.
-local ANSWER_MS = 10000
 
 local buffering = nil
 local toldDeath = false
-local answers = {}
-local lastUpload = 0
 
 RegisterNetEvent(RESOURCE .. ':watch', function(ask)
     if type(ask) ~= 'table' then
         return
     end
-    SendNUIMessage({ type = 'watch', ask = ask })
+    SendNUIMessage({ type = 'watch', endpoint = ENDPOINT, ask = ask })
 end)
 
 RegisterNetEvent(RESOURCE .. ':stop', function(view)
@@ -32,7 +26,7 @@ RegisterNetEvent(RESOURCE .. ':buffer', function(ask)
         return
     end
     buffering = ask
-    SendNUIMessage({ type = 'buffer', ask = ask })
+    SendNUIMessage({ type = 'buffer', endpoint = ENDPOINT, ask = ask })
 end)
 
 RegisterNetEvent(RESOURCE .. ':unbuffer', function()
@@ -51,37 +45,8 @@ end)
 RegisterNUICallback('ready', function(_, reply)
     reply({})
     if buffering then
-        SendNUIMessage({ type = 'buffer', ask = buffering })
+        SendNUIMessage({ type = 'buffer', endpoint = ENDPOINT, ask = buffering })
     end
-end)
-
--- The page's upload, answered with the server's status once the server has it, or 0.
-RegisterNUICallback('upload', function(upload, reply)
-    if type(upload) ~= 'table' or type(upload.body) ~= 'string' or type(upload.query) ~= 'table' then
-        reply({ status = 0 })
-        return
-    end
-    lastUpload = lastUpload + 1
-    local id = lastUpload
-    local bps = upload.kind == 'clip' and CLIP_BPS or VIEW_BPS
-    answers[id] = reply
-    TriggerLatentServerEvent(RESOURCE .. ':upload', bps, id, upload.kind, upload.token, upload.query, upload.body)
-    SetTimeout(ANSWER_MS + math.floor(#upload.body * 1000 / bps), function()
-        local waiting = answers[id]
-        if waiting then
-            answers[id] = nil
-            waiting({ status = 0 })
-        end
-    end)
-end)
-
-RegisterNetEvent(RESOURCE .. ':uploaded', function(id, status)
-    local waiting = answers[id]
-    if not waiting then
-        return
-    end
-    answers[id] = nil
-    waiting({ status = status })
 end)
 
 -- The server id of the player behind `entity`, or of the driver of a vehicle: nil for anyone else,

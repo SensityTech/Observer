@@ -1,6 +1,7 @@
 //! The player views: those under way, and a view's socket. The socket sends where the view stands
-//! as JSON text and the records the player's game uploaded as binary frames, as the game wrote
-//! them; the panel sends nothing but pongs.
+//! as JSON text, its first message where the viewer joins the view's room on the owner's LiveKit
+//! server; the panel sends nothing but pongs. The socket lives as long as the viewer watches: its
+//! close is when Observer records that they stopped.
 
 use std::ops::ControlFlow;
 use std::sync::Arc;
@@ -12,7 +13,7 @@ use axum::extract::ws::rejection::WebSocketUpgradeRejection;
 use axum::extract::ws::{CloseFrame, Message, Utf8Bytes, WebSocket, WebSocketUpgrade};
 use axum::response::{IntoResponse, Response};
 use axum::{Extension, Json};
-use observer_app::{Caller, ViewPacket, Viewer};
+use observer_app::{Caller, Viewer};
 use observer_domain::error::ErrorCode;
 use observer_domain::features::Feature;
 use observer_domain::live::CLOSE_SESSION_ENDED;
@@ -41,9 +42,10 @@ pub(crate) async fn list(Server(state): Server) -> Json<PlayerViews> {
 }
 
 /// `GET /api/servers/default/views/status`, which answers while the views are off.
-pub(crate) async fn status(Server(state): Server) -> Json<PlayerViewsStatus> {
+pub(crate) async fn status(State(app): State<AppState>, Server(state): Server) -> Json<PlayerViewsStatus> {
     Json(PlayerViewsStatus {
         running: state.features.runs(Feature::Views),
+        livekit: app.livekit.configured(),
     })
 }
 
@@ -93,9 +95,7 @@ async fn serve(
             let refused = PlayerViewMessage::Refused {
                 error: Failure::from(error).told(),
             };
-            send(&mut socket, ViewPacket::Message(refused))
-                .await
-                .map(|()| CLOSE_NORMAL)
+            send(&mut socket, &refused).await.map(|()| CLOSE_NORMAL)
         }
     };
     if let Some(code) = code {
@@ -115,34 +115,26 @@ async fn run(
     mut caller: Caller,
     viewer: &mut Viewer,
 ) -> Option<u16> {
-    let mut first = vec![ViewPacket::Message(viewer.hello.clone())];
-    first.append(&mut viewer.backlog);
-    for packet in first {
-        send(socket, packet).await?;
+    send(socket, &viewer.hello).await?;
+    for message in std::mem::take(&mut viewer.backlog) {
+        send(socket, &message).await?;
     }
     let stop = state.live.stopping();
     let mut sessions = state.accounts.session_changes();
     let mut ping = interval_at(Instant::now() + PING_EVERY, PING_EVERY);
-    // A viewer who fell behind lost frames that the next ones need: it waits for a key frame.
-    let mut skipping = false;
     loop {
         tokio::select! {
             () = stop.cancelled() => return Some(CLOSE_GOING_AWAY),
-            packet = viewer.feed.recv() => match packet {
-                Ok(packet) => {
-                    if skipping && packet.is_frame() {
-                        continue;
-                    }
-                    if packet.is_key_frame() {
-                        skipping = false;
-                    }
-                    let ended = matches!(packet, ViewPacket::Message(PlayerViewMessage::Ended { .. }));
-                    send(socket, packet).await?;
+            message = viewer.feed.recv() => match message {
+                Ok(message) => {
+                    let ended = matches!(message, PlayerViewMessage::Ended { .. });
+                    send(socket, &message).await?;
                     if ended {
                         return Some(CLOSE_NORMAL);
                     }
                 }
-                Err(RecvError::Lagged(_)) => skipping = true,
+                // What it missed was where the view stood then: what comes next says where now.
+                Err(RecvError::Lagged(_)) => {}
                 Err(RecvError::Closed) => return Some(CLOSE_NORMAL),
             },
             frame = socket.recv() => match frame {
@@ -183,11 +175,7 @@ async fn recheck(
             let ended = PlayerViewMessage::Ended {
                 reason: PlayerViewEnd::Forbidden,
             };
-            ControlFlow::Break(
-                send(socket, ViewPacket::Message(ended))
-                    .await
-                    .map(|()| CLOSE_NORMAL),
-            )
+            ControlFlow::Break(send(socket, &ended).await.map(|()| CLOSE_NORMAL))
         }
         Ok(None) => {
             viewer.forbid();
@@ -200,14 +188,10 @@ async fn recheck(
     }
 }
 
-async fn send(socket: &mut WebSocket, packet: ViewPacket) -> Option<()> {
-    let message = match packet {
-        ViewPacket::Record(bytes) => Message::Binary(bytes),
-        ViewPacket::Message(message) => Message::Text(
-            serde_json::to_string(&message)
-                .expect("view messages have string keys only")
-                .into(),
-        ),
-    };
-    timeout(WRITE_LIMIT, socket.send(message)).await.ok()?.ok()
+async fn send(socket: &mut WebSocket, message: &PlayerViewMessage) -> Option<()> {
+    let text = serde_json::to_string(message).expect("view messages have string keys only");
+    timeout(WRITE_LIMIT, socket.send(Message::Text(text.into())))
+        .await
+        .ok()?
+        .ok()
 }

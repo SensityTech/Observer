@@ -7,6 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Context;
 use jiff::tz::TimeZone;
+use observer_app::livekit::LiveKit;
 use observer_app::{
     Accounts, Admission, AdmissionSetup, AdmissionTask, ArtifactsTask, AuditLog, Backups, BackupsHook,
     BackupsSetup, BackupsTask, Bans, BansSetup, BansTask, BeforeSpawn, BuildArchive, BuildCatalog, Changes,
@@ -58,6 +59,8 @@ pub struct Shared {
     pub run_as: Option<Arc<observer_platform::RunAs>>,
     /// Observer's own, but in the browser tests.
     pub schedule: ScheduleTimings,
+    /// The owner's LiveKit server, which every server's player views go through.
+    pub livekit: LiveKit,
 }
 
 /// One server's services and the tasks they run, until its stop.
@@ -122,6 +125,7 @@ impl ServerRun {
             #[cfg(any(windows, target_os = "linux"))]
             run_as,
             schedule: timings,
+            livekit,
         } = shared;
         let place = paths.server(id);
         let console_log = ConsoleLog::start(&place.console_logs, LogLimits::default(), TimeZone::system())
@@ -383,6 +387,7 @@ impl ServerRun {
             bans: bans.clone(),
             features: features.clone(),
             recordings: recordings.clone(),
+            livekit: livekit.clone(),
         });
         views.follow_marks();
         // Before FXServer boots too: it answers every connecting player, the bans' verdict included.

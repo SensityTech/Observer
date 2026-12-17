@@ -15,20 +15,33 @@ use crate::proxy::Remote;
 /// Everything the panel loads comes from Observer itself, but the tiles of Rockstar's map of
 /// GTA V, which the live map loads from Rockstar's servers when the owner picks it: images only,
 /// from that one host, without a referrer. `data:` images carry the grain texture; `blob:` ones
-/// the owner's map image, which the panel fetches with the session key.
-const CONTENT_SECURITY_POLICY: &str = "default-src 'self'; script-src 'self'; style-src 'self'; \
-    img-src 'self' data: blob: https://s.rsg.sc; font-src 'self'; connect-src 'self'; object-src 'none'; \
-    base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
+/// the owner's map image, which the panel fetches with the session key. The panel connects to the
+/// owner's LiveKit server too, once there is one, for the player views.
+const CONTENT_SECURITY_POLICY: [&str; 2] = [
+    "default-src 'self'; script-src 'self'; style-src 'self'; \
+    img-src 'self' data: blob: https://s.rsg.sc; font-src 'self'; connect-src 'self'",
+    "; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+];
+
+fn content_security_policy(livekit: Option<&str>) -> HeaderValue {
+    let [head, tail] = CONTENT_SECURITY_POLICY;
+    let policy = match livekit {
+        Some(sources) => format!("{head} {sources}{tail}"),
+        None => format!("{head}{tail}"),
+    };
+    HeaderValue::from_str(&policy).unwrap_or_else(|_| HeaderValue::from_static("default-src 'none'"))
+}
 
 const PERMISSIONS_POLICY: &str = "camera=(), geolocation=(), microphone=(), payment=(), usb=()";
 
-pub(crate) async fn headers(request: Request, next: Next) -> Response {
+pub(crate) async fn headers(State(state): State<AppState>, request: Request, next: Next) -> Response {
+    let livekit = state.livekit.connect_sources();
     let mut response = next.run(request).await;
     let headers = response.headers_mut();
 
     headers.insert(
         header::CONTENT_SECURITY_POLICY,
-        HeaderValue::from_static(CONTENT_SECURITY_POLICY),
+        content_security_policy(livekit.as_deref()),
     );
     headers.insert(
         header::X_CONTENT_TYPE_OPTIONS,
