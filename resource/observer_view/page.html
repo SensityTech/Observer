@@ -232,6 +232,8 @@
       // published as one video track. The player's game receives nothing from the room.
       async function publish(session, ask) {
         if (typeof LivekitClient !== 'object') return report(session, 'unsupported', 'livekit');
+        // Its info lines land in the player's F8 console every 30 seconds.
+        LivekitClient.setLogLevel('warn');
         const { width, height } = size(ask);
         const canvas = document.createElement('canvas');
         canvas.width = width;
