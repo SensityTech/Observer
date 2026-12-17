@@ -10,8 +10,9 @@ use observer_domain::recordings::RecordingRole;
 use observer_fxserver::views::Death;
 use tokio::time::Instant;
 
-/// How long a recording waits for its parts after the death is first heard of.
-pub(crate) const WAIT: Duration = Duration::from_secs(60);
+/// How long a recording waits for its parts after the death is first heard of: a game sends five
+/// minutes of its view, base64 over its own connection at 256 KiB a second, in about 85 seconds.
+pub(crate) const WAIT: Duration = Duration::from_secs(180);
 /// What one part may weigh: five minutes at half a megabit a second are under twenty mebibytes.
 pub(crate) const MAX_PART: usize = 64 * 1024 * 1024;
 /// The recordings already written whose late parts are left aside rather than begun again.

@@ -295,7 +295,7 @@ impl Bans {
             return "never".to_owned();
         };
         let zone = self.inner.schedule.borrow().zone.clone();
-        let local = ends_at.to_zoned(TimeZone::get(&zone).unwrap_or(TimeZone::UTC));
+        let local = ends_at.to_zoned_datetime(TimeZone::get(&zone).unwrap_or(TimeZone::UTC));
         format!("{} ({zone})", local.strftime("%Y-%m-%d %H:%M"))
     }
 

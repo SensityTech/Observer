@@ -66,8 +66,23 @@ pub fn tcp_listeners(port: u16) -> io::Result<Vec<Listener>> {
 #[cfg(test)]
 mod tests {
     use std::net::TcpListener;
+    use std::time::{Duration, Instant};
 
     use super::*;
+
+    /// The listeners on `port` once none is left, or those still there after a while. On Linux a
+    /// process another test forks holds a copy of every descriptor until it runs its program, the
+    /// listener just closed included.
+    fn once_closed(port: u16) -> Vec<Listener> {
+        let deadline = Instant::now() + Duration::from_secs(10);
+        loop {
+            let listeners = tcp_listeners(port).unwrap();
+            if listeners.is_empty() || Instant::now() >= deadline {
+                return listeners;
+            }
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    }
 
     #[test]
     fn a_listening_process_is_found_by_its_port_with_its_executable() {
@@ -87,6 +102,6 @@ mod tests {
             own.file_name()
         );
         drop(listener);
-        assert_eq!(tcp_listeners(port).unwrap(), Vec::new());
+        assert_eq!(once_closed(port), Vec::new());
     }
 }

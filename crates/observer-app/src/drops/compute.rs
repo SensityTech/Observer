@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use jiff::tz::TimeZone;
-use jiff::{Timestamp, ToSpan as _, Zoned};
+use jiff::{Timestamp, ToSpan as _, ZonedDateTime};
 use observer_domain::drops::stats::{self, Comparison, Verdict};
 use observer_domain::drops::{
     BeforeAfter, CategoryCount, CategoryShare, ChangeEvent, ChangeKind, ChangeMarker, ChartCategory,
@@ -72,11 +72,11 @@ impl Windows {
         let days = range.days();
         let from_ms = stored::hour_of(now_ms - days * DAY_MS) * 1000;
         if range == DropsRange::Day {
-            let here = now.to_zoned(zone.clone());
+            let here = now.to_zoned_datetime(zone.clone());
             let midnight = here
                 .start_of_day()
                 .map_or(from_ms, |start| start.timestamp().as_millisecond());
-            let yesterday = |zoned: &Zoned| {
+            let yesterday = |zoned: &ZonedDateTime| {
                 zoned
                     .checked_sub(1.day())
                     .map_or(zoned.timestamp().as_millisecond() - DAY_MS, |day| {
@@ -85,7 +85,7 @@ impl Windows {
             };
             let midnight_zoned = Timestamp::from_millisecond(midnight)
                 .unwrap_or(now)
-                .to_zoned(zone.clone());
+                .to_zoned_datetime(zone.clone());
             return Self {
                 from_ms,
                 to_ms: now_ms,
@@ -287,7 +287,7 @@ fn day_starts(zone: &TimeZone, from_ms: i64, to_ms: i64) -> Vec<i64> {
     let Ok(first) = Timestamp::from_millisecond(from_ms) else {
         return Vec::new();
     };
-    let Ok(mut day) = first.to_zoned(zone.clone()).start_of_day() else {
+    let Ok(mut day) = first.to_zoned_datetime(zone.clone()).start_of_day() else {
         return Vec::new();
     };
     let mut starts = Vec::new();
@@ -1142,7 +1142,7 @@ pub(super) fn day_rates(
     for day in starts.windows(2).filter(|day| day[0] < to_ms && day[0] <= now_ms) {
         let counts = hours.between(day[0], day[1]);
         let date = Timestamp::from_millisecond(day[0])
-            .map(|start| start.to_zoned(zone.clone()).date().to_string())
+            .map(|start| start.to_zoned_datetime(zone.clone()).date().to_string())
             .unwrap_or_default();
         days.push(DayRates {
             day: date,

@@ -15,10 +15,10 @@ use std::mem::ManuallyDrop;
 use std::os::fd::{AsRawFd, BorrowedFd, FromRawFd, OwnedFd};
 use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock, mpsc};
 use std::thread;
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 use rustix::io::{Errno, FdFlags};
 use rustix::pipe::PipeFlags;
@@ -223,8 +223,15 @@ fn signal_group(group: Pid, signal: Signal) -> io::Result<()> {
 
 /// Unique to this spawn, across Observers too: the pid file keeps it for the next one.
 fn tree_marker() -> String {
-    let since_epoch = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
-    format!("{}-{}", std::process::id(), since_epoch.as_nanos())
+    marker_at(SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default())
+}
+
+/// The count tells apart two spawns that read the same time: a tree killed as a whole kills
+/// every process carrying its marker.
+fn marker_at(since_epoch: Duration) -> String {
+    static SPAWNS: AtomicU64 = AtomicU64::new(0);
+    let spawn = SPAWNS.fetch_add(1, Ordering::Relaxed);
+    format!("{}-{}-{spawn}", std::process::id(), since_epoch.as_nanos())
 }
 
 fn pid_of(pid: u32) -> io::Result<Pid> {
@@ -291,6 +298,13 @@ mod tests {
             args: vec!["-c".into(), script.into()],
             cwd: std::env::temp_dir(),
         }
+    }
+
+    #[test]
+    fn two_spawns_that_read_the_same_time_get_markers_of_their_own() {
+        let now = Duration::from_secs(1_765_000_000);
+
+        assert_ne!(marker_at(now), marker_at(now));
     }
 
     async fn read_all(output: &mut Output) -> Vec<u8> {

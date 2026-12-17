@@ -138,7 +138,7 @@ pub(super) fn split_days(start_ms: i64, end_ms: i64, zone: &TimeZone) -> Vec<(St
     let day_of = |ms: i64| {
         Timestamp::from_millisecond(ms)
             .ok()
-            .map(|at| at.to_zoned(zone.clone()).date())
+            .map(|at| at.to_zoned_datetime(zone.clone()).date())
     };
     let mut days = Vec::new();
     let mut from = start_ms.min(end_ms);
@@ -146,7 +146,7 @@ pub(super) fn split_days(start_ms: i64, end_ms: i64, zone: &TimeZone) -> Vec<(St
         let next = date
             .tomorrow()
             .ok()
-            .and_then(|tomorrow| tomorrow.to_zoned(zone.clone()).ok())
+            .and_then(|tomorrow| tomorrow.to_zoned_datetime(zone.clone()).ok())
             .map_or(end_ms, |zoned| zoned.timestamp().as_millisecond());
         let until = next.min(end_ms).max(from);
         days.push((date.to_string(), until - from));

@@ -81,7 +81,7 @@ pub(super) fn hours(conn: &Connection, zone: &TimeZone, now: i64) -> Result<Play
         let Ok(at) = Timestamp::from_second(ts) else {
             continue;
         };
-        let local = at.to_zoned(zone.clone());
+        let local = at.to_zoned_datetime(zone.clone());
         let day = usize::try_from(local.weekday().to_monday_zero_offset()).unwrap_or_default();
         let hour = usize::try_from(local.hour()).unwrap_or_default();
         let cell = &mut cells[day * 24 + hour];

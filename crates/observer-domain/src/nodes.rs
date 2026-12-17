@@ -39,6 +39,7 @@ pub struct NodeEntry {
     pub name: String,
     pub state: NodeState,
     /// Online since, offline since it was last seen, or waiting for its pairing since.
+    #[ts(as = "Option<String>")]
     pub since: Option<Timestamp>,
     /// The version of Observer it announced when it last connected.
     pub version: Option<String>,
@@ -47,12 +48,15 @@ pub struct NodeEntry {
     /// A short fingerprint of its key, once paired.
     pub key: Option<String>,
     /// While a pairing string waits to be used.
+    #[ts(as = "Option<String>")]
     pub pairing_expires_at: Option<Timestamp>,
+    #[ts(as = "String")]
     pub created_at: Timestamp,
     /// What the account that asked holds on at least one of its servers, implications included;
     /// each server says what it holds there.
     pub permissions: Permissions,
     /// When the hub's owner asked it to run the hub's version, until it does.
+    #[ts(as = "Option<String>")]
     pub update_requested_at: Option<Timestamp>,
     /// The hub's version, while the node runs an older one: what asking it to update has it run.
     pub update_to: Option<String>,
@@ -104,6 +108,7 @@ pub struct NodeAdd {
 pub struct NodePairing {
     pub node: NodeEntry,
     pub pairing: String,
+    #[ts(as = "String")]
     pub expires_at: Timestamp,
 }
 
@@ -127,8 +132,10 @@ pub struct NodeHub {
     pub hub_key: String,
     /// Whether the hub's certificate is pinned, rather than checked against public authorities.
     pub pinned_certificate: bool,
+    #[ts(as = "String")]
     pub paired_at: Timestamp,
     pub link: HubLinkState,
+    #[ts(as = "Option<String>")]
     pub since: Option<Timestamp>,
     /// Why the last attempt to connect failed.
     pub error: Option<crate::error::ErrorCode>,
@@ -190,6 +197,7 @@ pub struct NodeAuditEntry {
     pub node: String,
     /// The entry's id at the node.
     pub seq: i64,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub actor_kind: String,
     pub actor_id: Option<i64>,
@@ -203,6 +211,7 @@ pub struct NodeAuditEntry {
     pub details: serde_json::Value,
     /// The node's server the entry is about; null for the node's Observer itself.
     pub server: Option<String>,
+    #[ts(as = "String")]
     pub received_at: Timestamp,
 }
 
@@ -232,8 +241,10 @@ pub struct NodeAuditFilter {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub outcome: Option<crate::audit::Outcome>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub from: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    #[ts(as = "Option<String>")]
     pub to: Option<Timestamp>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub before: Option<i64>,

@@ -44,6 +44,7 @@ pub struct PlayerViewsStatus {
 pub struct WatchedPlayer {
     pub net_id: u32,
     pub name: Option<String>,
+    #[ts(as = "String")]
     pub since: Timestamp,
     /// The usernames of the staff watching, each once.
     pub viewers: Vec<String>,
@@ -77,6 +78,7 @@ pub enum PlayerViewMessage {
     Hello {
         net_id: u32,
         name: Option<String>,
+        #[ts(as = "String")]
         until: Timestamp,
     },
     State {

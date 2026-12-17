@@ -177,6 +177,7 @@ pub struct ReadinessResource {
 pub struct ReadinessReport {
     /// The edition the server runs: on Enhanced the report is what is left to finish.
     pub edition: Edition,
+    #[ts(as = "String")]
     pub generated_at: Timestamp,
     pub elapsed_ms: u64,
     /// Every resource with a manifest, in the order FXServer's walk finds them.

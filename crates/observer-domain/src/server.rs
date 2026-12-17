@@ -156,6 +156,7 @@ pub struct PlayerCount {
 #[ts(export)]
 pub struct StartedResource {
     pub name: String,
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// What FXServer counted after its name as it started.
     pub warnings: u32,
@@ -172,6 +173,7 @@ pub struct StartCommand {
     /// Its argument as written: a resource, or a category in brackets.
     pub target: String,
     /// When FXServer came to it.
+    #[ts(as = "String")]
     pub since: Timestamp,
     /// How many of the resources it starts are up or refused to start, out of `of`.
     pub done: u32,
@@ -211,6 +213,7 @@ pub struct StartProgress {
     pub slowest: Vec<SlowResource>,
     /// When Observer takes the start for stuck and restarts it, should FXServer start no resource
     /// until then. Null with hang detection off, and once the cfg has run.
+    #[ts(as = "Option<String>")]
     pub stuck_at: Option<Timestamp>,
     /// What `POST /servers/default/start/extend` adds to `stuckAt`, in minutes.
     pub extension_minutes: u32,
@@ -233,8 +236,10 @@ pub struct ReleasedHold {
 #[ts(export)]
 pub struct StopProgress {
     /// When `observer:shuttingDown` went out.
+    #[ts(as = "String")]
     pub since: Timestamp,
     /// When FXServer quits whoever still holds the stop.
+    #[ts(as = "String")]
     pub limit_at: Timestamp,
     /// The resources that hold the stop now, in name order.
     pub holding: Vec<String>,
@@ -288,6 +293,7 @@ pub struct MissingFile {
 #[ts(export)]
 pub struct StartWarnings {
     /// Null when Observer has not started FXServer since it started itself.
+    #[ts(as = "Option<String>")]
     pub started_at: Option<Timestamp>,
     pub heavy: Vec<HeavyAsset>,
     pub missing: Vec<MissingFile>,
@@ -303,8 +309,10 @@ pub struct ServerStatus {
     pub state: ServerState,
     /// Null until the first change of state.
     pub cause: Option<StateCause>,
+    #[ts(as = "String")]
     pub since: Timestamp,
     /// When the server that runs now started, which its uptime counts from.
+    #[ts(as = "Option<String>")]
     pub started_at: Option<Timestamp>,
     /// How many times Observer started FXServer since it started itself.
     pub generation: u32,
@@ -313,6 +321,7 @@ pub struct ServerStatus {
     pub build: Option<u32>,
     pub players: Option<PlayerCount>,
     /// When the restart after a failure is due.
+    #[ts(as = "Option<String>")]
     pub restart_at: Option<Timestamp>,
     pub launch: LaunchReadiness,
     /// `sv_projectName` without its colour codes, as of the last run that set it.
@@ -453,6 +462,7 @@ pub struct LogFile {
     /// `console-2026-10-28.log`, which the download route takes back.
     pub name: String,
     pub bytes: u64,
+    #[ts(as = "String")]
     pub modified_at: Timestamp,
 }
 

@@ -113,7 +113,9 @@ pub struct ConsoleFinding {
     /// What FXServer said of it: the error, the type expected.
     pub detail: Option<String>,
     pub count: u64,
+    #[ts(as = "String")]
     pub first_at: Timestamp,
+    #[ts(as = "String")]
     pub last_at: Timestamp,
     /// The last such line, as the console shows it.
     pub line: String,

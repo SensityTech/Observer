@@ -450,9 +450,11 @@ pub struct CrashNote {
     pub note: CrashNoteFields,
     /// Who wrote it: a member of the staff, or the name a file gave.
     pub author: String,
+    #[ts(as = "String")]
     pub written: Timestamp,
     /// Who changed it last here, and when.
     pub edited_by: Option<String>,
+    #[ts(as = "Option<String>")]
     pub edited: Option<Timestamp>,
     /// What an edit sends back, so that two edits never overwrite each other.
     pub version: i64,
@@ -478,6 +480,7 @@ pub struct CrashFinding {
     pub player: Option<DropPlayer>,
     pub text: String,
     pub by: String,
+    #[ts(as = "String")]
     pub at: Timestamp,
 }
 
@@ -556,6 +559,7 @@ pub struct KnowledgeFile {
     /// Always `observer.crash-knowledge`.
     pub format: String,
     pub version: u32,
+    #[ts(as = "Option<String>")]
     pub exported: Option<Timestamp>,
     pub entries: Vec<KnowledgeFileEntry>,
 }
@@ -567,7 +571,9 @@ pub struct KnowledgeFileEntry {
     /// The same on every server the entry travels to.
     pub key: String,
     pub author: String,
+    #[ts(as = "String")]
     pub written: Timestamp,
+    #[ts(as = "Option<String>")]
     pub updated: Option<Timestamp>,
     pub note: CrashNoteFields,
 }

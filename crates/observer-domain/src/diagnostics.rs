@@ -62,6 +62,7 @@ impl ProcessKind {
 pub struct TreeProcess {
     pub id: i64,
     /// When the run it belongs to started.
+    #[ts(as = "String")]
     pub run_started: Timestamp,
     pub generation: u32,
     /// The latest start's.
@@ -74,9 +75,12 @@ pub struct TreeProcess {
     pub command_line: Option<String>,
     pub truncated: bool,
     pub kind: ProcessKind,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
+    #[ts(as = "String")]
     pub last_started_at: Timestamp,
     /// When the latest start ended; `None` while it runs.
+    #[ts(as = "Option<String>")]
     pub ended_at: Option<Timestamp>,
     pub count: u32,
 }
@@ -153,7 +157,9 @@ pub struct Destination {
     pub open: u32,
     /// The most seen open at once.
     pub peak: u32,
+    #[ts(as = "String")]
     pub first_seen: Timestamp,
+    #[ts(as = "String")]
     pub last_seen: Timestamp,
 }
 
@@ -287,8 +293,10 @@ pub struct CrashFile {
 #[ts(export)]
 pub struct Crash {
     pub id: i64,
+    #[ts(as = "String")]
     pub at: Timestamp,
     pub kind: CrashKind,
+    #[ts(as = "Option<String>")]
     pub run_started: Option<Timestamp>,
     pub generation: Option<u32>,
     pub build: Option<u32>,
@@ -306,6 +314,7 @@ pub struct Crash {
     pub files: Vec<CrashFile>,
     /// Crashes with the same signature over the last 7 days, this one included.
     pub group: Option<CrashGroup>,
+    #[ts(as = "String")]
     pub updated_at: Timestamp,
 }
 
@@ -314,6 +323,7 @@ pub struct Crash {
 #[ts(export)]
 pub struct CrashGroup {
     pub count: u32,
+    #[ts(as = "String")]
     pub first_at: Timestamp,
 }
 
@@ -430,7 +440,9 @@ pub struct Alert {
     /// `process:<id>`, `crash:<id>` or `listing:<start>`.
     pub key: String,
     pub kind: AlertKind,
+    #[ts(as = "String")]
     pub at: Timestamp,
+    #[ts(as = "String")]
     pub last_at: Timestamp,
     pub count: u32,
     /// The program's file name, for a shell.
@@ -477,6 +489,7 @@ pub struct AlertException {
 pub struct AlertList {
     pub alerts: Vec<Alert>,
     /// The start of the window the list covers.
+    #[ts(as = "String")]
     pub since: Timestamp,
 }
 

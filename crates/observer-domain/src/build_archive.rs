@@ -145,6 +145,7 @@ pub struct ArchivedBuild {
     pub kind: KeptKind,
     pub source: KeptSource,
     pub bytes: u64,
+    #[ts(as = "String")]
     pub kept_at: Timestamp,
     /// The SHA-256 of the archive; none for a folder's copy.
     pub sha256: Option<String>,
@@ -178,6 +179,7 @@ pub struct ArchiveJob {
     pub program: ServerProgram,
     pub build: u32,
     pub step: JobStep,
+    #[ts(as = "String")]
     pub started_at: Timestamp,
     pub download: Option<DownloadProgress>,
     /// The builds still to download after this one.
@@ -192,6 +194,7 @@ pub struct ArchiveOutcome {
     pub kind: ArchiveJobKind,
     pub program: ServerProgram,
     pub build: u32,
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// None when the build was kept.
     pub failure: Option<InstallFailure>,
@@ -202,6 +205,7 @@ pub struct ArchiveOutcome {
 #[serde(rename_all = "camelCase")]
 #[ts(export)]
 pub struct ArchiveCheck {
+    #[ts(as = "String")]
     pub at: Timestamp,
     /// No listing could be read: what Cfx.re offers is as the look before found it.
     pub failed: bool,

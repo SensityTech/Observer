@@ -436,7 +436,7 @@ impl Driver {
     }
 
     async fn restart(&self, target: &Target) -> Option<Miss> {
-        let local = target.at.to_zoned(self.settings.zone.clone());
+        let local = target.at.to_zoned_datetime(self.settings.zone.clone());
         let restart = ScheduledRestart {
             at: target.at,
             source: target.source,

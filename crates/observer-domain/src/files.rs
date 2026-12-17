@@ -781,6 +781,7 @@ pub struct ServiceAccess {
     pub daily_budget: Option<u64>,
     /// Bytes it uploaded since midnight UTC.
     pub budget_used: u64,
+    #[ts(as = "Option<String>")]
     pub last_login_at: Option<jiff::Timestamp>,
     pub last_login_ip: Option<String>,
     pub version: i64,
@@ -797,7 +798,7 @@ pub struct ServiceChange {
     pub networks: Vec<String>,
     /// When its key stops working, 365 days from now at most; `None` leaves the key as it is.
     #[serde(default)]
-    #[ts(optional)]
+    #[ts(optional, as = "Option<String>")]
     pub expires_at: Option<jiff::Timestamp>,
     #[serde(default)]
     pub max_rate: Option<u64>,
@@ -838,6 +839,7 @@ pub struct FileSession {
     pub ip: String,
     /// The servers whose folders it reaches, by id.
     pub servers: Vec<String>,
+    #[ts(as = "String")]
     pub opened_at: jiff::Timestamp,
     /// Files opened for reading, and the bytes read from them.
     pub read: Transfer,
@@ -935,6 +937,7 @@ pub struct UserAccess {
     pub is_owner: bool,
     pub groups: Vec<i64>,
     pub keys: usize,
+    #[ts(as = "Option<String>")]
     pub last_login_at: Option<jiff::Timestamp>,
 }
 
@@ -984,8 +987,11 @@ pub struct AccessKey {
     /// `SHA256:` and the digest, as OpenSSH prints it.
     pub fingerprint: String,
     pub comment: String,
+    #[ts(as = "String")]
     pub created_at: jiff::Timestamp,
+    #[ts(as = "Option<String>")]
     pub expires_at: Option<jiff::Timestamp>,
+    #[ts(as = "Option<String>")]
     pub last_used_at: Option<jiff::Timestamp>,
     pub last_used_ip: Option<String>,
 }

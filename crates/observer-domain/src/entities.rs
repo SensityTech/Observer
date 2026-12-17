@@ -161,6 +161,7 @@ pub struct EntitiesLive {
     /// Counts the sweeps of a run.
     pub sweep: u32,
     /// When Observer took the last sweep.
+    #[ts(as = "Option<String>")]
     pub at: Option<Timestamp>,
     pub unavailable: Option<EntitiesUnavailable>,
     pub counts: Option<EntityCounts>,

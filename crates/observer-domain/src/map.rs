@@ -105,6 +105,7 @@ pub struct MapImage {
     pub width: u32,
     pub height: u32,
     pub bytes: u64,
+    #[ts(as = "String")]
     pub added_at: Timestamp,
     pub added_by: String,
     /// Changes with each image, for the panel to load the new one.
@@ -186,6 +187,7 @@ pub struct MapPlayer {
 pub struct MapLive {
     pub players: Vec<MapPlayer>,
     /// When the bridge took them; `None` before the first report.
+    #[ts(as = "Option<String>")]
     pub at: Option<Timestamp>,
     /// Connected players without a position yet: still loading, or just joined.
     pub waiting: u32,

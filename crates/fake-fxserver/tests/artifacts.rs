@@ -643,10 +643,13 @@ async fn a_build_silent_when_its_probation_ends_does_not_pass_it() {
     let after = lab.artifacts.status().borrow().clone();
 
     assert_eq!(silent.probation.map(|probation| probation.build), Some(NEW));
-    let probation = after.probation.unwrap();
+    let server = lab.supervision.status().borrow().clone();
+    let probation = after
+        .probation
+        .unwrap_or_else(|| panic!("the probation ended: {after:#?}\nthe server: {server:#?}"));
     assert_eq!((probation.build, probation.passes_at), (NEW, None));
     assert_eq!(after.last_healthy.map(|healthy| healthy.build), Some(HEALTHY));
-    assert_eq!(lab.supervision.status().borrow().state, ServerState::Degraded);
+    assert_eq!(server.state, ServerState::Degraded);
     assert_eq!(lab.audited(AuditAction::ProbationPassed).await.len(), 0);
     lab.stop().await;
 }

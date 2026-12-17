@@ -419,7 +419,7 @@ pub(crate) fn resolve_one_off(
         (None, Some(time)) => {
             let minute = parse_time(time).ok_or(ErrorCode::InvalidRequest)?;
             let earliest = now + SignedDuration::from_mins(1);
-            let today = now.to_zoned(zone.clone()).date();
+            let today = now.to_zoned_datetime(zone.clone()).date();
             let mut date = today.yesterday().unwrap_or(today);
             for _ in 0..4 {
                 if let Some(at) = wall_passes(date, minute, zone)
@@ -1013,7 +1013,7 @@ pub(crate) fn fixed_occurrences(
     // From the day before, so that a time just before `after` can still drop one the clock
     // change moved next to it; one day more for the one that may be dropped.
     let days = count.div_ceil(minutes.len()) + 3;
-    let start = after.to_zoned(zone.clone()).date();
+    let start = after.to_zoned_datetime(zone.clone()).date();
     let mut date = start.yesterday().unwrap_or(start);
     let mut found: Vec<(Timestamp, bool, &String)> = Vec::new();
     for _ in 0..days {
@@ -1092,7 +1092,7 @@ fn wall_passes(date: jiff::civil::Date, minute: i32, zone: &TimeZone) -> [Option
 }
 
 fn local_time(at: Timestamp, zone: &TimeZone) -> String {
-    let zoned = at.to_zoned(zone.clone());
+    let zoned = at.to_zoned_datetime(zone.clone());
     format!("{:02}:{:02}", zoned.hour(), zoned.minute())
 }
 

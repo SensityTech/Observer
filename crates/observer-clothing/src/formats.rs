@@ -6,6 +6,8 @@
 //! The engine is `minijinja` with no loader: a template reaches no file, no network and no other
 //! template, and its work is metered, so that a loop that never ends stops.
 
+use minijinja::syntax::SyntaxConfig;
+use minijinja::value::Serde;
 use minijinja::{Environment, UndefinedBehavior, Value};
 use serde::Serialize;
 
@@ -169,24 +171,28 @@ pub fn context(plan: &BuildPlan) -> Value {
     let dump_json = crate::dump::clothes_dump(plan);
     let dump: serde_json::Value = serde_json::from_str(&dump_json).unwrap_or_default();
     let hidden = hidden::hidden_indexes(&plan.genders);
-    Value::from_serialize(serde_json::json!({
+    Value::from(Serde(serde_json::json!({
         "resource": plan.resource,
         "packs": dump.get("packs").cloned().unwrap_or_default(),
         "genders": dump.get("genders").cloned().unwrap_or_default(),
         "hidden": hidden_tree(&hidden),
         "dump_json": dump_json,
-    }))
+    })))
 }
 
-fn environment() -> Environment<'static> {
+fn environment() -> Result<Environment<'static>, minijinja::Error> {
     let mut environment = Environment::new();
     environment.set_undefined_behavior(UndefinedBehavior::Strict);
     environment.set_fuel(Some(FUEL));
-    environment.set_keep_trailing_newline(true);
-    // A line that holds only a block tag leaves nothing behind it, as most Jinja users expect.
-    environment.set_trim_blocks(true);
-    environment.set_lstrip_blocks(true);
-    environment
+    environment.set_syntax(
+        SyntaxConfig::builder()
+            .keep_trailing_newline(true)
+            // A line that holds only a block tag leaves nothing behind it, as most Jinja users expect.
+            .trim_blocks(true)
+            .lstrip_blocks(true)
+            .build()?,
+    );
+    Ok(environment)
 }
 
 fn template_error(error: &minijinja::Error) -> FormatError {
@@ -200,7 +206,7 @@ fn template_error(error: &minijinja::Error) -> FormatError {
 
 /// Renders a format, then checks the output is valid for its language.
 pub fn render(format: &OutputFormat, context: &Value) -> Result<String, FormatError> {
-    let environment = environment();
+    let environment = environment().map_err(|error| template_error(&error))?;
     let template = environment
         .template_from_str(&format.template)
         .map_err(|error| template_error(&error))?;
@@ -224,5 +230,33 @@ pub fn validate(language: FormatLanguage, text: &str) -> Result<(), FormatError>
             crate::lua::check(text).map_err(|(line, message)| FormatError::Invalid { line, message })
         }
         FormatLanguage::Text => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn text(template: &str) -> OutputFormat {
+        OutputFormat {
+            name: "shop".to_owned(),
+            file: "shop.txt".to_owned(),
+            language: FormatLanguage::Text,
+            template: template.to_owned(),
+            enabled: true,
+        }
+    }
+
+    #[test]
+    fn a_template_that_divides_by_zero_fails_with_its_line() {
+        let context = Value::from(Serde(serde_json::json!({ "resource": "clothes" })));
+
+        for template in [
+            "{{ resource }}\n{{ 5 is divisibleby 0 }}",
+            "{{ resource }}\n{{ 1 / 0 }}",
+        ] {
+            let error = render(&text(template), &context).unwrap_err();
+            assert_eq!(error.line(), Some(2), "{template}: {error}");
+        }
     }
 }

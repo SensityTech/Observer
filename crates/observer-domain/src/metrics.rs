@@ -1096,6 +1096,7 @@ pub struct StartResource {
 #[ts(export)]
 pub struct StartSummary {
     pub id: i64,
+    #[ts(as = "String")]
     pub started_at: jiff::Timestamp,
     /// From FXServer's process starting to the server being ready, when both were seen.
     pub took_ms: Option<u64>,
