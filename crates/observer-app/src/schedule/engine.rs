@@ -560,7 +560,9 @@ impl State {
             .into_iter()
             .next()?;
         let soon = at.duration_since(started_at) < minutes(stored.skip_after_start);
-        let skipped = self.plan.skip.as_ref().is_some_and(|skip| skip.at == at);
+        // One skipped for the one-off comes back with it: this start then skips it too.
+        let replaced = self.plan.one_off.as_ref().and_then(|one_off| one_off.replaces);
+        let skipped = self.plan_skips(at) && replaced != Some(at);
         let settled = self.plan.settled.is_some_and(|settled| at <= settled);
         (soon && !skipped && !settled).then_some(AutoSkip { at, started_at })
     }
@@ -575,9 +577,32 @@ impl State {
         if !next || one_off.keeps_next {
             return None;
         }
-        self.recent_start(settings, one_off.at + RESTART_TAKES)
-            .map(|skip| skip.at)
+        self.delayed_past(settings, one_off.at)
+            .filter(|(_, soon)| *soon)
+            .map(|(occurrence, _)| occurrence)
+            .or_else(|| {
+                self.recent_start(settings, one_off.at + RESTART_TAKES)
+                    .map(|skip| skip.at)
+            })
             .filter(|at| self.auto_skip.is_none_or(|skip| skip.at != *at))
+    }
+
+    /// The occurrence whose own time a one-off at `at` comes after, when it was delayed past it, and
+    /// whether it comes too soon after the start the one-off makes.
+    fn delayed_past(&self, settings: &Settings, at: Timestamp) -> Option<(Timestamp, bool)> {
+        let stored = &settings.stored;
+        let delay = self
+            .plan
+            .delay
+            .as_ref()
+            .filter(|delay| delay.occurrence <= at && at < delay.to)?;
+        let left = delay.to.duration_since(at + RESTART_TAKES);
+        (stored.mode == ScheduleMode::FixedTimes && !self.plan_skips(delay.occurrence))
+            .then_some((delay.occurrence, left < minutes(stored.skip_after_start)))
+    }
+
+    fn plan_skips(&self, occurrence: Timestamp) -> bool {
+        self.plan.skip.as_ref().is_some_and(|skip| skip.at == occurrence)
     }
 
     fn skip(&mut self, settings: &Settings, now: Timestamp, by: &str) -> Result<Applied, ApiError> {
@@ -611,6 +636,7 @@ impl State {
         if let Some(one_off) = &mut self.plan.one_off {
             one_off.keeps_next = true;
         }
+        self.auto_skip.take_if(|skip| skip.at == at);
         Ok(Applied::Restored { at })
     }
 
@@ -620,14 +646,15 @@ impl State {
         self.plan.skip.take_if(|_| ends > now).map(|skip| skip.at)
     }
 
-    /// Brings back the restart a one-off that will not happen was planned in place of.
+    /// Brings back the restart a one-off that will not happen was planned in place of, unless the
+    /// last start skips it anyway.
     fn give_back(&mut self, replaced: Option<Timestamp>, now: Timestamp) -> Option<Timestamp> {
         let skip = self.plan.skip.as_ref()?;
-        if Some(skip.at) == replaced {
-            self.unskip(now)
-        } else {
-            None
+        if Some(skip.at) != replaced {
+            return None;
         }
+        self.unskip(now)
+            .filter(|at| self.auto_skip.is_none_or(|skip| skip.at != *at))
     }
 
     /// When the skipped restart would have happened: its occurrence, or the time it was delayed to.
@@ -701,6 +728,9 @@ impl State {
         let mut keeps_next = previous.as_ref().is_some_and(|previous| previous.keeps_next);
         if let Some(replace_next) = replace_next {
             self.give_back(replaces, now);
+            if !replace_next {
+                self.auto_skip.take_if(|skip| replaces == Some(skip.at));
+            }
             keeps_next = !replace_next;
             replaces = if replace_next {
                 self.skip_for_one_off(settings, now, by)?
@@ -814,8 +844,7 @@ impl State {
         if let Some(one_off) = &mut self.plan.one_off {
             one_off.replaces.take_if(|replaced| Some(*replaced) != skipped);
         }
-        // A restart settles every occurrence whose own time passed, a delayed one included: what
-        // it was delayed for is done.
+        // What a restart settled was delayed for is done.
         let settled = self.plan.settled;
         self.plan
             .delay
@@ -857,8 +886,15 @@ impl State {
                 effects.push(Effect::EmptySkipped(target));
             }
             Some(ServerState::Online | ServerState::Degraded) => {
-                // Nothing that was due by now fires after this restart.
-                self.settle(now);
+                // Nothing that was due by now fires after this restart, but for the one delayed
+                // past it that it leaves to happen.
+                let left = self
+                    .delayed_past(settings, now)
+                    .filter(|(_, soon)| {
+                        target.source == RestartSource::OneOff && (target.keeps_next || !soon)
+                    })
+                    .map(|(occurrence, _)| occurrence - SignedDuration::from_millis(1));
+                self.settle(left.unwrap_or(now));
                 self.asked = Some(Asked {
                     generation: self.server.as_ref().map_or(0, |view| view.generation),
                     target: target.clone(),

@@ -27,6 +27,7 @@ Restarting in a few minutes, finding or banning a player, and reading why the se
 - A crash that FXServer came back from within half a minute was missing from **Recent** on the Overview.
 - The status bar said that no restart was coming while Observer waited to start FXServer again after a failure. It now says when.
 - The time left before a restart read a minute too long just after it was planned: a restart in five minutes showed as six minutes ahead.
+- A restart of the schedule moved later was dropped, with nothing said, by a single restart that came between its own time and the new one. It now happens, unless the schedule skips a restart that comes so soon after a start.
 - A settings page left open while someone else saved it kept the values from before, and saving put them back over theirs. The fields nobody touched now follow what is saved, and what you typed stays, also while a save is under way.
 - The Diagnostics page emptied itself when the panel lost Observer for a moment, and closed the crash being read. It now keeps what it had and says that it may be out of date.
 - A format whose template tested a number for divisibility by zero (`is divisibleby 0`) failed on a panic of the template engine. It now fails as any template error does, with its line.

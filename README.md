@@ -2480,7 +2480,8 @@ same window once, with when it will install.
   restart** waits for the schedule's next restart, a single one included: your resources hear its
   warnings as usual, `observer:shuttingDown` says `scheduled`, and the restart takes a few seconds
   longer. Plan a single restart, from **Next restart** at the top of every page, to update in a few
-  minutes with notice.
+  minutes with notice. The update does not remember that **Instead of the next one** was turned off for
+  it: the schedule's next restart is then skipped if it comes too soon after that start.
   FXServer comes back if it ran, whatever **Start FXServer with Observer** says; a stopped server
   stays stopped.
 - **The swap.** Observer keeps the previous executable beside the new one, as `observer.previous`
