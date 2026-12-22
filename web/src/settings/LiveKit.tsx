@@ -69,7 +69,7 @@ export function LiveKitSettings() {
                     <SettingsForm>
                         <LiveKitForm key={on ? 'on' : 'off'} stored={settings.data} onOutcome={setOutcome} />
                     </SettingsForm>
-                    {settings.data !== null && <Forget />}
+                    {settings.data !== null && <Forget onForgotten={() => setOutcome(null)} />}
                 </>
             )}
         </>
@@ -213,7 +213,7 @@ function LiveKitForm({
     );
 }
 
-function Forget() {
+function Forget({ onForgotten }: { onForgotten: () => void }) {
     const { t } = useI18n();
     const words = t.settings.livekit.forget;
     const client = useQueryClient();
@@ -237,6 +237,7 @@ function Forget() {
                     action={async () => {
                         await removeLiveKitSettings();
                         setAsked(false);
+                        onForgotten();
                         client.setQueryData(livekitSettingsQuery.queryKey, null);
                         void client.invalidateQueries({ queryKey: viewsStatusQuery.queryKey });
                     }}

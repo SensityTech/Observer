@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { DiscordSettings } from '../api/generated/DiscordSettings';
 import type { User } from '../api/generated/User';
@@ -39,17 +39,22 @@ const ADA: User = {
 /** The Discord category over a server that holds `now`, each save kept in the list returned. */
 const serve = (now: DiscordSettings | null) => {
     const sent: unknown[] = [];
+    let forgotten = false;
     vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string, init: RequestInit) => {
             const route = `${init.method ?? 'GET'} ${String(input).replace(/^\/api/, '')}`;
             if (route === 'GET /settings/discord') {
-                return Response.json(now);
+                return Response.json(forgotten ? null : now);
             }
             if (route === 'PUT /settings/discord') {
                 const body = JSON.parse(String(init.body)) as Record<string, string>;
                 sent.push(body);
                 return Response.json({ ...STORED, ...body, version: (now?.version ?? 0) + 1 });
+            }
+            if (route === 'DELETE /settings/discord') {
+                forgotten = true;
+                return new Response(null, { status: 204 });
             }
             if (route === 'GET /users') {
                 return Response.json([ADA]);
@@ -67,6 +72,15 @@ const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const save = () => fireEvent.click(screen.getByRole('button', { name: en.settings.bar.save }));
 
 describe('Discord sign-in settings', () => {
+    beforeAll(() => {
+        HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+            this.open = true;
+        };
+        HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+            this.open = false;
+        };
+    });
+
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
@@ -122,6 +136,21 @@ describe('Discord sign-in settings', () => {
         const staff = screen.getByRole('region', { name: words.staff });
         expect(within(staff).getByText('ada.lovelace')).not.toBeNull();
         expect(within(staff).getByText(words.noAccess)).not.toBeNull();
+    });
+
+    it('should say nothing more of the last save once it is turned off', async () => {
+        serve(STORED);
+        await openSettings('/settings/discord');
+        fireEvent.change(await screen.findByLabelText(items.discordApplication.label), {
+            target: { value: '1100000000000000009' },
+        });
+        save();
+        expect(await screen.findByText(words.saved)).not.toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: words.turnOff.button }));
+        fireEvent.click(await screen.findByRole('button', { name: words.turnOff.submit }));
+        expect(await screen.findByText(words.steps.title)).not.toBeNull();
+        expect(screen.queryByText(words.saved)).toBeNull();
     });
 
     it('should say when Discord refused the last reading of the roles', async () => {

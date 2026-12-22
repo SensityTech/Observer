@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, screen, waitFor } from '@testing-library/react';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
 import type { LiveKitSettings } from '../api/generated/LiveKitSettings';
 import { en } from '../i18n/english';
@@ -18,12 +18,13 @@ const STORED: LiveKitSettings = {
 /** The LiveKit category over a server that holds `now`, each save kept in the list returned. */
 const serve = (now: LiveKitSettings | null, refusal?: { code: string; params: object }) => {
     const sent: unknown[] = [];
+    let forgotten = false;
     vi.stubGlobal(
         'fetch',
         vi.fn(async (input: string, init: RequestInit) => {
             const route = `${init.method ?? 'GET'} ${String(input).replace(/^\/api/, '')}`;
             if (route === 'GET /settings/livekit') {
-                return Response.json(now);
+                return Response.json(forgotten ? null : now);
             }
             if (route === 'PUT /settings/livekit') {
                 const body = JSON.parse(String(init.body)) as Record<string, string>;
@@ -32,6 +33,10 @@ const serve = (now: LiveKitSettings | null, refusal?: { code: string; params: ob
                     return Response.json(refusal, { status: 400 });
                 }
                 return Response.json({ ...STORED, ...body, version: (now?.version ?? 0) + 1 });
+            }
+            if (route === 'DELETE /settings/livekit') {
+                forgotten = true;
+                return new Response(null, { status: 204 });
             }
             return Response.json({ code: 'not_found', params: {} }, { status: 404 });
         }),
@@ -43,6 +48,15 @@ const field = (label: string) => screen.getByLabelText<HTMLInputElement>(label);
 const save = () => fireEvent.click(screen.getByRole('button', { name: en.settings.bar.save }));
 
 describe('LiveKit settings', () => {
+    beforeAll(() => {
+        HTMLDialogElement.prototype.showModal ??= function (this: HTMLDialogElement) {
+            this.open = true;
+        };
+        HTMLDialogElement.prototype.close ??= function (this: HTMLDialogElement) {
+            this.open = false;
+        };
+    });
+
     afterEach(() => {
         cleanup();
         vi.unstubAllGlobals();
@@ -78,6 +92,22 @@ describe('LiveKit settings', () => {
         fireEvent.change(field(items.livekitUrl.label), { target: { value: 'wss://other.example.com' } });
         save();
         expect(await screen.findByRole('button', { name: en.common.reload })).not.toBeNull();
+    });
+
+    it('should say nothing more of the last save once the server is forgotten', async () => {
+        serve(STORED);
+        await openSettings('/settings/livekit');
+        fireEvent.change(await screen.findByLabelText(items.livekitUrl.label), {
+            target: { value: 'wss://other.example.com' },
+        });
+        save();
+        expect(await screen.findByText(words.saved)).not.toBeNull();
+
+        fireEvent.click(screen.getByRole('button', { name: words.forget.button }));
+        fireEvent.click(await screen.findByRole('button', { name: words.forget.submit }));
+        expect(await screen.findByText(words.steps.title)).not.toBeNull();
+        expect(screen.queryByText(words.saved)).toBeNull();
+        expect(screen.queryByRole('button', { name: en.common.reload })).toBeNull();
     });
 
     it('should keep the stored secret unless it is replaced', async () => {

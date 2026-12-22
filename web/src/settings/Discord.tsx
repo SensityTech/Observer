@@ -63,7 +63,7 @@ export function DiscordSettings() {
                         <DiscordForm key={on ? 'on' : 'off'} stored={settings.data} onOutcome={setOutcome} />
                     </SettingsForm>
                     {settings.data !== null && <Staff stored={settings.data} />}
-                    {settings.data !== null && <TurnOff />}
+                    {settings.data !== null && <TurnOff onOff={() => setOutcome(null)} />}
                 </>
             )}
         </>
@@ -311,7 +311,7 @@ function Staff({ stored }: { stored: Stored }) {
     );
 }
 
-function TurnOff() {
+function TurnOff({ onOff }: { onOff: () => void }) {
     const { t } = useI18n();
     const words = t.settings.discord;
     const client = useQueryClient();
@@ -335,6 +335,7 @@ function TurnOff() {
                     action={async () => {
                         await removeDiscordSettings();
                         setAsked(false);
+                        onOff();
                         client.setQueryData(discordSettingsQuery.queryKey, null);
                         void client.invalidateQueries({ queryKey: usersQuery.queryKey });
                         void client.invalidateQueries({ queryKey: ['discord'] });
