@@ -14,7 +14,7 @@ use observer_domain::updates::{SIGNATURE, UpdateFailure};
 use observer_store::scratch::Scratch;
 
 use super::*;
-use crate::supervision::ScheduledRestart;
+use crate::supervision::{ScheduledRefusal, ScheduledRestart};
 use crate::{Accounts, AuditLog, Client, PasswordCost, Running, Servers, Setup};
 
 const WAIT: Duration = Duration::from_secs(20);
@@ -153,6 +153,20 @@ impl Lab {
                     when: UpdateWhen::Now,
                 },
             )
+            .await
+    }
+
+    /// The restart that ada planned, once its time comes.
+    async fn planned_restart(&self) -> Result<(), ScheduledRefusal> {
+        self.supervision
+            .restart_on_schedule(&ScheduledRestart {
+                at: self.clock.now(),
+                source: RestartSource::OneOff,
+                by: "ada".to_owned(),
+                planned_by: Some("ada".to_owned()),
+                message: Some("Garage update".to_owned()),
+                local: "10:00 Europe/Paris".to_owned(),
+            })
             .await
     }
 
@@ -575,17 +589,7 @@ async fn an_install_in_the_place_of_a_planned_restart_carries_why_it_was_planned
     lab.updates.check().await;
     lab.job_at(UpdateStep::Wait).await;
 
-    lab.supervision
-        .restart_on_schedule(&ScheduledRestart {
-            at: lab.clock.now(),
-            source: RestartSource::OneOff,
-            by: "ada".to_owned(),
-            planned_by: Some("ada".to_owned()),
-            message: Some("Garage update".to_owned()),
-            local: "10:00 Europe/Paris".to_owned(),
-        })
-        .await
-        .unwrap();
+    lab.planned_restart().await.unwrap();
     let takeover = tokio::time::timeout(WAIT, lab.takeovers.recv())
         .await
         .unwrap()
@@ -598,6 +602,22 @@ async fn an_install_in_the_place_of_a_planned_restart_carries_why_it_was_planned
         })
     );
     assert!(takeover.fxserver);
+}
+
+#[tokio::test]
+async fn a_planned_restart_happens_when_the_install_that_would_take_its_place_fails() {
+    let mut lab = Lab::new("0.1.0", FakeRelease::new("0.2.0", EXECUTABLE)).await;
+    std::fs::write(lab.dir.path().join("backups"), b"where the folder would go").unwrap();
+    lab.auto_install(true).await;
+    lab.updates.check().await;
+    lab.job_at(UpdateStep::Wait).await;
+
+    let restart = lab.planned_restart().await;
+
+    // The restart itself, which the lab's lack of launch settings stops.
+    assert_eq!(restart, Err(ScheduledRefusal::LaunchInvalid));
+    assert_eq!(lab.job_ended().await.failure, Some(UpdateFailure::Io));
+    assert!(lab.takeovers.try_recv().is_err());
 }
 
 #[test]

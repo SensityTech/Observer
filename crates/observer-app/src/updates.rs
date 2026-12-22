@@ -35,6 +35,7 @@ use tracing::{info, warn};
 
 use crate::artifacts::DownloadRate;
 use crate::audit::Record;
+use crate::supervision::HandedRestart;
 use crate::{Caller, Clock, Error, ReplacedRestart, Supervision};
 
 /// The first check waits a little, so that Observer's start does not wait on GitHub.
@@ -649,10 +650,11 @@ async fn run_job(inner: Arc<Inner>, begun: Begun) {
         Ok(sha256) => sha256,
         Err(error) => return inner.fail(&version, UpdateFailure::Io, &error).await,
     };
-    let scheduled = match when {
+    // Held until the install goes through: let go of before that, the restart happens as planned.
+    let handed = match when {
         UpdateWhen::ScheduledRestart if !hurry.is_cancelled() => {
             match wait_for_restart(&inner, &cancel, &hurry, automatic).await {
-                Waited::Restart(replaced) => Some(replaced),
+                Waited::Restart(handed) => Some(handed),
                 Waited::Now => None,
                 Waited::Cancelled => return,
             }
@@ -672,11 +674,18 @@ async fn run_job(inner: Arc<Inner>, begun: Begun) {
     if !restarting {
         return;
     }
-    let fxserver = scheduled.is_some() || runs(inner.supervision.status().borrow().state);
+    let fxserver = handed.is_some() || runs(inner.supervision.status().borrow().state);
     let database_backup = match inner.db.backup(BackupKind::PreUpdate).await {
         Ok(backup) => backup,
-        Err(error) => return inner.fail(&version, UpdateFailure::Io, &error).await,
+        Err(error) => {
+            drop(handed);
+            return inner.fail(&version, UpdateFailure::Io, &error).await;
+        }
     };
+    let scheduled = handed.map(|HandedRestart { replaced, taken }| {
+        let _ = taken.send(());
+        replaced
+    });
     info!(
         version,
         scheduled = scheduled.is_some(),
@@ -774,8 +783,8 @@ async fn stage(
 
 /// How an install's wait for a scheduled restart ends.
 enum Waited {
-    /// The restart's time came, and the install takes its place.
-    Restart(ReplacedRestart),
+    /// The restart's time came, for the install to take its place.
+    Restart(HandedRestart),
     Now,
     Cancelled,
 }
@@ -804,7 +813,9 @@ async fn wait_for_restart(
         let at = inner.next_restart();
         inner.update_job(|slot| slot.view.restart_at = at);
         tokio::select! {
-            taken = &mut takeover => return taken.map_or(Waited::Cancelled, Waited::Restart),
+            // First: a restart handed over in the same moment as the rest is not let go of.
+            biased;
+            handed = &mut takeover => return handed.map_or(Waited::Cancelled, Waited::Restart),
             () = hurry.cancelled() => {
                 inner.supervision.keep_next_restart();
                 return Waited::Now;

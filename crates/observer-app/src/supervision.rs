@@ -152,9 +152,8 @@ struct Inner {
     /// The setup's reads of the host's folders under way: each holds a blocking thread, which a
     /// drive that stops answering keeps.
     folder_reads: Semaphore,
-    /// An install of a release that waits for the next scheduled restart: told when it comes, in
-    /// the place of the restart.
-    takeover: Mutex<Option<oneshot::Sender<ReplacedRestart>>>,
+    /// An install of a release that waits for the next scheduled restart, to take its place.
+    takeover: Mutex<Option<oneshot::Sender<HandedRestart>>>,
     /// What the console of the latest start showed that points at a fault.
     findings: Arc<Mutex<findings::Findings>>,
     unlisted: watch::Receiver<Option<Unlisted>>,
@@ -302,6 +301,14 @@ pub(crate) struct ScheduledRestart {
 pub struct ReplacedRestart {
     /// Why it was planned, for the players.
     pub message: Option<String>,
+}
+
+/// A scheduled restart whose time came, for an install of a release to take its place: `taken` is
+/// answered once nothing can keep the install from it. Dropped unanswered, the restart happens.
+#[derive(Debug)]
+pub(crate) struct HandedRestart {
+    pub replaced: ReplacedRestart,
+    pub taken: oneshot::Sender<()>,
 }
 
 /// Why the schedule's restart did not happen.
@@ -516,7 +523,7 @@ impl Supervision {
 
     /// Lets the next scheduled restart go to an install of a release instead: `takeover` hears of
     /// it, and FXServer keeps running until Observer stops it. A second call replaces the first.
-    pub(crate) fn hand_next_restart(&self, takeover: oneshot::Sender<ReplacedRestart>) {
+    pub(crate) fn hand_next_restart(&self, takeover: oneshot::Sender<HandedRestart>) {
         *self.inner.takeover.lock().unwrap_or_else(PoisonError::into_inner) = Some(takeover);
     }
 
@@ -665,18 +672,7 @@ impl Supervision {
             self.promote_pending().await;
         }
         // A build waiting for this restart is selected all the same: the new release starts it.
-        let takeover = self
-            .inner
-            .takeover
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .take();
-        let replaced = ReplacedRestart {
-            message: restart.message.clone(),
-        };
-        if let Some(takeover) = takeover
-            && takeover.send(replaced).is_ok()
-        {
+        if self.taken_by_an_install(restart).await {
             self.note(SCHEDULE, "Observer restarts into its new release at this restart");
             return Ok(());
         }
@@ -716,6 +712,27 @@ impl Supervision {
             warn!(%error, "cannot audit the scheduled restart");
         }
         Ok(())
+    }
+
+    /// Whether an install of a release waits for `restart` and goes through in its place.
+    async fn taken_by_an_install(&self, restart: &ScheduledRestart) -> bool {
+        let takeover = self
+            .inner
+            .takeover
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .take();
+        let Some(takeover) = takeover else {
+            return false;
+        };
+        let (taken, answer) = oneshot::channel();
+        let handed = HandedRestart {
+            replaced: ReplacedRestart {
+                message: restart.message.clone(),
+            },
+            taken,
+        };
+        takeover.send(handed).is_ok() && answer.await.is_ok()
     }
 
     /// Makes a build waiting for the scheduled restart the selected one, or drops it when it is
