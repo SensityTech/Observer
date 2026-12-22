@@ -637,6 +637,7 @@ export const audit = section('audit', {
         invalid: 'Invalides',
         known: 'Déjà importés',
         endsAt: 'Fin',
+        refusalLanguage: 'Langue du refus',
         refusalMessage: 'Message de refus',
         tokenMatches: 'Jetons matériels à faire correspondre',
         templates: 'Modèles de ban',

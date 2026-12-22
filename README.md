@@ -2089,7 +2089,9 @@ on a connecting player is checked against the new end and reads the new reason.
 
 The bridge holds each connecting player on `playerConnecting` while Observer checks them, which takes
 milliseconds. A banned player is refused with the **refusal message** of the settings' Bans and kicks
-category: it can name the reason, when the ban ends and the ban ID to quote in an appeal. If Observer
+category: it can name the reason, when the ban ends and the ban ID to quote in an appeal. The end is
+written in English or in French, as that category says: `22 December 2026 at 18:00 (Europe/Paris)`, or
+`never`; `22 décembre 2026 à 18:00 (Europe/Paris)`, or `jamais (ban définitif)`. If Observer
 has not answered within 5 seconds, the player gets in, and Observer drops them once they joined if a
 ban holds them. A player banned while playing is dropped at once. By default one hardware token in
 common is enough to refuse a player; the settings can ask for more, or for none. Addresses are never

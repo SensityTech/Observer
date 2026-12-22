@@ -27,7 +27,8 @@ impl Server {
 
     /// A change behind `Reauthenticated(SETTINGS_MANAGE)`, which follows the owner's choice.
     async fn change_ban_settings(&self, session: &Session) -> Reply {
-        let settings = json!({ "message": "Banned: {reason}", "tokenMatches": 2, "templates": [] });
+        let settings =
+            json!({ "message": "Banned: {reason}", "language": "fr", "tokenMatches": 2, "templates": [] });
         self.call(Method::PUT, BAN_SETTINGS, Some(session), Some(settings))
             .await
     }

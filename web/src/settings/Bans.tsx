@@ -7,13 +7,16 @@ import {
     banTemplatesQuery,
     bansSettingsQuery,
     characters,
+    ENDS_EXAMPLES,
     MAX_MESSAGE,
     MAX_TEMPLATES,
     MAX_TOKENS,
     saveBansSettings,
+    STANDARD_MESSAGES,
 } from '../api/bans';
 import type { BansSettings as Settings } from '../api/generated/BansSettings';
 import type { BanTemplate } from '../api/generated/BanTemplate';
+import type { Language } from '../api/generated/Language';
 import { Permission } from '../api/generated/Permission';
 import { allows, useMe } from '../auth/me';
 import {
@@ -33,19 +36,20 @@ import { FieldError, inputClass } from '../components/Field';
 import { Notice } from '../components/Notice';
 import { errorMessage } from '../i18n/errors';
 import { useI18n } from '../i18n/I18nProvider';
+import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/locales';
 import { cn } from '../lib/cn';
 import { fill } from '../lib/fill';
 import { SettingsForm, useSection } from './Form';
 import { KickSettings } from './Kicks';
 import { MessageEditor } from './MessageEditor';
-import { CategoryHead, SettingRow, SettingsGroup } from './Row';
+import { CategoryHead, Segmented, SettingRow, SettingsGroup } from './Row';
 
 type Outcome = { tone: 'success' | 'danger'; message: string };
 const PLACEHOLDERS = ['reason', 'ends', 'id', 'name', 'by'] as const;
 
 /** A template of the draft, with a key of its own: the list is reordered, and two may read alike while typed. */
 type Row = BanTemplate & { key: number };
-type Draft = { message: string; tokenMatches: string; templates: Row[] };
+type Draft = { message: string; language: Language; tokenMatches: string; templates: Row[] };
 /** A template being added or edited, in a dialog outside the settings' form. */
 type Asking = {
     template: BanTemplate | null;
@@ -56,12 +60,23 @@ type Move = 'up' | 'down';
 
 const draftFrom = (stored: Settings): Draft => ({
     message: stored.message,
+    language: stored.language,
     tokenMatches: String(stored.tokenMatches),
     templates: stored.templates.map((template, key) => ({ ...template, key })),
 });
 
 const sameTemplate = (one: BanTemplate, other: BanTemplate | undefined) =>
     one.reason === other?.reason && one.minutes === other.minutes;
+
+/** The standard message still as it came speaks the language chosen; one the owner wrote stays theirs. */
+const speaking = (language: Language) => (current: Draft) => ({
+    ...current,
+    language,
+    message:
+        current.message.trim() === STANDARD_MESSAGES[current.language]
+            ? STANDARD_MESSAGES[language]
+            : current.message,
+});
 
 const templatesOf = (rows: Row[]) => (current: Draft) => ({ ...current, templates: rows });
 
@@ -147,6 +162,7 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
         draft.templates.length !== stored.templates.length ||
         draft.templates.some((template, index) => !sameTemplate(template, stored.templates[index]));
     const changed = [
+        ...(draft.language !== stored.language ? (['refusalLanguage'] as const) : []),
         ...(draft.message !== stored.message ? (['refusalMessage'] as const) : []),
         ...(tokens !== stored.tokenMatches ? (['tokenMatches'] as const) : []),
         ...(templatesChanged ? (['banTemplates'] as const) : []),
@@ -155,6 +171,7 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
         mutationFn: () =>
             saveBansSettings({
                 message: draft.message,
+                language: draft.language,
                 tokenMatches: tokens,
                 templates: draft.templates.map(({ reason, minutes }) => ({ reason, minutes })),
             }),
@@ -241,12 +258,28 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
                 })),
         });
     const full = draft.templates.length >= MAX_TEMPLATES;
+    const ends = ENDS_EXAMPLES[draft.language];
 
     return (
         <fieldset disabled={!canManage} className="flex min-w-0 flex-col gap-4">
             {!canManage && <Notice>{words.readOnly}</Notice>}
             {outcome !== null && <Notice tone={outcome.tone}>{outcome.message}</Notice>}
             <SettingsGroup title={words.bans}>
+                <SettingRow id="refusalLanguage" changed={canManage && changed.includes('refusalLanguage')}>
+                    {(ids) => (
+                        <>
+                            <Segmented
+                                ids={ids}
+                                name="refusalLanguage"
+                                choices={LANGUAGES}
+                                words={LANGUAGE_NAMES}
+                                value={draft.language}
+                                onChange={(language) => setDraft(speaking(language))}
+                            />
+                            <p className="text-small text-ink-3">{words.endsReads(ends.at, ends.never)}</p>
+                        </>
+                    )}
+                </SettingRow>
                 <SettingRow
                     id="refusalMessage"
                     field
@@ -263,7 +296,7 @@ function BansForm({ stored, onAsk }: { stored: Settings; onAsk: (asking: Asking)
                             previewLabel={words.preview}
                             preview={fill(draft.message.trim(), {
                                 reason: words.example.reason,
-                                ends: words.example.ends,
+                                ends: ends.at,
                                 id: words.example.code,
                                 name: words.example.name,
                                 by: words.example.by,

@@ -147,6 +147,7 @@ describe('auditDetails', () => {
     it('should list the ban templates before and after, each with its length', () => {
         expect(
             auditDetails(en, format, {
+                refusalLanguage: { before: 'en', after: 'fr' },
                 refusalMessage: { before: 'Banned.', after: 'Banned: {reason}' },
                 tokenMatches: { before: 1, after: 2 },
                 templates: {
@@ -158,7 +159,7 @@ describe('auditDetails', () => {
                 },
             }),
         ).toBe(
-            'Refusal message: Banned. → Banned: {reason} · Hardware tokens to match: 1 → 2 · Ban templates: none → Cheating (Permanent), Insults (3 days)',
+            'Language of the refusal: English → Français · Refusal message: Banned. → Banned: {reason} · Hardware tokens to match: 1 → 2 · Ban templates: none → Cheating (Permanent), Insults (3 days)',
         );
     });
 

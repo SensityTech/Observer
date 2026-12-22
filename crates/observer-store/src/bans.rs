@@ -6,6 +6,7 @@ use std::collections::HashSet;
 use std::fmt::Write as _;
 
 use jiff::Timestamp;
+use observer_domain::accounts::Language;
 use observer_domain::bans::{
     Ban, BanCounts, BanEdit, BanEndChange, BanFilter, BanLift, BanReasonChange, BanState, BanTemplate,
     BansSettings, HubBan,
@@ -18,6 +19,7 @@ use crate::settings;
 use crate::time::Utc;
 
 const MESSAGE: &str = "bans.message";
+const LANGUAGE: &str = "bans.language";
 const TOKEN_MATCHES: &str = "bans.token_matches";
 /// How a hardware token and the licence are stored among a ban's identifiers.
 pub const TOKEN: &str = "token";
@@ -738,6 +740,9 @@ pub fn settings(conn: &Connection) -> Result<BansSettings, StoreError> {
     let defaults = BansSettings::default();
     let stored = BansSettings {
         message: settings::get(conn, MESSAGE)?.unwrap_or(defaults.message.clone()),
+        language: settings::get(conn, LANGUAGE)?
+            .and_then(|name| Language::from_name(&name))
+            .unwrap_or(defaults.language),
         token_matches: settings::get(conn, TOKEN_MATCHES)?
             .and_then(|value| value.parse().ok())
             .unwrap_or(defaults.token_matches),
@@ -766,6 +771,7 @@ pub fn templates(conn: &Connection) -> Result<Vec<BanTemplate>, StoreError> {
 
 pub fn save_settings(tx: &Transaction<'_>, saved: &BansSettings) -> Result<(), StoreError> {
     settings::set(tx, MESSAGE, &saved.message)?;
+    settings::set(tx, LANGUAGE, saved.language.as_str())?;
     settings::set(tx, TOKEN_MATCHES, &saved.token_matches.to_string())?;
     tx.execute("DELETE FROM ban_template", [])?;
     let mut statement =
@@ -1243,13 +1249,15 @@ mod tests {
             &tx,
             &BansSettings {
                 message: "Banned: {reason}".to_owned(),
+                language: Language::Fr,
                 token_matches: 2,
                 templates: vec![template("Cheating", None)],
             },
         )
         .unwrap();
         tx.commit().unwrap();
-        assert_eq!(settings(&conn).unwrap().token_matches, 2);
+        let stored = settings(&conn).unwrap();
+        assert_eq!((stored.token_matches, stored.language), (2, Language::Fr));
 
         settings::set(&conn, TOKEN_MATCHES, "99").unwrap();
 

@@ -233,7 +233,8 @@ async fn the_refusal_message_takes_the_settings_permission_and_the_password_agai
     let owner = server.owner().await;
     let moderator = server.member(&owner, "maxime", PLAYERS_BAN).await;
     let manager = server.member(&owner, "sarah", SETTINGS_MANAGE).await;
-    let settings = json!({ "message": "Banned: {reason}", "tokenMatches": 2, "templates": [] });
+    let settings =
+        json!({ "message": "Banned: {reason}", "language": "fr", "tokenMatches": 2, "templates": [] });
     let path = format!("{BANS}/settings");
 
     let refused = server
@@ -262,7 +263,7 @@ async fn the_refusal_message_takes_the_settings_permission_and_the_password_agai
     assert_eq!(changed.status, StatusCode::OK, "{}", changed.text);
     assert_eq!(
         read.json(),
-        json!({ "message": "Banned: {reason}", "tokenMatches": 2, "templates": [] })
+        json!({ "message": "Banned: {reason}", "language": "fr", "tokenMatches": 2, "templates": [] })
     );
 }
 
@@ -295,7 +296,7 @@ async fn templates_are_saved_with_the_settings_and_read_by_who_bans() {
             Method::PUT,
             &settings,
             Some(&owner),
-            Some(json!({ "message": "Banned: {reason}", "tokenMatches": 1 })),
+            Some(json!({ "message": "Banned: {reason}", "language": "fr", "tokenMatches": 1 })),
         )
         .await;
     let saved = server

@@ -5475,6 +5475,10 @@ export const en = {
                 label: 'Browser notifications',
                 about: 'In this browser, while the panel is open in a tab you are not looking at: FXServer crashed, hung, did not start again or stopped answering, a new build failed its trial, or an alert rule of the log channels matched a line you read. Only what your account can see.',
             },
+            refusalLanguage: {
+                label: 'Language of the refusal',
+                about: 'What {ends} is written in: when the ban ends. The message Observer starts with speaks it too, until you write your own.',
+            },
             refusalMessage: {
                 label: 'Refusal message',
                 about: 'What a banned player reads when the server refuses them, or drops them. {reason}, {ends}, {id}, {name} and {by} are filled in.',
@@ -6059,11 +6063,12 @@ export const en = {
             preview: 'Preview, with an example ban',
             example: {
                 reason: 'Aimbot, seen on stream',
-                ends: '2026-11-16 21:04 (Europe/Paris)',
                 code: 'K7QM-2XPA',
                 name: 'kaito',
                 by: 'maxime',
             },
+            endsReads: (at: string, never: string) =>
+                `{ends} reads “${at}”, or “${never}” for a permanent ban.`,
             messageMissing: 'Write a message: a banned player always reads one.',
             messageTooLong: (max: number) => `${formatNumber('en', max)} characters at most.`,
             bans: 'Bans',
@@ -7067,6 +7072,7 @@ export const en = {
             invalid: 'Invalid',
             known: 'Imported already',
             endsAt: 'Ends',
+            refusalLanguage: 'Language of the refusal',
             refusalMessage: 'Refusal message',
             tokenMatches: 'Hardware tokens to match',
             templates: 'Ban templates',

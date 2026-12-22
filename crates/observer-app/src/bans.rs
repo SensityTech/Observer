@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 use jiff::tz::TimeZone;
 use jiff::{SignedDuration, Timestamp};
+use observer_domain::accounts::Language;
 use observer_domain::audit::AuditAction;
 use observer_domain::bans::{
     self as rules, Ban, BanEditRequest, BanEnd, BanFilter, BanPage, BanRequest, BanScope, BanSearch,
@@ -266,7 +267,7 @@ impl Bans {
         seen: &Seen,
         player: Option<u32>,
     ) -> (String, BanEvent) {
-        let ends = self.ends_text(candidate.ends_at);
+        let ends = self.ends_text(candidate.ends_at, settings.language);
         let message = rules::refusal(
             &settings.message,
             &RefusalValues {
@@ -289,14 +290,11 @@ impl Bans {
         (message, event)
     }
 
-    /// When a ban ends, as the refusal message writes it: in the schedule's zone, named.
-    fn ends_text(&self, ends_at: Option<Timestamp>) -> String {
-        let Some(ends_at) = ends_at else {
-            return "never".to_owned();
-        };
+    /// When a ban ends, as the refusal message writes it: in the schedule's zone.
+    fn ends_text(&self, ends_at: Option<Timestamp>, language: Language) -> String {
         let zone = self.inner.schedule.borrow().zone.clone();
-        let local = ends_at.to_zoned_datetime(TimeZone::get(&zone).unwrap_or(TimeZone::UTC));
-        format!("{} ({zone})", local.strftime("%Y-%m-%d %H:%M"))
+        let local = ends_at.map(|at| at.to_zoned_datetime(TimeZone::get(&zone).unwrap_or(TimeZone::UTC)));
+        rules::ends_text(local.as_ref(), &zone, language)
     }
 
     async fn act(&self, action: BridgeAction) {
@@ -532,7 +530,7 @@ impl Bans {
             &settings.message,
             &RefusalValues {
                 reason: &ban.reason,
-                ends: &self.ends_text(ban.ends_at),
+                ends: &self.ends_text(ban.ends_at, settings.language),
                 code: &ban.code,
                 name: name.unwrap_or_default(),
                 by: &ban.by,
@@ -843,6 +841,10 @@ impl Bans {
         if before.message != settings.message {
             let change = json!({ "before": before.message, "after": settings.message });
             details.insert("refusalMessage".to_owned(), change);
+        }
+        if before.language != settings.language {
+            let change = json!({ "before": before.language, "after": settings.language });
+            details.insert("refusalLanguage".to_owned(), change);
         }
         if before.token_matches != settings.token_matches {
             let change = json!({ "before": before.token_matches, "after": settings.token_matches });

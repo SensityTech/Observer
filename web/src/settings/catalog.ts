@@ -43,6 +43,7 @@ export type SettingId =
     | 'backupsTimes'
     | 'backupsDestinations'
     | 'backupsLast'
+    | 'refusalLanguage'
     | 'refusalMessage'
     | 'tokenMatches'
     | 'banTemplates'
@@ -261,6 +262,7 @@ export const CATEGORIES: readonly Category[] = [
         group: 'server',
         access: ['SettingsView'],
         settings: [
+            { id: 'refusalLanguage', applies: 'now' },
             { id: 'refusalMessage', applies: 'now' },
             { id: 'tokenMatches', applies: 'now' },
             { id: 'banTemplates', applies: 'now' },

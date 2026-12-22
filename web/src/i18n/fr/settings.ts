@@ -550,6 +550,10 @@ export const settings = section('settings', {
             label: 'Notifications du navigateur',
             about: 'Dans ce navigateur, tant que le panel est ouvert dans un onglet que vous ne regardez pas\u00a0: FXServer a planté, ne répond plus, n’a pas redémarré ou ne répond pas aux vérifications, un nouveau build a échoué à sa période d’essai, ou une règle d’alerte des canaux de journaux a reconnu une ligne que vous lisez. Seulement ce que votre compte peut voir.',
         },
+        refusalLanguage: {
+            label: 'Langue du refus',
+            about: 'La langue dans laquelle {ends}, la fin du ban, est écrit. Le message d’origine la suit aussi, tant que vous n’avez pas écrit le vôtre.',
+        },
         refusalMessage: {
             label: 'Message de refus',
             about: 'Ce que lit un joueur banni quand le serveur le refuse, ou le déconnecte. {reason}, {ends}, {id}, {name} et {by} sont remplis.',
@@ -1138,11 +1142,12 @@ export const settings = section('settings', {
         preview: 'Aperçu, avec un ban d’exemple',
         example: {
             reason: 'Aimbot, vu en stream',
-            ends: '2026-11-16 21:04 (Europe/Paris)',
             code: 'K7QM-2XPA',
             name: 'kaito',
             by: 'maxime',
         },
+        endsReads: (at, never) =>
+            `{ends} donne «\u00a0${at}\u00a0», ou «\u00a0${never}\u00a0» si le ban n’a pas de fin.`,
         messageMissing: 'Écrivez un message\u00a0: un joueur banni en lit toujours un.',
         messageTooLong: (max) => atMost(max),
         bans: 'Bans',

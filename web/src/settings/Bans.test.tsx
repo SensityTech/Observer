@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, screen, within } from '@testing-library/react';
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 
+import { ENDS_EXAMPLES, STANDARD_MESSAGES } from '../api/bans';
 import type { BansSettings } from '../api/generated/BansSettings';
 import type { Me } from '../api/generated/Me';
 import { en } from '../i18n/english';
@@ -8,11 +9,13 @@ import { openSettings, settle } from './fixtures';
 
 const PATH = '/api/servers/default/bans/settings';
 const words = en.settings.bans;
+const items = en.settings.items;
 const bar = en.settings.bar;
 const lengths = en.bans.dialog.lengths;
 
 const STORED: BansSettings = {
     message: 'Banned: {reason}',
+    language: 'en',
     tokenMatches: 1,
     templates: [
         { reason: 'Cheating', minutes: null },
@@ -58,6 +61,10 @@ const press = (name: string) => fireEvent.click(screen.getByRole('button', { nam
 
 /** A template as its buttons name it. */
 const named = en.bans.dialog.templateOption;
+
+const message = () => screen.getByLabelText<HTMLTextAreaElement>(items.refusalMessage.label);
+const preview = () => screen.getByText(words.preview).parentElement?.querySelector('p')?.textContent;
+const speak = (language: string) => fireEvent.click(screen.getByRole('radio', { name: language }));
 
 describe('Bans settings', () => {
     beforeAll(() => {
@@ -169,6 +176,28 @@ describe('Bans settings', () => {
             ['Cheating', 'Permanent'],
             ['Insults in voice chat', '3 days'],
         ]);
+    });
+
+    it('should write the end of a ban, and the message still as it came, in the language chosen', async () => {
+        const fetch = serve({ ...STORED, message: STANDARD_MESSAGES.en });
+        await openSettings('/settings/bans');
+
+        expect(preview()).toContain(`Ends: ${ENDS_EXAMPLES.en.at}`);
+        speak('Français');
+        expect(message().value).toBe(STANDARD_MESSAGES.fr);
+        expect(preview()).toContain('Fin : 16 novembre 2026 à 21:04 (Europe/Paris)');
+        expect(
+            screen.getByText(words.endsReads(ENDS_EXAMPLES.fr.at, 'jamais (ban définitif)')),
+        ).not.toBeNull();
+
+        fireEvent.change(message(), { target: { value: 'Banni : {reason}, {ends}' } });
+        speak('English');
+        speak('Français');
+        expect(message().value).toBe('Banni : {reason}, {ends}');
+        press(bar.save);
+        await settle();
+        await settle();
+        expect(saved(fetch)).toEqual([{ ...STORED, message: 'Banni : {reason}, {ends}', language: 'fr' }]);
     });
 
     it('should say there is no template yet', async () => {

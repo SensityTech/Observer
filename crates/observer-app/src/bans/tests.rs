@@ -300,7 +300,7 @@ async fn a_banned_player_is_refused_with_the_owners_message_and_counted() {
     assert_eq!(
         message,
         format!(
-            "You are banned from this server.\nReason: Aimbot on stream\nEnds: 2026-11-09 22:00 (Europe/Paris)\nBan ID: {}",
+            "You are banned from this server.\nReason: Aimbot on stream\nEnds: 9 November 2026 at 22:00 (Europe/Paris)\nBan ID: {}",
             ban.code
         )
     );
@@ -372,7 +372,7 @@ async fn a_ban_is_told_as_txadmin_tells_one_with_what_it_holds_and_who_it_drops(
     assert_eq!(
         told.kick_message,
         format!(
-            "You are banned from this server.\nReason: Aimbot on stream\nEnds: 2026-11-11 21:00 (Europe/Paris)\nBan ID: {}",
+            "You are banned from this server.\nReason: Aimbot on stream\nEnds: 11 November 2026 at 21:00 (Europe/Paris)\nBan ID: {}",
             ban.code
         )
     );
@@ -584,7 +584,7 @@ async fn a_connecting_player_is_checked_against_the_ban_as_it_was_edited() {
     assert_eq!(
         message,
         format!(
-            "You are banned from this server.\nReason: Ban evasion\nEnds: 2026-11-09 21:30 (Europe/Paris)\nBan ID: {}",
+            "You are banned from this server.\nReason: Ban evasion\nEnds: 9 November 2026 at 21:30 (Europe/Paris)\nBan ID: {}",
             ban.code
         )
     );
@@ -791,6 +791,7 @@ async fn the_settings_refuse_an_empty_message() {
         &caller,
         BansSettings {
             message: "Banned: {reason}\n".to_owned(),
+            language: Language::Fr,
             token_matches: 3,
             templates: Vec::new(),
         },
@@ -803,6 +804,7 @@ async fn the_settings_refuse_an_empty_message() {
         bans.settings().await.unwrap(),
         BansSettings {
             message: "Banned: {reason}".to_owned(),
+            language: Language::Fr,
             token_matches: 3,
             templates: Vec::new(),
         }

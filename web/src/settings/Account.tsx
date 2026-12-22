@@ -15,7 +15,7 @@ import { errorMessage, problemMessage } from '../i18n/errors';
 import { FilesCard } from '../files/FilesCard';
 import { useChooseLanguage } from '../i18n/AccountLanguage';
 import { useI18n } from '../i18n/I18nProvider';
-import { LOCALES, type Locale } from '../i18n/locales';
+import { LANGUAGE_NAMES, LANGUAGES } from '../i18n/locales';
 import { cn } from '../lib/cn';
 import { TwoFactorCard } from '../twoFactor/TwoFactorCard';
 import { anchorOf } from './catalog';
@@ -40,14 +40,6 @@ export function AccountSettings() {
         </>
     );
 }
-
-const LANGUAGES = Object.keys(LOCALES) as Locale[];
-
-/** Each language in its own words: whoever cannot read the current one still finds theirs. */
-const LANGUAGE_NAMES = Object.fromEntries(LANGUAGES.map((code) => [code, LOCALES[code].label])) as Record<
-    Locale,
-    string
->;
 
 function LanguageCard() {
     const { t, locale } = useI18n();

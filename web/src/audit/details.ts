@@ -461,7 +461,7 @@ const word = (t: Messages, format: DetailFormat, key: string, value: unknown): s
     if (key === 'gender' && has(t.clothing.genders, value)) {
         return t.clothing.genders[value];
     }
-    if (key === 'language' && isLocale(value)) {
+    if ((key === 'language' || key === 'refusalLanguage') && isLocale(value)) {
         return LOCALES[value].label;
     }
     if (key === 'view' && has(t.audit.views, value)) {

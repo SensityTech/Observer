@@ -1,10 +1,11 @@
 //! Bans: who the server refuses, for how long and why, and the refusal message the owner writes,
 //! one of the few texts Observer ever shows players.
 
-use jiff::Timestamp;
+use jiff::{Timestamp, ZonedDateTime};
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
+use crate::accounts::Language;
 use crate::players::{Identifiers, Search, SearchRefusal, clean_name, hidden};
 
 pub const MAX_REASON_CHARS: usize = 200;
@@ -25,6 +26,20 @@ pub(crate) const CODE_ALPHABET: &[u8; 32] = b"ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 const TXADMIN_EXTRA: u8 = b'1';
 const DEFAULT_MESSAGE: &str =
     "You are banned from this server.\nReason: {reason}\nEnds: {ends}\nBan ID: {id}";
+const FRENCH_MONTHS: [&str; 12] = [
+    "janvier",
+    "février",
+    "mars",
+    "avril",
+    "mai",
+    "juin",
+    "juillet",
+    "août",
+    "septembre",
+    "octobre",
+    "novembre",
+    "décembre",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -320,6 +335,8 @@ impl BanTemplate {
 pub struct BansSettings {
     /// What a banned player reads, with `{reason}`, `{ends}`, `{id}`, `{name}` and `{by}` filled in.
     pub message: String,
+    /// What `{ends}` is written in.
+    pub language: Language,
     /// How many of a ban's hardware tokens a player must show to be refused by them alone; 0 for
     /// never.
     pub token_matches: u8,
@@ -331,6 +348,7 @@ impl Default for BansSettings {
     fn default() -> Self {
         Self {
             message: DEFAULT_MESSAGE.to_owned(),
+            language: Language::En,
             token_matches: 1,
             templates: Vec::new(),
         }
@@ -353,6 +371,7 @@ impl BansSettings {
         }
         (self.token_matches <= MAX_TOKEN_MATCHES && templates.len() <= MAX_BAN_TEMPLATES).then_some(Self {
             message,
+            language: self.language,
             token_matches: self.token_matches,
             templates,
         })
@@ -402,6 +421,28 @@ pub fn clean_message(text: &str, max: usize) -> Option<String> {
     let last = lines.iter().rposition(|line| !line.trim().is_empty())?;
     let message = lines[first..=last].join("\n");
     (message.chars().count() <= max).then_some(message)
+}
+
+/// When a ban ends, as `{ends}` writes it, or that it never does. `zone` names the time zone
+/// `ends_at` is in.
+pub fn ends_text(ends_at: Option<&ZonedDateTime>, zone: &str, language: Language) -> String {
+    match (ends_at, language) {
+        (None, Language::En) => "never".to_owned(),
+        (None, Language::Fr) => "jamais (ban définitif)".to_owned(),
+        (Some(at), Language::En) => format!("{} ({zone})", at.strftime("%-d %B %Y at %H:%M")),
+        (Some(at), Language::Fr) => {
+            let day = match at.day() {
+                1 => "1er".to_owned(),
+                day => day.to_string(),
+            };
+            let month = usize::try_from(at.month() - 1)
+                .ok()
+                .and_then(|index| FRENCH_MONTHS.get(index))
+                .copied()
+                .unwrap_or_default();
+            format!("{day} {month} {} ({zone})", at.strftime("%Y à %H:%M"))
+        }
+    }
 }
 
 /// What the refusal message's placeholders stand for.
@@ -541,6 +582,29 @@ mod tests {
         assert_eq!(
             text,
             "Banned: Aimbot {name}. K7QM-2XPA, by maxime. {unknown} never{"
+        );
+    }
+
+    #[test]
+    fn the_end_of_a_ban_is_written_in_the_language_of_the_refusal() {
+        let zone = "Europe/Paris";
+        let on = |text: &str| text.parse::<ZonedDateTime>().unwrap();
+        let evening = on("2026-12-22T18:05:40[Europe/Paris]");
+        let first = on("2027-08-01T00:00[Europe/Paris]");
+
+        assert_eq!(ends_text(None, zone, Language::En), "never");
+        assert_eq!(ends_text(None, zone, Language::Fr), "jamais (ban définitif)");
+        assert_eq!(
+            ends_text(Some(&evening), zone, Language::En),
+            "22 December 2026 at 18:05 (Europe/Paris)"
+        );
+        assert_eq!(
+            ends_text(Some(&evening), zone, Language::Fr),
+            "22 décembre 2026 à 18:05 (Europe/Paris)"
+        );
+        assert_eq!(
+            ends_text(Some(&first), zone, Language::Fr),
+            "1er août 2027 à 00:00 (Europe/Paris)"
         );
     }
 

@@ -8,6 +8,7 @@ import type { BanPage } from './generated/BanPage';
 import type { BanRequest } from './generated/BanRequest';
 import type { BansSettings } from './generated/BansSettings';
 import type { BanTemplate } from './generated/BanTemplate';
+import type { Language } from './generated/Language';
 import type { LiftRequest } from './generated/LiftRequest';
 import { serverPath } from '../servers/current';
 
@@ -73,6 +74,18 @@ export const saveBansSettings = (settings: BansSettings) =>
 
 /** What the server counts as the length of a reason or a message: characters, not UTF-16 units. */
 export const characters = (text: string) => [...text].length;
+
+/** The refusal message Observer starts with, in each language a refusal is written in. */
+export const STANDARD_MESSAGES: Record<Language, string> = {
+    en: 'You are banned from this server.\nReason: {reason}\nEnds: {ends}\nBan ID: {id}',
+    fr: 'Vous êtes banni de ce serveur.\nRaison : {reason}\nFin : {ends}\nID du ban : {id}',
+};
+
+/** `{ends}` as the server writes it, for a ban with an end and for a permanent one. */
+export const ENDS_EXAMPLES: Record<Language, { at: string; never: string }> = {
+    en: { at: '16 November 2026 at 21:04 (Europe/Paris)', never: 'never' },
+    fr: { at: '16 novembre 2026 à 21:04 (Europe/Paris)', never: 'jamais (ban définitif)' },
+};
 
 export const MAX_REASON = 200;
 export const MAX_MESSAGE = 600;
