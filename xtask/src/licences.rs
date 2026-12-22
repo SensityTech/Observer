@@ -34,17 +34,25 @@ const CODE: [&str; 16] = [
 ];
 /// Licence files under names of their own, and the licences of the package's expression they
 /// hold: egui's fonts ship theirs next to each font, while the crate's own code licence has no
-/// file and comes from SPDX.
-const NAMED_FILES: [(&str, &[&str], &[&str]); 1] = [(
-    "epaint_default_fonts",
-    &[
-        "fonts/Hack-Regular.txt",
-        "fonts/OFL.txt",
-        "fonts/UFL.txt",
-        "fonts/emoji-icon-font-mit-license.txt",
-    ],
-    &["OFL-1.1", "Ubuntu-font-1.0"],
-)];
+/// file and comes from SPDX. Protobuf-ES ships none for the code it took from Google, whose
+/// licence opens that file.
+const NAMED_FILES: [(&str, &[&str], &[&str]); 2] = [
+    (
+        "epaint_default_fonts",
+        &[
+            "fonts/Hack-Regular.txt",
+            "fonts/OFL.txt",
+            "fonts/UFL.txt",
+            "fonts/emoji-icon-font-mit-license.txt",
+        ],
+        &["OFL-1.1", "Ubuntu-font-1.0"],
+    ),
+    (
+        "@bufbuild/protobuf",
+        &["dist/esm/google/varint.js"],
+        &["BSD-3-Clause"],
+    ),
+];
 
 /// Where the list the API serves goes: beside the panel, never in `web/dist`, whose every file
 /// is public.
@@ -168,7 +176,7 @@ impl Found {
         }
         let mut files = Vec::new();
         for (shown, path) in paths {
-            let text = read_text(&path)?;
+            let text = licence_text(&path)?;
             files.push(LicenceFile {
                 path: shown,
                 text: texts.add(text),
@@ -300,10 +308,7 @@ fn crates(root: &Path, target: &str) -> anyhow::Result<Vec<Found>> {
         let folder = manifest.parent().map(Path::to_path_buf).unwrap_or_default();
         let name = string(&package["name"]);
         let shown = |file: &str| (file.replace('\\', "/"), folder.join(file));
-        let (named, covered): (&[&str], &[&str]) = NAMED_FILES
-            .iter()
-            .find(|(package, _, _)| *package == name)
-            .map_or((&[], &[]), |(_, files, covered)| (*files, *covered));
+        let (named, covered) = named_files(&name, &folder);
         found.push(Found {
             ecosystem: Ecosystem::Crate,
             version: string(&package["version"]),
@@ -315,7 +320,7 @@ fn crates(root: &Path, target: &str) -> anyhow::Result<Vec<Found>> {
                 .map(str::to_owned)
                 .collect(),
             licence_file: package["license_file"].as_str().map(shown),
-            named: named.iter().map(|file| shown(file)).collect(),
+            named,
             covered,
             notice: None,
             folder,
@@ -353,6 +358,7 @@ fn npm(root: &Path) -> anyhow::Result<Vec<Found>> {
             other => other["name"].as_str().map(str::to_owned),
         };
         let notice = notices.join(format!("{}-NOTICE.txt", name.replace('/', "-")));
+        let (named, covered) = named_files(&name, &folder);
         found.push(Found {
             ecosystem: Ecosystem::Npm,
             version: string(&entry["version"]),
@@ -364,13 +370,24 @@ fn npm(root: &Path) -> anyhow::Result<Vec<Found>> {
             authors: author.into_iter().collect(),
             folder,
             licence_file: None,
-            named: Vec::new(),
-            covered: &[],
+            named,
+            covered,
             notice: Some(notice),
             name,
         });
     }
     Ok(found)
+}
+
+/// The files `NAMED_FILES` lists for `package`, in its folder, and the licences they hold.
+fn named_files(package: &str, folder: &Path) -> (Vec<(String, PathBuf)>, &'static [&'static str]) {
+    let listed = NAMED_FILES.iter().find(|(name, _, _)| *name == package);
+    let (files, covered) = listed.map_or((&[][..], &[][..]), |(_, files, covered)| (*files, *covered));
+    let files = files
+        .iter()
+        .map(|file| ((*file).to_owned(), folder.join(file)))
+        .collect();
+    (files, covered)
 }
 
 /// The lockfile's packages that reach the bundle: every installed one that is neither `dev` nor
@@ -422,14 +439,16 @@ fn licence_files(folder: &Path, npm: bool) -> Vec<(String, PathBuf)> {
 /// followed by `-`, `.` or `_` and anything, unless it ends as code does.
 fn is_licence_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
-    let code = name
-        .rsplit_once('.')
-        .is_some_and(|(_, extension)| CODE.contains(&extension));
-    !code
+    !is_code(&name)
         && NAMES.iter().any(|prefix| {
             name.strip_prefix(prefix)
                 .is_some_and(|rest| rest.is_empty() || rest.starts_with(['-', '.', '_']))
         })
+}
+
+fn is_code(name: &str) -> bool {
+    name.rsplit_once('.')
+        .is_some_and(|(_, extension)| CODE.contains(&extension))
 }
 
 /// Where an SPDX template names nobody (MIT's `Copyright (c) <year> <copyright holders>`), though
@@ -474,6 +493,26 @@ fn read_text(path: &Path) -> anyhow::Result<String> {
     let bytes = fs::read(path).with_context(|| format!("cannot read {}", path.display()))?;
     let text = String::from_utf8_lossy(&bytes).replace("\r\n", "\n");
     Ok(format!("{}\n", text.trim_end()))
+}
+
+/// The text of a licence file, or of the `//` comment a source file opens with.
+fn licence_text(path: &Path) -> anyhow::Result<String> {
+    let text = read_text(path)?;
+    if !is_code(&path.to_string_lossy()) {
+        return Ok(text);
+    }
+    let comment: Vec<&str> = text
+        .lines()
+        .map_while(|line| line.strip_prefix("//"))
+        .map(|line| line.strip_prefix(' ').unwrap_or(line))
+        .collect();
+    if comment.is_empty() {
+        bail!(
+            "{} no longer opens with a licence; name the file this version keeps it in, in xtask/src/licences.rs",
+            path.display()
+        );
+    }
+    Ok(format!("{}\n", comment.join("\n").trim_end()))
 }
 
 /// The list as text, for the archives: each package, its repository, then its files.
@@ -690,6 +729,53 @@ mod tests {
             "{error}"
         );
         assert!(error.contains("OFL-1.1 and Ubuntu-font-1.0"), "{error}");
+    }
+
+    #[test]
+    fn a_licence_at_the_head_of_a_source_file_is_listed_without_its_code() {
+        let folder = tempfile::tempdir().unwrap();
+        let varint = folder.path().join("dist/esm/google/varint.js");
+        fs::create_dir_all(varint.parent().unwrap()).unwrap();
+        fs::write(
+            &varint,
+            "// Copyright 2008 Google Inc.\r\n//\r\n// Redistribution is permitted\r\n/* eslint-disable */\r\nexport {};\r\n",
+        )
+        .unwrap();
+        let spdx = tempfile::tempdir().unwrap();
+        fs::write(spdx.path().join("Apache-2.0.txt"), "Apache text\n").unwrap();
+        let protobuf = || {
+            let (named, covered) = named_files("@bufbuild/protobuf", folder.path());
+            Found {
+                named,
+                covered,
+                ..package(folder.path(), "(Apache-2.0 AND BSD-3-Clause)")
+            }
+        };
+
+        let mut texts = Texts::default();
+        let found = protobuf().into_package(&mut texts, spdx.path()).unwrap();
+        fs::write(&varint, "export {};\n").unwrap();
+        let moved = protobuf()
+            .into_package(&mut Texts::default(), spdx.path())
+            .unwrap_err()
+            .to_string();
+
+        let listed: Vec<(&str, &str)> = found
+            .files
+            .iter()
+            .map(|file| (file.path.as_str(), texts.0[&file.text].as_str()))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                (
+                    "dist/esm/google/varint.js",
+                    "Copyright 2008 Google Inc.\n\nRedistribution is permitted\n"
+                ),
+                ("Apache-2.0 (SPDX)", "Apache text\n"),
+            ]
+        );
+        assert!(moved.contains("no longer opens with a licence"), "{moved}");
     }
 
     #[test]
